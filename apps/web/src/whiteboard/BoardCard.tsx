@@ -1,9 +1,9 @@
-import type { HTMLAttributes, ReactNode } from 'react';
-import { asNextAction, doneOfHeld, holdsItems, itemLabel, itemStatus, type Item } from '@cockpit/shared';
+import { useState, type HTMLAttributes, type ReactNode } from 'react';
+import { asNextAction, doneOfHeld, holdsItems, itemLabel, itemStatus, thumbnailAddress, type Item } from '@cockpit/shared';
 import { DEADLINE_PILLS, deadlineOf } from '../dueDate';
 import { capturingApp, sourceOnARow, type SourceNames } from '../itemSource';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
-import { CARD_W } from './layout';
+import { CARD_W, THUMB, THUMB_GAP } from './layout';
 
 const STATUS_WORDS = { to_do: null, in_progress: 'In progress', waiting: 'Waiting', done: 'Done' } as const;
 
@@ -16,6 +16,14 @@ const STATUS_WORDS = { to_do: null, in_progress: 'In progress', waiting: 'Waitin
  *
  * **A parent's card unfolds to its children** in a grid inside it, in their own
  * order; they are not placed, and each is drawn as a card of its own.
+ *
+ * **A card whose Item has a thumbnail draws it at its left** ("Whiteboard: cards
+ * stay text only even when an Item has a thumbnail", issue 1864): a square of
+ * `THUMB` px cropped to fill, read from the small copy and never the original,
+ * and only where that attachment is among the Item's own, since a Merge can
+ * leave the id naming a file now on another Item. The card is that much wider
+ * and no taller; the picture is part of the card, so it handles no pointer
+ * event of its own; a copy that does not load is left out.
  */
 export function BoardCard({
   item,
@@ -29,6 +37,7 @@ export function BoardCard({
   nested = false,
   renaming = null,
   titleProps,
+  attachmentIdsOf,
 }: {
   item: Item;
   sourceNames: SourceNames | undefined;
@@ -48,6 +57,8 @@ export function BoardCard({
   renaming?: ReactNode;
   /** What the board listens for on the title: a click on a selected card's title renames it. */
   titleProps?: HTMLAttributes<HTMLSpanElement> | undefined;
+  /** The ids of the files an Item owns, which a thumbnail must be among; none given draws no pictures. */
+  attachmentIdsOf?: (itemId: string) => readonly string[];
 }) {
   const status = itemStatus(item);
   const done = status === 'done';
@@ -56,66 +67,84 @@ export function BoardCard({
   const deadline = done ? null : deadlineOf(item.dueDate, now);
   const holds = holdsItems(item);
   const statusWord = STATUS_WORDS[status];
+  const thumbnailId = item.thumbnailAttachmentId ?? null;
+  const [unreadable, setUnreadable] = useState<string | null>(null);
+  const picture = thumbnailId !== null && thumbnailId !== unreadable && (attachmentIdsOf?.(item.id) ?? []).includes(thumbnailId) ? thumbnailId : null;
   return (
     <div
       data-card={label}
       data-done={done ? '' : undefined}
-      className={`group/card flex flex-col gap-0.5 rounded-md border border-shade/10 bg-field px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
-      style={{ width: nested ? undefined : CARD_W }}
+      className={`group/card flex flex-col rounded-md border border-shade/10 bg-field px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
+      style={{ width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0) }}
     >
-      <div className="flex min-w-0 items-start gap-1.5">
-        <Flag priority={item.priority} />
-        {holds && !nested && (
-          <button
-            type="button"
-            aria-label={unfolded ? `Fold ${label}` : `Unfold ${label}`}
-            aria-expanded={unfolded}
-            onClick={(event) => {
-              event.stopPropagation();
-              onUnfold?.();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-            className="nodrag flex size-4 shrink-0 items-center justify-center rounded text-xs text-ink-soft hover:bg-accent-tint"
-          >
-            {unfolded ? '▾' : '▸'}
-          </button>
+      <div className="flex min-w-0 items-start" style={{ gap: THUMB_GAP }}>
+        {picture && (
+          <img
+            data-thumbnail=""
+            src={thumbnailAddress(picture)}
+            alt=""
+            draggable={false}
+            onError={() => setUnreadable(picture)}
+            className="shrink-0 self-start rounded object-cover"
+            style={{ width: THUMB, height: THUMB }}
+          />
         )}
-        {renaming ?? (
-          <span {...titleProps} className={`line-clamp-2 min-w-0 flex-1 text-[13px] leading-tight font-medium ${done ? 'text-ink-faint line-through' : 'text-ink-strong'}`}>
-            {label}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 items-start gap-1.5">
+            <Flag priority={item.priority} />
+            {holds && !nested && (
+              <button
+                type="button"
+                aria-label={unfolded ? `Fold ${label}` : `Unfold ${label}`}
+                aria-expanded={unfolded}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onUnfold?.();
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className="nodrag flex size-4 shrink-0 items-center justify-center rounded text-xs text-ink-soft hover:bg-accent-tint"
+              >
+                {unfolded ? '▾' : '▸'}
+              </button>
+            )}
+            {renaming ?? (
+              <span {...titleProps} className={`line-clamp-2 min-w-0 flex-1 text-[13px] leading-tight font-medium ${done ? 'text-ink-faint line-through' : 'text-ink-strong'}`}>
+                {label}
+              </span>
+            )}
+            {onMenu && !nested && (
+              <button
+                type="button"
+                aria-label={`Actions for ${label}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMenu({ x: event.clientX, y: event.clientY });
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className="nodrag -mr-1 flex size-5 shrink-0 items-center justify-center rounded text-ink-soft opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 hover:bg-accent-tint"
+              >
+                ⋮
+              </button>
+            )}
+          </div>
+          {nextAction && (
+            <span className="truncate text-xs text-ink">
+              <span className="font-semibold text-accent-deep">Next:</span> {nextAction}
+            </span>
+          )}
+          <span className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-ink-faint">
+            {statusWord && <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">{statusWord}</span>}
+            {deadline && <span className={`shrink-0 rounded-full px-1.5 font-medium ${DEADLINE_PILLS[deadline.level]}`}>{deadline.label}</span>}
+            {holds && <span className="shrink-0">{doneOfHeld(item)}</span>}
+            <span className="truncate">
+              {sourceOnARow(item, sourceNames ?? {})}
+              {item.sender && !capturingApp(item) ? ` · ${item.sender}` : ''}
+            </span>
           </span>
-        )}
-        {onMenu && !nested && (
-          <button
-            type="button"
-            aria-label={`Actions for ${label}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onMenu({ x: event.clientX, y: event.clientY });
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-            className="nodrag -mr-1 flex size-5 shrink-0 items-center justify-center rounded text-ink-soft opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 hover:bg-accent-tint"
-          >
-            ⋮
-          </button>
-        )}
+        </div>
       </div>
-      {nextAction && (
-        <span className="truncate text-xs text-ink">
-          <span className="font-semibold text-accent-deep">Next:</span> {nextAction}
-        </span>
-      )}
-      <span className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-ink-faint">
-        {statusWord && <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">{statusWord}</span>}
-        {deadline && <span className={`shrink-0 rounded-full px-1.5 font-medium ${DEADLINE_PILLS[deadline.level]}`}>{deadline.label}</span>}
-        {holds && <span className="shrink-0">{doneOfHeld(item)}</span>}
-        <span className="truncate">
-          {sourceOnARow(item, sourceNames ?? {})}
-          {item.sender && !capturingApp(item) ? ` · ${item.sender}` : ''}
-        </span>
-      </span>
       {holds && unfolded && !nested && (
-        <ul aria-label={`Inside ${label}`} className="mt-1 grid grid-cols-2 gap-1.5">
+        <ul aria-label={`Inside ${label}`} className="mt-1.5 grid grid-cols-2 gap-1.5">
           {children.map((child) => (
             <li
               key={child.id}
@@ -126,7 +155,7 @@ export function BoardCard({
                 onOpenChild?.(child.id);
               }}
             >
-              <BoardCard item={child} sourceNames={sourceNames} now={now} nested />
+              <BoardCard item={child} sourceNames={sourceNames} now={now} nested {...(attachmentIdsOf ? { attachmentIdsOf } : {})} />
             </li>
           ))}
         </ul>
