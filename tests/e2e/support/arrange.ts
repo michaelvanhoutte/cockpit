@@ -46,6 +46,30 @@ export async function arrange(page: Page, command: string, data: Record<string, 
   expect(sent.ok(), `${command} from outside failed: ${sent.status()} ${await sent.text()}`).toBe(true);
 }
 
+/** A minimal, valid 1x1 PNG - small enough to embed, real enough to decode. */
+const A_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+/** A picture attached to the Item and set as its thumbnail, with this tiny PNG as both the file and its small copy; the attachment's id. */
+export async function giveAThumbnail(page: Page, itemId: string): Promise<string> {
+  const workspaceId = workspaceOf(page);
+  const attachmentId = randomUUID();
+  const headers = (extra: Record<string, string>) => ({
+    'content-type': 'image/png',
+    'x-command-id': randomUUID(),
+    'x-issued-at': new Date().toISOString(), // clock-ok: the stamp a command carries, as arrange's own
+    'x-workspace-id': workspaceId,
+    ...extra,
+  });
+  const attached = await page.request.post(`/v1/items/${itemId}/attachments`, {
+    headers: headers({ 'x-attachment-id': attachmentId, 'x-filename': 'anna.png' }),
+    data: A_PNG,
+  });
+  expect(attached.ok(), `attaching from outside failed: ${attached.status()} ${await attached.text()}`).toBe(true);
+  const picked = await page.request.post(`/v1/items/${itemId}/attachments/${attachmentId}/thumbnail`, { headers: headers({}), data: A_PNG });
+  expect(picked.ok(), `the thumbnail from outside failed: ${picked.status()} ${await picked.text()}`).toBe(true);
+  return attachmentId;
+}
+
 /** A workspace given to the account: the id the commands name it by, and its name. */
 export type ArrangedWorkspace = { id: string; name: string };
 

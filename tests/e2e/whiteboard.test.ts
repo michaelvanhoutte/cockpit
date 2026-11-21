@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type Page } from '@playwright/test';
-import { arrange, giveADashboard, giveToAPanel, type ArrangedDashboard } from './support/arrange';
+import { arrange, giveADashboard, giveAThumbnail, giveToAPanel, type ArrangedDashboard } from './support/arrange';
 import { ADA, dashboardBar, expect, expectNoSidewaysScroll, openDashboard, signIn, test, uniqueTitle } from './support/app';
 
 /**
@@ -292,6 +292,54 @@ test.describe('Whiteboard', () => {
       await page.reload();
       await openDashboard(page, board.name, isMobile);
       await expect(topCard(page, ferry)).toBeVisible();
+    });
+  });
+
+  test.describe('a card of an Item with a thumbnail draws it at its left, as part of the card', () => {
+    /**
+     * "Whiteboard: cards stay text only even when an Item has a thumbnail"
+     * (issue 1864). What a card draws is
+     * apps/web/tests/unit/whiteboard/BoardCard.test.tsx; **only a browser** lays
+     * it out: 56 px wider and no taller, loaded from the small copy, a click on
+     * the picture selecting its card, and the phone's view-only board showing it.
+     */
+    test('is 56 px wider and as tall as a card without one, loads the small copy, and a click on the picture selects the card and opens no image; a phone’s board shows it too', async ({ page, isMobile }) => {
+      await signIn(page, ADA, isMobile);
+      const [anna, storm] = [uniqueTitle('Anna'), uniqueTitle('Storm scene')];
+      const board = await aDashboardWith(page, [anna, storm], isMobile ? 'panels' : 'side');
+      const attachmentId = await giveAThumbnail(page, board.panels[0]!.itemIds[0]!);
+      for (const [n, itemId] of board.panels[0]!.itemIds.entries()) {
+        // A card with a *Next:* line, as a card in use has, is already taller than the picture.
+        await arrange(page, 'set_next_action', { itemId, nextAction: 'Ring the harbour' });
+        await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId, boxId: null, x: 40 + n * 320, y: 40 });
+      }
+      const copyAsked = page.waitForResponse((response) => new URL(response.url()).pathname === `/v1/attachments/${attachmentId}/thumbnail`);
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      if (isMobile) await page.getByRole('tab', { name: 'Whiteboard' }).click();
+      expect((await copyAsked).status()).toBe(200);
+
+      const picture = topCard(page, anna).locator('img[data-thumbnail]');
+      await expect(picture).toBeVisible();
+      expect(await picture.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
+      await expect(topCard(page, storm).locator('img')).toHaveCount(0);
+      if (isMobile) return;
+
+      const [withPicture, without] = [(await topCard(page, anna).boundingBox())!, (await topCard(page, storm).boundingBox())!];
+      // The board is zoomed to fit, so the 56 px is read as a share of the plain card's 220.
+      expect((withPicture.width - without.width) / without.width).toBeCloseTo(56 / 220, 2);
+      expect(withPicture.height).toBeCloseTo(without.height, 0);
+      const square = (await picture.boundingBox())!;
+      expect(square.width).toBeCloseTo(square.height, 0);
+      expect(square.width / without.width).toBeCloseTo(48 / 220, 2);
+      expect(square.x - withPicture.x).toBeLessThan(withPicture.width / 10);
+
+      const popups: unknown[] = [];
+      page.on('popup', (popup) => popups.push(popup));
+      await picture.click();
+      await expect.poll(() => isSelected(page, anna)).toBe(true);
+      expect(await isSelected(page, storm)).toBe(false);
+      expect(popups).toEqual([]);
     });
   });
 });

@@ -86,6 +86,7 @@ interface Ctx {
   readOnly: boolean;
   items: ReadonlyMap<string, Item>;
   childrenOf: (itemId: string) => Item[];
+  attachmentIdsOf: (itemId: string) => readonly string[];
   sourceNames: Record<string, string> | undefined;
   now: number;
   unfolded: ReadonlySet<string>;
@@ -129,6 +130,7 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
         sourceNames={ctx.sourceNames}
         now={ctx.now}
         children={ctx.childrenOf(item.id)}
+        attachmentIdsOf={ctx.attachmentIdsOf}
         unfolded={ctx.unfolded.has(item.id)}
         onUnfold={() => ctx.toggleUnfolded(item.id)}
         {...(ctx.readOnly ? {} : { onMenu: (at: { x: number; y: number }) => ctx.cardMenu(id, at) })}
@@ -557,6 +559,12 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
     (itemId: string) => childIdsOf(data?.children ?? [], itemId).flatMap((id) => (items.has(id) ? [items.get(id)!] : [])),
     [data?.children, items],
   );
+  const attachmentIdsByItem = useMemo(() => {
+    const owned = new Map<string, string[]>();
+    for (const attachment of data?.attachments ?? []) owned.set(attachment.itemId, [...(owned.get(attachment.itemId) ?? []), attachment.id]);
+    return owned;
+  }, [data?.attachments]);
+  const attachmentIdsOf = useCallback((itemId: string) => attachmentIdsByItem.get(itemId) ?? [], [attachmentIdsByItem]);
   const cardOf = useCallback((id: string) => board.cards.find((card) => card.id === id), [board.cards]);
   const kinds = useMemo(() => kindsOrFixed(workspaceId, data?.whiteboards?.lineKinds), [workspaceId, data?.whiteboards?.lineKinds]);
   const kind = kinds.find((one) => one.id === kindId) ?? kinds[0]!;
@@ -1089,6 +1097,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
     readOnly,
     items,
     childrenOf,
+    attachmentIdsOf,
     sourceNames: data?.sourceNames,
     now,
     unfolded,

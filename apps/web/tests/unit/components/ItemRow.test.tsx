@@ -3506,3 +3506,12 @@ describe('Triage', () => {
     });
   });
 });
+
+describe('Whiteboard', () => {
+  describe('an Item’s thumbnail is drawn on its whiteboard cards and nowhere else', () => {
+    it('draws no picture on a Panel row, though the Item has a thumbnail', () => {
+      aRow({ item: anItem({ thumbnailAttachmentId: '0190d1a0-0000-7000-8000-00000000000a' }) });
+      expect(document.querySelector('img')).toBeNull();
+    });
+  });
+});
