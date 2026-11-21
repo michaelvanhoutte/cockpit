@@ -5036,6 +5036,10 @@ describe('Panels', () => {
       await act(async () => {});
       liftItem(BART.id, null, null, LISA.id);
       await dropOnto(BART.id, 1, keys);
+      // What a drag out does is decided in its own chunk, fetched on the drop.
+      await act(async () => {
+        await import('../../../src/draggingOut');
+      });
     }
     const sent = (name: string) =>
       held.mutate.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> }).filter((args) => args.name === name);

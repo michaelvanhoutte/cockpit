@@ -1,4 +1,4 @@
-import { byPlaceOnPanel, stillOpen, uuidv7, type Filing, type Item, type Panel } from '@cockpit/shared';
+import { byPlaceOnPanel, stillOpen, type Filing, type Item, type Panel } from '@cockpit/shared';
 
 /**
  * What a panel holds and what the Inbox holds, derived from the one snapshot
@@ -183,34 +183,4 @@ export function howToFileSelected(
     ),
   ];
   return sources.length > 0 ? { how: 'move', fromPanelIds: sources } : { how: 'add' };
-}
-
-/**
- * Filing an Item on a Panel and taking it out of the parents holding it, as one change ("Drag to nest in Panels and
- * the Inbox", issue 1859): what dragging a child out of its parent sends, and what taking one out beside its parent
- * will ("Take out of <parent>", issue 1877). `comingFrom` is the Panel it is picked up from, the one it comes off;
- * absent, it names the Panel it lands on, so it comes off no other (naming none would take it off every Panel).
- */
-export function filedLeavingParents(a: {
-  workspaceId: string;
-  itemId: string;
-  panelId: string;
-  /** The Panel's whole order with the Item at its place (`orderWithItemAt`). */
-  order: string[];
-  parents: readonly string[];
-  comingFrom?: string | undefined;
-}) {
-  return {
-    name: 'move_item_to_panel' as const,
-    payload: {
-      commandId: uuidv7(),
-      issuedAt: new Date().toISOString(),
-      workspaceId: a.workspaceId,
-      itemId: a.itemId,
-      panelId: a.panelId,
-      order: a.order,
-      fromPanelIds: [a.comingFrom ?? a.panelId],
-      fromParentIds: [...a.parents],
-    },
-  };
 }

@@ -1,6 +1,7 @@
 import { childIdsOf, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
-import { allAnswered, filedLeavingParents, filedOrderOnPanel } from './filing';
+import { allAnswered, filedOrderOnPanel } from './filing';
+import { filedLeavingParents } from './draggingOut';
 import { uuidv7 } from '@cockpit/shared';
 import { KeptOnTheWhiteboard } from './whiteboardQuestion';
 
