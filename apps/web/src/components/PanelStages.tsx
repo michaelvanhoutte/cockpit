@@ -23,7 +23,7 @@ const STAGE_BEING_DRAGGED = 'application/x-cockpit-stage';
 /** Which stage's handle or name to focus once it is drawn: one just moved, or just added. */
 interface FocusOn {
   id: string;
-  part: 'grip' | 'name';
+  part: 'grip' | 'name' | 'add';
 }
 
 /** What the Stages section holds: which of the three, and each list's stages as edited so far, by list id. */
@@ -171,8 +171,9 @@ export function PanelStagesSection({
     // A linked Panel's own stages start as a copy of the names, as new stages, so the others keep theirs,
     // whether it comes from Same as directly or by way of None.
     const ownListId = uuidv7();
-    const from = list ?? shown({ ...state, use: 'same' }, panels, lists);
-    const copied = (from?.stages ?? []).map(({ name }) => ({ id: uuidv7(), name }));
+    const linked = panel.stageListId ?? null;
+    const from = list?.stages ?? (linked === null ? [] : (state.edits[linked] ?? storedStages(linked, lists)));
+    const copied = from.map(({ name }) => ({ id: uuidv7(), name }));
     onChange({ ...state, use: 'own', ownListId, edits: { ...state.edits, [ownListId]: copied } });
   };
   const chooseSame = (panelId: string | null) => onChange({ ...state, use: 'same', sameAs: panelId ?? state.sameAs ?? offered[0]?.id ?? null });
@@ -335,11 +336,12 @@ function StageListEditor({
               value={stage.name}
               onKeyDown={(event) => {
                 // Enter goes on to the next stage, adding one after the last, rather than saving the whole form mid-list.
-                if (event.key !== 'Enter') return;
+                // Not while an input method is still composing a word: that Enter confirms it.
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                 event.preventDefault();
                 const next = event.currentTarget.closest('ol')?.querySelectorAll('input')[at + 1];
                 if (next) next.focus();
-                else if (stages.length < STAGES_AT_MOST) {
+                else if (stage.name.trim() !== '' && stages.length < STAGES_AT_MOST) {
                   const added = { id: uuidv7(), name: '' };
                   focusOn.current = { id: added.id, part: 'name' };
                   onStages([...stages, added]);
@@ -362,7 +364,7 @@ function StageListEditor({
               onClick={() => {
                 // Focus goes to the stage that takes its place, so the keyboard keeps its place in the list.
                 const after = stages[at + 1] ?? stages[at - 1];
-                if (after) focusOn.current = { id: after.id, part: 'name' };
+                focusOn.current = after ? { id: after.id, part: 'name' } : { id: '', part: 'add' };
                 onStages(stages.filter((one) => one.id !== stage.id));
               }}
               className="ml-auto rounded px-1 text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
@@ -375,6 +377,12 @@ function StageListEditor({
       {stages.length < STAGES_AT_MOST && (
         <button
           type="button"
+          ref={(add) => {
+            if (add && focusOn.current?.part === 'add') {
+              focusOn.current = null;
+              add.focus();
+            }
+          }}
           onClick={() => {
             const added = { id: uuidv7(), name: '' };
             focusOn.current = { id: added.id, part: 'name' };
