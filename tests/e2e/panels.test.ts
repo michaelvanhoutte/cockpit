@@ -771,6 +771,47 @@ test.describe('Panels', () => {
   });
 
   /**
+   * "Panels and parents: Take out of a parent would leave a moved child nowhere" (issue 1877): the child's row menu exists only in a
+   * browser. Which change it sends and where it files are apps/web/tests/unit/takingOut.test.ts's. Desktop only, as
+   * the drags above, which put the child inside.
+   */
+  test.describe('Take out of <parent> makes the child a row again right under its parent', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is put inside another by dragging it, which a phone has none of');
+
+    test('shows it as a top-level row directly under the parent, and Undo puts it back inside', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const [storm, chapter, ferry] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4'), uniqueTitle('Ferry scene')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [storm, chapter, ferry]);
+      });
+      const region = page.getByRole('region', { name: panel });
+      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
+      const inside = region.locator('[data-child-rows] [data-item-row]');
+      const put = answerTo(page, 'put_inside');
+      const target = await itemRow(page, chapter).boundingBox();
+      await itemRow(page, storm).dragTo(itemRow(page, chapter), { targetPosition: { x: target!.width / 2, y: target!.height / 2 } });
+      expect((await put).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+
+      const out = answerTo(page, 'move_item_to_panel');
+      await press(region.locator('[data-item-row]').filter({ hasText: storm }).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: `Take out of ${chapter}` }), isMobile);
+      expect((await out).status()).toBe(200);
+      await expect(inside).toHaveCount(0);
+      // Directly under the parent: the Panel reads parent, child, other.
+      await expect(topLevel).toHaveCount(3);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([chapter, storm, ferry]);
+
+      const back = answerTo(page, 'put_inside');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await back).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+    });
+  });
+
+  /**
    * "Split a wide Panel's rows into columns, at a minimum width set in its
    * settings" (issue 1207): the count the form promises, the reading order the
    * grid draws, and a real row dragged between columns are all layout, which

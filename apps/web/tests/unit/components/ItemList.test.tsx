@@ -4367,7 +4367,11 @@ describe('Panels', () => {
       await user.click(await screen.findByRole('menuitem', { name: 'Take out of Chapter 3' }));
 
       expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'remove_child', payload: expect.objectContaining({ parentId: CHAPTER.id, childId: STORM.id }) }),
+        // On a Panel it is filed right under the parent and out of it, in one change ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877).
+        expect.objectContaining({
+          name: 'move_item_to_panel',
+          payload: expect.objectContaining({ itemId: STORM.id, panelId: 'p-falcon', fromParentIds: [CHAPTER.id] }),
+        }),
       );
     });
 
