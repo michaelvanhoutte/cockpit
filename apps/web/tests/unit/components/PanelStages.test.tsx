@@ -221,6 +221,38 @@ describe('Panels', () => {
       expect(sent?.use === 'own' && sent.stages.some((stage) => stage.id.startsWith('st-'))).toBe(false);
     });
 
+    it('a linked Panel switched to Its own stages by way of None still starts with a copy of the names', async () => {
+      const { stageNames, user } = ask(recruiters, [jobs, recruiters]);
+
+      await user.click(screen.getByRole('radio', { name: 'None — one In progress column' }));
+      await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
+
+      expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview']);
+    });
+
+    it('Enter in a stage name goes on to the next, and after the last adds one, without saving the form', async () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { onSave, stageNames, user } = ask(own, [own]);
+
+      await user.click(screen.getByRole('textbox', { name: 'Stage 2' }));
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('textbox', { name: 'Stage 3' })).toHaveFocus();
+      await user.keyboard('{Enter}Offer');
+
+      expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview', 'Offer']);
+      expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('deleting a stage puts the focus on the stage that takes its place', async () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { user } = ask(own, [own]);
+
+      await user.click(screen.getByRole('button', { name: 'Delete Screening' }));
+
+      expect(screen.getByRole('textbox', { name: 'Stage 2' })).toHaveValue('Interview');
+      expect(screen.getByRole('textbox', { name: 'Stage 2' })).toHaveFocus();
+    });
+
     it('None takes the Panel’s stages off it', async () => {
       const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
       const { save, user } = ask(own, [own]);

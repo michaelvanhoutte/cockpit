@@ -168,9 +168,11 @@ export function PanelStagesSection({
   const chooseOwn = () => {
     if (state.use === 'own') return;
     if (state.ownListId !== null) return onChange({ ...state, use: 'own' });
-    // A linked Panel's own stages start as a copy of the names, as new stages, so the others keep theirs.
+    // A linked Panel's own stages start as a copy of the names, as new stages, so the others keep theirs,
+    // whether it comes from Same as directly or by way of None.
     const ownListId = uuidv7();
-    const copied = (list?.stages ?? []).map(({ name }) => ({ id: uuidv7(), name }));
+    const from = list ?? shown({ ...state, use: 'same' }, panels, lists);
+    const copied = (from?.stages ?? []).map(({ name }) => ({ id: uuidv7(), name }));
     onChange({ ...state, use: 'own', ownListId, edits: { ...state.edits, [ownListId]: copied } });
   };
   const chooseSame = (panelId: string | null) => onChange({ ...state, use: 'same', sameAs: panelId ?? state.sameAs ?? offered[0]?.id ?? null });
@@ -331,6 +333,18 @@ function StageListEditor({
             </span>
             <input
               value={stage.name}
+              onKeyDown={(event) => {
+                // Enter goes on to the next stage, adding one after the last, rather than saving the whole form mid-list.
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                const next = event.currentTarget.closest('ol')?.querySelectorAll('input')[at + 1];
+                if (next) next.focus();
+                else if (stages.length < STAGES_AT_MOST) {
+                  const added = { id: uuidv7(), name: '' };
+                  focusOn.current = { id: added.id, part: 'name' };
+                  onStages([...stages, added]);
+                }
+              }}
               aria-label={`Stage ${at + 1}`}
               maxLength={STAGE_NAME_MAX_LENGTH}
               ref={(box) => {
@@ -345,7 +359,12 @@ function StageListEditor({
             <button
               type="button"
               aria-label={`Delete ${stage.name.trim() || 'this stage'}`}
-              onClick={() => onStages(stages.filter((one) => one.id !== stage.id))}
+              onClick={() => {
+                // Focus goes to the stage that takes its place, so the keyboard keeps its place in the list.
+                const after = stages[at + 1] ?? stages[at - 1];
+                if (after) focusOn.current = { id: after.id, part: 'name' };
+                onStages(stages.filter((one) => one.id !== stage.id));
+              }}
               className="ml-auto rounded px-1 text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
             >
               ×

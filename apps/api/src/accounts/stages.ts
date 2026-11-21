@@ -136,7 +136,7 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
       }
       const before = held ? stagesReadable(held.stages) : [];
       // A list stored in a shape this release cannot read is left as it is, rather than written over without its stages' ids.
-      if (before === null) throw new StagesRefusedError('Those stages were saved by a newer version of Cockpit; reload to change them');
+      if (before === null) throw new StagesRefusedError('Those stages were saved by a newer version of Cockpit, so this one can’t change them');
       const written = stagesAsStored(stagesAfterSave(before, stages.stages));
       db.transaction((tx) => {
         // The whole list, over whatever is there: the later save stands, as a Panel's sort does.
