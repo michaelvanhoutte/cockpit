@@ -4750,7 +4750,7 @@ describe('Panels', () => {
       expect((await itemsOf(name))['it-chapter']).toEqual({ deleted_at: null, children_count: 1, children_done: 0 });
     });
 
-    it('deletes no row, and leaves every filing, Panel and what a person sees as it was', async () => {
+    it('deletes no row and leaves every filing and Panel as it was, and a person sees them as before once the account is up to date', async () => {
       const name = 'aged-store-panels-items-kept';
       await storeOfPanelItems(name);
       const before = await rowsOf(name);

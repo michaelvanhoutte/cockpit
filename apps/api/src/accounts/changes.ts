@@ -2374,8 +2374,8 @@ const PANELS_ITEMS_DISMISSED: Change = {
  *   interruption leaves the account exactly as it was, the ledger records
  *   nothing, and the next request runs it whole.
  * - **Running a second time:** it does not, once recorded, and it cannot: every
- *   statement reads the column it drops, and SQLite has no `DROP COLUMN IF
- *   EXISTS`. The transaction is what makes it safe to retry, as for
+ *   statement but the index's `DROP INDEX IF EXISTS` reads the column it drops,
+ *   and SQLite has no `DROP COLUMN IF EXISTS`. The transaction is what makes it safe to retry, as for
  *   `0067-drop-gmail-tables`: a run that failed left the column in place.
  * - **The rollback floor:** this release. Every release before it reads
  *   `panels.item_id` on every Item read (`notAPanelsOwnItem`), so promoting

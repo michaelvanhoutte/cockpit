@@ -1662,9 +1662,10 @@ function heldBy(itemId: Column, tenantId: Column) {
 
 /**
  * The Items of the read held by another Item of this Workspace, which is not
- * dismissed (issue 1825): what a parent unfolds
- * to, and what keeps a child out of the Inbox. Only the Items read, so a
- * parent's finished children cost nothing; its counts say how many it holds.
+ * dismissed ("Brainstorming: an Item can't hold other Items", issue 1825):
+ * what a parent unfolds to, and what keeps a child out of the Inbox. Only the
+ * Items read, so a parent's finished children cost nothing; its counts say how
+ * many it holds.
  */
 export function listChildRowsInWorkspace(
   db: AccountDb,

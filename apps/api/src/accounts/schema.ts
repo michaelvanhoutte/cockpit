@@ -1114,8 +1114,7 @@ export const items = sqliteTable(
      * dismissed, counted again in the transaction of every change that files,
      * unfiles, finishes, reopens, dismisses or restores one of them
      * (`item-children.ts`), so a read never counts history. 0 on an Item that
-     * holds nothing, which is every Item but a Panel's own today. No CHECK,
-     * for the reason `completed_at` has none.
+     * holds nothing. No CHECK, for the reason `completed_at` has none.
      */
     childrenCount: integer('children_count').notNull().default(0),
     childrenDone: integer('children_done').notNull().default(0),
