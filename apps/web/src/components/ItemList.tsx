@@ -145,8 +145,11 @@ export function ItemList({
   /**
    * The parent these rows are drawn under, unfolded from its row ("Brainstorming:
    * an Item can't hold other Items", issue 1825): each row can be taken out of
-   * it, and the list is the parent's, so nothing is dropped or reordered here
-   * and it draws no selection bar of its own.
+   * it, and the list is the parent's: a row let go between them is put at that
+   * place among them, or arrives there, and none is dropped onto the Panel it is
+   * unfolded in ("Drag to nest: drag children to reorder them", issue 1858). It draws
+   * no selection bar of its own. Under a sorted Panel they follow its sort (`sorted`)
+   * and take no reorder, though a row from elsewhere is still taken.
    */
   heldBy?: Item | undefined;
   /** Takes one of those rows out of `heldBy`, and that one alone (`HeldRows`). */
@@ -1202,6 +1205,7 @@ export function ItemList({
         panelId={panelId}
         openDashboardId={openDashboardId}
         hidden={hidden}
+        sorted={sorted}
       />
       </Suspense>
     )}
@@ -1314,6 +1318,21 @@ export function ItemList({
             setLandingAt(null);
             return;
           }
+          // A parent's children take a drop between them and answer for themselves: the Panel they are
+          // unfolded in is not offered it. What may not go in, and a child among its own siblings under a
+          // sorted Panel, is said no to by leaving the default alone (issue 1858).
+          if (heldBy) {
+            event.stopPropagation();
+            if (nesting.refuses() || alreadyHeldWhileSorted()) {
+              setLandingAt(null);
+              return;
+            }
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            // None on a sorted Panel, where a row arriving is put where the sort puts it.
+            setLandingAt(sorted ? null : landingUnder(event.clientX, event.clientY).gap);
+            return;
+          }
           // A gathered list takes no drop, so it must not say it would: no
           // `preventDefault` here is what makes the pointer read "no" over it
           // rather than promising a filing the drop would decline. A sorted
@@ -1337,6 +1356,12 @@ export function ItemList({
             setLandingAfter(over.after);
           }
         }}
+        onDragOverCapture={(event) => {
+          // A parent's children unfolded in this list answer for themselves, so a line of this list's own is
+          // not left drawn behind them.
+          const under = (event.target as Element).closest?.('[data-child-rows]');
+          if (under && rows.current?.contains(under)) setLandingAt(null);
+        }}
         // Only when the pointer has left this list rather than moved onto a row
         // inside it, which fires the same event.
         onDragLeave={(event) => {
@@ -1351,6 +1376,15 @@ export function ItemList({
             event.preventDefault();
             event.stopPropagation();
             setLandingAt(null);
+            return;
+          }
+          if (heldBy) {
+            // The parent's list takes every drop in it, so the Panel it is unfolded in files nothing.
+            event.preventDefault();
+            event.stopPropagation();
+            setLandingAt(null);
+            if (nesting.refuses() || alreadyHeldWhileSorted()) return;
+            nesting.dropAmong(event, { drawn: items.map((item) => item.id), gap: gapUnder(event.clientX, event.clientY), sorted });
             return;
           }
           if (gathered || alreadyHeldWhileSorted()) return;
