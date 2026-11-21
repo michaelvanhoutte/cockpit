@@ -94,6 +94,8 @@ export function useNestingDrop({
    */
   const refuses = (): boolean => {
     if (!heldBy) return false;
+    // Until the drag's code has arrived nothing can be settled here, so it is said no to rather than swallowed.
+    if (drag === null) return true;
     const selection = selectionCarried();
     const one = itemInTheAir();
     return refusesNesting(selection ? selection.ids : one ? [one] : [], heldBy.id, data?.children ?? []);

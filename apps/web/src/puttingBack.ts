@@ -233,20 +233,21 @@ export async function putBackFromARowDrop(d: Putting, was: RowDropWas): Promise<
     const heldNow = childIdsOf((await d.latest(d.workspaceId)).children ?? [], was.target);
     const stillThere = was.reordered.itemIds.filter((id) => heldNow.includes(id));
     if (stillThere.length > 0) {
-      hand(
-        d.send({
-          name: 'put_inside',
-          payload: {
-            commandId: uuidv7(),
-            issuedAt: new Date().toISOString(),
-            workspaceId: d.workspaceId,
-            parentId: was.target,
-            childIds: stillThere,
-            order: orderBackInto(was.reordered.was, heldNow, []),
-            leaves: [],
-          },
-        }),
-      );
+      const reorder = d.send({
+        name: 'put_inside',
+        payload: {
+          commandId: uuidv7(),
+          issuedAt: new Date().toISOString(),
+          workspaceId: d.workspaceId,
+          parentId: was.target,
+          childIds: stillThere,
+          order: orderBackInto(was.reordered.was, heldNow, []),
+          leaves: [],
+        },
+      });
+      hand(reorder);
+      // Settled before the arrivals are taken out: its order names them, which the server refuses once they have gone.
+      await reorder.catch(() => {});
     }
   }
   for (const left of was.parents) {
