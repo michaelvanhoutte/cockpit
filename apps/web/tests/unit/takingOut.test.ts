@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
+import { CommandRefused } from '../../src/api/client';
 import type { Undoable } from '../../src/undo';
 import { takenOutBeside } from '../../src/draggingOut';
 
 /**
- * F1: what *Take out of <parent>* sends and what its Undo sends ("Panels: Items put inside a parent stay where they
- * were", issue 1877): which change, decided by where the parent is drawn, and where the child lands.
+ * F1: what *Take out of <parent>* sends and what its Undo sends ("Panels and parents: Take out of a parent would leave a moved child nowhere",
+ * issue 1877): which change, decided by where the parent is drawn, and where the child lands.
  */
 
 const item = (id: string): Item => ({ id, title: id }) as unknown as Item;
@@ -126,6 +127,34 @@ describe('Panels', () => {
         name: 'put_inside',
         payload: { parentId: PARENT, childIds: [CHILD], order: [A, CHILD], leaves: [{ itemId: CHILD, parentId: X }] },
       });
+    });
+  });
+
+  describe('a take-out the server refuses is said in the undo bar', () => {
+    it.each([
+      { situation: 'on a Panel', where: { parent: PARENT, panelId: SCENES } },
+      { situation: 'inside an Item', where: { parent: PARENT, grandparent: X, panelId: SCENES } },
+      { situation: 'in the Inbox', where: { parent: PARENT, panelId: null } },
+    ])('says why it was refused $situation, and offers no Undo', async ({ where }) => {
+      const offered: Undoable[] = [];
+      const now = snapshot({
+        filings: [filing(SCENES, PARENT, 0)],
+        children: [row(X, PARENT, 0), row(PARENT, CHILD, 0)],
+      } as Partial<WorkspaceSnapshot>);
+
+      await takenOutBeside(
+        {
+          workspaceId: 'ws-work',
+          send: () => Promise.reject(new CommandRefused(409, 'The Panel changed. Try again.')),
+          offerToUndo: (change) => offered.push(change),
+          latest: () => Promise.resolve(now),
+        },
+        { parent: item(PARENT), grandparent: where.grandparent ? item(where.grandparent) : undefined, panelId: where.panelId, snapshot: now },
+        item(CHILD),
+      );
+
+      expect(offered.at(-1)).toMatchObject({ what: expect.stringContaining('The Panel changed. Try again.') });
+      expect(offered.at(-1)?.undo).toBeUndefined();
     });
   });
 });

@@ -326,11 +326,11 @@ export async function putBackInParentsAt(
   d: Putting,
   itemId: string,
   parents: readonly { parentId: string; was: readonly string[] }[],
-  /** Parents it is taken out of as it goes back, as a take-out beside its parent leaves its grandparent ("Take out of <parent>", issue 1877). */
+  /** Parents it is taken out of as it goes back, as a take-out beside its parent leaves its grandparent ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877). */
   leaving: readonly string[] = [],
 ): Promise<void> {
   const sends: Promise<unknown>[] = [];
-  for (const { parentId, was } of parents) {
+  for (const [at, { parentId, was }] of parents.entries()) {
     const heldNow = childIdsOf((await d.latest(d.workspaceId)).children ?? [], parentId);
     const answer = d.send({
       name: 'put_inside',
@@ -341,7 +341,8 @@ export async function putBackInParentsAt(
         parentId,
         childIds: [itemId],
         order: orderBackInto(was, heldNow, [itemId]),
-        leaves: leaving.map((leftId) => ({ itemId, parentId: leftId })),
+        // The first change takes it out of each, once.
+        leaves: (at === 0 ? leaving : []).map((leftId) => ({ itemId, parentId: leftId })),
       },
     });
     answer.catch(() => {});

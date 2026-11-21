@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { childrenOf, dayOf, isLater, panelTakesItems, type Item } from '@cockpit/shared';
+import { childrenOf, dayOf, isLater, itemLabel, panelTakesItems, type Item } from '@cockpit/shared';
 import { useLatestSnapshot, useSendCommand } from '../api/queries';
 import { fetchedChunk } from '../filing';
 import { useSnapshot } from '../api/useSnapshot';
@@ -57,9 +57,10 @@ export default function HeldRows({
   const latest = useLatestSnapshot();
   /** Makes a child a row again right under this parent, in the list the parent is drawn in, with Undo putting it back in. */
   const takeOut = (item: Item) =>
-    void fetchedChunk(() => import('../draggingOut')).then((loaded) =>
-      loaded.takenOutBeside({ workspaceId, send, offerToUndo, latest }, { parent, grandparent: inside, panelId, snapshot: data }, item),
-    );
+    void fetchedChunk(() => import('../draggingOut'))
+      .then((loaded) => loaded.takenOutBeside({ workspaceId, send, offerToUndo, latest }, { parent, grandparent: inside, panelId, snapshot: data }, item))
+      // A chunk that did not load is said as a refusal is, in the undo bar.
+      .catch((error: unknown) => offerToUndo({ what: `“${itemLabel(item)}” was not taken out of ${itemLabel(parent)}. ${error instanceof Error ? error.message : ''}` }));
   if (!unfolded || held.length === 0) return null;
   return (
     // In columns the parent's own cell holds them (`rowFor` in `ItemList`), so they sit in its column.

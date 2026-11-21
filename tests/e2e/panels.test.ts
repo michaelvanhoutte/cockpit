@@ -771,7 +771,7 @@ test.describe('Panels', () => {
   });
 
   /**
-   * "Panels: Items put inside a parent stay where they were" (issue 1877): the child's row menu exists only in a
+   * "Panels and parents: Take out of a parent would leave a moved child nowhere" (issue 1877): the child's row menu exists only in a
    * browser. Which change it sends and where it files are apps/web/tests/unit/takingOut.test.ts's. Desktop only, as
    * the drags above, which put the child inside.
    */

@@ -31,20 +31,43 @@ export function takeOutOffering(
 }
 
 /**
- * *Take out of <parent>* on a child's row ("Panels: Items put inside a parent stay where they were", issue 1877): the
+ * *Take out of <parent>* on a child's row ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877): the
  * child becomes a row again in the list its parent is drawn in, directly under the parent, in one change. Where that
  * list is a Panel it is filed there leaving the parent, and comes off no other Panel; inside a grandparent it is put
  * inside that one leaving the parent; in the Inbox it is only taken out. Its rows on other Dashboards stay. Undo puts
  * it back inside the parent at its old place.
  */
-export function takenOutBeside(
+export async function takenOutBeside(d: TakingOut, where: TakeOutWhere, item: Item): Promise<void> {
+  try {
+    await sendTakeOutBeside(d, where, item);
+  } catch (error) {
+    // Said in the undo bar, which every row has; null is a choice made on purpose, said nowhere.
+    const why = refusalFrom({ error });
+    if (why !== null) d.offerToUndo({ what: `“${itemLabel(item)}” was not taken out of ${itemLabel(where.parent)}. ${why}` });
+  }
+}
+
+interface TakingOut {
+  workspaceId: string;
+  send: (change: CommandArgs) => Promise<unknown>;
+  offerToUndo: (change: Undoable) => void;
+  latest: (workspaceId: string) => Promise<WorkspaceSnapshot>;
+}
+interface TakeOutWhere {
+  parent: Item;
+  grandparent: Item | undefined;
+  panelId: string | null;
+  snapshot: WorkspaceSnapshot | undefined;
+}
+
+function sendTakeOutBeside(
   d: {
     workspaceId: string;
     send: (change: CommandArgs) => Promise<unknown>;
     offerToUndo: (change: Undoable) => void;
     latest: (workspaceId: string) => Promise<WorkspaceSnapshot>;
   },
-  where: { parent: Item; grandparent: Item | undefined; panelId: string | null; snapshot: WorkspaceSnapshot | undefined },
+  where: TakeOutWhere,
   item: Item,
 ): Promise<unknown> {
   const { parent, grandparent, panelId, snapshot } = where;
@@ -165,7 +188,7 @@ export function droppedOutOf(
 /**
  * Filing an Item on a Panel and taking it out of the parents holding it, as one change ("Drag to nest in Panels and
  * the Inbox", issue 1859): what Undo of a drop onto a row sends, and what taking one out beside its parent will
- * ("Take out of <parent>", issue 1877). A drag out sends the same from `ItemList`'s `move`, built there because the
+ * ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877). A drag out sends the same from `ItemList`'s `move`, built there because the
  * entry draws it; keep the two alike. Here rather than in `filing.ts`, which the entry carries. `comingFrom` is the
  * Panel it is picked up from, the one it comes off; absent, it names the Panel it lands on, so it comes off no other
  * (naming none would take it off every Panel).
