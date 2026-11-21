@@ -137,9 +137,11 @@ test.describe('MCP connections', () => {
     });
   });
 
-  // What Claude changes while the Inbox is open ("MCP changes and deletes: add
-  // delete_item and restore_item", issue 1810; "…: add update_item", issue 1811;
-  // "…: add and remove files in create_item and update_item", issue 1813). Which Item is touched, what is written, the
+  // What Claude changes while the Inbox is open ("MCP changes and deletes: …
+  // add delete_item and restore_item, dismissing as a swipe does", issue 1810;
+  // "MCP changes and deletes: … add update_item for the texts, priority, due date
+  // and status", issue 1811; "MCP changes and deletes: … add and remove files in
+  // create_item and update_item", issue 1813). Which Item is touched, what is written, the
   // limits and the refusals are proved in delete-item.test.ts, update-item.test.ts,
   // files.test.ts and update-item-files.test.ts; what only a browser shows is
   // the open screen following each change with no reload.
@@ -191,7 +193,8 @@ test.describe('MCP connections', () => {
     });
   });
 
-  // "MCP changes and deletes: name Panels in update_item and create_item", issue 1812. How a Panel is named, what each field lands as and the order
+  // "MCP changes and deletes: … name Panels in update_item and create_item, and
+  // let create_item set every field", issue 1812. How a Panel is named, what each field lands as and the order
   // built in the store are proved in panels.test.ts and update-item.test.ts;
   // what only a browser shows is the open Panel taking the new row on top.
   test.describe('an Item Claude creates on a Panel of the open Dashboard shows on top of that Panel', () => {
@@ -281,8 +284,8 @@ test.describe('MCP connections', () => {
       await press(page.getByRole('menuitem', { name: 'Disconnect' }), isMobile);
       await press(page.getByRole('button', { name: `Yes, disconnect ${app}` }), isMobile);
       await expect(listed).toHaveCount(0);
-      // The section still draws: an empty window cannot satisfy the count above.
-      await expect(window.getByText(new URL(page.url()).origin + '/mcp')).toBeVisible();
+      // An empty window would satisfy the count above, so check the section still draws.
+      await expect(window.getByText('Only the ones you allowed are listed.')).toBeVisible();
 
       const refused = await page.request.post('/mcp', {
         headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
@@ -296,7 +299,8 @@ test.describe('MCP connections', () => {
 });
 
 /**
- * F3, the one walk issue 1770 gets: a chip Claude left behind is cleared from
+ * F3, the one walk "Claude runs: a stale or linkless chip can't be cleared without finishing
+ * the Item: …", issue 1770, gets: a chip Claude left behind is cleared from
  * the row's menu without finishing the Item, and Undo brings chip and link back.
  * Which Item is touched, what the server guards the Undo by and what the menu
  * holds are proved below this (ending-a-claude-run.test.ts, claudeRunEnd.test.ts);
