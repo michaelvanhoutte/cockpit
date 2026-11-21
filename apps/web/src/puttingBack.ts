@@ -8,7 +8,8 @@ import { KeptOnTheWhiteboard } from './whiteboardQuestion';
  * Putting back what a filing took ("Undo what just happened", issue 144):
  * fetched when Undo is pressed, so none of it is in the initial bundle.
  *
- * Every change is handed to the tab's queue before any is awaited, so the screen
+ * Every change is handed to the tab's queue before any is awaited, bar a reorder of a parent's children
+ * (`putBackFromARowDrop`), so the screen
  * has them all back at once (`changeQueue.ts`); a refusal is thrown once every
  * one has been answered, which is what the undo bar says.
  */

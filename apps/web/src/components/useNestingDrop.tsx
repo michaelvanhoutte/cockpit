@@ -30,6 +30,9 @@ export const loadNestingDrag = () =>
  * (`RowDropOutcome`), and Undo for both halves. Kept this thin because the
  * initial bundle carries it.
  *
+ * A parent's unfolded children take a drop between them too: `dropAmong` settles it, and `refuses` says no to what may not go
+ * among them ("Drag to nest in Panels and the Inbox: a parent's children can't be reordered", issue 1858).
+ *
  * **The top and bottom quarters of a row are not this** - they keep the gap a
  * list already draws - and neither is a gathered list's, which takes no drop
  * (a Filter's), though a parent's child rows, gathered under it, take one onto
@@ -90,18 +93,21 @@ export function useNestingDrop({
 
   /**
    * Said on `dragover` in a parent's list, off the middle half of a row: true when what is carried may not go among
-   * these children, being the parent or holding it, which the server refuses too (issue 1858).
+   * these children, being the parent or holding it, which the server refuses too ("Drag to nest in Panels and the Inbox: a parent's children can't be reordered", issue 1858).
    */
   const refuses = (): boolean => {
     if (!heldBy) return false;
-    // Until the drag's code has arrived nothing can be settled here, so it is said no to rather than swallowed.
-    if (drag === null) return true;
+    // Until the drag's code has arrived nothing can be settled here, so it is said no to rather than swallowed; a failed fetch is tried again.
+    if (drag === null) {
+      void loadNestingDrag();
+      return true;
+    }
     const selection = selectionCarried();
     const one = itemInTheAir();
     return refusesNesting(selection ? selection.ids : one ? [one] : [], heldBy.id, data?.children ?? []);
   };
 
-  /** Said on `drop` in a parent's list, off a row's middle half: true once it is settled whole, among the children at `among`. */
+  /** Said on `drop` in a parent's list, off a row's middle half: true once it is settled whole, among the children at `among` (issue 1858). */
   const dropAmong = (event: React.DragEvent, among: AmongChildren): boolean => {
     if (!heldBy || drag === null) return false;
     const dropped = drag.dropAmongChildren(event, { panelId, heldBy: heldBy.id, among });
