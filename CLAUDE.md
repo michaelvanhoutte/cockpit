@@ -60,7 +60,7 @@ gh pr list --state open --json number,title,files --jq '.[] | select(any(.files[
 
 The desktop-app tools named here are missing from a terminal, scheduled or remote session: take the fallback where a rule gives one, and skip the rule where it does not.
 
-**A finding outside the issue's statement list becomes a chip, not a commit.** Call `spawn_task` with what a fresh session needs — file paths, the symptom, what you were doing — then carry on with your own scope. Fix it inline only where the current work cannot be proven without it, and say so in the pull request body. Without `spawn_task`, open a bare issue naming the symptom; it is a pointer rather than a brief, so the `github-issue` skill and the scoping it presumes do not apply.
+**Fix a defect in what the issue builds or touches in the same pull request**, whether or not the statement list names it: a bug in the feature, a path its behaviour reaches, a test it makes flaky. A ticket per finding leaves the engineer sorting a pile of pointers into what was meant to work and what is optional. Name each such fix in the pull request body. Only a defect in code the issue has nothing to do with goes elsewhere: call `spawn_task` with what a fresh session needs (file paths, the symptom, what you were doing), or without it open a bare issue naming the symptom, and list each in the run's final report with whether it blocks anything and what the engineer needs to do.
 
 **Mark a chapter at each phase boundary** — scoping settled, built, review findings in, browser pass done — with `mark_chapter`, which is what lets a long thread be re-entered without scrolling it. Three to eight in a session, not one per tool call.
 
@@ -104,13 +104,13 @@ Two of its rules are restated here because this file is in context always and th
 **Leave these kinds out of a review's findings**, since each is declined on sight and a decline still costs a read and a written reason:
 
 - **Already decided**: objecting to what the issue, its design, its Decisions or the approved POC specify, wording included.
-- **Outside the diff**: another issue's scope, code the diff did not change, a deliberate copy of a sibling path's rule.
+- **Outside the work**: another issue's scope, code the issue neither builds nor touches, a deliberate copy of a sibling path's rule.
 - **Not worth a round**: an efficiency point at a small bounded size, an edge needing an unlikely coincidence, a style-only point.
 - **Untraced**: an unguarded state or a race whose writers or event order you have not traced; trace them first, and report it only if they reach it.
 - **Wrong level**: asking for a test that re-proves lower-level coverage, or one its level cannot fail (see Tests).
 - **Deliberate**: sharing code between tools kept apart by design; blanking or deleting deployed rows in an expand step, which belongs to the contract step; and, in a security review, another layer where an existing control already bounds the risk.
 
-A point that may still matter, such as a pre-existing defect or a gap another issue owns, becomes a spawned task under "Working in parallel", not a finding.
+A pre-existing defect in what the issue builds or touches is a finding and gets fixed; one in unrelated code, or a gap another issue owns, goes elsewhere under "Working in parallel".
 
 **Recheck a round of fixes instead of re-reviewing the whole diff.** One targeted `/code-review` pass over the files the fixes touched, and a targeted `/security-review` pass only where a fix itself touches a security path. Run a full second pass, at the diff's own row above, only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger. Fix or decline whatever the recheck finds without another local pass.
 
