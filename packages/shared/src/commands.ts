@@ -507,6 +507,14 @@ export const moveItemToPanelSchema = commandEnvelopeSchema
      * move to the Inbox takes it off every Panel whatever is named.
      */
     fromPanelIds: z.array(z.uuid()).optional(),
+    /**
+     * The Items holding it that it leaves in the same change ("Drag to nest in Panels and the Inbox", issue 1859):
+     * a child dragged out of its parent onto a Panel, or taken out beside it. One it is not inside is left alone,
+     * and one of another Workspace refuses the whole change, which then leaves it where it was. The Panels it comes
+     * off are still `fromPanelIds` alone, absent meaning every one: a caller that leaves a parent names the Panel it
+     * comes from, or the one it lands on, to take it off no other.
+     */
+    fromParentIds: z.array(z.uuid()).max(CHILDREN_ADDED_AT_ONCE).optional(),
   })
   .refine(namesEachItemOnce, ONCE)
   .refine((cmd) => (cmd.panelId === null ? cmd.order.length === 0 : cmd.order.includes(cmd.itemId)), {

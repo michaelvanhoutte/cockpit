@@ -2040,15 +2040,26 @@ export function runCommand<N extends CommandName>(
       // what settles the Item's Workspace and whether a routing is recorded.
       const named = cmd.panelId === null ? [] : (cmd.fromPanelIds ?? []);
       const decided = refusedOrFiling(decideMoveToPanel(cmd, filingFactsFor(db, tenantId, cmd, named)));
+      // The parents it leaves, which must be this Workspace's Items as put_inside's are; asked after the filing's own
+      // refusals, and before anything is written, so a refused change leaves it inside them ("Drag to nest in Panels
+      // and the Inbox", issue 1859). One it is not inside is left alone.
+      const leaving = [...new Set(cmd.fromParentIds ?? [])];
+      for (const parentId of leaving) {
+        const from = getItem(db, tenantId, parentId);
+        if (!from || from.deletedAt || from.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(parentId);
+      }
+      const leftParents = leaving.filter((parentId) => isInside(db, tenantId, parentId, cmd.itemId));
       // It has just left every other workspace's Inbox, so their snapshots are
       // stale too - the same reason a capture with no workspace carries this.
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
 
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);
+        for (const parentId of leftParents) takeOut(tx, tenantId, parentId, cmd.itemId, cmd.issuedAt);
         keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
+      for (const parentId of leftParents) storyOfItems.add(parentId);
       if (decided.decision) settledRouting = true;
       break;
     }

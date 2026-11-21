@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
-import { putBackFromACombine, putBackFromARowDrop, type RowDropWas } from '../../src/puttingBack';
+import { putBackFromACombine, putBackFromARowDrop, putBackInParentsAt, type RowDropWas } from '../../src/puttingBack';
 
 /**
  * F1: what Undo sends for a drop onto a row, which puts back both halves
@@ -48,15 +48,37 @@ describe('Panels', () => {
       });
     });
 
-    it('files an Item that left a Panel on it again at its old place, and takes it out of the new parent', async () => {
+    it('files an Item that left a Panel on it again at its old place, and takes it out of the new parent, in one change', async () => {
       const sent = await undo(
         { target: CHAPTER_4, arrived: [STORM], parents: [], panels: [{ panelId: SCENES, itemIds: [STORM], was: [STORM, FERRY] }] },
         { filings: [{ panelId: SCENES, itemId: FERRY, position: 0 }] as never },
       );
 
-      expect(sent.map((change) => change.name)).toEqual(['add_item_to_panel', 'remove_child']);
-      expect(sent[0]).toMatchObject({ payload: { itemId: STORM, panelId: SCENES, order: [STORM, FERRY] } });
-      expect(sent[1]).toMatchObject({ payload: { parentId: CHAPTER_4, childId: STORM } });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({
+        name: 'move_item_to_panel',
+        payload: { itemId: STORM, panelId: SCENES, order: [STORM, FERRY], fromPanelIds: [SCENES], fromParentIds: [CHAPTER_4] },
+      });
+    });
+
+    it('files an Item that left two Panels back on both, leaving the new parent once', async () => {
+      const sent = await undo(
+        {
+          target: CHAPTER_4,
+          arrived: [STORM],
+          parents: [],
+          panels: [
+            { panelId: SCENES, itemIds: [STORM], was: [STORM] },
+            { panelId: 'p-drafts', itemIds: [STORM], was: [STORM] },
+          ],
+        },
+        {},
+      );
+
+      expect(sent.map((change) => [change.name, 'fromParentIds' in change.payload ? change.payload.fromParentIds : undefined])).toEqual([
+        ['move_item_to_panel', [CHAPTER_4]],
+        ['add_item_to_panel', undefined],
+      ]);
     });
 
     it('takes an Item that was added, leaving nothing, out of the new parent only', async () => {
@@ -102,15 +124,38 @@ describe('Panels', () => {
         { target: CHAPTER_4, arrived: [STORM, FERRY], parents: [], panels: [{ panelId: SCENES, itemIds: [STORM, FERRY], was: [STORM, FERRY] }] },
       );
 
-      expect(sent.map((change) => change.name)).toEqual([
-        'add_item_to_panel',
-        'remove_child',
-        'add_item_to_panel',
-        'remove_child',
-        'set_dismissed',
-      ]);
-      expect(sent[0]).toMatchObject({ payload: { itemId: STORM, panelId: SCENES, order: [STORM, CHAPTER_4] } });
+      expect(sent.map((change) => change.name)).toEqual(['move_item_to_panel', 'move_item_to_panel', 'set_dismissed']);
+      expect(sent[0]).toMatchObject({
+        payload: { itemId: STORM, panelId: SCENES, order: [STORM, CHAPTER_4], fromParentIds: [CHAPTER_4] },
+      });
       expect(sent.at(-1)).toMatchObject({ payload: { itemId: CHAPTER_4, dismissed: true } });
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('Undo of a drag out puts the Item back inside its parent at its old place', () => {
+    it('puts it back where it was among the parent’s children, whatever the parent has gained since', async () => {
+      const sent: CommandArgs[] = [];
+      await putBackInParentsAt(
+        {
+          workspaceId: 'ws-work',
+          send: (change) => {
+            sent.push(change);
+            return Promise.resolve({ ok: true, applied: true });
+          },
+          latest: () =>
+            Promise.resolve({ children: [{ parentId: CHAPTER_3, childId: FERRY, position: 0 }, { parentId: CHAPTER_3, childId: 'i-new', position: 1 }] } as unknown as WorkspaceSnapshot),
+        },
+        STORM,
+        [{ parentId: CHAPTER_3, was: [STORM, FERRY] }],
+      );
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({
+        name: 'put_inside',
+        payload: { parentId: CHAPTER_3, childIds: [STORM], order: [STORM, FERRY, 'i-new'], leaves: [] },
+      });
     });
   });
 });

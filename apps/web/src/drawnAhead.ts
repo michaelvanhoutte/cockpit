@@ -155,8 +155,15 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
         : { ...snapshot, items: snapshot.items.filter((item) => item.id !== change.payload.itemId) };
     case 'set_duplicate_settled':
       return pairSettled(snapshot, change.payload);
-    case 'move_item_to_panel':
-      return filedAhead(snapshot, change.payload, 'move');
+    case 'move_item_to_panel': {
+      const filed = filedAhead(snapshot, change.payload, 'move');
+      // The parents it leaves in the same change, each with its row gone and its counts shrunk (issue 1859). A copy
+      // that never fetched them has no rows to take out.
+      const { itemId, fromParentIds } = change.payload;
+      return children && fromParentIds
+        ? fromParentIds.reduce((drawn, parentId) => children!.takenOut(drawn, { ...change.payload, parentId, childId: itemId }), filed)
+        : filed;
+    }
     case 'add_item_to_panel':
       return filedAhead(snapshot, change.payload, 'add');
     case 'remove_item_from_panel':

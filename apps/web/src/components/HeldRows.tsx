@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { childrenOf, dayOf, isLater, itemLabel, panelTakesItems, uuidv7, type Item } from '@cockpit/shared';
+import { childrenOf, dayOf, isLater, panelTakesItems, type Item } from '@cockpit/shared';
 import { useSendCommand } from '../api/queries';
-import { putCardsBackAfter } from '../whiteboardQuestion';
+import { takeOutOffering } from '../draggingOut';
 import { useSnapshot } from '../api/useSnapshot';
 import { useUndo } from '../undo';
 import { useUnfolded } from '../unfoldedParents';
@@ -49,18 +49,7 @@ export default function HeldRows({
   const send = useSendCommand();
   const offerToUndo = useUndo();
   /** Takes a child out of this parent, and this one alone, with Undo putting it back in. */
-  const takeOut = (item: Item) => {
-    const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
-    const answer = send({ name: 'remove_child', payload: { ...envelope(), parentId: parent.id, childId: item.id } });
-    offerToUndo({
-      what: `“${itemLabel(item)}” taken out of ${itemLabel(parent)}`,
-      unlessRefused: answer,
-      // Then any cards *Take off both* took with it, as it went to the Inbox.
-      undo: putCardsBackAfter(send, workspaceId, [answer], () =>
-        send({ name: 'add_children', payload: { ...envelope(), parentId: parent.id, childIds: [item.id] } }),
-      ),
-    });
-  };
+  const takeOut = (item: Item) => void takeOutOffering({ workspaceId, send, offerToUndo }, parent, item);
   if (!unfolded || held.length === 0) return null;
   return (
     // In columns the parent's own cell holds them (`rowFor` in `ItemList`), so they sit in its column.

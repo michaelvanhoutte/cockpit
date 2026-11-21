@@ -711,12 +711,62 @@ test.describe('Panels', () => {
       await expect(topLevel).toHaveCount(1);
       await expect(topLevel).toContainText(chapter);
 
-      const filedAgain = answerTo(page, 'add_item_to_panel');
+      // One change that files it again and takes it out of the new parent (issue 1859).
+      const filedAgain = answerTo(page, 'move_item_to_panel');
       await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
       expect((await filedAgain).status()).toBe(200);
       await expect(inside).toHaveCount(0);
       await expect(topLevel).toHaveCount(2);
       await expect.poll(() => itemsOn(page, panel)).toEqual([storm, chapter]);
+    });
+  });
+
+  /**
+   * "Drag to nest in Panels and the Inbox" (issue 1859): dragging a child out of its parent onto its Panel's own
+   * rows is a drag, which exists only in a browser. Where each landing goes and what Undo sends are
+   * apps/web/tests/unit/components/ItemList.test.tsx's and puttingBack.test.ts's. Desktop only, as the drag above.
+   */
+  test.describe('a child dragged out of its parent onto its own Panel’s rows is taken out of it', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('becomes a top-level row of the Panel, the parent’s count drops by one, and Undo puts it back inside', async ({
+      page,
+      isMobile,
+    }) => {
+      const panel = uniqueTitle('Falcon');
+      const [storm, chapter, ferry] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4'), uniqueTitle('Ferry scene')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [storm, chapter, ferry]);
+      });
+      const region = page.getByRole('region', { name: panel });
+      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
+      const inside = region.locator('[data-child-rows] [data-item-row]');
+      const put = answerTo(page, 'put_inside');
+      const target = await itemRow(page, chapter).boundingBox();
+      await itemRow(page, storm).dragTo(itemRow(page, chapter), { targetPosition: { x: target!.width / 2, y: target!.height / 2 } });
+      expect((await put).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+      await expect(itemRow(page, chapter)).toContainText('0 of 1 done');
+
+      // Out again, onto the gap before the other row.
+      const out = answerTo(page, 'move_item_to_panel');
+      // The child's row is the one with a parent's rows around it, so it is found by its own marker.
+      const child = region.locator('[data-item-row]').filter({ hasText: storm });
+      const other = region.locator('[data-item-row]').filter({ hasText: ferry });
+      const at = await other.boundingBox();
+      // An eighth into the row, inside the outer quarter that is the gap before it.
+      await child.dragTo(other, { targetPosition: { x: at!.width / 2, y: at!.height / 8 } });
+      expect((await out).status()).toBe(200);
+      await expect(inside).toHaveCount(0);
+      await expect(topLevel).toHaveCount(3);
+      await expect(itemRow(page, chapter)).not.toContainText('of 1 done');
+
+      const back = answerTo(page, 'put_inside');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await back).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
     });
   });
 

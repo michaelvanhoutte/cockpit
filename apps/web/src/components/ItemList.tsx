@@ -18,6 +18,8 @@ import {
   itemsOnPanel,
   holdsItems,
   parentIdsOf,
+  ancestorIdsOf,
+  childIdsOf,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
 import {
@@ -42,12 +44,13 @@ import {
   itemInTheAir,
   landItem,
   panelLiftedFrom,
+  parentLiftedFrom,
   selectionCarried,
   selectionCarriedAcross,
   type SelectionInTheAir,
 } from '../itemInTheAir';
 import { columnsStyle, landingOnRow } from '../panelColumns';
-import { fetchedChunk, filedOrderOnPanel, orderWithItemAt } from '../filing';
+import { fetchedChunk, filedLeavingParents, filedOrderOnPanel, orderWithItemAt } from '../filing';
 import { alsoShownOn } from '../filters';
 import { useFilteredDashboardIds } from '../dashboardFilter';
 import { useOpenItem } from '../itemForm';
@@ -453,6 +456,11 @@ export function ItemList({
      * (issue 923).
      */
     leaving?: string,
+    /**
+     * The parents it is dragged out of, which the same change takes it out of ("Drag to nest in Panels and the
+     * Inbox", issue 1859); it then comes off no Panel but `leaving`.
+     */
+    outOf: readonly string[] = [],
   ) => {
     const before = whereItIs(item);
     // Which workspace the move is made in - this one, unless the picker chose
@@ -492,18 +500,26 @@ export function ItemList({
     // sent, and a refusal is said above the rows once it is back.
     setMoving(null);
     setAsking(null);
-    const answer = file({
-      name: 'move_item_to_panel',
-      payload: {
-        commandId: uuidv7(),
-        issuedAt: new Date().toISOString(),
-        workspaceId: inWorkspace,
-        itemId: item.id,
-        panelId,
-        order,
-        ...(leaving && panelId !== null ? { fromPanelIds: [leaving] } : {}),
-      },
-    });
+    // The places inside the parents it leaves, as they stand now: what Undo puts it back into.
+    const rows = data?.children ?? [];
+    const leftInside = panelId === null ? [] : outOf.filter((parentId) => rows.some((row) => row.parentId === parentId && row.childId === item.id));
+    const wasInside = leftInside.map((parentId) => ({ parentId, was: childIdsOf(rows, parentId) }));
+    const answer = file(
+      leftInside.length > 0
+        ? filedLeavingParents({ workspaceId: inWorkspace, itemId: item.id, panelId: panelId!, order, parents: leftInside, comingFrom: leaving })
+        : {
+            name: 'move_item_to_panel',
+            payload: {
+              commandId: uuidv7(),
+              issuedAt: new Date().toISOString(),
+              workspaceId: inWorkspace,
+              itemId: item.id,
+              panelId,
+              order,
+              ...(leaving && panelId !== null ? { fromPanelIds: [leaving] } : {}),
+            },
+          },
+    );
     // To the Inbox is out of every Item holding it as well, or it would be in
     // no Inbox ("Brainstorming: an Item can't hold other Items", issue 1825).
     const leftParents = panelId === null ? parentIdsOf(data?.children ?? [], item.id) : [];
@@ -552,6 +568,11 @@ export function ItemList({
                 leftParents.length > 0 &&
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
                     loaded.putBackInParents({ workspaceId, send }, item.id, leftParents),
+                  ),
+                // Back inside what a drag out took it from, at its old place.
+                wasInside.length > 0 &&
+                  fetchedChunk(() => import('../puttingBack')).then((loaded) =>
+                    loaded.putBackInParentsAt({ workspaceId, send, latest: latestSnapshot }, item.id, wasInside),
                   ),
               ]),
             ),
@@ -873,7 +894,7 @@ export function ItemList({
    * answer to which of the two was meant ("Ask whether to move an item to a
    * panel or add it to one", issue 142).
    */
-  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null } | null>(null);
+  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null; outOf?: string } | null>(null);
   /**
    * A selection let go over this Panel with rows on other Panels, waiting for
    * the one answer for all of them (issue 1217). `at` is where they land among
@@ -1018,6 +1039,27 @@ export function ItemList({
   };
 
   /**
+   * A child let go among this list's rows, out of the parent it was picked up in (issue 1859). In the Inbox it is
+   * taken out of that parent only. On a Panel it is filed at the gap and taken out in one change, without asking where
+   * the parent is one of this list's own rows, or the keys say; on another Panel it is asked, since leaving it inside
+   * as well is a fair answer too.
+   */
+  const dragOut = (child: Item, parentId: string, keys: DropKeys, gap: number) => {
+    const parent = data?.items.find((one) => one.id === parentId);
+    if (panelId === null) {
+      if (parent) void fetchedChunk(() => import('../draggingOut')).then((loaded) => loaded.takeOutOffering({ workspaceId, send, offerToUndo }, parent, child), (error: unknown) => setFailure({ itemId: child.id, why: error instanceof Error ? error.message : 'That could not be done.' }));
+      return;
+    }
+    // Its parent is one of this list's own rows, or inside one of them, however deep.
+    const rows = data?.children ?? [];
+    const own = items.some((row) => row.id === parentId || ancestorIdsOf(rows, parentId).has(row.id));
+    if (keys.add && !keys.move) return add(child, panelId, gap);
+    if (own || keys.move) return move(child, panelId, gap, undefined, undefined, [parentId]);
+    setFailure(null);
+    setAsking({ item: child, at: gap, from: null, outOf: parentId });
+  };
+
+  /**
    * A row let go over this list.
    *
    * The order sent is the panel's whole arrangement with the item put in the
@@ -1041,6 +1083,13 @@ export function ItemList({
     // the order the panel *holds* happens inside `move`.
     const drawn = items.map((item) => item.id);
     const wasAt = drawn.indexOf(itemId);
+    // A child dragged out of its parent onto this list's own rows leaves that parent (issue 1859).
+    const outOf = heldBy ? null : parentLiftedFrom(itemId);
+    if (outOf !== null) {
+      const child = data?.items.find((one) => one.id === itemId);
+      if (child) dragOut(child, outOf, keys, sorted ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt));
+      return;
+    }
     // A sorted Panel has no place to aim at: a row already on it stays where
     // the sort puts it, and one arriving goes to the top of the order you set,
     // where a menu filing puts it too.
@@ -1560,8 +1609,10 @@ export function ItemList({
               panelName={nameOf(panelId)}
               // Closed by the press, like the picker: the filing is drawn at once, and
               // a refusal is said above the rows once it is back.
-              onMove={() => move(asking.item, panelId, asking.at, undefined, asking.from ?? undefined)}
-              {...(asking.from ? { leaves: nameOf(asking.from) } : {})}
+              onMove={() => move(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [])}
+              {...(asking.from || asking.outOf
+                ? { leaves: asking.outOf ? itemLabel(data?.items.find((one) => one.id === asking.outOf) ?? asking.item) : nameOf(asking.from!) }
+                : {})}
               onAdd={() => add(asking.item, panelId, asking.at)}
               onCancel={() => {
                 // Reset as well as close, for the reason the picker below does: a
