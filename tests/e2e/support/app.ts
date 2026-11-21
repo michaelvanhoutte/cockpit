@@ -1272,21 +1272,27 @@ export async function itemsOn(page: Page, panel: string): Promise<string[]> {
       // In columns each stack is a list of its own, so the DOM reads down one
       // column and then the next. Read as the Panel does: first Item, second,
       // third, round the columns, a parent's unfolded children straight after it.
-      const stacks = new Map<Element, string[][]>();
+      // A Filter panel has one set of columns per group, read one group at a time.
+      const sets = new Map<Element, Map<Element, string[][]>>();
       for (const row of rows) {
-        const stack = row.closest('div[style*="flex"] > ul');
-        if (!stack) continue;
+        const stack = row.closest('[data-column-stack]');
+        const set = stack?.closest('[data-column-stacks]');
+        if (!stack || !set) continue;
+        const stacks = sets.get(set) ?? new Map<Element, string[][]>();
         const units = stacks.get(stack) ?? [];
         // A top-level row starts a unit; a parent's child row joins its parent's.
         if (row.parentElement === stack) units.push([title(row)]);
         else units[units.length - 1]?.push(title(row));
         stacks.set(stack, units);
+        sets.set(set, stacks);
       }
-      if (stacks.size === 0) return rows.map(title);
-      const columns = [...stacks.values()];
+      if (sets.size === 0) return rows.map(title);
       const reading: string[] = [];
-      for (let at = 0; columns.some((units) => at < units.length); at++) {
-        for (const units of columns) if (units[at]) reading.push(...units[at]!);
+      for (const stacks of sets.values()) {
+        const columns = [...stacks.values()];
+        for (let at = 0; columns.some((units) => at < units.length); at++) {
+          for (const units of columns) if (units[at]) reading.push(...units[at]!);
+        }
       }
       return reading;
     });

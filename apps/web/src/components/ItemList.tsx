@@ -1268,12 +1268,12 @@ export function ItemList({
    */
   const drawnInColumns = (list: readonly Item[], draw: (item: Item, at: number) => React.ReactNode) =>
     columnCount > 1 ? (
-      <div style={STACKS_STYLE}>
+      <div style={STACKS_STYLE} data-column-stacks="">
         {dealt(list, columnCount).map((stack, column) =>
           stack.length === 0 ? (
             <div key={column} aria-hidden style={STACK_STYLE} />
           ) : (
-            <ul key={column} role="list" style={STACK_STYLE}>
+            <ul key={column} role="list" style={STACK_STYLE} data-column-stack="">
               {stack.map(({ row: item, at }) => (
                 <Fragment key={item.id}>{draw(item, at)}</Fragment>
               ))}
