@@ -17,8 +17,8 @@ import {
   itemIdsWithRun,
   itemsOnPanel,
   holdsItems,
-  parentIdsOf,
   childIdsOf,
+  parentIdsOf,
   PANEL_COLUMN_WIDTHS,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
@@ -75,7 +75,7 @@ import {
 } from '../selection';
 import { askToShow } from '../showItem';
 import { useUndo } from '../undo';
-import { KeptOnTheWhiteboard, putCardsBackAfter } from '../whiteboardQuestion';
+import { putCardsBackAfter } from '../whiteboardQuestion';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { SelectionBar } from './SelectionBar';
@@ -524,17 +524,13 @@ export function ItemList({
         ...(panelId === null ? {} : outOf.length > 0 ? { fromPanelIds: [leaving ?? panelId], fromParentIds: leftInside } : leaving ? { fromPanelIds: [leaving] } : {}),
       },
     });
-    // To the Inbox is out of every Item holding it as well, or it would be in
-    // no Inbox ("Brainstorming: an Item can't hold other Items", issue 1825).
-    const leftParents = panelId === null ? parentIdsOf(data?.children ?? [], item.id) : [];
-    const takenOut =
-      leftParents.length > 0
-        ? fetchedChunk(() => import('../puttingBack')).then((loaded) => loaded.takeOutOfParents({ workspaceId, send }, item.id, leftParents))
-        : null;
-    // Kept on a whiteboard at "Take it off there too?": the move off its Panels goes back too, so Cancel changes nothing.
-    takenOut?.catch((failure: unknown) => {
-      if (failure instanceof KeptOnTheWhiteboard && !decides) void putItBackOn(item, before);
-    });
+    // To the Inbox is out of every Item holding it as well, which the move does
+    // itself ("Brainstorming: an Item can't hold other Items", issue 1825):
+    // each parent with its whole order as it stands now, for Undo to put it back where it was.
+    const leftParents =
+      panelId === null
+        ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
+        : [];
     // Remembered only once it has happened: a panel a move was refused for is
     // not a panel you have been filing into.
     answer.then(
@@ -552,8 +548,7 @@ export function ItemList({
     if (!decides) void import('../puttingBack').catch(() => {});
     offerToUndo({
       what: `“${itemLabel(item)}” moved to ${nameOf(panelId)}`,
-      // Taken out of a parent too, or the bar would say it is somewhere it is not.
-      unlessRefused: takenOut ? Promise.all([answer, takenOut]) : answer,
+      unlessRefused: answer,
       // The title is what the bar shortens, never where it went.
       split: { title: `“${itemLabel(item)}”`, rest: ` moved to ${nameOf(panelId)}` },
       // Every panel it was on, not the first of them: the move above may
@@ -566,7 +561,7 @@ export function ItemList({
         ? {}
         : {
             // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
-            undo: putCardsBackAfter(send, inWorkspace, takenOut ? [answer, takenOut] : [answer], () =>
+            undo: putCardsBackAfter(send, inWorkspace, [answer], () =>
               wasInside.length > 0
                 ? // Inside its parents first, then off only the Panel it landed on: never through the Inbox.
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
@@ -577,10 +572,11 @@ export function ItemList({
                     }),
                   )
                 : Promise.all([
-                putItBackOn(item, before),
+                // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+                (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
                 leftParents.length > 0 &&
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
-                    loaded.putBackInParents({ workspaceId, send }, item.id, leftParents),
+                    loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
                   ),
               ]),
             ),

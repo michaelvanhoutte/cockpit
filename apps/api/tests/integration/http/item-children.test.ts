@@ -10,7 +10,6 @@ import {
   WORKSPACE_ID,
   alsoWorkspaces,
   asUser,
-  givePanelItsItemFromBefore,
   inTheStore,
   seedRegister,
   startFromEmpty,
@@ -103,7 +102,7 @@ async function whereAnAppSees(token: string, text: string): Promise<string> {
   return /^Where: (.*)$/m.exec(result.content[0]!.text)?.[1] ?? '';
 }
 
-/** What is filed on a Panel, written the way only a filing is: the Panel's own filings and nothing under its Item. */
+/** An Item filed on a Panel at a position, written into its filings directly. */
 async function filedOnlyOnThePanel(panelId: string, itemId: string, position: number): Promise<void> {
   await inTheStore((sql) =>
     sql.exec(
@@ -117,26 +116,6 @@ async function filedOnlyOnThePanel(panelId: string, itemId: string, position: nu
   );
 }
 
-/**
- * A live row under the live Item an older release gave a Panel, with no filing
- * beside it: what a release promoted back past "Brainstorming: Panels still
- * carry a hidden Item each" (issue 1833) could leave, which no read follows.
- */
-async function keptOnlyUnderThePanel(panelId: string, itemId: string, position: number): Promise<void> {
-  await inTheStore((sql) => {
-    givePanelItsItemFromBefore(sql, panelId, { live: true });
-    sql.exec(
-      `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
-       VALUES (?, (SELECT item_id FROM panels WHERE id = ?), ?, ?, ?)`,
-      ACCOUNT_NAME,
-      panelId,
-      itemId,
-      position,
-      daysAgo(0),
-    );
-  });
-}
-
 async function fileOn(panelId: string, itemId: string) {
   return send('move_item_to_panel', { itemId, panelId, order: [itemId] });
 }
@@ -145,10 +124,9 @@ describe('Inbox', () => {
   /**
    * "Brainstorming: a Panel is an Item nobody can open" (issue 1846): filed on
    * a Panel is read from the Panel's filings, inside an Item from the rows of
-   * Items alone. The last two cases, which hold a filing with no row under the
-   * Panel's own Item or the reverse, are written into the store directly.
+   * Items alone.
    */
-  describe('the Inbox holds exactly the open Items filed on no live Panel and inside no live Item, wherever it is read', () => {
+  describe('the Inbox holds exactly the open Items filed on no live Panel and inside no open Item, wherever it is read', () => {
     it.each([
       {
         situation: 'filed on a live Panel',
@@ -183,14 +161,45 @@ describe('Inbox', () => {
         where: /^Workspace 1 ▸ Inbox$/,
       },
       {
-        situation: 'filed on a live Panel with nothing recorded under its own Item',
-        arrange: async (itemId: string) => filedOnlyOnThePanel(await aPanel('Scenes'), itemId, 0),
-        inTheInbox: false,
-        where: /▸ Scenes$/,
+        situation: 'inside a finished Item only',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3');
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true })).status).toBe(200);
+        },
+        inTheInbox: true,
+        where: /^Workspace 1 ▸ Inbox$/,
       },
       {
-        situation: 'recorded under a live Panel’s own Item by an older release, but filed on none',
-        arrange: async (itemId: string) => keptOnlyUnderThePanel(await aPanel('Scenes'), itemId, 0),
+        situation: 'inside a finished Item and an open one',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3');
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await putInside(await anItem('The book'), itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true })).status).toBe(200);
+        },
+        inTheInbox: false,
+        where: /^Workspace 1 ▸ inside The book$/,
+      },
+      {
+        situation: 'inside an Item finished and then reopened',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3');
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true })).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: false })).status).toBe(200);
+        },
+        inTheInbox: false,
+        where: /^Workspace 1 ▸ inside Chapter 3$/,
+      },
+      {
+        situation: 'inside only an Item finished more than a day ago, which the Workspace no longer reads',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3', daysAgo(3));
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true }, daysAgo(2))).status).toBe(200);
+          expect((await snapshot()).items.some((item) => item.id === chapter)).toBe(false);
+        },
         inTheInbox: true,
         where: /^Workspace 1 ▸ Inbox$/,
       },
@@ -205,18 +214,6 @@ describe('Inbox', () => {
       expect(await whereAnAppSees(token, 'storm')).toMatch(where);
     });
 
-    it('never holds a Panel’s own Item', async () => {
-      const { token } = await connected();
-      const panelId = await aPanel('Characters');
-      // Live, as a release promoted back past "Brainstorming: Panels still carry a hidden Item each" (issue 1833) makes it.
-      await inTheStore((sql) => givePanelItsItemFromBefore(sql, panelId, { live: true }));
-
-      const read = await snapshot();
-      expect(read.items.some((item) => item.id === panelId)).toBe(false);
-      expect(await inTheStoresInbox(panelId)).toBe(false);
-      expect(await whereAnAppSees(token, 'characters')).toBe('');
-    });
-
     it('leaves out an Item finished with no parent', async () => {
       const done = await anItem('Book the ferry');
       expect((await send('set_done', { itemId: done, done: true })).status).toBe(200);
@@ -225,37 +222,91 @@ describe('Inbox', () => {
       expect(await inTheStoresInbox(done)).toBe(false);
     });
   });
+
+  /**
+   * "Move to… Inbox leaves an Item inside its parent Items" (issue 1847): the
+   * move itself takes it out, so it lands in the Inbox whoever sends it. Asked
+   * about its cards as the Inbox Item it becomes: whiteboard.test.ts.
+   */
+  describe('an Item moved to the Inbox is in it, out of every Item that held it', () => {
+    const toTheInbox = (itemId: string) => send('move_item_to_panel', { itemId, panelId: null, order: [] });
+    const toTheInboxFromAConnectedApp = async (itemId: string) => {
+      const { token } = await connected();
+      const answer = await mcp(token, 'tools/call', { name: 'update_item', arguments: { id: itemId, move_to_panel: 'Inbox' } });
+      const { result } = (await answer.json()) as { result: { isError?: boolean } };
+      expect(result.isError).toBeFalsy();
+    };
+
+    it.each([
+      { situation: 'a child of one Item, moved in the app', parents: 1, move: toTheInbox },
+      { situation: 'a child of two Items, moved in the app', parents: 2, move: toTheInbox },
+      { situation: 'a child of one Item, sent to the Inbox by a connected app naming no Panels', parents: 1, move: toTheInboxFromAConnectedApp },
+    ])('$situation', async ({ parents, move }) => {
+      const storm = await anItem('Storm scene');
+      const ferry = await anItem('Ferry scene');
+      const holding: string[] = [];
+      for (let n = 0; n < parents; n += 1) {
+        const parentId = await anItem(`Chapter ${n + 3}`);
+        expect((await putInside(parentId, storm, ferry)).status).toBe(200);
+        holding.push(parentId);
+      }
+
+      await move(storm);
+
+      expect(await inTheAppsInbox(storm)).toBe(true);
+      expect(await inTheStoresInbox(storm)).toBe(true);
+      const read = await snapshot();
+      for (const parentId of holding) {
+        expect((read.children ?? []).filter((row) => row.parentId === parentId).map((row) => row.childId)).toEqual([ferry]);
+        expect(read.items.find((item) => item.id === parentId)).toMatchObject({ childrenCount: 1 });
+      }
+    });
+
+    it('stays in the Inbox when an Item it was inside, dismissed at the time, is brought back', async () => {
+      const [open, dismissed] = [await anItem('Chapter 3'), await anItem('Chapter 4')];
+      const storm = await anItem('Storm scene');
+      expect((await putInside(open, storm)).status).toBe(200);
+      expect((await putInside(dismissed, storm)).status).toBe(200);
+      expect((await send('set_dismissed', { itemId: dismissed, dismissed: true })).status).toBe(200);
+      expect((await toTheInbox(storm)).status).toBe(200);
+
+      expect((await send('set_dismissed', { itemId: dismissed, dismissed: false })).status).toBe(200);
+
+      expect(await inTheAppsInbox(storm)).toBe(true);
+      expect(await inTheStoresInbox(storm)).toBe(true);
+      expect((await snapshot()).items.find((item) => item.id === dismissed)).toMatchObject({ childrenCount: 0 });
+    });
+
+    it('takes nothing more out when the app asks it out of its parent after the move', async () => {
+      const chapter = await anItem('Chapter 3');
+      const storm = await anItem('Storm scene');
+      expect((await putInside(chapter, storm)).status).toBe(200);
+      expect((await toTheInbox(storm)).status).toBe(200);
+      const before = await snapshot();
+
+      const res = await send('remove_child', { parentId: chapter, childId: storm });
+
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { applied: boolean }).applied).toBe(false);
+      const after = await snapshot();
+      expect(after.children).toEqual(before.children);
+      expect(after.items).toEqual(before.items);
+    });
+  });
 });
 
 describe('Panels', () => {
   /**
    * A Panel holds what is filed on it and is never an Item ("Brainstorming: a
-   * Panel is an Item nobody can open", issue 1846). The rows an older release
-   * wrote under its own Item are read by nothing, so a case holding one of the
-   * pair without the other is written into the store directly.
+   * Panel is an Item nobody can open", issue 1846); the filings are written into
+   * the store directly, out of the order they were made in.
    */
-  describe('a Panel shows what is filed on it, never what an older release recorded under its own Item', () => {
-    it.each([
-      { situation: 'filed on it, never recorded under it', write: filedOnlyOnThePanel, onThePanel: true },
-      { situation: 'recorded under it, never filed on it', write: keptOnlyUnderThePanel, onThePanel: false },
-    ])('an Item $situation', async ({ write, onThePanel }) => {
-      const panelId = await aPanel('Scenes');
-      const storm = await anItem('Storm scene');
-
-      await write(panelId, storm, 0);
-
-      const read = await snapshot();
-      expect(read.filings.some((filing) => filing.panelId === panelId && filing.itemId === storm)).toBe(onThePanel);
-      expect((read.children ?? []).some((row) => row.childId === storm)).toBe(false);
-    });
-
+  describe('a Panel shows what is filed on it in its filings’ order', () => {
     it('keeps the order its filings hold, which a move’s order is checked against', async () => {
       const panelId = await aPanel('Scenes');
-      const [storm, ferry, kept] = [await anItem('Storm scene'), await anItem('Ferry scene'), await anItem('Kept scene')];
+      const [storm, ferry] = [await anItem('Storm scene'), await anItem('Ferry scene')];
       await filedOnlyOnThePanel(panelId, storm, 1);
       await filedOnlyOnThePanel(panelId, ferry, 0);
-      // Recorded under the Panel alone, first in that order: a move need not name it.
-      await keptOnlyUnderThePanel(panelId, kept, 0);
       const order = async () => (await snapshot()).filings.filter((filing) => filing.panelId === panelId).map((filing) => filing.itemId);
       expect(await order()).toEqual([ferry, storm]);
 

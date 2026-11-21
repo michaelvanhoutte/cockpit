@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkspaceSnapshot } from '@cockpit/shared';
+import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
-import { putBackFromACombine, putBackFromARowDrop, putBackAfterDragOut, putBackInParentsAt, type RowDropWas } from '../../src/puttingBack';
+import {
+  putBackAfterDragOut,
+  putBackFromACombine,
+  putBackFromARowDrop,
+  putBackInParentsAt,
+  putItBackOn,
+  putSeveralBack,
+  putSeveralBackInParents,
+  type RowDropWas,
+} from '../../src/puttingBack';
 
 /**
  * F1: what Undo sends for a drop onto a row, which puts back both halves
@@ -146,6 +155,93 @@ describe('Panels', () => {
         payload: { itemId: STORM, panelId: SCENES, order: [STORM, CHAPTER_4], fromParentIds: [CHAPTER_4] },
       });
       expect(sent.at(-1)).toMatchObject({ payload: { itemId: CHAPTER_4, dismissed: true } });
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('Undo of a filing puts an Item that was on no Panel back on none, leaving the Items holding it', () => {
+    const latestWith = (children: WorkspaceSnapshot['children']) => ({
+      workspaceId: 'ws-work',
+      latest: () => Promise.resolve({ items: [], panels: [], children, filings: [{ panelId: SCENES, itemId: STORM, position: 0 }] } as unknown as WorkspaceSnapshot),
+    });
+
+    it.each([
+      { situation: 'inside an Item: taken off the Panel, and still inside it', children: [{ parentId: CHAPTER_3, childId: STORM, position: 0 }], sends: [{ name: 'remove_item_from_panel', payload: { itemId: STORM, panelId: SCENES } }] },
+      { situation: 'inside no Item: moved to the Inbox', children: [], sends: [{ name: 'move_item_to_panel', payload: { itemId: STORM, panelId: null, order: [] } }] },
+    ])('$situation', async ({ children, sends }) => {
+      const sent: CommandArgs[] = [];
+      const send = (change: CommandArgs) => {
+        sent.push(change);
+        return Promise.resolve({ ok: true, applied: true });
+      };
+
+      await putItBackOn({ ...latestWith(children), send }, { id: STORM } as Item, []);
+      expect(sent).toMatchObject(sends);
+
+      sent.length = 0;
+      await putSeveralBack({ ...latestWith(children), send }, [{ id: STORM } as Item], new Map());
+      expect(sent).toMatchObject(sends);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('Undo of a move to the Inbox puts an Item back inside each parent where it was', () => {
+    const X = 'i-x';
+    /** Undo against a copy that draws each put-back the moment it is handed over, as the screen does. */
+    async function undo(holds: Record<string, string[]>, left: { childId: string; parents: { parentId: string; was: string[] }[] }[]) {
+      const sent: CommandArgs[] = [];
+      const rows = () =>
+        Object.entries(holds).flatMap(([parentId, ids]) => ids.map((childId, position) => ({ parentId, childId, position })));
+      await putSeveralBackInParents(
+        {
+          workspaceId: 'ws-work',
+          send: (change) => {
+            sent.push(change);
+            if (change.name === 'put_inside') holds[change.payload.parentId] = [...change.payload.order];
+            return Promise.resolve({ ok: true, applied: true });
+          },
+          latest: () => Promise.resolve({ items: [], filings: [], panels: [], children: rows() } as unknown as WorkspaceSnapshot),
+        },
+        left,
+      );
+      return sent;
+    }
+
+    it.each([
+      {
+        situation: 'one Item, at its old place rather than at the end',
+        holds: { [CHAPTER_3]: [FERRY] },
+        left: [{ childId: STORM, parents: [{ parentId: CHAPTER_3, was: [STORM, FERRY] }] }],
+        orders: [[STORM, FERRY]],
+      },
+      {
+        situation: 'one Item in each of two parents',
+        holds: { [CHAPTER_3]: [FERRY], [CHAPTER_4]: [X] },
+        left: [{ childId: STORM, parents: [{ parentId: CHAPTER_3, was: [FERRY, STORM] }, { parentId: CHAPTER_4, was: [STORM, X] }] }],
+        orders: [[FERRY, STORM], [STORM, X]],
+      },
+      {
+        situation: 'two Items into one parent, the second ordered with the first already back',
+        holds: { [CHAPTER_3]: [X] },
+        left: [
+          { childId: STORM, parents: [{ parentId: CHAPTER_3, was: [STORM, X, FERRY] }] },
+          { childId: FERRY, parents: [{ parentId: CHAPTER_3, was: [STORM, X, FERRY] }] },
+        ],
+        orders: [[STORM, X], [STORM, X, FERRY]],
+      },
+      {
+        situation: 'one Item into a parent that gained another since, which goes after it',
+        holds: { [CHAPTER_3]: [FERRY, X] },
+        left: [{ childId: STORM, parents: [{ parentId: CHAPTER_3, was: [STORM, FERRY] }] }],
+        orders: [[STORM, FERRY, X]],
+      },
+    ])('$situation', async ({ holds, left, orders }) => {
+      const sent = await undo(holds, left);
+
+      expect(sent.map((change) => change.name)).toEqual(orders.map(() => 'put_inside'));
+      expect(sent.map((change) => (change.payload as { order: string[] }).order)).toEqual(orders);
     });
   });
 });

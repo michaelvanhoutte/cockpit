@@ -33,7 +33,7 @@ import { swatchSchema } from './domain/swatches.js';
 /**
  * place_card — an Item dragged onto a Dashboard's board becomes a card there.
  * Refused for an Item in the Inbox, which has to be filed on a Panel or put
- * inside an Item first, and for a Panel's own Item. An Item already on that
+ * inside an Item first. An Item already on that
  * board keeps the card it has: nothing is written, and the answer is not
  * applied. Files nothing.
  */

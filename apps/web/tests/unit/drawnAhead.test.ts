@@ -231,6 +231,7 @@ describe('Item editing', () => {
 const WORK = 'ws-work';
 const FALCON = 'p-falcon';
 const ANNA = 'p-anna';
+const PARENT = '11111111-1111-7111-8111-000000000003';
 
 /** A Workspace with these Items and filings, each filing as `[panel, item]` in the order the Panel holds them. */
 const filedWorkspace = (items: Item[], filings: [string, string][], id = WORK): WorkspaceSnapshot =>
@@ -299,6 +300,25 @@ describe('Panels', () => {
       for (const [panelId, order] of Object.entries(expected)) expect(orderOn(drawn, panelId)).toEqual(order);
       // The copy the server sent is as it was.
       expect(copy.filings).toHaveLength(from.length);
+    });
+
+    it.each([
+      { situation: 'a move to the Inbox takes it out of every Item holding it, each counting one fewer', to: null, order: [], held: [], counts: [0, 1] },
+      { situation: 'a move to a Panel leaves it inside them', to: FALCON, order: [BART], held: [BART, BART], counts: [1, 2] },
+    ])('$situation', ({ to, order, held, counts }) => {
+      const copy = {
+        ...filedWorkspace([anItem(BART), anItem(LISA, { childrenCount: 1 }), anItem(PARENT, { childrenCount: 2 })], [[ANNA, BART]]),
+        children: [
+          { parentId: LISA, childId: BART, position: 0 },
+          { parentId: PARENT, childId: BART, position: 0 },
+          { parentId: PARENT, childId: LISA, position: 1 },
+        ],
+      } as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(copy, move(to, order));
+
+      expect(drawn.children!.filter((row) => row.parentId !== PARENT || row.childId !== LISA).map((row) => row.childId)).toEqual(held);
+      expect([read(drawn, LISA)?.childrenCount, read(drawn, PARENT)?.childrenCount]).toEqual(counts);
     });
 
     it('settles an Item that belonged to no Workspace in the Workspace it is filed in', () => {

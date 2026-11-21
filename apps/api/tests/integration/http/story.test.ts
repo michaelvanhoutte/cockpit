@@ -230,6 +230,39 @@ describe('Triage', () => {
       expect(rewrites()[0]).toMatchObject({ itemId: parentId });
     });
 
+    it('queues one when a connected app moves a child to the Inbox over MCP', async () => {
+      const parentId = await aParent();
+      const child = await aNote();
+      await addChildren(parentId, [child]);
+      await untilRewrites(1);
+      held = [];
+      const { token } = await connected();
+
+      expect((await mcp(token, 'tools/call', { name: 'update_item', arguments: { id: child, move_to_panel: 'Inbox' } })).status).toBe(200);
+
+      await untilRewrites(1);
+      expect(rewrites()[0]).toMatchObject({ itemId: parentId });
+    });
+
+    it('queues one when Undo of a move to the Inbox puts a child back in its parent, and none for a reorder', async () => {
+      const parentId = await aParent();
+      const [a, b] = [await aNote('Alpha'), await aNote('Bravo')];
+      await addChildren(parentId, [a, b]);
+      await untilRewrites(1);
+      expect((await postChange('move_item_to_panel', { ...envelope(), itemId: a, panelId: null, order: [] })).status).toBe(200);
+      await untilRewrites(2);
+      held = [];
+
+      expect((await postChange('put_inside', { ...envelope(), parentId, childIds: [a], order: [a, b], leaves: [] })).status).toBe(200);
+      await untilRewrites(1);
+      expect(rewrites()[0]).toMatchObject({ itemId: parentId });
+      held = [];
+
+      expect((await postChange('put_inside', { ...envelope(), parentId, childIds: [b], order: [b, a], leaves: [] })).status).toBe(200);
+      await settled();
+      expect(rewrites()).toEqual([]);
+    });
+
     it('refuses to write a story for an Item that holds nothing, and queues nothing', async () => {
       const leaf = await aNote('A note with nothing under it');
 

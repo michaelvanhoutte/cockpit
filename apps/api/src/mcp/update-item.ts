@@ -122,7 +122,7 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
       'Give a field empty or null to clear it, except status.',
       'A title, next action or description you set becomes the user\'s own text, and Cockpit stops proposing one.',
       'Setting a pulled Gmail or Outlook item to done or to do puts its label or star back or takes it off at the source.',
-      'Panels: add_panels files it on more Panels, remove_panels takes it off some, and move_to_panel takes it off every Panel and puts it on one, or on "Inbox" for none; each puts it on top. Do not combine move_to_panel with the other two.',
+      'Panels: add_panels files it on more Panels, remove_panels takes it off some, and move_to_panel takes it off every Panel and puts it on one, or "Inbox" takes it off every Panel and out of every item holding it; each puts it on top. Do not combine move_to_panel with the other two.',
       `Panels that take items: ${describePanels(catalogue)}. A Panel is named as above, in any case, within the item's workspace; where several share a name, write Dashboard ▸ Panel. An item no workspace has been chosen for may go on a Panel of any workspace, which then becomes its workspace.`,
       'Files: add_files attaches files, each with its contents as base64 (at most 10 MB together per call), and remove_files takes files off by the names find_items shows; a name two files share is refused, and the user removes one in the app.',
       'A dismissed item must be restored with restore_item first.',
@@ -180,13 +180,13 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
           type: ['array', 'null'],
           items: panelNames('A Panel to take the item off.'),
           maxItems: MOST_PANELS_NAMED,
-          description: 'Panels to take the item off, by name. With none left, and inside no other item, it is in the Inbox.',
+          description: 'Panels to take the item off, by name. With none left, and inside no open item, it is in the Inbox.',
         },
         move_to_panel: {
           type: ['string', 'null'],
           // Null is no move, as for `priority`; a Panel called Inbox is not listed twice, since "Inbox" always means the Inbox.
           ...(namesLeftOut(catalogue) ? {} : { enum: [...new Set([...names.filter((name) => foldName(name) !== foldName(INBOX)), INBOX]), null] }),
-          description: 'One Panel to move the item to, by name, off every Panel it is on and on top of this one; "Inbox" takes it off them all.',
+          description: 'One Panel to move the item to, by name, off every Panel it is on and on top of this one; "Inbox" takes it off them all and out of every item holding it.',
         },
         add_files: ADD_FILES_SCHEMA,
         remove_files: {
@@ -365,7 +365,7 @@ export function readFieldArgs(
 export interface PanelsAsked {
   add: string[];
   remove: string[];
-  /** A Panel's name, or `Inbox` to take it off every Panel; absent to leave where it is. */
+  /** A Panel's name, or `Inbox` to take it off every Panel and out of every Item holding it; absent to leave where it is. */
   moveTo?: string;
 }
 
@@ -421,7 +421,7 @@ function asText(
 export interface PanelsResolved {
   add: PanelChoice[];
   remove: PanelChoice[];
-  /** One Panel, or `inbox` to take it off every one; absent to leave it be. */
+  /** One Panel, or `inbox` to take it off every one and out of every Item holding it; absent to leave it be. */
   moveTo?: PanelChoice | 'inbox';
 }
 

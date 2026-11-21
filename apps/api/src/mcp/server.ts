@@ -460,6 +460,12 @@ async function update(
   if (!plan.steps.length) return describeUpdate(title, read.fields, plan, null, linkTo(item.workspaceId));
 
   const applied = await account.applyChanges(plan.steps.map((step) => step.change));
+  // The stories a change asks for, as the app's own route asks them (`change`, http/app.ts): a move to the Inbox takes
+  // the Item out of every Item holding it.
+  for (const result of applied.results) {
+    for (const itemId of result.rewriteStoryOf ?? []) ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId));
+    for (const itemId of result.storyAskedOf ?? []) ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId, { anyway: true }));
+  }
   // A text written here is queued for the same follow-up work the form's edit
   // queues (duplicate mark, meaning, Claude's proposal), once it was applied.
   const wroteTexts = plan.steps.some(

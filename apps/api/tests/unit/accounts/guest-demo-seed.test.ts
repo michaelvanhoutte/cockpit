@@ -62,8 +62,7 @@ interface WrittenItem {
 
 function itemsWritten(statements: readonly Statement[]): WrittenItem[] {
   return statements
-    // The demonstration's own, not the Items its Panels become after it (issue 1824).
-    .filter((one) => one.sql.includes('INSERT INTO items ') && !one.sql.includes('FROM panels p JOIN dashboards d'))
+    .filter((one) => one.sql.includes('INSERT INTO items '))
     .map((one) => {
       const p = one.params!;
       return {
