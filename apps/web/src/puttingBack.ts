@@ -160,13 +160,19 @@ export async function takeOffAgain(d: Putting, items: readonly Item[], panelId: 
   );
 }
 
+/** A parent an Item left, with its whole order as it stood before: where Undo puts the Item back. */
+export interface LeftParent {
+  parentId: string;
+  was: readonly string[];
+}
+
 /**
  * Takes an Item moved to the Inbox out of every Item holding it, or it would
  * be in no Inbox ("Brainstorming: an Item can't hold other Items", issue 1825);
  * here rather than in the list, so it is fetched with the move's Undo.
  */
-export async function takeOutOfParents(d: Pick<Putting, 'workspaceId' | 'send'>, childId: string, parentIds: readonly string[]): Promise<unknown[]> {
-  const sends = parentIds.map((parentId) =>
+export async function takeOutOfParents(d: Putting, childId: string, parents: readonly LeftParent[]): Promise<unknown[]> {
+  const sends = parents.map(({ parentId }) =>
     d.send({ name: 'remove_child', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId, parentId, childId } }),
   );
   const settled = await Promise.allSettled(sends);
@@ -175,7 +181,7 @@ export async function takeOutOfParents(d: Pick<Putting, 'workspaceId' | 'send'>,
     // Kept on a whiteboard at "Take it off there too?": back inside the parents it did leave, so Cancel changes nothing.
     if (refused.reason instanceof KeptOnTheWhiteboard) {
       // Its own refusal is not this change's: the Kept is what the caller has to hear.
-      await putBackInParents(d, childId, parentIds.filter((_, at) => settled[at]!.status === 'fulfilled')).catch(() => {});
+      await putBackInParents(d, childId, parents.filter((_, at) => settled[at]!.status === 'fulfilled')).catch(() => {});
     }
     throw refused.reason;
   }
@@ -183,13 +189,40 @@ export async function takeOutOfParents(d: Pick<Putting, 'workspaceId' | 'send'>,
   return Promise.all(sends);
 }
 
-/** Puts it back inside each of them: the other half of the move's Undo. */
-export function putBackInParents(d: Pick<Putting, 'workspaceId' | 'send'>, childId: string, parentIds: readonly string[]): Promise<void> {
-  return allBack(
-    parentIds.map((parentId) =>
-      d.send({ name: 'add_children', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId, parentId, childIds: [childId] } }),
-    ),
-  );
+/** Puts it back inside each of them where it was: the other half of the move's Undo (`putSeveralBackInParents`). */
+export function putBackInParents(d: Putting, childId: string, parents: readonly LeftParent[]): Promise<void> {
+  return putSeveralBackInParents(d, [{ childId, parents }]);
+}
+
+/**
+ * Puts each Item back inside the parents it left, where it was. **Each
+ * parent's whole order, read from what it holds by then** (the screen's copy,
+ * the puts-back already handed over drawn over it), as a drop's Undo puts a
+ * parent back (`orderBackInto`), so no order is stale half-way through.
+ */
+export async function putSeveralBackInParents(d: Putting, left: readonly { childId: string; parents: readonly LeftParent[] }[]): Promise<void> {
+  const sends: Promise<unknown>[] = [];
+  for (const { childId, parents } of left) {
+    for (const { parentId, was } of parents) {
+      const heldNow = childIdsOf((await d.latest(d.workspaceId)).children ?? [], parentId);
+      const answer = d.send({
+        name: 'put_inside',
+        payload: {
+          commandId: uuidv7(),
+          issuedAt: new Date().toISOString(),
+          workspaceId: d.workspaceId,
+          parentId,
+          childIds: [childId],
+          order: orderBackInto(was, heldNow, [childId]),
+          leaves: [],
+        },
+      });
+      // Never left unhandled, should a later read fail before it is waited on.
+      answer.catch(() => {});
+      sends.push(answer);
+    }
+  }
+  await allBack(sends);
 }
 
 /**

@@ -4373,6 +4373,32 @@ describe('Panels', () => {
       );
     });
 
+    it('puts a child moved to the Inbox back inside the Item holding it where it was, with Undo', async () => {
+      held.mutate = vi.fn();
+      // Taken out as the server does, so the order Undo sends is built from what the parent holds by then.
+      held.send = vi.fn((args: unknown) => {
+        const { name, payload } = args as { name: string; payload: { parentId: string; childId: string } };
+        if (name === 'remove_child') held.children = held.children.filter((row) => !(row.parentId === payload.parentId && row.childId === payload.childId));
+        return Promise.resolve();
+      });
+      const user = await onAPanel();
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
+      await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Inbox/ }));
+      await waitFor(() => expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child' })));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+      await waitFor(() =>
+        expect(held.send).toHaveBeenCalledWith(
+          expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [STORM.id], order: [STORM.id, FERRY.id] }) }),
+        ),
+      );
+      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'add_children' }));
+    });
+
     it('leaves a child inside the Item holding it when its move to the Inbox is refused', async () => {
       // As Cancel at "Take it off there too?" answers: the move changed nothing, so neither may anything after it.
       held.refuses = new KeptOnTheWhiteboard();

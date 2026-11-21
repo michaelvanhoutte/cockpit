@@ -17,6 +17,7 @@ import {
   itemIdsWithRun,
   itemsOnPanel,
   holdsItems,
+  childIdsOf,
   parentIdsOf,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
@@ -509,11 +510,15 @@ export function ItemList({
     // Asked again once it has landed, answering applied:false, and never ahead
     // of it: a move held at "Take it off there too?" must leave its parents as
     // they are, so Cancel changes nothing.
-    const leftParents = panelId === null ? parentIdsOf(data?.children ?? [], item.id) : [];
+    // Each with its whole order as it stands now, for Undo to put it back where it was.
+    const leftParents =
+      panelId === null
+        ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
+        : [];
     const takenOut =
       leftParents.length > 0
         ? answer.then(
-            () => fetchedChunk(() => import('../puttingBack')).then((loaded) => loaded.takeOutOfParents({ workspaceId, send }, item.id, leftParents)),
+            () => fetchedChunk(() => import('../puttingBack')).then((loaded) => loaded.takeOutOfParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents)),
             () => [],
           )
         : null;
@@ -558,7 +563,7 @@ export function ItemList({
                 (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
                 leftParents.length > 0 &&
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
-                    loaded.putBackInParents({ workspaceId, send }, item.id, leftParents),
+                    loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
                   ),
               ]),
             ),
