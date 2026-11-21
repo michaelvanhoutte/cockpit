@@ -322,6 +322,19 @@ describe('Item editing', () => {
       expect(await thumbnailOf(second)).toBeNull();
     });
 
+    it('gives no thumbnail back to an original whose file was removed from the merged Item meanwhile', async () => {
+      const [a, b] = [await aNote(), await aNote()];
+      const portrait = await attach(a, 'image/png', 'a.png');
+      await pick(a, portrait);
+      const merged = nextId();
+      expect((await send('merge_items', { itemId: merged, originalIds: [a, b], title: 'Anna', description: 'Both' })).status).toBe(200);
+      expect((await send('remove_attachment', { itemId: merged, attachmentId: portrait })).status).toBe(200);
+
+      expect((await send('unmerge_items', { itemId: merged, originalIds: [a, b] })).status).toBe(200);
+
+      expect(await thumbnailOf(a)).toBeNull();
+    });
+
     it('drops it from an original brought back without Undo, whose file stays with the merged Item', async () => {
       const [a, b] = [await aNote(), await aNote()];
       const portrait = await attach(a, 'image/png', 'a.png');

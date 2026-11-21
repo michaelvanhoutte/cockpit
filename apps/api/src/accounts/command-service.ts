@@ -9,6 +9,7 @@ import { isBoardCommand, keepNoCardInTheInbox, placeCombinedParent, putBack, res
 import { isLinkCommand, runLinkCommand } from './links.js';
 import {
   ancestorsAmong,
+  everyItemHolding,
   isInside,
   itemChildrenHeldBy,
   itemParentsHolding,
@@ -2051,8 +2052,11 @@ export function runCommand<N extends CommandName>(
       // It has just left every other workspace's Inbox, so their snapshots are
       // stale too - the same reason a capture with no workspace carries this.
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
-      // To the Inbox is out of every Item holding it too, or it would be in no list: whoever sends the move.
-      const leftParents = cmd.panelId === null ? itemParentsHolding(db, tenantId, [cmd.itemId]) : [];
+      // To the Inbox is out of every Item holding it too, or it would be in no list: whoever sends the move. A dismissed
+      // one's row goes as well, or bringing that one back would take the Item out of the Inbox again; only a live one's
+      // story changes.
+      const leftParents = cmd.panelId === null ? everyItemHolding(db, tenantId, cmd.itemId) : [];
+      const storiesLeft = cmd.panelId === null ? itemParentsHolding(db, tenantId, [cmd.itemId]) : [];
 
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);
@@ -2061,7 +2065,7 @@ export function runCommand<N extends CommandName>(
         keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
-      for (const parentId of leftParents) storyOfItems.add(parentId);
+      for (const parentId of storiesLeft) storyOfItems.add(parentId);
       if (decided.decision) settledRouting = true;
       break;
     }
@@ -2166,6 +2170,8 @@ export function runCommand<N extends CommandName>(
       if (stale) throw new PanelOrderStaleError(stale);
       const settling = children.filter((child) => !child.workspaceDecided);
       if (settling.length > 0) everyWorkspaceSees(commandRow);
+      // A child joining asks for its story, as `add_children` does; a reorder alone tells nothing new.
+      const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
       db.transaction((tx) => {
         for (const child of settling) {
           const settled = decideWorkspace(child, parent.workspaceId, cmd.issuedAt);
@@ -2183,6 +2189,7 @@ export function runCommand<N extends CommandName>(
         writeChildrenInOrder(tx, tenantId, parent.id, cmd.order, cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
+      if (joining) storyOfItems.add(parent.id);
       break;
     }
     case 'remove_child': {
@@ -2325,6 +2332,8 @@ export function runCommand<N extends CommandName>(
               .set({ deletedAt: null, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: null })
               .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
               .run();
+            // Its kept thumbnail, where its file was removed from the merged Item meanwhile.
+            dropThumbnailNotHeld(tx, tenantId, original.id);
             recountHoldersOf(tx, tenantId, original.id);
             // Back on the whiteboards the Merge took it off ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
             if (original.deletedAt) putBack(tx, tenantId, { itemIds: [original.id], stampedAt: original.deletedAt });

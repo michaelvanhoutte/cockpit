@@ -210,6 +210,21 @@ export function itemParentsHolding(db: AccountDb, tenantId: string, itemIds: rea
 }
 
 /**
+ * Every Item a live row has this one inside, a dismissed one included: what a
+ * move to the Inbox takes it out of, so bringing such a parent back cannot take
+ * it out of the Inbox again. A Panel's own Item is no parent.
+ */
+export function everyItemHolding(db: AccountDb, tenantId: string, itemId: string): string[] {
+  return db
+    .all<{ parent_id: string }>(
+      sql`SELECT DISTINCT c.parent_id FROM item_children c
+           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM panels WHERE tenant_id = ${tenantId} AND item_id = c.parent_id)`,
+    )
+    .map((row) => row.parent_id);
+}
+
+/**
  * The live Items the given Items hold, each once, in the order held: what a
  * Merge hands to the Item that replaces them, so their children are not left
  * held by nothing.

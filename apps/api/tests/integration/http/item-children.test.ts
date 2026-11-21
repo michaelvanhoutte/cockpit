@@ -308,6 +308,21 @@ describe('Inbox', () => {
       }
     });
 
+    it('stays in the Inbox when an Item it was inside, dismissed at the time, is brought back', async () => {
+      const [open, dismissed] = [await anItem('Chapter 3'), await anItem('Chapter 4')];
+      const storm = await anItem('Storm scene');
+      expect((await putInside(open, storm)).status).toBe(200);
+      expect((await putInside(dismissed, storm)).status).toBe(200);
+      expect((await send('set_dismissed', { itemId: dismissed, dismissed: true })).status).toBe(200);
+      expect((await toTheInbox(storm)).status).toBe(200);
+
+      expect((await send('set_dismissed', { itemId: dismissed, dismissed: false })).status).toBe(200);
+
+      expect(await inTheAppsInbox(storm)).toBe(true);
+      expect(await inTheStoresInbox(storm)).toBe(true);
+      expect((await snapshot()).items.find((item) => item.id === dismissed)).toMatchObject({ childrenCount: 0 });
+    });
+
     it('takes nothing more out when the app asks it out of its parent after the move', async () => {
       const chapter = await anItem('Chapter 3');
       const storm = await anItem('Storm scene');
