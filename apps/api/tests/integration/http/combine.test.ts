@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { ACCOUNT_WIDE, filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockpit/shared';
-import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, givePanelItsItemFromBefore, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
 
 /**
  * Integration level, through the real Worker: "Brainstorming: related loose
@@ -100,29 +100,6 @@ describe('Triage', () => {
       ]);
       expect(read.filings.filter((filing) => filing.itemId === merged).map((filing) => filing.panelId).sort()).toEqual([people, plot].sort());
       expect(await rows('SELECT id, merged_into_id FROM items WHERE deleted_at IS NOT NULL AND merged_into_id IS NOT NULL ORDER BY id')).toHaveLength(3);
-    });
-
-    /**
-     * Where an original was filed is read from the Panels' filings ("Brainstorming: a Panel is an Item nobody can
-     * open", issue 1846): written here as a filing alone, or alone under the Item an older release gave the Panel.
-     */
-    it.each([
-      { situation: 'filed on it, never recorded under it', table: 'panel_items (tenant_id, panel_id, item_id', filed: true },
-      { situation: 'recorded under it, never filed on it', table: 'item_children (tenant_id, parent_id, child_id', filed: false },
-    ])('files the new Item where an original is filed, read from the filings alone: an original $situation', async ({ table, filed }) => {
-      const [a, b] = [await aNote('Storm over the ferry'), await aNote('Captain asleep')];
-      const people = await aPanel('People');
-      await inTheStore((sql) => {
-        givePanelItsItemFromBefore(sql, people, { live: true });
-        sql.exec(`INSERT INTO ${table}, position, created_at) VALUES (?, ?, ?, 0, ?)`, ACCOUNT_NAME, people, a, '2026-11-19T09:00:00.000Z');
-      });
-      const merged = nextId();
-
-      expect((await send('merge_items', { itemId: merged, originalIds: [a, b], title: 'The crossing', description: 'Both' })).status).toBe(200);
-
-      expect((await snapshot()).filings.some((filing) => filing.itemId === merged && filing.panelId === people)).toBe(filed);
-      // Never inside the Panel's own Item, which is no parent.
-      expect(await rows('SELECT parent_id FROM item_children WHERE child_id = ? AND deleted_at IS NULL', merged)).toEqual([]);
     });
 
     it('refuses an Item from a source, naming it, and changes nothing', async () => {
@@ -287,23 +264,6 @@ describe('Triage', () => {
       expect(await rows('SELECT parent_id FROM item_children WHERE child_id = ? AND deleted_at IS NULL', parent)).toEqual([]);
       const read = await snapshot();
       expect(itemsInTheInbox(read.items, filingsThatFile(read.filings, read.panels), read.children ?? []).map((item) => item.id)).toContain(parent);
-    });
-
-    it('never puts the new parent inside a Panel’s own Item, from a tab that had not yet seen the first filed', async () => {
-      const [people, a, b] = [await aPanel('People'), await aNote('Alpha'), await aNote('Bravo')];
-      await file(a, people);
-      // The Panel's own Item holding it, live, as a release promoted back past "Brainstorming: Panels still carry a
-      // hidden Item each" (issue 1833) writes them.
-      await inTheStore((sql) => {
-        givePanelItsItemFromBefore(sql, people, { live: true });
-        sql.exec('INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at) VALUES (?, ?, ?, 0, ?)', ACCOUNT_NAME, people, a, '2026-11-19T09:00:00.000Z');
-      });
-      const parent = nextId();
-
-      expect((await send('combine_under_new_parent', { parentId: parent, title: 'P', description: null, childIds: [a, b], panelId: null, dashboardId: null })).status).toBe(200);
-
-      expect(await rows('SELECT parent_id FROM item_children WHERE child_id = ? AND deleted_at IS NULL', parent)).toEqual([]);
-      expect(await rows('SELECT panel_id FROM panel_items WHERE item_id = ?', parent)).toEqual([]);
     });
   });
 

@@ -5017,15 +5017,6 @@
               "queriedAs": "columns"
             },
             {
-              "name": "item_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "itemId"
-            },
-            {
               "name": "colour",
               "type": "TEXT",
               "required": false,
@@ -5045,14 +5036,6 @@
                 "folded_name"
               ],
               "where": "\"deleted_at\" IS NULL"
-            },
-            {
-              "name": "panels_item",
-              "unique": true,
-              "columns": [
-                "item_id"
-              ],
-              "where": "`item_id` IS NOT NULL"
             },
             {
               "name": "panels_tenant_dashboard",
