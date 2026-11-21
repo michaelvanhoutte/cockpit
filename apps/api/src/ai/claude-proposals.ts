@@ -79,6 +79,21 @@ export function readClaudeProposals(
   return { proposals: proposals.data };
 }
 
+/**
+ * Whether a proposal is held to the output checks of an Item someone else sent
+ * (`readClaudeProposals`' `fromSomeoneElse`): an Item from elsewhere, one whose
+ * words may carry such an Item's (issue 1860), and one shaped by a past send or
+ * a remembered sentence, which may themselves have come from a stranger (issues
+ * 1162, 1163). Only the person's own note, with nothing of anyone else's in it
+ * or behind it, is read as their own.
+ */
+export function heldToTheirChecks(
+  item: { source: string | null; wordsFromElsewhere: boolean },
+  shapedBy: { pastSends: number; remembered: number },
+): boolean {
+  return item.source !== null || item.wordsFromElsewhere || shapedBy.pastSends > 0 || shapedBy.remembered > 0;
+}
+
 /** The folder a number names, counting from 1; the empty string for none, and undefined for a number not offered. */
 function folderNumbered(answer: string, offered: readonly string[]): string | undefined {
   const said = answer.trim();

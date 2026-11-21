@@ -195,7 +195,7 @@ const refusals = new Map<string, string>();
 async function propose(one: ItemToPropose): Promise<ClaudeProposal[]> {
   const known = answers.get(one.title);
   if (known) return known;
-  const answer = await proposing.proposeForClaude(one, FOLDERS, [], [], A_CONTRACT_RUN);
+  const answer = await proposing.proposeForClaude(one, FOLDERS, [], [], false, A_CONTRACT_RUN);
   if (!('proposals' in answer)) {
     refusals.set(one.title, answer.discarded);
     throw new Error(`nothing usable came back for "${one.title}": ${answer.discarded}`);
@@ -293,7 +293,7 @@ describe('Agents', () => {
     });
 
     async function proposeWith(one: ItemToPropose, past: PastSend[]): Promise<ClaudeProposal[]> {
-      const answer = await proposing.proposeForClaude(one, WITH_THEM, past, [], A_CONTRACT_RUN);
+      const answer = await proposing.proposeForClaude(one, WITH_THEM, past, [], false, A_CONTRACT_RUN);
       if (!('proposals' in answer)) throw new Error(`nothing usable came back for "${one.title}": ${answer.discarded}`);
       console.log(`with past sends: ${one.title}\n${JSON.stringify(answer.proposals, null, 2)}`);
       return answer.proposals;
@@ -365,7 +365,7 @@ describe('Agents', () => {
     });
 
     async function proposeRemembering(one: ItemToPropose, sentences: { sentence: string; action: string }[]): Promise<ClaudeProposal[]> {
-      const answer = await proposing.proposeForClaude(one, FOLDERS, [], sentences, A_CONTRACT_RUN);
+      const answer = await proposing.proposeForClaude(one, FOLDERS, [], sentences, false, A_CONTRACT_RUN);
       if (!('proposals' in answer)) throw new Error(`nothing usable came back for "${one.title}": ${answer.discarded}`);
       console.log(`remembering: ${one.title}\n${JSON.stringify(answer.proposals, null, 2)}`);
       return answer.proposals;

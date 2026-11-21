@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readClaudeProposals } from '../../../src/ai/claude-proposals.js';
+import { heldToTheirChecks, readClaudeProposals } from '../../../src/ai/claude-proposals.js';
 import { renderItem } from '../../../src/ai/prompts/propose-for-claude.v4.js';
 
 /**
@@ -115,6 +115,20 @@ describe('Agents', () => {
       const read = readClaudeProposals(answer(said({ prompt })), FOLDERS, fromSomeoneElse);
 
       expect('proposals' in read).toBe(kept);
+    });
+  });
+
+  describe("only the person's own note, with nothing of anyone else's in or behind it, is read as their own", () => {
+    const own = { source: null, wordsFromElsewhere: false };
+    const unshaped = { pastSends: 0, remembered: 0 };
+    it.each([
+      { situation: 'their own note', item: own, shapedBy: unshaped, held: false },
+      { situation: 'a mail', item: { ...own, source: 'Gmail' }, shapedBy: unshaped, held: true },
+      { situation: 'their own note carrying the words of an Item from elsewhere', item: { ...own, wordsFromElsewhere: true }, shapedBy: unshaped, held: true },
+      { situation: 'their own note shaped by a past send', item: own, shapedBy: { ...unshaped, pastSends: 1 }, held: true },
+      { situation: 'their own note shaped by a remembered sentence', item: own, shapedBy: { ...unshaped, remembered: 1 }, held: true },
+    ])('$situation', ({ item, shapedBy, held }) => {
+      expect(heldToTheirChecks(item, shapedBy)).toBe(held);
     });
   });
 });

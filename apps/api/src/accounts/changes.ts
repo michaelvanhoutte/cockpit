@@ -204,6 +204,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_COLOURS,
     PANELS_ITEMS_DISMISSED,
     PANELS_ITEMS_DELETED,
+    SPLIT_FROM,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2388,6 +2389,29 @@ const PANELS_ITEMS_DISMISSED: Change = {
 const PANELS_ITEMS_DELETED: Change = {
   name: '0118-panels-items-deleted',
   statements: panelsItemsDeleted(),
+};
+
+/**
+ * Which Item a Split took a new Item's words from ("Send to Claude: a parent's
+ * description written from children captured from other people is proposed
+ * under own-note checks", issue 1860): one nullable column on `items`;
+ * `schema.ts` says what it carries.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`, and
+ *   no statement that reads or writes a row. It is the whole of the expand;
+ *   there is no contract step.
+ * - **Stopping halfway, or running twice:** one statement, committed with its
+ *   record in one transaction, and never run again once recorded.
+ * - **Rows already there:** every Item reads NULL, which is made by no Split.
+ *   Nothing is backfilled: a child of a Split made before it reads as its own.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a Split's child is proposed for as before.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const SPLIT_FROM: Change = {
+  name: '0119-split-from',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `split_from_id` text' }],
 };
 
 /**

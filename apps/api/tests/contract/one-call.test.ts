@@ -87,7 +87,7 @@ describe('Agents', () => {
       workspace: 'Personal',
       filedOn: [],
     };
-    const answer = await asking.proposeForClaude(item, ['C:\\Users\\alex\\Documents'], [], [], A_CONTRACT_RUN);
+    const answer = await asking.proposeForClaude(item, ['C:\\Users\\alex\\Documents'], [], [], false, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('proposals');
   });
 

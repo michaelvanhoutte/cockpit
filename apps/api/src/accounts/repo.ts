@@ -1,6 +1,6 @@
 import { alias } from 'drizzle-orm/sqlite-core';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, ne, notExists, or, sql } from 'drizzle-orm';
-import type { Column, SQLWrapper } from 'drizzle-orm';
+import type { Column, SQL, SQLWrapper } from 'drizzle-orm';
 import { z } from 'zod';
 import { swatchSchema } from '@cockpit/shared/board';
 import {
@@ -2652,6 +2652,8 @@ export interface ClaudeProposalContext {
   pastSends: PastSend[];
   /** The remembered sentences that fit it (issue 1163), the most used first; none where nothing was remembered. */
   remembered: RememberedSentence[];
+  /** Whether its words may carry another Item's that came from elsewhere (`carriesWordsFromElsewhere`). */
+  wordsFromElsewhere: boolean;
 }
 
 /** The most folders a proposal is offered, most recently used first. */
@@ -2729,7 +2731,55 @@ export function claudeProposalContext(
           rememberedForSource(db, tenantId, item.source),
         )
       : [],
+    wordsFromElsewhere: carriesWordsFromElsewhere(db, tenantId, itemId),
   };
+}
+
+/**
+ * Whether an Item's words may carry another Item's that came from elsewhere -
+ * a connector, an app over MCP or a page read - so a proposal for it is held to
+ * the checks of an Item someone else sent ("Send to Claude: a parent's
+ * description written from children captured from other people is proposed
+ * under own-note checks", issue 1860). Its words carry those of:
+ *
+ * - **every Item it holds or ever held, at any depth**, a dismissed one
+ *   included: Combine stitches its description from them, and its story is
+ *   written from them, and neither forgets a child taken out again;
+ * - **every original a Merge brought in** (`item_additions.from_item_id`), a
+ *   dismissed one included;
+ * - **the Item a Split took them from** (`items.split_from_id`);
+ *
+ * and each of those carries what it reached the same way. An Item that came
+ * from elsewhere itself answers true.
+ */
+export function carriesWordsFromElsewhere(db: AccountDb, tenantId: string, itemId: string): boolean {
+  return db.get<{ one: number }>(wordsFromElsewhere(tenantId, itemId)) !== undefined;
+}
+
+/**
+ * `carriesWordsFromElsewhere`'s one statement. It costs one seek per Item it
+ * reaches into each of `item_children`'s key (`parent_id` first),
+ * `item_additions_tenant_item` and `items`' key, plus one into `items`' key to
+ * read where each came from: a note that never held, merged or split anything
+ * reaches itself alone.
+ */
+export function wordsFromElsewhere(tenantId: string, itemId: string): SQL {
+  // Each step driven from the Item reached, by CROSS JOIN, which SQLite never reorders: left to itself it drove each
+  // from the account's whole table by `tenant_id` alone.
+  return sql`WITH RECURSIVE reach(id) AS (
+               SELECT ${itemId}
+               UNION
+               SELECT c.child_id FROM reach CROSS JOIN item_children c
+                WHERE c.parent_id = reach.id AND c.tenant_id = ${tenantId}
+               UNION
+               SELECT a.from_item_id FROM reach CROSS JOIN item_additions a
+                WHERE a.tenant_id = ${tenantId} AND a.item_id = reach.id AND a.from_item_id IS NOT NULL
+               UNION
+               SELECT i.split_from_id FROM reach CROSS JOIN items i
+                WHERE i.id = reach.id AND i.tenant_id = ${tenantId} AND i.split_from_id IS NOT NULL)
+             SELECT 1 AS one FROM reach CROSS JOIN items i
+              WHERE i.id = reach.id AND i.tenant_id = ${tenantId} AND coalesce(i.source_connector, i.source) <> 'internal'
+              LIMIT 1`;
 }
 
 /**
