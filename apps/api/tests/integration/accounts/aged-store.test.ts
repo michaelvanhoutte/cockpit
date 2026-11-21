@@ -4711,7 +4711,6 @@ describe('Panels', () => {
         inbox: itemsInTheInbox(items, filingsThatFile(filings, panels), children ?? [])
           .map((one) => one.title)
           .sort(),
-        listed: items.map((one) => one.id).filter((id) => id.startsWith('pn-')),
       };
     }
 
@@ -4766,7 +4765,6 @@ describe('Panels', () => {
         // Hero, finished long before the day the read keeps, is filed there as well.
         onPanels: { People: ['Villain', 'Mentor'] },
         inbox: ['Chapter 3', 'Loose note', 'Taken off long ago'],
-        listed: [],
       });
     });
 
@@ -5062,6 +5060,19 @@ describe('Panels', () => {
       expect(before.item_children).toContainEqual(expect.objectContaining({ parent_id: 'it-chapter', child_id: 'it-scene', deleted_at: null }));
     });
 
+    it('counts a real Item that held a live one as holding nothing more', async () => {
+      const name = 'aged-store-panels-items-deleted-recount';
+      await storeOfPanelItemsToDelete(name);
+      // `rowsFor` has it hold the fixture's Item, live, which is now a Panel's.
+      await inStoreAsItIs(name, (sql) => sql.exec("UPDATE items SET children_count = 1 WHERE id = 'it-done-before'"));
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(
+        await inStoreAsItIs(name, (sql) => sql.exec("SELECT children_count, children_done FROM items WHERE id = 'it-done-before'").one()),
+      ).toEqual({ children_count: 0, children_done: 0 });
+    });
+
     it('drops `panels.item_id` and its index', async () => {
       const name = 'aged-store-panels-items-deleted-column';
       await storeOfPanelItemsToDelete(name);
@@ -5117,7 +5128,7 @@ describe('Panels', () => {
       expect(await inStoreAsItIs(name, (sql) => sql.exec("SELECT id FROM items WHERE id IN ('it-before', 'pn-people')").toArray())).toEqual([]);
     });
 
-    it('opens just before it with every Panel, filing and the Inbox as they were', async () => {
+    it('opens with every Panel, filing and Inbox Item a person had', async () => {
       const name = 'aged-store-panels-items-deleted-opens';
       await storeOfPanelItemsToDelete(name);
 

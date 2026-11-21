@@ -1834,8 +1834,8 @@ const ITEM_CHILDREN: Change = {
  * - **Every live Panel's Item** - filter and text Panels included - is
  *   `internal`, carries the Panel's title and Workspace, has its texts settled
  *   at the Panel's own creation so Claude never rewrites it, and takes the
- *   Panel's id; the reads keep it out of the Inbox and every list
- *   (`notAPanelsOwnItem`, repo.ts).
+ *   Panel's id; the reads kept it out of the Inbox and every list until
+ *   `0118-panels-items-deleted` deleted it.
  * - **Stopping halfway:** one change is one transaction (store.ts), so an
  *   interruption leaves the account exactly as it was, the ledger records
  *   nothing, and the next request runs it whole.
@@ -2318,9 +2318,9 @@ const PANEL_COLOURS: Change = {
  * - **The rollback floor:** release S ("Brainstorming: a Panel is an Item
  *   nobody can open", issue 1846) reads filings from `panel_items`, so it is
  *   the floor; a release before it would read filings from tombstoned rows.
- *   Promoted back to S, a Panel made then gets a live Item again, which every
- *   read still leaves out (`notAPanelsOwnItem`, repo.ts) and this does not
- *   revisit, as a recorded change never runs twice.
+ *   Promoted back to S, a Panel made then gets a live Item again, which the
+ *   reads left out and this does not revisit, as a recorded change never runs
+ *   twice; `0118-panels-items-deleted` deletes it.
  */
 const PANELS_ITEMS_DISMISSED: Change = {
   name: '0117-panels-items-dismissed',
@@ -2365,17 +2365,18 @@ const PANELS_ITEMS_DISMISSED: Change = {
  *   row naming one is deleted wherever it is (its `item_children` under it or
  *   holding it, its filings, links, cards and every other table pointing at
  *   `items`), as foreign keys hold under RESTRICT; `agent_run_activity`, which
- *   names a Run rather than an Item, goes with that Run. A real Item's
+ *   names a Run rather than an Item, goes with that Run. A real Item that held
+ *   a live one has its counts counted again without it. A real Item's
  *   `merged_into_id` or an attachment's `moved_from_item_id` cannot name one,
- *   since no command could reach these Items. `pnpm backup:export` runs before
- *   the release.
+ *   nor can an attachment's file sit in R2 for one, since no command could
+ *   reach these Items. `pnpm backup:export` runs before the release.
  * - **Stopping halfway:** one change is one transaction (store.ts), so an
  *   interruption leaves the account exactly as it was, the ledger records
  *   nothing, and the next request runs it whole.
- * - **Running a second time:** it does not, once recorded. The deletes and the
- *   index's `DROP INDEX IF EXISTS` would change nothing again, but SQLite has no
- *   `DROP COLUMN IF EXISTS`, so the transaction is what makes the column's drop
- *   safe to retry, as for `0067-drop-gmail-tables`.
+ * - **Running a second time:** it does not, once recorded, and it cannot: every
+ *   statement reads the column it drops, and SQLite has no `DROP COLUMN IF
+ *   EXISTS`. The transaction is what makes it safe to retry, as for
+ *   `0067-drop-gmail-tables`: a run that failed left the column in place.
  * - **The rollback floor:** this release. Every release before it reads
  *   `panels.item_id` on every Item read (`notAPanelsOwnItem`), so promoting
  *   back past it fails every account it has opened, and is recovered by a
@@ -2389,13 +2390,26 @@ const PANELS_ITEMS_DELETED: Change = {
   statements: panelsItemsDeleted(),
 };
 
-/** `0118-panels-items-deleted`'s statements: each table's rows before the Items they point at, then the column. */
+/**
+ * `0118-panels-items-deleted`'s statements: the counts of a real Item holding
+ * one counted without it, each table's rows before the Items they point at,
+ * then the column.
+ */
 function panelsItemsDeleted(): Statement[] {
   const theirs = 'SELECT item_id FROM panels WHERE item_id IS NOT NULL';
   const naming = (table: string, ...columns: string[]): Statement => ({
     sql: `DELETE FROM ${table} WHERE ${columns.map((column) => `${column} IN (${theirs})`).join(' OR ')}`,
   });
+  const heldWithoutThem = (done: string) => `(SELECT count(*) FROM item_children c JOIN items k ON k.id = c.child_id
+                         WHERE c.parent_id = items.id AND c.deleted_at IS NULL AND k.deleted_at IS NULL${done}
+                           AND c.child_id NOT IN (${theirs}))`;
   return [
+    {
+      sql: `UPDATE items SET children_count = ${heldWithoutThem('')}, children_done = ${heldWithoutThem(' AND k.completed_at IS NOT NULL')}
+             WHERE id NOT IN (${theirs})
+               AND id IN (SELECT c.parent_id FROM item_children c JOIN items k ON k.id = c.child_id
+                           WHERE c.deleted_at IS NULL AND k.deleted_at IS NULL AND c.child_id IN (${theirs}))`,
+    },
     { sql: `DELETE FROM agent_run_activity WHERE run_id IN (SELECT id FROM agent_runs WHERE item_id IN (${theirs}))` },
     naming('agent_runs', 'item_id'),
     naming('claude_sends', 'item_id'),
