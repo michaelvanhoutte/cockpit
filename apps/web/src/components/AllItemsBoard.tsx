@@ -142,7 +142,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                         {row.title}
                       </button>
                     </td>
-                    <td className="px-2 py-1.5">{STATUS_LABELS[row.status]}</td>
+                    <td className="px-2 py-1.5">{STATUS_LABELS[row.status]}{row.waiting ? ', waiting' : ''}</td>
                     <td className="px-2 py-1.5">{row.priority ? PRIORITY_LABELS[row.priority] : ''}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">{dueDateLabel(row.due) ?? row.due ?? ''}</td>
                     <td className="max-w-[14rem] truncate px-2 py-1.5">{row.where}</td>

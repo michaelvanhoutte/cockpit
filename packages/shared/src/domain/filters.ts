@@ -7,7 +7,7 @@ import type {
   PanelFilter,
   PanelSort,
 } from './panel.js';
-import { itemStatus } from './item.js';
+import { isWaiting, itemStatus } from './item.js';
 import type { Dashboard, Item } from './item.js';
 import { filingsThatFile, itemsThatAreFiled } from './filing.js';
 import { DEFAULT_FILTER_SORT, inSortOrder } from './sorting.js';
@@ -135,6 +135,10 @@ export function isAPeriod(window: DueWindow): boolean {
  * read off `withRun` - the ids the snapshot's runs name, as the Dashboard
  * filter reads them (`itemIdsWithRun`).
  *
+ * **A Waiting condition reads whether the Item waits for a reply**, beside its
+ * status ("Board view: setting an Item waiting takes it out of In progress",
+ * issue 1893): *is* keeps the waiting Items, *is not* the others.
+ *
  * **An *is not* condition matches an Item holding none of its live values**
  * ("Include or exclude a Filter panel condition's values, and filter on To do
  * as well as In progress", issue 908), so an Item with no Priority
@@ -154,6 +158,8 @@ function holdsFor(
   withRun: ReadonlySet<string>,
 ): boolean | null {
   if (condition.field === 'agent') return withRun.has(item.id);
+  // *Waiting is* keeps the waiting Items and *is not* the others; it has no values to leave out.
+  if (condition.field === 'waiting') return condition.exclude ? !isWaiting(item) : isWaiting(item);
   if (condition.field !== 'dueDate' && condition.exclude) {
     if (condition.field === 'priority') {
       return excluding(condition.values, (live) => item.priority === null || !live.includes(item.priority));

@@ -480,6 +480,11 @@ const pickStatus = async (user: ReturnType<typeof userEvent.setup>, name: string
   await user.click(statusChip());
   await user.click(await screen.findByRole('menuitemradio', { name }));
 };
+/** *Wait for reply…* or *Wait again…* on the Status menu, which asks how long. */
+const pickWait = async (user: ReturnType<typeof userEvent.setup>, name = 'Wait for reply…') => {
+  await user.click(statusChip());
+  await user.click(await screen.findByRole('menuitem', { name }));
+};
 
 describe('Item editing', () => {
   describe('saving asks only for what changed', () => {
@@ -576,26 +581,26 @@ describe('Item editing', () => {
         asks: {},
       },
       {
-        // One change for the status and the due date it gives (issue 1463).
+        // One change for the wait and the due date it gives (issue 1463); the status is its own.
         situation: 'a wait for a reply chosen',
         stored: { title: 'Part 11', description: '', priority: null, dueDate: '2026-12-01', status: 'to_do' as const, started: false },
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'waiting' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'to_do' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: { wait: 3 },
       },
       {
         situation: 'a wait for a reply chosen, then another due date typed',
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-30', status: 'waiting' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-30', status: 'to_do' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: { wait: 3, dueDate: '2026-10-30' },
       },
       {
         situation: 'a wait for a reply chosen, then the due date cleared back to none',
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: null, status: 'waiting' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: null, status: 'to_do' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: { wait: 3, dueDate: null },
       },
       {
         situation: 'a wait for a reply already written, chosen alike again',
-        stored: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'waiting' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'waiting' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
+        stored: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'to_do' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'to_do' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: {},
       },
     ])('$situation', ({ stored, draft, asks }) => {
@@ -1090,8 +1095,8 @@ describe('Item editing', () => {
         { situation: 'a to do item', over: {}, shown: 'To do' },
         { situation: 'an item in progress', over: { startedAt: '2026-09-01T08:00:00.000Z' }, shown: 'In progress' },
         { situation: 'a finished item', over: { completedAt: '2026-09-01T08:00:00.000Z' }, shown: 'Done' },
-        { situation: 'an item waiting for a reply', over: { waitingSince: '2026-09-01T08:00:00.000Z' }, shown: 'Waiting for reply' },
-      ])('shows the one $situation is, among To do, In progress, Waiting for reply and Done in that order', async ({ over, shown }) => {
+        { situation: 'an item waiting for a reply, whose status stays To do', over: { waitingSince: '2026-09-01T08:00:00.000Z' }, shown: 'To do' },
+      ])('shows the one $situation is, among To do, In progress and Done in that order', async ({ over, shown }) => {
         await theForm(anItem(over));
 
         expect(statusChip()).toHaveTextContent(shown);
@@ -1099,7 +1104,6 @@ describe('Item editing', () => {
         expect((await screen.findAllByRole('menuitemradio')).map((option) => option.textContent?.replace('✓', ''))).toEqual([
           'To do',
           'In progress',
-          'Waiting for reply',
           'Done',
         ]);
       });
@@ -1161,13 +1165,13 @@ describe('Item editing', () => {
       const theLine = () => screen.getByRole('group', { name: 'Fields' });
       const dueIn = (days: number) => daysOnFrom(dayOf(new Date()), days);
 
-      it('Waiting for reply on Status asks how long, and Save sends that one wait alone', async () => {
+      it('Wait for reply… on Status asks how long, and Save sends that one wait alone', async () => {
         const user = await theForm(anItem({ dueDate: '2099-01-01' }));
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await screen.findByLabelText('Days to wait');
         await user.click(screen.getByRole('button', { name: '7 days' }));
-        expect(statusChip()).toHaveTextContent('Waiting for reply');
+        expect(statusChip()).toHaveTextContent('To do');
         expect(held.send).not.toHaveBeenCalled();
         await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -1193,7 +1197,8 @@ describe('Item editing', () => {
       it('a waiting Item offers Wait again…, and a date typed after the wait is sent after it', async () => {
         const user = await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
 
-        expect(statusChip()).toHaveTextContent('Waiting for reply');
+        expect(statusChip()).toHaveTextContent('To do');
+        expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
         await user.click(within(theLine()).getByRole('button', { name: 'Wait again…' }));
         await user.click(await screen.findByRole('button', { name: '14 days' }));
         await user.click(within(theLine()).getByRole('button', { name: 'Tmrw' }));
@@ -1205,7 +1210,7 @@ describe('Item editing', () => {
         expect(sent()[1]).toMatchObject({ payload: { dueDate: dueIn(1) } });
       });
 
-      it('a status chosen after a wait is the status, and the wait is not sent', async () => {
+      it('a status chosen beside a wait is sent beside it: the status leaves the wait alone', async () => {
         const user = await theForm();
 
         await user.click(within(theLine()).getByRole('button', { name: 'Wait for reply…' }));
@@ -1214,14 +1219,39 @@ describe('Item editing', () => {
         await user.click(screen.getByRole('button', { name: 'Save' }));
 
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
-        expect(sent().map((change) => change.name)).toEqual(['set_due_date', 'set_started']);
+        expect(sent().map((change) => change.name)).toEqual(['wait_for_reply', 'set_started']);
+      });
+
+      it('Stop waiting on a waiting Item ends the wait at once and nothing else, and goes from the Status menu', async () => {
+        const user = await theForm(anItem({ startedAt: '2026-09-01T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
+        expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
+
+        await user.click(statusChip());
+        await user.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }));
+
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
+        expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id } });
+        expect(statusChip()).toHaveTextContent('In progress');
+        expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
+        await user.click(statusChip());
+        expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeVisible();
+        expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+      });
+
+      it('offers no Stop waiting on an Item that is not waiting', async () => {
+        const user = await theForm();
+
+        await user.click(statusChip());
+
+        expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeVisible();
+        expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
       });
 
       it('is written at once when docked', async () => {
         held.itemFormPresentation = 'docked';
         const user = await theForm();
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await user.click(await screen.findByRole('button', { name: '3 days' }));
 
         await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['wait_for_reply']));
@@ -1236,7 +1266,7 @@ describe('Item editing', () => {
             ? new Promise((_, reject) => (refuse = reject))
             : Promise.resolve({ ok: true as const, applied: true })) as never);
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await user.click(await screen.findByRole('button', { name: '3 days' }));
         await user.click(within(theLine()).getByRole('button', { name: 'Tmrw' }));
         await waitFor(() => expect(sent().map((change) => change.name)).toContain('wait_for_reply'));
@@ -1251,7 +1281,7 @@ describe('Item editing', () => {
         const user = await theForm(anItem({ dueDate: '2099-01-01' }));
         held.send.mockRejectedValueOnce(new Error('Cockpit does not know the time zone this device is in.'));
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await user.click(await screen.findByRole('button', { name: '3 days' }));
         await user.click(screen.getByRole('button', { name: 'Save' }));
 

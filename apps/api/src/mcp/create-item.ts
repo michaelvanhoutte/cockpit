@@ -308,7 +308,9 @@ export function stepsAfterCapture(
       ? { name: 'set_done', payload: { ...e(), done: step.done } }
       : step.name === 'set_started'
         ? { name: 'set_started', payload: { ...e(), started: step.started } }
-        : { name: 'wait_for_reply', payload: { ...e(), days: step.days, timeZone } },
+        : step.name === 'stop_waiting'
+          ? { name: 'stop_waiting', payload: e() }
+          : { name: 'wait_for_reply', payload: { ...e(), days: step.days, timeZone } },
   );
   if (read.status.to === 'waiting' && read.dueDate) {
     commands.push({ name: 'set_due_date', payload: { ...e(), dueDate: read.dueDate } });

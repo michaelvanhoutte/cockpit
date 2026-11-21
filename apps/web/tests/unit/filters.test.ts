@@ -195,7 +195,7 @@ describe('Panels', () => {
 
     const priority = (...values: Priority[]): FilterCondition => ({ field: 'priority', values });
     const panel = (...values: string[]): FilterCondition => ({ field: 'panel', values });
-    const status = (...values: ('to_do' | 'in_progress' | 'waiting')[]): FilterCondition =>
+    const status = (...values: ('to_do' | 'in_progress')[]): FilterCondition =>
       values.length === 0 ? { field: 'status' } : { field: 'status', values };
 
     it.each([
@@ -264,9 +264,19 @@ describe('Panels', () => {
       },
       { situation: 'status is To do', conditions: [status('to_do')], reads: 'Status is To do' },
       {
-        situation: 'status is In progress or Waiting for reply',
-        conditions: [status('in_progress', 'waiting')],
-        reads: 'Status is In progress or Waiting for reply',
+        situation: 'status is To do or In progress',
+        conditions: [status('to_do', 'in_progress')],
+        reads: 'Status is To do or In progress',
+      },
+      {
+        situation: 'waiting is',
+        conditions: [{ field: 'waiting' } as FilterCondition],
+        reads: 'Waiting for a reply',
+      },
+      {
+        situation: 'waiting is not',
+        conditions: [{ field: 'waiting', exclude: true } as FilterCondition],
+        reads: 'Not waiting for a reply',
       },
       {
         situation: 'status is not In progress',

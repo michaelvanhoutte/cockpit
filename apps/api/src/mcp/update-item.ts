@@ -93,7 +93,6 @@ const STATUS_VALUES = ['to_do', 'in_progress', 'done', 'waiting'] as const;
 const STATUS_LABELS: Record<ItemStatus, string> = {
   to_do: 'To do',
   in_progress: 'In progress',
-  waiting: 'Waiting for reply',
   done: 'Done',
 };
 
@@ -572,7 +571,7 @@ export function planUpdate(
     if (fields.status.to === 'waiting') {
       const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
       waitDue = daysOnFrom(today, fields.status.days);
-      commands = from.status === 'waiting' && item.dueDate === waitDue ? [] : waitSteps(from, fields.status.days);
+      commands = from.waiting && item.dueDate === waitDue ? [] : waitSteps(from, fields.status.days);
     } else {
       commands = statusSteps(from, fields.status.to);
     }
@@ -585,7 +584,9 @@ export function planUpdate(
           ? { name: 'set_done', payload: { ...e, done: step.done } }
           : step.name === 'set_started'
             ? { name: 'set_started', payload: { ...e, started: step.started } }
-            : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } },
+            : step.name === 'stop_waiting'
+              ? { name: 'stop_waiting', payload: e }
+              : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } },
       );
     }
   }

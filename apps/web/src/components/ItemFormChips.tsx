@@ -6,6 +6,7 @@ import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
 import { MenuContent, menuItemSplitClass } from './Menu';
+import { momentWeekdayDayLabel } from '../dateFormat';
 import { WaitChip, type WaitChoice } from './WaitForReply';
 
 /**
@@ -20,7 +21,6 @@ import { WaitChip, type WaitChoice } from './WaitForReply';
 const STATUSES: readonly [ItemStatus, string][] = [
   ['to_do', 'To do'],
   ['in_progress', 'In progress'],
-  ['waiting', 'Waiting for reply'],
   ['done', 'Done'],
 ];
 
@@ -47,6 +47,8 @@ export interface ItemFormChipsProps {
   onAttach: () => void;
   /** *Wait for reply…* or *Wait again…*, one more chip, and what Waiting for reply on Status asks ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
   wait?: WaitChoice | undefined;
+  /** *Stop waiting*, offered where the Item waits; absent otherwise (issue 1893). */
+  onStopWaiting?: (() => void) | undefined;
 }
 
 function Ticked({ on }: { on: boolean }) {
@@ -72,6 +74,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
       <DropdownMenu.Root>
         <DropdownMenu.Trigger disabled={disabled} className={`${CHIP} ${SET} bg-shade/5 text-ink`}>
           {statusName}
+          {props.wait?.waitingSince && <span className="font-normal text-ink-soft">· waiting since {momentWeekdayDayLabel(props.wait.waitingSince)}</span>}
         </DropdownMenu.Trigger>
         <MenuContent
           align="start"
@@ -81,23 +84,34 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
             event.preventDefault();
           }}
         >
-          {STATUSES.filter(([value]) => value !== 'waiting' || props.wait).map(([value, name]) => (
+          {STATUSES.map(([value, name]) => (
             <DropdownMenu.Item
               key={value}
               role="menuitemradio"
               aria-checked={value === status}
               className={menuItemSplitClass}
-              onSelect={() => {
-                if (value !== 'waiting') return props.onStatus(value);
-                if (value === status) return;
-                askingToWait.current = true;
-                setWaitOpen(true);
-              }}
+              onSelect={() => props.onStatus(value)}
             >
               <span>{name}</span>
               <Ticked on={value === status} />
             </DropdownMenu.Item>
           ))}
+          {props.wait && (
+            <DropdownMenu.Item
+              className={menuItemSplitClass}
+              onSelect={() => {
+                askingToWait.current = true;
+                setWaitOpen(true);
+              }}
+            >
+              {props.wait.waitingSince ? 'Wait again…' : 'Wait for reply…'}
+            </DropdownMenu.Item>
+          )}
+          {props.wait?.waitingSince && props.onStopWaiting && (
+            <DropdownMenu.Item className={menuItemSplitClass} onSelect={props.onStopWaiting}>
+              Stop waiting
+            </DropdownMenu.Item>
+          )}
         </MenuContent>
       </DropdownMenu.Root>
 

@@ -1253,7 +1253,7 @@ test.describe('Panels', () => {
       await expectTheDashboardFits(page);
     });
 
-    test('narrows the dashboard to what is in progress, and to what is waiting for a reply only when asked', async ({
+    test('narrows the dashboard to what is in progress, and to what is waiting for a reply only when asked, whatever its status', async ({
       page,
       isMobile,
     }) => {
@@ -1271,14 +1271,14 @@ test.describe('Panels', () => {
       await expect(itemRow(page, waiting).getByText(/^Waiting since/)).toBeVisible();
       await page.getByRole('button', { name: 'Filter this dashboard' }).click();
       const status = page.getByRole('group', { name: 'Status' });
-      await expect(status.getByRole('button')).toHaveText(['To do', 'In progress', 'Waiting for reply']);
+      await expect(status.getByRole('button')).toHaveText(['To do', 'In progress']);
       await status.getByRole('button', { name: 'In progress' }).click();
       await expect.poll(() => itemsOn(page, first)).toEqual([started]);
       await status.getByRole('button', { name: 'In progress' }).click();
       await status.getByRole('button', { name: 'To do' }).click();
-      await expect.poll(() => itemsOn(page, first)).toEqual([plain]);
+      await expect.poll(() => itemsOn(page, first)).toEqual([plain, waiting]);
       await status.getByRole('button', { name: 'To do' }).click();
-      await status.getByRole('button', { name: 'Waiting for reply' }).click();
+      await page.getByRole('button', { name: 'Waiting', exact: true }).click();
       await expect.poll(() => itemsOn(page, first)).toEqual([waiting]);
       await page.getByRole('button', { name: 'Clear the filter and close it' }).click();
       await expect.poll(() => itemsOn(page, first)).toEqual(items);

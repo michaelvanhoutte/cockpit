@@ -266,7 +266,7 @@ function turnsLogged(): Promise<unknown[]> {
   );
 }
 
-async function change(name: 'set_done' | 'wait_for_reply', itemId: string, extra: Record<string, unknown>): Promise<void> {
+async function change(name: 'set_done' | 'set_started' | 'wait_for_reply', itemId: string, extra: Record<string, unknown>): Promise<void> {
   const res = await asUser(`http://cockpit.test/v1/commands/${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -405,6 +405,26 @@ describe('Triage', () => {
       expect(after.conversation).toEqual(
         expect.objectContaining({ lastBy: 'them', lastFrom: 'Steven Noels', messageCount: 2, lastExcerpt: 'Thursday is tricky, how about Friday?' }),
       );
+    });
+
+    it('their reply on a waiting In progress Item ends the wait and leaves it In progress, its start kept', async () => {
+      mailbox = await aFollowedConversation();
+      const item = await theItem('t-1');
+      await change('set_started', item.id, { started: true });
+      await change('wait_for_reply', item.id, { days: 7, timeZone: 'Europe/Brussels' });
+      const waiting = await theItem('t-1');
+      expect(statusOf(waiting)).toBe('waiting');
+      expect(waiting.startedAt).not.toBeNull();
+
+      mailbox.replies('t-1');
+      await nextCheckRuns();
+
+      const after = await theItem('t-1');
+      expect({ status: statusOf(after), waitingSince: after.waitingSince, startedAt: after.startedAt }).toEqual({
+        status: 'in progress',
+        waitingSince: null,
+        startedAt: waiting.startedAt,
+      });
     });
 
     it('records the date a turn gives as the connection’s, so a later reopen or reading may still move it', async () => {

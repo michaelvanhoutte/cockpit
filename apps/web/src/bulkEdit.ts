@@ -1,4 +1,4 @@
-import { itemLabel, itemStatus, type Item, type ItemStatus, type Priority, type StatusState } from '@cockpit/shared';
+import { isWaiting, itemLabel, itemStatus, type Item, type ItemStatus, type Priority, type StatusState } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import type { CommandArgs } from './api/queries';
 import { fieldWrites } from './itemFieldCommands';
@@ -229,6 +229,27 @@ export function saysWhatWasNot(verb: 'changed' | 'dismissed', refused: readonly 
   if (refused.length === 0) return null;
   const reasons = [...new Set(refused.map(({ why }) => why))].join(' ');
   return `${refused.length} not ${verb}. ${reasons}`;
+}
+
+/**
+ * *Stop waiting* on the picked Items ("Board view: setting an Item waiting
+ * takes it out of In progress", issue 1893): one `stop_waiting` for each that
+ * waits, the others left alone. Handed over and answered as `editSeveral` does.
+ * **No undo**: a wait taken back would need its days, which the bar never asked.
+ */
+export function stopWaitingSeveral(
+  sending: Sending,
+  options: {
+    items: readonly Item[];
+    onProgress: (at: number, of: number) => void;
+    onStarted?: (stopping: { item: Item }[], answer: Promise<{ changed: { item: Item }[]; refused: Refused[] }>) => void;
+  },
+): Promise<{ changed: { item: Item }[]; refused: Refused[] }> {
+  const runs = options.items.filter(isWaiting).map((item) => ({
+    changing: { item },
+    sends: [sending.send({ name: 'stop_waiting', payload: sending.envelope(item.id)() })],
+  }));
+  return handedOver(runs, options.onProgress, options.onStarted);
 }
 
 /** One Item the bar dismissed, and the agent run its dismissal ended, which the Undo names so the server reopens exactly that one. */

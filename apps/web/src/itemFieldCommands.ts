@@ -2,6 +2,7 @@ import {
   afterStep,
   asNextAction,
   statusSteps,
+  stopWaitingSteps,
   waitSteps,
   type ItemStatus,
   type Priority,
@@ -76,13 +77,12 @@ export function asStored(draft: Draft, field: Field): string | Priority | ItemSt
 
 /**
  * A wait undone, from where it left the Item (`from`) to what it replaced
- * (`back`): the wait ended where there was none before - with the start the
- * Item had, and any Claude run the wait left open kept open - then finished
- * with again where it was Done. The due date goes back separately.
+ * (`back`): the wait ended where there was none before - the start and the
+ * status untouched, as a wait never changed them - then finished with again
+ * where it was Done. The due date goes back separately.
  */
 export function waitUndoneSteps(from: StatusState, back: WaitPutBack): StatusStep[] {
-  const ended: StatusStep[] =
-    back.waiting || !from.waiting ? [] : [{ name: 'set_started', started: back.started, keepsRun: true }];
+  const ended: StatusStep[] = back.waiting || !from.waiting ? [] : [{ name: 'stop_waiting' }];
   return back.status === 'done' ? [...ended, { name: 'set_done', done: true }] : ended;
 }
 
@@ -128,8 +128,10 @@ export function fieldWrites(
         step.name === 'set_done'
           ? { name: 'set_done', payload: { ...e, done: step.done } }
           : step.name === 'set_started'
-            ? { name: 'set_started', payload: { ...e, started: step.started, ...(step.keepsRun && { keepsRun: true }) } }
-            : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } };
+            ? { name: 'set_started', payload: { ...e, started: step.started } }
+            : step.name === 'stop_waiting'
+              ? { name: 'stop_waiting', payload: e }
+              : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } };
       return { command, held: state };
     });
   };
@@ -151,6 +153,8 @@ export function fieldWrites(
       return stepped(statusSteps(from, value as ItemStatus));
     case 'wait': {
       if (typeof value === 'number') return stepped(waitSteps(from, value));
+      // No value: *Stop waiting*, the wait ended and nothing else touched (issue 1893).
+      if (value === null) return stepped(stopWaitingSteps(standing));
       const back = value as WaitPutBack;
       // The due date first, while the Item is still open to take it the way it was.
       const dueDate = one((e) => ({ name: 'set_due_date', payload: { ...e, dueDate: back.dueDate } }));

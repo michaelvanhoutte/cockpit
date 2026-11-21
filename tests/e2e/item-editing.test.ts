@@ -5,6 +5,7 @@ import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToAPanel, giveToTheI
 import {
   ADA,
   STARTING_WORKSPACE,
+  askFormToWait,
   captureBox,
   closeCapture,
   openCapture,
@@ -412,26 +413,39 @@ test.describe('Item editing', () => {
 
   /**
    * F3, because this is the capability ("Set an Item Waiting for reply, and wait
-   * again after chasing", issue 1463): a person opens an Item, chooses Waiting
-   * for reply from its Status, says how long, saves, and finds the wait on its
-   * row. What the form sends on Save is apps/web/tests/unit/components/ItemForm.test.tsx
-   * and what the server keeps apps/api/tests/integration/http/waiting-for-reply.test.ts;
-   * neither can say the question opens over a real form on either device.
+   * again after chasing", issue 1463; "Board view: setting an Item waiting takes
+   * it out of In progress", issue 1893): a person opens an Item, chooses *Wait
+   * for reply…* from its Status, says how long, saves, and finds the wait on its
+   * row beside the status it has - which an In progress Item keeps - and ends it
+   * with *Stop waiting* from the row's menu. What the form sends on Save is
+   * apps/web/tests/unit/components/ItemForm.test.tsx and what the server keeps
+   * apps/api/tests/integration/http/waiting-for-reply.test.ts; neither can say
+   * the question opens over a real form on either device.
    */
-  test.describe('waiting for a reply is asked from the form’s Status, and saved with the form', () => {
-    test('Waiting for reply, 7 days, then Save: the row waits and is due in 7 days', async ({ page, isMobile }) => {
+  test.describe('waiting for a reply is asked from the form’s Status, saved with the form, and stopped from the row', () => {
+    test('Wait for reply…, 7 days, then Save: the In progress row waits and is due in 7 days, until Stop waiting', async ({ page, isMobile }) => {
       const thought = uniqueTitle('Reply from Jan about the audit trail');
       await openInboxHolding(page, isMobile, [thought]);
       await openItem(page, thought, isMobile);
 
-      await setFormStatus(page, 'waiting', isMobile);
+      await setFormStatus(page, 'in_progress', isMobile);
+      await askFormToWait(page, isMobile);
       await press(page.getByRole('button', { name: '7 days' }), isMobile);
-      await expect(form(page).getByTitle('Status').or(chips(page).nth(0))).toContainText('Waiting for reply');
       await saveTheItem(page, isMobile);
 
       await expect(form(page)).toHaveCount(0);
-      await expect(itemRow(page, thought).getByText(/^Waiting since/)).toBeVisible();
-      await expect(itemRow(page, thought).getByText('Due in 7d', { exact: true })).toBeVisible();
+      const row = itemRow(page, thought);
+      await expect(row.getByText(/^Waiting since/)).toBeVisible();
+      await expect(row.getByText('In progress', { exact: true })).toBeVisible();
+      await expect(row.getByText('Due in 7d', { exact: true })).toBeVisible();
+
+      await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
+
+      await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
+      await expect(row.getByText('In progress', { exact: true })).toBeVisible();
+      await expect(row.getByText('Due in 7d', { exact: true })).toBeVisible();
     });
   });
 

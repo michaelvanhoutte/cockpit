@@ -29,7 +29,6 @@ export const PRIORITIES: { value: PriorityChoice; label: string }[] = [
 export const STATUSES: { value: ItemStatus; label: string }[] = [
   { value: 'to_do', label: STATUS_LABELS.to_do },
   { value: 'in_progress', label: STATUS_LABELS.in_progress },
-  { value: 'waiting', label: STATUS_LABELS.waiting },
   { value: 'done', label: STATUS_LABELS.done },
 ];
 
@@ -321,6 +320,16 @@ function FilterBar({
           onClick={() => setFilter({ ...filter, agentRunning: !filter.agentRunning })}
         >
           Agent running
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={filter.waiting}
+          title="Only Items waiting for a reply, whatever their status"
+          className={chip(filter.waiting)}
+          onClick={() => setFilter({ ...filter, waiting: !filter.waiting })}
+        >
+          Waiting
         </button>
 
         {panelsHidden > 0 && (

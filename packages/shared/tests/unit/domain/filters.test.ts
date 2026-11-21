@@ -582,27 +582,23 @@ describe('Panels', () => {
     const filings = [filed('falcon', 'todo'), filed('falcon', 'doing'), filed('falcon', 'waiting')];
 
     it.each([
-      { situation: 'Status is To do', condition: { field: 'status', values: ['to_do'] }, drawn: ['todo'] },
-      { situation: 'Status is Waiting for reply', condition: { field: 'status', values: ['waiting'] }, drawn: ['waiting'] },
-      {
-        situation: 'Status is In progress and Waiting for reply',
-        condition: { field: 'status', values: ['in_progress', 'waiting'] },
-        drawn: ['doing', 'waiting'],
-      },
-      {
-        situation: 'Status is not Waiting for reply',
-        condition: { field: 'status', values: ['waiting'], exclude: true },
-        drawn: ['todo', 'doing'],
-      },
+      { situation: 'Status is To do, the waiting Item among them', condition: { field: 'status', values: ['to_do'] }, drawn: ['todo', 'waiting'] },
+      { situation: 'Waiting is', condition: { field: 'waiting' }, drawn: ['waiting'] },
+      { situation: 'Waiting is not', condition: { field: 'waiting', exclude: true }, drawn: ['todo', 'doing'] },
       {
         situation: 'Status is To do and In progress',
         condition: { field: 'status', values: ['to_do', 'in_progress'] },
-        drawn: ['todo', 'doing'],
+        drawn: ['todo', 'doing', 'waiting'],
       },
       {
         situation: 'Status is not In progress',
         condition: { field: 'status', values: ['in_progress'], exclude: true },
         drawn: ['todo', 'waiting'],
+      },
+      {
+        situation: 'a Status stored with Waiting for reply as its only value, which is left out',
+        condition: { field: 'status', values: [] },
+        drawn: [],
       },
       { situation: 'a Status stored with no values, from before', condition: { field: 'status' }, drawn: ['doing'] },
     ] as { situation: string; condition: FilterCondition; drawn: string[] }[])('$situation draws $drawn', ({ condition, drawn }) => {

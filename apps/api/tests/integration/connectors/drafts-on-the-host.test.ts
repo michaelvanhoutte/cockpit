@@ -224,7 +224,8 @@ async function theItem(itemId: string) {
 }
 
 function statusOf(item: { completedAt: string | null; waitingSince: string | null; startedAt: string | null }): string {
-  return item.completedAt ? 'done' : item.waitingSince ? 'waiting' : item.startedAt ? 'in progress' : 'to do';
+  const status = item.completedAt ? 'done' : item.startedAt ? 'in progress' : 'to do';
+  return item.waitingSince && !item.completedAt ? `${status}, waiting` : status;
 }
 
 async function captured(title: string): Promise<string> {
@@ -345,7 +346,7 @@ describe('Triage', () => {
       expect(res.status).toBe(502);
       expect(await res.json()).toEqual({ error: "Couldn't make the draft: Google no longer accepts the sign-in. Connect again.", putBack: true });
       const item = await theItem(itemId);
-      expect(statusOf(item)).toBe('waiting');
+      expect(statusOf(item)).toBe('to do, waiting');
       expect(item.conversation).toBeUndefined();
       expect(gmailDrafts).toEqual([]);
     });
@@ -385,7 +386,7 @@ describe('Triage', () => {
       await nextCheckRuns();
 
       const item = await theItem(itemId);
-      expect(statusOf(item)).toBe('waiting');
+      expect(statusOf(item)).toBe('in progress, waiting');
       expect(item.conversation).toEqual(expect.objectContaining({ lastBy: 'you', messageCount: 1 }));
       expect(item.conversation?.draftStarted).toBeFalsy();
     });
@@ -434,12 +435,12 @@ describe('Triage', () => {
       expect(await again.json()).toEqual({ link: DRAFT_LINK });
       expect(gmailDrafts).toHaveLength(2);
       const item = await theItem(itemId);
-      expect(statusOf(item)).toBe('in progress');
+      expect(statusOf(item)).toBe('in progress, waiting');
       expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 'draft-m-2', draftStarted: true }));
       // The first is dropped as deleted unsent, so the second deleted puts back the status from before either.
       mailbox.deletes(gmailDrafts[1]!.id);
       await nextCheckRuns();
-      expect(statusOf(await theItem(itemId))).toBe('waiting');
+      expect(statusOf(await theItem(itemId))).toBe('to do, waiting');
     });
 
     it('makes no new draft where the first was sent before any check saw it: nothing changes, and a check is asked for', async () => {
@@ -460,7 +461,7 @@ describe('Triage', () => {
       expect(await inTheStore((sql) => sql.exec('SELECT check_reason FROM pulled_connections').one().check_reason)).toBe('check-now');
       await nextCheckRuns();
       const item = await theItem(itemId);
-      expect(statusOf(item)).toBe('waiting');
+      expect(statusOf(item)).toBe('in progress, waiting');
       expect(item.conversation?.draftStarted).toBeFalsy();
     });
 
@@ -898,7 +899,7 @@ describe('Triage', () => {
       await nextCheckRuns();
 
       const item = await theItem(itemId);
-      expect(statusOf(item)).toBe('waiting');
+      expect(statusOf(item)).toBe('in progress, waiting');
       expect(item.conversation).not.toHaveProperty('claudeDrafted');
       expect(await digests()).toEqual([null]);
     });
@@ -938,7 +939,7 @@ describe('Triage', () => {
 
     async function nothingWasKept(itemId: string): Promise<void> {
       const item = await theItem(itemId);
-      expect(statusOf(item)).toBe('waiting');
+      expect(statusOf(item)).toBe('to do, waiting');
       expect(item.conversation).toBeUndefined();
       expect(gmailDrafts).toEqual([]);
     }

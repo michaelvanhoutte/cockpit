@@ -622,7 +622,7 @@ export type SetDismissedCommand = z.infer<typeof setDismissedSchema>;
 export const setStartedSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   started: z.boolean(),
-  /** An undo of a wait's way of saying it only takes the wait back, so the run the wait left open stays open ("Set an Item Waiting for reply", issue 1463). */
+  /** Sent by a tab on the previous release, whose undo of a wait went through To do or In progress and said the run the wait left open stays open ("Set an Item Waiting for reply", issue 1463); the wait is now ended by `stop_waiting`, so this app never sets it. */
   keepsRun: z.boolean().optional(),
 });
 export type SetStartedCommand = z.infer<typeof setStartedSchema>;
@@ -641,6 +641,17 @@ export const waitForReplySchema = commandEnvelopeSchema.extend({
   timeZone: captureTimeZoneSchema,
 });
 export type WaitForReplyCommand = z.infer<typeof waitForReplySchema>;
+
+/**
+ * stop_waiting - *Stop waiting* on the row menu, the form and the selection bar
+ * ("Board view: setting an Item waiting takes it out of In progress", issue
+ * 1893): the wait ends and nothing else changes, the status and due date as they
+ * were. Nothing is written for an Item not waiting.
+ */
+export const stopWaitingSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+});
+export type StopWaitingCommand = z.infer<typeof stopWaitingSchema>;
 
 /**
  * send_item_to_claude — an Item sent to Cowork or Claude Code from its row,
@@ -1423,6 +1434,7 @@ export const commandSchemas = {
   set_done: setDoneSchema,
   set_started: setStartedSchema,
   wait_for_reply: waitForReplySchema,
+  stop_waiting: stopWaitingSchema,
   send_item_to_claude: sendItemToClaudeSchema,
   report_claude_run: reportClaudeRunSchema,
   end_claude_run: endClaudeRunSchema,

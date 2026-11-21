@@ -242,36 +242,55 @@ export const dashboardConditionSchema = z.object({
 export type DashboardCondition = z.infer<typeof dashboardConditionSchema>;
 
 /**
- * One condition on a Filter, on whether an Item is To do, In progress or
- * Waiting for reply ("Mark an item In progress, and see since when", issue 568;
- * "Filter by Waiting for reply as a status of its own", issue 1464).
+ * One condition on a Filter, on whether an Item is To do or In progress
+ * ("Mark an item In progress, and see since when", issue 568).
  *
- * **Only the three open statuses are on offer**: a Filter only ever sees an Item
+ * **Only the two open statuses are on offer**: a Filter only ever sees an Item
  * still open (`itemsThatAreFiled`, `packages/shared/src/domain/filing.ts`), which is already
- * To do, In progress or Waiting for reply.
+ * To do or In progress. Waiting is no status ("Board view: setting an Item
+ * waiting takes it out of In progress", issue 1893) and has a condition of its
+ * own (`waitingConditionSchema`).
  */
 export const statusConditionSchema = z.object({
   field: z.literal('status'),
   /**
-   * Which of the three open statuses it asks for ("Include or exclude a Filter
+   * Which of the open statuses it asks for ("Include or exclude a Filter
    * panel condition's values, and filter on To do as well as In progress",
    * issue 908). Done is not a value: a Filter never draws a Done Item, so
-   * asking for it could only ever empty the panel. **A waiting Item matches
-   * only a condition naming `waiting`**, never one set to To do or In
-   * progress. Absent reads as In progress alone (`statusValuesOf`), which is
-   * all a Status condition ever meant before; a Filter saved before `waiting`
-   * existed holds only the other two and parses as it was.
+   * asking for it could only ever empty the panel. Absent reads as In progress
+   * alone (`statusValuesOf`), which is all a Status condition ever meant
+   * before. **A stored `waiting` value is left out when read**
+   * (`panelFilterFrom`), nothing rewritten.
    */
-  values: z.array(z.enum(['to_do', 'in_progress', 'waiting'])).max(3).optional(),
+  values: z.array(z.enum(['to_do', 'in_progress'])).max(2).optional(),
   /** As on the other conditions: leave the values out rather than ask for them. */
   exclude: z.boolean().optional(),
 });
 export type StatusCondition = z.infer<typeof statusConditionSchema>;
 
 /** The statuses a Status condition holds - In progress alone where it was stored without any, as every one saved before it took values was. */
-export function statusValuesOf(condition: StatusCondition): readonly ('to_do' | 'in_progress' | 'waiting')[] {
+export function statusValuesOf(condition: StatusCondition): readonly ('to_do' | 'in_progress')[] {
   return condition.values ?? ['in_progress'];
 }
+
+/**
+ * One condition on a Filter, on whether an Item is waiting for a reply, which
+ * any open Item can be beside its status ("Board view: setting an Item waiting
+ * takes it out of In progress", issue 1893): *Waiting is* keeps the waiting
+ * Items, *Waiting is not* the others.
+ *
+ * **Holds only its field and `exclude`**, as an Agent running condition holds
+ * only its field. **Accepted risk, as for that condition (issue 985):** the
+ * previous release cannot read a Filter holding this kind, so it draws that
+ * Filter with nothing chosen, and a save from that state overwrites its
+ * conditions.
+ */
+export const waitingConditionSchema = z.object({
+  field: z.literal('waiting'),
+  /** As on the other conditions: *is not* where true. */
+  exclude: z.boolean().optional(),
+});
+export type WaitingCondition = z.infer<typeof waitingConditionSchema>;
 
 /**
  * One condition on a Filter, on whether an Item has an agent running on it
@@ -302,6 +321,7 @@ export const filterConditionSchema = z.discriminatedUnion('field', [
   dashboardConditionSchema,
   statusConditionSchema,
   agentConditionSchema,
+  waitingConditionSchema,
 ]);
 export type FilterCondition = z.infer<typeof filterConditionSchema>;
 
@@ -406,6 +426,10 @@ function asSets(stored: unknown): unknown {
  * row specifically, so a Filter keeps every other condition rather than failing
  * whole, and a row left empty is then dropped with the rest; anything that is
  * not a Filter's shape is passed on for the schema to refuse as before.
+ *
+ * **A Status condition's stored `waiting` value is left out too** ("Board view:
+ * setting an Item waiting takes it out of In progress", issue 1893): Waiting for
+ * reply is no status any more, and the condition keeps its other values.
  */
 function withoutType(stored: unknown): unknown {
   if (typeof stored !== 'object' || stored === null) return stored;
@@ -414,9 +438,9 @@ function withoutType(stored: unknown): unknown {
     Array.isArray(listOfRows)
       ? listOfRows.map((row) =>
           Array.isArray(row)
-            ? row.filter(
-                (one) => !(typeof one === 'object' && one !== null && (one as { field?: unknown }).field === 'type'),
-              )
+            ? row
+                .filter((one) => !(typeof one === 'object' && one !== null && (one as { field?: unknown }).field === 'type'))
+                .map(withoutWaitingValue)
             : row,
         )
       : listOfRows;
@@ -425,6 +449,14 @@ function withoutType(stored: unknown): unknown {
     ...(Array.isArray(rows) ? { rows: withoutTypes(rows) } : {}),
     ...(Array.isArray(sets) ? { sets: sets.map(withoutTypes) } : {}),
   };
+}
+
+/** A Status condition without a `waiting` value; anything else as it came. */
+function withoutWaitingValue(condition: unknown): unknown {
+  if (typeof condition !== 'object' || condition === null) return condition;
+  const { field, values } = condition as { field?: unknown; values?: unknown };
+  if (field !== 'status' || !Array.isArray(values)) return condition;
+  return { ...condition, values: values.filter((value) => value !== 'waiting') };
 }
 
 /** The first condition stored for each field in a row, in order — what `panelFilterFrom` reads a row back as. */

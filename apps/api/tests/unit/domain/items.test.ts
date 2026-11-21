@@ -13,6 +13,7 @@ import {
   applySetPriority,
   applySetStarted,
   applySetTitle,
+  applyStopWaiting,
   asStored,
   captureItem,
   decideWorkspace,
@@ -51,6 +52,8 @@ const dismissed = (item: Item, at: string, isDismissed: boolean) =>
 
 const started = (item: Item, at: string, isStarted: boolean) =>
   applySetStarted(item, { ...request, issuedAt: at, itemId: 'x', started: isStarted });
+
+const stoppedWaiting = (item: Item, at: string) => applyStopWaiting(item, { ...request, issuedAt: at, itemId: 'x' });
 
 const titled = (item: Item, at: string, title: string) =>
   applySetTitle(item, { ...request, issuedAt: at, itemId: item.id, title })!;
@@ -278,6 +281,43 @@ describe('Triage', () => {
     });
   });
 
+  /**
+   * "Board view: setting an Item waiting takes it out of In progress" (issue
+   * 1893): waiting is a flag beside the status, so the status handlers leave it
+   * and only *Stop waiting* ends it here.
+   */
+  describe('changing the status keeps a wait, and only stopping it ends it', () => {
+    const WAITING_SINCE = '2026-08-12T09:00:00.000Z';
+    const waiting = (over: Partial<Item> = {}) => anItem({ waitingSince: WAITING_SINCE, ...over });
+
+    it.each([
+      { situation: 'In progress on a waiting Item', act: (i: Item) => started(i, LATER, true) },
+      { situation: 'To do on a waiting In progress Item', act: (i: Item) => started(started(i, MADE, true)!, LATER, false) },
+      { situation: 'Done and its undo', act: (i: Item) => done(done(i, LATER, true)!, LATEST, false) },
+    ])('$situation leaves it waiting since the first day', ({ act }) => {
+      expect(act(waiting())?.waitingSince).toBe(WAITING_SINCE);
+    });
+
+    it('stops waiting without touching the status, the start or the due date', () => {
+      const item = waiting({ startedAt: MADE, dueDate: '2026-08-20' });
+
+      const after = stoppedWaiting(item, LATER)!;
+
+      expect({ waitingSince: after.waitingSince, startedAt: after.startedAt, dueDate: after.dueDate, updatedAt: after.updatedAt }).toEqual({
+        waitingSince: null,
+        startedAt: MADE,
+        dueDate: '2026-08-20',
+        updatedAt: LATER,
+      });
+    });
+
+    it('writes nothing for an Item not waiting, which is what makes a second stop do nothing', () => {
+      const after = stoppedWaiting(waiting(), LATER)!;
+
+      expect(stoppedWaiting(after, LATEST)).toBeNull();
+    });
+  });
+
   describe('a dismissed item leaves the lists but is never erased', () => {
     it('records when it was dismissed instead of dropping the item', () => {
       expect(dismissed(anItem(), LATER, true)?.deletedAt).toBe(LATER);
@@ -306,6 +346,7 @@ describe('Offline', () => {
       { situation: 'finishing with it', act: (i: Item) => done(i, LATER, true) },
       { situation: 'dismissing it', act: (i: Item) => dismissed(i, LATER, true) },
       { situation: 'starting it', act: (i: Item) => started(i, LATER, true) },
+      { situation: 'stopping its wait', act: (i: Item) => stoppedWaiting({ ...i, waitingSince: MADE }, LATER) },
     ])('leaves the item alone rather than undoing the newer change when $situation', ({ act }) => {
       expect(act(anItem({ updatedAt: LATEST }))).toBeNull();
     });

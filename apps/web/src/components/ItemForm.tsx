@@ -151,9 +151,7 @@ const draftOf = (from: Item): Draft => ({
  */
 const landedAs = (field: Field, drafted: Draft[Field], held: StatusState | null): Partial<Draft> => {
   if (field === 'wait' && drafted) return { ...held, wait: drafted as Wait, dueDate: (drafted as Wait).dueDate };
-  const landed = held ?? { [field]: drafted };
-  // A status that lands ends the wait chosen before it, so the same wait chosen again is a change.
-  return field === 'status' ? { ...landed, wait: null } : landed;
+  return held ?? { [field]: drafted };
 };
 
 /**
@@ -239,15 +237,15 @@ export function whatChanged(
   if (description !== was.description.trim()) changed.description = description || null;
   // An enum, not text - nothing to trim, and no third state to collapse into.
   if (now.priority !== was.priority) changed.priority = now.priority;
-  // A wait chosen here is one change that also sets the status and the due
-  // date it gives, so neither is sent beside it - unless a date was typed after.
+  // A wait chosen here is one change that also sets the due date it gives, so
+  // that is not sent beside it - unless a date was typed after.
   const waits = now.wait !== null && !sameWait(now.wait, was.wait);
   if (waits) changed.wait = now.wait!.days;
   // A calendar date or null - nothing to trim either.
   // Beside a wait, a date is typed only where it differs from the one the wait gives - even back to the stored one.
   if (waits ? now.dueDate !== now.wait!.dueDate : now.dueDate !== was.dueDate) changed.dueDate = now.dueDate;
   // Compared as the status chosen, never the start time it may keep.
-  if (now.status !== was.status && !waits) changed.status = now.status;
+  if (now.status !== was.status) changed.status = now.status;
   return changed;
 }
 
@@ -1540,16 +1538,44 @@ function TheForm({
   const waitChoice = draft
     ? {
         workspaceId,
-        waitingSince: draft.status === 'waiting' ? (item?.waitingSince ?? null) : null,
+        waitingSince: editing?.was.waiting ? (item?.waitingSince ?? null) : null,
         onWait: (days: number) => {
           const dueDate = daysOnFrom(dayOf(new Date()), days);
-          setDraft({ ...draft, status: 'waiting', dueDate, wait: { days, dueDate } });
+          setDraft({ ...draft, dueDate, wait: { days, dueDate } });
           if (docked) void commitFields(['wait']);
         },
       }
     : undefined;
-  /** A status chosen in the boxes is the status: a wait chosen before it is not sent. */
-  const chooseStatus = (status: ItemStatus) => setDraft({ ...draft!, status, wait: null });
+  /**
+   * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
+   * progress", issue 1893): written at once, docked or not, as the row's is -
+   * the wait ends and nothing else moves - and taken back in the boxes if it is
+   * refused. Offered only where the Item carries a wait.
+   */
+  const stopWaiting = editing?.was.waiting
+    ? () => {
+        const settle = (waiting: boolean) =>
+          // The wait chosen before is spent, so choosing the same one again is a change.
+          changeEditing((held) =>
+            held ? { now: { ...held.now, waiting, wait: null }, was: { ...held.was, waiting, wait: null } } : held,
+          );
+        settle(false);
+        send({ name: 'stop_waiting', payload: envelope() }).then(
+          (answer) => {
+            if (!answer.applied) {
+              settle(true);
+              setRefusal(CHANGED_ELSEWHERE);
+            }
+          },
+          (failure: unknown) => {
+            settle(true);
+            setRefusal(failure instanceof Error ? failure.message : 'The wait for a reply was not stopped.');
+          },
+        );
+      }
+    : undefined;
+  /** A status chosen in the boxes leaves a wait chosen beside it: the two are sent one after the other. */
+  const chooseStatus = (status: ItemStatus) => setDraft({ ...draft!, status });
   /** The attachments as chips, on the Attachments tab, above its + Add. */
   const attachmentChips =
     anyFiles ? (
@@ -2277,6 +2303,7 @@ function TheForm({
                             if (docked) void commitFields(['dueDate']);
                           }}
                           wait={waitChoice}
+                          onStopWaiting={stopWaiting}
                           onAttach={() => attachmentInputRef.current?.click()}
                         />
                       )}
@@ -2310,6 +2337,7 @@ function TheForm({
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}
+                            onStopWaiting={stopWaiting}
                             onAttach={() => attachmentInputRef.current?.click()}
                           />
                         </Suspense>
