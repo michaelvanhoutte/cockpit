@@ -565,6 +565,28 @@ describe('Whiteboard', () => {
       expect(await inTheInbox(itemId)).toBe(true);
     });
 
+    it('takes a finished Item’s card off once a Claude run finishes it Still to do with no Panel or parent left', async () => {
+      const { itemId, panelId } = await aFiledItem('Storm scene');
+      await aCard(itemId);
+      await ok('set_done', { itemId, done: true });
+      await ok('delete_panel', { panelId });
+      const runId = nextId();
+      await inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at)
+           SELECT ?, tenant_id, workspace_id, id, 'claude', 'working', ? FROM items WHERE id = ?`,
+          runId,
+          later(),
+          itemId,
+        ),
+      );
+
+      await ok('finish_agent_run', { runId, itemId, outcome: 'still_to_do' });
+
+      expect(await cardsOf(itemId)).toEqual([]);
+      expect(await inTheInbox(itemId)).toBe(true);
+    });
+
     it('keeps a finished Item’s card', async () => {
       const { itemId } = await aFiledItem('Storm scene');
       const cardId = await aCard(itemId);
@@ -905,11 +927,21 @@ describe('Whiteboard', () => {
           return ['draw_box', drawing] as const;
         },
       },
-    ])('refuses $situation sent again from another Workspace as not found', async ({ made }) => {
+    ])('refuses $situation sent again from another Workspace, naming that Workspace’s own board, as not found', async ({ made }) => {
       await alsoWorkspaces();
       const [command, body] = await made();
+      // Atlas's own live Dashboard, and an Item of Atlas's that may be placed on it.
+      const atlas = { workspaceId: 'ws-atlas' };
+      const dashboardId = nextId();
+      const panelId = nextId();
+      await ok('add_dashboard', { ...atlas, dashboardId, panelId, name: 'Atlas board' });
+      const itemId = nextId();
+      await ok('capture_item', { ...atlas, itemId, message: 'Atlas scene' });
+      await ok('move_item_to_panel', { ...atlas, itemId, panelId, order: [itemId] });
+      const before = [await rowsIn('board_cards'), await rowsIn('board_boxes')];
 
-      expect((await send(command, { ...body, workspaceId: 'ws-atlas' })).status).toBe(404);
+      expect((await send(command, { ...body, ...atlas, dashboardId, ...('itemId' in body ? { itemId } : {}) })).status).toBe(404);
+      expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual(before);
     });
 
     it('draws one box for a box drawn twice', async () => {

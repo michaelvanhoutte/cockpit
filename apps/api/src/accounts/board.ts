@@ -464,9 +464,12 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'place_card': {
       const cmd = payload as CommandPayload<'place_card'>;
       // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Dashboard
-      // since; one made on another Workspace's board is not this Workspace's to name, and falls through to the 404.
+      // since; one made on another Workspace's board is not this Workspace's to name, whatever Dashboard this send names.
       const made = db.select({ dashboardId: boardCards.dashboardId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
-      if (made && isTheWorkspaces(db, tenantId, cmd.workspaceId, made.dashboardId)) return recordOnly();
+      if (made) {
+        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, made.dashboardId)) throw new CardNotFoundError(cmd.cardId);
+        return recordOnly();
+      }
       if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
       const item = getItem(db, tenantId, cmd.itemId);
       // A dismissed Item is gone, and another Workspace's is not one this Workspace can name, as on a Panel.
@@ -535,7 +538,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
       const cmd = payload as CommandPayload<'draw_box'>;
       // A resend finds the box drawn already, whatever has happened to it or its Dashboard since; another Workspace's is a 404.
       const drawn = db.select({ dashboardId: boardBoxes.dashboardId }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
-      if (drawn && isTheWorkspaces(db, tenantId, cmd.workspaceId, drawn.dashboardId)) return recordOnly();
+      if (drawn) {
+        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, drawn.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+        return recordOnly();
+      }
       if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
       parentBoxOn(db, tenantId, cmd.dashboardId, cmd.parentBoxId);
       db.transaction((tx) => {

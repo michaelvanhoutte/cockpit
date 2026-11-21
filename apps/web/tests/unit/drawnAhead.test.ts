@@ -157,6 +157,34 @@ describe('Item editing', () => {
       expect(shown(read(copy, BART)!)).not.toEqual(expected);
     });
 
+    it.each([
+      { situation: 'with no Panel and no parent left', filed: false, held: false, cardsLeft: 0 },
+      { situation: 'still filed on a Panel', filed: true, held: false, cardsLeft: 1 },
+      { situation: 'still inside an Item', filed: false, held: true, cardsLeft: 1 },
+    ])('takes a finished Item’s card off its board as it is reopened $situation', ({ filed, held, cardsLeft }) => {
+      const copy = {
+        ...workspace([anItem(BART, { completedAt: '2026-10-19T09:00:00.000Z' }), anItem(LISA)]),
+        filings: filed ? [{ itemId: BART, panelId: 'p1', position: 0 }] : [],
+        children: held ? [{ parentId: LISA, childId: BART, position: 0 }] : [],
+        whiteboards: {
+          layouts: [],
+          boxes: [],
+          cards: [
+            { id: 'card-bart', dashboardId: 'd1', itemId: BART, boxId: null, x: 0, y: 0 },
+            { id: 'card-lisa', dashboardId: 'd1', itemId: LISA, boxId: null, x: 0, y: 0 },
+          ],
+          lineKinds: [],
+          links: [],
+          lines: [],
+        },
+      } as unknown as WorkspaceSnapshot;
+
+      const reopened = drawnAhead(copy, { name: 'set_done', payload: { ...envelope(BART), done: false } } as CommandArgs);
+
+      expect(reopened.whiteboards!.cards.filter((card) => card.itemId === BART)).toHaveLength(cardsLeft);
+      expect(reopened.whiteboards!.cards.filter((card) => card.itemId === LISA)).toHaveLength(1);
+    });
+
     it('moves the done count of the Item holding it as it is finished and reopened', () => {
       const copy = {
         ...workspace([anItem(BART), anItem(LISA, { childrenCount: 1, childrenDone: 0 })]),
