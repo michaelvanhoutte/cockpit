@@ -1596,7 +1596,10 @@ export function ItemRow({
           )}
           {/* Where it came from, on one line under the title. Its own element,
               so it is a thing on the row rather than part of a sentence. */}
-          <span className="flex min-w-0 gap-1 text-xs text-ink-faint">
+          {/* Wraps where the status, the *Open ↗* link and the due date leave the
+              source no room, rather than squeezing it to nothing: a waiting Item
+              keeps its In progress mark beside its wait (issue 1893). */}
+          <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-ink-faint">
             {/* The one thing worth saying about status on a row that already
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
