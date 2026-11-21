@@ -487,6 +487,18 @@ describe('Whiteboard', () => {
 
     });
 
+    describe.each(ways)('a finished Item with cards $situation', ({ arrange, change }) => {
+      it('keeps its cards, asking nothing, since no Inbox shows it', async () => {
+        const { placed, cardIds } = await placedTwice(arrange);
+        await ok('set_done', { itemId: placed.itemId, done: true });
+        const [command, body] = change(placed);
+
+        await ok(command, body);
+
+        expect((await cardsOf(placed.itemId)).map((card) => card.id).sort()).toEqual([...cardIds].sort());
+      });
+    });
+
     describe.each(ways.filter((way) => way.undo !== null))('an Item with cards $situation', ({ arrange, change, undo }) => {
       it('is put back, its cards with it, by one Undo', async () => {
         const { placed, cardIds } = await placedTwice(arrange);
@@ -805,6 +817,54 @@ describe('Whiteboard', () => {
       expect(await rowsIn('board_cards')).toBe(1);
     });
 
+
+    describe('a change sent again after its Dashboard was deleted applies nothing, and is not refused', () => {
+      const resends = [
+        {
+          situation: 'a card placed',
+          first: async (dashboardId: string) => {
+            const { itemId } = await aFiledItem('Storm scene');
+            return ['place_card', { cardId: nextId(), dashboardId, itemId, boxId: null, x: 0, y: 0 }] as const;
+          },
+        },
+        {
+          situation: 'a box drawn',
+          first: async (dashboardId: string) =>
+            ['draw_box', { boxId: nextId(), dashboardId, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 }] as const,
+        },
+        {
+          situation: 'a card taken off',
+          first: async (dashboardId: string) => {
+            const { itemId } = await aFiledItem('Storm scene');
+            return ['take_card_off', { cardId: await aCard(itemId, dashboardId) }] as const;
+          },
+        },
+        {
+          situation: 'a box deleted',
+          first: async (dashboardId: string) => ['delete_box', { boxId: await aBox('People', null, dashboardId) }] as const,
+        },
+      ];
+
+      it.each(resends)('$situation', async ({ first }) => {
+        const dashboardId = await aDashboard('Drafts');
+        const [command, body] = await first(dashboardId);
+        await ok(command, body);
+        await ok('delete_dashboard', { dashboardId });
+        const rows = [await rowsIn('board_cards'), await rowsIn('board_boxes')];
+
+        expect((await ok(command, body)).applied).toBe(false);
+        expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual(rows);
+      });
+
+      it.each(resends.slice(0, 2))('$situation first sent to a deleted Dashboard is refused as not found', async ({ first }) => {
+        const dashboardId = await aDashboard('Drafts');
+        const [command, body] = await first(dashboardId);
+        await ok('delete_dashboard', { dashboardId });
+
+        expect((await send(command, body)).status).toBe(404);
+        expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual([0, 0]);
+      });
+    });
 
     it('draws one box for a box drawn twice', async () => {
       const boxId = await aBox('People');
