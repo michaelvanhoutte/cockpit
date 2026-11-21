@@ -232,8 +232,8 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
             name: FIRST_DASHBOARD_NAME,
           });
     default:
-      // A whiteboard's own changes, drawn by its chunk once fetched (`drawBoardWith`).
-      return board ? board(snapshot, change) : snapshot;
+      // A whiteboard's own changes and a Panel's stages, drawn by their chunks once fetched (`drawInChunkWith`).
+      return [...inChunks].reduce((drawn, draw) => draw(drawn, change), snapshot);
   }
 }
 
@@ -255,13 +255,15 @@ function boardLayoutChosen(
 }
 
 /**
- * How a whiteboard's own changes are drawn ahead (placing, moving and taking
- * off cards; drawing, moving and changing boxes), set by the whiteboard's chunk
- * when it is fetched (`whiteboard/boardDrawn.ts`). None is made before then.
+ * How the changes a lazy chunk makes are drawn ahead, set by that chunk when it
+ * is fetched: a whiteboard's own (placing, moving and taking off cards;
+ * drawing, moving and changing boxes, `whiteboard/boardDrawn.ts`) and a
+ * Panel's stages (`stagesDrawn.ts`, Panel settings'). None is made before
+ * then. Each returns a change it does not draw as it found it.
  */
-let board: ((snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot) | null = null;
-export function drawBoardWith(drawer: (snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot): void {
-  board = drawer;
+const inChunks = new Set<(snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot>();
+export function drawInChunkWith(drawer: (snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot): void {
+  inChunks.add(drawer);
 }
 
 /**
@@ -688,6 +690,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_panel_filter',
   'set_panel_sort',
   'set_panel_colour',
+  'set_panel_stages',
   'move_panel_to_dashboard',
   'delete_panel',
   'save_layout',

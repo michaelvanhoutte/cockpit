@@ -567,6 +567,16 @@ export const panels = sqliteTable(
      * schema is the one writer.
      */
     colour: text('colour'),
+    /**
+     * The Workspace's stage list the Panel's board draws between To do and
+     * Done, and NULL for none ("Board view: a Panel has no stages of its own",
+     * issue 1894). Panels set *Same as* each other hold the same id; deleting a
+     * Panel leaves its list to them. Read with the Panel row and never filtered
+     * on, so no index. **No REFERENCES**: added to a table that cannot be
+     * rebuilt, and `set_panel_stages` is the one writer, naming only a list of
+     * the Panel's own Workspace.
+     */
+    stageListId: text('stage_list_id'),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
   },
@@ -1467,6 +1477,40 @@ export const lineKinds = sqliteTable(
     check('line_kinds_arrow_is_a_flag', sql.raw('arrow IN (0, 1)')),
     check('line_kinds_created_at_is_timestamp', isTimestamp('created_at')),
     check('line_kinds_deleted_at_is_timestamp', isTimestamp('deleted_at')),
+  ],
+);
+
+/**
+ * A Workspace's stage lists ("Board view: a Panel has no stages of its own",
+ * issue 1894): one row per list, holding its stages in board order as the JSON
+ * `stagesAsStored` writes, each with a permanent id, its name and whether it is
+ * deleted. Panels point at a list (`panels.stage_list_id`); linked Panels point
+ * at the same one.
+ *
+ * - **Never deleted**: a deleted stage stays in its list marked deleted, so an
+ *   Item in it can still be named, and a list no live Panel points at is left
+ *   in place.
+ * - **`stages` is text read defensively, with no CHECK**, for the reasons
+ *   `panels.filter_conditions` gives: a shape this release cannot parse reads
+ *   as a list with no stages, and `set_panel_stages`' schema is the one writer.
+ */
+export const stageLists = sqliteTable(
+  'stage_lists',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    stages: text('stages').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [
+    // A Workspace's lists, for its read.
+    index('stage_lists_tenant_workspace').on(t.tenantId, t.workspaceId),
+    check('stage_lists_created_at_is_timestamp', isTimestamp('created_at')),
+    check('stage_lists_updated_at_is_timestamp', isTimestamp('updated_at')),
   ],
 );
 

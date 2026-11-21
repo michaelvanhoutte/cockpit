@@ -175,6 +175,8 @@ import { handlePush } from '../connectors/push-host.js';
 import { DraftNotMadeError, checkableOf, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
 import { combineCommandSchemas } from '@cockpit/shared/combine-commands';
 import { splitCommandSchemas } from '@cockpit/shared/split-commands';
+import { stageCommandSchemas } from '@cockpit/shared/stages-commands';
+import { stageListSchema } from '@cockpit/shared/stages';
 import { proposeASplit } from './split-proposal.js';
 import { storyCommandSchemas } from '@cockpit/shared/story-commands';
 import { boardCommandSchemas } from '@cockpit/shared/board-commands';
@@ -726,8 +728,12 @@ const snapshotRoute = createRoute({
   responses: {
     200: {
       description: 'The full read model for one workspace',
-      // The whiteboards in full, which the app's own copy of the schema takes on trust ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
-      content: { 'application/json': { schema: workspaceSnapshotSchema.extend({ whiteboards: whiteboardsSchema.optional() }) } },
+      // The whiteboards and stage lists in full, which the app's own copy of the schema takes on trust ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829; "Board view: a Panel has no stages of its own", issue 1894).
+      content: {
+        'application/json': {
+          schema: workspaceSnapshotSchema.extend({ whiteboards: whiteboardsSchema.optional(), stageLists: z.array(stageListSchema).optional() }),
+        },
+      },
     },
     404: {
       description: 'Unknown workspace',
@@ -1245,7 +1251,7 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...boardCommandSchemas }[name] } },
+        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
       },
     },
     responses: {
@@ -1842,6 +1848,7 @@ const routes = app
   .openapi(commandRoute('set_panel_read_only'), async (c) => c.json(await change(c, 'set_panel_read_only', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_never_propose'), async (c) => c.json(await change(c, 'set_panel_never_propose', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_colour'), async (c) => c.json(await change(c, 'set_panel_colour', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_panel_stages'), async (c) => c.json(await change(c, 'set_panel_stages', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_format'), async (c) => c.json(await change(c, 'set_panel_format', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_filter'), async (c) => c.json(await change(c, 'set_panel_filter', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_sort'), async (c) => c.json(await change(c, 'set_panel_sort', c.req.valid('json')), 200))

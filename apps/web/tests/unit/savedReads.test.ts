@@ -85,6 +85,25 @@ describe('Offline', () => {
         saved: without(aWorkspace(), 'attachments'),
         drawn: aWorkspace(),
       },
+      {
+        // "Board view: a Panel has no stages of its own" (issue 1894): drawn as Panels with none.
+        situation: 'a Workspace saved before Panels had stages, with no stage lists and no Panel naming one',
+        schema: workspaceSnapshotSchema,
+        saved: aWorkspace([anItem(1)], { panels: [without(aPanel(), 'stageListId')] }),
+        drawn: aWorkspace([anItem(1)], { panels: [without(aPanel(), 'stageListId')] }),
+      },
+      {
+        situation: 'a Workspace whose Panel names one of its stage lists',
+        schema: workspaceSnapshotSchema,
+        saved: aWorkspace([anItem(1)], {
+          panels: [aPanel({ stageListId: 'list-jobs' })],
+          stageLists: [{ id: 'list-jobs', stages: [{ id: 'stage-applied', name: 'Applied', deleted: false }] }],
+        }),
+        drawn: aWorkspace([anItem(1)], {
+          panels: [aPanel({ stageListId: 'list-jobs' })],
+          stageLists: [{ id: 'list-jobs', stages: [{ id: 'stage-applied', name: 'Applied', deleted: false }] }],
+        }),
+      },
     ])('$situation', ({ schema, saved, drawn }) => {
       expect(convertsReliably(schema as typeof itemSchema, saved)).toEqual(drawn);
     });

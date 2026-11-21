@@ -347,6 +347,8 @@ const panelColumns = {
   columns: panels.columns,
   // The colour its header and border are drawn in, or null for None.
   colour: panels.colour,
+  // The stage list its board draws, or null for none.
+  stageListId: panels.stageListId,
 };
 
 /**

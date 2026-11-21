@@ -230,6 +230,7 @@ import {
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, NotPlaceableError, OnWhiteboardsError, listWhiteboards } from './board.js';
 import { FixedLineKindError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
+import { StagesRefusedError, listStageLists } from './stages.js';
 import { bringUpToDate, type Change } from './up-to-date.js';
 import { retireAgents, whyItFailed } from './retire-agents.js';
 
@@ -351,6 +352,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         duplicates: listDuplicatesInWorkspace(db, accountName, workspaceId),
         agentRuns: listOpenAgentRuns(db, accountName, workspaceId),
         whiteboards: listWhiteboards(db, accountName, workspaceId, ofTheRead),
+        stageLists: listStageLists(db, accountName, workspaceId),
       };
     });
   }
@@ -2139,7 +2141,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // Same again: every box is there, and a box cannot be inside itself.
         error instanceof BoxInsideItselfError ||
         // Same again: the kind is there, and Leads to and Related are every Workspace's.
-        error instanceof FixedLineKindError
+        error instanceof FixedLineKindError ||
+        // Same again: the Panel is there, and holds text, or names stages it cannot share.
+        error instanceof StagesRefusedError
       ) {
         return { status: 'refused', what: error.message };
       }

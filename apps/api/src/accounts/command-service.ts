@@ -7,6 +7,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
+import { isStageCommand, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
   isInside,
@@ -621,7 +622,7 @@ function refuseUnlessSortable(
  * is addressed by its own id alone, so without the last step a change could
  * reach across the account into a workspace the caller never opened.
  */
-function panelTheChangeIsAbout(
+export function panelTheChangeIsAbout(
   db: AccountDb,
   tenantId: string,
   workspaceId: string,
@@ -1347,6 +1348,10 @@ export function runCommand<N extends CommandName>(
   // Links between Items, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
   if (isLinkCommand(name)) {
     return { ok: true, applied: runLinkCommand(db, tenantId, name, payload as never, commandRow), at: commandRow.receivedAt };
+  }
+  // A Panel's stages ("Board view: a Panel has no stages of its own", issue 1894).
+  if (isStageCommand(name)) {
+    return { ok: true, applied: runStageCommand(db, tenantId, payload as CommandPayload<'set_panel_stages'>, commandRow), at: commandRow.receivedAt };
   }
   // Whether a change that leaves an Item with cards in the Inbox takes them off every board too (`keepNoCardInTheInbox`).
   const takeCardsOff = (payload as { takeCardsOff?: boolean }).takeCardsOff === true;
