@@ -2566,7 +2566,7 @@ export function runCommand<N extends CommandName>(
       }
       // Filed on no Panel (none named, or one that takes no Items), but the first Item is inside an Item: the new parent
       // goes inside that one, beside it, decided here from the stored rows, not sent. The first by when the first Item
-      // was put inside it (`itemParentsHolding`), which passes over a dismissed one and a Panel's own Item; also over a
+      // was put inside it (`itemParentsHolding`), which passes over a dismissed one; also over a
       // finished one, which no list draws, one in another Workspace, and one that is, or sits inside, an Item going
       // into the new parent, which would put an Item inside itself. None left: the Inbox.
       // The one the first Item leaves, where it names one, since it was picked in that parent's list (issue 1876).

@@ -203,6 +203,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_LINKS,
     PANEL_COLOURS,
     PANELS_ITEMS_DISMISSED,
+    PANELS_ITEMS_DELETED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2348,6 +2349,76 @@ const PANELS_ITEMS_DISMISSED: Change = {
     },
   ],
 };
+
+/**
+ * The Panels' own Items go ("Brainstorming: Panels still carry a hidden Item
+ * each", issue 1833, release D): every Item `panels.item_id` names is deleted,
+ * dismissed or live, with every row naming it, and then the column and its
+ * index `panels_item`. Nothing has read a filing from those Items since
+ * "Brainstorming: a Panel is an Item nobody can open" (issue 1846), and nothing
+ * has written one since `0117-panels-items-dismissed`. Live ones exist only
+ * where production was promoted back to release S and forward again, and S
+ * wrote every filing to `panel_items` as well.
+ *
+ * - **What is deleted, and why that is allowed**: the issue decided it, and
+ *   only rows of these Items - never a real Item, nor a real Item's own rows. A
+ *   row naming one is deleted wherever it is (its `item_children` under it or
+ *   holding it, its filings, links, cards and every other table pointing at
+ *   `items`), as foreign keys hold under RESTRICT; `agent_run_activity`, which
+ *   names a Run rather than an Item, goes with that Run. A real Item's
+ *   `merged_into_id` or an attachment's `moved_from_item_id` cannot name one,
+ *   since no command could reach these Items. `pnpm backup:export` runs before
+ *   the release.
+ * - **Stopping halfway:** one change is one transaction (store.ts), so an
+ *   interruption leaves the account exactly as it was, the ledger records
+ *   nothing, and the next request runs it whole.
+ * - **Running a second time:** it does not, once recorded. The deletes and the
+ *   index's `DROP INDEX IF EXISTS` would change nothing again, but SQLite has no
+ *   `DROP COLUMN IF EXISTS`, so the transaction is what makes the column's drop
+ *   safe to retry, as for `0067-drop-gmail-tables`.
+ * - **The rollback floor:** this release. Every release before it reads
+ *   `panels.item_id` on every Item read (`notAPanelsOwnItem`), so promoting
+ *   back past it fails every account it has opened, and is recovered by a
+ *   restore, not another promotion (deployment, "Migrations and rollback").
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so its Panels' Items land with the column and go with this change
+ *   the next time the account is opened.
+ */
+const PANELS_ITEMS_DELETED: Change = {
+  name: '0118-panels-items-deleted',
+  statements: panelsItemsDeleted(),
+};
+
+/** `0118-panels-items-deleted`'s statements: each table's rows before the Items they point at, then the column. */
+function panelsItemsDeleted(): Statement[] {
+  const theirs = 'SELECT item_id FROM panels WHERE item_id IS NOT NULL';
+  const naming = (table: string, ...columns: string[]): Statement => ({
+    sql: `DELETE FROM ${table} WHERE ${columns.map((column) => `${column} IN (${theirs})`).join(' OR ')}`,
+  });
+  return [
+    { sql: `DELETE FROM agent_run_activity WHERE run_id IN (SELECT id FROM agent_runs WHERE item_id IN (${theirs}))` },
+    naming('agent_runs', 'item_id'),
+    naming('claude_sends', 'item_id'),
+    naming('pulled_links', 'item_id'),
+    naming('rewrite_history', 'item_id'),
+    naming('item_conversations', 'item_id'),
+    naming('item_additions', 'item_id'),
+    naming('attachments', 'item_id'),
+    naming('text_corrections', 'item_id'),
+    naming('duplicate_settlements', 'item_id', 'other_item_id'),
+    naming('item_duplicates', 'item_id', 'other_item_id'),
+    naming('item_meanings', 'item_id'),
+    naming('decision_history', 'item_id'),
+    naming('associations', 'item_id'),
+    naming('item_links', 'from_item_id', 'to_item_id'),
+    naming('board_cards', 'item_id'),
+    naming('panel_items', 'item_id'),
+    naming('item_children', 'parent_id', 'child_id'),
+    naming('items', 'id'),
+    { sql: 'DROP INDEX IF EXISTS `panels_item`' },
+    { sql: 'ALTER TABLE `panels` DROP COLUMN `item_id`' },
+  ];
+}
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */
 export const GMAIL_RECONNECT_REASON = 'Gmail connects a new way now. Reconnect it to carry on.';
@@ -6480,9 +6551,6 @@ function guestDemoSeed(accountId: string): Change {
   const name = '0026-guest-demo-seed';
   if (accountId !== GUEST_ACCOUNT_NAME) return { name, statements: [] };
   const day = new Date().toISOString().slice(0, 10);
-  // Its Panels arrive after `0117-panels-items-dismissed`, so, as a Panel made
-  // today, none of them is an Item ("Brainstorming: Panels still carry a
-  // hidden Item each", issue 1833).
   if (seeded?.day !== day) seeded = { day, statements: guestDemoStatements(GUEST_ACCOUNT_NAME, day) };
   return { name, statements: seeded.statements };
 }

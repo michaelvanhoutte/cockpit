@@ -4301,7 +4301,7 @@ describe('Panels', () => {
       const name = `aged-store-panel-item-${panelId}`;
       await storeOfPanels(name);
 
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await applyChange(name, PANELS_BECOME_ITEMS);
 
       const found = (await panelsAndTheirItems(name)).find((row) => row.id === panelId);
       expect(found).toEqual({ id: panelId, item_id: panelId, title, workspace_id: 'ws-a', settled: 1, source: 'internal' });
@@ -4314,7 +4314,7 @@ describe('Panels', () => {
       const name = `aged-store-panel-item-none-${panelId}`;
       await storeOfPanels(name);
 
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await applyChange(name, PANELS_BECOME_ITEMS);
 
       expect((await panelsAndTheirItems(name)).find((row) => row.id === panelId)?.item_id).toBeNull();
       expect(
@@ -4393,14 +4393,16 @@ describe('Panels', () => {
     it('adds no row when it runs a second time', async () => {
       const name = 'aged-store-panel-items-twice';
       await storeOfPanels(name);
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await applyChange(name, PANELS_BECOME_ITEMS);
       const once = await everyRowCount(name);
       const children = await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM item_children ORDER BY parent_id, child_id').toArray());
 
       // As the switch's copy step will carry the same statements again (issue 1825).
-      await inStoreAsItIs(name, (sql) => sql.exec('DELETE FROM account_changes WHERE name = ?', PANELS_BECOME_ITEMS));
-      await abortAllDurableObjects();
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await inStoreAsItIs(name, (sql) => {
+        for (const statement of accountChanges(name).find((change) => change.name === PANELS_BECOME_ITEMS)!.statements) {
+          sql.exec(statement.sql, ...(statement.params ?? []));
+        }
+      });
 
       expect(await everyRowCount(name)).toEqual(once);
       expect(await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM item_children ORDER BY parent_id, child_id').toArray())).toEqual(children);
@@ -4427,12 +4429,6 @@ describe('Panels', () => {
 
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect(await ledgerHas(name)).toBe(true);
-      // Written whole, and tombstoned since by `0117-panels-items-dismissed` on the same open.
-      expect(
-        await inStoreAsItIs(name, (sql) =>
-          sql.exec<{ child_id: string }>("SELECT child_id FROM item_children WHERE parent_id = 'pn-people' ORDER BY position").toArray().map((row) => row.child_id),
-        ),
-      ).toEqual(['it-villain', 'it-mentor', 'it-hero']);
     });
 
     it('fails loudly, writing nothing, on a filing whose Panel row is missing', async () => {
@@ -4715,7 +4711,7 @@ describe('Panels', () => {
       await storeOfPanelItems(name);
       const before = await itemsOf(name);
 
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await applyChange(name, DISMISSED);
 
       const after = await itemsOf(name);
       // As of its own last write, so the same store comes out the same wherever it runs.
@@ -4731,7 +4727,7 @@ describe('Panels', () => {
       const name = 'aged-store-panels-items-rows';
       await storeOfPanelItems(name);
 
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await applyChange(name, DISMISSED);
 
       expect(await heldRows(name)).toEqual([
         { parent_id: 'it-chapter', child_id: 'it-scene', deleted_at: null },
@@ -4751,7 +4747,7 @@ describe('Panels', () => {
       await storeOfPanelItems(name);
       const before = await rowsOf(name);
 
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await applyChange(name, DISMISSED);
 
       const after = await rowsOf(name);
       expect({ ...after.counts, account_changes: 0 }).toEqual({ ...before.counts, account_changes: 0 });
@@ -4768,7 +4764,7 @@ describe('Panels', () => {
     it('changes nothing when it runs a second time', async () => {
       const name = 'aged-store-panels-items-twice';
       await storeOfPanelItems(name);
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      await applyChange(name, DISMISSED);
       const once = await rowsOf(name);
 
       await inStoreAsItIs(name, (sql) => {
@@ -4800,7 +4796,6 @@ describe('Panels', () => {
 
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect(await recorded(name)).toBe(1);
-      expect((await itemsOf(name))['pn-people']?.deleted_at).toBe(AT);
     });
 
     it('fails loudly, changing and recording nothing, on an Item held by a live Panel’s Item but not filed on the Panel', async () => {
@@ -4824,21 +4819,332 @@ describe('Panels', () => {
     });
   });
 
-  describe('an account from before Panels had Items comes up to date with none of them live and every filing where it was', () => {
-    it('dismisses every Panel’s Item, holds nothing under any, and shows each Panel and the Inbox as before', async () => {
+  /**
+   * `0118-panels-items-deleted`, release D of "Brainstorming: Panels still
+   * carry a hidden Item each" (issue 1833), against a store aged to just before
+   * it and filled as every update's is: the fixture's Item every table names
+   * (`it-before`) made a Panel's live Item, as a release promoted back to S
+   * gives one, beside a Panel's dismissed Item as release C left it, and real
+   * Items holding, filed, linked and carded. Its failure modes are its header's
+   * (changes.ts).
+   */
+  describe('the Panels’ own Items are deleted with every row naming them, and nothing else moves', () => {
+    const DELETED = '0118-panels-items-deleted';
+
+    /** A store from just before release D, holding the Panels' Items in every table that points at an Item. */
+    async function storeOfPanelItemsToDelete(name: string): Promise<void> {
+      await agedTo(name, justBefore(DELETED));
+      await fillWithWhatIsAlreadyThere(name);
+      await inStoreAsItIs(name, (sql) => {
+        const item = (id: string, title: string, deletedAt: string | null = null) =>
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, source, title, status, unseen, created_at, updated_at, deleted_at)
+             VALUES (?, ?, 'ws-before', 1, 'internal', ?, 'to_process', 0, ?, ?, ?)`,
+            id,
+            name,
+            title,
+            AT,
+            AT,
+            deletedAt,
+          );
+        const hold = (parentId: string, childId: string, deletedAt: string | null = null) =>
+          sql.exec(
+            'INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at, deleted_at) VALUES (?, ?, ?, 0, ?, ?)',
+            name,
+            parentId,
+            childId,
+            AT,
+            deletedAt,
+          );
+        const file = (panelId: string, itemId: string) =>
+          sql.exec('INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, 0, ?)', name, panelId, itemId, AT);
+        // Live, and named by a row in every table `rowsFor` fills.
+        sql.exec("UPDATE panels SET item_id = 'it-before' WHERE id = 'pn-wrapped'");
+        // Dismissed with the rows under it tombstoned, as `0117-panels-items-dismissed` leaves one; its id is its Panel's.
+        sql.exec(
+          "INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, created_at, item_id) VALUES ('pn-people', ?, 'db-before', 'People', 'people', ?, 'pn-people')",
+          name,
+          AT,
+        );
+        item('pn-people', 'People', AT);
+        item('it-chapter', 'Chapter 3');
+        item('it-scene', 'Storm scene');
+        item('it-mentor', 'Mentor');
+        item('it-loose', 'Loose note');
+        file('pn-people', 'it-mentor');
+        hold('pn-people', 'it-mentor', AT);
+        hold('it-chapter', 'it-scene');
+        file('pn-before', 'it-chapter');
+        // The tables `rowsFor` leaves empty, a row each for a Panel's Item and for a real one.
+        file('pn-people', 'it-before');
+        hold('it-chapter', 'pn-people', AT);
+        for (const [n, itemId] of ['it-before', 'it-chapter'].entries()) {
+          sql.exec(
+            `INSERT INTO attachments (id, tenant_id, item_id, r2_key, filename, size, content_type, created_at)
+             VALUES (?, ?, ?, ?, 'a.png', 1, 'image/png', ?)`,
+            `at-${n}`,
+            name,
+            itemId,
+            `${name}/at-${n}`,
+            AT,
+          );
+          sql.exec(
+            `INSERT INTO text_corrections (item_id, tenant_id, captured_message, proposed_title, settled_title, recorded_at, updated_at)
+             VALUES (?, ?, 'boiler', 'Boiler', 'Fix the boiler', ?, ?)`,
+            itemId,
+            name,
+            AT,
+            AT,
+          );
+          sql.exec(
+            `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at)
+             VALUES (?, ?, 'ws-before', ?, 'ag-before', 'working', ?)`,
+            `run-${n}`,
+            name,
+            itemId,
+            AT,
+          );
+          sql.exec('INSERT INTO agent_run_activity (run_id, tenant_id, waiting, reported_at) VALUES (?, ?, 0, ?)', `run-${n}`, name, AT);
+        }
+        sql.exec(
+          `INSERT INTO item_links (id, tenant_id, workspace_id, from_item_id, to_item_id, kind_id, label, created_at)
+           VALUES ('ln-real', ?, 'ws-before', 'it-chapter', 'it-scene', 'lk-before', NULL, ?)`,
+          name,
+          AT,
+        );
+        sql.exec(
+          `INSERT INTO item_links (id, tenant_id, workspace_id, from_item_id, to_item_id, kind_id, label, created_at)
+           VALUES ('ln-to-theirs', ?, 'ws-before', 'it-chapter', 'pn-people', 'lk-before', NULL, ?)`,
+          name,
+          AT,
+        );
+        // The pair's other half a Panel's Item, the smaller id first as the CHECK asks.
+        sql.exec(
+          "INSERT INTO item_duplicates (tenant_id, item_id, other_item_id, how_alike, found_at) VALUES (?, 'it-chapter', 'pn-people', 0.9, ?)",
+          name,
+          AT,
+        );
+        sql.exec("INSERT INTO duplicate_settlements (tenant_id, item_id, other_item_id, settled_at) VALUES (?, 'it-chapter', 'pn-people', ?)", name, AT);
+        sql.exec(
+          `INSERT INTO pulled_links (tenant_id, workspace_id, connector_id, external_account_key, source_id, item_id, linked_at)
+           VALUES (?, 'ws-before', 'teams', 'a-tenant:somebody', 'source-theirs', 'pn-people', ?)`,
+          name,
+          AT,
+        );
+        sql.exec(
+          `INSERT INTO board_cards (id, tenant_id, dashboard_id, item_id, box_id, x, y, created_at)
+           VALUES ('cd-real', ?, 'db-before', 'it-chapter', 'bx-before', 0, 0, ?)`,
+          name,
+          AT,
+        );
+      });
+    }
+
+    /**
+     * The Items the Panels were given and the Runs on them, read before the change: the fixture's two, and the
+     * dismissed Items of the first Workspace's and the guide's Panels, which every account carries from `0109`.
+     */
+    const theirsIn = (name: string) =>
+      inStoreAsItIs(name, (sql) => {
+        const items = sql
+          .exec<{ item_id: string }>('SELECT item_id FROM panels WHERE item_id IS NOT NULL ORDER BY item_id')
+          .toArray()
+          .map((row) => row.item_id);
+        const runs = sql
+          .exec<{ id: string }>(`SELECT id FROM agent_runs WHERE item_id IN (${items.map(() => '?').join(', ')})`, ...items)
+          .toArray()
+          .map((row) => row.id);
+        return { items, runs };
+      });
+    type Theirs = Awaited<ReturnType<typeof theirsIn>>;
+
+    /** Every column of every table that points at an Item, as the store holds them. */
+    const pointingAtItems = (sql: SqlStorage) =>
+      sql
+        .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .toArray()
+        .flatMap(({ name: table }) =>
+          sql
+            .exec<{ table: string; from: string }>(`PRAGMA foreign_key_list(${table})`)
+            .toArray()
+            .filter((link) => link.table === 'items')
+            .map((link) => ({ table, column: link.from })),
+        );
+
+    /** How many rows name one of the Panels' Items, keyed `table.column`: every table pointing at an Item, the Items, and their Runs' activity. */
+    const naming = (name: string, { items, runs }: Theirs) =>
+      inStoreAsItIs(name, (sql) => {
+        const count = (table: string, column: string, ids: readonly string[]) =>
+          sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${table} WHERE ${column} IN (${ids.map(() => '?').join(', ')})`, ...ids).one().n;
+        const counts: Record<string, number> = {};
+        for (const { table, column } of pointingAtItems(sql)) counts[`${table}.${column}`] = count(table, column, items);
+        counts['items.id'] = count('items', 'id', items);
+        counts['agent_run_activity.run_id'] = count('agent_run_activity', 'run_id', runs);
+        return counts;
+      });
+
+    /** Every row of the store naming none of the Panels' Items, with `panels.item_id` left out. */
+    const everythingElse = (name: string, { items, runs }: Theirs) =>
+      inStoreAsItIs(name, (sql) => {
+        const links = pointingAtItems(sql);
+        const theirs = (table: string, row: Record<string, SqlStorageValue>) =>
+          links.some((link) => link.table === table && items.includes(row[link.column] as string)) ||
+          (table === 'items' && items.includes(row.id as string)) ||
+          (table === 'agent_run_activity' && runs.includes(row.run_id as string));
+        const tables = sql
+          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'account_changes' ORDER BY name")
+          .toArray()
+          .map((row) => row.name);
+        return Object.fromEntries(
+          tables.map((table) => [
+            table,
+            sql
+              .exec<Record<string, SqlStorageValue>>(`SELECT * FROM ${table} ORDER BY rowid`)
+              .toArray()
+              .filter((row) => !theirs(table, row))
+              .map((row) => {
+                if (table !== 'panels') return row;
+                const { item_id: _itemId, ...rest } = row;
+                return rest;
+              }),
+          ]),
+        );
+      });
+
+    const shapeOfPanels = (name: string) =>
+      inStoreAsItIs(name, (sql) => ({
+        columns: columnsOf(sql, 'panels'),
+        indexes: sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'panels'").toArray().map((row) => row.name),
+      }));
+    const recorded = (name: string) =>
+      inStoreAsItIs(name, (sql) => sql.exec('SELECT name FROM account_changes WHERE name = ?', DELETED).toArray().length);
+
+    it('holds a row naming a Panel’s Item in every table that points at an Item, before it runs', async () => {
+      const name = 'aged-store-panels-items-deleted-fixture';
+      await storeOfPanelItemsToDelete(name);
+      const theirs = await theirsIn(name);
+
+      expect(theirs.items).toEqual(expect.arrayContaining(['it-before', 'pn-people']));
+      expect(Object.entries(await naming(name, theirs)).filter(([, n]) => n === 0)).toEqual([]);
+    });
+
+    it('deletes the dismissed and the live Items a Panel was given, and every row naming either', async () => {
+      const name = 'aged-store-panels-items-deleted';
+      await storeOfPanelItemsToDelete(name);
+      const theirs = await theirsIn(name);
+      const before = await naming(name, theirs);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(await naming(name, theirs)).toEqual(Object.fromEntries(Object.keys(before).map((key) => [key, 0])));
+    });
+
+    it('leaves every real Item and every row of theirs as it was', async () => {
+      const name = 'aged-store-panels-items-deleted-kept';
+      await storeOfPanelItemsToDelete(name);
+      const theirs = await theirsIn(name);
+      const before = await everythingElse(name, theirs);
+
+      // Alone, since opening the account also runs what an open does besides.
+      await applyChange(name, DELETED);
+
+      expect(await everythingElse(name, theirs)).toEqual(before);
+      expect(before.items!.map((row) => row.id)).toEqual(expect.arrayContaining(['it-chapter', 'it-scene', 'it-mentor', 'it-loose', 'it-done-before']));
+      expect(before.item_children).toContainEqual(expect.objectContaining({ parent_id: 'it-chapter', child_id: 'it-scene', deleted_at: null }));
+    });
+
+    it('drops `panels.item_id` and its index', async () => {
+      const name = 'aged-store-panels-items-deleted-column';
+      await storeOfPanelItemsToDelete(name);
+      const before = await shapeOfPanels(name);
+      expect(before.columns).toContain('item_id');
+      expect(before.indexes).toContain('panels_item');
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await shapeOfPanels(name);
+      expect(after.columns).toEqual(before.columns.filter((column) => column !== 'item_id'));
+      expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
+    });
+
+    it('changes nothing and fails nothing when the account is opened again', async () => {
+      const name = 'aged-store-panels-items-deleted-twice';
+      await storeOfPanelItemsToDelete(name);
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      const once = await inStoreAsItIs(name, (sql) => ({ counts: rowCountsOf(sql), panels: columnsOf(sql, 'panels') }));
+
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(await inStoreAsItIs(name, (sql) => ({ counts: rowCountsOf(sql), panels: columnsOf(sql, 'panels') }))).toEqual(once);
+      expect(await recorded(name)).toBe(1);
+    });
+
+    it('leaves the account exactly as it was and records nothing when it fails before it commits, and runs whole on the next request', async () => {
+      // The Items go after every row naming them, and refusing that is the one way in from outside.
+      const name = 'aged-store-panels-items-deleted-fails-partway';
+      await storeOfPanelItemsToDelete(name);
+      await inStoreAsItIs(name, (sql) => sql.exec("CREATE TRIGGER in_the_way BEFORE DELETE ON items BEGIN SELECT RAISE(ABORT, 'in the way'); END"));
+      const everything = (sql: SqlStorage) =>
+        Object.fromEntries(
+          sql
+            .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+            .toArray()
+            .map(({ name: table }) => [table, sql.exec(`SELECT * FROM ${table} ORDER BY rowid`).toArray()]),
+        );
+      const before = await inStoreAsItIs(name, everything);
+
+      const failed = await storeNamed(name).workspaces(name);
+
+      expect(failed).toMatchObject({ status: 'not-up-to-date' });
+      expect(JSON.stringify(failed)).toContain(DELETED);
+      expect(await inStoreAsItIs(name, everything)).toEqual(before);
+      expect(await recorded(name)).toBe(0);
+
+      await inStoreAsItIs(name, (sql) => sql.exec('DROP TRIGGER in_the_way'));
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await recorded(name)).toBe(1);
+      expect(await inStoreAsItIs(name, (sql) => sql.exec("SELECT id FROM items WHERE id IN ('it-before', 'pn-people')").toArray())).toEqual([]);
+    });
+
+    it('opens just before it with every Panel, filing and the Inbox as they were', async () => {
+      const name = 'aged-store-panels-items-deleted-opens';
+      await storeOfPanelItemsToDelete(name);
+
+      const read = await storeNamed(name).snapshot(name, 'ws-before');
+      if (read.status !== 'ok') throw new Error(JSON.stringify(read));
+
+      const { items, filings, panels } = read.value;
+      // The rows of Items held by Items, which the store's read carries beside the rest.
+      const children = (read.value as unknown as { children?: { parentId: string; childId: string; position: number }[] }).children;
+      const titleOf = (id: string) => items.find((one) => one.id === id)?.title ?? id;
+      expect(
+        Object.fromEntries(
+          panels
+            .filter((one) => ['pn-before', 'pn-people', 'pn-wrapped'].includes(one.id))
+            .map((one) => [one.name, filings.filter((filing) => filing.panelId === one.id).map((filing) => titleOf(filing.itemId))]),
+        ),
+      ).toEqual({ Before: ['Chapter 3'], People: ['Mentor'], Wrapped: [] });
+      expect(itemsInTheInbox(items, filingsThatFile(filings, panels), children ?? []).map((one) => one.title).sort()).toEqual(['Finished before the update', 'Loose note']);
+      expect((children ?? []).map((row) => [row.parentId, row.childId])).toEqual([['it-chapter', 'it-scene']]);
+    });
+  });
+
+  describe('an account from before Panels had Items comes up to date with none of their Items left and every filing where it was', () => {
+    it('keeps no Item a Panel was given, nor the column naming one, and shows each Panel and the Inbox as before', async () => {
       const name = 'aged-store-panels-items-from-before';
       await storeOfPanels(name);
 
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
       const left = await inStoreAsItIs(name, (sql) => ({
-        live: sql.exec('SELECT id FROM items WHERE deleted_at IS NULL AND id IN (SELECT item_id FROM panels)').toArray(),
-        held: sql.exec('SELECT * FROM item_children WHERE deleted_at IS NULL AND parent_id IN (SELECT item_id FROM panels)').toArray(),
-        dismissed: sql.exec<{ n: number }>("SELECT count(*) AS n FROM items WHERE id LIKE 'pn-%' AND id IN (SELECT item_id FROM panels)").one().n,
+        items: sql.exec("SELECT id FROM items WHERE id LIKE 'pn-%'").toArray(),
+        held: sql.exec("SELECT * FROM item_children WHERE parent_id LIKE 'pn-%' OR child_id LIKE 'pn-%'").toArray(),
+        column: columnsOf(sql, 'panels').includes('item_id'),
       }));
-      expect(left).toEqual({ live: [], held: [], dismissed: 5 });
+      expect(left).toEqual({ items: [], held: [], column: false });
       expect(await inboxOf(name)).toEqual(['Loose note', 'On a deleted Dashboard', 'On a deleted Panel']);
-      expect((await heldBy(name, 'pn-big')).held).toEqual([]);
       const read = await storeNamed(name).snapshot(name, 'ws-a');
       if (read.status !== 'ok') throw new Error(JSON.stringify(read));
       expect(
