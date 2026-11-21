@@ -220,6 +220,27 @@ export function keepNoCardInTheInbox(tx: InATransaction, tenantId: string, itemI
 }
 
 /**
+ * Called in the transaction of a change that may reopen an Item, after its
+ * writes: a finished Item keeps its cards wherever it is, so one reopened with
+ * no place for the board - its last Panel deleted while it was finished, say -
+ * has them taken off, stamped `at` as a dismissal's are. Reopening never asks.
+ */
+export function offTheBoardsIfReopenedInTheInbox(
+  tx: InATransaction,
+  tenantId: string,
+  before: { id: string; completedAt: string | null },
+  after: { completedAt: string | null; deletedAt: string | null },
+  at: string,
+): void {
+  if (before.completedAt === null || after.completedAt !== null || after.deletedAt !== null) return;
+  if (!inTheInbox(tx, tenantId, before.id)) return;
+  tx.update(boardCards)
+    .set({ deletedAt: at })
+    .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.itemId, before.id), isNull(boardCards.deletedAt)))
+    .run();
+}
+
+/**
  * Brings back cards taken off, each one only where its Item may be on a board
  * again: not dismissed, out of the Inbox, its Dashboard live, and no other card
  * of it on that board by now. One whose box is gone comes back on open space.
@@ -442,14 +463,16 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
   switch (name) {
     case 'place_card': {
       const cmd = payload as CommandPayload<'place_card'>;
-      // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Dashboard since.
-      if (db.select({ id: boardCards.id }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get()) return recordOnly();
+      // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Dashboard
+      // since; one made on another Workspace's board is not this Workspace's to name, and falls through to the 404.
+      const made = db.select({ dashboardId: boardCards.dashboardId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
+      if (made && isTheWorkspaces(db, tenantId, cmd.workspaceId, made.dashboardId)) return recordOnly();
       if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
       const item = getItem(db, tenantId, cmd.itemId);
       // A dismissed Item is gone, and another Workspace's is not one this Workspace can name, as on a Panel.
       if (!item || item.deletedAt !== null || (item.workspaceDecided && item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       // One belonging to no Workspace yet is in every Inbox, so it is refused by the rule below.
-      // A finished one with no parent is refused too, so reopening it never puts a card in the Inbox.
+      // A finished one with no parent is refused too: it has no place, and reopening it would take the card off again.
       if (!item.workspaceDecided || inTheInbox(db, tenantId, item.id)) throw new NotPlaceableError(itemLabel(item), item.completedAt !== null);
       parentBoxOn(db, tenantId, cmd.dashboardId, cmd.boxId);
       const already = db
@@ -510,8 +533,9 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     }
     case 'draw_box': {
       const cmd = payload as CommandPayload<'draw_box'>;
-      // A resend finds the box drawn already, whatever has happened to it or its Dashboard since.
-      if (db.select({ id: boardBoxes.id }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get()) return recordOnly();
+      // A resend finds the box drawn already, whatever has happened to it or its Dashboard since; another Workspace's is a 404.
+      const drawn = db.select({ dashboardId: boardBoxes.dashboardId }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
+      if (drawn && isTheWorkspaces(db, tenantId, cmd.workspaceId, drawn.dashboardId)) return recordOnly();
       if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
       parentBoxOn(db, tenantId, cmd.dashboardId, cmd.parentBoxId);
       db.transaction((tx) => {
@@ -597,8 +621,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'restore_box': {
       const cmd = payload as CommandPayload<'restore_box'>;
       const box = db.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
-      if (!box || !getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+      // Back already is a resend, asked before the Dashboard's liveness, as for a box deleted.
+      if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
       if (box.deletedAt === null) return recordOnly();
+      if (!getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
       const stamp = box.deletedAt;
       const within = boxesWithin(db, tenantId, box, stamp);
       const parentGone = box.parentBoxId !== null && !liveBox(db, tenantId, box.parentBoxId);

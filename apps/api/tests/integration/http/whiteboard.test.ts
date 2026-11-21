@@ -4,7 +4,7 @@ import { filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockp
 import { SWATCHES, type OnWhiteboardsRefusal, type Whiteboards } from '@cockpit/shared/board';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { boxesOfTheBoards, cardsOfItems, cardsOfTheBoards } from '../../../src/accounts/board.js';
-import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
 import { ORIGIN } from './connected-apps.support.js';
 
 /**
@@ -552,6 +552,19 @@ describe('Whiteboard', () => {
       expect(await inTheInbox(itemId)).toBe(true);
     });
 
+    it('takes a finished Item’s card off once it is reopened with no Panel or parent left, asking nothing', async () => {
+      const { itemId, panelId } = await aFiledItem('Storm scene');
+      await aCard(itemId);
+      await ok('set_done', { itemId, done: true });
+      await ok('delete_panel', { panelId });
+      expect(await cardsOf(itemId)).toHaveLength(1);
+
+      await ok('set_done', { itemId, done: false });
+
+      expect(await cardsOf(itemId)).toEqual([]);
+      expect(await inTheInbox(itemId)).toBe(true);
+    });
+
     it('keeps a finished Item’s card', async () => {
       const { itemId } = await aFiledItem('Storm scene');
       const cardId = await aCard(itemId);
@@ -843,6 +856,14 @@ describe('Whiteboard', () => {
           situation: 'a box deleted',
           first: async (dashboardId: string) => ['delete_box', { boxId: await aBox('People', null, dashboardId) }] as const,
         },
+        {
+          situation: 'a deleted box brought back',
+          first: async (dashboardId: string) => {
+            const boxId = await aBox('People', null, dashboardId);
+            await ok('delete_box', { boxId });
+            return ['restore_box', { boxId }] as const;
+          },
+        },
       ];
 
       it.each(resends)('$situation', async ({ first }) => {
@@ -864,6 +885,31 @@ describe('Whiteboard', () => {
         expect((await send(command, body)).status).toBe(404);
         expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual([0, 0]);
       });
+    });
+
+    it.each([
+      {
+        situation: 'a card placed',
+        made: async () => {
+          const { itemId } = await aFiledItem('Storm scene');
+          const placing = { cardId: nextId(), dashboardId: DASHBOARD_ID, itemId, boxId: null, x: 0, y: 0 };
+          await ok('place_card', placing);
+          return ['place_card', placing] as const;
+        },
+      },
+      {
+        situation: 'a box drawn',
+        made: async () => {
+          const drawing = { boxId: nextId(), dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 };
+          await ok('draw_box', drawing);
+          return ['draw_box', drawing] as const;
+        },
+      },
+    ])('refuses $situation sent again from another Workspace as not found', async ({ made }) => {
+      await alsoWorkspaces();
+      const [command, body] = await made();
+
+      expect((await send(command, { ...body, workspaceId: 'ws-atlas' })).status).toBe(404);
     });
 
     it('draws one box for a box drawn twice', async () => {
