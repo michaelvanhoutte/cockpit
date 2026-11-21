@@ -306,13 +306,13 @@ export async function putBackInParentsAt(
 
 /**
  * Puts back a drag out of a parent onto a Panel, in a fixed order and never through the Inbox: inside its parents
- * again at their old places first, then off the Panel it landed on. A Panel it was on before and came off
- * (`comingFrom`) is filed on again at its old place, as an add.
+ * again at their old places first, then off the Panel it landed on, or back at its old place there where it was on
+ * it before.
  */
 export async function putBackAfterDragOut(
   d: Putting,
   itemId: string,
-  was: { parents: readonly { parentId: string; was: readonly string[] }[]; panelId: string; comingFrom: string; before: readonly WasOn[] },
+  was: { parents: readonly { parentId: string; was: readonly string[] }[]; panelId: string; before: readonly WasOn[] },
 ): Promise<void> {
   await putBackInParentsAt(d, itemId, was.parents);
   const sends: Promise<unknown>[] = [];
@@ -325,7 +325,7 @@ export async function putBackAfterDragOut(
     hand(d.send({ name: 'remove_item_from_panel', payload: { ...envelope(d, itemId), panelId: was.panelId } }));
   }
   for (const one of was.before) {
-    if (one.panelId !== was.comingFrom && one.panelId !== was.panelId) continue;
+    if (one.panelId !== was.panelId) continue;
     const heldNow = filedOrderOnPanel((await d.latest(d.workspaceId)).filings, one.panelId);
     hand(d.send({ name: 'add_item_to_panel', payload: { ...envelope(d, itemId), panelId: one.panelId, order: orderPuttingBack(one.order, heldNow, itemId) } }));
   }

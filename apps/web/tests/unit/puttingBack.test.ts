@@ -162,7 +162,7 @@ describe('Panels', () => {
 
 describe('Panels', () => {
   describe('Undo of a drag out onto a Panel never goes through the Inbox', () => {
-    async function undoDragOut(before: { panelId: string; order: string[] }[], comingFrom = SCENES) {
+    async function undoDragOut(before: { panelId: string; order: string[] }[]) {
       const sent: CommandArgs[] = [];
       await putBackAfterDragOut(
         {
@@ -174,7 +174,7 @@ describe('Panels', () => {
           latest: () => Promise.resolve({ children: [], filings: [{ panelId: SCENES, itemId: FERRY, position: 0 }, { panelId: SCENES, itemId: STORM, position: 1 }] } as unknown as WorkspaceSnapshot),
         },
         STORM,
-        { parents: [{ parentId: CHAPTER_3, was: [STORM] }], panelId: SCENES, comingFrom, before },
+        { parents: [{ parentId: CHAPTER_3, was: [STORM] }], panelId: SCENES, before },
       );
       return sent;
     }

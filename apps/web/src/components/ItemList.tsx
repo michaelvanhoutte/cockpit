@@ -502,12 +502,16 @@ export function ItemList({
     setAsking(null);
     // The places inside the parents it leaves, as they stand now: what Undo puts it back into.
     const rows = data?.children ?? [];
-    const leftInside = panelId === null ? [] : outOf.filter((parentId) => rows.some((row) => row.parentId === parentId && row.childId === item.id));
+    // Only parents this copy still shows it inside are named: one gone from here would refuse the whole filing.
+    const leftInside =
+      panelId === null
+        ? []
+        : outOf.filter((parentId) => data?.items.some((one) => one.id === parentId) && rows.some((row) => row.parentId === parentId && row.childId === item.id));
     const wasInside = leftInside.map((parentId) => ({ parentId, was: childIdsOf(rows, parentId) }));
     // Whenever it is dragged out, the Panels it comes off are named, even if its row has since gone from this copy.
     const answer = file(
       outOf.length > 0 && panelId !== null
-        ? filedLeavingParents({ workspaceId: inWorkspace, itemId: item.id, panelId, order, parents: outOf, comingFrom: leaving })
+        ? filedLeavingParents({ workspaceId: inWorkspace, itemId: item.id, panelId, order, parents: leftInside, comingFrom: leaving })
         : {
             name: 'move_item_to_panel',
             payload: {
@@ -570,7 +574,6 @@ export function ItemList({
                     loaded.putBackAfterDragOut({ workspaceId, send, latest: latestSnapshot }, item.id, {
                       parents: wasInside,
                       panelId: panelId!,
-                      comingFrom: leaving ?? panelId!,
                       before,
                     }),
                   )
@@ -1057,7 +1060,11 @@ export function ItemList({
       setFailure(null);
       void fetchedChunk(() => import('../draggingOut'))
         .then((loaded) => loaded.takeOutOffering({ workspaceId, send, offerToUndo }, parent ?? parentId, child))
-        .catch((error: unknown) => setFailure({ itemId: child.id, why: refusalFrom({ error }) ?? (error instanceof Error ? error.message : 'That could not be done.') }));
+        .catch((error: unknown) => {
+          // Null is a choice made on purpose (Keep at *Take it off there too?*), said nowhere, as `file` does.
+          const why = refusalFrom({ error });
+          if (why !== null) setFailure({ itemId: child.id, why });
+        });
       return;
     }
     // Its parent is one of this list's own rows, or inside one of them, however deep.

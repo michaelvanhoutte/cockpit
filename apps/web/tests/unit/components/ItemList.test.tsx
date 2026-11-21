@@ -15,6 +15,7 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import { CommandRefused } from '../../../src/api/client';
+import { KeptOnTheWhiteboard } from '../../../src/whiteboardQuestion';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingASinglePick } from '../../../src/selection';
@@ -5039,7 +5040,7 @@ describe('Panels', () => {
       expect('fromParentIds' in sent(sends)[0]!.payload).toBe(leavesParent);
     });
 
-    it('still names the Panels it comes off when its row has gone from the copy', async () => {
+    it('still names the Panels it comes off, and leaves no parent, when its row has gone from the copy', async () => {
       held.items = [BART, LISA];
       held.filings = [{ panelId: 'p-falcon', itemId: LISA.id, position: 0 }];
       held.children = [];
@@ -5047,7 +5048,8 @@ describe('Panels', () => {
 
       await dragOut();
 
-      expect(sent('move_item_to_panel')[0]!.payload).toMatchObject({ fromPanelIds: ['p-falcon'], fromParentIds: [LISA.id] });
+      // A parent it may no longer be inside, or that is gone, would refuse the whole filing.
+      expect(sent('move_item_to_panel')[0]!.payload).toMatchObject({ fromPanelIds: ['p-falcon'], fromParentIds: [] });
     });
 
     it('asks without naming a parent the copy does not hold', async () => {
@@ -5069,6 +5071,19 @@ describe('Panels', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('that item is gone');
       expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child', payload: expect.objectContaining({ parentId: LISA.id }) }));
+    });
+
+    it('says nothing when Keep was answered to taking its cards off the whiteboard', async () => {
+      held.items = [BART, LISA];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+      held.send = vi.fn(() => Promise.reject(new KeptOnTheWhiteboard()));
+      await showList({ items: [LISA] });
+
+      await dragOut();
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(1));
+      await act(async () => {});
+      expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('takes it out of that parent only among the Inbox’s rows', async () => {
