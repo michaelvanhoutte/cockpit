@@ -22,6 +22,7 @@ import { filingSchema, layoutSchema, panelSchema } from '../domain/panel.js';
 import { childRowSchema } from '../domain/item-children.js';
 import { seriesSchema } from '../domain/series.js';
 import type { Whiteboards } from '../domain/board.js';
+import type { StageList } from '../domain/stages.js';
 
 /**
  * The read model (architecture.md, "The read model: persisted snapshot,
@@ -170,6 +171,15 @@ export const workspaceSnapshotSchema = z.object({
    * boards.
    */
   whiteboards: z.custom<Whiteboards>().optional(),
+  /**
+   * The Workspace's stage lists, each with its stages in order, deleted ones
+   * marked ("Board view: a Panel has no stages of its own", issue 1894): what
+   * a Panel's `stageListId` names. Its shape is `stageListSchema`
+   * (`@cockpit/shared/stages`), checked by the API as it answers and taken on
+   * trust here, as `whiteboards` is. Optional: a copy saved by a release that
+   * did not send it has none, and every Panel draws one In progress column.
+   */
+  stageLists: z.custom<StageList[]>().optional(),
   /**
    * What each source is called on screen, by its connector id ("Take source
    * names out of the shared contract", issue 927): every connector
