@@ -794,24 +794,34 @@ test.describe('Panels', () => {
       const [x, y] = await Promise.all([fourth, first].map(async (title) => itemRow(page, title).boundingBox()));
       expect(x!.y).toBe(y!.y);
 
-      // An unfolded parent's children stay in its column, not a full-width band (issue 1878):
-      // the second, in the right column of the first line (after the drag above), unfolds its child under it, in that column.
+      // An unfolded parent's children stay in its column, not a full-width band (issue 1878),
+      // and only that column grows: each column stacks on its own (issue 1892). After the drag above
+      // the columns read fourth, sixth / first, third / second, fifth; the second unfolds its child under it.
       const box = async (title: string) => (await itemRow(page, title).boundingBox())!;
-      const nextLine = (await box(sixth)).y;
+      const [sixthWas, thirdWas, fifthWas] = await Promise.all([box(sixth), box(third), box(fifth)]);
       await press(page.getByRole('button', { name: `Unfold ${second}` }), isMobile);
       const under = page.locator('[data-child-rows] [data-item-row]').filter({ hasText: child });
       await expect(under).toBeVisible();
-      const [parentBox, childBox, fourthBox, sixthBox] = await Promise.all([box(second), under.boundingBox().then((found) => found!), box(fourth), box(sixth)]);
+      const [parentBox, childBox, fifthBox, sixthBox, thirdBox] = await Promise.all([
+        box(second),
+        under.boundingBox().then((found) => found!),
+        box(fifth),
+        box(sixth),
+        box(third),
+      ]);
       expect(childBox.y).toBeGreaterThanOrEqual(parentBox.y + parentBox.height - 1);
       expect(childBox.x).toBeGreaterThanOrEqual(parentBox.x);
       expect(childBox.x + childBox.width).toBeLessThanOrEqual(parentBox.x + parentBox.width + 1);
-      // The left cell of that line keeps its row's height, and the next line starts below the child.
-      expect(fourthBox.y).toBe(parentBox.y);
-      expect(sixthBox.y).toBeGreaterThanOrEqual(childBox.y + childBox.height);
-      // Folded again, the line is one row tall.
+      // Its own column runs longer: the row below it in that column starts under the child.
+      expect(fifthBox.y).toBeGreaterThanOrEqual(childBox.y + childBox.height);
+      // The other columns stay where they were, with no gap beside the child.
+      expect(sixthBox.y).toBe(sixthWas.y);
+      expect(thirdBox.y).toBe(thirdWas.y);
+      // Folded again, the columns line up as before.
       await press(page.getByRole('button', { name: `Fold ${second}` }), isMobile);
       await expect(under).toHaveCount(0);
-      expect((await box(sixth)).y).toBe(nextLine);
+      expect((await box(fifth)).y).toBe(fifthWas.y);
+      expect((await box(sixth)).y).toBe(sixthWas.y);
 
       // Sorted, a row is dragged to no new place in it.
       const sorted = answerTo(page, 'set_panel_sort');
