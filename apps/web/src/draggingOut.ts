@@ -1,5 +1,6 @@
-import { ancestorIdsOf, itemLabel, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { ancestorIdsOf, childIdsOf, itemLabel, panelTakesItems, uuidv7, type ChildRow, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
 import { refusalFrom, type CommandArgs } from './api/queries';
+import { fetchedChunk, filedOrderOnPanel, orderWithItemAt } from './filing';
 import type { Undoable } from './undo';
 import { putCardsBackAfter } from './whiteboardQuestion';
 
@@ -27,6 +28,90 @@ export function takeOutOffering(
     ),
   });
   return answer;
+}
+
+/**
+ * *Take out of <parent>* on a child's row ("Panels: Items put inside a parent stay where they were", issue 1877): the
+ * child becomes a row again in the list its parent is drawn in, directly under the parent, in one change. Where that
+ * list is a Panel it is filed there leaving the parent, and comes off no other Panel; inside a grandparent it is put
+ * inside that one leaving the parent; in the Inbox it is only taken out. Its rows on other Dashboards stay. Undo puts
+ * it back inside the parent at its old place.
+ */
+export function takenOutBeside(
+  d: {
+    workspaceId: string;
+    send: (change: CommandArgs) => Promise<unknown>;
+    offerToUndo: (change: Undoable) => void;
+    latest: (workspaceId: string) => Promise<WorkspaceSnapshot>;
+  },
+  where: { parent: Item; grandparent: Item | undefined; panelId: string | null; snapshot: WorkspaceSnapshot | undefined },
+  item: Item,
+): Promise<unknown> {
+  const { parent, grandparent, panelId, snapshot } = where;
+  const rows = snapshot?.children ?? [];
+  const what = `“${itemLabel(item)}” taken out of ${itemLabel(parent)}`;
+  const wasInside = [{ parentId: parent.id, was: childIdsOf(rows, parent.id) }];
+  const putting = { workspaceId: d.workspaceId, send: d.send, latest: d.latest };
+  const after = (order: readonly string[]) => {
+    const without = order.filter((id) => id !== item.id);
+    const at = without.indexOf(parent.id);
+    return at < 0 ? null : at + 1;
+  };
+  if (snapshot && grandparent) {
+    const held = childIdsOf(rows, grandparent.id);
+    const at = after(held);
+    if (at !== null) {
+      const alreadyThere = held.includes(item.id);
+      const answer = d.send({
+        name: 'put_inside',
+        payload: {
+          commandId: uuidv7(),
+          issuedAt: new Date().toISOString(),
+          workspaceId: d.workspaceId,
+          parentId: grandparent.id,
+          childIds: [item.id],
+          order: orderWithItemAt(held, item.id, at),
+          leaves: [{ itemId: item.id, parentId: parent.id }],
+        },
+      });
+      d.offerToUndo({
+        what,
+        unlessRefused: answer,
+        // Back inside the parent, and out of the grandparent unless it was in it before.
+        undo: () =>
+          fetchedChunk(() => import('./puttingBack')).then((loaded) =>
+            loaded.putBackInParentsAt(putting, item.id, wasInside, alreadyThere ? [] : [grandparent.id]),
+          ),
+      });
+      return answer;
+    }
+  } else if (snapshot && panelId !== null) {
+    const panel = snapshot.panels.find((one) => one.id === panelId);
+    const order = filedOrderOnPanel(snapshot.filings, panelId);
+    const at = after(order);
+    if (panel && panelTakesItems(panel) && at !== null) {
+      const before = [...new Set(snapshot.filings.filter((f) => f.itemId === item.id).map((f) => f.panelId))].map((one) => ({
+        panelId: one,
+        order: filedOrderOnPanel(snapshot.filings, one),
+      }));
+      const answer = d.send(
+        filedLeavingParents({ workspaceId: d.workspaceId, itemId: item.id, panelId, order: orderWithItemAt(order, item.id, at), parents: [parent.id] }),
+      );
+      d.offerToUndo({
+        what,
+        unlessRefused: answer,
+        // Inside the parent again at its old place first, then off the Panel, or back at its old place there.
+        undo: putCardsBackAfter(d.send, d.workspaceId, [answer], () =>
+          fetchedChunk(() => import('./puttingBack')).then((loaded) =>
+            loaded.putBackAfterDragOut(putting, item.id, { parents: wasInside, panelId, before }),
+          ),
+        ),
+      });
+      return answer;
+    }
+  }
+  // A parent in the Inbox, or one this copy does not draw in a list it can place the child in.
+  return takeOutOffering(d, parent, item);
 }
 
 /**

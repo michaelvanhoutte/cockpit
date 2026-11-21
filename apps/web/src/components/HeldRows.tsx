@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { childrenOf, dayOf, isLater, panelTakesItems, type Item } from '@cockpit/shared';
-import { useSendCommand } from '../api/queries';
-import { takeOutOffering } from '../draggingOut';
+import { useLatestSnapshot, useSendCommand } from '../api/queries';
+import { fetchedChunk } from '../filing';
 import { useSnapshot } from '../api/useSnapshot';
 import { useUndo } from '../undo';
 import { useUnfolded } from '../unfoldedParents';
@@ -23,6 +23,7 @@ export default function HeldRows({
   openDashboardId,
   hidden,
   sorted,
+  inside,
 }: {
   workspaceId: string;
   parent: Item;
@@ -32,6 +33,8 @@ export default function HeldRows({
   hidden: boolean;
   /** That the Panel sorts its rows, which the children follow: they take no reorder (issue 1858). */
   sorted: boolean;
+  /** The Item holding the parent, where its row is drawn inside one rather than on a Panel or in the Inbox. */
+  inside?: Item | undefined;
 }) {
   const { unfolded } = useUnfolded(parent.id);
   const { data } = useSnapshot(workspaceId);
@@ -51,8 +54,12 @@ export default function HeldRows({
   );
   const send = useSendCommand();
   const offerToUndo = useUndo();
-  /** Takes a child out of this parent, and this one alone, with Undo putting it back in. */
-  const takeOut = (item: Item) => void takeOutOffering({ workspaceId, send, offerToUndo }, parent, item);
+  const latest = useLatestSnapshot();
+  /** Makes a child a row again right under this parent, in the list the parent is drawn in, with Undo putting it back in. */
+  const takeOut = (item: Item) =>
+    void fetchedChunk(() => import('../draggingOut')).then((loaded) =>
+      loaded.takenOutBeside({ workspaceId, send, offerToUndo, latest }, { parent, grandparent: inside, panelId, snapshot: data }, item),
+    );
   if (!unfolded || held.length === 0) return null;
   return (
     // In columns the parent's own cell holds them (`rowFor` in `ItemList`), so they sit in its column.
