@@ -65,6 +65,7 @@ describe('Panels', () => {
         sortCriteria: null,
         columns: null,
         colour: null,
+        stageListId: null,
         createdAt: AT,
         deletedAt: null,
       });

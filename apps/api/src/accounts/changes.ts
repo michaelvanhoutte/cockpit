@@ -204,6 +204,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_COLOURS,
     PANELS_ITEMS_DISMISSED,
     PANELS_ITEMS_DELETED,
+    STAGE_LISTS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2433,6 +2434,45 @@ function panelsItemsDeleted(): Statement[] {
     { sql: 'ALTER TABLE `panels` DROP COLUMN `item_id`' },
   ];
 }
+
+/**
+ * A Workspace's stage lists and the list each Panel's board draws ("Board view:
+ * a Panel has no stages of its own", issue 1894): the `stage_lists` table, its
+ * index `stage_lists_tenant_workspace`, and `panels.stage_list_id`; `schema.ts`
+ * says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `CREATE TABLE`,
+ *   one index and one `ADD COLUMN`, nullable with no default, and no statement
+ *   that reads or writes a row. Every Panel reads as having no stages.
+ * - **If it stops halfway, or runs twice:** it commits with its record in one
+ *   transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release names none of it;
+ *   Panel settings shows no Stages, and the lists wait unread.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const STAGE_LISTS: Change = {
+  name: '0119-stage-lists',
+  statements: [
+    {
+      sql: `CREATE TABLE \`stage_lists\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`stages\` text NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`updated_at\` text NOT NULL,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	${timestampCheck('stage_lists', 'created_at')},
+	${timestampCheck('stage_lists', 'updated_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `stage_lists_tenant_workspace` ON `stage_lists` (`tenant_id`,`workspace_id`)',
+    },
+    { sql: 'ALTER TABLE `panels` ADD COLUMN `stage_list_id` text' },
+  ],
+};
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */
 export const GMAIL_RECONNECT_REASON = 'Gmail connects a new way now. Reconnect it to carry on.';

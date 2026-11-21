@@ -1,13 +1,13 @@
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine, ItemLink, LineKind, Whiteboards } from '@cockpit/shared/board';
-import { drawBoardWith, type Drawn } from '../drawnAhead';
+import { drawInChunkWith, type Drawn } from '../drawnAhead';
 
 /**
  * A whiteboard's own changes drawn the moment they are made ("Brainstorming:
  * give every Dashboard a whiteboard of its own", issue 1829), as the server will
  * make them, so a card dragged stays where it was let go and a box drawn is
  * there at once. Registered with the queue's drawing when the whiteboard's
- * chunk is fetched (`drawBoardWith`); nothing is sent from a board before then.
+ * chunk is fetched (`drawInChunkWith`); nothing is sent from a board before then.
  * Bringing a deleted box, link, kind or line back has no copy to draw from and
  * waits for the read.
  */
@@ -128,4 +128,4 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
   }
 }
 
-drawBoardWith(boardDrawnAhead);
+drawInChunkWith(boardDrawnAhead);

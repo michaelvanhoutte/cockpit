@@ -8,7 +8,10 @@ import {
   type Panel,
   type PanelColumns,
 } from '@cockpit/shared';
+import type { PanelStages, StageList } from '@cockpit/shared/stages';
 import { columnsThatFit } from '../panelColumns';
+import { PanelStagesSection, stagesAtOpen, stagesChange, stagesProblem } from './PanelStages';
+import '../stagesDrawn';
 
 /** What the form changed, and only that: a field left alone is not in it. */
 export interface PanelSettingsChanges {
@@ -18,6 +21,8 @@ export interface PanelSettingsChanges {
   format?: 'plain' | 'rich';
   /** The narrowest a column may be, or null for one list. */
   columns?: PanelColumns | null;
+  /** Its stages: none, its own list, or the same as another Panel's ("Board view: a Panel has no stages of its own", issue 1894). Sent as a change of its own. */
+  stages?: PanelStages;
 }
 
 /** The widths offered, each with the kind of title it suits. */
@@ -55,6 +60,8 @@ function PanelSettingsQuestion({
   onCancel,
   returnFocusTo,
   drawnWidth = null,
+  panelsInWorkspace = [],
+  stageLists = [],
 }: {
   panel: Panel;
   open: boolean;
@@ -63,6 +70,10 @@ function PanelSettingsQuestion({
   returnFocusTo?: HTMLElement | null;
   /** How wide the Panel's list is drawn, in pixels, which is what the columns line is worked out from. */
   drawnWidth?: number | null;
+  /** Every Panel of the Workspace, which *Same as* offers and *Also used by* names. */
+  panelsInWorkspace?: readonly Panel[];
+  /** The Workspace's stage lists. */
+  stageLists?: readonly StageList[] | undefined;
 }) {
   const [name, setName] = useState(panel.name);
   const [suggest, setSuggest] = useState(!panel.neverPropose);
@@ -70,12 +81,16 @@ function PanelSettingsQuestion({
   const [rich, setRich] = useState(panel.format === 'rich');
   const [split, setSplit] = useState(panel.columns !== null);
   const [columnWidth, setColumnWidth] = useState<PanelColumns>(panel.columns ?? 'medium');
+  const [stagesOpened] = useState(() => stagesAtOpen(panel, panelsInWorkspace, stageLists));
+  const [stages, setStages] = useState(stagesOpened);
   const ids = useId();
 
   const items = panelTakesItems(panel);
   const text = panelHoldsText(panel);
+  /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
+  const stagesEdited = !text && stages !== stagesOpened;
   const trimmed = name.trim();
-  const canSave = trimmed.length > 0;
+  const canSave = trimmed.length > 0 && (!stagesEdited || stagesProblem(stages, panelsInWorkspace, stageLists) === null);
   const fits = drawnWidth === null ? null : columnsThatFit(drawnWidth, PANEL_COLUMN_WIDTHS[columnWidth]);
 
   const save = () => {
@@ -87,6 +102,8 @@ function PanelSettingsQuestion({
     if (text && rich !== (panel.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
     if (!text && columns !== panel.columns) changes.columns = columns;
+    const stagesNow = stagesEdited ? stagesChange(stages, panel, panelsInWorkspace, stageLists) : undefined;
+    if (stagesNow) changes.stages = stagesNow;
     if (Object.keys(changes).length === 0) onCancel();
     else onSave(changes);
   };
@@ -182,6 +199,17 @@ function PanelSettingsQuestion({
                   </fieldset>
                 )}
               </Section>
+            )}
+
+            {!text && (
+              <PanelStagesSection
+                panel={panel}
+                panels={panelsInWorkspace}
+                lists={stageLists}
+                state={stages}
+                edited={stagesEdited}
+                onChange={setStages}
+              />
             )}
 
             {items && (

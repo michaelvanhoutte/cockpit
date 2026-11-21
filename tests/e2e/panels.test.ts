@@ -2173,6 +2173,45 @@ test.describe('Panels', () => {
       await expect.poll(() => look(coloured, onColoured)).toEqual(before);
     });
   });
+
+  /**
+   * "Board view: a Panel has no stages of its own" (issue 1894). What the form
+   * sends for each choice is F1 (apps/web/tests/unit/components/PanelStages.test.tsx)
+   * and what the store keeps is L2 (panel-stages.test.ts); this is that the
+   * two meet, through a reload, with the list shared rather than copied.
+   */
+  test.describe('a Panel given its own stages can be shared with another, which then says so', () => {
+    test('saves a list of stages on one Panel, links a second to it, and both say Also used by after a reload', async ({ page, isMobile }) => {
+      const [jobs, recruiters] = [uniqueTitle('Job search'), uniqueTitle('Recruiters')];
+      const name = await ownDashboard(page, isMobile, [jobs, recruiters]);
+
+      const own = await openPanelSettings(page, jobs, isMobile);
+      await press(own.getByRole('radio', { name: 'Its own stages' }), isMobile);
+      for (const stage of ['Applied', 'Interview']) {
+        await press(own.getByRole('button', { name: '+ Add a stage' }), isMobile);
+        await page.keyboard.type(stage);
+      }
+      const saved = answerTo(page, 'set_panel_stages');
+      await press(own.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await saved).status()).toBe(200);
+
+      const linking = await openPanelSettings(page, recruiters, isMobile);
+      await linking.getByRole('combobox', { name: 'Same stages as' }).selectOption({ label: jobs });
+      const shown = linking.getByRole('list', { name: 'Stages in order' }).getByRole('textbox');
+      await expect.poll(() => shown.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value))).toEqual(['Applied', 'Interview']);
+      await expect(linking.getByText(/Also used by/)).toHaveText(`Also used by ${jobs} · editing here changes both.`);
+      const linked = answerTo(page, 'set_panel_stages');
+      await press(linking.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await linked).status()).toBe(200);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      const reopened = await openPanelSettings(page, jobs, isMobile);
+      await expect(reopened.getByRole('radio', { name: 'Same as' })).toBeChecked();
+      await expect(reopened.getByText(/Also used by/)).toHaveText(`Also used by ${recruiters} · editing here changes both.`);
+      await expectNoSidewaysScroll(page);
+    });
+  });
 });
 
 test.describe('Ordering', () => {
