@@ -198,7 +198,7 @@ export function PanelBoard({
   agentRuns?: readonly AgentRun[];
   /** The workspace's parent-to-child rows, which a Panel's *later* count reads its hidden children from. */
   childRows?: readonly ChildRow[];
-  /** The workspace's stage lists, which Panel settings shows (issue 1894). */
+  /** The workspace's stage lists, which Panel settings shows ("Board view: a Panel has no stages of its own", issue 1894). */
   stageLists?: readonly StageList[] | undefined;
 }) {
   const screenWidth = useScreenWidth();

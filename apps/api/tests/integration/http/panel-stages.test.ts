@@ -236,6 +236,17 @@ describe('Panels', () => {
       expect(await storedLists()).toEqual([]);
     });
 
+    it('refuses its own stages over a list this release cannot read, and leaves it as it was', async () => {
+      const jobs = await aPanel('Job search');
+      const listId = nextId();
+      await ownStages(jobs, listId, stagesNamed('Applied'));
+      const newer = '{"stages":[{"key":"st-1"}]}';
+      await inTheStore((sql) => sql.exec('UPDATE stage_lists SET stages = ? WHERE id = ?', newer, listId));
+
+      expect((await ownStages(jobs, listId, stagesNamed('Offer'))).status).toBe(400);
+      expect(await storedLists()).toEqual([{ id: listId, stages: newer }]);
+    });
+
     it('the same change sent twice is one change', async () => {
       const jobs = await aPanel('Job search');
       const listId = nextId();

@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { uuidv7, type Panel } from '@cockpit/shared';
+import { isSingleLine, uuidv7, type Panel } from '@cockpit/shared';
 import {
   STAGE_NAME_MAX_LENGTH,
   STAGES_AT_MOST,
@@ -16,6 +16,9 @@ interface EditedStage {
 }
 
 type Use = PanelStages['use'];
+
+/** The transfer type a stage's handle carries, so a drop moves a stage only when one is in the air. */
+const STAGE_BEING_DRAGGED = 'application/x-cockpit-stage';
 
 /** Which stage's handle or name to focus once it is drawn: one just moved, or just added. */
 interface FocusOn {
@@ -85,6 +88,8 @@ export function stagesProblem(state: StagesState, panels: readonly Panel[], list
   if (list === null) return state.use === 'same' ? 'Choose the panel to share stages with.' : null;
   if (list.stages.length === 0) return 'Add a stage, or choose None.';
   if (list.stages.some((stage) => stage.name.trim() === '')) return 'Every stage needs a name.';
+  // The server takes a name only on a single line, so a pasted tab is caught here rather than lost after Save.
+  if (list.stages.some((stage) => !isSingleLine(stage.name.trim()))) return 'A stage name can’t hold tabs or line breaks.';
   const clash = clashingStageName(list.stages);
   return clash === null ? null : `Two stages are called ${clash}.`;
 }
@@ -124,6 +129,7 @@ export function PanelStagesSection({
   panels,
   lists,
   state,
+  edited,
   onChange,
 }: {
   panel: Panel;
@@ -131,13 +137,15 @@ export function PanelStagesSection({
   panels: readonly Panel[];
   lists: readonly StageList[];
   state: StagesState;
+  /** Whether the section was changed since the form opened: only then does it say what stops Save. */
+  edited: boolean;
   onChange: (next: StagesState) => void;
 }) {
   const ids = useId();
   const offered = panelsWithStages(panel, panels, lists);
   const list = shown(state, panels, lists);
   const others = list === null ? [] : sharing(list.listId, panel, panels);
-  const problem = stagesProblem(state, panels, lists);
+  const problem = edited ? stagesProblem(state, panels, lists) : null;
   const dragging = useRef<string | null>(null);
   const focusOn = useRef<FocusOn | null>(null);
 
@@ -174,10 +182,13 @@ export function PanelStagesSection({
     }
   };
   const onDrop = (event: DragEvent, at: number) => {
+    // Only a stage's own handle moves a stage: text dragged out of a name box does not.
+    if (!event.dataTransfer.types.includes(STAGE_BEING_DRAGGED)) return;
     event.preventDefault();
     if (dragging.current !== null) move(dragging.current, at);
     dragging.current = null;
   };
+  const onDragEnd = () => (dragging.current = null);
 
   return (
     <section aria-labelledby={`${ids}-stages`} className="flex flex-col gap-2 border-t border-shade/10 pt-4">
@@ -204,6 +215,7 @@ export function PanelStagesSection({
             onStages={setStages}
             onGripKey={onGripKey}
             onDragStart={(stageId) => (dragging.current = stageId)}
+            onDragEnd={onDragEnd}
             onDrop={onDrop}
           />
         )}
@@ -244,6 +256,7 @@ export function PanelStagesSection({
             onStages={setStages}
             onGripKey={onGripKey}
             onDragStart={(stageId) => (dragging.current = stageId)}
+            onDragEnd={onDragEnd}
             onDrop={onDrop}
           />
         )}
@@ -266,6 +279,7 @@ function StageListEditor({
   onStages,
   onGripKey: gripKey,
   onDragStart,
+  onDragEnd,
   onDrop: drop,
 }: {
   listId: string;
@@ -275,6 +289,7 @@ function StageListEditor({
   onStages: (next: EditedStage[]) => void;
   onGripKey: (event: KeyboardEvent, stageId: string, at: number) => void;
   onDragStart: (stageId: string) => void;
+  onDragEnd: () => void;
   onDrop: (event: DragEvent, at: number) => void;
 }) {
   return (
@@ -288,8 +303,10 @@ function StageListEditor({
             onDrop={(event) => drop(event, at)}
             className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1.5"
           >
-            <button
-              type="button"
+            {/* A span rather than a button: Firefox starts no drag from a button. */}
+            <span
+              role="button"
+              tabIndex={0}
               ref={(grip) => {
                 if (grip && focusOn.current?.id === stage.id && focusOn.current.part === 'grip') {
                   focusOn.current = null;
@@ -298,16 +315,20 @@ function StageListEditor({
               }}
               draggable
               onDragStart={(event) => {
+                event.dataTransfer.setData(STAGE_BEING_DRAGGED, stage.id);
+                // Text as well, because Firefox starts no drag without something it recognises.
+                event.dataTransfer.setData('text/plain', stage.name);
                 event.dataTransfer.effectAllowed = 'move';
                 onDragStart(stage.id);
               }}
+              onDragEnd={onDragEnd}
               onKeyDown={(event) => gripKey(event, stage.id, at)}
               aria-label={`Move ${stage.name.trim() || 'this stage'}`}
               title="Drag, or use the arrow keys, to move it"
               className="cursor-grab px-0.5 text-sm tracking-[-2px] text-ink-faint"
             >
               ⋮⋮
-            </button>
+            </span>
             <input
               value={stage.name}
               aria-label={`Stage ${at + 1}`}

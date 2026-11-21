@@ -21,7 +21,7 @@ export interface PanelSettingsChanges {
   format?: 'plain' | 'rich';
   /** The narrowest a column may be, or null for one list. */
   columns?: PanelColumns | null;
-  /** Its stages: none, its own list, or the same as another Panel's (issue 1894). Sent as a change of its own. */
+  /** Its stages: none, its own list, or the same as another Panel's ("Board view: a Panel has no stages of its own", issue 1894). Sent as a change of its own. */
   stages?: PanelStages;
 }
 
@@ -81,13 +81,16 @@ function PanelSettingsQuestion({
   const [rich, setRich] = useState(panel.format === 'rich');
   const [split, setSplit] = useState(panel.columns !== null);
   const [columnWidth, setColumnWidth] = useState<PanelColumns>(panel.columns ?? 'medium');
-  const [stages, setStages] = useState(() => stagesAtOpen(panel, panelsInWorkspace, stageLists));
+  const [stagesOpened] = useState(() => stagesAtOpen(panel, panelsInWorkspace, stageLists));
+  const [stages, setStages] = useState(stagesOpened);
   const ids = useId();
 
   const items = panelTakesItems(panel);
   const text = panelHoldsText(panel);
+  /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
+  const stagesEdited = !text && stages !== stagesOpened;
   const trimmed = name.trim();
-  const canSave = trimmed.length > 0 && (text || stagesProblem(stages, panelsInWorkspace, stageLists) === null);
+  const canSave = trimmed.length > 0 && (!stagesEdited || stagesProblem(stages, panelsInWorkspace, stageLists) === null);
   const fits = drawnWidth === null ? null : columnsThatFit(drawnWidth, PANEL_COLUMN_WIDTHS[columnWidth]);
 
   const save = () => {
@@ -99,7 +102,7 @@ function PanelSettingsQuestion({
     if (text && rich !== (panel.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
     if (!text && columns !== panel.columns) changes.columns = columns;
-    const stagesNow = text ? undefined : stagesChange(stages, panel, panelsInWorkspace, stageLists);
+    const stagesNow = stagesEdited ? stagesChange(stages, panel, panelsInWorkspace, stageLists) : undefined;
     if (stagesNow) changes.stages = stagesNow;
     if (Object.keys(changes).length === 0) onCancel();
     else onSave(changes);
@@ -204,6 +207,7 @@ function PanelSettingsQuestion({
                 panels={panelsInWorkspace}
                 lists={stageLists}
                 state={stages}
+                edited={stagesEdited}
                 onChange={setStages}
               />
             )}

@@ -137,11 +137,14 @@ describe('Panels', () => {
       {
         situation: 'by dragging its handle onto the first stage',
         move: async () => {
+          // One transfer for the whole gesture, as a browser's is: jsdom has no DataTransfer.
+          const held = new Map<string, string>();
+          const dataTransfer = { effectAllowed: '', setData: (type: string, value: string) => held.set(type, value), get types() { return [...held.keys()]; } };
           const handle = screen.getByRole('button', { name: 'Move Interview' });
-          fireEvent(handle, Object.assign(createEvent.dragStart(handle), { dataTransfer: { effectAllowed: '' } }));
+          fireEvent(handle, Object.assign(createEvent.dragStart(handle), { dataTransfer }));
           const first = screen.getByRole('textbox', { name: 'Stage 1' }).closest('li')!;
-          fireEvent.dragOver(first);
-          fireEvent.drop(first);
+          fireEvent.dragOver(first, { dataTransfer });
+          fireEvent.drop(first, { dataTransfer });
         },
       },
     ])('puts a stage in another place $situation', async ({ move }) => {
@@ -240,6 +243,40 @@ describe('Panels', () => {
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
       expect(screen.getByText(says)).toBeVisible();
       expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('cannot be saved while a stage name holds a tab, as one pasted from a spreadsheet, and says why', async () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { onSave } = ask(own, [own]);
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Stage 1' }), { target: { value: 'Applied\tInterview' } });
+
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByText('A stage name can’t hold tabs or line breaks.')).toBeVisible();
+      expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('a rename saves, sending no stages, when Stages is left alone on a list that reads as no stages', async () => {
+      const unread = aPanel('jobs', 'Job search', { stageListId: 'list-unread' });
+      const { save, user } = ask(unread, [unread], [{ id: 'list-unread', stages: [] }]);
+
+      await user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+
+      expect(screen.queryByText('Add a stage, or choose None.')).toBeNull();
+      expect(await save()).toEqual({ name: 'Job search 2' });
+    });
+
+    it('a drop with no stage in the air, after a drag that was let go elsewhere, moves nothing', () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { stageNames } = ask(own, [own]);
+      const handle = screen.getByRole('button', { name: 'Move Interview' });
+      fireEvent(handle, Object.assign(createEvent.dragStart(handle), { dataTransfer: { effectAllowed: '', setData: () => {}, types: [] } }));
+      fireEvent.dragEnd(handle);
+
+      const first = screen.getByRole('textbox', { name: 'Stage 1' }).closest('li')!;
+      fireEvent.drop(first, { dataTransfer: { types: ['text/plain'] } });
+
+      expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview']);
     });
 
     it('leaves the stages alone when only the name changed', async () => {

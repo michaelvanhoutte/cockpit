@@ -34,10 +34,15 @@ const storedStagesSchema = z.array(stageSchema);
  * reason `panelFilterFrom` gives.
  */
 export function stagesFrom(stored: string): Stage[] {
+  return stagesReadable(stored) ?? [];
+}
+
+/** A list's stages as stored, or null where this release cannot read them. */
+function stagesReadable(stored: string): Stage[] | null {
   try {
-    return storedStagesSchema.safeParse(JSON.parse(stored)).data ?? [];
+    return storedStagesSchema.safeParse(JSON.parse(stored)).data ?? null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -48,8 +53,9 @@ export function stagesAsStored(stages: readonly Stage[]): string {
 
 /**
  * A Workspace's stage lists, oldest first, through `stage_lists_tenant_workspace`:
- * what the Workspace's read carries and a Panel's `stageListId` names. A
- * Workspace has about one per Panel with stages.
+ * what the Workspace's read carries and a Panel's `stageListId` names. Every
+ * list the Workspace has made, those no Panel names any more included, so a
+ * stage an Item is in can still be named.
  */
 export function listStageLists(db: Db, tenantId: string, workspaceId: string): StageList[] {
   return stageListsOf(db, tenantId, workspaceId)
@@ -128,7 +134,10 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
       if (held && held.workspaceId !== cmd.workspaceId) {
         throw new StagesRefusedError('Those stages belong to another workspace');
       }
-      const written = stagesAsStored(stagesAfterSave(held ? stagesFrom(held.stages) : [], stages.stages));
+      const before = held ? stagesReadable(held.stages) : [];
+      // A list stored in a shape this release cannot read is left as it is, rather than written over without its stages' ids.
+      if (before === null) throw new StagesRefusedError('Those stages were saved by a newer version of Cockpit; reload to change them');
+      const written = stagesAsStored(stagesAfterSave(before, stages.stages));
       db.transaction((tx) => {
         // The whole list, over whatever is there: the later save stands, as a Panel's sort does.
         if (held) {
