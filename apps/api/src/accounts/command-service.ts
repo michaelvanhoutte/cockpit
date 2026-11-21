@@ -2049,14 +2049,23 @@ export function runCommand<N extends CommandName>(
       // what settles the Item's Workspace and whether a routing is recorded.
       const named = cmd.panelId === null ? [] : (cmd.fromPanelIds ?? []);
       const decided = refusedOrFiling(decideMoveToPanel(cmd, filingFactsFor(db, tenantId, cmd, named)));
+      // The parents it leaves, which must be this Workspace's Items as put_inside's are; asked after the filing's own
+      // refusals, and before anything is written, so a refused change leaves it inside them ("Drag to nest in Panels
+      // and the Inbox", issue 1859). One it is not inside is left alone.
+      const leaving = [...new Set(cmd.fromParentIds ?? [])];
+      for (const parentId of leaving) {
+        const from = getItem(db, tenantId, parentId);
+        if (!from || from.deletedAt || from.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(parentId);
+      }
       // It has just left every other workspace's Inbox, so their snapshots are
       // stale too - the same reason a capture with no workspace carries this.
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
       // To the Inbox is out of every Item holding it too, or it would be in no list: whoever sends the move. A dismissed
       // one's row goes as well, or bringing that one back would take the Item out of the Inbox again; only a live one's
-      // story changes.
-      const leftParents = cmd.panelId === null ? everyItemHolding(db, tenantId, cmd.itemId) : [];
-      const storiesLeft = cmd.panelId === null ? itemParentsHolding(db, tenantId, [cmd.itemId]) : [];
+      // story changes. Onto a Panel, out of the parents named that it is inside.
+      const leftParents =
+        cmd.panelId === null ? everyItemHolding(db, tenantId, cmd.itemId) : leaving.filter((parentId) => isInside(db, tenantId, parentId, cmd.itemId));
+      const storiesLeft = cmd.panelId === null ? itemParentsHolding(db, tenantId, [cmd.itemId]) : leftParents;
 
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);

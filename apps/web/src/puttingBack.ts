@@ -1,6 +1,7 @@
 import { childIdsOf, parentIdsOf, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { allAnswered, filedOrderOnPanel } from './filing';
+import { filedLeavingParents } from './draggingOut';
 import { uuidv7 } from '@cockpit/shared';
 
 /**
@@ -231,9 +232,8 @@ export function orderBackInto(was: readonly string[], heldNow: readonly string[]
  * Puts back both halves of a drop onto a row: an Item that left a parent goes
  * back into it at its old place, leaving the new one (one change, as the drop
  * was); one that left a Panel is filed on it again at its old place and taken
- * out of the new parent, with today's two changes until a drag out gives
- * move-to-Panel the parents it leaves ("Drag to nest in Panels and the Inbox",
- * issue 1859). One that left nothing is only taken out.
+ * out of the new parent, in one move-to-Panel change that leaves the new
+ * parent too ("Drag to nest in Panels and the Inbox", issue 1859). One that left nothing is only taken out.
  */
 export async function putBackFromARowDrop(d: Putting, was: RowDropWas): Promise<void> {
   const sends: Promise<unknown>[] = [];
@@ -292,15 +292,13 @@ export async function putBackFromARowDrop(d: Putting, was: RowDropWas): Promise<
   for (const left of was.panels) {
     for (const itemId of left.itemIds) {
       const heldNow = filedOrderOnPanel((await d.latest(d.workspaceId)).filings, left.panelId);
-      hand(
-        d.send({
-          name: 'add_item_to_panel',
-          payload: { ...envelope(d, itemId), panelId: left.panelId, order: orderPuttingBack(left.was, heldNow, itemId) },
-        }),
-      );
+      const order = orderPuttingBack(left.was, heldNow, itemId);
       if (was.arrived.includes(itemId) && !takenOut.has(itemId)) {
-        out(itemId);
+        // Back on the Panel and out of the new parent in one change; it comes off no other Panel than this one.
+        hand(d.send(filedLeavingParents({ workspaceId: d.workspaceId, itemId, panelId: left.panelId, order, parents: [was.target] })));
         takenOut.add(itemId);
+      } else {
+        hand(d.send({ name: 'add_item_to_panel', payload: { ...envelope(d, itemId), panelId: left.panelId, order } }));
       }
     }
   }
@@ -317,4 +315,63 @@ export async function putBackFromARowDrop(d: Putting, was: RowDropWas): Promise<
 export async function putBackFromACombine(d: Putting, was: RowDropWas): Promise<void> {
   await putBackFromARowDrop(d, was);
   await d.send({ name: 'set_dismissed', payload: { ...envelope(d, was.target), dismissed: true } });
+}
+
+/**
+ * Puts an Item back inside the parents a drag out took it from, each at its old place ("Drag to nest in Panels and
+ * the Inbox", issue 1859): one change per parent, whose whole order is what it held before with the Item where it
+ * was and whatever it has gained since after.
+ */
+export async function putBackInParentsAt(
+  d: Putting,
+  itemId: string,
+  parents: readonly { parentId: string; was: readonly string[] }[],
+): Promise<void> {
+  const sends: Promise<unknown>[] = [];
+  for (const { parentId, was } of parents) {
+    const heldNow = childIdsOf((await d.latest(d.workspaceId)).children ?? [], parentId);
+    const answer = d.send({
+      name: 'put_inside',
+      payload: {
+        commandId: uuidv7(),
+        issuedAt: new Date().toISOString(),
+        workspaceId: d.workspaceId,
+        parentId,
+        childIds: [itemId],
+        order: orderBackInto(was, heldNow, [itemId]),
+        leaves: [],
+      },
+    });
+    answer.catch(() => {});
+    sends.push(answer);
+  }
+  await allBack(sends);
+}
+
+/**
+ * Puts back a drag out of a parent onto a Panel, in a fixed order and never through the Inbox: inside its parents
+ * again at their old places first, then off the Panel it landed on, or back at its old place there where it was on
+ * it before.
+ */
+export async function putBackAfterDragOut(
+  d: Putting,
+  itemId: string,
+  was: { parents: readonly { parentId: string; was: readonly string[] }[]; panelId: string; before: readonly WasOn[] },
+): Promise<void> {
+  await putBackInParentsAt(d, itemId, was.parents);
+  const sends: Promise<unknown>[] = [];
+  const hand = (answer: Promise<unknown>) => {
+    answer.catch(() => {});
+    sends.push(answer);
+  };
+  const wasOnTarget = was.before.some((one) => one.panelId === was.panelId);
+  if (!wasOnTarget) {
+    hand(d.send({ name: 'remove_item_from_panel', payload: { ...envelope(d, itemId), panelId: was.panelId } }));
+  }
+  for (const one of was.before) {
+    if (one.panelId !== was.panelId) continue;
+    const heldNow = filedOrderOnPanel((await d.latest(d.workspaceId)).filings, one.panelId);
+    hand(d.send({ name: 'add_item_to_panel', payload: { ...envelope(d, itemId), panelId: one.panelId, order: orderPuttingBack(one.order, heldNow, itemId) } }));
+  }
+  await allBack(sends);
 }

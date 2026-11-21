@@ -682,3 +682,114 @@ describe('Ordering', () => {
     });
   });
 });
+
+/**
+ * "Drag to nest in Panels and the Inbox" (issue 1859): a child dragged out of its parent onto a Panel is one
+ * `move_item_to_panel` naming the parents it leaves, applied whole or refused whole.
+ */
+async function moveOut(panelId: string, itemId: string, order: string[], fromParentIds?: string[], body: Record<string, unknown> = {}) {
+  return send('move_item_to_panel', {
+    itemId,
+    panelId,
+    order,
+    fromPanelIds: [panelId],
+    ...(fromParentIds ? { fromParentIds } : {}),
+    ...body,
+  });
+}
+
+describe('Panels', () => {
+  describe('moving a child onto a Panel and out of its parent applies whole', () => {
+    it('files it at the order given and takes it out of the parent named', async () => {
+      const scenes = await aPanel('Scenes');
+      const [chapter, storm, ferry] = [await anItem('Chapter 3'), await anItem('Storm scene'), await anItem('Ferry scene')];
+      expect((await fileOn(scenes, chapter)).status).toBe(200);
+      expect((await putInside(chapter, storm, ferry)).status).toBe(200);
+
+      expect((await moveOut(scenes, storm, [storm, chapter], [chapter])).status).toBe(200);
+
+      expect(await filedOn(scenes)).toEqual([storm, chapter]);
+      expect(await childrenOf(chapter)).toEqual([ferry]);
+      expect((await snapshot()).items.find((item) => item.id === chapter)).toMatchObject({ childrenCount: 1 });
+    });
+
+    it('refuses it, with the child still inside its parent, when the Panel was deleted before the change arrived', async () => {
+      const scenes = await aPanel('Scenes');
+      const [chapter, storm] = [await anItem('Chapter 3'), await anItem('Storm scene')];
+      expect((await putInside(chapter, storm)).status).toBe(200);
+      expect((await send('delete_panel', { panelId: scenes })).status).toBe(200);
+
+      const refused = await moveOut(scenes, storm, [storm], [chapter]);
+
+      expect(refused.status).toBe(404);
+      expect(await childrenOf(chapter)).toEqual([storm]);
+    });
+
+    it('files it and changes nothing else when it is not inside the parent named', async () => {
+      const scenes = await aPanel('Scenes');
+      const [chapter, other, storm] = [await anItem('Chapter 3'), await anItem('Chapter 4'), await anItem('Storm scene')];
+      expect((await putInside(other, storm)).status).toBe(200);
+
+      expect((await moveOut(scenes, storm, [storm], [chapter])).status).toBe(200);
+
+      expect(await filedOn(scenes)).toEqual([storm]);
+      expect(await childrenOf(other)).toEqual([storm]);
+      expect(await childrenOf(chapter)).toEqual([]);
+    });
+
+    it('is today’s move when it names no parent, every parent kept', async () => {
+      const scenes = await aPanel('Scenes');
+      const [chapter, storm] = [await anItem('Chapter 3'), await anItem('Storm scene')];
+      expect((await putInside(chapter, storm)).status).toBe(200);
+
+      expect((await moveOut(scenes, storm, [storm])).status).toBe(200);
+
+      expect(await filedOn(scenes)).toEqual([storm]);
+      expect(await childrenOf(chapter)).toEqual([storm]);
+    });
+
+    it('leaves the Panels it is filed on alone beyond the one named', async () => {
+      const [scenes, drafts] = [await aPanel('Scenes'), await aPanel('Drafts')];
+      const [chapter, storm] = [await anItem('Chapter 3'), await anItem('Storm scene')];
+      expect((await putInside(chapter, storm)).status).toBe(200);
+      expect((await fileOn(drafts, storm)).status).toBe(200);
+
+      expect((await moveOut(scenes, storm, [storm], [chapter])).status).toBe(200);
+
+      expect(await filedOn(drafts)).toEqual([storm]);
+    });
+  });
+
+  describe('the same move out of a parent sent twice is applied once', () => {
+    it('does not take it out again once it was put back inside after the first send', async () => {
+      const scenes = await aPanel('Scenes');
+      const [chapter, storm] = [await anItem('Chapter 3'), await anItem('Storm scene')];
+      expect((await putInside(chapter, storm)).status).toBe(200);
+      const commandId = nextId();
+      expect((await moveOut(scenes, storm, [storm], [chapter], { commandId })).status).toBe(200);
+      expect((await putInside(chapter, storm)).status).toBe(200);
+
+      const again = await moveOut(scenes, storm, [storm], [chapter], { commandId });
+
+      expect(again.status).toBe(200);
+      expect(await childrenOf(chapter)).toEqual([storm]);
+    });
+  });
+
+  describe('a parent from another Workspace is refused', () => {
+    it('files nothing and leaves the child inside its parent', async () => {
+      await alsoWorkspaces();
+      const scenes = await aPanel('Scenes');
+      const [chapter, storm] = [await anItem('Chapter 3'), await anItem('Storm scene')];
+      expect((await putInside(chapter, storm)).status).toBe(200);
+      const there = nextId();
+      expect((await send('capture_item', { workspaceId: 'ws-atlas', itemId: there, message: 'Atlas note' })).status).toBe(200);
+
+      const refused = await moveOut(scenes, storm, [storm], [chapter, there]);
+
+      expect(refused.status).toBe(404);
+      expect(await filedOn(scenes)).toEqual([]);
+      expect(await childrenOf(chapter)).toEqual([storm]);
+    });
+  });
+});

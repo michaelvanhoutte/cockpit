@@ -1337,3 +1337,56 @@ describe('Panels', () => {
     });
   });
 });
+
+describe('Panels', () => {
+  describe('a move naming the parents it leaves is drawn at once', () => {
+    const PARENT = '11111111-1111-7111-8111-0000000000c1';
+    const SCENES = '11111111-1111-7111-8111-0000000000d1';
+    const move = (order: string[], fromParentIds: string[]): CommandArgs =>
+      ({
+        name: 'move_item_to_panel',
+        payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'ws-work', itemId: BART, panelId: SCENES, order, fromPanelIds: [SCENES], fromParentIds },
+      }) as CommandArgs;
+    const snapshot = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work' },
+        items: [anItem(PARENT, { childrenCount: 2, childrenDone: 0 }), anItem(BART), anItem(LISA)],
+        filings: [{ panelId: SCENES, itemId: PARENT, position: 0 }],
+        panels: [],
+        children: [
+          { parentId: PARENT, childId: BART, position: 0 },
+          { parentId: PARENT, childId: LISA, position: 1 },
+        ],
+      }) as unknown as WorkspaceSnapshot;
+
+    it('draws the filing as a move does, the child row gone and the parent’s count shrunk', () => {
+      const drawn = drawnAhead(snapshot(), move([BART, PARENT], [PARENT]));
+
+      expect(drawn.filings.filter((filing) => filing.panelId === SCENES).map((filing) => filing.itemId)).toEqual([BART, PARENT]);
+      expect((drawn.children ?? []).map((row) => row.childId)).toEqual([LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 1 });
+    });
+
+    it('draws a move naming no parent as before, every row kept', () => {
+      const drawn = drawnAhead(snapshot(), move([BART, PARENT], []));
+
+      expect((drawn.children ?? []).map((row) => row.childId)).toEqual([BART, LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2 });
+    });
+
+    it('draws the copy as it was once the move is refused', async () => {
+      const copy = snapshot();
+      let refuse: (error: Error) => void = () => {};
+      const queue = createChangeQueue({ send: () => new Promise((_resolve, reject) => (refuse = reject)) });
+      const sent = queue.enqueue(move([BART, PARENT], [PARENT]));
+      sent.catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect((queue.drawnOver(copy).children ?? []).map((row) => row.childId)).toEqual([LISA]);
+
+      refuse(new Error('That changed while you were looking at it.'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(queue.drawnOver(copy)).toEqual(copy);
+    });
+  });
+});

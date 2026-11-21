@@ -44,6 +44,7 @@ import {
   itemInTheAir,
   landItem,
   panelLiftedFrom,
+  parentLiftedFrom,
   selectionCarried,
   selectionCarriedAcross,
   type SelectionInTheAir,
@@ -458,6 +459,11 @@ export function ItemList({
      * (issue 923).
      */
     leaving?: string,
+    /**
+     * The parents it is dragged out of, which the same change takes it out of ("Drag to nest in Panels and the
+     * Inbox", issue 1859); it then comes off no Panel but `leaving`.
+     */
+    outOf: readonly string[] = [],
   ) => {
     const before = whereItIs(item);
     // Which workspace the move is made in - this one, unless the picker chose
@@ -497,6 +503,15 @@ export function ItemList({
     // sent, and a refusal is said above the rows once it is back.
     setMoving(null);
     setAsking(null);
+    // The places inside the parents it leaves, as they stand now: what Undo puts it back into.
+    const rows = data?.children ?? [];
+    // Only parents this copy still shows it inside are named: one gone from here would refuse the whole filing.
+    const leftInside =
+      panelId === null
+        ? []
+        : outOf.filter((parentId) => data?.items.some((one) => one.id === parentId) && rows.some((row) => row.parentId === parentId && row.childId === item.id));
+    const wasInside = leftInside.map((parentId) => ({ parentId, was: childIdsOf(rows, parentId) }));
+    // Whenever it is dragged out, the Panels it comes off are named, even if its row has since gone from this copy.
     const answer = file({
       name: 'move_item_to_panel',
       payload: {
@@ -506,7 +521,7 @@ export function ItemList({
         itemId: item.id,
         panelId,
         order,
-        ...(leaving && panelId !== null ? { fromPanelIds: [leaving] } : {}),
+        ...(panelId === null ? {} : outOf.length > 0 ? { fromPanelIds: [leaving ?? panelId], fromParentIds: leftInside } : leaving ? { fromPanelIds: [leaving] } : {}),
       },
     });
     // To the Inbox is out of every Item holding it as well, which the move does
@@ -547,7 +562,16 @@ export function ItemList({
         : {
             // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
             undo: putCardsBackAfter(send, inWorkspace, [answer], () =>
-              Promise.all([
+              wasInside.length > 0
+                ? // Inside its parents first, then off only the Panel it landed on: never through the Inbox.
+                  fetchedChunk(() => import('../puttingBack')).then((loaded) =>
+                    loaded.putBackAfterDragOut({ workspaceId, send, latest: latestSnapshot }, item.id, {
+                      parents: wasInside,
+                      panelId: panelId!,
+                      before,
+                    }),
+                  )
+                : Promise.all([
                 // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
                 (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
                 leftParents.length > 0 &&
@@ -874,7 +898,7 @@ export function ItemList({
    * answer to which of the two was meant ("Ask whether to move an item to a
    * panel or add it to one", issue 142).
    */
-  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null } | null>(null);
+  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null; outOf?: string } | null>(null);
   /**
    * A selection let go over this Panel with rows on other Panels, waiting for
    * the one answer for all of them (issue 1217). `at` is where they land among
@@ -1029,6 +1053,17 @@ export function ItemList({
     return asked.items.filter((item) => stillPicked.has(item.id) && open.has(item.id));
   };
 
+  /** A child let go among this list's rows, out of the parent it was picked up in (issue 1859): `droppedOutOf`. */
+  const dragOut = (child: Item, parentId: string, keys: DropKeys, gap: number) =>
+    void fetchedChunk(() => import('../draggingOut'))
+      .then((loaded) =>
+        loaded.droppedOutOf({ panelId, workspaceId, send, offerToUndo, rows: items, held: data, add, move, ask: setAsking, failed: setFailure }, child, parentId, keys, gap),
+      )
+      .catch((error: unknown) => {
+        const why = refusalFrom({ error });
+        if (why !== null) setFailure({ itemId: child.id, why });
+      });
+
   /**
    * A row let go over this list.
    *
@@ -1053,6 +1088,13 @@ export function ItemList({
     // the order the panel *holds* happens inside `move`.
     const drawn = items.map((item) => item.id);
     const wasAt = drawn.indexOf(itemId);
+    // A child dragged out of its parent onto this list's own rows leaves that parent (issue 1859).
+    const outOf = heldBy ? null : parentLiftedFrom(itemId);
+    if (outOf !== null) {
+      const child = data?.items.find((one) => one.id === itemId);
+      if (child) dragOut(child, outOf, keys, sorted ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt));
+      return;
+    }
     // A sorted Panel has no place to aim at: a row already on it stays where
     // the sort puts it, and one arriving goes to the top of the order you set,
     // where a menu filing puts it too.
@@ -1635,8 +1677,16 @@ export function ItemList({
               panelName={nameOf(panelId)}
               // Closed by the press, like the picker: the filing is drawn at once, and
               // a refusal is said above the rows once it is back.
-              onMove={() => move(asking.item, panelId, asking.at, undefined, asking.from ?? undefined)}
-              {...(asking.from ? { leaves: nameOf(asking.from) } : {})}
+              onMove={() => move(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [])}
+              {...(asking.outOf
+                ? (() => {
+                    // Read each render, so a parent renamed or gone while it asks is said as it is now.
+                    const parent = data?.items.find((one) => one.id === asking.outOf);
+                    return parent ? { leaves: itemLabel(parent) } : {};
+                  })()
+                : asking.from
+                  ? { leaves: nameOf(asking.from) }
+                  : {})}
               onAdd={() => add(asking.item, panelId, asking.at)}
               onCancel={() => {
                 // Reset as well as close, for the reason the picker below does: a

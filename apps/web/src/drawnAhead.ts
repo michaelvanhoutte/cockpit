@@ -157,11 +157,13 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
       return pairSettled(snapshot, change.payload);
     case 'move_item_to_panel': {
       const filed = filedAhead(snapshot, change.payload, 'move');
-      // To the Inbox is out of every Item holding it too, as the server does.
-      const out = change.payload.panelId === null && filed.children?.filter((row) => row.childId === change.payload.itemId);
-      const { commandId, issuedAt, workspaceId } = change.payload;
-      return out && children
-        ? out.reduce((drawn, row) => children!.takenOut(drawn, { commandId, issuedAt, workspaceId, parentId: row.parentId, childId: row.childId }), filed)
+      // To the Inbox is out of every Item holding it too, as the server does; onto a Panel, out of the parents it names
+      // (issue 1859). Each with its row gone and its counts shrunk; a copy that never fetched them has none to take out.
+      const { commandId, issuedAt, workspaceId, itemId, panelId, fromParentIds } = change.payload;
+      const out =
+        panelId === null ? (filed.children ?? []).filter((row) => row.childId === itemId).map((row) => row.parentId) : (fromParentIds ?? []);
+      return children && out.length > 0
+        ? out.reduce((drawn, parentId) => children!.takenOut(drawn, { commandId, issuedAt, workspaceId, parentId, childId: itemId }), filed)
         : filed;
     }
     case 'add_item_to_panel':
