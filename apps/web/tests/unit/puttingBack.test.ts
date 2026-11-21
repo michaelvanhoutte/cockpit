@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
-import { putBackFromACombine, putBackFromARowDrop, putBackInParentsAt, type RowDropWas } from '../../src/puttingBack';
+import { putBackFromACombine, putBackFromARowDrop, putBackAfterDragOut, putBackInParentsAt, type RowDropWas } from '../../src/puttingBack';
 
 /**
  * F1: what Undo sends for a drop onto a row, which puts back both halves
@@ -156,6 +156,40 @@ describe('Panels', () => {
         name: 'put_inside',
         payload: { parentId: CHAPTER_3, childIds: [STORM], order: [STORM, FERRY, 'i-new'], leaves: [] },
       });
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('Undo of a drag out onto a Panel never goes through the Inbox', () => {
+    async function undoDragOut(before: { panelId: string; order: string[] }[], comingFrom = SCENES) {
+      const sent: CommandArgs[] = [];
+      await putBackAfterDragOut(
+        {
+          workspaceId: 'ws-work',
+          send: (change) => {
+            sent.push(change);
+            return Promise.resolve({ ok: true, applied: true });
+          },
+          latest: () => Promise.resolve({ children: [], filings: [{ panelId: SCENES, itemId: FERRY, position: 0 }, { panelId: SCENES, itemId: STORM, position: 1 }] } as unknown as WorkspaceSnapshot),
+        },
+        STORM,
+        { parents: [{ parentId: CHAPTER_3, was: [STORM] }], panelId: SCENES, comingFrom, before },
+      );
+      return sent;
+    }
+
+    it('puts it inside first, then takes it off the Panel it landed on', async () => {
+      const sent = await undoDragOut([]);
+
+      expect(sent.map((change) => change.name)).toEqual(['put_inside', 'remove_item_from_panel']);
+    });
+
+    it('files it on again at its old place where it was on the Panel before', async () => {
+      const sent = await undoDragOut([{ panelId: SCENES, order: [FERRY, STORM] }]);
+
+      expect(sent.map((change) => change.name)).toEqual(['put_inside', 'add_item_to_panel']);
+      expect(sent[1]).toMatchObject({ payload: { panelId: SCENES, order: [FERRY, STORM] } });
     });
   });
 });

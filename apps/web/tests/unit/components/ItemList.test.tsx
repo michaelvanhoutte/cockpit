@@ -5039,6 +5039,38 @@ describe('Panels', () => {
       expect('fromParentIds' in sent(sends)[0]!.payload).toBe(leavesParent);
     });
 
+    it('still names the Panels it comes off when its row has gone from the copy', async () => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-falcon', itemId: LISA.id, position: 0 }];
+      held.children = [];
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut();
+
+      expect(sent('move_item_to_panel')[0]!.payload).toMatchObject({ fromPanelIds: ['p-falcon'], fromParentIds: [LISA.id] });
+    });
+
+    it('asks without naming a parent the copy does not hold', async () => {
+      held.items = [BART];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut();
+
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent('Adding it leaves it on the panels it is on now.');
+    });
+
+    it('takes it out by the parent’s id when the copy no longer holds the parent, and says why a refusal', async () => {
+      held.items = [BART];
+      held.send = vi.fn(() => Promise.reject(new CommandRefused(404, 'that item is gone')));
+      await showList({ items: [] });
+
+      await dragOut();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('that item is gone');
+      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child', payload: expect.objectContaining({ parentId: LISA.id }) }));
+    });
+
     it('takes it out of that parent only among the Inbox’s rows', async () => {
       held.items = [BART, LISA];
       held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
@@ -5071,14 +5103,16 @@ describe('Panels', () => {
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       await waitFor(() => expect(held.send).toHaveBeenCalledTimes(2));
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ itemId: BART.id, panelId: null, order: [] }) }),
-      );
+      // Inside its parent first, then off the Panel it landed on, never through the Inbox.
+      expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name)).toEqual(['put_inside', 'remove_item_from_panel']);
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'put_inside',
           payload: expect.objectContaining({ parentId: LISA.id, childIds: [BART.id], order: [BART.id], leaves: [] }),
         }),
+      );
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'remove_item_from_panel', payload: expect.objectContaining({ itemId: BART.id, panelId: 'p-falcon' }) }),
       );
     });
 

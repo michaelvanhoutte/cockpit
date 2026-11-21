@@ -11,17 +11,19 @@ import { putCardsBackAfter } from './whiteboardQuestion';
  */
 export function takeOutOffering(
   d: { workspaceId: string; send: (change: CommandArgs) => Promise<unknown>; offerToUndo: (change: Undoable) => void },
-  parent: Item,
+  /** The parent, or its id where the copy no longer holds it. */
+  parent: Item | string,
   item: Item,
 ): Promise<unknown> {
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
-  const answer = d.send({ name: 'remove_child', payload: { ...envelope(), parentId: parent.id, childId: item.id } });
+  const parentId = typeof parent === 'string' ? parent : parent.id;
+  const answer = d.send({ name: 'remove_child', payload: { ...envelope(), parentId, childId: item.id } });
   d.offerToUndo({
-    what: `“${itemLabel(item)}” taken out of ${itemLabel(parent)}`,
+    what: `“${itemLabel(item)}” taken out of ${typeof parent === 'string' ? 'its parent' : itemLabel(parent)}`,
     unlessRefused: answer,
     // Then any cards *Take off both* took with it, as it went to the Inbox.
     undo: putCardsBackAfter(d.send, d.workspaceId, [answer], () =>
-      d.send({ name: 'add_children', payload: { ...envelope(), parentId: parent.id, childIds: [item.id] } }),
+      d.send({ name: 'add_children', payload: { ...envelope(), parentId, childIds: [item.id] } }),
     ),
   });
   return answer;
