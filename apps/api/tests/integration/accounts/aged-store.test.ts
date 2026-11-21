@@ -673,6 +673,11 @@ const rowsFor: {
  *   sizes", issue 713) - `ly-before` and `ly-twin` at 1280 px, with
  *   `ly-before`'s two rows and two placements, `ly-wide` surviving - and both
  *   Screen sizes with their table.
+ * - `0118-panels-items-deleted`: the Items the first Workspace's Panel and the
+ *   guide's Panel were given by `0109-panels-become-items`, and the guide's
+ *   Tasks' rows under the second, tombstoned by `0117-panels-items-dismissed`
+ *   ("Brainstorming: Panels still carry a hidden Item each", issue 1833). The
+ *   fixture's own Panels arrive after `0109` and have none.
  */
 const DECLARED_LOSSES: Record<string, Record<string, number>> = {
   '0020-drop-layout-name-and-width': {
@@ -692,6 +697,10 @@ const DECLARED_LOSSES: Record<string, Record<string, number>> = {
   '0067-drop-gmail-tables': {
     gmail_conversations: 1,
     gmail_checks: 1,
+  },
+  '0118-panels-items-deleted': {
+    items: 2,
+    item_children: 9,
   },
 };
 
