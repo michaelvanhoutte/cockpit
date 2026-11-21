@@ -530,7 +530,8 @@ function standing(item: Item): StatusState {
  * `alreadySo`, so the same call sent twice changes nothing new. The form reads
  * a title or description the same way, trimmed. A wait is the exception that
  * is compared on its result: waiting again moves nothing where the Item
- * already waits and is already due the day it would be.
+ * already waits and is already due the day it would be - a finished Item's
+ * kept wait is out of sight, so waiting again reopens it.
  */
 export function planUpdate(
   item: Item,

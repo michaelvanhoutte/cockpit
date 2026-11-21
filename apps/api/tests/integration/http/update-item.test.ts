@@ -252,7 +252,9 @@ describe('MCP connections', () => {
 
       expect(again.isError).toBeFalsy();
       expect(textOf(again)).not.toContain('already');
-      expect(isWaiting(await read(itemId))).toBe(true);
+      const reopened = await read(itemId);
+      expect(reopened.completedAt).toBeNull();
+      expect(isWaiting(reopened)).toBe(true);
     });
 
     it('is due on the date given beside the wait, which is written after it', async () => {
