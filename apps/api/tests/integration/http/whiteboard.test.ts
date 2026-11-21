@@ -4,7 +4,7 @@ import { filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockp
 import { SWATCHES, type OnWhiteboardsRefusal, type Whiteboards } from '@cockpit/shared/board';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { boxesOfTheBoards, cardsOfItems, cardsOfTheBoards } from '../../../src/accounts/board.js';
-import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
 import { ORIGIN } from './connected-apps.support.js';
 
 /**
@@ -487,6 +487,18 @@ describe('Whiteboard', () => {
 
     });
 
+    describe.each(ways)('a finished Item with cards $situation', ({ arrange, change }) => {
+      it('keeps its cards, asking nothing, since no Inbox shows it', async () => {
+        const { placed, cardIds } = await placedTwice(arrange);
+        await ok('set_done', { itemId: placed.itemId, done: true });
+        const [command, body] = change(placed);
+
+        await ok(command, body);
+
+        expect((await cardsOf(placed.itemId)).map((card) => card.id).sort()).toEqual([...cardIds].sort());
+      });
+    });
+
     describe.each(ways.filter((way) => way.undo !== null))('an Item with cards $situation', ({ arrange, change, undo }) => {
       it('is put back, its cards with it, by one Undo', async () => {
         const { placed, cardIds } = await placedTwice(arrange);
@@ -537,6 +549,41 @@ describe('Whiteboard', () => {
     it('asks nothing for an Item with no cards', async () => {
       const { itemId, panelId } = await aFiledItem('Storm scene');
       await ok('remove_item_from_panel', { itemId, panelId });
+      expect(await inTheInbox(itemId)).toBe(true);
+    });
+
+    it('takes a finished Item’s card off once it is reopened with no Panel or parent left, asking nothing', async () => {
+      const { itemId, panelId } = await aFiledItem('Storm scene');
+      await aCard(itemId);
+      await ok('set_done', { itemId, done: true });
+      await ok('delete_panel', { panelId });
+      expect(await cardsOf(itemId)).toHaveLength(1);
+
+      await ok('set_done', { itemId, done: false });
+
+      expect(await cardsOf(itemId)).toEqual([]);
+      expect(await inTheInbox(itemId)).toBe(true);
+    });
+
+    it('takes a finished Item’s card off once a Claude run finishes it Still to do with no Panel or parent left', async () => {
+      const { itemId, panelId } = await aFiledItem('Storm scene');
+      await aCard(itemId);
+      await ok('set_done', { itemId, done: true });
+      await ok('delete_panel', { panelId });
+      const runId = nextId();
+      await inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at)
+           SELECT ?, tenant_id, workspace_id, id, 'claude', 'working', ? FROM items WHERE id = ?`,
+          runId,
+          later(),
+          itemId,
+        ),
+      );
+
+      await ok('finish_agent_run', { runId, itemId, outcome: 'still_to_do' });
+
+      expect(await cardsOf(itemId)).toEqual([]);
       expect(await inTheInbox(itemId)).toBe(true);
     });
 
@@ -805,6 +852,97 @@ describe('Whiteboard', () => {
       expect(await rowsIn('board_cards')).toBe(1);
     });
 
+
+    describe('a change sent again after its Dashboard was deleted applies nothing, and is not refused', () => {
+      const resends = [
+        {
+          situation: 'a card placed',
+          first: async (dashboardId: string) => {
+            const { itemId } = await aFiledItem('Storm scene');
+            return ['place_card', { cardId: nextId(), dashboardId, itemId, boxId: null, x: 0, y: 0 }] as const;
+          },
+        },
+        {
+          situation: 'a box drawn',
+          first: async (dashboardId: string) =>
+            ['draw_box', { boxId: nextId(), dashboardId, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 }] as const,
+        },
+        {
+          situation: 'a card taken off',
+          first: async (dashboardId: string) => {
+            const { itemId } = await aFiledItem('Storm scene');
+            return ['take_card_off', { cardId: await aCard(itemId, dashboardId) }] as const;
+          },
+        },
+        {
+          situation: 'a box deleted',
+          first: async (dashboardId: string) => ['delete_box', { boxId: await aBox('People', null, dashboardId) }] as const,
+        },
+        {
+          situation: 'a deleted box brought back',
+          first: async (dashboardId: string) => {
+            const boxId = await aBox('People', null, dashboardId);
+            await ok('delete_box', { boxId });
+            return ['restore_box', { boxId }] as const;
+          },
+        },
+      ];
+
+      it.each(resends)('$situation', async ({ first }) => {
+        const dashboardId = await aDashboard('Drafts');
+        const [command, body] = await first(dashboardId);
+        await ok(command, body);
+        await ok('delete_dashboard', { dashboardId });
+        const rows = [await rowsIn('board_cards'), await rowsIn('board_boxes')];
+
+        expect((await ok(command, body)).applied).toBe(false);
+        expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual(rows);
+      });
+
+      it.each(resends.slice(0, 2))('$situation first sent to a deleted Dashboard is refused as not found', async ({ first }) => {
+        const dashboardId = await aDashboard('Drafts');
+        const [command, body] = await first(dashboardId);
+        await ok('delete_dashboard', { dashboardId });
+
+        expect((await send(command, body)).status).toBe(404);
+        expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual([0, 0]);
+      });
+    });
+
+    it.each([
+      {
+        situation: 'a card placed',
+        made: async () => {
+          const { itemId } = await aFiledItem('Storm scene');
+          const placing = { cardId: nextId(), dashboardId: DASHBOARD_ID, itemId, boxId: null, x: 0, y: 0 };
+          await ok('place_card', placing);
+          return ['place_card', placing] as const;
+        },
+      },
+      {
+        situation: 'a box drawn',
+        made: async () => {
+          const drawing = { boxId: nextId(), dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 };
+          await ok('draw_box', drawing);
+          return ['draw_box', drawing] as const;
+        },
+      },
+    ])('refuses $situation sent again from another Workspace, naming that Workspace’s own board, as not found', async ({ made }) => {
+      await alsoWorkspaces();
+      const [command, body] = await made();
+      // Atlas's own live Dashboard, and an Item of Atlas's that may be placed on it.
+      const atlas = { workspaceId: 'ws-atlas' };
+      const dashboardId = nextId();
+      const panelId = nextId();
+      await ok('add_dashboard', { ...atlas, dashboardId, panelId, name: 'Atlas board' });
+      const itemId = nextId();
+      await ok('capture_item', { ...atlas, itemId, message: 'Atlas scene' });
+      await ok('move_item_to_panel', { ...atlas, itemId, panelId, order: [itemId] });
+      const before = [await rowsIn('board_cards'), await rowsIn('board_boxes')];
+
+      expect((await send(command, { ...body, ...atlas, dashboardId, ...('itemId' in body ? { itemId } : {}) })).status).toBe(404);
+      expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual(before);
+    });
 
     it('draws one box for a box drawn twice', async () => {
       const boxId = await aBox('People');

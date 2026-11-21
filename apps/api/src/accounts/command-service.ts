@@ -5,7 +5,7 @@ import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, It
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
-import { isBoardCommand, keepNoCardInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
+import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import {
   ancestorsAmong,
@@ -4106,6 +4106,8 @@ export function runCommand<N extends CommandName>(
           .run();
         if (settled) {
           storeItem(tx, tenantId, settled);
+          // Back to To do from Done with no place for the board, it leaves every board.
+          offTheBoardsIfReopenedInTheInbox(tx, tenantId, item, settled, cmd.issuedAt);
           // As set_done records it: "Agent finished: Done" on a Gmail Task
           // takes its label off (issue 944).
           wantPulledOpenStateMirrored(tx, tenantId, item, settled, mirroring);
@@ -4180,6 +4182,8 @@ export function runCommand<N extends CommandName>(
         db.transaction((tx) => {
           // Both source columns, as the capture above (`asStored`, domain/items.ts).
           storeItem(tx, tenantId, updated);
+          // Reopened with no place for the board - a finished Item keeps its cards wherever it is - it leaves every board.
+          offTheBoardsIfReopenedInTheInbox(tx, tenantId, existing, updated, cmd.issuedAt);
           // Dismissed, it leaves every whiteboard, and what it held that is in the Inbox now leaves too where the change
           // says so (a source's dismissal always does); brought back, the cards that dismissal took come back with it
           // ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
