@@ -73,7 +73,7 @@ import {
 } from '../selection';
 import { askToShow } from '../showItem';
 import { useUndo } from '../undo';
-import { KeptOnTheWhiteboard, putCardsBackAfter } from '../whiteboardQuestion';
+import { putCardsBackAfter } from '../whiteboardQuestion';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { SelectionBar } from './SelectionBar';
@@ -506,26 +506,12 @@ export function ItemList({
       },
     });
     // To the Inbox is out of every Item holding it as well, which the move does
-    // itself ("Brainstorming: an Item can't hold other Items", issue 1825).
-    // Asked again once it has landed, answering applied:false, and never ahead
-    // of it: a move held at "Take it off there too?" must leave its parents as
-    // they are, so Cancel changes nothing.
-    // Each with its whole order as it stands now, for Undo to put it back where it was.
+    // itself ("Brainstorming: an Item can't hold other Items", issue 1825):
+    // each parent with its whole order as it stands now, for Undo to put it back where it was.
     const leftParents =
       panelId === null
         ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
         : [];
-    const takenOut =
-      leftParents.length > 0
-        ? answer.then(
-            () => fetchedChunk(() => import('../puttingBack')).then((loaded) => loaded.takeOutOfParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents)),
-            () => [],
-          )
-        : null;
-    // Kept on a whiteboard at "Take it off there too?": the move off its Panels goes back too, so Cancel changes nothing.
-    takenOut?.catch((failure: unknown) => {
-      if (failure instanceof KeptOnTheWhiteboard && !decides) void putItBackOn(item, before);
-    });
     // Remembered only once it has happened: a panel a move was refused for is
     // not a panel you have been filing into.
     answer.then(
@@ -543,8 +529,7 @@ export function ItemList({
     if (!decides) void import('../puttingBack').catch(() => {});
     offerToUndo({
       what: `“${itemLabel(item)}” moved to ${nameOf(panelId)}`,
-      // Taken out of a parent too, or the bar would say it is somewhere it is not.
-      unlessRefused: takenOut ? Promise.all([answer, takenOut]) : answer,
+      unlessRefused: answer,
       // The title is what the bar shortens, never where it went.
       split: { title: `“${itemLabel(item)}”`, rest: ` moved to ${nameOf(panelId)}` },
       // Every panel it was on, not the first of them: the move above may
@@ -557,7 +542,7 @@ export function ItemList({
         ? {}
         : {
             // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
-            undo: putCardsBackAfter(send, inWorkspace, takenOut ? [answer, takenOut] : [answer], () =>
+            undo: putCardsBackAfter(send, inWorkspace, [answer], () =>
               Promise.all([
                 // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
                 (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),

@@ -1207,6 +1207,14 @@ function writeTurnStatus(tx: InATransaction, tenantId: string, updated: Item, by
 /** A write's stamp, never earlier than the one on the row, which every other change measures staleness by. */
 const neverBackwards = (recorded: string, issuedAt: string): string => (recorded > issuedAt ? recorded : issuedAt);
 
+/** Clears an Item's thumbnail where its file is no longer one of the Item's own, as after a Merge or its Undo. */
+function dropThumbnailNotHeld(tx: InATransaction, tenantId: string, itemId: string): void {
+  tx.run(sql`UPDATE items SET thumbnail_attachment_id = NULL
+              WHERE tenant_id = ${tenantId} AND id = ${itemId} AND thumbnail_attachment_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM attachments a
+                                 WHERE a.tenant_id = ${tenantId} AND a.id = items.thumbnail_attachment_id AND a.item_id = ${itemId})`);
+}
+
 /** Every Item merged into this one, or into one merged into it, and so on: where a file that came in by an earlier Merge was first. */
 function mergedAwayInto(db: AccountDb, tenantId: string, itemId: string): string[] {
   const found: string[] = [];
@@ -2238,7 +2246,7 @@ export function runCommand<N extends CommandName>(
           .all()
           .map((addition) => ({ ...addition, from: original.id })),
       ]);
-      // The thumbnail goes with its file, as Split's does: the first original's that has one, in the order they are named.
+      // The thumbnail goes with its file: the first original's that has one, in the order they are named.
       const thumbnail = originals.find((original) => original.thumbnailAttachmentId)?.thumbnailAttachmentId ?? null;
       db.transaction((tx) => {
         tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE, thumbnailAttachmentId: thumbnail }).run();
@@ -2257,9 +2265,10 @@ export function runCommand<N extends CommandName>(
             .set({ itemId: item.id, movedFromItemId: sql`coalesce(${attachments.movedFromItemId}, ${original.id})` })
             .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, original.id)))
             .run();
-          // Its files are gone, so no thumbnail of it is left pointing at one.
+          // Its thumbnail stays on it while it is dismissed as merged: Undo brings its file back to it, which makes the
+          // pointer right again, and bringing it back any other way drops a pointer at a file it no longer holds.
           tx.update(items)
-            .set({ deletedAt: cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: item.id, thumbnailAttachmentId: null })
+            .set({ deletedAt: cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: item.id })
             .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
             .run();
           recountHoldersOf(tx, tenantId, original.id);
@@ -2289,17 +2298,6 @@ export function runCommand<N extends CommandName>(
       applied = back.length > 0;
       // Read before anything is written: what each was merged out of, for files that came in by an earlier Merge.
       const earlier = new Map(back.map((original) => [original.id, mergedAwayInto(db, tenantId, original.id)]));
-      // The merged Item's thumbnail goes back with its file, to the original that file returns to, where it has none.
-      const thumbnailFrom = merged.thumbnailAttachmentId
-        ? db
-            .select({ from: attachments.movedFromItemId })
-            .from(attachments)
-            .where(and(eq(attachments.tenantId, tenantId), eq(attachments.id, merged.thumbnailAttachmentId), eq(attachments.itemId, merged.id)))
-            .get()?.from ?? null
-        : null;
-      const thumbnailTo = thumbnailFrom
-        ? back.find((original) => original.id === thumbnailFrom || (earlier.get(original.id) ?? []).includes(thumbnailFrom))
-        : undefined;
       // The run the Merge ended, as Undo of a Dismiss brings it back.
       const reopened = back.flatMap((original) => runEndedWith(db, tenantId, original.id, original.deletedAt));
       // What held the Merge's Item has lost it.
@@ -2331,17 +2329,12 @@ export function runCommand<N extends CommandName>(
             // Back on the whiteboards the Merge took it off ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
             if (original.deletedAt) putBack(tx, tenantId, { itemIds: [original.id], stampedAt: original.deletedAt });
           }
-          if (thumbnailTo) {
-            tx.update(items)
-              .set({ thumbnailAttachmentId: merged.thumbnailAttachmentId })
-              .where(and(eq(items.tenantId, tenantId), eq(items.id, thumbnailTo.id), isNull(items.thumbnailAttachmentId)))
-              .run();
-          }
           // The Item the Merge made is dismissed, not erased, as every Item is; a thumbnail whose file went back goes with it.
           tx.update(items)
-            .set({ deletedAt: cmd.issuedAt, updatedAt: cmd.issuedAt, ...(thumbnailTo ? { thumbnailAttachmentId: null } : {}) })
+            .set({ deletedAt: cmd.issuedAt, updatedAt: cmd.issuedAt })
             .where(and(eq(items.tenantId, tenantId), eq(items.id, merged.id), isNull(items.deletedAt)))
             .run();
+          dropThumbnailNotHeld(tx, tenantId, merged.id);
           recountHoldersOf(tx, tenantId, merged.id);
           endTheOpenRun(tx, tenantId, merged.id, cmd.issuedAt);
           // It leaves every whiteboard, and so does anything it held that is in the Inbox now.
@@ -4177,6 +4170,8 @@ export function runCommand<N extends CommandName>(
             keepNoCardInTheInbox(tx, tenantId, held, takeCardsOff || fromTheSource, updated.deletedAt);
           } else if (name === 'set_dismissed' && existing.deletedAt !== null && updated.deletedAt === null) {
             putBack(tx, tenantId, { itemIds: [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], stampedAt: existing.deletedAt });
+            // An original merged away and brought back without Undo has its files on the merged Item still.
+            dropThumbnailNotHeld(tx, tenantId, cmd.itemId);
           } else if (name === 'set_dismissed' && existing.deletedAt !== null && updated.deletedAt !== null && existing.deletedAt !== updated.deletedAt) {
             restampCards(tx, tenantId, [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], existing.deletedAt, updated.deletedAt);
           }

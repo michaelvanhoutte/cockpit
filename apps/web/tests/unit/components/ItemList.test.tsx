@@ -4356,39 +4356,37 @@ describe('Panels', () => {
       expect(screen.queryByRole('menuitem', { name: /Keep its story up to date/ })).toBeNull();
     });
 
-    it('takes a child moved to the Inbox out of the Item holding it, or it would be in no Inbox', async () => {
-      const user = await onAPanel();
-      await user.click(screen.getByRole('button', { name: 'Unfold Chapter 3' }));
-
-      const storm = within(childRows()!).getByText('Storm scene').closest('li')!;
-      await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
-      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Inbox/ }));
-
-      expect(held.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({ payload: expect.objectContaining({ itemId: STORM.id, panelId: null }) }),
-      );
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'remove_child', payload: expect.objectContaining({ parentId: CHAPTER.id, childId: STORM.id }) }),
-      );
-    });
-
-    it('puts a child moved to the Inbox back inside the Item holding it where it was, with Undo', async () => {
-      held.mutate = vi.fn();
-      // Taken out as the server does, so the order Undo sends is built from what the parent holds by then.
-      held.send = vi.fn((args: unknown) => {
-        const { name, payload } = args as { name: string; payload: { parentId: string; childId: string } };
-        if (name === 'remove_child') held.children = held.children.filter((row) => !(row.parentId === payload.parentId && row.childId === payload.childId));
-        return Promise.resolve();
-      });
+    /** Storm moved to the Inbox from its row under Chapter 3, unfolded on the Panel. */
+    async function moveStormToTheInbox() {
       const user = await onAPanel();
       await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
-
       const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
       await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
       await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
       await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Inbox/ }));
-      await waitFor(() => expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child' })));
+      await waitFor(() => expect(held.mutate).toHaveBeenCalled());
+      // Anything sent behind the move's answer has been sent by now.
+      await act(() => import('../../../src/puttingBack'));
+      return user;
+    }
+
+    it('moves a child to the Inbox with the one move, which takes it out of the Item holding it, and nothing after it', async () => {
+      await moveStormToTheInbox();
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ itemId: STORM.id, panelId: null }) }),
+      );
+      // A change sent behind it could undo one made in between, such as putting it inside Chapter 3 again.
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('puts a child moved to the Inbox back inside the Item holding it where it was, with Undo', async () => {
+      // Taken out by the move, as the server does, so the order Undo sends is built from what the parent holds by then.
+      held.mutate = vi.fn((args: unknown) => {
+        const { payload } = args as { payload: { itemId: string } };
+        held.children = held.children.filter((row) => row.childId !== payload.itemId);
+      });
+      const user = await moveStormToTheInbox();
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       await waitFor(() =>
@@ -4399,20 +4397,13 @@ describe('Panels', () => {
       expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'add_children' }));
     });
 
-    it('leaves a child inside the Item holding it when its move to the Inbox is refused', async () => {
-      // As Cancel at "Take it off there too?" answers: the move changed nothing, so neither may anything after it.
+    it('offers no Undo when a child’s move to the Inbox is kept at “Take it off there too?”', async () => {
+      // As Cancel answers: the move changed nothing, so there is nothing to put back.
       held.refuses = new KeptOnTheWhiteboard();
-      const user = await onAPanel();
-      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      await moveStormToTheInbox();
 
-      const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
-      await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
-      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Inbox/ }));
-      await waitFor(() => expect(held.mutate).toHaveBeenCalled());
-      await act(() => import('../../../src/puttingBack'));
-
-      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+      expect(held.send).not.toHaveBeenCalled();
     });
 
     it('combines child rows under a new parent naming no Panel when the first is filed on none', async () => {
@@ -4446,13 +4437,8 @@ describe('Panels', () => {
       expect(screen.getByText('2 selected')).toBeInTheDocument();
     });
 
-    it('leaves a picked child inside the Item holding it when its move to the Inbox is refused', async () => {
+    it('moves picked children to the Inbox with one move each, and nothing after them', async () => {
       held.filings = [];
-      // Refused as Cancel at "Take it off there too?" answers, for the child alone.
-      held.send = vi.fn((args: unknown) => {
-        const { name, payload } = args as { name: string; payload: { itemId?: string } };
-        return name === 'move_item_to_panel' && payload.itemId === STORM.id ? Promise.reject(new KeptOnTheWhiteboard()) : Promise.resolve();
-      });
       const user = await showList({ items: [CHAPTER, BART] });
       await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
 

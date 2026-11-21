@@ -935,8 +935,9 @@ export function placesOfItems(
     )
     .orderBy(asc(panelItems.position))
     .all();
-  // The open Items holding them (issue 1825), named as their rows are: a finished one keeps nothing out of the Inbox
-  // (issue 1852). A Panel is no parent (issue 1846).
+  // The open Items holding them ("Brainstorming: an Item can't hold other Items", issue 1825), named as their rows are:
+  // a finished one keeps nothing out of the Inbox ("An open Item inside only a finished Item shows in no list", issue
+  // 1852). A Panel is no parent ("Brainstorming: a Panel is an Item nobody can open", issue 1846).
   const parent = alias(items, 'parent');
   const parents = db
     .select({ childId: itemChildren.childId, title: parent.title })
@@ -2477,15 +2478,18 @@ function noLiveParent() {
  * `noLiveParent` for any Item column: also what decides whether an Item may be
  * placed on a whiteboard, and whether a change leaves an Item with cards in the
  * Inbox ("Brainstorming: give every Dashboard a whiteboard of its own", issue
- * 1829, `board.ts`), so the Inbox has one rule in the store.
+ * 1829, `board.ts`), so the Inbox has one rule in the store. The whiteboard
+ * passes `finishedParentHolds`: there a finished parent is still a place, since
+ * finishing it is no filing change and its children keep their cards.
  */
-export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string) {
+export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string, { finishedParentHolds = false } = {}) {
   return sql`NOT EXISTS (SELECT 1 FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
                           WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
                             AND p.deleted_at IS NULL AND d.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id
                           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId}
-                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND p.completed_at IS NULL
+                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL
+                            AND ${finishedParentHolds ? sql`1 = 1` : sql`p.completed_at IS NULL`}
                             AND NOT EXISTS (SELECT 1 FROM panels WHERE panels.item_id = c.parent_id))`;
 }
 

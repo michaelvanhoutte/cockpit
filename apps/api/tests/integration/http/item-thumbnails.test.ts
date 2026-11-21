@@ -282,30 +282,31 @@ describe('Item editing', () => {
 
   /**
    * "Merge leaves an original's thumbnail pointing at a file it no longer
-   * holds" (issue 1869): the thumbnail goes with its file, as Split's does.
+   * holds" (issue 1869): the merged Item takes the first original's thumbnail
+   * with its file, and Undo gives each original its own back with its files.
    */
-  describe('a Merge’s thumbnail goes with its file, and Undo hands it back to the Item the file returns to', () => {
+  describe('a Merge’s Item shows the first original’s thumbnail, and Undo gives each original its own back', () => {
     it.each([
-      { situation: 'one original has one', picked: [false, true], merged: 1, back: [null, 1] },
-      { situation: 'both originals have one: the first named', picked: [true, true], merged: 0, back: [0, null] },
-      { situation: 'no original has one', picked: [false, false], merged: null, back: [null, null] },
-    ])('$situation', async ({ picked, merged: mergedHas, back }) => {
+      { situation: 'one original has one', picked: [false, true], merged: 1 },
+      { situation: 'both originals have one: the first named', picked: [true, true], merged: 0 },
+      { situation: 'no original has one', picked: [false, false], merged: null },
+    ])('$situation', async ({ picked, merged: mergedHas }) => {
       const [a, b] = [await aNote(), await aNote()];
       const files = [await attach(a, 'image/png', 'a.png'), await attach(b, 'image/jpeg', 'b.jpg')];
       if (picked[0]) await pick(a, files[0]!);
       if (picked[1]) await pick(b, files[1]!);
+      const own = picked.map((one, at) => (one ? files[at] : null));
       const merged = nextId();
 
       expect((await send('merge_items', { itemId: merged, originalIds: [a, b], title: 'Anna', description: 'Both' })).status).toBe(200);
       expect(await thumbnailOf(merged)).toBe(mergedHas === null ? null : files[mergedHas]);
-      expect([await thumbnailOf(a), await thumbnailOf(b)]).toEqual([null, null]);
 
       expect((await send('unmerge_items', { itemId: merged, originalIds: [a, b] })).status).toBe(200);
-      expect([await thumbnailOf(a), await thumbnailOf(b)]).toEqual(back.map((one) => (one === null ? null : files[one])));
+      expect([await thumbnailOf(a), await thumbnailOf(b)]).toEqual(own);
       expect(await thumbnailOf(merged)).toBeNull();
     });
 
-    it('hands it back to an original whose file came in by an earlier Merge', async () => {
+    it('gives it back to an original whose file came in by an earlier Merge', async () => {
       const [x, y, z] = [await aNote(), await aNote(), await aNote()];
       const portrait = await attach(x, 'image/png', 'x.png');
       await pick(x, portrait);
@@ -318,6 +319,20 @@ describe('Item editing', () => {
 
       expect(await thumbnailOf(first)).toBe(portrait);
       expect(await thumbnailOf(z)).toBeNull();
+      expect(await thumbnailOf(second)).toBeNull();
+    });
+
+    it('drops it from an original brought back without Undo, whose file stays with the merged Item', async () => {
+      const [a, b] = [await aNote(), await aNote()];
+      const portrait = await attach(a, 'image/png', 'a.png');
+      await pick(a, portrait);
+      const merged = nextId();
+      expect((await send('merge_items', { itemId: merged, originalIds: [a, b], title: 'Anna', description: 'Both' })).status).toBe(200);
+
+      expect((await send('set_dismissed', { itemId: a, dismissed: false })).status).toBe(200);
+
+      expect(await thumbnailOf(a)).toBeNull();
+      expect(await thumbnailOf(merged)).toBe(portrait);
     });
   });
 

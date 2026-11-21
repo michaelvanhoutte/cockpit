@@ -1,6 +1,6 @@
 import { childIdsOf, itemLabel, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item } from '@cockpit/shared';
 import { refusalFrom, type CommandArgs } from './api/queries';
-import { KeptOnTheWhiteboard, putCardsBackAfter } from './whiteboardQuestion';
+import { putCardsBackAfter } from './whiteboardQuestion';
 import {
   allAnswered,
   filedOrderOnPanel,
@@ -95,8 +95,6 @@ export async function fileOnto(
     reordering: boolean;
     /** The Items each one was taken out of on its way to the Inbox. */
     leftParents: ReadonlyMap<string, readonly LeftParent[]>;
-    /** Those taking-outs, answered. */
-    takenOut: readonly Promise<unknown>[];
     /** The moves themselves, whose answers say which cards *Take off both* took with them. */
     sends: readonly Promise<unknown>[];
   } | null = null;
@@ -158,10 +156,8 @@ export async function fileOnto(
           });
     });
     // To the Inbox is out of every Item holding it as well, which the move does
-    // itself ("Brainstorming: an Item can't hold other Items", issue 1825).
-    // Asked again once each move has landed, never ahead of it: a move held at
-    // "Take it off there too?" must leave its parents as they are.
-    // Each with its whole order as it stands now, for Undo to put it back where it was.
+    // itself ("Brainstorming: an Item can't hold other Items", issue 1825):
+    // each parent with its whole order as it stands now, for Undo to put it back where it was.
     const leftParents = new Map<string, readonly LeftParent[]>(
       target === null
         ? chosen.map((item) => [
@@ -170,17 +166,7 @@ export async function fileOnto(
           ])
         : [],
     );
-    const takenOut = [...leftParents].flatMap(([childId, parents]) => {
-      const moved = sends[chosen.findIndex((item) => item.id === childId)]!;
-      return parents.map(({ parentId }) =>
-        moved.then(
-          () =>
-            d.send({ name: 'remove_child', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId, parentId, childId } }),
-          () => undefined,
-        ),
-      );
-    });
-    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, takenOut, sends };
+    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, sends };
   } catch (error) {
     d.setRefusal(refusalFrom({ error }));
   } finally {
@@ -196,7 +182,7 @@ export async function fileOnto(
     d.closeQuestion();
   }
   if (!handedOver) return;
-  const { answered, wasOn, reordering, leftParents, takenOut, sends } = handedOver;
+  const { answered, wasOn, reordering, leftParents, sends } = handedOver;
   const selectionScope = landing?.scope ?? d.scope;
   const where = d.nameOf(target);
 
@@ -217,27 +203,6 @@ export async function fileOnto(
   // item in the selection is enough to withhold it, rather than a bar that
   // puts some of them back and quietly settles the rest.
   const decides = chosen.some((item) => !workspaceIsDecided(item));
-  // Heard here as well, for a run offering no way back to withdraw.
-  for (const one of takenOut) one.catch(() => {});
-  // Kept on a whiteboard at "Take it off there too?": what did move goes back,
-  // into the parents it left and onto its Panels, so Cancel changes nothing.
-  if (takenOut.length > 0) {
-    const pairs = [...leftParents].flatMap(([childId, parents]) => parents.map((parent) => ({ childId, parent })));
-    void Promise.allSettled(takenOut).then(async (settled) => {
-      // Only the Items the question was about; the rest moved as asked.
-      const kept = new Set(pairs.flatMap(({ childId }, at) => (settled[at]!.status === 'rejected' && (settled[at] as PromiseRejectedResult).reason instanceof KeptOnTheWhiteboard ? [childId] : [])));
-      if (kept.size === 0) return;
-      const { landed } = await answered;
-      const left = [...kept].map((childId) => ({
-        childId,
-        parents: pairs.filter((pair, at) => pair.childId === childId && settled[at]!.status === 'fulfilled').map((pair) => pair.parent),
-      }));
-      await putSeveralBackInParents(d, left).catch(() => {});
-      await putSeveralBack({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, landed.filter((item) => kept.has(item.id)), wasOn).catch(() => {});
-      // Picked again, as a refused one is.
-      updateSelection(selectionScope, (was) => ({ picked: new Set([...was.picked, ...kept]), reachingFrom: null }));
-    });
-  }
   // Onto a panel only, as a single move does: the Inbox has nowhere to show
   // and nothing to also show on. Show and Also show on… cover exactly what
   // moved, and an undecided item withholds Undo alone.
@@ -246,8 +211,7 @@ export async function fileOnto(
       what: whatMoved(chosen, chosen.length, where, reordering),
       // Offered at the click and taken back if every one is refused; Undo puts
       // back exactly the ones that landed, once the run has been answered.
-      // A taking-out refused withdraws it too, or the bar would say they are somewhere they are not.
-      unlessRefused: takenOut.length > 0 ? Promise.all([unlessNoneLanded(answered), ...takenOut]) : unlessNoneLanded(answered),
+      unlessRefused: unlessNoneLanded(answered),
       saidAfter: answered.then(({ landed }) =>
         landed.length > 0 && landed.length < chosen.length
           ? { what: whatMoved(landed, chosen.length, where, reordering) }
@@ -258,7 +222,7 @@ export async function fileOnto(
         ? {}
         : {
             // Then the cards *Take off both* took with them (`putCardsBackAfter`).
-            undo: putCardsBackAfter(d.send, d.workspaceId, [...sends, ...takenOut], async () => {
+            undo: putCardsBackAfter(d.send, d.workspaceId, [...sends], async () => {
               const { landed } = await answered;
               // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
               const offPanels = landed.filter((item) => (wasOn.get(item.id) ?? []).length > 0 || (leftParents.get(item.id) ?? []).length === 0);

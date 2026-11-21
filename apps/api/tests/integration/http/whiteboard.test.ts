@@ -549,6 +549,53 @@ describe('Whiteboard', () => {
       expect(read.items.find((item) => item.id === itemId)?.completedAt).not.toBeNull();
     });
 
+    /**
+     * "An open Item inside only a finished Item shows in no list" (issue 1852): such an Item is in the Inbox, and the
+     * board still treats the finished parent as its place, so it keeps its cards and acts as placed.
+     */
+    describe('an Item inside only a finished Item keeps its cards, and the board treats it as placed', () => {
+      async function insideAFinishedParent() {
+        const { itemId: parentId } = await aFiledItem('Chapter 3');
+        const itemId = await anItem('Storm scene');
+        await ok('add_children', { parentId, childIds: [itemId] });
+        const cardId = await aCard(itemId);
+        await ok('set_done', { itemId: parentId, done: true });
+        return { parentId, itemId, cardId };
+      }
+
+      it('is in the Inbox, and keeps its card', async () => {
+        const { itemId, cardId } = await insideAFinishedParent();
+        expect(await inTheInbox(itemId)).toBe(true);
+        expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
+      });
+
+      it('is placed on another board', async () => {
+        const { itemId } = await insideAFinishedParent();
+        const { res } = await place(itemId, await aDashboard('Plot'));
+        expect(res.status).toBe(200);
+      });
+
+      it('keeps its card, asking nothing, when taken off a Panel it was also on', async () => {
+        const { itemId, cardId } = await insideAFinishedParent();
+        const panelId = await aPanel('Scenes');
+        await ok('add_item_to_panel', { itemId, panelId, order: [itemId] });
+
+        await ok('remove_item_from_panel', { itemId, panelId });
+
+        expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
+      });
+
+      it('gets its card back with Undo of a dismissal of its finished parent', async () => {
+        const { parentId, itemId, cardId } = await insideAFinishedParent();
+        await ok('set_dismissed', { itemId: parentId, dismissed: true, takeCardsOff: true });
+        expect(await cardsOf(itemId)).toEqual([]);
+
+        await ok('set_dismissed', { itemId: parentId, dismissed: false });
+
+        expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
+      });
+    });
+
     it('takes a dismissed Item’s cards off every board, and Undo of the dismiss brings them back', async () => {
       const { itemId } = await aFiledItem('Storm scene');
       const plot = await aDashboard('Plot');
