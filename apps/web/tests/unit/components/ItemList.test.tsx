@@ -3783,7 +3783,7 @@ describe('Triage', () => {
       );
     });
 
-    it('files every Item of the group at the press, before the server has answered the first', async () => {
+    it('files every Item of the group without waiting for the server to answer the first', async () => {
       const items = group();
       held.items = items;
       const filing = Promise.withResolvers<void>();

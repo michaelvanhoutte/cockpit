@@ -110,8 +110,8 @@ async function callTool(page: Page, token: string, name: string, args: Record<st
 
 /**
  * Connects Claude through the browser, has it capture an Item, and opens the
- * Inbox on its row. Every walk below starts here rather than sharing a
- * connection, since walks run in any order and on different shards.
+ * Inbox on its row. Most walks below start here (the Panel and Agents walks
+ * arrange their own), each connecting itself rather than sharing one, since walks run in any order and on different shards.
  */
 async function connectedWithACapture(page: Page, context: BrowserContext, isMobile: boolean, name = 'Claude') {
   const { token } = await connectClaude(page, context, isMobile, name);
@@ -137,8 +137,9 @@ test.describe('MCP connections', () => {
     });
   });
 
-  // What Claude changes while the Inbox is open ("MCP changes and deletes",
-  // issues 1810, 1811 and 1813). Which Item is touched, what is written, the
+  // What Claude changes while the Inbox is open ("MCP changes and deletes: add
+  // delete_item and restore_item", issue 1810; "…: add update_item", issue 1811;
+  // "…: add and remove files in create_item and update_item", issue 1813). Which Item is touched, what is written, the
   // limits and the refusals are proved in delete-item.test.ts, update-item.test.ts,
   // files.test.ts and update-item-files.test.ts; what only a browser shows is
   // the open screen following each change with no reload.
@@ -190,7 +191,7 @@ test.describe('MCP connections', () => {
     });
   });
 
-  // Issue 1812. How a Panel is named, what each field lands as and the order
+  // "MCP changes and deletes: name Panels in update_item and create_item", issue 1812. How a Panel is named, what each field lands as and the order
   // built in the store are proved in panels.test.ts and update-item.test.ts;
   // what only a browser shows is the open Panel taking the new row on top.
   test.describe('an Item Claude creates on a Panel of the open Dashboard shows on top of that Panel', () => {
@@ -216,7 +217,6 @@ test.describe('MCP connections', () => {
     });
   });
 
-  // A phone has no Send to Claude entry, and its Settings has no window.
   test.describe('the same app reports on a Run sent from a row, and the row follows', () => {
     // "Follow on the row what Claude reports back", issue 1160, the walk standing
     // in for Claude. The stages, refusals and links' rules are proved in
@@ -281,6 +281,8 @@ test.describe('MCP connections', () => {
       await press(page.getByRole('menuitem', { name: 'Disconnect' }), isMobile);
       await press(page.getByRole('button', { name: `Yes, disconnect ${app}` }), isMobile);
       await expect(listed).toHaveCount(0);
+      // The section still draws: an empty window cannot satisfy the count above.
+      await expect(window.getByText(new URL(page.url()).origin + '/mcp')).toBeVisible();
 
       const refused = await page.request.post('/mcp', {
         headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
