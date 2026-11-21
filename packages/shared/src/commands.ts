@@ -944,8 +944,9 @@ export type DropDraftCommand = z.infer<typeof dropDraftSchema>;
  * source reported it (issue 1705). **The core decides what it does to the
  * Item** (`applyConversationTurn`, apps/api/src/domain/conversations.ts): yours
  * makes it Waiting for reply, due after the Follow-ups delay, where anyone else
- * is on the conversation (`othersOnIt`), and is a note otherwise; theirs makes it To
- * do, due after `connectionDays`, else the Follow-ups delay; on a finished or
+ * is on the conversation (`othersOnIt`), and is a note otherwise; theirs ends the
+ * wait and makes it due today, keeping its status and start (`connectionDays`
+ * no longer dates a turn); on a finished or
  * dismissed Item, nothing. Its id derives from the message, so a turn read twice
  * is applied once. Self-sent, by the account's store on a pulled check.
  */

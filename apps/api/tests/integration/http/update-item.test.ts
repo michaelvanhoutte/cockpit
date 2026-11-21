@@ -241,6 +241,20 @@ describe('MCP connections', () => {
       expect((await read(itemId)).dueDate).toBe('2026-10-26');
     });
 
+    it('reopens a finished Item that kept its wait, even when the due date is already the one the wait gives', async () => {
+      const { token } = await connected();
+      const itemId = await anItem('Wait on Bart');
+      await updateItem(token, { id: itemId, status: 'waiting', days: 3 });
+      await updateItem(token, { id: itemId, status: 'done' });
+      expect((await read(itemId)).completedAt).not.toBeNull();
+
+      const again = await updateItem(token, { id: itemId, status: 'waiting', days: 3 });
+
+      expect(again.isError).toBeFalsy();
+      expect(textOf(again)).not.toContain('already');
+      expect(isWaiting(await read(itemId))).toBe(true);
+    });
+
     it('is due on the date given beside the wait, which is written after it', async () => {
       const { token } = await connected();
       const itemId = await anItem('Wait on Bart');

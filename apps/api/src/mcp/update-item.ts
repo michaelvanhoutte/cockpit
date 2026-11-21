@@ -571,7 +571,7 @@ export function planUpdate(
     if (fields.status.to === 'waiting') {
       const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
       waitDue = daysOnFrom(today, fields.status.days);
-      commands = from.waiting && item.dueDate === waitDue ? [] : waitSteps(from, fields.status.days);
+      commands = from.waiting && from.status !== 'done' && item.dueDate === waitDue ? [] : waitSteps(from, fields.status.days);
     } else {
       commands = statusSteps(from, fields.status.to);
     }

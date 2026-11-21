@@ -1238,6 +1238,15 @@ describe('Item editing', () => {
         expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
       });
 
+      it('offers no Stop waiting and shows no wait on a finished Item that kept its wait', async () => {
+        const user = await theForm(anItem({ completedAt: '2026-09-02T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z' }));
+
+        expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
+        await user.click(statusChip());
+        expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeVisible();
+        expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+      });
+
       it('offers no Stop waiting on an Item that is not waiting', async () => {
         const user = await theForm();
 

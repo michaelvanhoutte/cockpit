@@ -1538,7 +1538,7 @@ function TheForm({
   const waitChoice = draft
     ? {
         workspaceId,
-        waitingSince: editing?.was.waiting ? (item?.waitingSince ?? null) : null,
+        waitingSince: editing?.was.waiting && editing.was.status !== 'done' ? (item?.waitingSince ?? null) : null,
         onWait: (days: number) => {
           const dueDate = daysOnFrom(dayOf(new Date()), days);
           setDraft({ ...draft, dueDate, wait: { days, dueDate } });
@@ -1550,9 +1550,10 @@ function TheForm({
    * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
    * progress", issue 1893): written at once, docked or not, as the row's is -
    * the wait ends and nothing else moves - and taken back in the boxes if it is
-   * refused. Offered only where the Item carries a wait.
+   * refused. Offered only where the Item carries a wait: a finished Item keeps
+   * its wait unseen, and the server refuses it.
    */
-  const stopWaiting = editing?.was.waiting
+  const stopWaiting = editing?.was.waiting && editing.was.status !== 'done'
     ? () => {
         const settle = (waiting: boolean) =>
           // The wait chosen before is spent, so choosing the same one again is a change.
