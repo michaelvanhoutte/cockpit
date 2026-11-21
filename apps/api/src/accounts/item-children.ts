@@ -13,8 +13,7 @@ type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
  * `panel_items` alone ("Brainstorming: Panels still carry a hidden Item each",
  * issue 1833). The Items older Panels were given ("Brainstorming: give every
  * Panel an Item and store filings as Item-in-Item relations", issue 1824) are
- * dismissed, and the rows under them tombstoned (`0117-panels-items-dismissed`);
- * the walk and lookups below still pass over them by `panels.item_id`.
+ * gone, with every row under them (`0118-panels-items-deleted`).
  */
 
 /**
@@ -45,8 +44,8 @@ const COUNTS = sql.raw(`
  * Items put inside an Item at the end of its order ("Brainstorming: an Item
  * can't hold other Items", issue 1825), in the transaction of `add_children`:
  * one already inside it keeps its place, one taken out before comes back, and
- * the parent's counts are counted again. Never a Panel's own Item as parent:
- * a Panel is no parent, and filing is its own change.
+ * the parent's counts are counted again. A Panel is no parent: filing is its
+ * own change.
  */
 export function putInside(tx: InATransaction, tenantId: string, parentId: string, childIds: readonly string[], at: string): void {
   const last = tx.get<{ last: number | null }>(sql`SELECT max(position) AS last FROM item_children
@@ -154,8 +153,7 @@ export function ancestorsAmong(db: AccountDb, tenantId: string, parentId: string
                                SELECT ${parentId}
                                UNION
                                SELECT c.parent_id FROM item_children c JOIN up ON c.child_id = up.id
-                                WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL
-                                  AND NOT EXISTS (SELECT 1 FROM panels WHERE panels.item_id = c.parent_id))
+                                WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL)
                              SELECT id FROM up WHERE id IN (${candidates})`)
     .map((row) => row.id);
 }
@@ -191,8 +189,8 @@ export function panelsHeldBy(db: AccountDb, tenantId: string, itemIds: readonly 
 
 /**
  * The Items that hold any of these, each once: a Merge's Item goes inside every
- * one its originals were inside. A Panel's own Item is no parent: the Merge
- * files its Item where the originals were filed (`panelsHeldBy`).
+ * one its originals were inside, and is filed where they were filed
+ * (`panelsHeldBy`).
  */
 export function itemParentsHolding(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
   const found: string[] = [];
@@ -201,12 +199,25 @@ export function itemParentsHolding(db: AccountDb, tenantId: string, itemIds: rea
       sql`SELECT c.parent_id FROM item_children c JOIN items p ON p.id = c.parent_id
            WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL
              AND p.deleted_at IS NULL
-             AND NOT EXISTS (SELECT 1 FROM panels WHERE tenant_id = ${tenantId} AND item_id = c.parent_id)
            ORDER BY c.created_at, c.parent_id`,
     );
     for (const row of rows) if (!found.includes(row.parent_id)) found.push(row.parent_id);
   }
   return found;
+}
+
+/**
+ * Every Item a live row has this one inside, a dismissed one included: what a
+ * move to the Inbox takes it out of, so bringing such a parent back cannot take
+ * it out of the Inbox again.
+ */
+export function everyItemHolding(db: AccountDb, tenantId: string, itemId: string): string[] {
+  return db
+    .all<{ parent_id: string }>(
+      sql`SELECT DISTINCT c.parent_id FROM item_children c
+           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL`,
+    )
+    .map((row) => row.parent_id);
 }
 
 /**

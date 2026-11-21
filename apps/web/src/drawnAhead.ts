@@ -155,8 +155,15 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
         : { ...snapshot, items: snapshot.items.filter((item) => item.id !== change.payload.itemId) };
     case 'set_duplicate_settled':
       return pairSettled(snapshot, change.payload);
-    case 'move_item_to_panel':
-      return filedAhead(snapshot, change.payload, 'move');
+    case 'move_item_to_panel': {
+      const filed = filedAhead(snapshot, change.payload, 'move');
+      // To the Inbox is out of every Item holding it too, as the server does.
+      const out = change.payload.panelId === null && filed.children?.filter((row) => row.childId === change.payload.itemId);
+      const { commandId, issuedAt, workspaceId } = change.payload;
+      return out && children
+        ? out.reduce((drawn, row) => children!.takenOut(drawn, { commandId, issuedAt, workspaceId, parentId: row.parentId, childId: row.childId }), filed)
+        : filed;
+    }
     case 'add_item_to_panel':
       return filedAhead(snapshot, change.payload, 'add');
     case 'remove_item_from_panel':

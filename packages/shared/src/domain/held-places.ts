@@ -77,15 +77,16 @@ export function descendantIdsOf(rows: readonly ChildRow[], itemId: string): Set<
 }
 
 /**
- * The names of the Items holding this one, for saying where it is when it is
- * on no Panel: then it is not in the Inbox either. One the Items given leave
- * out is "an Item".
+ * The names of the open Items holding this one, for saying where it is when it
+ * is on no Panel: then it is not in the Inbox either. A finished parent keeps
+ * nothing out of the Inbox, and one the Items given leave out is finished,
+ * since every open Item is in a Workspace's read.
  */
 export function insideOf(itemId: string, children: readonly ChildRow[], items: readonly Item[]): string[] {
   const byId = new Map(items.map((one) => [one.id, one]));
-  return [...new Set(children.filter((row) => row.childId === itemId).map((row) => row.parentId))].map((id) => {
+  return [...new Set(children.filter((row) => row.childId === itemId).map((row) => row.parentId))].flatMap((id) => {
     const parent = byId.get(id);
-    return parent ? itemLabel(parent) : 'an Item';
+    return parent && stillOpen(parent) ? [itemLabel(parent)] : [];
   });
 }
 

@@ -7,7 +7,6 @@ import {
   WORKSPACE_ID,
   alsoWorkspaces,
   asUser,
-  givePanelItsItemFromBefore,
   inTheStore,
   seedRegister,
   startFromEmpty,
@@ -895,45 +894,11 @@ describe('Capture', () => {
 
 describe('Panels', () => {
   /**
-   * "Brainstorming: Panels still carry a hidden Item each" (issue 1833,
-   * release C): a Panel is no Item, and what is filed on it is written to its
-   * filings alone. A Panel an older release gave an Item keeps that Item
-   * dismissed, with the rows under it tombstoned, and no change writes either
-   * again. Nothing on screen reads them, so the cases read the store directly
-   * after each change, entered through the real routes.
+   * "Brainstorming: Panels still carry a hidden Item each" (issue 1833): a
+   * Panel is no Item, and what is filed on it is written to its filings alone.
+   * Nothing on screen would show otherwise, so the cases read the store
+   * directly after each change, entered through the real routes.
    */
-
-  /** Every Item an older release gave a Panel, and every row ever written under one, as stored. */
-  async function whatOlderPanelsLeft() {
-    return inTheStore((sql) => ({
-      items: sql.exec('SELECT * FROM items WHERE id IN (SELECT item_id FROM panels) ORDER BY id').toArray(),
-      held: sql
-        .exec('SELECT * FROM item_children WHERE parent_id IN (SELECT item_id FROM panels) ORDER BY parent_id, child_id')
-        .toArray(),
-    }));
-  }
-
-  /** A Panel as an older release left it: its dismissed Item, and a tombstoned row under it for the Item filed on it. */
-  async function aPanelFromBefore(dashboardId: string, name: string, filed?: string): Promise<string> {
-    const panelId = await aPanel(dashboardId, name);
-    if (filed) expect((await addTo(filed, panelId)).status).toBe(200);
-    await inTheStore((sql) => {
-      givePanelItsItemFromBefore(sql, panelId);
-      if (filed) {
-        sql.exec(
-          `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at, deleted_at)
-           VALUES ('tenant-default', ?, ?, 0, ?, ?)
-           ON CONFLICT (parent_id, child_id) DO UPDATE SET created_at = excluded.created_at, deleted_at = excluded.deleted_at`,
-          panelId,
-          filed,
-          AT,
-          AT,
-        );
-      }
-    });
-    return panelId;
-  }
-
   describe('a Panel made today is no Item, and filing on it writes nothing but its filings', () => {
     it.each([
       { situation: 'a Panel added to a Dashboard', made: (dashboardId: string) => aPanel(dashboardId, 'Falcon') },
@@ -960,7 +925,6 @@ describe('Panels', () => {
     ])('$situation', async ({ made }) => {
       const panelId = await made(await aDashboard());
 
-      expect(await inTheStore((sql) => sql.exec('SELECT item_id FROM panels WHERE id = ?', panelId).one())).toEqual({ item_id: null });
       expect(await inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM items WHERE id = ?', panelId).one())).toEqual({ n: 0 });
     });
 
@@ -978,56 +942,6 @@ describe('Panels', () => {
 
       expect(await filedOn(itemId)).toEqual(['Falcon']);
       expect(await inTheStore((sql) => sql.exec('SELECT * FROM item_children WHERE child_id = ?', itemId).toArray())).toEqual([]);
-    });
-  });
-
-  describe('the Item an older release gave a Panel stays dismissed and untouched, whatever is done to the Panel', () => {
-    type Around = { today: string; older: string; other: string; kept: string; item: string };
-    const settingsOf = (older: string, change: Record<string, unknown>) => send('set_panel_settings', { workspaceId: WORKSPACE_ID, panelId: older, ...change });
-    it.each([
-      { situation: 'an Item filed on it', act: ({ older, item, kept }: Around) => addTo(item, older, [item, kept]) },
-      { situation: 'an Item moved onto it', act: ({ older, item, kept }: Around) => move(item, older, [item, kept]) },
-      { situation: 'an Item moved off it to another Panel', act: ({ other, kept }: Around) => move(kept, other) },
-      { situation: 'an Item removed from it', act: ({ older, kept }: Around) => removeFrom(kept, older) },
-      { situation: 'an Item on it moved to the Inbox', act: ({ kept }: Around) => move(kept, null) },
-      { situation: 'it renamed', act: ({ older }: Around) => send('rename_panel', { workspaceId: WORKSPACE_ID, panelId: older, name: 'Project Falcon' }) },
-      { situation: 'it renamed in its settings', act: ({ older }: Around) => settingsOf(older, { name: 'Project Falcon' }) },
-      {
-        situation: 'it moved to a Dashboard where its name is taken',
-        act: async ({ older }: Around) => {
-          const elsewhere = await aDashboard();
-          await aPanel(elsewhere, 'Falcon');
-          return send('move_panel_to_dashboard', { workspaceId: WORKSPACE_ID, panelId: older, dashboardId: elsewhere });
-        },
-      },
-      { situation: 'its Dashboard deleted', act: ({ today }: Around) => send('delete_dashboard', { workspaceId: WORKSPACE_ID, dashboardId: today }) },
-    ])('$situation', async ({ act }) => {
-      const today = await aDashboard();
-      const other = await aPanel(today, 'Anna');
-      const kept = await anItem('Renew the domain');
-      const older = await aPanelFromBefore(today, 'Falcon', kept);
-      const item = await anItem('Reply to Bart');
-      const before = await whatOlderPanelsLeft();
-      expect(before.items).toContainEqual(expect.objectContaining({ id: older, deleted_at: AT }));
-      expect(before.held).toContainEqual(expect.objectContaining({ parent_id: older, child_id: kept, deleted_at: AT }));
-
-      expect((await act({ today, older, other, kept, item })).status).toBe(200);
-
-      expect(await whatOlderPanelsLeft()).toEqual(before);
-    });
-
-    it.each([
-      { situation: 'finishing it', command: 'set_done', change: { done: true } },
-      { situation: 'dismissing it', command: 'set_dismissed', change: { dismissed: true } },
-      { situation: 'bringing it back', command: 'set_dismissed', change: { dismissed: false } },
-      { situation: 'renaming it', command: 'set_title', change: { title: 'Renamed' } },
-    ])('is found by no change naming its id: $situation', async ({ command, change }) => {
-      const older = await aPanelFromBefore(await aDashboard(), 'Falcon');
-      const before = await whatOlderPanelsLeft();
-
-      expect((await send(command, { workspaceId: WORKSPACE_ID, itemId: older, ...change })).status).toBe(404);
-
-      expect(await whatOlderPanelsLeft()).toEqual(before);
     });
   });
 });
