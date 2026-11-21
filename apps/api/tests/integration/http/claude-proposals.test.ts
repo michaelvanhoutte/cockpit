@@ -353,6 +353,70 @@ describe('Agents', () => {
     });
   });
 
+  /**
+   * "Combine under a new parent onto a Panel never asks Claude for a proposal
+   * for the new parent" (issue 1849): the Item a Combine or a Merge makes is
+   * proposed for once, when it is made, and the Items it holds are not.
+   */
+  describe('a proposal is made for the Item a Combine or a Merge makes, once', () => {
+    const envelope = () => ({ commandId: nextId(), issuedAt: '2026-09-09T10:05:00.000Z', workspaceId: WORKSPACE_ID });
+    const ways = [
+      {
+        situation: 'Combine under a new parent onto a Panel',
+        make: async (made: string, [a, b]: string[], panelId: string) => {
+          await fileOnto(a!, panelId);
+          return { name: 'combine_under_new_parent' as const, payload: { ...envelope(), parentId: made, title: 'Chapter 3', description: null, childIds: [a!, b!], panelId, dashboardId: null } };
+        },
+      },
+      {
+        situation: 'Combine under a new parent in the Inbox',
+        make: async (made: string, [a, b]: string[]) => ({
+          name: 'combine_under_new_parent' as const,
+          payload: { ...envelope(), parentId: made, title: 'Chapter 3', description: null, childIds: [a!, b!], panelId: null, dashboardId: null },
+        }),
+      },
+      {
+        situation: 'Merge',
+        make: async (made: string, [a, b]: string[]) => ({
+          name: 'merge_items' as const,
+          payload: { ...envelope(), itemId: made, originalIds: [a!, b!], title: 'The crossing', description: 'Both' },
+        }),
+      },
+    ];
+
+    it.each(ways)('$situation asks one for the Item it makes and none for the Items it holds', async ({ make }) => {
+      const panelId = await aPanel('Billing bugs');
+      const originals = [await aSettledNote(), await aSettledNote()];
+      const made = nextId();
+      const { name, payload } = await make(made, originals, panelId);
+      held.length = 0;
+
+      expect((await postChange(name, payload as never)).status).toBe(200);
+      await untilQueued('propose-for-claude', made);
+
+      expect(held.filter((job) => job.kind === 'propose-for-claude' && originals.includes(job.itemId))).toEqual([]);
+    });
+
+    it.each(ways)('$situation sent again asks none', async ({ make }) => {
+      const panelId = await aPanel('Billing bugs');
+      const [a, b, filed] = [await aSettledNote(), await aSettledNote(), await aSettledNote()];
+      const made = nextId();
+      const { name, payload } = await make(made, [a, b], panelId);
+      expect((await postChange(name, payload as never)).status).toBe(200);
+      await untilQueued('propose-for-claude', made);
+      held.length = 0;
+
+      // Its command id lost on the way, as a resend after a dropped answer is.
+      const again = await postChange(name, { ...payload, commandId: nextId() } as never);
+      expect(((await again.json()) as { applied: boolean }).applied).toBe(false);
+      // A filing after it, whose proposal is asked once the resend's own asking would have been.
+      await fileOnto(filed, await aPanel('Later'));
+      await untilQueued('propose-for-claude', filed);
+
+      expect(held.filter((job) => job.kind === 'propose-for-claude' && job.itemId === made)).toEqual([]);
+    });
+  });
+
   describe('a proposal is shaped by the closest past sends, and only the account’s own', () => {
     const MODEL = '@cf/baai/bge-m3';
     /** What the Item being proposed for means; past sends are placed by how near their Item's meaning is to it. */

@@ -126,7 +126,7 @@ describe('Inbox', () => {
    * a Panel is read from the Panel's filings, inside an Item from the rows of
    * Items alone.
    */
-  describe('the Inbox holds exactly the open Items filed on no live Panel and inside no live Item, wherever it is read', () => {
+  describe('the Inbox holds exactly the open Items filed on no live Panel and inside no open Item, wherever it is read', () => {
     it.each([
       {
         situation: 'filed on a live Panel',
@@ -160,6 +160,49 @@ describe('Inbox', () => {
         inTheInbox: true,
         where: /^Workspace 1 ▸ Inbox$/,
       },
+      {
+        situation: 'inside a finished Item only',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3');
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true })).status).toBe(200);
+        },
+        inTheInbox: true,
+        where: /^Workspace 1 ▸ Inbox$/,
+      },
+      {
+        situation: 'inside a finished Item and an open one',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3');
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await putInside(await anItem('The book'), itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true })).status).toBe(200);
+        },
+        inTheInbox: false,
+        where: /^Workspace 1 ▸ inside The book$/,
+      },
+      {
+        situation: 'inside an Item finished and then reopened',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3');
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true })).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: false })).status).toBe(200);
+        },
+        inTheInbox: false,
+        where: /^Workspace 1 ▸ inside Chapter 3$/,
+      },
+      {
+        situation: 'inside only an Item finished more than a day ago, which the Workspace no longer reads',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3', daysAgo(3));
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          expect((await send('set_done', { itemId: chapter, done: true }, daysAgo(2))).status).toBe(200);
+          expect((await snapshot()).items.some((item) => item.id === chapter)).toBe(false);
+        },
+        inTheInbox: true,
+        where: /^Workspace 1 ▸ Inbox$/,
+      },
     ])('$situation', async ({ arrange, inTheInbox, where }) => {
       const { token } = await connected();
       const storm = await anItem('Storm scene');
@@ -177,6 +220,77 @@ describe('Inbox', () => {
 
       expect(await inTheAppsInbox(done)).toBe(false);
       expect(await inTheStoresInbox(done)).toBe(false);
+    });
+  });
+
+  /**
+   * "Move to… Inbox leaves an Item inside its parent Items" (issue 1847): the
+   * move itself takes it out, so it lands in the Inbox whoever sends it. Asked
+   * about its cards as the Inbox Item it becomes: whiteboard.test.ts.
+   */
+  describe('an Item moved to the Inbox is in it, out of every Item that held it', () => {
+    const toTheInbox = (itemId: string) => send('move_item_to_panel', { itemId, panelId: null, order: [] });
+    const toTheInboxFromAConnectedApp = async (itemId: string) => {
+      const { token } = await connected();
+      const answer = await mcp(token, 'tools/call', { name: 'update_item', arguments: { id: itemId, move_to_panel: 'Inbox' } });
+      const { result } = (await answer.json()) as { result: { isError?: boolean } };
+      expect(result.isError).toBeFalsy();
+    };
+
+    it.each([
+      { situation: 'a child of one Item, moved in the app', parents: 1, move: toTheInbox },
+      { situation: 'a child of two Items, moved in the app', parents: 2, move: toTheInbox },
+      { situation: 'a child of one Item, sent to the Inbox by a connected app naming no Panels', parents: 1, move: toTheInboxFromAConnectedApp },
+    ])('$situation', async ({ parents, move }) => {
+      const storm = await anItem('Storm scene');
+      const ferry = await anItem('Ferry scene');
+      const holding: string[] = [];
+      for (let n = 0; n < parents; n += 1) {
+        const parentId = await anItem(`Chapter ${n + 3}`);
+        expect((await putInside(parentId, storm, ferry)).status).toBe(200);
+        holding.push(parentId);
+      }
+
+      await move(storm);
+
+      expect(await inTheAppsInbox(storm)).toBe(true);
+      expect(await inTheStoresInbox(storm)).toBe(true);
+      const read = await snapshot();
+      for (const parentId of holding) {
+        expect((read.children ?? []).filter((row) => row.parentId === parentId).map((row) => row.childId)).toEqual([ferry]);
+        expect(read.items.find((item) => item.id === parentId)).toMatchObject({ childrenCount: 1 });
+      }
+    });
+
+    it('stays in the Inbox when an Item it was inside, dismissed at the time, is brought back', async () => {
+      const [open, dismissed] = [await anItem('Chapter 3'), await anItem('Chapter 4')];
+      const storm = await anItem('Storm scene');
+      expect((await putInside(open, storm)).status).toBe(200);
+      expect((await putInside(dismissed, storm)).status).toBe(200);
+      expect((await send('set_dismissed', { itemId: dismissed, dismissed: true })).status).toBe(200);
+      expect((await toTheInbox(storm)).status).toBe(200);
+
+      expect((await send('set_dismissed', { itemId: dismissed, dismissed: false })).status).toBe(200);
+
+      expect(await inTheAppsInbox(storm)).toBe(true);
+      expect(await inTheStoresInbox(storm)).toBe(true);
+      expect((await snapshot()).items.find((item) => item.id === dismissed)).toMatchObject({ childrenCount: 0 });
+    });
+
+    it('takes nothing more out when the app asks it out of its parent after the move', async () => {
+      const chapter = await anItem('Chapter 3');
+      const storm = await anItem('Storm scene');
+      expect((await putInside(chapter, storm)).status).toBe(200);
+      expect((await toTheInbox(storm)).status).toBe(200);
+      const before = await snapshot();
+
+      const res = await send('remove_child', { parentId: chapter, childId: storm });
+
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { applied: boolean }).applied).toBe(false);
+      const after = await snapshot();
+      expect(after.children).toEqual(before.children);
+      expect(after.items).toEqual(before.items);
     });
   });
 });
