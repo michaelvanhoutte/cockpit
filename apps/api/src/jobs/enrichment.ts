@@ -1560,8 +1560,6 @@ export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Prom
     context.folders,
     context.pastSends,
     context.remembered,
-    // A parent holding a mail, a Merge of a page read or a Split of a message carries a stranger's words as its own.
-    context.wordsFromElsewhere,
     { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
   );
   if (!('proposals' in read)) return say(job.itemId, `nothing was proposed: ${read.discarded}`);

@@ -1127,15 +1127,6 @@ export const items = sqliteTable(
      */
     mergedIntoId: text('merged_into_id'),
     /**
-     * The Item a Split took this one's words from ("Send to Claude: a parent's
-     * description written from children captured from other people is
-     * proposed under own-note checks", issue 1860), so a proposal for it knows
-     * whose words they may be; null on every Item no Split made, and on one
-     * made before `0119-split-from`. No REFERENCES and no CHECK, for the reason
-     * `merged_into_id` has none.
-     */
-    splitFromId: text('split_from_id'),
-    /**
      * Whether Claude keeps this Item's description up to date as Items join or
      * leave it ("Keep its story up to date", issue 1827): stored on for a
      * parent Combine makes, 0 for every other Item. Nothing reads it before

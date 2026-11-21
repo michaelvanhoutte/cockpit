@@ -2419,8 +2419,7 @@ export function runCommand<N extends CommandName>(
       db.transaction((tx) => {
         for (const child of made) {
           // Filed on no Panel: inside the original, which is where the Inbox rule and the Panel it is on look for them.
-          // Its words are the original's, so a proposal for it is held to whatever the original's words are held to.
-          tx.insert(items).values({ ...asStored(child.item), status: DEAD_STATUS_VALUE, splitFromId: original.id }).run();
+          tx.insert(items).values({ ...asStored(child.item), status: DEAD_STATUS_VALUE }).run();
         }
         if (settled) settleWorkspace(tx, tenantId, original.id, settled);
         putInside(tx, tenantId, original.id, made.map((child) => child.id), cmd.issuedAt);

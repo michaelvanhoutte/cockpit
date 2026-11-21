@@ -488,13 +488,14 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0119-split-from` adds `items.split_from_id`; the guest's demonstration adds rows only, and only to the guest.
-    items: ['split_from_id'],
+    // `0118-panels-items-deleted` adds none; the guest's demonstration adds rows only, and only to the guest.
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0119-split-from` drops none.
+    // `0118-panels-items-deleted` drops `panels.item_id` ("Brainstorming: Panels still carry a hidden Item each", issue
+    // 1833); a Panel made since `0117-panels-items-dismissed` holds none.
+    panels: { item_id: null },
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */

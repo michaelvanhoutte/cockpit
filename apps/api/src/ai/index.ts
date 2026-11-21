@@ -18,7 +18,7 @@ import { readReplyBody, type ReplyWritten } from './reply-body.js';
 import { readStory, type StoryWritten } from './story-text.js';
 import { readSentenceOffer, type SentenceOfferRead } from './sentence-offers.js';
 import type { RememberedSentence } from '../domain/remembered-sentences.js';
-import { heldToTheirChecks, readClaudeProposals, type ClaudeProposalsRead } from './claude-proposals.js';
+import { readClaudeProposals, type ClaudeProposalsRead } from './claude-proposals.js';
 import { readPanelChoice, readPlace, readProposal, type PanelRead, type PlaceRead, type ProposalRead } from './note-texts.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
@@ -189,8 +189,6 @@ export interface AiService {
     folders: readonly string[],
     pastSends: readonly PastSend[],
     remembered: readonly Pick<RememberedSentence, 'sentence' | 'action'>[],
-    /** Whether its words may carry another Item's from elsewhere (issue 1860): the answer is then held to the checks of an Item someone else sent. */
-    wordsFromElsewhere: boolean,
     callFor: CallFor,
   ): Promise<ClaudeProposalsRead>;
 
@@ -448,13 +446,11 @@ export class ClaudeAiService implements AiService {
     folders: readonly string[],
     pastSends: readonly PastSend[],
     remembered: readonly Pick<RememberedSentence, 'sentence' | 'action'>[],
-    wordsFromElsewhere: boolean,
     callFor: CallFor,
   ): Promise<ClaudeProposalsRead> {
     const prompt = buildProposeForClaude(item, folders, pastSends, remembered);
     const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'propose-for-claude', promptVersion: PROPOSE_FOR_CLAUDE });
-    const held = heldToTheirChecks({ source: item.source, wordsFromElsewhere }, { pastSends: pastSends.length, remembered: remembered.length });
-    return 'refused' in answer ? { discarded: answer.refused } : readClaudeProposals(answer.text, folders, held);
+    return 'refused' in answer ? { discarded: answer.refused } : readClaudeProposals(answer.text, folders);
   }
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */
