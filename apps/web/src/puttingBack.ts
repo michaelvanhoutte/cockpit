@@ -1,4 +1,4 @@
-import { childIdsOf, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
+import { childIdsOf, parentIdsOf, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { allAnswered, filedOrderOnPanel } from './filing';
 import { uuidv7 } from '@cockpit/shared';
@@ -25,7 +25,7 @@ export interface WasOn {
   order: string[];
 }
 
-const envelope = (d: Putting, itemId: string) => ({
+const envelope = (d: Pick<Putting, 'workspaceId'>, itemId: string) => ({
   commandId: uuidv7(),
   issuedAt: new Date().toISOString(),
   workspaceId: d.workspaceId,
@@ -43,20 +43,31 @@ async function allBack(sends: readonly Promise<unknown>[]): Promise<void> {
  * **The first is a move and the rest are adds**, which is what makes this one
  * inverse rather than two: the move takes it off wherever it is now and puts it
  * on the first, and each add puts it on one more without disturbing that. An
- * item that was on no panel at all is moved to the Inbox, which is the absence
- * of a filing.
+ * item that was on no panel at all goes back on none (`backOnNoPanel`).
  */
-export function putItBackOn(d: Putting, item: Item, panels: readonly WasOn[]): Promise<void> {
+export async function putItBackOn(d: Putting, item: Item, panels: readonly WasOn[]): Promise<void> {
   const [first, ...rest] = panels;
+  if (!first) return allBack(backOnNoPanel(d, item.id, await d.latest(d.workspaceId)));
   return allBack([
-    d.send({
-      name: 'move_item_to_panel',
-      payload: { ...envelope(d, item.id), panelId: first?.panelId ?? null, order: first?.order ?? [] },
-    }),
+    d.send({ name: 'move_item_to_panel', payload: { ...envelope(d, item.id), panelId: first.panelId, order: first.order } }),
     ...rest.map((also) =>
       d.send({ name: 'add_item_to_panel', payload: { ...envelope(d, item.id), panelId: also.panelId, order: also.order } }),
     ),
   ]);
+}
+
+/**
+ * Back on no Panel: the Inbox by a move there where no Item holds it, and off
+ * each Panel it is on now where one does, since a move to the Inbox takes it
+ * out of every Item holding it too.
+ */
+function backOnNoPanel(d: Pick<Putting, 'workspaceId' | 'send'>, itemId: string, now: WorkspaceSnapshot): Promise<unknown>[] {
+  if (parentIdsOf(now.children ?? [], itemId).length === 0) {
+    return [d.send({ name: 'move_item_to_panel', payload: { ...envelope(d, itemId), panelId: null, order: [] } })];
+  }
+  return now.filings
+    .filter((filing) => filing.itemId === itemId)
+    .map((filing) => d.send({ name: 'remove_item_from_panel', payload: { ...envelope(d, itemId), panelId: filing.panelId } }));
 }
 
 /**
@@ -108,16 +119,15 @@ export async function putSeveralBack(
     sends.push(answer);
   };
   for (const item of moved) {
-    // On no panel at all is the Inbox, which is the absence of a filing.
     const [first, ...rest] = wasOn.get(item.id) ?? [];
+    if (!first) {
+      backOnNoPanel(d, item.id, await d.latest(d.workspaceId)).forEach(hand);
+      continue;
+    }
     hand(
       d.send({
         name: 'move_item_to_panel',
-        payload: {
-          ...envelope(d, item.id),
-          panelId: first?.panelId ?? null,
-          order: first ? orderPuttingBack(first.order, await heldOn(first.panelId), item.id) : [],
-        },
+        payload: { ...envelope(d, item.id), panelId: first.panelId, order: orderPuttingBack(first.order, await heldOn(first.panelId), item.id) },
       }),
     );
     for (const also of rest) {

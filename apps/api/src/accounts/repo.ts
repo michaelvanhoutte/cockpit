@@ -935,7 +935,8 @@ export function placesOfItems(
     )
     .orderBy(asc(panelItems.position))
     .all();
-  // The Items holding them (issue 1825), named as their rows are. A Panel is no parent (issue 1846).
+  // The open Items holding them (issue 1825), named as their rows are: a finished one keeps nothing out of the Inbox
+  // (issue 1852). A Panel is no parent (issue 1846).
   const parent = alias(items, 'parent');
   const parents = db
     .select({ childId: itemChildren.childId, title: parent.title })
@@ -948,6 +949,7 @@ export function placesOfItems(
         inArray(items.id, [...itemIds]),
         eq(parent.workspaceId, items.workspaceId),
         isNull(parent.deletedAt),
+        isNull(parent.completedAt),
         noPanelsItem(parent.id),
       ),
     )
@@ -2390,10 +2392,10 @@ export function judgeableItemsForAccount(db: AccountDb, tenantId: string): Judge
 }
 
 /**
- * Every Item id with a live parent - filed on a live Panel, or inside a live
- * Item ("Brainstorming: a Panel is an Item nobody can open", issue 1846) - the
- * test `noLiveParent` makes of one Item at a time, made once here for the
- * whole account instead of once per row.
+ * Every Item id filed on a live Panel or put inside a live Item, finished or
+ * not ("Brainstorming: a Panel is an Item nobody can open", issue 1846): each
+ * is something a person did with it, made once here for the whole account
+ * instead of once per row.
  */
 function filedItemIds(db: AccountDb, tenantId: string): Set<string> {
   const filed = db
@@ -2459,7 +2461,9 @@ export function getEmailLocalPart(db: AccountDb, tenantId: string): string | nul
  * The store's half of the Inbox rule ("Brainstorming: a Panel is an Item nobody
  * can open", issue 1846), which `recentlyCapturedUnfiled` above and
  * `unfiledItemsInWorkspace` below both filter on: an Item filed on no live
- * Panel and inside no live Item. The browser's half is `itemsInTheInbox`
+ * Panel and inside no open Item, since no list draws a finished or dismissed
+ * one ("An open Item inside only a finished Item shows in no list", issue
+ * 1852). The browser's half is `itemsInTheInbox`
  * (@cockpit/shared). A Panel or Dashboard tombstoned since the filing leaves
  * its `panel_items` row untouched, which is what puts the Item back in the
  * Inbox, so the Panel and its Dashboard are joined live; the rows once
@@ -2481,7 +2485,7 @@ export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapp
                             AND p.deleted_at IS NULL AND d.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id
                           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId}
-                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL
+                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND p.completed_at IS NULL
                             AND NOT EXISTS (SELECT 1 FROM panels WHERE panels.item_id = c.parent_id))`;
 }
 

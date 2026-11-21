@@ -15,6 +15,7 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import { CommandRefused } from '../../../src/api/client';
+import { KeptOnTheWhiteboard } from '../../../src/whiteboardQuestion';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingASinglePick } from '../../../src/selection';
@@ -127,6 +128,7 @@ vi.mock('../../../src/api/queries', async () => {
     followUpDays: 3,
     duplicates: held.duplicates,
       filings: held.filings,
+      children: held.children,
       generatedAt: '2026-08-31T09:00:00.000Z',
     }),
     snapshotQuery: (workspaceId: string) => ({
@@ -4371,6 +4373,22 @@ describe('Panels', () => {
       );
     });
 
+    it('leaves a child inside the Item holding it when its move to the Inbox is refused', async () => {
+      // As Cancel at "Take it off there too?" answers: the move changed nothing, so neither may anything after it.
+      held.refuses = new KeptOnTheWhiteboard();
+      const user = await onAPanel();
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
+      await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Inbox/ }));
+      await waitFor(() => expect(held.mutate).toHaveBeenCalled());
+      await act(() => import('../../../src/puttingBack'));
+
+      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child' }));
+    });
+
     it('combines child rows under a new parent naming no Panel when the first is filed on none', async () => {
       const user = await onAPanel();
       // Found rather than got: the unfolder is a lazy chunk, so a sync query races its load (issue 1851).
@@ -4400,6 +4418,25 @@ describe('Panels', () => {
       await tick(user, BART);
 
       expect(screen.getByText('2 selected')).toBeInTheDocument();
+    });
+
+    it('leaves a picked child inside the Item holding it when its move to the Inbox is refused', async () => {
+      held.filings = [];
+      // Refused as Cancel at "Take it off there too?" answers, for the child alone.
+      held.send = vi.fn((args: unknown) => {
+        const { name, payload } = args as { name: string; payload: { itemId?: string } };
+        return name === 'move_item_to_panel' && payload.itemId === STORM.id ? Promise.reject(new KeptOnTheWhiteboard()) : Promise.resolve();
+      });
+      const user = await showList({ items: [CHAPTER, BART] });
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      await tick(user, STORM);
+      await tick(user, BART);
+      await fileWhatIsPicked(user, /^Inbox/);
+      await waitFor(() => expect(filingsSent()).toHaveLength(2));
+      await act(() => Promise.resolve());
+
+      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child' }));
     });
 
     it.each([

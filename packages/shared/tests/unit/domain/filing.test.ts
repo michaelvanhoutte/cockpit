@@ -146,7 +146,7 @@ describe('Panels', () => {
    * parent's rows left out - is proved against a real store in
    * apps/api/tests/integration/http/item-children.test.ts.
    */
-  describe('the Inbox holds exactly the open Items filed on no Panel and inside no Item', () => {
+  describe('the Inbox holds exactly the open Items filed on no Panel and inside no open Item', () => {
     it.each([
       {
         situation: 'a child of an Item that is on no Panel',
@@ -166,10 +166,34 @@ describe('Panels', () => {
         children: [{ parentId: 'a', childId: 'scene', position: 0 }],
         inTheInbox: true,
       },
+      {
+        situation: 'inside only a finished Item',
+        items: [anItem('a'), anItem('chapter', FINISHED)],
+        children: [{ parentId: 'chapter', childId: 'a', position: 0 }],
+        inTheInbox: true,
+      },
+      {
+        situation: 'inside a finished Item and an open one',
+        items: [anItem('a'), anItem('chapter', FINISHED), anItem('book')],
+        children: [
+          { parentId: 'chapter', childId: 'a', position: 0 },
+          { parentId: 'book', childId: 'a', position: 0 },
+        ],
+        inTheInbox: false,
+      },
+      {
+        situation: 'inside only an Item finished more than a day ago, which the Workspace no longer reads',
+        items: [anItem('a')],
+        children: [{ parentId: 'chapter', childId: 'a', position: 0 }],
+        inTheInbox: true,
+      },
     ])('$situation', ({ items, children, inTheInbox }) => {
       const inbox = itemsInTheInbox(items, [], children).map((item) => item.id);
+      const filed = itemsThatAreFiled(items, [], children).map((item) => item.id);
 
       expect(inbox.includes('a')).toBe(inTheInbox);
+      // Its complement among the open ones: a finished Item is in neither.
+      expect(filed.includes('a')).toBe(!inTheInbox && items[0]!.completedAt === null);
     });
   });
 
@@ -260,6 +284,14 @@ describe('Inbox', () => {
       const chapter = { ...anItem('chapter', null), title: 'Chapter 3' };
       const children = [{ parentId: 'chapter', childId: 'x', position: 0 }];
       expect(whereItSits(anItem('x', null), [], PANELS, DASHBOARDS, children, [chapter])).toBe('Inside Chapter 3');
+    });
+
+    it.each([
+      { situation: 'finished', chapter: [{ ...anItem('chapter', FINISHED), title: 'Chapter 3' }] },
+      { situation: 'finished more than a day ago, and so not read', chapter: [] },
+    ])('says the Inbox for one inside only an Item $situation', ({ chapter }) => {
+      const children = [{ parentId: 'chapter', childId: 'x', position: 0 }];
+      expect(whereItSits(anItem('x', null), [], PANELS, DASHBOARDS, children, chapter)).toBe('Inbox');
     });
   });
 });

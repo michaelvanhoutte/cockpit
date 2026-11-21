@@ -504,12 +504,18 @@ export function ItemList({
         ...(leaving && panelId !== null ? { fromPanelIds: [leaving] } : {}),
       },
     });
-    // To the Inbox is out of every Item holding it as well, or it would be in
-    // no Inbox ("Brainstorming: an Item can't hold other Items", issue 1825).
+    // To the Inbox is out of every Item holding it as well, which the move does
+    // itself ("Brainstorming: an Item can't hold other Items", issue 1825).
+    // Asked again once it has landed, answering applied:false, and never ahead
+    // of it: a move held at "Take it off there too?" must leave its parents as
+    // they are, so Cancel changes nothing.
     const leftParents = panelId === null ? parentIdsOf(data?.children ?? [], item.id) : [];
     const takenOut =
       leftParents.length > 0
-        ? fetchedChunk(() => import('../puttingBack')).then((loaded) => loaded.takeOutOfParents({ workspaceId, send }, item.id, leftParents))
+        ? answer.then(
+            () => fetchedChunk(() => import('../puttingBack')).then((loaded) => loaded.takeOutOfParents({ workspaceId, send }, item.id, leftParents)),
+            () => [],
+          )
         : null;
     // Kept on a whiteboard at "Take it off there too?": the move off its Panels goes back too, so Cancel changes nothing.
     takenOut?.catch((failure: unknown) => {
@@ -548,7 +554,8 @@ export function ItemList({
             // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
             undo: putCardsBackAfter(send, inWorkspace, takenOut ? [answer, takenOut] : [answer], () =>
               Promise.all([
-                putItBackOn(item, before),
+                // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+                (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
                 leftParents.length > 0 &&
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
                     loaded.putBackInParents({ workspaceId, send }, item.id, leftParents),

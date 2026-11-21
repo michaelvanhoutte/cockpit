@@ -157,16 +157,23 @@ export async function fileOnto(
             },
           });
     });
-    // To the Inbox is out of every Item holding it as well, or it would be in
-    // no Inbox ("Brainstorming: an Item can't hold other Items", issue 1825).
+    // To the Inbox is out of every Item holding it as well, which the move does
+    // itself ("Brainstorming: an Item can't hold other Items", issue 1825).
+    // Asked again once each move has landed, never ahead of it: a move held at
+    // "Take it off there too?" must leave its parents as they are.
     const leftParents = new Map(
       target === null ? chosen.map((item) => [item.id, parentIdsOf(drawn.children ?? [], item.id)] as const) : [],
     );
-    const takenOut = [...leftParents].flatMap(([childId, parentIds]) =>
-      parentIds.map((parentId) =>
-        d.send({ name: 'remove_child', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId, parentId, childId } }),
-      ),
-    );
+    const takenOut = [...leftParents].flatMap(([childId, parentIds]) => {
+      const moved = sends[chosen.findIndex((item) => item.id === childId)]!;
+      return parentIds.map((parentId) =>
+        moved.then(
+          () =>
+            d.send({ name: 'remove_child', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId, parentId, childId } }),
+          () => undefined,
+        ),
+      );
+    });
     handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, takenOut, sends };
   } catch (error) {
     d.setRefusal(refusalFrom({ error }));
@@ -248,8 +255,10 @@ export async function fileOnto(
             // Then the cards *Take off both* took with them (`putCardsBackAfter`).
             undo: putCardsBackAfter(d.send, d.workspaceId, [...sends, ...takenOut], async () => {
               const { landed } = await answered;
+              // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+              const offPanels = landed.filter((item) => (wasOn.get(item.id) ?? []).length > 0 || (leftParents.get(item.id) ?? []).length === 0);
               await Promise.all([
-                putSeveralBack({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, landed, wasOn),
+                putSeveralBack({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, offPanels, wasOn),
                 ...landed.flatMap((item) =>
                   (leftParents.get(item.id) ?? []).map((parentId) =>
                     d.send({

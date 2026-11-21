@@ -491,7 +491,7 @@ const ONCE = { message: 'an item can only be in one place in the order', path: [
 export const moveItemToPanelSchema = commandEnvelopeSchema
   .extend({
     itemId: z.uuid(),
-    /** The Panel it lands on, or null for the Inbox. */
+    /** The Panel it lands on, or null for the Inbox, which also takes it out of every Item holding it. */
     panelId: z.uuid().nullable(),
     /**
      * Every Item on that Panel afterwards, in order, except that one finished

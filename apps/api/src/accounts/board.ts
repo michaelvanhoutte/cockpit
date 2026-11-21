@@ -16,7 +16,7 @@ type Db = AccountDb | InATransaction;
  * of its own", issue 1829): its boxes and cards, what the Workspace's read
  * carries of them, and the rule every change that moves an Item keeps - **an
  * Item in the Inbox is never on a whiteboard**. A card is placed only for an
- * Item with a live parent (filed on a live Panel, or inside a live Item: the
+ * Item with a live parent (filed on a live Panel, or inside an open Item: the
  * Inbox rule, `withNoLiveParent`), and a change that takes that away either
  * takes the Item's cards off in its own transaction or is refused naming them.
  * Dismissing an Item takes its cards off; bringing it back puts them back.
@@ -171,7 +171,7 @@ function liveCardsOf(db: Db, tenantId: string, itemIds: readonly string[]) {
   return inBatchesOf([...new Set(itemIds)], 2).flatMap((batch) => cardsOfItems(db, tenantId, batch).all());
 }
 
-/** Whether an Item is in the Inbox by the store's rule: filed on no live Panel and inside no live Item. */
+/** Whether an Item is in the Inbox by the store's rule: filed on no live Panel and inside no open Item. */
 function inTheInbox(db: Db, tenantId: string, itemId: string): boolean {
   return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId)}) AS inbox`)?.inbox ?? 1) === 1;
 }

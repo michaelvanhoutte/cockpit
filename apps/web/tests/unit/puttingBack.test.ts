@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkspaceSnapshot } from '@cockpit/shared';
+import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
-import { putBackFromACombine, putBackFromARowDrop, type RowDropWas } from '../../src/puttingBack';
+import { putBackFromACombine, putBackFromARowDrop, putItBackOn, putSeveralBack, type RowDropWas } from '../../src/puttingBack';
 
 /**
  * F1: what Undo sends for a drop onto a row, which puts back both halves
@@ -111,6 +111,33 @@ describe('Panels', () => {
       ]);
       expect(sent[0]).toMatchObject({ payload: { itemId: STORM, panelId: SCENES, order: [STORM, CHAPTER_4] } });
       expect(sent.at(-1)).toMatchObject({ payload: { itemId: CHAPTER_4, dismissed: true } });
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('Undo of a filing puts an Item that was on no Panel back on none, leaving the Items holding it', () => {
+    const latestWith = (children: WorkspaceSnapshot['children']) => ({
+      workspaceId: 'ws-work',
+      latest: () => Promise.resolve({ items: [], panels: [], children, filings: [{ panelId: SCENES, itemId: STORM, position: 0 }] } as unknown as WorkspaceSnapshot),
+    });
+
+    it.each([
+      { situation: 'inside an Item: taken off the Panel, and still inside it', children: [{ parentId: CHAPTER_3, childId: STORM, position: 0 }], sends: [{ name: 'remove_item_from_panel', payload: { itemId: STORM, panelId: SCENES } }] },
+      { situation: 'inside no Item: moved to the Inbox', children: [], sends: [{ name: 'move_item_to_panel', payload: { itemId: STORM, panelId: null, order: [] } }] },
+    ])('$situation', async ({ children, sends }) => {
+      const sent: CommandArgs[] = [];
+      const send = (change: CommandArgs) => {
+        sent.push(change);
+        return Promise.resolve({ ok: true, applied: true });
+      };
+
+      await putItBackOn({ ...latestWith(children), send }, { id: STORM } as Item, []);
+      expect(sent).toMatchObject(sends);
+
+      sent.length = 0;
+      await putSeveralBack({ ...latestWith(children), send }, [{ id: STORM } as Item], new Map());
+      expect(sent).toMatchObject(sends);
     });
   });
 });

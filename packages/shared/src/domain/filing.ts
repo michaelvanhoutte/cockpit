@@ -35,7 +35,9 @@ export function stillOpen(item: Item): boolean {
 /**
  * Everything still to deal with that has no parent - the Inbox ("Brainstorming:
  * a Panel is an Item nobody can open", issue 1846): filed on no live Panel and
- * inside no live Item. A Panel holds what is filed on it and is never an Item.
+ * inside no open Item, since no list draws a finished one ("An open Item inside
+ * only a finished Item shows in no list", issue 1852). A Panel holds what is
+ * filed on it and is never an Item.
  *
  * The snapshot leaves out the filings of deleted panels and the rows of a
  * dismissed parent, so an item whose only parent has gone is back here without
@@ -46,13 +48,19 @@ export function itemsInTheInbox(
   filings: readonly Filing[],
   children: readonly ChildRow[] = [],
 ): Item[] {
-  const held = withAParent(filings, children);
+  const held = withAParent(items, filings, children);
   return items.filter((item) => stillOpen(item) && !held.has(item.id));
 }
 
-/** Every Item id with a parent: a Panel it is filed on, or an Item holding it. */
-function withAParent(filings: readonly Filing[], children: readonly ChildRow[]): Set<string> {
-  return new Set([...filings.map((filing) => filing.itemId), ...children.map((row) => row.childId)]);
+/**
+ * Every Item id with a parent: a Panel it is filed on, or an open Item holding
+ * it. An Item holding it counts only where it is open among `items`: a parent
+ * finished more than a day ago is in no read but still sends its row, and every
+ * open parent is in the read.
+ */
+function withAParent(items: readonly Item[], filings: readonly Filing[], children: readonly ChildRow[]): Set<string> {
+  const open = new Set(items.filter(stillOpen).map((item) => item.id));
+  return new Set([...filings.map((filing) => filing.itemId), ...children.filter((row) => open.has(row.parentId)).map((row) => row.childId)]);
 }
 
 /**
@@ -67,7 +75,7 @@ export function itemsThatAreFiled(
   filings: readonly Filing[],
   children: readonly ChildRow[] = [],
 ): Item[] {
-  const held = withAParent(filings, children);
+  const held = withAParent(items, filings, children);
   return items.filter((item) => stillOpen(item) && held.has(item.id));
 }
 

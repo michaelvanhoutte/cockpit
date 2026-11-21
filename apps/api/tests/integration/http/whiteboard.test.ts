@@ -393,6 +393,17 @@ describe('Whiteboard', () => {
         undo: ({ itemId, panelId }: Placed) => ['move_item_to_panel', { itemId, panelId, order: [itemId] }] as const,
       },
       {
+        situation: 'moved to the Inbox from inside its last parent',
+        arrange: async () => {
+          const { itemId: parentId, panelId } = await aFiledItem('Chapter 3');
+          const itemId = await anItem('Storm scene');
+          await ok('add_children', { parentId, childIds: [itemId] });
+          return { itemId, panelId, parentId };
+        },
+        change: ({ itemId }: Placed) => ['move_item_to_panel', { itemId, panelId: null, order: [] }] as const,
+        undo: ({ itemId, parentId }: Placed) => ['add_children', { parentId, childIds: [itemId] }] as const,
+      },
+      {
         situation: 'taken out of its last parent',
         arrange: async () => {
           const { itemId: parentId, panelId } = await aFiledItem('Chapter 3');

@@ -2043,12 +2043,17 @@ export function runCommand<N extends CommandName>(
       // It has just left every other workspace's Inbox, so their snapshots are
       // stale too - the same reason a capture with no workspace carries this.
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
+      // To the Inbox is out of every Item holding it too, or it would be in no list: whoever sends the move.
+      const leftParents = cmd.panelId === null ? itemParentsHolding(db, tenantId, [cmd.itemId]) : [];
 
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);
+        for (const parentId of leftParents) takeOut(tx, tenantId, parentId, cmd.itemId, cmd.issuedAt);
+        // After the take-out, so an Item with cards is asked about as the Inbox Item it now is.
         keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
+      for (const parentId of leftParents) storyOfItems.add(parentId);
       if (decided.decision) settledRouting = true;
       break;
     }
@@ -2233,8 +2238,10 @@ export function runCommand<N extends CommandName>(
           .all()
           .map((addition) => ({ ...addition, from: original.id })),
       ]);
+      // The thumbnail goes with its file, as Split's does: the first original's that has one, in the order they are named.
+      const thumbnail = originals.find((original) => original.thumbnailAttachmentId)?.thumbnailAttachmentId ?? null;
       db.transaction((tx) => {
-        tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE }).run();
+        tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE, thumbnailAttachmentId: thumbnail }).run();
         for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
         for (const parentId of parents) putInside(tx, tenantId, parentId, [item.id], cmd.issuedAt);
         if (held.length > 0) putInside(tx, tenantId, item.id, held, cmd.issuedAt);
@@ -2250,8 +2257,9 @@ export function runCommand<N extends CommandName>(
             .set({ itemId: item.id, movedFromItemId: sql`coalesce(${attachments.movedFromItemId}, ${original.id})` })
             .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, original.id)))
             .run();
+          // Its files are gone, so no thumbnail of it is left pointing at one.
           tx.update(items)
-            .set({ deletedAt: cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: item.id })
+            .set({ deletedAt: cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: item.id, thumbnailAttachmentId: null })
             .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
             .run();
           recountHoldersOf(tx, tenantId, original.id);
@@ -2281,6 +2289,17 @@ export function runCommand<N extends CommandName>(
       applied = back.length > 0;
       // Read before anything is written: what each was merged out of, for files that came in by an earlier Merge.
       const earlier = new Map(back.map((original) => [original.id, mergedAwayInto(db, tenantId, original.id)]));
+      // The merged Item's thumbnail goes back with its file, to the original that file returns to, where it has none.
+      const thumbnailFrom = merged.thumbnailAttachmentId
+        ? db
+            .select({ from: attachments.movedFromItemId })
+            .from(attachments)
+            .where(and(eq(attachments.tenantId, tenantId), eq(attachments.id, merged.thumbnailAttachmentId), eq(attachments.itemId, merged.id)))
+            .get()?.from ?? null
+        : null;
+      const thumbnailTo = thumbnailFrom
+        ? back.find((original) => original.id === thumbnailFrom || (earlier.get(original.id) ?? []).includes(thumbnailFrom))
+        : undefined;
       // The run the Merge ended, as Undo of a Dismiss brings it back.
       const reopened = back.flatMap((original) => runEndedWith(db, tenantId, original.id, original.deletedAt));
       // What held the Merge's Item has lost it.
@@ -2312,9 +2331,15 @@ export function runCommand<N extends CommandName>(
             // Back on the whiteboards the Merge took it off ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
             if (original.deletedAt) putBack(tx, tenantId, { itemIds: [original.id], stampedAt: original.deletedAt });
           }
-          // The Item the Merge made is dismissed, not erased, as every Item is.
+          if (thumbnailTo) {
+            tx.update(items)
+              .set({ thumbnailAttachmentId: merged.thumbnailAttachmentId })
+              .where(and(eq(items.tenantId, tenantId), eq(items.id, thumbnailTo.id), isNull(items.thumbnailAttachmentId)))
+              .run();
+          }
+          // The Item the Merge made is dismissed, not erased, as every Item is; a thumbnail whose file went back goes with it.
           tx.update(items)
-            .set({ deletedAt: cmd.issuedAt, updatedAt: cmd.issuedAt })
+            .set({ deletedAt: cmd.issuedAt, updatedAt: cmd.issuedAt, ...(thumbnailTo ? { thumbnailAttachmentId: null } : {}) })
             .where(and(eq(items.tenantId, tenantId), eq(items.id, merged.id), isNull(items.deletedAt)))
             .run();
           recountHoldersOf(tx, tenantId, merged.id);
