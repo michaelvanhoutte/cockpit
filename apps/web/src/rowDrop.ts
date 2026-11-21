@@ -2,7 +2,7 @@ import { itemLabel, stillOpen, uuidv7, workspaceIsDecided, childIdsOf, type Item
 import type { CommandArgs } from './api/queries';
 import { refusalFrom } from './api/queries';
 import { fetchedChunk, filedOrderOnPanel } from './filing';
-import { planDropOntoARow, leavesAnswered, type RowDropPlan } from './nesting';
+import { planDropOntoARow, leavesAnswered, type AmongChildren, type RowDropPlan } from './nesting';
 import type { RowDropWas } from './puttingBack';
 import { dashboardOfScope } from './selection';
 import type { Undoable } from './undo';
@@ -37,6 +37,8 @@ export interface LetGo {
   /** The selection's scope, where a selection was carried. */
   scope: string | null;
   target: string;
+  /** Set where it was let go between the children of `target`, which is then the parent of the list. */
+  among?: AmongChildren | undefined;
   from: { parentId: string | null; panelId: string | null };
   keys: { move: boolean; add: boolean };
   list: { panelId: string | null; heldBy: string | null };
@@ -70,6 +72,7 @@ export function settleRowDrop(d: RowDropDeps, letGo: LetGo): Asking | { refused:
   const plan = planDropOntoARow({
     carried,
     target: letGo.target,
+    among: letGo.among,
     rows,
     filings,
     from: letGo.from,
@@ -95,6 +98,7 @@ export function settleRowDrop(d: RowDropDeps, letGo: LetGo): Asking | { refused:
     was: {
       target: letGo.target,
       arrived: plan.arrived,
+      reordered: plan.reordered.length > 0 ? { itemIds: plan.reordered, was: childIdsOf(rows, letGo.target) } : null,
       parents: placesLeft('parentId').map((parentId) => ({
         parentId,
         itemIds: itemsLeaving('parentId', parentId),
@@ -141,7 +145,9 @@ export function performRowDrop(d: RowDropDeps, asked: Asking, answer: 'move' | '
   };
   if (!asked.decides) void import('./puttingBack').catch(() => {});
   d.offerToUndo({
-    what: `${asked.several ? `${asked.several} items` : `“${asked.title}”`} put inside ${labelIn(d.data, target)}`,
+    what: `${asked.several ? `${asked.several} items` : `“${asked.title}”`} ${
+      plan.arrived.length === 0 && leaves.length === 0 ? 'moved in' : 'put inside'
+    } ${labelIn(d.data, target)}`,
     unlessRefused: sent,
     // Going inside settles an Item that belonged to no Workspace, which taking it out does not undo.
     ...(asked.decides

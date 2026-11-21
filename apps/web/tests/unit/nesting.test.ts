@@ -301,3 +301,122 @@ describe('Panels', () => {
     });
   });
 });
+
+describe('Ordering', () => {
+  /** "Drag to nest: drag children to reorder them" (issue 1858): the parent's whole order from the gap among the rows drawn. */
+  describe('a drop between a parent’s children puts the row at that gap in the parent’s order', () => {
+    const [ONE, TWO, THREE, FOUR, LAST_WEEK] = ['i-one', 'i-two', 'i-three', 'i-four', 'i-last-week'];
+    const inOrder = (...ids: string[]): ChildRow[] => ids.map((childId, position) => ({ parentId: CHAPTER_3, childId, position }));
+    const among = (over: Partial<DropOntoARow>, at: { drawn: string[]; gap: number }): DropOntoARow => ({
+      carried: [TWO],
+      target: CHAPTER_3,
+      among: { drawn: at.drawn, gap: at.gap, sorted: false },
+      rows: inOrder(ONE, TWO, THREE, FOUR),
+      filings: [],
+      from: { parentId: CHAPTER_3, panelId: null },
+      selectionPanels: null,
+      list: { panelId: SCENES, heldBy: CHAPTER_3 },
+      keys: { move: false, add: false },
+      ...over,
+    });
+    const planned = (over: Partial<DropOntoARow>, at: Parameters<typeof among>[1]) =>
+      planDropOntoARow(among(over, at)) as Exclude<RowDropPlan, { refused: string }> | null;
+
+    it.each([
+      { situation: 'a child dragged up two places', carried: THREE, gap: 0, order: [THREE, ONE, TWO, FOUR] },
+      { situation: 'a child dragged up one place', carried: TWO, gap: 0, order: [TWO, ONE, THREE, FOUR] },
+      { situation: 'a child dragged down past one sibling', carried: TWO, gap: 3, order: [ONE, THREE, TWO, FOUR] },
+      { situation: 'a child dragged below the last', carried: ONE, gap: 4, order: [TWO, THREE, FOUR, ONE] },
+    ])('is the order with $situation where it was let go', ({ carried, gap, order }) => {
+      const plan = planned({ carried: [carried] }, { drawn: [ONE, TWO, THREE, FOUR], gap });
+
+      expect(plan).toMatchObject({ childIds: [carried], order, arrived: [], leaves: [], answer: 'move' });
+    });
+
+    it.each([
+      { situation: 'the gap above it', gap: 1 },
+      { situation: 'the gap below it', gap: 2 },
+    ])('sends no change for a child let go at $situation, where it started', ({ gap }) => {
+      expect(planned({}, { drawn: [ONE, TWO, THREE, FOUR], gap })).toBeNull();
+    });
+
+    it('keeps a child finished last week, which is not drawn, where it was, the row landing before the drawn one it was let go above', () => {
+      const rows = inOrder(ONE, LAST_WEEK, TWO, THREE);
+
+      const plan = planned({ carried: [THREE], rows }, { drawn: [ONE, TWO, THREE], gap: 1 });
+
+      expect(plan!.order).toEqual([ONE, LAST_WEEK, THREE, TWO]);
+    });
+
+    it('puts a row from elsewhere between two children, leaving what it leaves as a drop onto a row does', () => {
+      const plan = planned(
+        {
+          carried: [STORM],
+          from: { parentId: null, panelId: DRAFTS },
+          filings: [{ itemId: STORM, panelId: DRAFTS, position: 0 }] as Filing[],
+        },
+        { drawn: [ONE, TWO, THREE, FOUR], gap: 2 },
+      );
+
+      expect(plan).toMatchObject({
+        childIds: [STORM],
+        order: [ONE, TWO, STORM, THREE, FOUR],
+        arrived: [STORM],
+        leaves: [{ itemId: STORM, panelId: DRAFTS }],
+        asks: true,
+        answer: 'ask',
+      });
+    });
+
+    it('moves without asking a top-level row of the same Panel put among the children', () => {
+      const plan = planned(
+        {
+          carried: [STORM],
+          from: { parentId: null, panelId: SCENES },
+          filings: [{ itemId: STORM, panelId: SCENES, position: 0 }] as Filing[],
+        },
+        { drawn: [ONE, TWO, THREE, FOUR], gap: 0 },
+      );
+
+      expect(plan).toMatchObject({ order: [STORM, ONE, TWO, THREE, FOUR], asks: false, answer: 'move' });
+    });
+
+    it('places a selection together at the gap, in the order carried', () => {
+      const plan = planned({ carried: [ONE, FOUR] }, { drawn: [ONE, TWO, THREE, FOUR], gap: 2 });
+
+      expect(plan!.order).toEqual([TWO, ONE, FOUR, THREE]);
+    });
+
+    it('names the ones it put in another place, which an Undo puts back', () => {
+      const plan = planned({ carried: [THREE] }, { drawn: [ONE, TWO, THREE, FOUR], gap: 0 });
+
+      expect(plan!.reordered).toEqual([THREE]);
+    });
+  });
+
+  describe('a sorted Panel’s children follow the sort and take no reorder', () => {
+    const [ONE, TWO, THREE] = ['i-one', 'i-two', 'i-three'];
+    const sortedDrop = (over: Partial<DropOntoARow>): DropOntoARow => ({
+      carried: [TWO],
+      target: CHAPTER_3,
+      among: { drawn: [ONE, TWO, THREE], gap: 0, sorted: true },
+      rows: [ONE, TWO, THREE].map((childId, position) => ({ parentId: CHAPTER_3, childId, position })),
+      filings: [],
+      from: { parentId: CHAPTER_3, panelId: null },
+      selectionPanels: null,
+      list: { panelId: SCENES, heldBy: CHAPTER_3 },
+      keys: { move: false, add: false },
+      ...over,
+    });
+
+    it('does nothing for a child let go among its own siblings', () => {
+      expect(planDropOntoARow(sortedDrop({}))).toBeNull();
+    });
+
+    it('puts a row from elsewhere at the end of the order, wherever it was let go', () => {
+      const plan = planDropOntoARow(sortedDrop({ carried: [STORM], from: { parentId: null, panelId: null } }));
+
+      expect(plan).toMatchObject({ childIds: [STORM], order: [ONE, TWO, THREE, STORM], reordered: [] });
+    });
+  });
+});

@@ -5014,3 +5014,169 @@ describe('Panels', () => {
     });
   });
 });
+
+describe('Ordering', () => {
+  /**
+   * "Drag to nest: drag children to reorder them" (issue 1858): a parent's unfolded
+   * children take a drop between them. jsdom has no layout, so each row is given
+   * a box and the pointer is aimed with `clientY`; the gap-to-order arithmetic is
+   * tests/unit/nesting.test.ts's rule.
+   */
+  describe('a parent’s unfolded children take a drop between them', () => {
+    const CHAPTER = { ...anItem('11111111-1111-7111-8111-000000000020', 'Chapter 3'), childrenCount: 2, childrenDone: 0 };
+    const STORM = anItem('11111111-1111-7111-8111-000000000021', 'Storm scene');
+    const FERRY = anItem('11111111-1111-7111-8111-000000000022', 'Ferry scene');
+    /** Within a row's top quarter, which is the gap above it, and the gap below the last row. */
+    const ABOVE_STORM = 103;
+    const BELOW_FERRY = 177;
+
+    // The drag's code is fetched as a list mounts, and what a drop comes to once let go, so the first drop waits on neither.
+    beforeAll(async () => {
+      await loadNestingDrag();
+      await import('../../../src/components/RowDropOutcome');
+      await import('../../../src/components/HeldRows');
+    });
+
+    beforeEach(() => {
+      held.items = [CHAPTER, STORM, FERRY, BART];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 },
+        { panelId: 'p-falcon', itemId: BART.id, position: 1 },
+      ];
+      held.children = [
+        { parentId: CHAPTER.id, childId: STORM.id, position: 0 },
+        { parentId: CHAPTER.id, childId: FERRY.id, position: 1 },
+      ];
+    });
+
+    async function unfolded(sorted = false) {
+      const user = await showList({ items: [CHAPTER, BART], openDashboardId: TODAY.id, panelId: 'p-falcon', sorted });
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      await screen.findByText('Storm scene');
+    }
+
+    /** A child's row, every child given the box it would have: 40 tall, the first from y = 100. */
+    function childRow(item: Item): HTMLElement {
+      const rowOf = (of: Item) => document.querySelector<HTMLElement>(`[data-child-rows] [data-item-row][data-item-id="${of.id}"]`)!;
+      [STORM, FERRY].forEach((child, at) => {
+        rowOf(child).getBoundingClientRect = () => ({ top: 100 + at * 40, height: 40, left: 0, width: 300 }) as DOMRect;
+      });
+      return rowOf(item);
+    }
+    const lineAmongChildren = () => document.querySelector('[data-child-rows] li[aria-hidden="true"].bg-accent');
+
+    function drag(kind: 'dragOver' | 'drop', row: HTMLElement, itemId: string, clientY: number) {
+      const event = createEvent[kind](row, {
+        dataTransfer: {
+          types: [ITEM_BEING_DRAGGED],
+          getData: (type: string) => (type === ITEM_BEING_DRAGGED ? itemId : ''),
+          setData: vi.fn(),
+          dropEffect: '',
+        },
+      });
+      Object.defineProperty(event, 'clientY', { value: clientY });
+      Object.defineProperty(event, 'clientX', { value: 150 });
+      return fireEvent(row, event);
+    }
+
+    const puttingInside = () =>
+      held.send.mock.calls
+        .map(([args]) => args as { name: string; payload: Record<string, unknown> })
+        .filter((args) => args.name === 'put_inside');
+
+    async function settle() {
+      await act(async () => {
+        await import('../../../src/components/RowDropOutcome');
+        for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    it('shows where a dragged row would land, as a line between the two children under the pointer', async () => {
+      await unfolded();
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+
+      drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
+
+      expect(lineAmongChildren()).not.toBeNull();
+      landItem();
+    });
+
+    it('draws no line, and says no, to a child dragged among its own siblings on a sorted Panel', async () => {
+      await unfolded(true);
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+
+      const accepted = !drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
+
+      expect(accepted).toBe(false);
+      expect(lineAmongChildren()).toBeNull();
+      landItem();
+    });
+
+    it('sends the parent’s whole order, in one change, when a child is let go above its sibling', async () => {
+      await unfolded();
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+      const row = childRow(STORM);
+
+      drag('dragOver', row, FERRY.id, ABOVE_STORM);
+      drag('drop', row, FERRY.id, ABOVE_STORM);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(1);
+      expect(puttingInside()[0]!.payload).toMatchObject({ parentId: CHAPTER.id, childIds: [FERRY.id], order: [FERRY.id, STORM.id], leaves: [] });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('sends nothing when a child is let go where it started', async () => {
+      await unfolded();
+      liftItem(STORM.id, null, null, CHAPTER.id);
+      const row = childRow(STORM);
+
+      drag('dragOver', row, STORM.id, ABOVE_STORM);
+      drag('drop', row, STORM.id, ABOVE_STORM);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(0);
+    });
+
+    it('lands a row from the Panel’s top level between the children, taking it off the Panel without asking', async () => {
+      await unfolded();
+      liftItem(BART.id, 'p-falcon');
+      const row = childRow(FERRY);
+
+      drag('dragOver', row, BART.id, ABOVE_STORM + 40);
+      drag('drop', row, BART.id, ABOVE_STORM + 40);
+      await settle();
+
+      expect(puttingInside()[0]!.payload).toMatchObject({
+        parentId: CHAPTER.id,
+        childIds: [BART.id],
+        order: [STORM.id, BART.id, FERRY.id],
+        leaves: [{ itemId: BART.id, panelId: 'p-falcon' }],
+      });
+    });
+
+    it('lands a row from elsewhere at the end on a sorted Panel, wherever it was let go, with no line', async () => {
+      await unfolded(true);
+      liftItem(BART.id, 'p-falcon');
+      const row = childRow(STORM);
+
+      const accepted = !drag('dragOver', row, BART.id, ABOVE_STORM);
+      drag('drop', row, BART.id, ABOVE_STORM);
+      await settle();
+
+      expect(accepted).toBe(true);
+      expect(lineAmongChildren()).toBeNull();
+      expect(puttingInside()[0]!.payload).toMatchObject({ order: [STORM.id, FERRY.id, BART.id] });
+    });
+
+    it('says no to the parent let go among its own children', async () => {
+      await unfolded();
+      liftItem(CHAPTER.id, 'p-falcon');
+
+      const accepted = !drag('dragOver', childRow(STORM), CHAPTER.id, BELOW_FERRY);
+
+      expect(accepted).toBe(false);
+      landItem();
+    });
+  });
+});

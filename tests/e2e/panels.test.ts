@@ -2124,3 +2124,46 @@ test.describe('Panels', () => {
     });
   });
 });
+
+test.describe('Ordering', () => {
+  /**
+   * "Drag to nest: drag children to reorder them" (issue 1858): the drag exists
+   * only in a browser. Which gap a position is, the order it comes to and what
+   * a sorted Panel refuses are apps/web/tests/unit/nesting.test.ts's and
+   * ItemList.test.tsx's; what is only true here is that a real drop reorders
+   * what is drawn and the order is kept. Desktop only: a phone has no drag.
+   */
+  test.describe('a parent’s children are reordered by dragging one above another', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('draws the second child first when let go above the first, and still does after a reload', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const [chapter, first, second] = [uniqueTitle('Chapter 3'), uniqueTitle('Storm scene'), uniqueTitle('Ferry scene')];
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [chapter]);
+        const children = await giveToTheInbox(page, [first, second]);
+        await arrange(page, 'add_children', { parentId: board.panels[0]!.itemIds[0]!, childIds: children });
+      });
+      const inside = page.getByRole('region', { name: panel }).locator('[data-child-rows] [data-item-row]');
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(first);
+
+      const target = inside.filter({ hasText: first });
+      const to = await target.boundingBox();
+      const put = answerTo(page, 'put_inside');
+      // An eighth down: inside the top quarter, which is the gap above the row.
+      await inside.filter({ hasText: second }).dragTo(target, { targetPosition: { x: to!.width / 2, y: to!.height / 8 } });
+      expect((await put).status()).toBe(200);
+
+      await expect(inside.first()).toContainText(second);
+      await expect(inside.last()).toContainText(first);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(second);
+    });
+  });
+});

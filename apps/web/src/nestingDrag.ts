@@ -2,6 +2,7 @@ import type { ChildRow } from '@cockpit/shared';
 import { ITEM_BEING_DRAGGED } from './dropAt';
 import { itemInTheAir, landItem, panelLiftedFrom, parentLiftedFrom, selectionCarried } from './itemInTheAir';
 import { refusesNesting, whereOnARow } from './nestingAim';
+import type { AmongChildren } from './nesting';
 import type { LetGo } from './rowDrop';
 import { pickedNow } from './selection';
 
@@ -51,14 +52,15 @@ export function overARow(event: React.DragEvent, at: Over): string | null | unde
   return target;
 }
 
-/** Said on `drop`: what it read while it was a drop onto a row's middle half, or null where it was not one. */
-export function dropOnARow(
+/** What a drop read while it was still one: what is carried, where it was picked up and the keys held. */
+function readDrop(
   event: React.DragEvent,
-  at: Over & { panelId: string | null; heldBy: string | null },
+  target: string,
+  at: { panelId: string | null; heldBy: string | null },
+  among: AmongChildren | undefined,
 ): LetGo | null {
-  const target = rowUnder(event, at);
   const itemId = event.dataTransfer.getData(ITEM_BEING_DRAGGED);
-  if (!target || !itemId) return null;
+  if (!itemId) return null;
   // Read before the drop ends the drag: what is still picked when let go, not what was picked up.
   const selection = selectionCarried();
   const carrying = selection?.ids.includes(itemId) ? selection : null;
@@ -67,10 +69,31 @@ export function dropOnARow(
     carried: carrying ? carrying.ids.filter((id) => picked!.has(id)) : [itemId],
     scope: carrying?.scope ?? null,
     target,
+    among,
     from: { parentId: parentLiftedFrom(itemId), panelId: panelLiftedFrom(itemId) },
     keys: { move: event.shiftKey, add: event.ctrlKey || event.altKey },
     list: { panelId: at.panelId, heldBy: at.heldBy },
   };
   landItem();
   return letGo;
+}
+
+/** Said on `drop`: what it read while it was a drop onto a row's middle half, or null where it was not one. */
+export function dropOnARow(
+  event: React.DragEvent,
+  at: Over & { panelId: string | null; heldBy: string | null },
+): LetGo | null {
+  const target = rowUnder(event, at);
+  return target ? readDrop(event, target, at, undefined) : null;
+}
+
+/**
+ * Said on `drop` in a parent's list, off the middle half of any row ("Drag to nest: drag children to reorder them",
+ * issue 1858): what it read while it was a drop between its children, which `among` places.
+ */
+export function dropAmongChildren(
+  event: React.DragEvent,
+  at: { panelId: string | null; heldBy: string; among: AmongChildren },
+): LetGo | null {
+  return readDrop(event, at.heldBy, at, at.among);
 }

@@ -77,6 +77,23 @@ describe('Panels', () => {
   });
 });
 
+describe('Ordering', () => {
+  describe('Undo of a reorder of a parent’s children puts them back in the order they held', () => {
+    it('sends the order the parent held before, in one change that leaves nothing', async () => {
+      const sent = await undo(
+        { target: CHAPTER_4, arrived: [], reordered: { itemIds: [FERRY], was: [STORM, FERRY] }, parents: [], panels: [] },
+        { children: [{ parentId: CHAPTER_4, childId: FERRY, position: 0 }, { parentId: CHAPTER_4, childId: STORM, position: 1 }] },
+      );
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({
+        name: 'put_inside',
+        payload: { parentId: CHAPTER_4, childIds: [FERRY], order: [STORM, FERRY], leaves: [] },
+      });
+    });
+  });
+});
+
 describe('Panels', () => {
   describe('Undo of a Combine under a new parent puts everything back', () => {
     it('files them on their Panel again, takes them out of the new parent and dismisses it', async () => {
