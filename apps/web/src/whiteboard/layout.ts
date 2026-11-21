@@ -9,6 +9,9 @@ import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
  */
 
 export const CARD_W = 220;
+/** A card's thumbnail, a square, and the gap between it and the card's text (issue 1864). */
+export const THUMB = 48;
+export const THUMB_GAP = 8;
 export const BOX_HEAD = 40;
 export const GRID = 20;
 /** The smallest box Draw box makes, so a stray click draws none and a drag a usable one. */

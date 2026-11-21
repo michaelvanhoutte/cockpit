@@ -22,6 +22,7 @@ export default function HeldRows({
   panelId,
   openDashboardId,
   hidden,
+  sorted,
 }: {
   workspaceId: string;
   parent: Item;
@@ -29,6 +30,8 @@ export default function HeldRows({
   openDashboardId: string | null;
   /** That the list it is under is off screen, a collapsed Panel's, so these rows are too. */
   hidden: boolean;
+  /** That the Panel sorts its rows, which the children follow: they take no reorder (issue 1858). */
+  sorted: boolean;
 }) {
   const { unfolded } = useUnfolded(parent.id);
   const { data } = useSnapshot(workspaceId);
@@ -63,6 +66,7 @@ export default function HeldRows({
         heldBy={parent}
         onTakeOut={takeOut}
         hidden={hidden}
+        sorted={sorted}
         emptyMessage=""
       />
     </li>

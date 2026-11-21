@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -20,6 +20,7 @@ import {
   parentIdsOf,
   ancestorIdsOf,
   childIdsOf,
+  PANEL_COLUMN_WIDTHS,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
 import {
@@ -49,7 +50,7 @@ import {
   selectionCarriedAcross,
   type SelectionInTheAir,
 } from '../itemInTheAir';
-import { columnsStyle, landingOnRow } from '../panelColumns';
+import { columnsThatFit, dealt, landingOnRow, STACK_STYLE, STACKS_STYLE, type RowBox } from '../panelColumns';
 import { fetchedChunk, filedLeavingParents, filedOrderOnPanel, orderWithItemAt } from '../filing';
 import { alsoShownOn } from '../filters';
 import { useFilteredDashboardIds } from '../dashboardFilter';
@@ -148,8 +149,11 @@ export function ItemList({
   /**
    * The parent these rows are drawn under, unfolded from its row ("Brainstorming:
    * an Item can't hold other Items", issue 1825): each row can be taken out of
-   * it, and the list is the parent's, so nothing is dropped or reordered here
-   * and it draws no selection bar of its own.
+   * it, and the list is the parent's: a row let go between them is put at that
+   * place among them, or arrives there, and none is dropped onto the Panel it is
+   * unfolded in ("Drag to nest: drag children to reorder them", issue 1858). It draws
+   * no selection bar of its own. Under a sorted Panel they follow its sort (`sorted`)
+   * and take no reorder, though a row from elsewhere is still taken.
    */
   heldBy?: Item | undefined;
   /** Takes one of those rows out of `heldBy`, and that one alone (`HeldRows`). */
@@ -916,7 +920,14 @@ export function ItemList({
     /** That the drag switched Dashboard on the way, so the selection ends with the answer. */
     across: boolean;
   } | null>(null);
-  const rows = useRef<HTMLUListElement>(null);
+  /** The element holding every row of the list, which in columns is the one the columns are measured on and the rows are found under. */
+  const rows = useRef<HTMLElement | null>(null);
+  const holdRows = useCallback((element: HTMLElement | null) => {
+    rows.current = element;
+  }, []);
+  /** How many columns the list is drawn in: what its width holds at the minimum chosen, or one before it is measured. */
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const columnCount = columns === null || measuredWidth === null ? 1 : columnsThatFit(measuredWidth, PANEL_COLUMN_WIDTHS[columns]);
   // A drop on the middle half of a row puts the row in the air inside it (issue 1857).
   const nesting = useNestingDrop({ workspaceId, panelId, heldBy, gathered, inColumns: columns !== null, list: rows });
   /**
@@ -949,15 +960,19 @@ export function ItemList({
     // the pointer as the line follows it about.
     // Nor a parent's child rows unfolded under it, which are its list's and
     // not this one's (issue 1825).
-    const boxes = [...(rows.current?.querySelectorAll('[data-item-row]') ?? [])]
-      .filter((row) => {
-        const under = row.closest('[data-child-rows]');
-        return under === null || !rows.current!.contains(under);
-      })
-      .map((row) => row.getBoundingClientRect());
-    // In columns a row has a left and a right half to aim at, and the line it
-    // is on; in one column only its height says anything.
-    if (columns !== null) return landingOnRow(boxes, x, y);
+    const drawn = [...(rows.current?.querySelectorAll<HTMLElement>('[data-item-row]') ?? [])].filter((row) => {
+      const under = row.closest('[data-child-rows]');
+      return under === null || !rows.current!.contains(under);
+    });
+    // In columns the rows are drawn a column at a time, so they are put back in
+    // the order of the list, which is the order a gap is counted in.
+    if (columns !== null && columnCount > 1) {
+      const boxOf = new Map(drawn.map((row) => [row.dataset.itemId, row.getBoundingClientRect()]));
+      const inOrder = items.flatMap((item) => boxOf.get(item.id) ?? []) as RowBox[];
+      return landingOnRow(inOrder, columnCount, x, y);
+    }
+    const boxes = drawn.map((row) => row.getBoundingClientRect());
+    if (columns !== null) return landingOnRow(boxes, 1, x, y);
     return {
       gap: whereItWouldLand(
         boxes.map((box) => box.top + box.height / 2),
@@ -1268,23 +1283,13 @@ export function ItemList({
         panelId={panelId}
         openDashboardId={openDashboardId}
         hidden={hidden}
+        sorted={sorted}
       />
       </Suspense>
     )}
     </>
     );
-    // In columns a parent and its unfolded children are one cell, so they stay
-    // in the parent's column and the line grows to hold them rather than the
-    // children spanning the Panel (issue 1878). The cell is layout, not an Item,
-    // so it is no listitem: a row is still found as the one listitem with its title.
-    return columns !== null && holdsItems(item) ? (
-      <li role="presentation" className="min-w-0" data-column-cell={item.id}>
-        {/* Alone in this list a row is its last child and would lose the separator its neighbours keep. */}
-        <ul role="list" className="[&>li[data-item-row]]:border-b">{row}</ul>
-      </li>
-    ) : (
-      row
-    );
+    return row;
   };
 
   /**
@@ -1310,6 +1315,49 @@ export function ItemList({
       : drawnItems.map((item) => item.id).join(),
     picked.map((item) => item.id),
   );
+  // Measured on whichever element holds the rows, which is another element in
+  // each shape the list is drawn in (and whether it is in columns), so it is
+  // measured again as the shape changes, and as the Panel is resized.
+  const shape = `${columns === null}|${items.length === 0 ? 'empty' : proposalGroups ? 'proposals' : groups && groups.length > 0 ? 'groups' : 'plain'}`;
+  useLayoutEffect(() => {
+    const list = rows.current;
+    if (columns === null || !list) {
+      setMeasuredWidth(null);
+      return;
+    }
+    const measure = () => setMeasuredWidth(list.clientWidth > 0 ? list.clientWidth : null);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watching = new ResizeObserver(measure);
+    watching.observe(list);
+    return () => watching.disconnect();
+  }, [columns, shape]);
+  /**
+   * The rows of `list` as one list, or as the stacks the Panel's width holds,
+   * each its own column that grows with its own rows alone (issue 1892).
+   */
+  const drawnInColumns = (list: readonly Item[], draw: (item: Item, at: number) => React.ReactNode) =>
+    columnCount > 1 ? (
+      <div style={STACKS_STYLE} data-column-stacks="">
+        {dealt(list, columnCount).map((stack, column) =>
+          stack.length === 0 ? (
+            <div key={column} aria-hidden style={STACK_STYLE} />
+          ) : (
+            <ul key={column} role="list" style={STACK_STYLE} data-column-stack="">
+              {stack.map(({ row: item, at }) => (
+                <Fragment key={item.id}>{draw(item, at)}</Fragment>
+              ))}
+            </ul>
+          ),
+        )}
+      </div>
+    ) : (
+      <ul role="list">
+        {list.map((item, at) => (
+          <Fragment key={item.id}>{draw(item, at)}</Fragment>
+        ))}
+      </ul>
+    );
   function groupedByProposal() {
     const held = new Map<string, Item[]>();
     for (const item of items) {
@@ -1380,6 +1428,21 @@ export function ItemList({
             setLandingAt(null);
             return;
           }
+          // A parent's children take a drop between them and answer for themselves: the Panel they are
+          // unfolded in is not offered it. What may not go in, and a child among its own siblings under a
+          // sorted Panel, is said no to by leaving the default alone (issue 1858).
+          if (heldBy) {
+            event.stopPropagation();
+            if (nesting.refuses() || alreadyHeldWhileSorted()) {
+              setLandingAt(null);
+              return;
+            }
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            // None on a sorted Panel, where a row arriving is put where the sort puts it.
+            setLandingAt(sorted ? null : landingUnder(event.clientX, event.clientY).gap);
+            return;
+          }
           // A gathered list takes no drop, so it must not say it would: no
           // `preventDefault` here is what makes the pointer read "no" over it
           // rather than promising a filing the drop would decline. A sorted
@@ -1403,6 +1466,12 @@ export function ItemList({
             setLandingAfter(over.after);
           }
         }}
+        onDragOverCapture={(event) => {
+          // A parent's children unfolded in this list answer for themselves, so a line of this list's own is
+          // not left drawn behind them.
+          const under = (event.target as Element).closest?.('[data-child-rows]');
+          if (under && rows.current?.contains(under)) setLandingAt(null);
+        }}
         // Only when the pointer has left this list rather than moved onto a row
         // inside it, which fires the same event.
         onDragLeave={(event) => {
@@ -1417,6 +1486,15 @@ export function ItemList({
             event.preventDefault();
             event.stopPropagation();
             setLandingAt(null);
+            return;
+          }
+          if (heldBy) {
+            // The parent's list takes every drop in it, so the Panel it is unfolded in files nothing.
+            event.preventDefault();
+            event.stopPropagation();
+            setLandingAt(null);
+            if (nesting.refuses() || alreadyHeldWhileSorted()) return;
+            nesting.dropAmong(event, { drawn: items.map((item) => item.id), gap: gapUnder(event.clientX, event.clientY), sorted });
             return;
           }
           if (gathered || alreadyHeldWhileSorted()) return;
@@ -1438,7 +1516,7 @@ export function ItemList({
             )}
           </>
         ) : proposalGroups ? (
-          <ul ref={rows}>
+          <ul ref={holdRows}>
             {proposalGroups.groups.map((group) => (
               <li key={group.panelId}>
                 {/* Sticks like a Filter panel's heading. The name is cut and
@@ -1502,7 +1580,7 @@ export function ItemList({
         ) : groups && groups.length > 0 ? (
           // Rows that land under no heading still draw, flat, rather than
           // leaving a well empty under a count saying there are some.
-          <ul ref={rows}>
+          <ul ref={holdRows}>
             {groups.map((group) => (
               <li key={group.key}>
                 {/* Sticks to the top of the Panel while its own rows scroll under
@@ -1522,39 +1600,39 @@ export function ItemList({
                   </button>
                   <span className="shrink-0 tabular-nums">{group.items.length}</span>
                 </h4>
-                <ul style={columnsStyle(columns)} role="list">
-                  {group.items.map((item) => (
-                    <Fragment key={item.id}>{rowFor(item, group.panelId)}</Fragment>
-                  ))}
-                </ul>
+                {drawnInColumns(group.items, (item) => rowFor(item, group.panelId))}
               </li>
             ))}
           </ul>
-        ) : (
-          <ul ref={rows} style={columnsStyle(columns)} role="list">
+        ) : columns === null ? (
+          <ul ref={holdRows} role="list">
             {items.map((item, at) => (
               <Fragment key={item.id}>
-                {/* A line takes a grid cell of its own in columns, so there the
-                    row it lands before wears an edge instead. */}
-                {landingAt === at && columns === null && <Landing />}
-                {rowFor(
-                  item,
-                  null,
-                  undefined,
-                  columns === null
-                    ? undefined
-                    : landingAfter && landingAt === at + 1
-                      ? 'after'
-                      : landingAt === at && !landingAfter
-                        ? 'before'
-                        : landingAt === items.length && at === items.length - 1
-                          ? 'after'
-                          : undefined,
-                )}
+                {landingAt === at && <Landing />}
+                {rowFor(item)}
               </Fragment>
             ))}
-            {landingAt === items.length && columns === null && <Landing />}
+            {landingAt === items.length && <Landing />}
           </ul>
+        ) : (
+          // A line takes a place of its own in a column, so there the row it
+          // lands before or after wears an edge instead.
+          <div ref={holdRows}>
+            {drawnInColumns(items, (item, at) =>
+              rowFor(
+                item,
+                null,
+                undefined,
+                landingAfter && landingAt === at + 1
+                  ? 'after'
+                  : landingAt === at && !landingAfter
+                    ? 'before'
+                    : landingAt === items.length && at === items.length - 1
+                      ? 'after'
+                      : undefined,
+              ),
+            )}
+          </div>
         )}
       </div>
 
