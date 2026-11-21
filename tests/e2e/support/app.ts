@@ -1267,7 +1267,27 @@ export async function itemsOn(page: Page, panel: string): Promise<string[]> {
   return page
     .getByRole('region', { name: panel })
     .getByRole('listitem')
-    .evaluateAll((rows) =>
-      rows.map((row) => row.querySelector('span > span > span')?.textContent ?? ''),
-    );
+    .evaluateAll((rows) => {
+      const title = (row: Element) => row.querySelector('span > span > span')?.textContent ?? '';
+      // In columns each stack is a list of its own, so the DOM reads down one
+      // column and then the next. Read as the Panel does: first Item, second,
+      // third, round the columns, a parent's unfolded children straight after it.
+      const stacks = new Map<Element, string[][]>();
+      for (const row of rows) {
+        const stack = row.closest('div[style*="flex"] > ul');
+        if (!stack) continue;
+        const units = stacks.get(stack) ?? [];
+        // A top-level row starts a unit; a parent's child row joins its parent's.
+        if (row.parentElement === stack) units.push([title(row)]);
+        else units[units.length - 1]?.push(title(row));
+        stacks.set(stack, units);
+      }
+      if (stacks.size === 0) return rows.map(title);
+      const columns = [...stacks.values()];
+      const reading: string[] = [];
+      for (let at = 0; columns.some((units) => at < units.length); at++) {
+        for (const units of columns) if (units[at]) reading.push(...units[at]!);
+      }
+      return reading;
+    });
 }

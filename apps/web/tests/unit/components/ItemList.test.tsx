@@ -1038,21 +1038,38 @@ describe('Panels', () => {
 
       const headings = screen.getAllByRole('heading', { level: 4 });
       expect(headings).toHaveLength(2);
-      const columnsOf = (heading: HTMLElement) => heading.parentElement!.querySelector('ul') as HTMLElement;
-      for (const heading of headings) {
-        expect(heading.closest('ul[style*="grid"]')).toBeNull();
-        expect(columnsOf(heading).style.gridTemplateColumns).toBe(
-          'repeat(auto-fill, minmax(min(100%, 480px), 1fr))',
-        );
-      }
+      const underHeading = (heading: HTMLElement) =>
+        [...heading.parentElement!.querySelectorAll<HTMLElement>('li[data-item-row]')].map((one) => one.dataset.itemId);
+      for (const heading of headings) expect(heading.closest('div[style*="flex"]')).toBeNull();
       // Which heading a row sits under is structure, not layout.
-      expect(within(columnsOf(headings[0]!)).getAllByRole('listitem').map((one) => one.dataset.itemId)).toEqual([
-        BART.id,
-        LISA.id,
-      ]);
-      expect(within(columnsOf(headings[1]!)).getAllByRole('listitem').map((one) => one.dataset.itemId)).toEqual([
-        MAGGIE.id,
-      ]);
+      expect(underHeading(headings[0]!)).toEqual([BART.id, LISA.id]);
+      expect(underHeading(headings[1]!)).toEqual([MAGGIE.id]);
+    });
+
+    it('stacks the rows under each heading per column, dealt by position within the group', async () => {
+      const SIX = ['one', 'two', 'three'].map((title, at) => anItem(`11111111-1111-7111-8111-00000000009${at}`, title));
+      held.items = SIX;
+      held.filings = SIX.map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+
+      try {
+        await showList({
+          items: SIX,
+          panelId: FILTER_ID,
+          gathered: true,
+          columns: 'medium',
+          groups: [under('Falcon', 'p-falcon', SIX)],
+        });
+
+        const heading = screen.getByRole('heading', { level: 4 });
+        const stacks = [...heading.parentElement!.querySelectorAll<HTMLElement>('div[style*="flex"] > ul')];
+        expect(stacks.map((stack) => [...stack.querySelectorAll<HTMLElement>('li[data-item-row]')].map((one) => one.dataset.itemId))).toEqual([
+          [SIX[0]!.id, SIX[2]!.id],
+          [SIX[1]!.id],
+        ]);
+      } finally {
+        width.mockRestore();
+      }
     });
 
     it('draws no columns on a list that was not set to them', async () => {
@@ -1060,7 +1077,7 @@ describe('Panels', () => {
 
       await showList({ panelId: FILTER_ID, gathered: true, groups: [under('Falcon', 'p-falcon', [BART])] });
 
-      expect(document.querySelector('ul[style*="grid"]')).toBeNull();
+      expect(document.querySelector('div[style*="flex"] > ul')).toBeNull();
     });
   });
 
@@ -4278,25 +4295,65 @@ describe('Panels', () => {
       expect(pickedNow(dashboardScope(TODAY.id)).size).toBe(0);
     });
 
-    it('in columns, reads the parent, its children, then the next cell, the children inside the parent’s own cell', async () => {
+    it('in columns, draws the children in the parent’s own column and the next Item in the other, in reading order after the parent', async () => {
       const NEXT = anItem('11111111-1111-7111-8111-000000000023', 'Next cell');
-      held.items = [CHAPTER, STORM, FERRY, NEXT];
+      const THIRD = anItem('11111111-1111-7111-8111-000000000024', 'Third cell');
+      held.items = [CHAPTER, STORM, FERRY, NEXT, THIRD];
       held.filings = [
         { panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 },
         { panelId: 'p-falcon', itemId: NEXT.id, position: 1 },
+        { panelId: 'p-falcon', itemId: THIRD.id, position: 2 },
       ];
-      const user = await showList({ items: [CHAPTER, NEXT], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
 
-      await user.click(screen.getByRole('button', { name: 'Unfold Chapter 3' }));
-      await screen.findByText('Storm scene');
+      try {
+        const user = await showList({ items: [CHAPTER, NEXT, THIRD], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+        await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+        await screen.findByText('Storm scene');
 
-      // The reading order J and K and a shift-click span walk is the order the rows are drawn in.
-      const drawn = [...document.querySelectorAll<HTMLElement>('li[data-item-row]')].map((row) => row.dataset.itemId);
-      expect(drawn).toEqual([CHAPTER.id, STORM.id, FERRY.id, NEXT.id]);
-      // In the parent's cell, so no band spans the grid.
-      const cell = document.querySelector(`[data-column-cell="${CHAPTER.id}"]`)!;
-      expect(cell.contains(childRows())).toBe(true);
-      expect(cell.contains(document.querySelector(`[data-item-id="${NEXT.id}"]`))).toBe(false);
+        // Two columns, each its own stack: the parent and the third Item on the left, the second Item on the right.
+        const stacks = [...document.querySelectorAll<HTMLElement>('div[style*="flex"] > ul')];
+        expect(stacks).toHaveLength(2);
+        expect(stacks.map((stack) => [...stack.querySelectorAll<HTMLElement>('li[data-item-row]')].map((row) => row.dataset.itemId))).toEqual([
+          [CHAPTER.id, STORM.id, FERRY.id, THIRD.id],
+          [NEXT.id],
+        ]);
+        // The children are in the parent's stack, so no other column grows with them.
+        expect(stacks[0]!.contains(childRows())).toBe(true);
+        expect(stacks[1]!.contains(childRows())).toBe(false);
+      } finally {
+        width.mockRestore();
+      }
+    });
+
+    it('in columns, a shift-click spans the Items in reading order, not down a column', async () => {
+      const ITEMS = ['one', 'two', 'three', 'four', 'five'].map((title, at) => anItem(`11111111-1111-7111-8111-0000000000a${at}`, title));
+      held.items = ITEMS;
+      held.filings = ITEMS.map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+
+      try {
+        const user = await showList({ items: ITEMS, openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+        await tick(user, ITEMS[0]!);
+        await tick(user, ITEMS[3]!, true);
+
+        // Drawn as 1, 3, 5 / 2, 4, the span from 1 to 4 is still 1, 2, 3 and 4.
+        expect(ITEMS.map((item) => isPicked(item))).toEqual([true, true, true, true, false]);
+      } finally {
+        width.mockRestore();
+      }
+    });
+
+    it('in columns, draws one list when the width holds one column', async () => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(375);
+
+      try {
+        await showList({ items: [CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+
+        expect(document.querySelector('div[style*="flex"] > ul')).toBeNull();
+      } finally {
+        width.mockRestore();
+      }
     });
 
     it('acts on the child from a child row’s menu', async () => {
