@@ -4271,7 +4271,7 @@ describe('Panels', () => {
     it('shows the children in its order on unfolding, hides them on folding, and never picks the row', async () => {
       const user = await onAPanel();
 
-      await user.click(screen.getByRole('button', { name: 'Unfold Chapter 3' }));
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
       expect(within(childRows()!).getAllByText(/scene$/).map((title) => title.textContent)).toEqual(['Storm scene', 'Ferry scene']);
 
       await user.click(screen.getByRole('button', { name: 'Fold Chapter 3' }));
