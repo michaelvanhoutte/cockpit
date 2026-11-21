@@ -60,7 +60,9 @@ export default function HeldRows({
     void fetchedChunk(() => import('../draggingOut'))
       .then((loaded) => loaded.takenOutBeside({ workspaceId, send, offerToUndo, latest }, { parent, grandparent: inside, panelId, snapshot: data }, item))
       // A chunk that did not load is said as a refusal is, in the undo bar.
-      .catch((error: unknown) => offerToUndo({ what: `“${itemLabel(item)}” was not taken out of ${itemLabel(parent)}. ${error instanceof Error ? error.message : ''}` }));
+      .catch((error: unknown) =>
+        offerToUndo({ what: `“${itemLabel(item)}” was not taken out of ${itemLabel(parent)}.${error instanceof Error ? ` ${error.message}` : ''}` }),
+      );
   if (!unfolded || held.length === 0) return null;
   return (
     // In columns the parent's own cell holds them (`rowFor` in `ItemList`), so they sit in its column.

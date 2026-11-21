@@ -61,12 +61,7 @@ interface TakeOutWhere {
 }
 
 function sendTakeOutBeside(
-  d: {
-    workspaceId: string;
-    send: (change: CommandArgs) => Promise<unknown>;
-    offerToUndo: (change: Undoable) => void;
-    latest: (workspaceId: string) => Promise<WorkspaceSnapshot>;
-  },
+  d: TakingOut,
   where: TakeOutWhere,
   item: Item,
 ): Promise<unknown> {
