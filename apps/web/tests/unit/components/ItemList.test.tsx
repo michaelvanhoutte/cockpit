@@ -1108,8 +1108,8 @@ describe('Panels', () => {
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
-      expect(screen.getByRole('status')).toHaveTextContent('“Reply to Bart” moved to Falcon');
-      await user.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” moved to Falcon');
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1136,7 +1136,7 @@ describe('Panels', () => {
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
-      await user.click(screen.getByRole('button', { name: 'Undo' }));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       // The first as a move, which takes it off Falcon; the second as an add,
       // which leaves the first alone.
@@ -1166,7 +1166,7 @@ describe('Panels', () => {
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
-      await user.click(screen.getByRole('button', { name: 'Undo' }));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -3790,10 +3790,11 @@ describe('Triage', () => {
       held.send = vi.fn(() => filing.promise);
       const user = await showInbox(items);
 
-      await user.click(screen.getByRole('button', { name: 'File all' }));
+      await user.click(await screen.findByRole('button', { name: 'File all' }));
 
-      expect(held.send).toHaveBeenCalledTimes(3);
-      expect(screen.getByRole('status')).toHaveTextContent('3 items moved to Falcon');
+      // Drawn after the chunk that files them has loaded, so wait for the three.
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(3));
+      expect(await screen.findByRole('status')).toHaveTextContent('3 items moved to Falcon');
       expect(barOffers()).toContain('Undo');
       filing.resolve();
     });
@@ -4360,7 +4361,7 @@ describe('Panels', () => {
 
     it('acts on the child from a child row’s menu', async () => {
       const user = await onAPanel();
-      await user.click(screen.getByRole('button', { name: 'Unfold Chapter 3' }));
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
 
       const storm = within(childRows()!).getByText('Storm scene').closest('li')!;
       await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
@@ -4486,7 +4487,7 @@ describe('Panels', () => {
     it('carries a child row picked in the Inbox in the Inbox’s bar', async () => {
       held.filings = [];
       const user = await showList({ items: [CHAPTER, BART] });
-      await user.click(screen.getByRole('button', { name: 'Unfold Chapter 3' }));
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
 
       await tick(user, STORM);
       await tick(user, BART);
@@ -4520,7 +4521,7 @@ describe('Panels', () => {
       }));
       const user = await onAPanel();
 
-      await user.click(screen.getByRole('button', { name: 'Unfold Chapter 3' }));
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
 
       const parentRow = screen.getByText('Chapter 3').closest('li')!;
       expect(parentRow.nextElementSibling).toBe(childRows());
