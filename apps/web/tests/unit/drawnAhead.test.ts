@@ -1219,6 +1219,22 @@ describe('Panels', () => {
       expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2 });
     });
 
+    it('draws a reorder of a parent’s children in the new order at once, its counts unchanged', () => {
+      const copy = {
+        ...snapshot(),
+        items: [anItem(PARENT, { childrenCount: 2, childrenDone: 0 }), anItem(BART), anItem(LISA)],
+        children: [
+          { parentId: PARENT, childId: LISA, position: 0 },
+          { parentId: PARENT, childId: BART, position: 1 },
+        ],
+      } as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(copy, put([BART], [BART, LISA], []));
+
+      expect(held(drawn, PARENT)).toEqual([BART, LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2, childrenDone: 0 });
+    });
+
     it('draws the copy as it was once the change is refused', async () => {
       const copy = snapshot();
       let refuse: (error: Error) => void = () => {};

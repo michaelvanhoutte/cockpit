@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import type { Item } from '@cockpit/shared';
@@ -134,6 +134,55 @@ describe('Whiteboard', () => {
       if (unfold) await userEvent.click(screen.getByRole('button', { name: 'Unfold Ferry scene' }));
       const inside = screen.queryByRole('list', { name: 'Inside Ferry scene' });
       expect(inside ? within(inside).getAllByRole('listitem').map((one) => one.querySelector('[data-card]')?.getAttribute('data-card')) : []).toEqual(reads);
+    });
+  });
+
+  describe('a card draws its Item’s thumbnail at its left, from the small copy', () => {
+    const A = '0190d1a0-0000-7000-8000-00000000000a';
+    const OTHER = '0190d1a0-0000-7000-8000-00000000000b';
+    const owns = (...ids: string[]) => () => ids;
+    const picture = () => card().querySelector<HTMLImageElement>('img[data-thumbnail]');
+
+    it.each([
+      { situation: 'a thumbnail among the Item’s own files', thumbnailAttachmentId: A, own: [A], drawn: `/v1/attachments/${A}/thumbnail` },
+      { situation: 'no thumbnail set', thumbnailAttachmentId: null, own: [A], drawn: null },
+      { situation: 'a thumbnail from before the field existed', thumbnailAttachmentId: undefined, own: [A], drawn: null },
+      { situation: 'a thumbnail whose file a Merge moved to another Item', thumbnailAttachmentId: A, own: [OTHER], drawn: null },
+    ])('$situation', ({ thumbnailAttachmentId, own, drawn }) => {
+      render(<BoardCard item={anItem({ thumbnailAttachmentId })} sourceNames={{}} now={NOW} attachmentIdsOf={owns(...own)} />);
+      expect(picture()?.getAttribute('src') ?? null).toBe(drawn);
+      // Always the card's own wording, and the card is that much wider only with a picture.
+      expect(card().style.width).toBe(drawn ? '276px' : '220px');
+    });
+
+    it('draws the picture 48 px square, cropped to fill, with nothing of its own to click or drag', () => {
+      render(<BoardCard item={anItem({ thumbnailAttachmentId: A })} sourceNames={{}} now={NOW} attachmentIdsOf={owns(A)} />);
+      const drawn = picture()!;
+      expect(drawn.style.width).toBe('48px');
+      expect(drawn.style.height).toBe('48px');
+      expect(drawn).toHaveClass('object-cover');
+      expect(drawn).toHaveAttribute('draggable', 'false');
+      expect(drawn.closest('a, button')).toBeNull();
+    });
+
+    it('leaves the card text only when the copy fails to load', () => {
+      render(<BoardCard item={anItem({ thumbnailAttachmentId: A })} sourceNames={{}} now={NOW} attachmentIdsOf={owns(A)} />);
+      fireEvent.error(picture()!);
+      expect(picture()).toBeNull();
+      expect(card().style.width).toBe('220px');
+      expect(card()).toHaveTextContent('Ferry scene');
+    });
+
+    it('draws a child’s thumbnail in the grid of an unfolded parent, and none for a child without', async () => {
+      const parent = anItem({ id: 'parent', title: 'Ferry scene', childrenCount: 2, childrenDone: 0 });
+      const children = [anItem({ id: 'c1', title: 'Harbour', thumbnailAttachmentId: A }), anItem({ id: 'c2', title: 'Storm' })];
+      render(
+        <BoardCard item={parent} children={children} sourceNames={{}} now={NOW} unfolded attachmentIdsOf={(id) => (id === 'c1' ? [A] : [])} />,
+      );
+      const inside = within(screen.getByRole('list', { name: 'Inside Ferry scene' }));
+      const [harbour, storm] = inside.getAllByRole('listitem');
+      expect(harbour!.querySelector('img[data-thumbnail]')?.getAttribute('src')).toBe(`/v1/attachments/${A}/thumbnail`);
+      expect(storm!.querySelector('img[data-thumbnail]')).toBeNull();
     });
   });
 });

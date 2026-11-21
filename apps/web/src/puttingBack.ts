@@ -7,7 +7,8 @@ import { uuidv7 } from '@cockpit/shared';
  * Putting back what a filing took ("Undo what just happened", issue 144):
  * fetched when Undo is pressed, so none of it is in the initial bundle.
  *
- * Every change is handed to the tab's queue before any is awaited, so the screen
+ * Every change is handed to the tab's queue before any is awaited, bar a reorder of a parent's children
+ * (`putBackFromARowDrop`), so the screen
  * has them all back at once (`changeQueue.ts`); a refusal is thrown once every
  * one has been answered, which is what the undo bar says.
  */
@@ -210,6 +211,8 @@ export async function putSeveralBackInParents(d: Putting, left: readonly { child
 export interface RowDropWas {
   target: string;
   arrived: readonly string[];
+  /** The ones inside the target already that the drop put in another place, and the order it held before. */
+  reordered?: { itemIds: readonly string[]; was: readonly string[] } | null;
   parents: readonly { parentId: string; itemIds: readonly string[]; was: readonly string[] }[];
   panels: readonly { panelId: string; itemIds: readonly string[]; was: readonly string[] }[];
 }
@@ -246,6 +249,27 @@ export async function putBackFromARowDrop(d: Putting, was: RowDropWas): Promise<
       }),
     );
   const takenOut = new Set<string>();
+  if (was.reordered) {
+    const heldNow = childIdsOf((await d.latest(d.workspaceId)).children ?? [], was.target);
+    const stillThere = was.reordered.itemIds.filter((id) => heldNow.includes(id));
+    if (stillThere.length > 0) {
+      const reorder = d.send({
+        name: 'put_inside',
+        payload: {
+          commandId: uuidv7(),
+          issuedAt: new Date().toISOString(),
+          workspaceId: d.workspaceId,
+          parentId: was.target,
+          childIds: stillThere,
+          order: orderBackInto(was.reordered.was, heldNow, []),
+          leaves: [],
+        },
+      });
+      hand(reorder);
+      // Settled before the arrivals are taken out: its order names them, which the server refuses once they have gone.
+      await reorder.catch(() => {});
+    }
+  }
   for (const left of was.parents) {
     const heldNow = childIdsOf((await d.latest(d.workspaceId)).children ?? [], left.parentId);
     const leaving = left.itemIds.filter((id) => was.arrived.includes(id));

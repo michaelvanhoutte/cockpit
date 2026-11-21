@@ -794,24 +794,34 @@ test.describe('Panels', () => {
       const [x, y] = await Promise.all([fourth, first].map(async (title) => itemRow(page, title).boundingBox()));
       expect(x!.y).toBe(y!.y);
 
-      // An unfolded parent's children stay in its column, not a full-width band (issue 1878):
-      // the second, in the right column of the first line (after the drag above), unfolds its child under it, in that column.
+      // An unfolded parent's children stay in its column, not a full-width band (issue 1878),
+      // and only that column grows: each column stacks on its own (issue 1892). After the drag above
+      // the columns read fourth, sixth / first, third / second, fifth; the second unfolds its child under it.
       const box = async (title: string) => (await itemRow(page, title).boundingBox())!;
-      const nextLine = (await box(sixth)).y;
+      const [sixthWas, thirdWas, fifthWas] = await Promise.all([box(sixth), box(third), box(fifth)]);
       await press(page.getByRole('button', { name: `Unfold ${second}` }), isMobile);
       const under = page.locator('[data-child-rows] [data-item-row]').filter({ hasText: child });
       await expect(under).toBeVisible();
-      const [parentBox, childBox, fourthBox, sixthBox] = await Promise.all([box(second), under.boundingBox().then((found) => found!), box(fourth), box(sixth)]);
+      const [parentBox, childBox, fifthBox, sixthBox, thirdBox] = await Promise.all([
+        box(second),
+        under.boundingBox().then((found) => found!),
+        box(fifth),
+        box(sixth),
+        box(third),
+      ]);
       expect(childBox.y).toBeGreaterThanOrEqual(parentBox.y + parentBox.height - 1);
       expect(childBox.x).toBeGreaterThanOrEqual(parentBox.x);
       expect(childBox.x + childBox.width).toBeLessThanOrEqual(parentBox.x + parentBox.width + 1);
-      // The left cell of that line keeps its row's height, and the next line starts below the child.
-      expect(fourthBox.y).toBe(parentBox.y);
-      expect(sixthBox.y).toBeGreaterThanOrEqual(childBox.y + childBox.height);
-      // Folded again, the line is one row tall.
+      // Its own column runs longer: the row below it in that column starts under the child.
+      expect(fifthBox.y).toBeGreaterThanOrEqual(childBox.y + childBox.height);
+      // The other columns stay where they were, with no gap beside the child.
+      expect(sixthBox.y).toBe(sixthWas.y);
+      expect(thirdBox.y).toBe(thirdWas.y);
+      // Folded again, the columns line up as before.
       await press(page.getByRole('button', { name: `Fold ${second}` }), isMobile);
       await expect(under).toHaveCount(0);
-      expect((await box(sixth)).y).toBe(nextLine);
+      expect((await box(fifth)).y).toBe(fifthWas.y);
+      expect((await box(sixth)).y).toBe(sixthWas.y);
 
       // Sorted, a row is dragged to no new place in it.
       const sorted = answerTo(page, 'set_panel_sort');
@@ -2111,6 +2121,49 @@ test.describe('Panels', () => {
       await expect(page.getByRole('radio', { name: 'Rose' })).toBeChecked();
       await press(page.getByRole('radio', { name: 'None' }), isMobile);
       await expect.poll(() => look(coloured, onColoured)).toEqual(before);
+    });
+  });
+});
+
+test.describe('Ordering', () => {
+  /**
+   * "Drag to nest: drag children to reorder them" (issue 1858): the drag exists
+   * only in a browser. Which gap a position is, the order it comes to and what
+   * a sorted Panel refuses are apps/web/tests/unit/nesting.test.ts's and
+   * ItemList.test.tsx's; what is only true here is that a real drop reorders
+   * what is drawn and the order is kept. Desktop only: a phone has no drag.
+   */
+  test.describe('a parent’s children are reordered by dragging one above another', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('draws the second child first when let go above the first, and still does after a reload', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const [chapter, first, second] = [uniqueTitle('Chapter 3'), uniqueTitle('Storm scene'), uniqueTitle('Ferry scene')];
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [chapter]);
+        const children = await giveToTheInbox(page, [first, second]);
+        await arrange(page, 'add_children', { parentId: board.panels[0]!.itemIds[0]!, childIds: children });
+      });
+      const inside = page.getByRole('region', { name: panel }).locator('[data-child-rows] [data-item-row]');
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(first);
+
+      const target = inside.filter({ hasText: first });
+      const to = await target.boundingBox();
+      const put = answerTo(page, 'put_inside');
+      // An eighth down: inside the top quarter, which is the gap above the row.
+      await inside.filter({ hasText: second }).dragTo(target, { targetPosition: { x: to!.width / 2, y: to!.height / 8 } });
+      expect((await put).status()).toBe(200);
+
+      await expect(inside.first()).toContainText(second);
+      await expect(inside.last()).toContainText(first);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(second);
     });
   });
 });

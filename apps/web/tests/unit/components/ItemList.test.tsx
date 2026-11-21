@@ -1040,21 +1040,38 @@ describe('Panels', () => {
 
       const headings = screen.getAllByRole('heading', { level: 4 });
       expect(headings).toHaveLength(2);
-      const columnsOf = (heading: HTMLElement) => heading.parentElement!.querySelector('ul') as HTMLElement;
-      for (const heading of headings) {
-        expect(heading.closest('ul[style*="grid"]')).toBeNull();
-        expect(columnsOf(heading).style.gridTemplateColumns).toBe(
-          'repeat(auto-fill, minmax(min(100%, 480px), 1fr))',
-        );
-      }
+      const underHeading = (heading: HTMLElement) =>
+        [...heading.parentElement!.querySelectorAll<HTMLElement>('li[data-item-row]')].map((one) => one.dataset.itemId);
+      for (const heading of headings) expect(heading.closest('div[style*="flex"]')).toBeNull();
       // Which heading a row sits under is structure, not layout.
-      expect(within(columnsOf(headings[0]!)).getAllByRole('listitem').map((one) => one.dataset.itemId)).toEqual([
-        BART.id,
-        LISA.id,
-      ]);
-      expect(within(columnsOf(headings[1]!)).getAllByRole('listitem').map((one) => one.dataset.itemId)).toEqual([
-        MAGGIE.id,
-      ]);
+      expect(underHeading(headings[0]!)).toEqual([BART.id, LISA.id]);
+      expect(underHeading(headings[1]!)).toEqual([MAGGIE.id]);
+    });
+
+    it('stacks the rows under each heading per column, dealt by position within the group', async () => {
+      const SIX = ['one', 'two', 'three'].map((title, at) => anItem(`11111111-1111-7111-8111-00000000009${at}`, title));
+      held.items = SIX;
+      held.filings = SIX.map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+
+      try {
+        await showList({
+          items: SIX,
+          panelId: FILTER_ID,
+          gathered: true,
+          columns: 'medium',
+          groups: [under('Falcon', 'p-falcon', SIX)],
+        });
+
+        const heading = screen.getByRole('heading', { level: 4 });
+        const stacks = [...heading.parentElement!.querySelectorAll<HTMLElement>('div[style*="flex"] > ul')];
+        expect(stacks.map((stack) => [...stack.querySelectorAll<HTMLElement>('li[data-item-row]')].map((one) => one.dataset.itemId))).toEqual([
+          [SIX[0]!.id, SIX[2]!.id],
+          [SIX[1]!.id],
+        ]);
+      } finally {
+        width.mockRestore();
+      }
     });
 
     it('draws no columns on a list that was not set to them', async () => {
@@ -1062,7 +1079,7 @@ describe('Panels', () => {
 
       await showList({ panelId: FILTER_ID, gathered: true, groups: [under('Falcon', 'p-falcon', [BART])] });
 
-      expect(document.querySelector('ul[style*="grid"]')).toBeNull();
+      expect(document.querySelector('div[style*="flex"] > ul')).toBeNull();
     });
   });
 
@@ -4280,25 +4297,65 @@ describe('Panels', () => {
       expect(pickedNow(dashboardScope(TODAY.id)).size).toBe(0);
     });
 
-    it('in columns, reads the parent, its children, then the next cell, the children inside the parent’s own cell', async () => {
+    it('in columns, draws the children in the parent’s own column and the next Item in the other, in reading order after the parent', async () => {
       const NEXT = anItem('11111111-1111-7111-8111-000000000023', 'Next cell');
-      held.items = [CHAPTER, STORM, FERRY, NEXT];
+      const THIRD = anItem('11111111-1111-7111-8111-000000000024', 'Third cell');
+      held.items = [CHAPTER, STORM, FERRY, NEXT, THIRD];
       held.filings = [
         { panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 },
         { panelId: 'p-falcon', itemId: NEXT.id, position: 1 },
+        { panelId: 'p-falcon', itemId: THIRD.id, position: 2 },
       ];
-      const user = await showList({ items: [CHAPTER, NEXT], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
 
-      await user.click(screen.getByRole('button', { name: 'Unfold Chapter 3' }));
-      await screen.findByText('Storm scene');
+      try {
+        const user = await showList({ items: [CHAPTER, NEXT, THIRD], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+        await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+        await screen.findByText('Storm scene');
 
-      // The reading order J and K and a shift-click span walk is the order the rows are drawn in.
-      const drawn = [...document.querySelectorAll<HTMLElement>('li[data-item-row]')].map((row) => row.dataset.itemId);
-      expect(drawn).toEqual([CHAPTER.id, STORM.id, FERRY.id, NEXT.id]);
-      // In the parent's cell, so no band spans the grid.
-      const cell = document.querySelector(`[data-column-cell="${CHAPTER.id}"]`)!;
-      expect(cell.contains(childRows())).toBe(true);
-      expect(cell.contains(document.querySelector(`[data-item-id="${NEXT.id}"]`))).toBe(false);
+        // Two columns, each its own stack: the parent and the third Item on the left, the second Item on the right.
+        const stacks = [...document.querySelectorAll<HTMLElement>('div[style*="flex"] > ul')];
+        expect(stacks).toHaveLength(2);
+        expect(stacks.map((stack) => [...stack.querySelectorAll<HTMLElement>('li[data-item-row]')].map((row) => row.dataset.itemId))).toEqual([
+          [CHAPTER.id, STORM.id, FERRY.id, THIRD.id],
+          [NEXT.id],
+        ]);
+        // The children are in the parent's stack, so no other column grows with them.
+        expect(stacks[0]!.contains(childRows())).toBe(true);
+        expect(stacks[1]!.contains(childRows())).toBe(false);
+      } finally {
+        width.mockRestore();
+      }
+    });
+
+    it('in columns, a shift-click spans the Items in reading order, not down a column', async () => {
+      const ITEMS = ['one', 'two', 'three', 'four', 'five'].map((title, at) => anItem(`11111111-1111-7111-8111-0000000000a${at}`, title));
+      held.items = ITEMS;
+      held.filings = ITEMS.map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+
+      try {
+        const user = await showList({ items: ITEMS, openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+        await tick(user, ITEMS[0]!);
+        await tick(user, ITEMS[3]!, true);
+
+        // Drawn as 1, 3, 5 / 2, 4, the span from 1 to 4 is still 1, 2, 3 and 4.
+        expect(ITEMS.map((item) => isPicked(item))).toEqual([true, true, true, true, false]);
+      } finally {
+        width.mockRestore();
+      }
+    });
+
+    it('in columns, draws one list when the width holds one column', async () => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(375);
+
+      try {
+        await showList({ items: [CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+
+        expect(document.querySelector('div[style*="flex"] > ul')).toBeNull();
+      } finally {
+        width.mockRestore();
+      }
     });
 
     it('acts on the child from a child row’s menu', async () => {
@@ -5003,6 +5060,172 @@ describe('Panels', () => {
       await dropOntoRow(BART.id, LISA.id);
 
       expect(await screen.findByRole('alert')).toHaveTextContent('this item changed while you were looking at it');
+    });
+  });
+});
+
+describe('Ordering', () => {
+  /**
+   * "Drag to nest: drag children to reorder them" (issue 1858): a parent's unfolded
+   * children take a drop between them. jsdom has no layout, so each row is given
+   * a box and the pointer is aimed with `clientY`; the gap-to-order arithmetic is
+   * tests/unit/nesting.test.ts's rule.
+   */
+  describe('a parent’s unfolded children take a drop between them', () => {
+    const CHAPTER = { ...anItem('11111111-1111-7111-8111-000000000020', 'Chapter 3'), childrenCount: 2, childrenDone: 0 };
+    const STORM = anItem('11111111-1111-7111-8111-000000000021', 'Storm scene');
+    const FERRY = anItem('11111111-1111-7111-8111-000000000022', 'Ferry scene');
+    /** Within a row's top quarter, which is the gap above it, and the gap below the last row. */
+    const ABOVE_STORM = 103;
+    const BELOW_FERRY = 177;
+
+    // The drag's code is fetched as a list mounts, and what a drop comes to once let go, so the first drop waits on neither.
+    beforeAll(async () => {
+      await loadNestingDrag();
+      await import('../../../src/components/RowDropOutcome');
+      await import('../../../src/components/HeldRows');
+    });
+
+    beforeEach(() => {
+      held.items = [CHAPTER, STORM, FERRY, BART];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 },
+        { panelId: 'p-falcon', itemId: BART.id, position: 1 },
+      ];
+      held.children = [
+        { parentId: CHAPTER.id, childId: STORM.id, position: 0 },
+        { parentId: CHAPTER.id, childId: FERRY.id, position: 1 },
+      ];
+    });
+
+    async function unfolded(sorted = false) {
+      const user = await showList({ items: [CHAPTER, BART], openDashboardId: TODAY.id, panelId: 'p-falcon', sorted });
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      await screen.findByText('Storm scene');
+    }
+
+    /** A child's row, every child given the box it would have: 40 tall, the first from y = 100. */
+    function childRow(item: Item): HTMLElement {
+      const rowOf = (of: Item) => document.querySelector<HTMLElement>(`[data-child-rows] [data-item-row][data-item-id="${of.id}"]`)!;
+      [STORM, FERRY].forEach((child, at) => {
+        rowOf(child).getBoundingClientRect = () => ({ top: 100 + at * 40, height: 40, left: 0, width: 300 }) as DOMRect;
+      });
+      return rowOf(item);
+    }
+    const lineAmongChildren = () => document.querySelector('[data-child-rows] li[aria-hidden="true"].bg-accent');
+
+    function drag(kind: 'dragOver' | 'drop', row: HTMLElement, itemId: string, clientY: number) {
+      const event = createEvent[kind](row, {
+        dataTransfer: {
+          types: [ITEM_BEING_DRAGGED],
+          getData: (type: string) => (type === ITEM_BEING_DRAGGED ? itemId : ''),
+          setData: vi.fn(),
+          dropEffect: '',
+        },
+      });
+      Object.defineProperty(event, 'clientY', { value: clientY });
+      Object.defineProperty(event, 'clientX', { value: 150 });
+      return fireEvent(row, event);
+    }
+
+    const puttingInside = () =>
+      held.send.mock.calls
+        .map(([args]) => args as { name: string; payload: Record<string, unknown> })
+        .filter((args) => args.name === 'put_inside');
+
+    async function settle() {
+      await act(async () => {
+        await import('../../../src/components/RowDropOutcome');
+        for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    it('shows where a dragged row would land, as a line between the two children under the pointer', async () => {
+      await unfolded();
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+
+      drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
+
+      expect(lineAmongChildren()).not.toBeNull();
+      landItem();
+    });
+
+    it('draws no line, and says no, to a child dragged among its own siblings on a sorted Panel', async () => {
+      await unfolded(true);
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+
+      const accepted = !drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
+
+      expect(accepted).toBe(false);
+      expect(lineAmongChildren()).toBeNull();
+      landItem();
+    });
+
+    it('sends the parent’s whole order, in one change, when a child is let go above its sibling', async () => {
+      await unfolded();
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+      const row = childRow(STORM);
+
+      drag('dragOver', row, FERRY.id, ABOVE_STORM);
+      drag('drop', row, FERRY.id, ABOVE_STORM);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(1);
+      expect(puttingInside()[0]!.payload).toMatchObject({ parentId: CHAPTER.id, childIds: [FERRY.id], order: [FERRY.id, STORM.id], leaves: [] });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('sends nothing when a child is let go where it started', async () => {
+      await unfolded();
+      liftItem(STORM.id, null, null, CHAPTER.id);
+      const row = childRow(STORM);
+
+      drag('dragOver', row, STORM.id, ABOVE_STORM);
+      drag('drop', row, STORM.id, ABOVE_STORM);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(0);
+    });
+
+    it('lands a row from the Panel’s top level between the children, taking it off the Panel without asking', async () => {
+      await unfolded();
+      liftItem(BART.id, 'p-falcon');
+      const row = childRow(FERRY);
+
+      drag('dragOver', row, BART.id, ABOVE_STORM + 40);
+      drag('drop', row, BART.id, ABOVE_STORM + 40);
+      await settle();
+
+      expect(puttingInside()[0]!.payload).toMatchObject({
+        parentId: CHAPTER.id,
+        childIds: [BART.id],
+        order: [STORM.id, BART.id, FERRY.id],
+        leaves: [{ itemId: BART.id, panelId: 'p-falcon' }],
+      });
+    });
+
+    it('lands a row from elsewhere at the end on a sorted Panel, wherever it was let go, with no line', async () => {
+      await unfolded(true);
+      liftItem(BART.id, 'p-falcon');
+      const row = childRow(STORM);
+
+      const accepted = !drag('dragOver', row, BART.id, ABOVE_STORM);
+      drag('drop', row, BART.id, ABOVE_STORM);
+      await settle();
+
+      expect(accepted).toBe(true);
+      expect(lineAmongChildren()).toBeNull();
+      expect(puttingInside()[0]!.payload).toMatchObject({ order: [STORM.id, FERRY.id, BART.id] });
+    });
+
+    it('says no to the parent let go among its own children', async () => {
+      await unfolded();
+      liftItem(CHAPTER.id, 'p-falcon');
+
+      const accepted = !drag('dragOver', childRow(STORM), CHAPTER.id, BELOW_FERRY);
+
+      expect(accepted).toBe(false);
+      landItem();
     });
   });
 });

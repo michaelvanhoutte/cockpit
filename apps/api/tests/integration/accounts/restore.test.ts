@@ -488,9 +488,14 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0116-panel-colours` adds each Panel's colour ("Brainstorming: Panels can't be told apart at a glance", issue 1832);
-    // the guest's demonstration adds rows only, and only to the guest.
-    panels: ['colour'],
+    // `0118-panels-items-deleted` adds none; the guest's demonstration adds rows only, and only to the guest.
+  };
+
+  /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
+  const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
+    // `0118-panels-items-deleted` drops `panels.item_id` ("Brainstorming: Panels still carry a hidden Item each", issue
+    // 1833); a Panel made since `0117-panels-items-dismissed` holds none.
+    panels: { item_id: null },
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -508,7 +513,7 @@ describe('Backup', () => {
               for (const [column, value] of Object.entries(row)) {
                 if (!added.includes(column)) older[column] = value;
               }
-              return older;
+              return { ...older, ...COLUMNS_THE_LAST_TWO_CHANGES_DROP[table] };
             }),
           ];
         }),
@@ -722,6 +727,44 @@ describe('Backup', () => {
         const theme = themeOf(workspace.color);
         expect(workspace, workspace.name).toMatchObject({ bar: theme.bar, ground: theme.ground, header: theme.header });
       }
+    });
+    /**
+     * A backup taken while Panels still had Items ("Brainstorming: Panels still carry a hidden Item each", issue
+     * 1833): taken now and made to predate their deletion, one Panel holding its dismissed Item with a tombstoned
+     * row under it for the Item filed on it, as release C left them.
+     */
+    it('puts back a backup from before the Panels’ Items were deleted, then deletes them and keeps every filing', async () => {
+      await captureInto(USER_ID, 'filed beside a Panel’s Item');
+      const taken = await backUp(ACCOUNT_NAME);
+      const captured = taken.tables.items!.find((row) => row.captured_message === 'filed beside a Panel’s Item')!;
+      const panel = taken.tables.panels![0]!;
+      const filing = { tenant_id: ACCOUNT_NAME, panel_id: panel.id, item_id: captured.id, position: 0, created_at: AT, filed_at: AT };
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== '0118-panels-items-deleted'),
+        tables: {
+          ...taken.tables,
+          panels: taken.tables.panels!.map((row) => ({ ...row, item_id: row.id === panel.id ? panel.id : null })),
+          items: [...taken.tables.items!, { ...captured, id: panel.id, title: panel.name, captured_message: null, deleted_at: AT }],
+          panel_items: [...(taken.tables.panel_items ?? []), filing],
+          item_children: [
+            ...(taken.tables.item_children ?? []),
+            { tenant_id: ACCOUNT_NAME, parent_id: panel.id, child_id: captured.id, position: 0, x: null, y: null, w: null, h: null, collapsed: 0, created_at: AT, deleted_at: AT },
+          ],
+        },
+      };
+      await emptyTheStore(ACCOUNT_NAME);
+
+      const restored = await restore(ACCOUNT_NAME, older);
+      expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
+
+      const now = await backUp(ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0118-panels-items-deleted');
+      expect(now.tables.items!.map((row) => row.id)).not.toContain(panel.id);
+      expect(now.tables.item_children ?? []).toEqual(taken.tables.item_children ?? []);
+      expect(now.tables.panels).toEqual(taken.tables.panels);
+      expect(now.tables.panel_items).toContainEqual(filing);
+      expect(messagesIn(now)).toContain('filed beside a Panel’s Item');
     });
   });
 
