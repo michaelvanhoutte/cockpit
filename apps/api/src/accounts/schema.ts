@@ -552,6 +552,15 @@ export const panels = sqliteTable(
      * the Panel's own Workspace.
      */
     stageListId: text('stage_list_id'),
+    /**
+     * How a Panel of items or a Filter is drawn, `board` for a column per
+     * stage, and NULL for the list it always was ("Board view: a Panel can only
+     * be a list", issue 1896). **No CHECK**, for the reason `columns` has none:
+     * added to a table that cannot be rebuilt, `set_panel_settings`' schema is
+     * the one writer, and a value this release cannot read is drawn as a list.
+     * Read with the Panel row and never filtered on, so no index.
+     */
+    view: text('view'),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
   },

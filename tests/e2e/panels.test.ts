@@ -2297,6 +2297,53 @@ test.describe('Panels', () => {
       await expect(row.getByText(/since/)).toHaveCount(0);
     });
   });
+
+  /**
+   * "Board view: a Panel can only be a list" (issue 1896). Which column each
+   * card is in is L1 (panel-board.test.ts), what a drop sends is F1
+   * (StageBoard.test.tsx) and what the store keeps is L2 (panel-settings.test.ts,
+   * item-stages.test.ts); what is only true here is that a Panel switched to a
+   * board draws its columns in a browser and that a real drag between them
+   * moves the card, the move reaching the store. Desktop only: a phone has no
+   * drag and no room for the columns.
+   */
+  test.describe('a Panel switched to a board shows a column per stage, and a card dragged onto a column is moved by it', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
+
+    test('switches to a board, drags a card to Interview and then to Done, and is a board after a reload', async ({ page, isMobile }) => {
+      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
+      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [title]);
+      });
+      const region = page.getByRole('region', { name: jobs });
+      const column = (stage: string) => region.getByRole('region', { name: stage, exact: true });
+      const card = (inColumn: string) => column(inColumn).getByRole('button', { name: title });
+
+      const switched = answerTo(page, 'set_panel_settings');
+      await region.getByRole('button', { name: 'Board', exact: true }).click();
+      expect((await switched).status()).toBe(200);
+      await expect(column('To do')).toBeVisible();
+      await expect(column('Interview')).toBeVisible();
+      await expect(card('To do')).toBeVisible();
+
+      const started = answerTo(page, 'set_started');
+      await card('To do').dragTo(column('Interview'));
+      expect((await started).status()).toBe(200);
+      await expect(card('Interview')).toBeVisible();
+
+      const finished = answerTo(page, 'set_done');
+      await card('Interview').dragTo(column('Done'));
+      expect((await finished).status()).toBe(200);
+      await expect(card('Done')).toBeVisible();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(card('Done')).toBeVisible();
+    });
+  });
 });
 
 test.describe('Ordering', () => {

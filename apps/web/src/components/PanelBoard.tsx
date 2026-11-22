@@ -1570,6 +1570,12 @@ export function PanelBoard({
                             askedFrom.current = openedFrom;
                             setSorting(panel.id);
                           }}
+                          onView={(view) =>
+                            sendAhead(
+                              { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, view } },
+                              `“${panel.name}” was not switched to a ${view}.`,
+                            )
+                          }
                           onColour={(openedFrom) => {
                             setSettling(null);
                             setDeleting(null);

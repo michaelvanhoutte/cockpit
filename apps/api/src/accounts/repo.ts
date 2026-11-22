@@ -9,6 +9,7 @@ import {
   REWRITE_HISTORY_LIMIT,
   panelFilterFrom,
   panelColumnsSchema,
+  panelViewSchema,
   panelTakesItems,
   panelSortFrom,
   themeOf,
@@ -349,6 +350,8 @@ const panelColumns = {
   colour: panels.colour,
   // The stage list its board draws, or null for none.
   stageListId: panels.stageListId,
+  // Whether it is drawn as a list or a board, or null for a list.
+  view: panels.view,
 };
 
 /**
@@ -361,25 +364,28 @@ const panelColumns = {
  * remember that the stored kind and the read kind are not the same question.
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, ...rest } = row;
+  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
   const filter = panelFilterFrom(filterConditions);
   const sort = panelSortFrom(sortCriteria);
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
   const columns = panelColumnsSchema.safeParse(storedColumns).data ?? null;
   // Likewise a colour this release has no swatch for is None.
   const colour = swatchSchema.safeParse(storedColour).data ?? null;
+  // And a view it cannot read is the list ("Board view: a Panel can only be a list", issue 1896).
+  const view = panelViewSchema.safeParse(storedView).data ?? null;
   return filter === null
-    ? { ...rest, filter: null, sort, columns, colour }
-    : { ...rest, kind: 'filter', filter, sort, columns, colour };
+    ? { ...rest, filter: null, sort, columns, colour, view }
+    : { ...rest, kind: 'filter', filter, sort, columns, colour, view };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view'> & {
   kind: StoredPanelKind;
   filterConditions: string | null;
   sortCriteria: string | null;
   columns: string | null;
   colour: string | null;
+  view: string | null;
 };
 
 /**

@@ -76,6 +76,8 @@ export function firstPanelFor(
     colour: null,
     // No stages until somebody gives it some in its settings.
     stageListId: null,
+    // A list until somebody switches it to a board.
+    view: null,
     createdAt: dashboard.createdAt,
     deletedAt: null,
   };
@@ -164,6 +166,8 @@ export interface PanelRow {
   colour: string | null;
   /** The Workspace's stage list its board draws, or null for none. */
   stageListId: string | null;
+  /** `board`, or null for the list it always was. */
+  view: string | null;
   createdAt: string;
   deletedAt: string | null;
 }
@@ -201,6 +205,7 @@ export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelR
     columns: null,
     colour: null,
     stageListId: null,
+    view: null,
     // The characters as typed, until somebody asks for formatting: it is what
     // costs nothing to draw, and a panel with nothing in it has nothing to
     // format anyway.

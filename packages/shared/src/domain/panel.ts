@@ -571,6 +571,19 @@ export type PanelColumns = z.infer<typeof panelColumnsSchema>;
 export const PANEL_COLUMN_GAP = 24;
 
 /**
+ * How a Panel of items or a Filter is drawn: `list`, or `board` with a column
+ * per stage ("Board view: a Panel can only be a list", issue 1896). Stored as
+ * null for the list, which is what every Panel was.
+ */
+export const panelViewSchema = z.enum(['list', 'board']);
+export type PanelView = z.infer<typeof panelViewSchema>;
+
+/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never a Panel of text. */
+export function panelIsBoard(panel: { kind: PanelKind; view?: PanelView | null | undefined }): boolean {
+  return panel.view === 'board' && panel.kind !== 'text';
+}
+
+/**
  * A Panel, as it is read back. What a Panel *holds* is not here — a filing is
  * its own shape (`filingSchema` below), because an Item can be filed on
  * several Panels at once ("Panels hold the items filed into them, and the
@@ -632,6 +645,13 @@ export const panelSchema = z.object({
    * existed has none.
    */
   stageListId: z.string().nullable().catch(null).optional(),
+  /**
+   * Whether the Panel is drawn as a list or a board, a column per stage ("Board
+   * view: a Panel can only be a list", issue 1896); null is the list every
+   * Panel was. Permissive like `columns`: a copy from before this existed, or
+   * a value this release has never heard of, reads as the list.
+   */
+  view: panelViewSchema.nullable().catch(null).optional(),
 });
 export type Panel = z.infer<typeof panelSchema>;
 

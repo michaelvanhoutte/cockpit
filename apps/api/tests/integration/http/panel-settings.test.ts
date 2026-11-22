@@ -192,6 +192,52 @@ describe('Panels', () => {
     });
   });
 
+  describe('a Panel keeps its view, a list or a board, the same on every device ("Board view: a Panel can only be a list", issue 1896)', () => {
+    it('reads back a board once switched to one, then a list once switched back', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Job search');
+      expect((await panelNow(panelId)).view).toBeNull();
+
+      expect((await settings(panelId, { view: 'board' })).status).toBe(200);
+      expect((await panelNow(panelId)).view).toBe('board');
+
+      expect((await settings(panelId, { view: 'list' })).status).toBe(200);
+      expect((await panelNow(panelId)).view).toBeNull();
+    });
+
+    it('is kept on a Filter as well', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Due soon', 'filter');
+
+      expect((await settings(panelId, { view: 'board' })).status).toBe(200);
+
+      expect(await panelNow(panelId)).toMatchObject({ kind: 'filter', view: 'board' });
+    });
+
+    it('is refused on a Panel of text, which has no rows to draw as columns', async () => {
+      const panelId = await aPanel(await aDashboard(), 'What matters', 'text');
+
+      expect((await settings(panelId, { view: 'board' })).status).toBe(400);
+
+      expect((await panelNow(panelId)).view).toBeNull();
+    });
+
+    it('reads a stored view this release has never heard of as a list', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Job search');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET view = ? WHERE id = ?', 'timeline', panelId));
+
+      expect((await panelNow(panelId)).view).toBeNull();
+    });
+
+    it('is written with the rest of the form, or not at all', async () => {
+      const dashboardId = await aDashboard();
+      await aPanel(dashboardId, 'To read');
+      const panelId = await aPanel(dashboardId, 'Job search');
+
+      expect((await settings(panelId, { name: 'TO READ', view: 'board' })).status).toBe(409);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Job search', view: null });
+    });
+  });
+
   describe('the column choice is written with the rest of the form, or not at all', () => {
     it('leaves the columns as they were when the name is already taken', async () => {
       const dashboardId = await aDashboard();

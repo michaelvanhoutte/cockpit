@@ -896,8 +896,9 @@ describe('Panels', () => {
 
         expect(screen.queryByRole('menuitem', { name: new RegExp(`^${gone}`) })).toBeNull();
         // And the count, so they cannot come back under other words: select
-        // all, settings, sort, colour, move to another dashboard, delete.
-        expect(screen.getAllByRole('menuitem')).toHaveLength(6);
+        // all, settings, sort, show as board, colour, move to another dashboard,
+        // delete.
+        expect(screen.getAllByRole('menuitem')).toHaveLength(7);
       },
     );
   });
@@ -5268,6 +5269,38 @@ describe('Panels', () => {
       await user.click(await screen.findByRole('radio', { name: 'None' }));
 
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_colour', payload: { panelId: 'falcon', colour: null } });
+    });
+  });
+
+  describe('a Panel of items or a Filter switches between list and board from its header ("Board view: a Panel can only be a list", issue 1896)', () => {
+    const region = (panel: string) => screen.getByRole('region', { name: panel });
+    const switchOf = (panelName: string) => within(within(region(panelName)).getByRole('group', { name: 'View' }));
+
+    it('says which view it is in and sends the other when it is pressed', async () => {
+      const { user, mutate } = showBoard({ panels: [aPanel('jobs', 'Job search')] });
+      expect(switchOf('Job search').getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(switchOf('Job search').getByRole('button', { name: 'Board' }));
+
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', view: 'board' } });
+    });
+
+    it('presses the one it is already in without sending anything, and the menu offers the other way', async () => {
+      const { user, mutate } = showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
+      expect(switchOf('Job search').getByRole('button', { name: 'Board' })).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(switchOf('Job search').getByRole('button', { name: 'Board' }));
+      expect(mutate).not.toHaveBeenCalled();
+
+      await choose(user, 'Job search', 'Show as list');
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', view: 'list' } });
+    });
+
+    it('is on a Filter and not on a Panel of text', () => {
+      showBoard({ panels: [{ ...aPanel('due', 'Due soon'), kind: 'filter', filter: { sets: [], groupBy: 'none' } }, aPanelOfText('notes', 'Notes')] });
+
+      expect(within(region('Due soon')).getByRole('group', { name: 'View' })).toBeTruthy();
+      expect(within(region('Notes')).queryByRole('group', { name: 'View' })).toBeNull();
     });
   });
 });

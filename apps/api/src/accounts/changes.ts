@@ -206,6 +206,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANELS_ITEMS_DELETED,
     STAGE_LISTS,
     ITEM_STAGE,
+    PANEL_VIEW,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2494,6 +2495,27 @@ const STAGE_LISTS: Change = {
 const ITEM_STAGE: Change = {
   name: '0120-item-stage',
   statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `stage_id` text' }],
+};
+
+/**
+ * Whether a Panel is drawn as a list or a board ("Board view: a Panel can only
+ * be a list", issue 1896): `panels.view`; `schema.ts` says what it carries.
+ * Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Panel reads as a list, which is what each was.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a board Panel is drawn there as a list, and is a board again when the
+ *   release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANEL_VIEW: Change = {
+  name: '0121-panel-view',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `view` text' }],
 };
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */

@@ -31,6 +31,7 @@ export * from './domain/recurring-item.js';
 export * from './domain/series.js';
 export * from './domain/share.js';
 export * from './domain/panel.js';
+export * from './domain/panel-board.js';
 export * from './domain/panel-contents.js';
 export * from './domain/panel-read.js';
 export * from './domain/rewrite-history.js';

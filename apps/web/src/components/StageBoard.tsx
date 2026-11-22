@@ -1,0 +1,378 @@
+import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  boardColumns,
+  doneOfHeld,
+  holdsItems,
+  isWaiting,
+  itemLabel,
+  itemStatus,
+  orderAfterColumnDrop,
+  pickForColumn,
+  uuidv7,
+} from '@cockpit/shared';
+import type { BoardCard, BoardColumn, Item, Panel, StatusState } from '@cockpit/shared';
+import { useLatestSnapshot, useSendCommand, whyNotDone } from '../api/queries';
+import { useSnapshot } from '../api/useSnapshot';
+import { deviceTimeZone } from '../deviceTimeZone';
+import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
+import { momentWeekdayDayLabel } from '../dateFormat';
+import { filedOrderOnPanel } from '../filing';
+import { fieldWrites } from '../itemFieldCommands';
+import { useOpenItem } from '../itemForm';
+import { useMeasuredWidth } from '../panels/useScreenWidth';
+import { useUnfolded } from '../unfoldedParents';
+import { useUndo } from '../undo';
+
+/**
+ * A Panel drawn as a board ("Board view: a Panel can only be a list", issue
+ * 1896), laid out as the design canvas's *Wide · a board Panel on a row of its
+ * own*: a column per step, a card per Item, grouped on the device from what the
+ * Workspace's read holds (`boardColumns`).
+ *
+ * **Fetched only for a Panel that has been switched to a board**, so a list's
+ * first paint never carries it; the list stands in while it loads.
+ *
+ * **Dragging a card onto a column sends the change that column means** -
+ * `set_started` with or without a stage, `set_started` off, or `set_done` - the
+ * commands every other Status choice sends (`fieldWrites`), drawn at once. A
+ * card dropped among its own column's cards reorders the Panel, as a row dragged
+ * in a list does, and only where the Panel is in manual order.
+ *
+ * **A board too narrow for its columns is the list** until the narrow layouts
+ * land: a column is never drawn under about 160 px.
+ */
+
+/**
+ * The least a column is drawn at, in pixels: the canvas's wide artboard draws
+ * its seven columns 150 to 180 wide across 1280, so it is under the issue's
+ * "about 200" so that the board is drawn on a Panel of that width, not only on
+ * a screen wide enough for seven columns at 200.
+ */
+export const BOARD_COLUMN_MIN_WIDTH = 160;
+const BOARD_GAP = 12;
+const BOARD_PADDING = 12;
+
+/** The type a dragged card is carried under: its own, so no list or Panel mistakes it for a row. */
+const CARD_BEING_DRAGGED = 'application/x-cockpit-card';
+/** The card in the air and the Panel it is on, since a drag's data cannot be read until it is dropped. */
+let inTheAir: { itemId: string; panelId: string } | null = null;
+
+const COLUMN_HEAD =
+  'flex items-baseline gap-1.5 border-b-2 border-accent/25 px-1 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-accent-deep';
+
+export default function StageBoard({
+  panel,
+  workspaceId,
+  rows,
+  sorted,
+  gathered,
+  dashboardFiltered,
+  asList,
+}: {
+  panel: Panel;
+  workspaceId: string;
+  /** What the Panel shows that is open, in its order. */
+  rows: readonly Item[];
+  /** That the Panel goes by a sort, so a card is not dragged to a new place among its column's. */
+  sorted: boolean;
+  /** That the Panel gathers what is filed elsewhere (a Filter), where nothing is reordered. */
+  gathered: boolean;
+  /** That the Dashboard is filtered, which narrows `rows` and leaves nothing to say about what was finished. */
+  dashboardFiltered: boolean;
+  /** The Panel drawn as a list, for a width the columns do not fit. */
+  asList: ReactNode;
+}) {
+  const { data } = useSnapshot(workspaceId);
+  const [measure, width] = useMeasuredWidth();
+  const send = useSendCommand();
+  const latest = useLatestSnapshot();
+  const offerToUndo = useUndo();
+  const [over, setOver] = useState<{ key: string; at: number | null } | null>(null);
+  const now = Date.now();
+
+  // Done holds what was finished in the last day among the Items filed here; a Filter never draws a finished Item.
+  const filedHere = new Set((data?.filings ?? []).filter((filing) => filing.panelId === panel.id).map((filing) => filing.itemId));
+  const finished =
+    gathered || dashboardFiltered
+      ? []
+      : (data?.items ?? [])
+          .filter((item) => item.completedAt !== null && filedHere.has(item.id))
+          .sort((a, b) => Date.parse(b.completedAt!) - Date.parse(a.completedAt!));
+  const columns = boardColumns({
+    panel,
+    panels: data?.panels ?? [],
+    stageLists: data?.stageLists,
+    rows,
+    finished,
+    items: data?.items ?? [],
+    children: data?.children ?? [],
+    now,
+  });
+
+  const needs = columns.length * BOARD_COLUMN_MIN_WIDTH + (columns.length - 1) * BOARD_GAP + 2 * BOARD_PADDING;
+  const fits = width === null || width >= needs;
+  const reorderable = !sorted && !gathered;
+
+  const envelopeFor = (itemId: string) => () => ({
+    commandId: uuidv7(),
+    issuedAt: new Date().toISOString(),
+    workspaceId,
+    itemId,
+  });
+
+  /** A card dropped on a column other than its own: the change that column means. */
+  const moveTo = (item: Item, column: BoardColumn) => {
+    const pick = pickForColumn(column);
+    if (pick === null) return;
+    const from: StatusState = {
+      status: itemStatus(item),
+      started: item.startedAt !== null,
+      waiting: item.waitingSince !== null,
+      stage: item.stageId,
+    };
+    const writes = fieldWrites('status', envelopeFor(item.id), pick, from, deviceTimeZone() ?? 'UTC');
+    if (writes.length === 0) return;
+    const sent = writes.map((write) => send(write.command));
+    const answered = Promise.all(sent);
+    answered.catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${column.name}. ${whyNotDone(failure)}` }),
+    );
+    if (column.kind === 'done') {
+      // The way back, offered at the drop as finishing from a row offers it.
+      offerToUndo({
+        what: `“${itemLabel(item)}” marked done`,
+        unlessRefused: answered,
+        undo: () =>
+          send({
+            name: 'set_done',
+            payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, done: false },
+          }),
+      });
+    }
+  };
+
+  /** A card dropped among its own column's cards on a Panel in manual order: the Panel's order changes. */
+  const reorder = async (item: Item, column: BoardColumn, at: number) => {
+    const snapshot = await latest(workspaceId);
+    const before = filedOrderOnPanel(snapshot.filings, panel.id);
+    const order = orderAfterColumnDrop(
+      before,
+      item.id,
+      column.cards.map((card) => card.item.id),
+      at,
+    );
+    if (order.join() === before.join()) return;
+    const answer = send({
+      name: 'add_item_to_panel',
+      payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, panelId: panel.id, order },
+    });
+    offerToUndo({
+      what: `“${itemLabel(item)}” moved in ${panel.name}`,
+      unlessRefused: answer,
+      undo: () =>
+        send({
+          name: 'add_item_to_panel',
+          payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, panelId: panel.id, order: before },
+        }),
+    });
+  };
+
+  /** Which gap among a column's cards the pointer is over, counted without the card in the air. */
+  const gapIn = (list: HTMLElement, y: number, itemId: string): number => {
+    const middles = [...list.querySelectorAll<HTMLElement>('[data-card]')]
+      .filter((card) => card.dataset.card !== itemId)
+      .map((card) => {
+        const box = card.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+    return middles.filter((middle) => y > middle).length;
+  };
+
+  const dropOn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
+    const carried = inTheAir;
+    inTheAir = null;
+    setOver(null);
+    if (!carried || carried.panelId !== panel.id || column.kind === 'unsupported') return;
+    event.preventDefault();
+    const home = columns.find((one) => one.cards.some((card) => card.item.id === carried.itemId));
+    const item = home?.cards.find((card) => card.item.id === carried.itemId)?.item;
+    if (!home || !item) return;
+    if (home.key !== column.key) return moveTo(item, column);
+    if (!reorderable) return;
+    void reorder(item, column, gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, item.id));
+  };
+
+  const overColumn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
+    if (!inTheAir || inTheAir.panelId !== panel.id || column.kind === 'unsupported') return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const within = column.cards.some((card) => card.item.id === inTheAir!.itemId);
+    const at =
+      within && reorderable
+        ? gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, inTheAir.itemId)
+        : null;
+    if (over?.key !== column.key || over.at !== at) setOver({ key: column.key, at });
+  };
+
+  return (
+    <div ref={measure} className="h-full min-h-0">
+      {fits ? (
+        <div
+          role="group"
+          aria-label={`${panel.name} as a board`}
+          data-board={panel.id}
+          className="grid h-full min-h-40 items-stretch"
+          style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`, gridTemplateRows: 'minmax(0, 1fr)', gap: BOARD_GAP, padding: BOARD_PADDING }}
+        >
+          {columns.map((column) => (
+            <section
+              key={column.key}
+              aria-label={column.name}
+              data-column={column.key}
+              onDragOver={(event) => overColumn(column, event)}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === column.key ? null : now));
+              }}
+              onDrop={(event) => dropOn(column, event)}
+              className={`flex min-h-0 min-w-0 flex-col gap-2 rounded-sm ${over?.key === column.key && over.at === null ? 'outline-2 outline-dashed outline-accent' : ''}`}
+            >
+              <div className={column.kind === 'unsupported' ? `${COLUMN_HEAD} !border-over/40 !text-over-ink` : COLUMN_HEAD}>
+                <h4 className="min-w-0 truncate">{column.name}</h4>
+                <span className="text-[11px] font-medium tracking-normal text-ink-faint">{column.cards.length}</span>
+              </div>
+              {column.kind === 'done' && <p className="px-1 text-[11px] text-ink-faint">Last day</p>}
+              {column.kind === 'unsupported' && <p className="px-1 text-[11px] text-ink-faint">Not a stage of this Panel</p>}
+              <ul data-cards className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-0.5">
+                {column.cards.map((card, at) => (
+                  <Card
+                    key={card.item.id}
+                    card={card}
+                    panelId={panel.id}
+                    done={column.kind === 'done'}
+                    lineAbove={over?.key === column.key && over.at === at}
+                    onDragEnd={() => {
+                      inTheAir = null;
+                      setOver(null);
+                    }}
+                  />
+                ))}
+                {over?.key === column.key && over.at !== null && over.at >= column.cards.filter((card) => card.item.id !== inTheAir?.itemId).length && (
+                  <li aria-hidden="true" className="h-0.5 shrink-0 rounded bg-accent" />
+                )}
+                {column.cards.length === 0 && column.kind !== 'unsupported' && (
+                  <li className="rounded-md border-[1.5px] border-dashed border-shade/25 px-2 py-3.5 text-center text-xs text-ink-faint">
+                    Drop an item here
+                  </li>
+                )}
+              </ul>
+            </section>
+          ))}
+        </div>
+      ) : (
+        asList
+      )}
+    </div>
+  );
+}
+
+/** One card: the title that opens the Item, what it has where it is Unsupported, its wait and due date, and its children. */
+function Card({
+  card,
+  panelId,
+  done,
+  lineAbove,
+  onDragEnd,
+}: {
+  card: BoardCard;
+  panelId: string;
+  done: boolean;
+  lineAbove: boolean;
+  onDragEnd: () => void;
+}) {
+  const { item, has, children } = card;
+  const open = useOpenItem();
+  const { unfolded, toggle } = useUnfolded(item.id);
+  const deadline = deadlineOf(item.dueDate, Date.now());
+  const dueText = dueDateLabel(item.dueDate);
+  const holds = holdsItems(item);
+  const dragging = useRef(false);
+  return (
+    <>
+      {lineAbove && <li aria-hidden="true" className="-mb-1 h-0.5 shrink-0 rounded bg-accent" />}
+      <li
+        data-card={item.id}
+        draggable
+        onDragStart={(event) => {
+          dragging.current = true;
+          inTheAir = { itemId: item.id, panelId };
+          event.dataTransfer.setData(CARD_BEING_DRAGGED, item.id);
+          event.dataTransfer.setData('text/plain', itemLabel(item));
+          event.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => {
+          dragging.current = false;
+          onDragEnd();
+        }}
+        className={`flex cursor-grab flex-col gap-1.5 rounded-md bg-surface px-2.5 py-2 shadow-sm ring-1 ring-shade/10 ${done ? 'opacity-70' : ''}`}
+      >
+        {has && <p className="text-[11px] font-medium text-over-ink">{has}</p>}
+        <button
+          type="button"
+          onClick={() => open(item.id)}
+          className="text-left text-[13px] leading-snug font-medium text-ink-strong hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {itemLabel(item)}
+        </button>
+        {(isWaiting(item) || dueText) && (
+          <div className="flex flex-wrap items-center gap-1">
+            {isWaiting(item) && item.waitingSince && (
+              <span className="rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
+                Waiting since {momentWeekdayDayLabel(item.waitingSince)}
+              </span>
+            )}
+            {dueText && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${deadline ? DEADLINE_PILLS[deadline.level] : 'border border-due text-due-ink'}`}
+              >
+                {deadline ? deadline.label : `Due ${dueText}`}
+              </span>
+            )}
+          </div>
+        )}
+        {holds && (
+          <div className="text-xs text-ink-soft">
+            <button
+              type="button"
+              aria-expanded={unfolded}
+              aria-label={`${unfolded ? 'Fold' : 'Unfold'} ${itemLabel(item)}`}
+              onClick={toggle}
+              className="flex items-center gap-1.5 text-left text-xs text-ink-soft"
+            >
+              <span aria-hidden="true" className="w-3 text-accent-deep">
+                {unfolded ? '▾' : '▸'}
+              </span>
+              {doneOfHeld(item)}
+            </button>
+            {unfolded && (
+              <ul className="mt-1 flex flex-col gap-1">
+                {children.map((child) => (
+                  <li key={child.id} className="flex flex-wrap items-baseline gap-1.5 pl-4 text-xs text-ink">
+                    <button type="button" onClick={() => open(child.id)} className="text-left hover:underline">
+                      {itemLabel(child)}
+                    </button>
+                    {isWaiting(child) && child.waitingSince && (
+                      <span className="rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
+                        Waiting since {momentWeekdayDayLabel(child.waitingSince)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </li>
+    </>
+  );
+}

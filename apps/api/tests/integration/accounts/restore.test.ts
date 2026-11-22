@@ -488,14 +488,14 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0120-item-stage` adds each Item's stage ("Board view: an Item's step in a process can't be recorded", issue 1895);
+    // `0121-panel-view` adds each Panel's view ("Board view: a Panel can only be a list", issue 1896);
     // the guest's demonstration adds rows only, and only to the guest.
-    items: ['stage_id'],
+    panels: ['view'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0120-item-stage` drops none; the guest's demonstration adds rows only.
+    // `0121-panel-view` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
