@@ -11,7 +11,7 @@ import {
 } from '@cockpit/shared';
 
 /**
- * A Dashboard filter: six conditions, all of which must hold, narrowing what
+ * A Dashboard filter: seven conditions, all of which must hold, narrowing what
  * the Panels of items and Filter panels already on one Dashboard show
  * ("Filter a dashboard by priority, due date, text and attachments", issue 633).
  *
@@ -57,9 +57,10 @@ function parseFilter(raw: string | null): DashboardFilter {
   try {
     const read: unknown = JSON.parse(raw);
     if (typeof read !== 'object' || read === null) return NO_DASHBOARD_FILTER;
-    const { statuses, priorities, due, text, attachments, agentRunning } = read as Record<string, unknown>;
+    const { statuses, priorities, due, text, attachments, agentRunning, waiting } = read as Record<string, unknown>;
     const dueRead = due as { window?: unknown; orOverdue?: unknown } | null | undefined;
     return {
+      // A stored `waiting` among the statuses, from when Waiting for reply was one, is left out: the others still apply.
       statuses: Array.isArray(statuses) ? ITEM_STATUSES.filter((choice) => statuses.includes(choice)) : [],
       priorities: Array.isArray(priorities)
         ? PRIORITY_CHOICES.filter((choice) => priorities.includes(choice))
@@ -73,6 +74,7 @@ function parseFilter(raw: string | null): DashboardFilter {
       text: typeof text === 'string' ? text : '',
       attachments: ATTACHMENT_CHOICES.find((choice) => choice === attachments) ?? 'any',
       agentRunning: agentRunning === true,
+      waiting: waiting === true,
     };
   } catch {
     return NO_DASHBOARD_FILTER;

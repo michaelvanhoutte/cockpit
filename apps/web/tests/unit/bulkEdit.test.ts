@@ -7,6 +7,7 @@ import {
   editSeveral,
   putBack,
   saysWhatWasNot,
+  stopWaitingSeveral,
   undismissSeveral,
   whatWasDismissed,
   sharedValue,
@@ -225,16 +226,16 @@ describe('Selection', () => {
       expect(summary(refusing.sent)).toEqual(['set_priority:a', 'set_priority:b']);
     });
 
-    it('says how far it got when an Item it reaches was waiting for a reply, which cannot be put back', async () => {
+    it('puts back a waiting Item’s status like any other, since a status change never touched its wait', async () => {
       const { sent, sending } = aSender();
       const waiting = anItem('b', { waitingSince: '2026-10-01T09:00:00.000Z' });
       const { changed } = await edit(sending, [anItem('a'), waiting, anItem('c')], 'status', 'in_progress');
       sent.length = 0;
 
-      await expect(putBack(sending, 'status', changed)).rejects.toThrow(
-        '1 of 3 put back, the rest still changed. A wait for a reply cannot be put back.',
-      );
-      expect(summary(sent)).toEqual(['set_started:a']);
+      await putBack(sending, 'status', changed);
+
+      expect(summary(sent)).toEqual(['set_started:a', 'set_started:b', 'set_started:c']);
+      expect(sent.map((c) => (c.payload as { started: boolean }).started)).toEqual([false, false, false]);
     });
 
     it('puts a finished Item back to what it was, naming the run Done ended', async () => {
@@ -377,4 +378,31 @@ describe('Selection', () => {
     });
   });
 
+
+  describe('Stop waiting ends the wait on the picked Items that have one, and sends nothing for the rest', () => {
+    it('sends one stop_waiting for each waiting Item, in the order picked, finished waits not counting', async () => {
+      const { sent, sending } = aSender();
+      const waiting = { waitingSince: '2026-10-01T09:00:00.000Z' };
+      const items = [anItem('a', waiting), anItem('b'), anItem('c', { ...waiting, startedAt: '2026-10-02T09:00:00.000Z' })];
+
+      const { changed, refused } = await stopWaitingSeveral(sending, { items, onProgress: () => {} });
+
+      expect(summary(sent)).toEqual(['stop_waiting:a', 'stop_waiting:c']);
+      expect(changed.map((c) => c.item.id)).toEqual(['a', 'c']);
+      expect(refused).toEqual([]);
+    });
+
+    it('records a refusal against its Item and goes on with the rest', async () => {
+      const { sending } = aSender({ a: 'refused' });
+      const waiting = { waitingSince: '2026-10-01T09:00:00.000Z' };
+
+      const { changed, refused } = await stopWaitingSeveral(sending, {
+        items: [anItem('a', waiting), anItem('b', waiting)],
+        onProgress: () => {},
+      });
+
+      expect(changed.map((c) => c.item.id)).toEqual(['b']);
+      expect(refused.map((r) => [r.item.id, r.why])).toEqual([['a', 'That item is locked.']]);
+    });
+  });
 });

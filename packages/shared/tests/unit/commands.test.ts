@@ -288,16 +288,26 @@ describe('Panels', () => {
       expect(read?.sets).toEqual([[conditions]]);
     });
 
-    it('keeps a Filter saved before Waiting for reply was a Status value exactly as it was, and takes the new value beside the old ones', () => {
-      const before: FilterCondition = { field: 'status', values: ['to_do', 'in_progress'] };
-      const after: FilterCondition = { field: 'status', values: ['to_do', 'in_progress', 'waiting'] };
+    it('keeps a Waiting condition, is and is not, through the schema, the stored text and the read', () => {
+      const conditions: FilterCondition[] = [{ field: 'waiting' }, { field: 'status', values: ['to_do'] }];
+      const saved = save(conditions);
+      expect(saved.success).toBe(true);
+      if (!saved.success) return;
+      expect(panelFilterFrom(panelFilterAsStored(saved.data.sets, saved.data.groupBy))?.sets).toEqual([[conditions]]);
 
-      for (const condition of [before, after]) {
-        const saved = save([condition]);
-        expect(saved.success).toBe(true);
-        if (!saved.success) return;
-        expect(panelFilterFrom(panelFilterAsStored(saved.data.sets, saved.data.groupBy))?.sets).toEqual([[[condition]]]);
-      }
+      const isNot: FilterCondition[] = [{ field: 'waiting', exclude: true }];
+      const savedNot = save(isNot);
+      expect(savedNot.success).toBe(true);
+      if (!savedNot.success) return;
+      expect(panelFilterFrom(panelFilterAsStored(savedNot.data.sets, savedNot.data.groupBy))?.sets).toEqual([[isNot]]);
+    });
+
+    it('reads a Filter stored with Waiting for reply as a Status value with that value left out and its other values kept', () => {
+      const stored = '{"sets":[[[{"field":"status","values":["to_do","waiting"]},{"field":"priority","values":["high"]}]]]}';
+
+      expect(panelFilterFrom(stored)?.sets).toEqual([
+        [[{ field: 'status', values: ['to_do'] }, { field: 'priority', values: ['high'] }]],
+      ]);
     });
 
     it('refuses a Status value of Done, which a Filter never draws', () => {

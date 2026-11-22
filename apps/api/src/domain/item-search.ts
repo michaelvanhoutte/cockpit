@@ -1,5 +1,6 @@
 import {
   NO_DASHBOARD_FILTER,
+  isWaiting,
   itemStatus,
   matchesDashboardFilter,
   needleOf,
@@ -45,7 +46,8 @@ export interface ItemSearch {
   includeDone: boolean;
   /** Case-insensitive, over the title, description, next action and sender; null or blank for any. */
   text: string | null;
-  status: ItemStatus | null;
+  /** `waiting` is not a status but is still asked for here, as the app connected over MCP has always asked it, until `find_items` gains its own filter (issue 1898). */
+  status: ItemStatus | 'waiting' | null;
   priority: PriorityChoice | null;
   due: { window: DueWindow; orOverdue: boolean } | null;
   /** The day the due conditions count from. */
@@ -70,6 +72,8 @@ export interface FoundItem {
   description: string | null;
   nextAction: string | null;
   status: ItemStatus;
+  /** Waiting for a reply, beside the status. */
+  waiting: boolean;
   priority: Item['priority'];
   dueDate: string | null;
   sender: string | null;
@@ -104,7 +108,8 @@ export function meetsSearch(item: Item, search: ItemSearch): boolean {
   return matchesDashboardFilter(
     {
       ...NO_DASHBOARD_FILTER,
-      statuses: search.status ? [search.status] : [],
+      statuses: search.status && search.status !== 'waiting' ? [search.status] : [],
+      waiting: search.status === 'waiting',
       priorities: search.priority ? [search.priority] : [],
       due: search.due,
     },
@@ -152,6 +157,7 @@ export function foundItem(item: Item, places: string[], attachments: FoundAttach
     description: item.description,
     nextAction: item.nextAction,
     status: itemStatus(item),
+    waiting: isWaiting(item),
     priority: item.priority,
     dueDate: item.dueDate,
     sender: item.sender,

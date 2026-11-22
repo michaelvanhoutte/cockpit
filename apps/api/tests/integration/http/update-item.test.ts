@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { env, applyD1Migrations } from 'cloudflare:test';
-import { itemHasOpenReadings, itemStatus, type Filing, type FinishedItems, type Item, type ServerEvent } from '@cockpit/shared';
+import { isWaiting, itemHasOpenReadings, itemStatus, type Filing, type FinishedItems, type Item, type ServerEvent } from '@cockpit/shared';
 import {
   ACCOUNT_NAME,
   DASHBOARD_ID,
@@ -225,7 +225,8 @@ describe('MCP connections', () => {
       const after = await read(itemId);
       expect(after.dueDate).toBe('2026-10-27');
       expect(after.waitingSince).toBe('2026-10-19T23:30:00.000Z');
-      expect(itemStatus(after)).toBe('waiting');
+      expect(isWaiting(after)).toBe(true);
+      expect(itemStatus(after)).toBe('to_do');
     });
 
     it('counts on UTC where no capture ever carried a time zone', async () => {
@@ -238,6 +239,22 @@ describe('MCP connections', () => {
 
       expect(waited.isError).toBeFalsy();
       expect((await read(itemId)).dueDate).toBe('2026-10-26');
+    });
+
+    it('reopens a finished Item that kept its wait, even when the due date is already the one the wait gives', async () => {
+      const { token } = await connected();
+      const itemId = await anItem('Wait on Bart');
+      await updateItem(token, { id: itemId, status: 'waiting', days: 3 });
+      await updateItem(token, { id: itemId, status: 'done' });
+      expect((await read(itemId)).completedAt).not.toBeNull();
+
+      const again = await updateItem(token, { id: itemId, status: 'waiting', days: 3 });
+
+      expect(again.isError).toBeFalsy();
+      expect(textOf(again)).not.toContain('already');
+      const reopened = await read(itemId);
+      expect(reopened.completedAt).toBeNull();
+      expect(isWaiting(reopened)).toBe(true);
     });
 
     it('is due on the date given beside the wait, which is written after it', async () => {
@@ -606,7 +623,7 @@ describe('MCP connections', () => {
 
       expect(said.isError).toBeFalsy();
       const waiting = (await snapshot()).items.find((item) => item.capturedMessage === 'Waiting on Bart')!;
-      expect(itemStatus(waiting)).toBe('waiting');
+      expect(isWaiting(waiting)).toBe(true);
       const due = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
       expect(waiting.dueDate).toBe(due);
     });

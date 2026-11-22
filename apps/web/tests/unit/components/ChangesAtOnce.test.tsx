@@ -291,7 +291,7 @@ async function chooseStatus(user: ReturnType<typeof userEvent.setup>, title: str
   (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
   await user.keyboard('{ArrowRight}');
   await screen.findAllByRole('menuitemradio');
-  for (let step = 0; step < ['To do', 'In progress', 'Waiting for reply', 'Done'].indexOf(state); step += 1) await user.keyboard('{ArrowDown}');
+  for (let step = 0; step < ['To do', 'In progress', 'Done'].indexOf(state); step += 1) await user.keyboard('{ArrowDown}');
   await user.keyboard('{Enter}');
 }
 

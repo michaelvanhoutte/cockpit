@@ -180,7 +180,7 @@ export const itemSchema = z.object({
   completedAt: z.iso.datetime().nullable(),
   /** When work on this started, cleared by going back to To do and kept by finishing with it ("Mark an item In progress, and see since when", issue 568). See `itemStatus`. */
   startedAt: z.iso.datetime().nullable(),
-  /** When this first started waiting for a reply, cleared by To do and In progress and kept by finishing with it and by waiting again ("Set an Item Waiting for reply, and wait again after chasing", issue 1463). See `itemStatus`. A default, so a saved read from before it still draws. */
+  /** When this first started waiting for a reply: kept by every status change, by Done and by waiting again, and ended only by *Stop waiting* or their reply ("Set an Item Waiting for reply, and wait again after chasing", issue 1463; "Board view: setting an Item waiting takes it out of In progress", issue 1893). See `isWaiting`. A default, so a saved read from before it still draws. */
   waitingSince: z.iso.datetime().nullable().default(null),
   priority: prioritySchema.nullable(),
   /** When the person first set or cleared `priority` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a priority you say when you capture", issue 1076). */
@@ -265,23 +265,32 @@ export function itemHasOpenReadings(item: Pick<Item, 'readings' | 'textsSettledA
   return item.textsSettledAt === null && !!item.readings && item.readings.length > 0;
 }
 
-/** The four things an Item can be, in the order they are offered ("Mark an item In progress, and see since when", issue 568; "Set an Item Waiting for reply", issue 1463). */
-export const ITEM_STATUSES = ['to_do', 'in_progress', 'waiting', 'done'] as const;
+/** The three things an Item can be, in the order they are offered ("Mark an item In progress, and see since when", issue 568). Waiting is a flag beside them (`isWaiting`), not a fourth. */
+export const ITEM_STATUSES = ['to_do', 'in_progress', 'done'] as const;
 export const itemStatusSchema = z.enum(ITEM_STATUSES);
 export type ItemStatus = z.infer<typeof itemStatusSchema>;
 
 /**
- * An Item's status, worked out from its three times rather than stored as a
- * fourth ("Mark an item In progress, and see since when", issue 568): finished
- * with wins, then waiting, then started. Finishing with it leaves the other two
- * alone, which is what lets undoing Done return to the status it was marked
- * done from - To do, In progress or Waiting for reply.
+ * An Item's status, worked out from its finish and its start rather than
+ * stored ("Mark an item In progress, and see since when", issue 568): finished
+ * with wins, then started. Finishing with it leaves the start alone, which is
+ * what lets undoing Done return to To do or In progress. **Waiting is read
+ * beside it** (`isWaiting`) and never changes it ("Board view: setting an Item
+ * waiting takes it out of In progress", issue 1893).
  */
-export function itemStatus(item: Pick<Item, 'startedAt' | 'completedAt' | 'waitingSince'>): ItemStatus {
+export function itemStatus(item: Pick<Item, 'startedAt' | 'completedAt'>): ItemStatus {
   if (item.completedAt) return 'done';
-  if (item.waitingSince) return 'waiting';
   if (item.startedAt) return 'in_progress';
   return 'to_do';
+}
+
+/**
+ * Whether an Item is waiting for a reply, as a flag beside its status: any open
+ * Item can be. A finished Item is not shown as waiting, though Done keeps the
+ * wait, so undoing Done brings it back.
+ */
+export function isWaiting(item: Pick<Item, 'completedAt' | 'waitingSince'>): boolean {
+  return !item.completedAt && !!item.waitingSince;
 }
 
 /**

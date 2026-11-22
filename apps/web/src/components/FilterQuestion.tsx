@@ -10,6 +10,7 @@ import {
   statusValuesOf,
   type Dashboard,
   type DueCondition,
+  type WaitingCondition,
   type DueWindow,
   type FilterCondition,
   type FilterGrouping,
@@ -364,7 +365,7 @@ function AddMenu({
 }
 
 /** The fields a condition can be about, in the order the add menus offer them. */
-const FIELD_ORDER: readonly FilterCondition['field'][] = ['dueDate', 'priority', 'panel', 'dashboard', 'status', 'agent'];
+const FIELD_ORDER: readonly FilterCondition['field'][] = ['dueDate', 'priority', 'panel', 'dashboard', 'status', 'waiting', 'agent'];
 
 /** What each field is called on the add menus and beside its row. */
 const FIELD_LABELS: Record<FilterCondition['field'], string> = {
@@ -373,6 +374,7 @@ const FIELD_LABELS: Record<FilterCondition['field'], string> = {
   panel: 'Panel',
   dashboard: 'Dashboard',
   status: 'Status',
+  waiting: 'Waiting',
   agent: 'Agent running',
 };
 
@@ -383,6 +385,7 @@ function defaultConditionFor(field: FilterCondition['field']): FilterCondition {
   if (field === 'panel') return { field: 'panel', values: [] };
   if (field === 'dashboard') return { field: 'dashboard', values: [] };
   if (field === 'agent') return { field: 'agent' };
+  if (field === 'waiting') return { field: 'waiting' };
   return { field: 'status', values: ['in_progress'] };
 }
 
@@ -405,6 +408,9 @@ function ConditionRow({
   onRemove: () => void;
 }) {
   if (row.field === 'agent') return <AgentConditionRow at={at} onRemove={onRemove} />;
+  if (row.field === 'waiting') {
+    return <WaitingConditionRow at={at} row={row} onChange={onChange} onRemove={onRemove} />;
+  }
   if (row.field === 'priority') {
     return (
       <ValuesCondition
@@ -457,7 +463,7 @@ function ConditionRow({
         onExclude={(exclude) => onChange(withExclusion(row, exclude))}
         values={statusValuesOf(row)}
         options={STATUS_OPTIONS}
-        onChange={(values) => onChange({ ...row, values: values as ('to_do' | 'in_progress' | 'waiting')[] })}
+        onChange={(values) => onChange({ ...row, values: values as ('to_do' | 'in_progress')[] })}
         onRemove={onRemove}
       />
     );
@@ -490,15 +496,14 @@ function panelOptions(
   );
 }
 
-/** The three statuses a Status card offers - never Done, which a Filter panel does not draw. */
+/** The two statuses a Status card offers - never Done, which a Filter panel does not draw. Waiting is a condition of its own. */
 const STATUS_OPTIONS = [
   { id: 'to_do', label: STATUS_LABELS.to_do },
   { id: 'in_progress', label: STATUS_LABELS.in_progress },
-  { id: 'waiting', label: STATUS_LABELS.waiting },
 ];
 
 /** A values condition with its *is* / *is not* set, writing no `exclude` at all for *is* so a card never saved as *is not* stays as it was stored. */
-function withExclusion<T extends Exclude<FilterCondition, { field: 'dueDate' | 'agent' }>>(row: T, exclude: boolean): T {
+function withExclusion<T extends Exclude<FilterCondition, { field: 'dueDate' | 'agent' | 'waiting' }>>(row: T, exclude: boolean): T {
   const { exclude: _was, ...rest } = row;
   return (exclude ? { ...rest, exclude: true } : rest) as T;
 }
@@ -593,6 +598,36 @@ function AgentConditionRow({ at, onRemove }: { at: number; onRemove: () => void 
   return (
     <div className={ROW}>
       <span className={`${FIELD} sm:col-span-3`}>{FIELD_LABELS.agent}</span>
+      <RemoveButton at={at} onRemove={onRemove} />
+    </div>
+  );
+}
+
+/** A Waiting row: *is* keeps the Items waiting for a reply, *is not* the others, with no values to choose ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
+function WaitingConditionRow({
+  at,
+  row,
+  onChange,
+  onRemove,
+}: {
+  at: number;
+  row: WaitingCondition;
+  onChange: (row: WaitingCondition) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className={ROW}>
+      <span className={`${FIELD}`}>{FIELD_LABELS.waiting}</span>
+      <select
+        value={row.exclude ? 'not' : 'is'}
+        aria-label={`${FIELD_LABELS.waiting} is or is not`}
+        onChange={(event) => onChange(event.target.value === 'not' ? { field: 'waiting', exclude: true } : { field: 'waiting' })}
+        className={OPERATOR}
+      >
+        <option value="is">is</option>
+        <option value="not">is not</option>
+      </select>
+      <span className={`${ACROSS} max-sm:hidden`} />
       <RemoveButton at={at} onRemove={onRemove} />
     </div>
   );

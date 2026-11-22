@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemStatus, type Item } from '@cockpit/shared';
+import { isWaiting, itemStatus, type Item } from '@cockpit/shared';
 import {
   applyConversationTurn,
   applyDropDraft,
@@ -43,88 +43,99 @@ function anItem(overrides: Partial<Item> = {}): Item {
 const WAITING = { waitingSince: '2026-10-05T09:00:00.000Z', updatedAt: '2026-10-05T09:00:00.000Z' };
 
 describe('Triage', () => {
-  describe('who wrote last in a followed conversation decides the Item’s status and replaces its due date', () => {
+  describe('who wrote last in a followed conversation sets the wait and replaces its due date, never the status', () => {
+    const STARTED = { startedAt: '2026-10-05T09:00:00.000Z', updatedAt: '2026-10-05T09:00:00.000Z' };
     it.each([
       {
-        situation: 'their message on an Item waiting for a reply',
-        item: anItem(WAITING),
+        situation: 'their reply on a waiting In progress Item',
+        item: anItem({ ...WAITING, ...STARTED }),
         by: 'them' as const,
-        connectionDays: 5,
-        status: 'to_do',
-        due: '2026-10-12',
+        status: 'in_progress',
+        due: '2026-10-07',
         waitingSince: null,
+        startedAt: STARTED.startedAt,
       },
       {
-        situation: 'their message, the connection giving no days',
+        situation: 'their reply on a waiting To do Item',
         item: anItem(WAITING),
         by: 'them' as const,
-        connectionDays: null,
         status: 'to_do',
-        due: '2026-10-10',
+        due: '2026-10-07',
         waitingSince: null,
+        startedAt: null,
       },
       {
-        situation: 'their message on an Item in progress',
-        item: anItem({ startedAt: '2026-10-05T09:00:00.000Z', updatedAt: '2026-10-05T09:00:00.000Z' }),
+        situation: 'their message on an Item in progress that was not waiting',
+        item: anItem(STARTED),
         by: 'them' as const,
-        connectionDays: null,
-        status: 'to_do',
-        due: '2026-10-10',
+        status: 'in_progress',
+        due: '2026-10-07',
         waitingSince: null,
+        startedAt: STARTED.startedAt,
       },
       {
         situation: 'your message on an Item to do',
         item: anItem(),
         by: 'you' as const,
-        connectionDays: 5,
-        status: 'waiting',
+        status: 'to_do',
         due: '2026-10-10',
         waitingSince: RECORDED,
+        startedAt: null,
+      },
+      {
+        situation: 'your message on an Item in progress, which keeps its start',
+        item: anItem(STARTED),
+        by: 'you' as const,
+        status: 'in_progress',
+        due: '2026-10-10',
+        waitingSince: RECORDED,
+        startedAt: STARTED.startedAt,
       },
       {
         situation: 'your message on an Item already waiting, which keeps waiting from when it started',
         item: anItem({ ...WAITING, dueDate: '2026-10-08' }),
         by: 'you' as const,
-        connectionDays: null,
-        status: 'waiting',
+        status: 'to_do',
         due: '2026-10-10',
         waitingSince: WAITING.waitingSince,
+        startedAt: null,
       },
       {
         situation: 'a message on an Item whose due date you set',
         item: anItem({ dueDate: '2026-12-24', dueDateSetAt: '2026-10-05T09:00:00.000Z', dueDateChosenAt: '2026-10-05T09:00:00.000Z', updatedAt: '2026-10-05T09:00:00.000Z' }),
         by: 'them' as const,
-        connectionDays: 2,
         status: 'to_do',
-        due: '2026-10-09',
+        due: '2026-10-07',
         waitingSince: null,
+        startedAt: null,
       },
-    ])('$situation: $status, due $due', ({ item, by, connectionDays, status, due, waitingSince }) => {
-      const dueDate = turnDueDate(by, RECORDED, BRUSSELS, { connectionDays, followUpDays: 3 });
+    ])('$situation: $status, due $due', ({ item, by, status, due, waitingSince, startedAt }) => {
+      const dueDate = turnDueDate(by, RECORDED, BRUSSELS, 3);
 
       const after = applyConversationTurn(item, { by, recordedAt: RECORDED }, dueDate)!;
 
-      expect({ status: itemStatus(after), due: after.dueDate, waitingSince: after.waitingSince }).toEqual({
+      expect({ status: itemStatus(after), due: after.dueDate, waitingSince: after.waitingSince, startedAt: after.startedAt }).toEqual({
         status,
         due,
         waitingSince,
+        startedAt,
       });
       expect(after.dueDateSetAt).toBe(RECORDED);
     });
 
     // Issue 1760: your message waits only where someone else is on the conversation.
     it.each([
-      { situation: 'your message on a conversation nobody else is on', by: 'you' as const, othersOnIt: false, status: 'to_do', due: '2026-10-12' },
-      { situation: 'your message on a conversation someone else is on', by: 'you' as const, othersOnIt: true, status: 'waiting', due: '2026-10-10' },
-      { situation: 'your message, the source not saying who else is on it', by: 'you' as const, othersOnIt: undefined, status: 'waiting', due: '2026-10-10' },
-      { situation: 'their message on a conversation nobody else is on', by: 'them' as const, othersOnIt: false, status: 'to_do', due: '2026-10-12' },
-    ])('$situation: $status, due $due', ({ by, othersOnIt, status, due }) => {
+      { situation: 'your message on a conversation nobody else is on', by: 'you' as const, othersOnIt: false, waiting: false, due: '2026-10-07' },
+      { situation: 'your message on a conversation someone else is on', by: 'you' as const, othersOnIt: true, waiting: true, due: '2026-10-10' },
+      { situation: 'your message, the source not saying who else is on it', by: 'you' as const, othersOnIt: undefined, waiting: true, due: '2026-10-10' },
+      { situation: 'their message on a conversation nobody else is on', by: 'them' as const, othersOnIt: false, waiting: false, due: '2026-10-07' },
+    ])('$situation: waiting $waiting, due $due', ({ by, othersOnIt, waiting, due }) => {
       const counted = turnCountsAs(by, othersOnIt);
-      const dueDate = turnDueDate(counted, RECORDED, BRUSSELS, { connectionDays: 5, followUpDays: 3 });
+      const dueDate = turnDueDate(counted, RECORDED, BRUSSELS, 3);
 
-      const after = applyConversationTurn(anItem(WAITING), { by: counted, recordedAt: RECORDED }, dueDate)!;
+      const after = applyConversationTurn(anItem(), { by: counted, recordedAt: RECORDED }, dueDate)!;
 
-      expect({ status: itemStatus(after), due: after.dueDate }).toEqual({ status, due });
+      expect({ waiting: isWaiting(after), due: after.dueDate }).toEqual({ waiting, due });
     });
 
     it.each([
@@ -143,7 +154,7 @@ describe('Triage', () => {
       const after = applyConversationTurn(item, { by: 'them', recordedAt: RECORDED }, '2026-10-10')!;
 
       expect({ status: itemStatus(after), due: after.dueDate, updatedAt: after.updatedAt }).toEqual({
-        status: 'to_do',
+        status: 'in_progress',
         due: '2026-10-10',
         updatedAt: ahead,
       });
@@ -151,8 +162,8 @@ describe('Triage', () => {
 
     it('counts the days from the day on the account’s own calendar, not the UTC one', () => {
       // 23:30 in Brussels on the 7th is already the 8th there.
-      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', BRUSSELS, { connectionDays: null, followUpDays: 3 })).toBe('2026-10-11');
-      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', [], { connectionDays: null, followUpDays: 3 })).toBe('2026-10-10');
+      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', BRUSSELS, 3)).toBe('2026-10-11');
+      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', [], 3)).toBe('2026-10-10');
     });
   });
 
@@ -164,7 +175,7 @@ describe('Triage', () => {
     it.each([
       { situation: 'to do', item: anItem(), back: 'to_do' },
       { situation: 'in progress', item: anItem(STARTED), back: 'in_progress' },
-      { situation: 'waiting for a reply', item: anItem(WAITING), back: 'waiting' },
+      { situation: 'waiting for a reply, still waiting while drafting', item: anItem(WAITING), back: 'to_do' },
     ])('an Item $situation goes In progress, and comes back $back', ({ item, back }) => {
       const before = statusBeforeDraftIn(statusBeforeDraftOf(item, true))!;
 
@@ -185,7 +196,8 @@ describe('Triage', () => {
 
     it.each([
       { situation: 'set To do by hand meanwhile', change: { startedAt: null } },
-      { situation: 'set Waiting for reply meanwhile', change: { waitingSince: PUT_BACK } },
+      { situation: 'taken off waiting meanwhile', change: { waitingSince: null } },
+      { situation: 'waited on again meanwhile, a new wait', change: { waitingSince: PUT_BACK } },
       { situation: 'done meanwhile', change: { completedAt: PUT_BACK } },
       { situation: 'dismissed meanwhile', change: { deletedAt: PUT_BACK } },
     ])('puts nothing back on an Item $situation', ({ change }) => {

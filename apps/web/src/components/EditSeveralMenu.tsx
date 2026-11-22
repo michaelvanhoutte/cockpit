@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Item, ItemStatus, Priority } from '@cockpit/shared';
+import { isWaiting, type Item, type ItemStatus, type Priority } from '@cockpit/shared';
 import { sharedValue, type BulkField, type BulkValue } from '../bulkEdit';
 import { dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
@@ -14,7 +14,6 @@ const SUBMENU_WIDTH_PX = 176;
 export const STATUS_NAMES: Record<ItemStatus, string> = {
   to_do: 'To do',
   in_progress: 'In progress',
-  waiting: 'Waiting for reply',
   done: 'Done',
 };
 
@@ -50,6 +49,7 @@ export function EditSeveralMenu({
   onPickDate,
   endRuns,
   onEndRuns,
+  onStopWaiting,
   onAddAsChildOf,
   onCombine,
 }: {
@@ -61,6 +61,8 @@ export function EditSeveralMenu({
   /** *End Claude run*: on offer where a picked row has an open run, and saying so where none does. */
   endRuns: { available: boolean; why: string | null };
   onEndRuns: () => void;
+  /** *Stop waiting* on the Status submenu, ending the wait on the picked Items that have one (issue 1893). */
+  onStopWaiting: () => void;
   /** Unavailable while a run is going or a filing is. */
   disabled: boolean;
   /** `name` is what the choice is called, or null for the due date being cleared. */
@@ -118,8 +120,6 @@ export function EditSeveralMenu({
     if (shared.mixed) return 'Mixed';
     const named = choices.find((choice) => choice.value === shared.value)?.name;
     if (named) return named;
-    // A status shared but not offered here - Waiting for reply, which needs its days.
-    if (field === 'status') return STATUS_NAMES[shared.value as ItemStatus];
     if (shared.value === null) return 'None';
     // A due date that is not one of the shortcuts' days.
     return dueDateLabel(shared.value) ?? 'None';
@@ -194,6 +194,11 @@ export function EditSeveralMenu({
                         </DropdownMenu.Item>
                       );
                     })}
+                    {field === 'status' && picked.some(isWaiting) && (
+                      <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>
+                        <span>Stop waiting</span>
+                      </DropdownMenu.Item>
+                    )}
                     {field === 'dueDate' && (
                       <DropdownMenu.Item
                         className={menuItemSplitClass}

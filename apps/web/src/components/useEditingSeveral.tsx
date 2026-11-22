@@ -7,6 +7,7 @@ import {
   editSeveral,
   putBack,
   saysWhatWasNot,
+  stopWaitingSeveral,
   undismissSeveral,
   whatWasChanged,
   whatWasDismissed,
@@ -136,6 +137,24 @@ export function useEditingSeveral({
     }
   };
 
+  /** *Stop waiting*: every picked Item that waits, the others left alone ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
+  const stopWaiting = async () => {
+    if (running.current || filing || picked.length === 0) return;
+    running.current = true;
+    setSaidOf(null);
+    setPickingDate(false);
+    try {
+      const { refused } = await stopWaitingSeveral(sending, {
+        items: inShownOrder(scope, picked),
+        onProgress: (at, of) => setSaving({ at, of }),
+      });
+      refuse(refused, saysWhatWasNot('changed', refused));
+    } finally {
+      running.current = false;
+      setSaving(null);
+    }
+  };
+
   /** *End Claude run*: every picked row with an open run, and the rest left alone (issue 1770). */
   const targets = targetsOf(picked, data?.agentRuns ?? []);
   const endRuns = async () => {
@@ -255,6 +274,7 @@ export function useEditingSeveral({
         onPickDate={() => setPickingDate(true)}
         endRuns={barEntryFor(targets)}
         onEndRuns={() => void endRuns()}
+        onStopWaiting={() => void stopWaiting()}
         onAddAsChildOf={onAddAsChildOf}
         onCombine={onCombine}
       />
