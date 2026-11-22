@@ -72,7 +72,7 @@ export function asStored(draft: Draft, field: Field): string | Priority | Status
   if (field === 'title') return draft.title.trim();
   if (field === 'description') return draft.description.trim() || null;
   if (field === 'nextAction') return asNextAction(draft.nextAction);
-  // The status as picked: a stage's id where it is In progress at one (issue 1895).
+  // The status as picked: a stage's id where it is In progress at one ("Board view: an Item's step in a process can't be recorded", issue 1895).
   if (field === 'status') return pickOf(draft);
   if (field === 'wait') return draft.wait?.days ?? null;
   return draft[field];

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { sharedStageChoices, stageChoicesOf, uuidv7, type Item } from '@cockpit/shared';
 import { useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
@@ -56,6 +56,14 @@ export function useEditingSeveral({
   filing: boolean;
 }) {
   const { data } = useSnapshot(workspaceId);
+  /** The stage choices every picked Item shares ("Board view: an Item's step in a process can't be recorded", issue 1895), worked out once per pick and read rather than on each tick of a run. */
+  const sharedStages = useMemo(() => {
+    const lists = data?.stageLists ?? [];
+    if (lists.length === 0) return [];
+    const ids = new Set(picked.map((item) => item.id));
+    const filings = (data?.filings ?? []).filter((filing) => ids.has(filing.itemId));
+    return sharedStageChoices(picked.map((item) => stageChoicesOf(item.id, filings, data?.panels ?? [], lists)));
+  }, [picked, data?.filings, data?.panels, data?.stageLists]);
   const send = useSendCommand();
   const offerToUndo = useUndo();
 
@@ -270,9 +278,7 @@ export function useEditingSeveral({
       <EditSeveralMenu
         picked={picked}
         stageLists={data?.stageLists}
-        stages={sharedStageChoices(
-          picked.map((item) => stageChoicesOf(item.id, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? [])),
-        )}
+        stages={sharedStages}
         disabled={saving !== null || filing}
         onSet={(field, value, name) => void set(field, value, name)}
         onPickDate={() => setPickingDate(true)}

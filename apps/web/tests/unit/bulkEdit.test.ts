@@ -203,6 +203,7 @@ describe('Selection', () => {
       expect(sent.map((c) => (c.payload as { priority: string | null }).priority)).toEqual(['low', 'normal', null]);
     });
 
+    // "Board view: an Item's step in a process can't be recorded" (issue 1895).
     it('returns Items moved to a stage each to its own stage, or to plain In progress (issue 1895)', async () => {
       const { sent, sending } = aSender();
       const started = { startedAt: '2026-10-01T09:00:00.000Z' };

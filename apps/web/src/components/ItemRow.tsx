@@ -1135,7 +1135,7 @@ export function ItemRow({
             <M.SubContent
               sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX}
               style={{ width: SUBMENU_WIDTH_PX }}
-              className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+              className="z-floating max-h-[60vh] overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
             >
               {statusEntries(M, keyed)}
             </M.SubContent>
@@ -1830,7 +1830,7 @@ export function ItemRow({
                 aria-label="Status"
                 onCloseAutoFocus={keepFocusIfSomethingOpened}
                 style={{ width: SUBMENU_WIDTH_PX }}
-                className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+                className="z-floating max-h-[60vh] overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
               >
                 {statusEntries(ContextMenu)}
               </ContextMenu.Content>

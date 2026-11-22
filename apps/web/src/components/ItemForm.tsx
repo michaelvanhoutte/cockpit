@@ -1388,7 +1388,7 @@ function TheForm({
         field === 'status' && value === 'done' ? data?.agentRuns?.find((run) => run.itemId === itemId)?.id : undefined;
       const { reaches, settled } = startField(field, value, editingRef.current!.was);
       const after = landedAs(field, held.now[field], reaches);
-      // A status goes back as the pick it was, its stage with it (issue 1895).
+      // A status goes back as the pick it was, its stage with it ("Board view: an Item's step in a process can't be recorded", issue 1895).
       const before =
         field === 'wait' ? putBackFrom(editingRef.current!.was) : field === 'status' ? pickOf(held.was) : held.was[field];
       started.push({ field, before, after, ...(endedRunId && { endedRunId }), settled });

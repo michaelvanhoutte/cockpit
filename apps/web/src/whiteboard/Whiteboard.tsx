@@ -88,7 +88,7 @@ interface Ctx {
   childrenOf: (itemId: string) => Item[];
   attachmentIdsOf: (itemId: string) => readonly string[];
   sourceNames: Record<string, string> | undefined;
-  /** The name of the stage an Item is at, or null (issue 1895). */
+  /** The name of the stage an Item is at, or null ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stageNameOf: (item: Item) => string | null;
   now: number;
   unfolded: ReadonlySet<string>;

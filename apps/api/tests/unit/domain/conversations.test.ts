@@ -203,14 +203,12 @@ describe('Triage', () => {
       });
     });
 
-    it('a draft dropped from an Item that was To do takes back a stage chosen while drafting, as To do has none (issue 1895)', () => {
+    it('a draft dropped from an Item that was To do leaves a stage chosen while drafting, the person’s later word (issue 1895)', () => {
       const item = anItem();
       const before = statusBeforeDraftIn(statusBeforeDraftOf(item, true))!;
       const drafting = { ...applyStartDraft(item, CLICKED), stageId: 'stage-interview' };
 
-      const after = applyDropDraft(drafting, before, PUT_BACK)!;
-
-      expect({ status: itemStatus(after), stageId: after.stageId }).toEqual({ status: 'to_do', stageId: null });
+      expect(applyDropDraft(drafting, before, PUT_BACK)).toBeNull();
     });
 
     it('keeps the start of an Item already In progress', () => {

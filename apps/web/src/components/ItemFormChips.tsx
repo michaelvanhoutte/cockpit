@@ -33,7 +33,7 @@ const days: readonly [string, (now: Date) => Day][] = [
 export interface ItemFormChipsProps {
   /** The status picked, a stage's id where it is In progress at one. */
   status: StatusPick;
-  /** The stages Status offers and the name of the one it is at, as on the desk's line (issue 1895). */
+  /** The stages Status offers and the name of the one it is at, as on the desk's line ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stages?: readonly StageGroup[];
   stageName?: string | null;
   priority: Priority | null;
@@ -78,6 +78,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </DropdownMenu.Trigger>
         <MenuContent
           align="start"
+          long
           onCloseAutoFocus={(event) => {
             if (!askingToWait.current) return;
             askingToWait.current = false;

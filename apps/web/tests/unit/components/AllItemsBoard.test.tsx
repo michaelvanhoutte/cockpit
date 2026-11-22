@@ -190,6 +190,7 @@ describe('Inbox', () => {
       expect(finished).toHaveClass('text-ink-faint');
     });
 
+    // "Board view: an Item's step in a process can't be recorded" (issue 1895).
     it('names the stage of an Item In progress at one (issue 1895)', async () => {
       theTable([anItem('staged', { startedAt: '2026-09-11T09:00:00.000Z', stageId: 'stage-interview' })]);
 

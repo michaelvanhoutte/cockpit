@@ -39,7 +39,7 @@ export function ItemFormLine({
 }: {
   /** The status picked, a stage's id where it is In progress at one. */
   status: StatusPick;
-  /** The stages of the Panels the Item is filed on (`stageChoicesOf`), and the name of the one it is at, offered and said as the row's Status does (issue 1895). */
+  /** The stages of the Panels the Item is filed on (`stageChoicesOf`), and the name of the one it is at, offered and said as the row's Status does ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stages?: readonly StageGroup[];
   stageName?: string | null;
   priority: Priority | null;
@@ -73,6 +73,7 @@ export function ItemFormLine({
         </DropdownMenu.Trigger>
         <MenuContent
           align="start"
+          long
           onCloseAutoFocus={(event) => {
             if (!askingToWait.current) return;
             askingToWait.current = false;

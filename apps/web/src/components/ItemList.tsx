@@ -268,7 +268,7 @@ export function ItemList({
       ),
     [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today],
   );
-  /** Each Item's filings, grouped once for the list so a row's stage choices (issue 1895) scan its own, not the Workspace's. */
+  /** Each Item's filings, grouped once for the list so a row's stage choices ("Board view: an Item's step in a process can't be recorded", issue 1895) scan its own, not the Workspace's. */
   const filingsByItem = useMemo(() => {
     const by = new Map<string, Filing[]>();
     for (const filing of data?.filings ?? []) {

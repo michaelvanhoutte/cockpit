@@ -40,7 +40,7 @@ export function BoardCard({
   attachmentIdsOf,
   stageName = null,
 }: {
-  /** The name of the stage it is at, which an In progress card says in place of *In progress* (issue 1895). */
+  /** The name of the stage it is at, which an In progress card says in place of *In progress* ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stageName?: string | null;
   item: Item;
   sourceNames: SourceNames | undefined;

@@ -142,7 +142,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                         {row.title}
                       </button>
                     </td>
-                    {/* The stage an In progress Item is at, where it is at one (issue 1895). */}
+                    {/* The stage an In progress Item is at, where it is at one ("Board view: an Item's step in a process can't be recorded", issue 1895). */}
                     <td className="px-2 py-1.5">
                       {(row.status === 'in_progress' && stageNamed(row.item.stageId, data?.stageLists)) || STATUS_LABELS[row.status]}
                       {row.waiting ? ', waiting' : ''}
