@@ -1,5 +1,4 @@
-import { Component, Suspense, lazy, useRef } from 'react';
-import type { ReactNode } from 'react';
+import { Suspense, lazy, useRef } from 'react';
 import {
   NO_CONDITIONS,
   panelGathers,
@@ -19,6 +18,7 @@ import { swatchInk, swatchTint } from '../panelColour';
 import { saysWhatItShows } from '../filters';
 import { saysHowItIsSorted } from '../sorting';
 import { ItemList } from './ItemList';
+import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { dashboardScope, pickAll } from '../selection';
 import { useOpenCaptureOn } from '../captureOpener';
 import { PanelText } from '../panels/PanelText';
@@ -30,25 +30,8 @@ import {
   NOTHING_MATCHES_YET,
 } from '../whatThingsAre';
 
-/** A Panel switched to a board, fetched only once one is drawn so a list's first paint never carries it ("Board view: a Panel can only be a list", issue 1896). */
+/** A Panel switched to a board, fetched only once one is drawn so a list's first paint never carries it ("Board view: a Panel can only be a list", issue 1896); the list stands in if it does not arrive. */
 const StageBoard = lazy(() => import('./StageBoard'));
-
-/**
- * What a board does when its chunk does not arrive (a tab left open across a
- * deploy, or no connection): the list stands in, so the one chunk that failed
- * does not take the whole Dashboard down with it.
- */
-class WhateverTheBoardDoes extends Component<{ children: ReactNode; fallback: ReactNode }, { broken: boolean }> {
-  state = { broken: false };
-
-  static getDerivedStateFromError() {
-    return { broken: true };
-  }
-
-  render() {
-    return this.state.broken ? this.props.fallback : this.props.children;
-  }
-}
 
 /**
  * One panel on a dashboard: a titled box you can move, resize and rename in
@@ -734,7 +717,7 @@ export function PanelCard({
           <PanelText panel={panel} workspaceId={workspaceId} />
         ) : (
           board ? (
-            <WhateverTheBoardDoes fallback={list}>
+            <WhateverTheQuestionDoes fallback={list}>
               <Suspense fallback={list}>
                 <StageBoard
                   panel={panel}
@@ -746,7 +729,7 @@ export function PanelCard({
                   asList={list}
                 />
               </Suspense>
-            </WhateverTheBoardDoes>
+            </WhateverTheQuestionDoes>
           ) : (
             list
           )

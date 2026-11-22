@@ -55,6 +55,21 @@ import { renderHook } from '@testing-library/react';
  * tests/e2e/panels.test.ts.
  */
 
+/**
+ * A board whose chunk does not arrive, or whose drawing throws: StageBoard is
+ * the real one unless a case says it breaks (`theBoard.breaks`).
+ */
+const theBoard = vi.hoisted(() => ({ breaks: false }));
+vi.mock('../../../src/components/StageBoard', async () => {
+  const actual = await vi.importActual<typeof import('../../../src/components/StageBoard')>('../../../src/components/StageBoard');
+  return {
+    default: (props: React.ComponentProps<typeof actual.default>) => {
+      if (theBoard.breaks) throw new Error('the board did not arrive');
+      return actual.default(props);
+    },
+  };
+});
+
 vi.mock('../../../src/api/queries', async () => {
   const actual = await vi.importActual<typeof import('../../../src/api/queries')>(
     '../../../src/api/queries',
@@ -5294,6 +5309,20 @@ describe('Panels', () => {
 
       await choose(user, 'Job search', 'Show as list');
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', view: 'list' } });
+    });
+
+    it('draws the list where the board does not arrive, rather than taking the Dashboard down', async () => {
+      theBoard.breaks = true;
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
+
+        expect(await screen.findByRole('region', { name: 'Job search' })).toBeTruthy();
+        expect(screen.queryByRole('group', { name: 'Job search as a board' })).toBeNull();
+      } finally {
+        theBoard.breaks = false;
+        quiet.mockRestore();
+      }
     });
 
     it('says why Select all is unavailable on a board, whose cards are not rows to pick', () => {

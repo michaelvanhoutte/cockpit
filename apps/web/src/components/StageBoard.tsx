@@ -224,11 +224,13 @@ export default function StageBoard({
 
   const overColumn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
     if (!inTheAir || inTheAir.panelId !== panel.id || column.kind === 'unsupported') return;
+    const within = column.cards.some((card) => card.item.id === inTheAir!.itemId);
+    // Over its own column where a drop changes nothing (a sorted Panel's, Done): no promise of a move.
+    if (within && (!reorderable || column.kind === 'done')) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    const within = column.cards.some((card) => card.item.id === inTheAir!.itemId);
     const at =
-      within && reorderable && column.kind !== 'done'
+      within
         ? gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, inTheAir.itemId)
         : null;
     if (over?.key !== column.key || over.at !== at) setOver({ key: column.key, at });

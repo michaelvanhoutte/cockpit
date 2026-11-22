@@ -288,7 +288,10 @@ describe('Panels', () => {
       expect(sent()[0]).toMatchObject({ name: 'add_item_to_panel', payload: { itemId: 'a', panelId: 'jobs-panel', order: ['b', 'a'] } });
     });
 
-    it('draws the landing line where the card will land, whichever way it is dragged', async () => {
+    it.each([
+      { way: 'down, past the second card', card: 'First', y: 160, before: 'c' },
+      { way: 'up, between the first and second', card: 'Third', y: 60, before: 'b' },
+    ])('draws the landing line where the card will land when it is dragged $way', async ({ card: dragged, y, before }) => {
       const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
       await showBoard({ rows: three });
       // jsdom has no layout: the cards are put 100 apart, so a pointer at 150 is between the second and third.
@@ -297,14 +300,14 @@ describe('Panels', () => {
       });
       const carried = dataTransfer();
 
-      fireEvent.dragStart(screen.getByRole('button', { name: 'First' }).closest('li')!, { dataTransfer: carried });
+      fireEvent.dragStart(screen.getByRole('button', { name: dragged }).closest('li')!, { dataTransfer: carried });
       // jsdom carries no pointer position through a drag event, so it is put on the event itself.
       const over = createEvent.dragOver(column('To do'), { dataTransfer: carried });
-      Object.defineProperty(over, 'clientY', { value: 160 });
+      Object.defineProperty(over, 'clientY', { value: y });
       fireEvent(column('To do'), over);
 
       const lineBefore = document.querySelector('[data-column="to_do"] li[aria-hidden="true"]')!.nextElementSibling!;
-      expect(lineBefore.getAttribute('data-card')).toBe('c');
+      expect(lineBefore.getAttribute('data-card')).toBe(before);
     });
 
     it('does not reorder Done, which is always newest finished first', async () => {

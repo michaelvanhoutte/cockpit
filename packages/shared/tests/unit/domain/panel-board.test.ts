@@ -159,6 +159,22 @@ describe('Panels', () => {
       expect(columns.find((column) => column.name === 'Done')!.cards[0]!.children.map((child) => child.id)).toEqual(['open-kid']);
     });
 
+    it('keeps an open Item a card when the only Item holding it is not drawn, a finished one older than a day or one inside a card', () => {
+      const stale = finishedAgo('stale-parent', 30);
+      expect(placed(board({ rows: [item('kid')], finished: [stale], children: [{ parentId: 'stale-parent', childId: 'kid', position: 0 }] }))['To do']).toEqual(['kid']);
+
+      const inner = finishedAgo('inner', 3);
+      const columns = board({
+        rows: [item('outer'), item('grandkid')],
+        finished: [inner],
+        children: [
+          { parentId: 'outer', childId: 'inner', position: 0 },
+          { parentId: 'inner', childId: 'grandkid', position: 0 },
+        ],
+      });
+      expect(placed(columns)['To do']).toEqual(['outer', 'grandkid']);
+    });
+
     it('draws a child filed on the Panel inside its parent’s card, never as a card of its own', () => {
       const columns = board({ rows, children });
       expect(placed(columns)).toMatchObject({ 'To do': [], Interview: ['parent'] });

@@ -70,10 +70,15 @@ export function boardColumns(input: BoardInput): BoardColumn[] {
   const stages = (list?.stages ?? []).filter((stage) => !stage.deleted);
   const hasStages = stages.length > 0;
 
-  // Done's cards included, so a child still open under a finished parent is inside the parent's card too.
-  const shown = new Set([...rows, ...finished].map((item) => item.id));
-  // An Item held by an Item this board shows is inside that Item's card.
-  const insideACard = new Set(children.filter((row) => shown.has(row.parentId) && row.parentId !== row.childId).map((row) => row.childId));
+  /** What the Items held by any of `parents` are: inside those Items' cards. */
+  const heldBy = (parents: ReadonlySet<string>) =>
+    new Set(children.filter((row) => parents.has(row.parentId) && row.parentId !== row.childId).map((row) => row.childId));
+  const underRows = heldBy(new Set(rows.map((item) => item.id)));
+  // Done's own cards - the last day's, and not inside a card - hold their open children too, so one is not also a card.
+  const doneCards = finished.filter(
+    (item) => !underRows.has(item.id) && item.completedAt !== null && now - Date.parse(item.completedAt) <= DONE_COLUMN_MS,
+  );
+  const insideACard = heldBy(new Set([...rows, ...doneCards].map((item) => item.id)));
   const cardOf = (item: Item, has: string | null = null): BoardCard => ({
     item,
     has,
@@ -100,9 +105,8 @@ export function boardColumns(input: BoardInput): BoardColumn[] {
       else unsupported.cards.push(cardOf(item, unsupportedSays(item.stageId, stageLists, panels)));
     }
   }
-  for (const item of finished) {
-    if (insideACard.has(item.id) || !item.completedAt || now - Date.parse(item.completedAt) > DONE_COLUMN_MS) continue;
-    column('done').cards.push(cardOf(item));
+  for (const item of doneCards) {
+    if (!insideACard.has(item.id)) column('done').cards.push(cardOf(item));
   }
   return unsupported.cards.length > 0 ? [...columns, unsupported] : columns;
 }
