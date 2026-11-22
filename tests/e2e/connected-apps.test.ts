@@ -57,13 +57,15 @@ async function connectClaude(page: Page, context: BrowserContext, isMobile: bool
   const verifier = `${crypto.randomUUID()}${crypto.randomUUID()}`;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const challenge = Buffer.from(digest).toString('base64url');
-  // The app's own address is answered here, never reached: the browser
+  // The app's own address is somewhere this walk never goes: the browser
   // is sent there with the code, and the code is all the walk needs.
-  await context.route((url) => url.href.startsWith(CALLBACK), (route) => route.fulfill({ contentType: 'text/html', body: '<title>Claude</title>' }));
+  await context.route((url) => url.href.startsWith(CALLBACK), (route) => route.abort());
+  // In a tab of its own, closed once the code is in, so the aborted address never interrupts what the walk opens next.
+  const consent = await context.newPage();
 
   // Not signed in: through the issuer standing in for Google, and back on
   // the consent page rather than in the app.
-  await page.goto(
+  await consent.goto(
     `/oauth/authorize?${new URLSearchParams({
       response_type: 'code',
       client_id: clientId,
@@ -73,15 +75,14 @@ async function connectClaude(page: Page, context: BrowserContext, isMobile: bool
       code_challenge_method: 'S256',
     })}`,
   );
-  await press(page.getByRole('link', { name: addressOf(MICHAEL), exact: true }), isMobile);
-  await expect(page.getByRole('heading', { name: `Allow ${name} to create, read and change items in your Cockpit?` })).toBeVisible();
-  await expect(page.getByText('It can change your items: their title, next action, description, priority, due date, status, the Panels they are filed on and their files')).toBeVisible();
-  const sentBack = page.waitForRequest((request) => request.url().startsWith(CALLBACK));
-  await press(page.getByRole('button', { name: 'Allow' }), isMobile);
+  await press(consent.getByRole('link', { name: addressOf(MICHAEL), exact: true }), isMobile);
+  await expect(consent.getByRole('heading', { name: `Allow ${name} to create, read and change items in your Cockpit?` })).toBeVisible();
+  await expect(consent.getByText('It can change your items: their title, next action, description, priority, due date, status, the Panels they are filed on and their files')).toBeVisible();
+  const sentBack = consent.waitForRequest((request) => request.url().startsWith(CALLBACK));
+  await press(consent.getByRole('button', { name: 'Allow' }), isMobile);
   const code = new URL((await sentBack).url()).searchParams.get('code');
   expect(code).toBeTruthy();
-  // Let the page arrive: the next address this walk opens would otherwise interrupt it, as it did on a phone.
-  await page.waitForURL((url) => url.href.startsWith(CALLBACK));
+  await consent.close();
 
   const traded = await page.request.post('/oauth/token', {
     form: {
