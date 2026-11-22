@@ -75,31 +75,13 @@ export function statusBeforeDraftIn(stored: string | null): StatusBeforeDraft | 
 }
 
 /** The Item's status as a draft's row keeps it; `madeWith` is the title and time of an Item made for the draft (issue 1925). */
-export function statusBeforeDraftOf(
-  item: Item,
-  opened: boolean,
-  madeWith?: { title: string; at: string },
-  carriedTitle?: string,
-): string {
+export function statusBeforeDraftOf(item: Item, opened: boolean, madeWith?: { title: string; at: string }): string {
   return JSON.stringify({
     startedAt: item.startedAt,
     waitingSince: item.waitingSince,
     opened,
     ...(madeWith ? { madeForThisDraft: true, madeWithTitle: madeWith.title, madeAt: madeWith.at } : {}),
-    // A child made for an earlier draft, kept past it: only its title, to be retitled by the first mail sent; never dismissed with this draft (issue 1926).
-    ...(!madeWith && carriedTitle !== undefined ? { madeForThisDraft: false, madeWithTitle: carriedTitle } : {}),
   });
-}
-
-/**
- * Whether an Item is a child *Email in a new child…* made, whose title has not
- * been changed since - what lets a later draft in it still retitle it (issue
- * 1926), though the row that held the marker went with an earlier draft. A
- * made child's texts are settled at its creation instant, which nothing else
- * does; a title set by hand since is logged as `set_title` and ends it.
- */
-export function stillTitledAsMade(item: Pick<Item, 'textsSettledAt' | 'createdAt'>, renamed: () => boolean): boolean {
-  return item.textsSettledAt !== null && item.textsSettledAt === item.createdAt && !renamed();
 }
 
 /**
@@ -142,7 +124,7 @@ export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string
  * settling nor a text correction is written.
  */
 export function madeChildTitledBy(item: Item, before: StatusBeforeDraft | null, subject: string | undefined): string | null {
-  if (!before || before.madeWithTitle === null || item.title !== before.madeWithTitle) return null;
+  if (!before?.madeForThisDraft || item.title !== before.madeWithTitle) return null;
   const title = (subject ?? '').trim();
   return title && title !== item.title ? title : null;
 }
