@@ -106,6 +106,23 @@ class Mailbox {
     this.#record({ labelled: draft.id, threadId: draft.threadId, with: ['SENT'], labelIds: draft.labelIds });
   }
 
+  /** The draft Email… made, its subject edited in Gmail before it is sent. */
+  retitlesDraft(draftId: string, subject: string): void {
+    const draft = this.#draftMessage(draftId);
+    draft.payload.headers = draft.payload.headers.map((one: { name: string; value: string }) => (one.name === 'Subject' ? { ...one, value: subject } : one));
+    this.#publish();
+  }
+
+  /** Another message of yours in the draft's conversation, sent after the draft was, with this subject. */
+  sendsAgain(draftId: string, subject: string, at: string): void {
+    const draft = this.#draftMessage(draftId);
+    const thread = this.threads.find((one) => one.id === draft.threadId)!;
+    const again = message(draft.threadId, { id: `${draft.threadId}-again`, sentAt: at, subject, plain: 'Following up.', labelled: false });
+    again.labelIds = ['SENT'];
+    thread.answer.messages.push(again);
+    this.#record({ added: again.id, threadId: draft.threadId, labelIds: again.labelIds });
+  }
+
   /** The draft Email… made, deleted from Gmail unsent; its conversation goes with it where it held nothing else. */
   deletes(draftId: string): void {
     const draft = this.#draftMessage(draftId);
@@ -770,6 +787,85 @@ describe('Triage', () => {
 
       expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null });
       expect(statusOf(await theItem(child!.id))).toBe('in progress, waiting');
+    });
+
+    /** The child's title and what the store keeps of the draft it was made for, once the checks have run. */
+    const titleOf = async (itemId: string) => (await theItem(itemId)).title;
+    const markerOf = (itemId: string) =>
+      inTheStore((sql) => sql.exec('SELECT status_before_draft AS kept FROM item_conversations WHERE item_id = ?', itemId).one().kept as string | null);
+
+    it('titles the child with the sent email’s subject, which a subject edited in Gmail before sending changes, and clears what it kept so no later message does', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      mailbox.retitlesDraft(gmailDrafts[0]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOf(child!.id)).toBe('Re: planning gesprek');
+      expect(statusOf(await theItem(child!.id))).toBe('in progress, waiting');
+      expect(await markerOf(child!.id)).toBeNull();
+      expect(await titleOf(parentId)).toBe(TITLE);
+
+      mailbox.sendsAgain(gmailDrafts[0]!.id, 'Re: Re: planning gesprek, again', '2026-10-09T14:00:00.000Z');
+      await nextCheckRuns();
+
+      expect(await titleOf(child!.id)).toBe('Re: planning gesprek');
+    });
+
+    it('keeps the title the child has when the email is sent with the subject it was made with', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOf(child!.id)).toBe(TITLE);
+      expect(await markerOf(child!.id)).toBeNull();
+    });
+
+    it('keeps a child you renamed in Cockpit before sending', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      const renamed = await asUser('http://cockpit.test/v1/commands/set_title', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId: child!.id, title: 'Acme: contract' }),
+      });
+      expect(renamed.status).toBe(200);
+      mailbox.retitlesDraft(gmailDrafts[0]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOf(child!.id)).toBe('Acme: contract');
+      expect(await markerOf(child!.id)).toBeNull();
+    });
+
+    it('keeps the title where the sent email has no subject', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      mailbox.retitlesDraft(gmailDrafts[0]!.id, '');
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOf(child!.id)).toBe(TITLE);
+    });
+
+    it('never retitles an Item that used Email… on itself', async () => {
+      const connection = await connected();
+      const itemId = await captured('Plan a dinner with Steven Noels');
+      expect((await emailed(itemId, connection)).status).toBe(200);
+      mailbox.retitlesDraft(gmailDrafts[0]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOf(itemId)).toBe('Plan a dinner with Steven Noels');
     });
 
     it('refuses an Item of another Workspace, and one that is finished or dismissed, making nothing', async () => {

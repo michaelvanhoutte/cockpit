@@ -43,6 +43,9 @@ out of the core", issue 944).
   From, with the message's own link (`#all/<message id>`), which Open then goes
   to, and an excerpt cut where quoted earlier mail starts (an underscore line,
   `From:`/`Van:` then `Sent:`/`Verzonden:`, `On … wrote:`/`Op … schreef …:`, a `>` line).
+  The turn also carries the message's Subject header, on one line and cut as a
+  title is (absent where there is none), from the message already read: no extra
+  call.
   A draft (`DRAFT`), and a message in the bin or spam, is no turn. Turns
   are read before the star's changes on the same page, and the page's turns
   already reported are kept in the state by message id (`history.turns`), so a

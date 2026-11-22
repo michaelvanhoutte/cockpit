@@ -609,12 +609,12 @@ describe('Whiteboard', () => {
             itemId: placed.itemId,
             title: 'Storm scene',
             cards: [
-              { cardId: cardIds[0], dashboardId: DASHBOARD_ID, dashboardName: expect.any(String) },
-              { cardId: cardIds[1], dashboardId: plot, dashboardName: 'Plot' },
+              { cardId: cardIds[0], dashboardId: DASHBOARD_ID, dashboardName: expect.any(String), panelName: 'Plan' },
+              { cardId: cardIds[1], dashboardId: plot, dashboardName: 'Plot', panelName: 'Plan' },
             ],
           },
         ]);
-        expect(refusal.error).toMatch(/^Storm scene is also on the whiteboard of .*, Plot\. Take it off there too\?$/);
+        expect(refusal.error).toMatch(/^Storm scene is also on the whiteboards Plan of .*, Plan of Plot\. Take it off there too\?$/);
         const after = await snapshot();
         expect(after.whiteboards).toEqual(before.whiteboards);
         expect(after.filings).toEqual(before.filings);

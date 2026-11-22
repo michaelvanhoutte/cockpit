@@ -416,7 +416,7 @@ export function conversationIdIn(sourceId: string): string | null {
  * 1760). Bcc is not asked: a copy received never names it.
  */
 export const TURN_FIELDS =
-  'id,conversationId,parentFolderId,from,toRecipients,ccRecipients,receivedDateTime,bodyPreview,isDraft,webLink,flag';
+  'id,conversationId,parentFolderId,subject,from,toRecipients,ccRecipients,receivedDateTime,bodyPreview,isDraft,webLink,flag';
 
 /** One message of a conversation or of the mailbox's recent mail, as a turn would carry it. */
 export interface MailTurn {
@@ -427,6 +427,8 @@ export interface MailTurn {
   readonly from: string | null;
   readonly at: string;
   readonly excerpt: string;
+  /** Its subject on one line, cut as a title is; empty where it has none. */
+  readonly subject: string;
   readonly link: string | null;
   /** Whether it sits in Sent Items. */
   readonly inSentItems: boolean;
@@ -515,6 +517,7 @@ export function turnPage(
       from: senderIn(one.from),
       at: new Date(at).toISOString(),
       excerpt: cutTo(oneLine(withoutQuotedText(typeof one.bodyPreview === 'string' ? one.bodyPreview : '')), 280),
+      subject: cutTo(oneLine(typeof one.subject === 'string' ? one.subject : ''), TITLE_LENGTH),
       link: typeof one.webLink === 'string' && one.webLink ? one.webLink : null,
       inSentItems: inSent,
       fromAddress: typeof address === 'string' && address.trim() ? addressKey(address) : null,

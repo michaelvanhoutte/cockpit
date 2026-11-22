@@ -25,9 +25,7 @@ export default function ItemRelationsTab({ workspaceId, item }: { workspaceId: s
   /**
    * Goes to the card: its whiteboard Panel opened, the card selected and in view
    * ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…",
-   * issue 1917). Named by its Dashboard until "Whiteboard Panels: Relations and
-   * the Dashboard filter still treat a whiteboard as the Dashboard's…" (issue
-   * 1918) names the Panel.
+   * issue 1917).
    */
   const goToCard = (place: (typeof places)[number]) => {
     showTheCard(place.panelId, place.cardId);
@@ -77,7 +75,7 @@ export default function ItemRelationsTab({ workspaceId, item }: { workspaceId: s
             {places.map((place) => (
               <li key={place.cardId}>
                 <button type="button" className={link} onClick={() => goToCard(place)}>
-                  {place.boxLabel ? `${place.dashboardName} · in ${place.boxLabel}` : place.dashboardName}
+                  {place.boxLabel ? `${place.panelName} · in ${place.boxLabel}` : place.panelName}
                 </button>
               </li>
             ))}

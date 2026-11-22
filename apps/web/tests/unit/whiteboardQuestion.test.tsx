@@ -29,7 +29,7 @@ const sends = vi.mocked(sendCommand);
 const novel = (itemId: string, title: string): ItemOnWhiteboards => ({
   itemId,
   title,
-  cards: [{ cardId: `card-${itemId}`, dashboardId: 'dash-novel', dashboardName: 'Novel' }],
+  cards: [{ cardId: `card-${itemId}`, dashboardId: 'dash-novel', dashboardName: 'Job search', panelName: 'Plan' }],
 });
 
 /** The server: refuses each change named in `refusing` until it is sent taking the cards off. */
@@ -37,7 +37,7 @@ function aServerRefusing(refusing: Record<string, ItemOnWhiteboards>) {
   sends.mockImplementation(async (name, payload) => {
     const { itemId, takeCardsOff } = payload as { itemId?: string; takeCardsOff?: boolean };
     const held = itemId ? refusing[itemId] : undefined;
-    if (held && name === 'remove_item_from_panel' && !takeCardsOff) throw new CommandRefused(409, `${held.title} is also on the whiteboard of Novel. Take it off there too?`, [held]);
+    if (held && name === 'remove_item_from_panel' && !takeCardsOff) throw new CommandRefused(409, `${held.title} is also on the whiteboard Plan of Job search. Take it off there too?`, [held]);
     if (name === 'set_title') throw new CommandRefused(400, 'That title is too long.');
     return { ok: true, applied: true };
   });
@@ -77,7 +77,7 @@ describe('Whiteboard', () => {
       aServerRefusing({ a: novel('a', 'Ferry scene') });
       onScreen();
       const answer = send(removal('a'));
-      expect(await screen.findByText('Ferry scene is also on the whiteboard of Novel. Take it off there too?')).toBeVisible();
+      expect(await screen.findByText('Ferry scene is also on the whiteboard Plan of Job search. Take it off there too?')).toBeVisible();
       await userEvent.click(screen.getByRole('button', { name: 'Take off both' }));
       await expect(answer).resolves.toMatchObject({ cardsTakenOff: ['card-a'] });
       expect(sentAs().map(({ itemId, takeCardsOff }) => [itemId, takeCardsOff])).toEqual([
@@ -120,7 +120,7 @@ describe('Whiteboard', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
       await first.catch(() => {});
       const second = send(removal('b'));
-      expect(await screen.findByText('Storm scene is also on the whiteboard of Novel. Take it off there too?')).toBeVisible();
+      expect(await screen.findByText('Storm scene is also on the whiteboard Plan of Job search. Take it off there too?')).toBeVisible();
       await userEvent.click(screen.getByRole('button', { name: 'Take off both' }));
       await second;
     });

@@ -995,6 +995,13 @@ export const recordConversationTurnSchema = commandEnvelopeSchema.extend({
    * rather than waiting. Absent, from a source that does not say, is yes.
    */
   othersOnIt: z.boolean().optional(),
+  /**
+   * The message's subject, cut as a title is, where the source gave one: a
+   * child made by *Email in a new child…* takes it as its title once its first
+   * message of yours is recorded, and keeps it (issue 1926). Absent or empty:
+   * the title stays. A store from before this ignores the field.
+   */
+  subject: z.string().max(TITLE_LENGTH).optional(),
 });
 export type RecordConversationTurnCommand = z.infer<typeof recordConversationTurnSchema>;
 

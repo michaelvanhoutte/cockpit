@@ -444,6 +444,7 @@ export async function checkDrafts(
         from: sent.from,
         at: sent.at,
         excerpt: sent.excerpt,
+        ...(sent.subject ? { subject: sent.subject } : {}),
         ...(sent.link ? { link: sent.link } : {}),
       });
     } else {
