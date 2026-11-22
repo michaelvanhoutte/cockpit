@@ -4,6 +4,7 @@ import { DraftRefused, makeADraft } from './api/drafts';
 import { LAST_USED_KEY } from './emailDraft';
 import { followedConversationId } from './itemSource';
 import { phoneLinksOnThisDevice } from './phoneDevice';
+import { unfoldAll } from './unfoldedParents';
 
 /**
  * The part of a click on *Email…* or *Reply…* that waits on the server ("Email…
@@ -48,6 +49,7 @@ export async function makeTheDraft(
     label,
     followed,
     phoneLinks,
+    inNewChild,
   }: {
     workspaceId: string;
     itemId: string;
@@ -55,6 +57,7 @@ export async function makeTheDraft(
     label: string;
     followed?: Conversation | undefined;
     phoneLinks?: DeclaredPhoneLinks;
+    inNewChild?: boolean | undefined;
   },
   tab: Window | null,
   claude?: { points: string },
@@ -63,12 +66,15 @@ export async function makeTheDraft(
     const link = await makeADraft(workspaceId, itemId, {
       clickId: uuidv7(),
       sourceAccountId: mailbox.sourceAccountId,
+      ...(inNewChild ? { inNewChild } : {}),
       ...(claude ? { withClaude: true, points: claude.points } : {}),
     });
     rememberMailbox(workspaceId, mailbox.sourceAccountId);
     const opensAt = where(link, mailbox, followed, phoneLinks);
     if (tab) tab.location.href = opensAt;
     else window.open(opensAt, '_blank', 'noopener');
+    // The child made with the draft shows under its Item, wherever the Item is drawn: a row, or a Board's card (issue 1925).
+    if (inNewChild) unfoldAll([itemId]);
     await queryClient?.invalidateQueries({ queryKey: ['snapshot', workspaceId] });
     return null;
   } catch (failure) {

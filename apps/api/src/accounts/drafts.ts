@@ -89,20 +89,33 @@ export const DRAFT_ALREADY_STARTED = 'A draft is already started in this convers
 export function wantDraft(
   db: AccountDb,
   accountName: string,
-  ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick,
+  ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
   at: string,
 ): DraftWantedAnswer {
   const connection = getSourceAccount(db, accountName, ask.sourceAccountId);
   if (!connection || connection.workspaceId !== ask.workspaceId || connection.externalAccountKey === null) {
     throw new SourceAccountNotFoundError(ask.sourceAccountId);
   }
-  const item = getItem(db, accountName, ask.itemId);
+  // A click made for a new child (issue 1925) is told what it did before anything else: its child is dismissed where the
+  // draft was dropped, and `ask.itemId` is that child, which a first click has not made yet and whose subject is the parent's.
+  const recorded = loggedPayload(db, accountName, ask.recordedId) as { draft?: { link?: unknown } } | null;
+  const dropped = loggedPayload(db, accountName, ask.droppedId);
+  if (ask.childOf !== undefined) {
+    if (recorded) return typeof recorded.draft?.link === 'string' ? { status: 'recorded', link: recorded.draft.link } : { status: 'failed' };
+    if (dropped) return { status: 'failed' };
+  }
+  const parent = ask.childOf === undefined ? null : getItem(db, accountName, ask.childOf);
+  const item = parent ? (getItem(db, accountName, ask.itemId) ?? { ...parent, id: ask.itemId, description: null }) : getItem(db, accountName, ask.itemId);
   if (!item || !couldStillBeActedOn(item) || (workspaceIsDecided(item) && item.workspaceId !== ask.workspaceId)) {
     throw new ItemNotFoundError(ask.itemId);
   }
-  const recorded = loggedPayload(db, accountName, ask.recordedId) as { draft?: { link?: unknown } } | null;
-  if (recorded) return typeof recorded.draft?.link === 'string' ? { status: 'recorded', link: recorded.draft.link } : { status: 'failed' };
-  if (loggedPayload(db, accountName, ask.droppedId)) return { status: 'failed' };
+  if (ask.childOf !== undefined && (!parent || !couldStillBeActedOn(parent) || !parent.workspaceDecided || parent.workspaceId !== ask.workspaceId)) {
+    throw new ItemNotFoundError(ask.childOf);
+  }
+  if (ask.childOf === undefined) {
+    if (recorded) return typeof recorded.draft?.link === 'string' ? { status: 'recorded', link: recorded.draft.link } : { status: 'failed' };
+    if (dropped) return { status: 'failed' };
+  }
 
   const place = { connectorId: connection.connectorId, externalAccountKey: connection.externalAccountKey };
   let here = followedHere(db, accountName, ask.itemId, place);
@@ -140,6 +153,7 @@ export function wantDraft(
     itemId: ask.itemId,
     ...place,
     replyIn,
+    ...(ask.childOf === undefined ? {} : { childOf: ask.childOf }),
   });
   return { status: 'make', subject: item.title, description: item.description, replyIn, ...askingTheSource(db, accountName, ask.sourceAccountId, { ...place, choice: connection.choice }) };
 }

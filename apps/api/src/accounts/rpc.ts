@@ -516,7 +516,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    */
   wantDraft(
     accountName: string,
-    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick,
+    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
   ): Awaitable<Answer<DraftWantedAnswer>>;
   recordDraft(
     accountName: string,

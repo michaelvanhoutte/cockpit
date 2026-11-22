@@ -42,6 +42,15 @@ export interface StatusBeforeDraft {
   startedAt: string | null;
   waitingSince: string | null;
   opened: boolean;
+  /**
+   * The Item was made for this draft by *Email in a new child…* (issue 1925),
+   * so a draft never made or deleted unsent dismisses it instead of putting its
+   * status back. Gone with the rest of this once a message ends the wait: a
+   * child already sent is never dismissed by a later drop.
+   */
+  madeForThisDraft: boolean;
+  /** The title it was made with, kept for the sent email's subject to replace it unless renamed (issue 1926); null where not made for the draft. */
+  madeWithTitle: string | null;
 }
 
 /** `status_before_draft` as stored, read - or null where no draft is waited on, or the text is not one this wrote. */
@@ -50,15 +59,26 @@ export function statusBeforeDraftIn(stored: string | null): StatusBeforeDraft | 
   try {
     const held = JSON.parse(stored) as Partial<StatusBeforeDraft>;
     const time = (value: unknown) => (typeof value === 'string' ? value : null);
-    return { startedAt: time(held.startedAt), waitingSince: time(held.waitingSince), opened: held.opened === true };
+    return {
+      startedAt: time(held.startedAt),
+      waitingSince: time(held.waitingSince),
+      opened: held.opened === true,
+      madeForThisDraft: held.madeForThisDraft === true,
+      madeWithTitle: time(held.madeWithTitle),
+    };
   } catch {
     return null;
   }
 }
 
-/** The Item's status as a draft's row keeps it. */
-export function statusBeforeDraftOf(item: Item, opened: boolean): string {
-  return JSON.stringify({ startedAt: item.startedAt, waitingSince: item.waitingSince, opened } satisfies StatusBeforeDraft);
+/** The Item's status as a draft's row keeps it; `madeWith` is the title of an Item made for the draft (issue 1925). */
+export function statusBeforeDraftOf(item: Item, opened: boolean, madeWith?: { title: string }): string {
+  return JSON.stringify({
+    startedAt: item.startedAt,
+    waitingSince: item.waitingSince,
+    opened,
+    ...(madeWith ? { madeForThisDraft: true, madeWithTitle: madeWith.title } : {}),
+  });
 }
 
 /**
@@ -91,6 +111,25 @@ export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string
     waitingSince: before.waitingSince,
     updatedAt: at < item.updatedAt ? item.updatedAt : at,
   };
+}
+
+/**
+ * What a draft never made, or deleted unsent, does to the Item: put its status
+ * back (`applyDropDraft`), or - where the Item was made for this draft
+ * ("Email in a new child…", issue 1925) - dismiss it, which Undo brings back.
+ * Null where nothing changes: the Item finished, dismissed, or moved on.
+ */
+export function decideDropDraft(
+  item: Item,
+  before: StatusBeforeDraft,
+  at: string,
+): { kind: 'dismiss' | 'put back'; item: Item } | null {
+  if (!before.madeForThisDraft) {
+    const putBack = applyDropDraft(item, before, at);
+    return putBack && { kind: 'put back', item: putBack };
+  }
+  if (item.completedAt !== null || item.deletedAt !== null) return null;
+  return { kind: 'dismiss', item: { ...item, deletedAt: at, updatedAt: at < item.updatedAt ? item.updatedAt : at } };
 }
 
 /**

@@ -1373,7 +1373,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    */
   wantDraft(
     accountName: string,
-    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick,
+    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
   ): Answer<DraftWantedAnswer> {
     return this.#answer(accountName, (db) => wantDraft(db, accountName, ask, new Date().toISOString()));
   }

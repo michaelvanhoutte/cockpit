@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { conversationOf, itemLabel, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
 import { conversationSourceName } from '../conversationLine';
-import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { useUndo } from '../undo';
@@ -44,6 +44,11 @@ export function ItemFormConversation({
   const emailWith = (mailbox: Mailbox) => {
     if (item) void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item), followed: held, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
+  /** *Email in a new child…* beside it, with the same mailboxes (issue 1925): a new conversation in a child, whatever the Item follows. */
+  const emailInANewChildWith = (mailbox: Mailbox) => {
+    if (item) void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item), inNewChild: true, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
+  };
+  const inANewChild = entry && <EmailButton entry={{ ...entry, label: EMAIL_IN_A_NEW_CHILD }} onEmail={emailInANewChildWith} sourceNames={sourceNames} />;
   if (shown) {
     return (
       <ConversationSection
@@ -53,14 +58,23 @@ export function ItemFormConversation({
         phoneLinks={phoneLinksOnThisDevice(phoneLinks)}
         // Reply… in a followed conversation, or Email… again on one a click
         // left starting, which only a new draft mends.
-        reply={entry && held && <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} />}
+        reply={
+          entry &&
+          held && (
+            <span className="flex items-center gap-3">
+              <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} />
+              {inANewChild}
+            </span>
+          )
+        }
       />
     );
   }
   // An Item following nothing offers Email… where the section would be.
   return entry ? (
-    <div className="flex justify-end">
+    <div className="flex items-center justify-end gap-3">
       <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} />
+      {inANewChild}
     </div>
   ) : null;
 }

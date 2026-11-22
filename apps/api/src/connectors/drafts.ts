@@ -132,7 +132,7 @@ export async function makeTheDraft(
   env: Env,
   account: Account,
   accountName: string,
-  ask: { workspaceId: string; itemId: string; sourceAccountId: string; clickId: string },
+  ask: { workspaceId: string; itemId: string; sourceAccountId: string; clickId: string; inNewChild?: boolean },
   claude?: { points: string },
 ): Promise<string> {
   // Refused before anything is logged, asked or paid for.
@@ -151,8 +151,13 @@ export async function makeTheDraft(
     droppedId: await derivedUuid(`draft-dropped:${named}`),
     replacedId: await derivedUuid(`draft-replaced:${named}`),
   };
-  const where = { workspaceId: ask.workspaceId, itemId: ask.itemId, sourceAccountId: ask.sourceAccountId, ...click };
-  let wanted = await account.wantDraft({ ...ask, ...click });
+  // *Email in a new child…* (issue 1925): the draft is the child's, whose id the click derives, as its others; the Item named is its parent.
+  const made = ask.inNewChild
+    ? { itemId: await derivedUuid(`draft-child:${named}`), childOf: ask.itemId }
+    : { itemId: ask.itemId };
+  const where = { workspaceId: ask.workspaceId, itemId: made.itemId, sourceAccountId: ask.sourceAccountId, ...click };
+  const wantedOf = { workspaceId: ask.workspaceId, sourceAccountId: ask.sourceAccountId, ...made, ...click };
+  let wanted = await account.wantDraft(wantedOf);
   if (wanted.status === 'look') {
     const look = wanted;
     const lookHost = onDemandHost(env, account, ask.sourceAccountId, sealedIn(look), look.state, look.connectorId);
@@ -177,7 +182,7 @@ export async function makeTheDraft(
       await account.checkNow(ask.workspaceId, ask.sourceAccountId).catch(() => undefined);
       throw new ConflictInAccountError(DRAFT_SENT);
     }
-    wanted = await account.wantDraft({ ...ask, ...click, replacing: look.draft.draftId });
+    wanted = await account.wantDraft({ ...wantedOf, replacing: look.draft.draftId });
     // Only a draft recorded meanwhile by another click could be looked for again: that one is not this click's to replace.
     if (wanted.status === 'look') throw new ConflictInAccountError(DRAFT_RECORDED_MEANWHILE);
   }
@@ -189,7 +194,7 @@ export async function makeTheDraft(
   let body: string | undefined;
   try {
     body = claude
-      ? await claudeWritesTheBody(env, connector!, host, accountName, ask.itemId, { title: wanted.subject, description: wanted.description, points: claude.points }, wanted.replyIn)
+      ? await claudeWritesTheBody(env, connector!, host, accountName, made.itemId, { title: wanted.subject, description: wanted.description, points: claude.points }, wanted.replyIn)
       : undefined;
     draft = await connector!.makeDraft!(host, { subject: wanted.subject, replyIn: wanted.replyIn, ...(body === undefined ? {} : { body }) });
   } catch (error) {

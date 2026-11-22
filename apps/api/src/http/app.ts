@@ -181,7 +181,7 @@ import { proposeASplit } from './split-proposal.js';
 import { storyCommandSchemas } from '@cockpit/shared/story-commands';
 import { boardCommandSchemas } from '@cockpit/shared/board-commands';
 import { onWhiteboardsRefusalSchema, whiteboardsSchema } from '@cockpit/shared/board';
-import { draftAskedSchema, draftMadeSchema, draftNotMadeSchema } from '@cockpit/shared/draft';
+import { draftMadeSchema, draftNotMadeSchema, draftRequestSchema } from '@cockpit/shared/draft';
 import { followSentAnswerSchema, followSentAskedSchema, sentEmailsAvailableSchema, sentEmailsSchema } from '@cockpit/shared/sent-emails';
 import { followSentEmail, listSentEmails, sentMailCanBeListed } from '../connectors/sent.js';
 import { rememberConnectionAfterStoring } from '../connectors/directory.js';
@@ -859,7 +859,7 @@ const draftRoute = createRoute({
   path: '/v1/workspaces/{workspaceId}/items/{itemId}/draft',
   request: {
     params: z.object({ workspaceId: z.string(), itemId: z.string() }),
-    body: { content: { 'application/json': { schema: draftAskedSchema } } },
+    body: { content: { 'application/json': { schema: draftRequestSchema } } },
   },
   responses: {
     200: {
@@ -1643,7 +1643,11 @@ const routes = app
   })
   .openapi(draftRoute, async (c) => {
     const { workspaceId, itemId } = c.req.valid('param');
-    const { clickId, sourceAccountId, withClaude, points } = c.req.valid('json');
+    const asked = c.req.valid('json');
+    const { sourceAccountId, withClaude, points } = asked;
+    // In a new child of the Item (issue 1925) names its click apart, which a Worker from before it refuses.
+    const inNewChild = 'newChildClickId' in asked;
+    const clickId = inNewChild ? asked.newChildClickId : asked.clickId;
     const accountName = c.get('visitor').accountName;
     const account = await openAccount(c.env, accountName);
     try {
@@ -1651,7 +1655,7 @@ const routes = app
         c.env,
         account,
         accountName,
-        { workspaceId, itemId, sourceAccountId, clickId },
+        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}) },
         withClaude ? { points: points ?? '' } : undefined,
       );
       return c.json({ link }, 200);

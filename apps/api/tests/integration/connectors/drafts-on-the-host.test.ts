@@ -7,6 +7,7 @@ import {
   ACCOUNT_NAME,
   OTHER_USER_ID,
   WORKSPACE_ID,
+  alsoWorkspaces,
   asUser,
   inTheStore,
   seedRegister,
@@ -518,6 +519,196 @@ describe('Triage', () => {
       expect(await inTheStore((sql) => sql.exec("SELECT count(*) AS n FROM commands WHERE name = 'drop_draft'").one().n)).toBe(0);
     });
   });
+  /**
+   * "Email in a new child…: right-click an Item to start a mail in a child of
+   * its own, made with the draft and gone if the draft is" (issue 1925): one
+   * store command makes the child, puts it inside and starts its draft, so what
+   * is under test is that transaction, the click's derived ids, and the drop
+   * dismissing what it made instead of putting a status back.
+   */
+  describe('Email in a new child… makes a child of its own with the draft, and takes it away with a draft that is gone', () => {
+    const TITLE = 'Acme';
+
+    /** *Email in a new child…* clicked on an Item, under the click's own id: named apart, which a Worker from before it refuses. */
+    function emailedInANewChild(parentId: string, sourceAccountId: string, clickId: string = crypto.randomUUID()): Promise<Response> {
+      return asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/items/${parentId}/draft`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ newChildClickId: clickId, sourceAccountId }),
+      });
+    }
+
+    /** The Items inside one, live or dismissed, from the store. */
+    const insideOf = (parentId: string) =>
+      inTheStore((sql) =>
+        sql
+          .exec('SELECT c.child_id AS id, c.deleted_at AS linkGone, k.deleted_at AS dismissed, k.title AS title, k.workspace_id AS workspace FROM item_children c JOIN items k ON k.id = c.child_id WHERE c.parent_id = ?', parentId)
+          .toArray() as { id: string; linkGone: string | null; dismissed: string | null; title: string; workspace: string }[],
+      );
+
+    const filedOnPanels = (itemId: string) => inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM panel_items WHERE item_id = ?', itemId).one().n);
+
+    it('makes one child titled as the Item, In progress and Draft started, in its Workspace on no Panel, and leaves the Item as it was', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      const before = await theItem(parentId);
+
+      const res = await emailedInANewChild(parentId, connection);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ link: DRAFT_LINK });
+      expect(gmailDrafts).toHaveLength(1);
+      expect(gmailDrafts[0]!.text).toMatch(/^Subject: Acme\r$/m);
+      const [child] = await insideOf(parentId);
+      expect(child).toMatchObject({ title: TITLE, workspace: WORKSPACE_ID, linkGone: null, dismissed: null });
+      expect(await filedOnPanels(child!.id)).toBe(0);
+      const made = await theItem(child!.id);
+      expect(statusOf(made)).toBe('in progress');
+      expect(made.conversation).toEqual(expect.objectContaining({ source: 'gmail', draftStarted: true, lastBy: 'you' }));
+      const after = await theItem(parentId);
+      expect(after).toEqual({ ...before, childrenCount: 1, childrenDone: 0 });
+    });
+
+    it('makes a new conversation on a child of an Item that follows one, leaving the Item’s own conversation as it was', async () => {
+      const connection = await connected();
+      mailbox.starred('t-1', 'Dinner one of these weeks?');
+      await nextCheckRuns();
+      const parentId = (await opened()).items.find((one) => one.sourceId === 't-1')!.id;
+      const before = await theItem(parentId);
+
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+
+      const [child] = await insideOf(parentId);
+      expect(child!.title).toBe('Dinner one of these weeks?');
+      expect(gmailDrafts.map((one) => one.threadId)).not.toContain('t-1');
+      expect((await theItem(child!.id)).conversation).toEqual(expect.objectContaining({ draftStarted: true }));
+      expect((await theItem(parentId)).conversation).toEqual(before.conversation);
+      expect(statusOf(await theItem(parentId))).toBe(statusOf(before));
+    });
+
+    it('joins the children an Item already has, which its n of m done counts', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      const first = await captured('Acme: contract');
+      const joined = await asUser('http://cockpit.test/v1/commands/add_children', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, parentId, childIds: [first] }),
+      });
+      expect(joined.status).toBe(200);
+
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+
+      expect(await insideOf(parentId)).toHaveLength(2);
+      expect(await theItem(parentId)).toMatchObject({ childrenCount: 2, childrenDone: 0 });
+    });
+
+    it('makes one child and one draft for a click sent twice, answering the second with the first’s link', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      const clickId = crypto.randomUUID();
+
+      const first = await (await emailedInANewChild(parentId, connection, clickId)).json();
+      const again = await emailedInANewChild(parentId, connection, clickId);
+
+      expect(again.status).toBe(200);
+      expect(await again.json()).toEqual(first);
+      expect(gmailDrafts).toHaveLength(1);
+      expect(await insideOf(parentId)).toHaveLength(1);
+    });
+
+    it('dismisses the child where Gmail will not make the draft, saying why, and makes no second child for the click sent again', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      const clickId = crypto.randomUUID();
+      gmailAnswersWith(401, (call) => call === 'drafts');
+      googleRefreshes('refuses');
+
+      const res = await emailedInANewChild(parentId, connection, clickId);
+
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: "Couldn't make the draft: Google no longer accepts the sign-in. Connect again.", putBack: true });
+      expect(await insideOf(parentId)).toEqual([expect.objectContaining({ dismissed: expect.any(String) })]);
+      expect(gmailDrafts).toEqual([]);
+
+      const again = await emailedInANewChild(parentId, connection, clickId);
+
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: 'This draft was not made. Try again.' });
+      expect(await insideOf(parentId)).toHaveLength(1);
+      expect(statusOf(await theItem(parentId))).toBe('to do');
+    });
+
+    it('dismisses the child once its draft is deleted unsent, and Undo brings it back under its Item', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+
+      mailbox.deletes(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: expect.any(String), linkGone: null });
+      expect((await opened()).items.map((one) => one.id)).not.toContain(child!.id);
+      const undo = await asUser('http://cockpit.test/v1/commands/set_dismissed', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId: child!.id, dismissed: false }),
+      });
+      expect(undo.status).toBe(200);
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null });
+      expect(await theItem(parentId)).toMatchObject({ childrenCount: 1 });
+    });
+
+    it('never dismisses a child already sent: a later draft in it deleted unsent puts its status back and it stays', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+      expect(statusOf(await theItem(child!.id))).toBe('in progress, waiting');
+      expect((await emailed(child!.id, connection)).status).toBe(200);
+      expect(gmailDrafts).toHaveLength(2);
+
+      mailbox.deletes(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null });
+      expect(statusOf(await theItem(child!.id))).toBe('in progress, waiting');
+    });
+
+    it('refuses an Item of another Workspace, and one that is finished or dismissed, making nothing', async () => {
+      const connection = await connected();
+      await alsoWorkspaces();
+      const elsewhere = crypto.randomUUID();
+      const capture = await asUser('http://cockpit.test/v1/commands/capture_item', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: 'ws-atlas', itemId: elsewhere, message: TITLE }),
+      });
+      expect(capture.status).toBe(200);
+      const finished = await captured('Done already');
+      const command = (name: string, body: Record<string, unknown>) =>
+        asUser(`http://cockpit.test/v1/commands/${name}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, ...body }),
+        });
+      expect((await command('set_done', { itemId: finished, done: true })).status).toBe(200);
+      const dismissed = await captured('Dismissed already');
+      expect((await command('set_dismissed', { itemId: dismissed, dismissed: true })).status).toBe(200);
+      const items = await inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM items').one().n);
+
+      for (const parentId of [elsewhere, finished, dismissed]) {
+        expect((await emailedInANewChild(parentId, connection)).status).toBe(404);
+      }
+
+      expect(gmailDrafts).toEqual([]);
+      expect(await inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM items').one().n)).toBe(items);
+    });
+  });
+
   describe('Open on an Item goes to its draft while the draft is unsent, and to the conversation’s latest email otherwise', () => {
     /** A conversation starred, brought in and followed, and Reply… pressed on its Item. */
     async function aReplyStarted(): Promise<string> {
