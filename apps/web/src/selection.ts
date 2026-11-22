@@ -102,19 +102,22 @@ function theCoarseQuestion(): MediaQueryList | null {
   }
 }
 
-/** How many picked rows are several here, watched so a device that changes its pointer is answered. */
-export function useSeveral(): number {
-  return severalFor(
-    useSyncExternalStore(
-      (announce) => {
-        const question = theCoarseQuestion();
-        question?.addEventListener('change', announce);
-        return () => question?.removeEventListener('change', announce);
-      },
-      () => theCoarseQuestion()?.matches ?? false,
-      () => false,
-    ),
+/** Whether the pointer is a finger, watched so a device that changes its pointer is answered. */
+export function useCoarsePointer(): boolean {
+  return useSyncExternalStore(
+    (announce) => {
+      const question = theCoarseQuestion();
+      question?.addEventListener('change', announce);
+      return () => question?.removeEventListener('change', announce);
+    },
+    () => theCoarseQuestion()?.matches ?? false,
+    () => false,
   );
+}
+
+/** How many picked rows are several here. */
+export function useSeveral(): number {
+  return severalFor(useCoarsePointer());
 }
 
 /**
