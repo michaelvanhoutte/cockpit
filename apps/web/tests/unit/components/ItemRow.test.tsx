@@ -56,6 +56,7 @@ function anItem(overrides: Partial<Item> = {}): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -1596,6 +1597,116 @@ describe('Triage', () => {
       aRow({ item: anItem({ startedAt: null }) });
 
       expect(screen.queryByText('In progress')).toBeNull();
+    });
+  });
+
+  /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
+  describe('Status menus and the row show the stage', () => {
+    const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+    const JOBS = {
+      choices: [{ panel: null, stages: [{ id: '018f0000-0000-7000-8000-0000000000a1', name: 'Screening' }, { id: INTERVIEW, name: 'Interview' }] }],
+      named: null,
+    };
+    const inInterview = anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: INTERVIEW });
+
+    it('the row of an Item in a stage names the stage on its pill, with since when', () => {
+      aRow({ item: inInterview, extra: { stages: { ...JOBS, named: 'Interview' } } });
+
+      // The day as the device's region writes it (*3 Nov*, *Nov 3*), which `dateFormat.ts` owns.
+      expect(screen.getByText(/^Interview since \S+ \S+( \S+)?$/)).toBeInTheDocument();
+      expect(screen.queryByText('In progress')).toBeNull();
+    });
+
+    it('Status offers To do, the stages in order and Done in place of In progress, and reads and ticks the stage it is in', async () => {
+      const user = userEvent.setup();
+      aRow({ item: inInterview, extra: { stages: { ...JOBS, named: 'Interview' } } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      expect(status).toHaveTextContent('Interview');
+      status.focus();
+      await user.keyboard('{ArrowRight}');
+
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'Screening',
+        'Interview',
+        'Done',
+      ]);
+      expect(screen.getByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
+    });
+
+    it('a waiting Item in a stage wears the stage and the wait together, and its Status offers Stop waiting below the stages', async () => {
+      const user = userEvent.setup();
+      aRow({ item: { ...inInterview, waitingSince: '2026-11-10T10:00:00.000Z' }, extra: { stages: { ...JOBS, named: 'Interview' } } });
+
+      expect(screen.getByText(/^Interview since /)).toBeInTheDocument();
+      expect(screen.getByText(/^Waiting since /)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
+      expect(screen.getByRole('menuitem', { name: 'Stop waiting' })).toBeInTheDocument();
+    });
+
+    it('choosing a stage starts the Item at it', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { stages: JOBS } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Interview' }));
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_started', payload: { itemId: 'item-1', started: true, stageId: INTERVIEW } });
+    });
+
+    it('two lists each sit under their Panel’s name', async () => {
+      const user = userEvent.setup();
+      aRow({
+        extra: {
+          stages: {
+            choices: [
+              { panel: 'Job search', stages: [{ id: INTERVIEW, name: 'Interview' }] },
+              { panel: 'Writing', stages: [{ id: '018f0000-0000-7000-8000-0000000000b1', name: 'Drafting' }] },
+            ],
+            named: null,
+          },
+        },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      const menu = (await screen.findByRole('menuitemradio', { name: 'Interview' })).parentElement!;
+
+      expect(menu).toHaveTextContent('Job searchInterviewWritingDrafting');
+    });
+
+    it('plain In progress, offered where it has no stages, starts the Item at none', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow();
+
+      await chooseStatus(user, 'In progress');
+
+      expect(mutate.mock.calls[0]![0].payload).toMatchObject({ started: true, stageId: null });
+    });
+
+    it('an Item at a stage its Panels no longer offer reads the stage, ticks In progress, and choosing it changes nothing', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ item: inInterview, extra: { stages: { choices: [], named: 'Interview' } } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      expect(status).toHaveTextContent('Interview');
+      status.focus();
+      await user.keyboard('{ArrowRight}');
+      const inProgress = await screen.findByRole('menuitemradio', { name: 'In progress' });
+      expect(inProgress).toBeChecked();
+      await user.click(inProgress);
+
+      expect(mutate).not.toHaveBeenCalled();
     });
   });
 

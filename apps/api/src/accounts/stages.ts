@@ -85,6 +85,21 @@ export function stagesAfterSave(held: readonly Stage[], sent: readonly StageSent
   ];
 }
 
+/**
+ * Refuses a stage that is not a live stage of a list of the Workspace an Item
+ * belongs to ("Board view: an Item's step in a process can't be recorded",
+ * issue 1895; "A stage set on an Item is refused unless it belongs to a list
+ * of the Item's Workspace", a decision of "Dashboards: a Panel can't show
+ * which step each Item is at", issue 1891): another Workspace's, a deleted one or
+ * an id no list holds. Matched by id, so a renamed stage keeps its Items.
+ */
+export function refuseUnlessLiveStage(db: Db, tenantId: string, workspaceId: string, stageId: string): void {
+  const live = listStageLists(db, tenantId, workspaceId).some((list) =>
+    list.stages.some((stage) => stage.id === stageId && !stage.deleted),
+  );
+  if (!live) throw new StagesRefusedError('That stage is not one of this workspace’s stages any more');
+}
+
 export function isStageCommand(name: string): name is 'set_panel_stages' {
   return name === 'set_panel_stages';
 }

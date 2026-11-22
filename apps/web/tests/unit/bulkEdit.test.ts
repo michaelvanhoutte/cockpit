@@ -203,6 +203,47 @@ describe('Selection', () => {
       expect(sent.map((c) => (c.payload as { priority: string | null }).priority)).toEqual(['low', 'normal', null]);
     });
 
+    // "Board view: an Item's step in a process can't be recorded" (issue 1895).
+    it('returns Items moved to a stage each to its own stage, or to plain In progress (issue 1895)', async () => {
+      const { sent, sending } = aSender();
+      const started = { startedAt: '2026-10-01T09:00:00.000Z' };
+      const { changed } = await edit(
+        sending,
+        [anItem('a', { ...started, stageId: 'stage-applied' }), anItem('b', started)],
+        'status',
+        'stage-offer',
+      );
+      expect(sent.map((c) => (c.payload as { stageId?: string | null }).stageId)).toEqual(['stage-offer', 'stage-offer']);
+      sent.length = 0;
+
+      await putBack(sending, 'status', changed);
+
+      expect(sent.map((c) => [c.name, (c.payload as { stageId?: string | null }).stageId])).toEqual([
+        ['set_started', 'stage-applied'],
+        ['set_started', null],
+      ]);
+    });
+
+    it('starts with plain In progress only the Items not In progress, leaving every stage where it is (issue 1895)', async () => {
+      const { sent, sending } = aSender();
+      const started = { startedAt: '2026-10-01T09:00:00.000Z' };
+      await edit(
+        sending,
+        [
+          anItem('staged', { ...started, stageId: 'stage-interview' }),
+          anItem('todo'),
+          anItem('finished', { ...started, stageId: 'stage-offer', completedAt: '2026-10-02T09:00:00.000Z' }),
+        ],
+        'status',
+        'in_progress',
+      );
+
+      expect(sent.map((c) => [c.name, (c.payload as { itemId: string }).itemId, (c.payload as { stageId?: string | null }).stageId])).toEqual([
+        ['set_started', 'todo', null],
+        ['set_done', 'finished', undefined],
+      ]);
+    });
+
     it('leaves a refused Item out of the Undo, which counts only the changed ones', async () => {
       const { sent, sending } = aSender({ b: 'refused' });
       const { changed } = await edit(sending, [anItem('a'), anItem('b'), anItem('c')], 'priority', 'high');

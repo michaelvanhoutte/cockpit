@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { prioritySchema, type ItemStatus, type Priority, type Day } from '@cockpit/shared';
+import { prioritySchema, type Priority, type Day, type StageGroup, type StatusPick } from '@cockpit/shared';
+import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
@@ -18,12 +19,6 @@ import { WaitChip, type WaitChoice } from './WaitForReply';
  * for it.
  */
 
-const STATUSES: readonly [ItemStatus, string][] = [
-  ['to_do', 'To do'],
-  ['in_progress', 'In progress'],
-  ['done', 'Done'],
-];
-
 const CHIP = 'inline-flex h-9 max-w-full items-center gap-1 rounded-full px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-soft/60 disabled:opacity-50';
 /** A field with nothing set: outline only, named for the field. */
 const UNSET = 'border border-shade/20 bg-transparent text-ink-faint';
@@ -36,11 +31,15 @@ const days: readonly [string, (now: Date) => Day][] = [
 ];
 
 export interface ItemFormChipsProps {
-  status: ItemStatus;
+  /** The status picked, a stage's id where it is In progress at one. */
+  status: StatusPick;
+  /** The stages Status offers and the name of the one it is at, as on the desk's line ("Board view: an Item's step in a process can't be recorded", issue 1895). */
+  stages?: readonly StageGroup[];
+  stageName?: string | null;
   priority: Priority | null;
   dueDate: string | null;
   disabled: boolean;
-  onStatus: (status: ItemStatus) => void;
+  onStatus: (status: StatusPick) => void;
   onPriority: (priority: Priority | null) => void;
   onDueDate: (dueDate: string | null) => void;
   /** Opens the file picker. */
@@ -57,7 +56,8 @@ function Ticked({ on }: { on: boolean }) {
 
 export default function ItemFormChips(props: ItemFormChipsProps) {
   const { status, priority, dueDate, disabled } = props;
-  const statusName = STATUSES.find(([value]) => value === status)![1];
+  const stages = props.stages ?? [];
+  const statusName = pickName(status, stages, props.stageName);
   const deadline = deadlineOf(dueDate, Date.now());
   const dueText = dueDateLabel(dueDate);
   const [dueOpen, setDueOpen] = useState(false);
@@ -78,24 +78,33 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </DropdownMenu.Trigger>
         <MenuContent
           align="start"
+          long
           onCloseAutoFocus={(event) => {
             if (!askingToWait.current) return;
             askingToWait.current = false;
             event.preventDefault();
           }}
         >
-          {STATUSES.map(([value, name]) => (
-            <DropdownMenu.Item
-              key={value}
-              role="menuitemradio"
-              aria-checked={value === status}
-              className={menuItemSplitClass}
-              onSelect={() => props.onStatus(value)}
-            >
-              <span>{name}</span>
-              <Ticked on={value === status} />
-            </DropdownMenu.Item>
-          ))}
+          {statusLines(stages).map((line, _, lines) =>
+            'heading' in line ? (
+              <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+                {line.heading}
+              </div>
+            ) : (
+              <DropdownMenu.Item
+                key={line.pick}
+                role="menuitemradio"
+                aria-checked={line.pick === tickedPick(status, lines)}
+                className={menuItemSplitClass}
+                onSelect={() => {
+                  if (line.pick !== tickedPick(status, lines)) props.onStatus(line.pick);
+                }}
+              >
+                <span>{line.name}</span>
+                <Ticked on={line.pick === tickedPick(status, lines)} />
+              </DropdownMenu.Item>
+            ),
+          )}
           {props.wait && (
             <DropdownMenu.Item
               className={menuItemSplitClass}

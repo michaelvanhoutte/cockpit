@@ -75,6 +75,13 @@ describe('Whiteboard', () => {
       expect(drawn.getByText('Gmail · Bart')).toBeVisible();
     });
 
+    // "Board view: an Item's step in a process can't be recorded" (issue 1895).
+    it('names the stage of an Item In progress at one, in place of In progress (issue 1895)', () => {
+      render(<BoardCard item={anItem({ startedAt: '2026-11-19T10:00:00.000Z', stageId: 'stage-interview' })} stageName="Interview" sourceNames={{}} now={NOW} />);
+      expect(within(card()).getByText('Interview')).toBeVisible();
+      expect(within(card()).queryByText('In progress')).toBeNull();
+    });
+
     it('draws a finished Item done, with no due pill', () => {
       render(<BoardCard item={anItem({ completedAt: '2026-10-10T10:00:00.000Z', dueDate: '2026-11-21' })} sourceNames={{}} now={NOW} />);
       expect(card()).toHaveAttribute('data-done');

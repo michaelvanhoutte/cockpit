@@ -21,6 +21,7 @@ import type {
 } from '@cockpit/shared';
 import { dayOf, daysOnFrom } from '@cockpit/shared';
 import type { Whiteboards } from '@cockpit/shared/board';
+import type { StageList } from '@cockpit/shared/stages';
 import { cardWanted } from '../../../src/boardFocus';
 import { changes } from '../../../src/api/changes';
 import { CommandRefused, attachmentUrl, uploadAttachment } from '../../../src/api/client';
@@ -58,6 +59,8 @@ const held = vi.hoisted(() => ({
   children: [] as ChildRow[],
   /** The Workspace's whiteboards ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829). */
   whiteboards: undefined as Whiteboards | undefined,
+  /** The Workspace's stage lists, which the Panels' `stageListId` name (issue 1895). */
+  stageLists: [] as StageList[],
   navigate: vi.fn(),
   panels: [] as Panel[],
   dashboards: [] as { id: string; name: string }[],
@@ -239,6 +242,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
       held.series,
       held.itemFormPresentation,
       held.whiteboards,
+      held.stageLists,
     ],
     queryFn: async (): Promise<WorkspaceSnapshot> => {
       await held.gate;
@@ -258,6 +262,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         agentRuns: held.agentRuns,
         itemFormPresentation: held.itemFormPresentation,
         followUpDays: held.followUpDays,
+        stageLists: held.stageLists,
         // What the Workspace calls each source (issue 927).
         sourceNames: { teams: 'Microsoft Teams', gmail: 'Gmail', twilio: 'Text message', ...held.alsoNamed },
         ...(held.phoneLinks ? { phoneLinks: held.phoneLinks } : {}),
@@ -291,6 +296,7 @@ function anItem(over: Partial<Item> = {}): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
     sourceResolvedAt: null,
     title: 'Part 11',
     description: null,
@@ -456,6 +462,7 @@ beforeEach(() => {
   held.dashboards = [];
   held.children = [];
   held.whiteboards = undefined;
+  held.stageLists = [];
   held.navigate.mockClear();
   held.duplicates = [];
   held.attachments = [];
@@ -1152,6 +1159,55 @@ describe('Item editing', () => {
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
         expect(sent().map((change) => change.name)).toEqual(['set_done']);
         expect(sent()[0]).toMatchObject({ payload: { done: false } });
+      });
+    });
+
+    /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
+    describe('Status offers the stages of the Panels the Item is filed on, and the stage chosen is the one written', () => {
+      const SCREENING = '018f0000-0000-7000-8000-0000000000a1';
+      const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+      const filedOnJobSearch = () => {
+        held.panels = [{ ...aPanelNamed('p-jobs', 'Job search'), stageListId: 'list-jobs' }];
+        held.filings = [{ panelId: 'p-jobs', itemId: 'item-1', position: 0 }];
+        held.stageLists = [
+          { id: 'list-jobs', stages: [{ id: SCREENING, name: 'Screening', deleted: false }, { id: INTERVIEW, name: 'Interview', deleted: false }] },
+        ];
+      };
+
+      it('names the stage it is at, and offers To do, the stages and Done', async () => {
+        filedOnJobSearch();
+        await theForm(anItem({ startedAt: '2026-11-03T08:00:00.000Z', stageId: INTERVIEW }));
+
+        expect(statusChip()).toHaveTextContent('Interview');
+        await userEvent.setup().click(statusChip());
+        expect((await screen.findAllByRole('menuitemradio')).map((option) => option.textContent?.replace('✓', ''))).toEqual([
+          'To do',
+          'Screening',
+          'Interview',
+          'Done',
+        ]);
+        expect(screen.getByRole('menuitemradio', { name: 'Interview' })).toHaveAttribute('aria-checked', 'true');
+      });
+
+      it('sends a start at the stage chosen on Save', async () => {
+        filedOnJobSearch();
+        const user = await theForm();
+
+        await pickStatus(user, 'Screening');
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+        expect(sent().map((change) => change.name)).toEqual(['set_started']);
+        expect(sent()[0]).toMatchObject({ payload: { started: true, stageId: SCREENING } });
+      });
+
+      it('on a phone, the Status chip names the stage', async () => {
+        filedOnJobSearch();
+        await atWidth(390, async () => {
+          await theEditingPhonePage(anItem({ startedAt: '2026-11-03T08:00:00.000Z', stageId: INTERVIEW }));
+
+          expect(await screen.findByRole('button', { name: 'Interview' })).toBeVisible();
+        });
       });
     });
 
@@ -4289,6 +4345,28 @@ describe('Item editing', () => {
         await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_done']));
         expect(sent()[0]).toMatchObject({ payload: { done: false } });
         await waitFor(() => expect(statusChip()).toHaveTextContent('In progress'));
+      });
+
+      it('moves an Item to another stage at once, and undoes it back to the stage it was in (issue 1895)', async () => {
+        const SCREENING = '018f0000-0000-7000-8000-0000000000a1';
+        const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+        held.panels = [{ ...aPanelNamed('p-jobs', 'Job search'), stageListId: 'list-jobs' }];
+        held.filings = [{ panelId: 'p-jobs', itemId: 'item-1', position: 0 }];
+        held.stageLists = [
+          { id: 'list-jobs', stages: [{ id: SCREENING, name: 'Screening', deleted: false }, { id: INTERVIEW, name: 'Interview', deleted: false }] },
+        ];
+        const user = await dockedForm(anItem({ startedAt: '2026-09-01T08:00:00.000Z', stageId: SCREENING }), true);
+
+        await pickStatus(user, 'Interview');
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_started']));
+        expect(sent()[0]).toMatchObject({ payload: { started: true, stageId: INTERVIEW } });
+        const undo = await screen.findByText('Undo');
+        held.send.mockClear();
+        fireEvent.click(undo);
+
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_started']));
+        expect(sent()[0]).toMatchObject({ payload: { started: true, stageId: SCREENING } });
+        await waitFor(() => expect(statusChip()).toHaveTextContent('Screening'));
       });
 
       it('says the status change failed, and shows the status the item holds, when the second of two is refused', async () => {

@@ -89,6 +89,7 @@ function anItem(id: string, title: string, over: Partial<Item> = {}): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,

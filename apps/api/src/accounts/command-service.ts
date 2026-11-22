@@ -7,7 +7,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
-import { isStageCommand, runStageCommand } from './stages.js';
+import { isStageCommand, refuseUnlessLiveStage, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
   everyItemHolding,
@@ -3475,6 +3475,8 @@ export function runCommand<N extends CommandName>(
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
 
       const updated = applySetStarted(existing, cmd);
+      // A stage only of the Item's own Workspace, live ("Board view: an Item's step in a process can't be recorded", issue 1895); a stale command changes nothing, so is logged rather than refused.
+      if (updated !== null && cmd.stageId) refuseUnlessLiveStage(db, tenantId, existing.workspaceId, cmd.stageId);
       if (updated === null) {
         // Stale by last-write-wins: log the command, change nothing.
         db.insert(commands).values(commandRow).run();

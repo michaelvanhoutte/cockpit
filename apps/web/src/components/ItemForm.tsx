@@ -25,14 +25,18 @@ import {
   itemHasOpenReadings,
   itemLabel,
   itemStatus,
+  isStatus,
+  pickOf,
   recurringOriginOf,
+  stageChoicesOf,
+  stageNamed,
   uuidv7,
   type Attachment,
   type AttachmentContentType,
   type Item,
   type ItemFormPresentation,
-  type ItemStatus,
   type Priority,
+  type StatusPick,
   type StatusState,
   filingsThatFile,
 } from '@cockpit/shared';
@@ -141,6 +145,7 @@ const draftOf = (from: Item): Draft => ({
   status: itemStatus(from),
   started: !!from.startedAt,
   waiting: !!from.waitingSince,
+  stage: from.stageId ?? null,
   wait: null,
 });
 
@@ -216,7 +221,7 @@ export function whatChanged(
   description?: string | null;
   priority?: Priority | null;
   dueDate?: string | null;
-  status?: ItemStatus;
+  status?: StatusPick;
   wait?: number;
 } {
   const changed: {
@@ -225,7 +230,7 @@ export function whatChanged(
     description?: string | null;
     priority?: Priority | null;
     dueDate?: string | null;
-    status?: ItemStatus;
+    status?: StatusPick;
     wait?: number;
   } = {};
   const title = now.title.trim();
@@ -244,8 +249,8 @@ export function whatChanged(
   // A calendar date or null - nothing to trim either.
   // Beside a wait, a date is typed only where it differs from the one the wait gives - even back to the stored one.
   if (waits ? now.dueDate !== now.wait!.dueDate : now.dueDate !== was.dueDate) changed.dueDate = now.dueDate;
-  // Compared as the status chosen, never the start time it may keep.
-  if (now.status !== was.status) changed.status = now.status;
+  // Compared as the status chosen - a stage's id where one is - never the start time it may keep.
+  if (pickOf(now) !== pickOf(was)) changed.status = pickOf(now);
   return changed;
 }
 
@@ -1231,7 +1236,7 @@ function TheForm({
           return field === 'status' || field === 'wait'
             ? {
                 failure: `${said} ${failure}`,
-                held: held ?? { status: from.status, started: from.started, waiting: from.waiting },
+                held: held ?? { status: from.status, started: from.started, waiting: from.waiting, stage: from.stage ?? null },
               }
             : { failure, held: null };
         }
@@ -1383,7 +1388,9 @@ function TheForm({
         field === 'status' && value === 'done' ? data?.agentRuns?.find((run) => run.itemId === itemId)?.id : undefined;
       const { reaches, settled } = startField(field, value, editingRef.current!.was);
       const after = landedAs(field, held.now[field], reaches);
-      const before = field === 'wait' ? putBackFrom(editingRef.current!.was) : held.was[field];
+      // A status goes back as the pick it was, its stage with it ("Board view: an Item's step in a process can't be recorded", issue 1895).
+      const before =
+        field === 'wait' ? putBackFrom(editingRef.current!.was) : field === 'status' ? pickOf(held.was) : held.was[field];
       started.push({ field, before, after, ...(endedRunId && { endedRunId }), settled });
       changeEditing((now) => (now ? { ...now, was: { ...now.was, ...after } } : now));
     }
@@ -1447,7 +1454,8 @@ function TheForm({
         undo: () => {
           const run = inTurn.current.then(async () => {
             for (const { field, before, after, endedRunId } of [...committed].reverse()) {
-              const back = field === 'wait' ? (before as WaitPutBack) : asStored({ ...held.now, [field]: before }, field);
+              const back =
+                field === 'wait' || field === 'status' ? (before as WaitPutBack | StatusPick) : asStored({ ...held.now, [field]: before }, field);
               const { failure, held: reached } = await writeField(field, back, { ...held.now, ...after }, endedRunId);
               if (failure !== null) {
                 if (reached) settleOn(reached);
@@ -1575,8 +1583,21 @@ function TheForm({
         );
       }
     : undefined;
-  /** A status chosen in the boxes leaves a wait chosen beside it: the two are sent one after the other. */
-  const chooseStatus = (status: ItemStatus) => setDraft({ ...draft!, status });
+  /**
+   * A status chosen in the boxes leaves a wait chosen beside it: the two are
+   * sent one after the other. A stage is In progress at it; plain In progress
+   * and To do have none (issue 1895).
+   */
+  const chooseStatus = (pick: StatusPick) =>
+    setDraft({
+      ...draft!,
+      ...(isStatus(pick)
+        ? { status: pick, stage: pick === 'in_progress' || pick === 'to_do' ? null : (draft!.stage ?? null) }
+        : { status: 'in_progress', stage: pick }),
+    });
+  /** The stages its Status offers, from the Panels it is filed on, and the name of the one it is at (issue 1895). */
+  const stageChoices = stageChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
+  const stageName = stageNamed(draft?.stage, data?.stageLists);
   /** The attachments as chips, on the Attachments tab, above its + Add. */
   const attachmentChips =
     anyFiles ? (
@@ -2287,7 +2308,9 @@ function TheForm({
                       {!onAPage && (
                         // One line at a desk, docked and modal: a choice is written at once docked, held until Save otherwise (issue 1102).
                         <ItemFormLine
-                          status={draft.status}
+                          status={pickOf(draft)}
+                          stages={stageChoices}
+                          stageName={stageName}
                           priority={draft.priority}
                           dueDate={draft.dueDate}
                           disabled={saving}
@@ -2312,7 +2335,9 @@ function TheForm({
                         // The same values as text; they change through Edit, so every change still waits for Save.
                         <p className="text-sm text-ink-soft">
                           {[
-                            STATUS_LABELS[editing!.was.status],
+                            editing!.was.status === 'in_progress' && editing!.was.stage
+                              ? (stageNamed(editing!.was.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
+                              : STATUS_LABELS[editing!.was.status],
                             editing!.was.priority ? `${PRIORITY_LABELS[editing!.was.priority]} priority` : null,
                             dueDateLabel(editing!.was.dueDate) ? `Due ${dueDateLabel(editing!.was.dueDate)}` : null,
                           ]
@@ -2330,7 +2355,9 @@ function TheForm({
                         <WhateverTheQuestionDoes onFailure={() => setChipsFailed(true)}>
                         <Suspense fallback={<div className="h-9" aria-hidden="true" />}>
                           <ItemFormChips
-                            status={draft.status}
+                            status={pickOf(draft)}
+                            stages={stageChoices}
+                            stageName={stageName}
                             priority={draft.priority}
                             dueDate={draft.dueDate}
                             disabled={saving}

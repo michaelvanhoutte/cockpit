@@ -1,10 +1,12 @@
 import {
   afterStep,
   asNextAction,
-  statusSteps,
+  pickOf,
+  pickSteps,
   stopWaitingSteps,
   waitSteps,
   type ItemStatus,
+  type StatusPick,
   type Priority,
   type StatusState,
   type StatusStep,
@@ -66,11 +68,12 @@ export type WaitValue = number | WaitPutBack;
  * the same reading `whatChanged` compares on, so a value sent and a value
  * compared can never differ.
  */
-export function asStored(draft: Draft, field: Field): string | Priority | ItemStatus | number | null {
+export function asStored(draft: Draft, field: Field): string | Priority | StatusPick | number | null {
   if (field === 'title') return draft.title.trim();
   if (field === 'description') return draft.description.trim() || null;
   if (field === 'nextAction') return asNextAction(draft.nextAction);
-  if (field === 'status') return draft.status;
+  // The status as picked: a stage's id where it is In progress at one ("Board view: an Item's step in a process can't be recorded", issue 1895).
+  if (field === 'status') return pickOf(draft);
   if (field === 'wait') return draft.wait?.days ?? null;
   return draft[field];
 }
@@ -109,7 +112,7 @@ export interface FieldWrite {
 export function fieldWrites(
   field: Field,
   envelope: () => Envelope,
-  value: string | Priority | ItemStatus | WaitValue | null,
+  value: string | Priority | StatusPick | WaitValue | null,
   from: StatusState,
   timeZone = 'UTC',
 ): FieldWrite[] {
@@ -117,7 +120,12 @@ export function fieldWrites(
     { command: command(envelope()), held: null },
   ];
   /** Where the Item stands, and nothing else a caller's draft carries beside it. */
-  const standing: StatusState = { status: from.status, started: from.started, waiting: from.waiting };
+  const standing: StatusState = {
+    status: from.status,
+    started: from.started,
+    waiting: from.waiting,
+    ...(from.stage !== undefined && { stage: from.stage }),
+  };
   /** The steps as changes, each holding where the Item stands once it has landed. */
   const stepped = (steps: StatusStep[]): FieldWrite[] => {
     let state = standing;
@@ -128,7 +136,10 @@ export function fieldWrites(
         step.name === 'set_done'
           ? { name: 'set_done', payload: { ...e, done: step.done } }
           : step.name === 'set_started'
-            ? { name: 'set_started', payload: { ...e, started: step.started } }
+            ? {
+                name: 'set_started',
+                payload: { ...e, started: step.started, ...(step.stage !== undefined && { stageId: step.stage }) },
+              }
             : step.name === 'stop_waiting'
               ? { name: 'stop_waiting', payload: e }
               : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } };
@@ -150,7 +161,7 @@ export function fieldWrites(
     case 'dueDate':
       return one((e) => ({ name: 'set_due_date', payload: { ...e, dueDate: value as string | null } }));
     case 'status':
-      return stepped(statusSteps(from, value as ItemStatus));
+      return stepped(pickSteps(from, value as StatusPick));
     case 'wait': {
       if (typeof value === 'number') return stepped(waitSteps(from, value));
       // No value: *Stop waiting*, the wait ended and nothing else touched (issue 1893).

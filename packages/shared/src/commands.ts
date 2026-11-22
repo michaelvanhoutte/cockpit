@@ -633,7 +633,14 @@ export const setStartedSchema = commandEnvelopeSchema.extend({
   started: z.boolean(),
   /** Sent by a tab on the previous release, whose undo of a wait went through To do or In progress and said the run the wait left open stays open ("Set an Item Waiting for reply", issue 1463); the wait is now ended by `stop_waiting`, so this app never sets it. */
   keepsRun: z.boolean().optional(),
-});
+  /**
+   * The stage it is in once started ("Board view: an Item's step in a process
+   * can't be recorded", issue 1895): a stage's id, null for plain In progress,
+   * and absent to keep whatever stage it has. Only with `started`, since To do
+   * clears it. Refused unless it is a live stage of a list of the Item's Workspace.
+   */
+  stageId: z.uuid().nullable().optional(),
+}).refine((cmd) => cmd.started || cmd.stageId == null, { message: 'To do has no stage', path: ['stageId'] });
 export type SetStartedCommand = z.infer<typeof setStartedSchema>;
 
 /**

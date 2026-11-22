@@ -38,7 +38,10 @@ export function BoardCard({
   renaming = null,
   titleProps,
   attachmentIdsOf,
+  stageName = null,
 }: {
+  /** The name of the stage it is at, which an In progress card says in place of *In progress* ("Board view: an Item's step in a process can't be recorded", issue 1895). */
+  stageName?: string | null;
   item: Item;
   sourceNames: SourceNames | undefined;
   /** The clock the due pill is read against. */
@@ -66,7 +69,7 @@ export function BoardCard({
   const nextAction = asNextAction(item.nextAction);
   const deadline = done ? null : deadlineOf(item.dueDate, now);
   const holds = holdsItems(item);
-  const statusWord = STATUS_WORDS[status];
+  const statusWord = status === 'in_progress' && stageName ? stageName : STATUS_WORDS[status];
   const thumbnailId = item.thumbnailAttachmentId ?? null;
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const picture = thumbnailId !== null && thumbnailId !== unreadable && (attachmentIdsOf?.(item.id) ?? []).includes(thumbnailId) ? thumbnailId : null;

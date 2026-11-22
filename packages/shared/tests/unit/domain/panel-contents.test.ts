@@ -57,6 +57,7 @@ function anItem(id: string, dueDate: string | null): Item {
     completedAt: null,
     startedAt: null,
     waitingSince: null,
+    stageId: null,
     priority: null,
     prioritySetAt: null,
     dueDateChosenAt: null,

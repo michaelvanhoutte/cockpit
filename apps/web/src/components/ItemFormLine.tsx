@@ -1,6 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { ItemStatus, Priority } from '@cockpit/shared';
+import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
 import { momentWeekdayDayLabel } from '../dateFormat';
+import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
 import { Suspense, lazy, useRef, useState } from 'react';
 import type { WaitChoice } from './WaitForReply';
@@ -9,12 +10,6 @@ import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoi
 
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */
 const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitChip })));
-
-const STATUSES: readonly [ItemStatus, string][] = [
-  ['to_do', 'To do'],
-  ['in_progress', 'In progress'],
-  ['done', 'Done'],
-];
 
 /**
  * The Item form's status, priority and due date on one line at a desk, docked
@@ -30,6 +25,8 @@ const STATUSES: readonly [ItemStatus, string][] = [
  */
 export function ItemFormLine({
   status,
+  stages = [],
+  stageName = null,
   priority,
   dueDate,
   disabled,
@@ -40,11 +37,15 @@ export function ItemFormLine({
   onStopWaiting,
   onAttach,
 }: {
-  status: ItemStatus;
+  /** The status picked, a stage's id where it is In progress at one. */
+  status: StatusPick;
+  /** The stages of the Panels the Item is filed on (`stageChoicesOf`), and the name of the one it is at, offered and said as the row's Status does ("Board view: an Item's step in a process can't be recorded", issue 1895). */
+  stages?: readonly StageGroup[];
+  stageName?: string | null;
   priority: Priority | null;
   dueDate: string | null;
   disabled: boolean;
-  onStatus: (status: ItemStatus) => void;
+  onStatus: (status: StatusPick) => void;
   onPriority: (priority: Priority | null) => void;
   onDueDate: (dueDate: string | null) => void;
   /** *Wait for reply…* or *Wait again…*; absent where the Item cannot wait. */
@@ -58,7 +59,7 @@ export function ItemFormLine({
   const [waitOpen, setWaitOpen] = useState(false);
   /** That the Status menu is closing to open the wait's question, which takes the focus itself. */
   const askingToWait = useRef(false);
-  const statusName = STATUSES.find(([value]) => value === status)![1];
+  const statusName = pickName(status, stages, stageName);
   return (
     <div role="group" aria-label="Fields" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <DropdownMenu.Root>
@@ -72,24 +73,33 @@ export function ItemFormLine({
         </DropdownMenu.Trigger>
         <MenuContent
           align="start"
+          long
           onCloseAutoFocus={(event) => {
             if (!askingToWait.current) return;
             askingToWait.current = false;
             event.preventDefault();
           }}
         >
-          {STATUSES.map(([value, name]) => (
+          {statusLines(stages).map((line, _, lines) =>
+            'heading' in line ? (
+              <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+                {line.heading}
+              </div>
+            ) : (
             <DropdownMenu.Item
-              key={value}
+              key={line.pick}
               role="menuitemradio"
-              aria-checked={value === status}
+              aria-checked={line.pick === tickedPick(status, lines)}
               className={menuItemSplitClass}
-              onSelect={() => onStatus(value)}
+              onSelect={() => {
+                if (line.pick !== tickedPick(status, lines)) onStatus(line.pick);
+              }}
             >
-              <span>{name}</span>
-              {value === status && <span aria-hidden="true">✓</span>}
+              <span>{line.name}</span>
+              {line.pick === tickedPick(status, lines) && <span aria-hidden="true">✓</span>}
             </DropdownMenu.Item>
-          ))}
+            ),
+          )}
           {wait && !waitFailed && (
             <DropdownMenu.Item
               className={menuItemSplitClass}

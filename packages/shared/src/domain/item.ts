@@ -182,6 +182,14 @@ export const itemSchema = z.object({
   startedAt: z.iso.datetime().nullable(),
   /** When this first started waiting for a reply: kept by every status change, by Done and by waiting again, and ended only by *Stop waiting* or their reply ("Set an Item Waiting for reply, and wait again after chasing", issue 1463; "Board view: setting an Item waiting takes it out of In progress", issue 1893). See `isWaiting`. A default, so a saved read from before it still draws. */
   waitingSince: z.iso.datetime().nullable().default(null),
+  /**
+   * The stage it is at inside In progress, an id from one of its Workspace's
+   * stage lists, and null for none ("Board view: an Item's step in a process
+   * can't be recorded", issue 1895). Set by choosing a stage, which starts it;
+   * cleared by To do and by plain In progress; kept by Done, so undoing Done
+   * puts it back. A default, so a saved read from before it still draws.
+   */
+  stageId: z.string().nullable().default(null),
   priority: prioritySchema.nullable(),
   /** When the person first set or cleared `priority` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a priority you say when you capture", issue 1076). */
   prioritySetAt: z.iso.datetime().nullable(),

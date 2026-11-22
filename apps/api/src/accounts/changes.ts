@@ -205,6 +205,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANELS_ITEMS_DISMISSED,
     PANELS_ITEMS_DELETED,
     STAGE_LISTS,
+    ITEM_STAGE,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2472,6 +2473,27 @@ const STAGE_LISTS: Change = {
     },
     { sql: 'ALTER TABLE `panels` ADD COLUMN `stage_list_id` text' },
   ],
+};
+
+/**
+ * The stage an Item is at inside In progress ("Board view: an Item's step in a
+ * process can't be recorded", issue 1895): `items.stage_id`; `schema.ts` says
+ * what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as in no stage, which is what each was.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so an Item in a stage reads there as plain In progress, and keeps its stage
+ *   for when the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_STAGE: Change = {
+  name: '0120-item-stage',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `stage_id` text' }],
 };
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */

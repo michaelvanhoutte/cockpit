@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterStep,
+  pickOf,
+  pickSteps,
   statusSteps,
   stopWaitingSteps,
   waitSteps,
@@ -88,6 +90,42 @@ describe('Triage', () => {
     ] as const)('$situation', ({ from, step, status, stillWaiting }) => {
       const after = afterStep(from, step);
       expect({ status: after.status, waiting: after.waiting }).toEqual({ status, waiting: stillWaiting });
+    });
+  });
+
+  /**
+   * "Board view: an Item's step in a process can't be recorded" (issue 1895):
+   * a stage is a way of being In progress, picked as one choice among the
+   * statuses, and what is sent is what lands it there.
+   */
+  describe('choosing a stage sends a start at that stage, and plain In progress one at none', () => {
+    const INTERVIEW = 'stage-interview';
+    const OFFER = 'stage-offer';
+    const at = (stage: string | null, status: ItemStatus = 'in_progress'): StatusState => ({ status, started: true, waiting: false, stage });
+    const sent = (step: StatusStep) => (step.name === 'set_started' && step.started ? `start at ${step.stage ?? 'no stage'}` : said(step));
+
+    it.each([
+      { situation: 'a stage on a To do Item', from: unstarted('to_do'), pick: INTERVIEW, sends: [`start at ${INTERVIEW}`] },
+      { situation: 'another stage on an Item in a stage', from: at(INTERVIEW), pick: OFFER, sends: [`start at ${OFFER}`] },
+      { situation: 'the stage it is in', from: at(INTERVIEW), pick: INTERVIEW, sends: [] },
+      { situation: 'plain In progress on an Item in a stage', from: at(INTERVIEW), pick: 'in_progress', sends: ['start at no stage'] },
+      { situation: 'plain In progress on one in none', from: at(null), pick: 'in_progress', sends: [] },
+      { situation: 'To do on an Item in a stage', from: at(INTERVIEW), pick: 'to_do', sends: ['back to To do'] },
+      { situation: 'Done on an Item in a stage', from: at(INTERVIEW), pick: 'done', sends: ['finish'] },
+      { situation: 'the stage it was finished in', from: at(INTERVIEW, 'done'), pick: INTERVIEW, sends: ['reopen'] },
+      { situation: 'another stage than the one it was finished in', from: at(INTERVIEW, 'done'), pick: OFFER, sends: ['reopen', `start at ${OFFER}`] },
+      { situation: 'a stage on a waiting Item', from: waiting(), pick: INTERVIEW, sends: [`start at ${INTERVIEW}`] },
+    ] as const)('$situation', ({ from, pick, sends }) => {
+      const steps = pickSteps(from, pick);
+      expect(steps.map(sent)).toEqual(sends);
+      // And lands where it was picked, the wait it had kept: the pick it then stands at is the one chosen.
+      const after = steps.reduce(afterStep, from);
+      expect({ pick: pickOf(after), waiting: after.waiting }).toEqual({ pick, waiting: from.waiting });
+    });
+
+    it('a start naming no stage keeps the one it has, and To do clears it', () => {
+      expect(afterStep(at(INTERVIEW), { name: 'set_started', started: true }).stage).toBe(INTERVIEW);
+      expect(afterStep(at(INTERVIEW), { name: 'set_started', started: false }).stage).toBeNull();
     });
   });
 });

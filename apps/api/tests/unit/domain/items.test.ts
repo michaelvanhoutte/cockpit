@@ -318,6 +318,68 @@ describe('Triage', () => {
     });
   });
 
+  /**
+   * "Board view: an Item's step in a process can't be recorded" (issue 1895):
+   * a stage rides on a start, and the parent's State and consistency table says
+   * what each change does to it.
+   */
+  describe('choosing a stage starts the Item and records the stage; To do and plain In progress clear it; Done keeps it', () => {
+    const SCREENING = '018f0000-0000-7000-8000-0000000000a1';
+    const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+    const staged = (item: Item, at: string, stageId: string | null | undefined, isStarted = true) =>
+      applySetStarted(item, {
+        ...request,
+        issuedAt: at,
+        itemId: 'x',
+        started: isStarted,
+        ...(stageId !== undefined && { stageId }),
+      })!;
+    const AFTER = '2026-08-12T10:00:03.000Z';
+
+    it.each([
+      { situation: 'a stage on a To do Item', act: (i: Item) => staged(i, LATER, INTERVIEW), started: LATER, stage: INTERVIEW },
+      {
+        situation: 'another stage on a started Item',
+        act: (i: Item) => staged(staged(i, LATER, SCREENING), LATEST, INTERVIEW),
+        started: LATER,
+        stage: INTERVIEW,
+      },
+      { situation: 'To do', act: (i: Item) => staged(staged(i, LATER, INTERVIEW), LATEST, undefined, false), started: null, stage: null },
+      {
+        situation: 'plain In progress on an Item in a stage',
+        act: (i: Item) => staged(staged(i, LATER, INTERVIEW), LATEST, null),
+        started: LATER,
+        stage: null,
+      },
+      {
+        situation: 'a start naming no stage, as an app that knows none sends',
+        act: (i: Item) => staged(staged(i, LATER, INTERVIEW), LATEST, undefined),
+        started: LATER,
+        stage: INTERVIEW,
+      },
+      {
+        situation: 'a start naming no stage on a To do Item still holding one, as a release rolled back leaves it',
+        act: (i: Item) => staged({ ...i, stageId: INTERVIEW }, LATER, undefined),
+        started: LATER,
+        stage: null,
+      },
+      {
+        situation: 'Done, then undo',
+        act: (i: Item) => done(done(staged(i, LATER, INTERVIEW), LATEST, true)!, AFTER, false)!,
+        started: LATER,
+        stage: INTERVIEW,
+      },
+    ])('$situation', ({ act, started: since, stage }) => {
+      const after = act(anItem());
+      expect({ startedAt: after.startedAt, stageId: after.stageId }).toEqual({ startedAt: since, stageId: stage });
+    });
+
+    it('a stage on a waiting Item puts it in the stage, still waiting', () => {
+      const after = staged(anItem({ waitingSince: MADE }), LATER, INTERVIEW);
+      expect({ stageId: after.stageId, waitingSince: after.waitingSince }).toEqual({ stageId: INTERVIEW, waitingSince: MADE });
+    });
+  });
+
   describe('a dismissed item leaves the lists but is never erased', () => {
     it('records when it was dismissed instead of dropping the item', () => {
       expect(dismissed(anItem(), LATER, true)?.deletedAt).toBe(LATER);

@@ -160,6 +160,19 @@ describe('Triage', () => {
       });
     });
 
+    // "Board view: an Item's step in a process can't be recorded" (issue 1895).
+    it('their reply keeps the stage an Item is at, and its start, and ends the wait', () => {
+      const item = anItem({ ...WAITING, startedAt: '2026-10-05T09:00:00.000Z', stageId: 'stage-interview' });
+
+      const after = applyConversationTurn(item, { by: 'them', recordedAt: RECORDED }, '2026-10-10')!;
+
+      expect({ stageId: after.stageId, startedAt: after.startedAt, waiting: isWaiting(after) }).toEqual({
+        stageId: 'stage-interview',
+        startedAt: '2026-10-05T09:00:00.000Z',
+        waiting: false,
+      });
+    });
+
     it('counts the days from the day on the account’s own calendar, not the UTC one', () => {
       // 23:30 in Brussels on the 7th is already the 8th there.
       expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', BRUSSELS, 3)).toBe('2026-10-11');
@@ -188,6 +201,14 @@ describe('Triage', () => {
         startedAt: item.startedAt,
         waitingSince: item.waitingSince,
       });
+    });
+
+    it('a draft dropped from an Item that was To do leaves a stage chosen while drafting, the person’s later word (issue 1895)', () => {
+      const item = anItem();
+      const before = statusBeforeDraftIn(statusBeforeDraftOf(item, true))!;
+      const drafting = { ...applyStartDraft(item, CLICKED), stageId: 'stage-interview' };
+
+      expect(applyDropDraft(drafting, before, PUT_BACK)).toBeNull();
     });
 
     it('keeps the start of an Item already In progress', () => {

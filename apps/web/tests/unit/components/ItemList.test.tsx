@@ -40,6 +40,8 @@ const held = vi.hoisted(() => ({
   children: [] as ChildRow[],
   dashboards: [] as Dashboard[],
   panels: [] as Panel[],
+  /** The Workspace's stage lists (issue 1895). */
+  stageLists: [] as { id: string; stages: { id: string; name: string; deleted: boolean }[] }[],
   duplicates: [] as PossibleDuplicate[],
   /** Every workspace of the account, which the picker offers as Inboxes. */
   workspaces: [] as Workspace[],
@@ -156,6 +158,7 @@ vi.mock('../../../src/api/queries', async () => {
     duplicates: held.duplicates,
         filings: held.filings,
         children: held.children,
+        stageLists: held.stageLists,
         agentRuns: [],
         generatedAt: '2026-08-31T09:00:00.000Z',
       } as WorkspaceSnapshot),
@@ -186,6 +189,7 @@ function anItem(id: string, title: string): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -383,6 +387,7 @@ function offered(dialog: HTMLElement): string[] {
 beforeEach(() => {
   held.items = [BART];
   held.filings = [];
+  held.stageLists = [];
   held.children = [];
   foldEveryParent();
   held.dashboards = [TODAY, RESEARCH];
@@ -808,6 +813,24 @@ describe('Panels', () => {
 
       expect(screen.getByText('also in Falcon')).toBeInTheDocument();
       expect(screen.queryByText(/Needs filing/)).toBeNull();
+    });
+
+    /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
+    it('a row on a Filter panel offers the stages of the Panel its Item is filed on', async () => {
+      held.panels = [
+        { ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'list-jobs' },
+        { ...aPanel('p-gather', TODAY.id, 'Needs filing'), kind: 'filter' as const },
+      ];
+      held.stageLists = [{ id: 'list-jobs', stages: [{ id: 'stage-interview', name: 'Interview', deleted: false }] }];
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ panelId: 'p-gather', gathered: true });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+
+      expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitemradio', { name: 'In progress' })).toBeNull();
     });
 
     it('has nothing to say for an Inbox row, which is on no Panel and matches no Filter', async () => {

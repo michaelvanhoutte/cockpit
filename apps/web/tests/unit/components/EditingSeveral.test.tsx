@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AgentRun, Dashboard, Filing, Item, Panel, WorkspaceSnapshot } from '@cockpit/shared';
+import type { StageList } from '@cockpit/shared/stages';
 import { PanelBoard } from '../../../src/components/PanelBoard';
 import { ItemList } from '../../../src/components/ItemList';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -82,6 +83,9 @@ interface World {
   filings: Filing[];
   inbox?: Item[];
   runs?: AgentRun[];
+  /** Each Panel's stage list, by Panel id, and the lists themselves (issue 1895). */
+  panelLists?: Record<string, string>;
+  stageLists?: StageList[];
 }
 
 let client: QueryClient;
@@ -97,7 +101,8 @@ function snapshotOf(now: World): WorkspaceSnapshot {
     workspace: { id: 'ws-work', tenantId: 'tenant', name: 'Work', color: '#6f62b5', bar: '#dbd7ee', ground: '#e3e1f2', header: '#d2cdea' },
     items: [...now.items, ...(now.inbox ?? [])],
     dashboards: [DASHBOARD],
-    panels: [FALCON, READING],
+    panels: [FALCON, READING].map((panel) => ({ ...panel, stageListId: now.panelLists?.[panel.id] ?? null })),
+    stageLists: now.stageLists ?? [],
     layouts: [],
     associations: [],
     attachments: [],
@@ -273,6 +278,46 @@ describe('Selection', () => {
         ['stop_waiting', BART.id],
         ['stop_waiting', CHASE.id],
       ]);
+    });
+  });
+
+  /** "Board view: an Item's step in a process can't be recorded" (issue 1895; the parent's decision 7). */
+  describe('the selection bar offers stages only when every picked Item has the same stage choices', () => {
+    const INTERVIEW = '11111111-1111-7111-8111-0000000000a2';
+    const JOBS: StageList = {
+      id: 'list-jobs',
+      stages: [
+        { id: '11111111-1111-7111-8111-0000000000a1', name: 'Applied', deleted: false },
+        { id: INTERVIEW, name: 'Interview', deleted: false },
+      ],
+    };
+    const options = () => screen.getAllByRole('menuitemradio').map((option) => option.textContent?.replace('✓', ''));
+
+    it('picked Items with the same choices are offered the stages, and all move to the one chosen', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await openField(user, 'Status');
+      expect(options()).toEqual(['To do', 'Applied', 'Interview', 'Done']);
+      await user.keyboard('{Escape}');
+      await choose(user, 'Status', 'Interview');
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { itemId: string }).itemId, (change.payload as { stageId?: string }).stageId])).toEqual([
+        ['set_started', RENEW.id, INTERVIEW],
+        ['set_started', CHASE.id, INTERVIEW],
+      ]);
+    });
+
+    it('picked Items with different choices are offered To do, In progress and Done only', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await openField(user, 'Status');
+
+      expect(options()).toEqual(['To do', 'In progress', 'Done']);
     });
   });
 

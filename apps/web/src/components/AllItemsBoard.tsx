@@ -19,7 +19,7 @@ import { useIsOffline } from '../offline';
 import { PRIORITY_LABELS } from '../priority';
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { LoadFailure } from './LoadFailure';
-import { isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, whereItSits } from '@cockpit/shared';
+import { isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, stageNamed, whereItSits } from '@cockpit/shared';
 
 /**
  * Every item of the workspace in one table, finished ones included ("Put each
@@ -142,7 +142,11 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                         {row.title}
                       </button>
                     </td>
-                    <td className="px-2 py-1.5">{STATUS_LABELS[row.status]}{row.waiting ? ', waiting' : ''}</td>
+                    {/* The stage an In progress Item is at, where it is at one ("Board view: an Item's step in a process can't be recorded", issue 1895). */}
+                    <td className="px-2 py-1.5">
+                      {(row.status === 'in_progress' && stageNamed(row.item.stageId, data?.stageLists)) || STATUS_LABELS[row.status]}
+                      {row.waiting ? ', waiting' : ''}
+                    </td>
                     <td className="px-2 py-1.5">{row.priority ? PRIORITY_LABELS[row.priority] : ''}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">{dueDateLabel(row.due) ?? row.due ?? ''}</td>
                     <td className="max-w-[14rem] truncate px-2 py-1.5">{row.where}</td>

@@ -126,11 +126,17 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
       const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
       return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);
     }
-    case 'set_started':
-      return withItem(snapshot, change.payload.itemId, {
-        // The status only: a wait is left as it is ("Board view: setting an Item waiting takes it out of In progress", issue 1893).
-        startedAt: change.payload.started ? change.payload.issuedAt : null,
+    case 'set_started': {
+      const { itemId, started, stageId, issuedAt } = change.payload;
+      const held = snapshot.items.find((item) => item.id === itemId);
+      return withItem(snapshot, itemId, {
+        // Kept from when it first started, as the server keeps it.
+        startedAt: started ? (held?.startedAt ?? issuedAt) : null,
+        // A stage named is drawn at once, none named keeps it, To do drops it ("Board view: an Item's step in a process can't be recorded", issue 1895).
+        stageId: started ? (stageId === undefined ? (held?.startedAt ? (held.stageId ?? null) : null) : stageId) : null,
+        // A wait is left as it is ("Board view: setting an Item waiting takes it out of In progress", issue 1893).
       });
+    }
     case 'wait_for_reply':
       return waitDrawn(snapshot, change.payload);
     case 'stop_waiting':

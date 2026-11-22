@@ -77,12 +77,14 @@ export function applyStartDraft(item: Item, at: string): Item {
 /**
  * A draft never made, or deleted unsent: the status the Item had before the
  * click put back - only while it is still In progress as the click left it,
- * since a status set by hand meanwhile is the person's later word. Null where
- * nothing changes: the Item finished, dismissed, or moved on.
+ * since a status set by hand meanwhile is the person's later word, a stage
+ * chosen on an Item the click started among them. Null where nothing changes:
+ * the Item finished, dismissed, or moved on.
  */
 export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string): Item | null {
   if (item.completedAt !== null || item.deletedAt !== null) return null;
   if (item.startedAt === null || item.waitingSince !== before.waitingSince) return null;
+  if (before.startedAt === null && item.stageId) return null;
   return {
     ...item,
     startedAt: before.startedAt,

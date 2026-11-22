@@ -20,7 +20,7 @@ import {
 } from '@xyflow/react';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { childIdsOf, itemLabel, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { childIdsOf, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
@@ -88,6 +88,8 @@ interface Ctx {
   childrenOf: (itemId: string) => Item[];
   attachmentIdsOf: (itemId: string) => readonly string[];
   sourceNames: Record<string, string> | undefined;
+  /** The name of the stage an Item is at, or null ("Board view: an Item's step in a process can't be recorded", issue 1895). */
+  stageNameOf: (item: Item) => string | null;
   now: number;
   unfolded: ReadonlySet<string>;
   flashId: string | null;
@@ -128,6 +130,7 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
       <BoardCard
         item={item}
         sourceNames={ctx.sourceNames}
+        stageName={ctx.stageNameOf(item)}
         now={ctx.now}
         children={ctx.childrenOf(item.id)}
         attachmentIdsOf={ctx.attachmentIdsOf}
@@ -1099,6 +1102,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
     childrenOf,
     attachmentIdsOf,
     sourceNames: data?.sourceNames,
+    stageNameOf: (item) => stageNamed(item.stageId, data?.stageLists),
     now,
     unfolded,
     flashId,

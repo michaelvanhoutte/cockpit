@@ -1,4 +1,4 @@
-import { isWaiting, itemLabel, itemStatus, type Item, type ItemStatus, type Priority, type StatusState } from '@cockpit/shared';
+import { isWaiting, itemLabel, itemStatus, pickOf, type Item, type Priority, type StatusPick, type StatusState } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import type { CommandArgs } from './api/queries';
 import { fieldWrites } from './itemFieldCommands';
@@ -18,7 +18,8 @@ import { KeptOnTheWhiteboard, cardsTakenOffBy, putCardsBack } from './whiteboard
 
 /** The three fields the bar edits; the form's title and description are text. */
 export type BulkField = 'priority' | 'dueDate' | 'status';
-export type BulkValue = Priority | ItemStatus | string | null;
+/** A status is picked as a status or a stage's id (`StatusPick`). */
+export type BulkValue = Priority | StatusPick | string | null;
 
 /** What an Item holds for a field, in the form `fieldWrites` takes it. */
 export function valueOf(item: Item, field: BulkField): BulkValue {
@@ -28,13 +29,13 @@ export function valueOf(item: Item, field: BulkField): BulkValue {
     case 'dueDate':
       return item.dueDate ?? null;
     case 'status':
-      return itemStatus(item);
+      return pickOf(stateOf(item));
   }
 }
 
 /** Where an Item stands, which the status commands are chosen by. */
 export function stateOf(item: Item): StatusState {
-  return { status: itemStatus(item), started: item.startedAt != null, waiting: item.waitingSince != null };
+  return { status: itemStatus(item), started: item.startedAt != null, waiting: item.waitingSince != null, stage: item.stageId ?? null };
 }
 
 /**
@@ -89,9 +90,21 @@ async function sendAll(sending: Sending, commands: readonly CommandArgs[]): Prom
   }
 }
 
-/** The Items a choice would change: those not already holding the value. */
+/**
+ * The Items a choice would change: those not already holding the value. Plain
+ * In progress is offered only where the picked Items share no stages, so it
+ * starts those not In progress and leaves every stage where it is, rather than
+ * taking Items out of stages their own rows offer ("Board view: an Item's step
+ * in a process can't be recorded", issue 1895).
+ */
 export function needingTheChange(items: readonly Item[], field: BulkField, value: BulkValue): Item[] {
+  if (field === 'status' && value === 'in_progress') return items.filter((item) => itemStatus(item) !== 'in_progress');
   return items.filter((item) => valueOf(item, field) !== value);
+}
+
+/** The value one Item is sent: plain In progress keeps a started Item's stage, so a finished one reopens in it. */
+function valueFor(item: Item, field: BulkField, value: BulkValue): BulkValue {
+  return field === 'status' && value === 'in_progress' && item.startedAt && item.stageId ? item.stageId : value;
 }
 
 /**
@@ -124,7 +137,7 @@ export function editSeveral(
 ): Promise<{ changed: Changed[]; refused: Refused[] }> {
   const { field, value } = options;
   const runs = needingTheChange(options.items, field, value).map((item) => {
-    const writes = fieldWrites(field, sending.envelope(item.id), value, stateOf(item));
+    const writes = fieldWrites(field, sending.envelope(item.id), valueFor(item, field, value), stateOf(item));
     const sends = writes.map((write) => sending.send(write.command));
     const endedRunId = field === 'status' && value === 'done' ? options.runOf(item.id) : undefined;
     const changing: Changed = {
