@@ -108,9 +108,9 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
     snoozed_until: 'Never written or read since an Item stopped having a status, a snooze or a focus horizon.',
   },
   panels: {
-    body: 'Held the words of a Panel of text, and no Panel of text is left: every one was deleted with its text kept in the tombstoned row.',
-    format: 'Said whether a Panel of text was drawn formatted, and no Panel of text is left.',
-    read_only: 'Said whether a Panel of text was written in, and no Panel of text is left.',
+    body: 'Held the words of a Panel of text: every one was deleted with its text kept in the tombstoned row, and any an older release made since is hidden from every read.',
+    format: 'Said whether a Panel of text was drawn formatted, and no live Panel of text is read.',
+    read_only: 'Said whether a Panel of text was written in, and no live Panel of text is read.',
   },
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',

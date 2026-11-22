@@ -3313,7 +3313,7 @@ describe('Dashboards', () => {
   ];
 
   const ITEMS = [vatHigh, vatLow, rentHigh];
-  /** A panel of items, a Filter panel and a panel nothing is filed on. */
+  /** A Panel of items holding all three Items, a Filter, and a Panel of items holding none. */
   const ALL_PANELS = [
     aPanel('falcon', 'Project Falcon'),
     aFilter('highs', 'The highs', [PRIORITY_HIGH]),

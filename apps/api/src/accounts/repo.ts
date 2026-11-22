@@ -422,6 +422,19 @@ export function listPanels(db: AccountDb, tenantId: string, dashboardId: string)
 }
 
 /**
+ * The names a dashboard's Panels hold in `panels_dashboard_live_folded_name`:
+ * every row not tombstoned, a Panel of text `panelIsLive` hides included, so a
+ * name one holds is refused as taken rather than failing at the index.
+ */
+export function panelNamesTaken(db: AccountDb, tenantId: string, dashboardId: string): { id: string; name: string }[] {
+  return db
+    .select({ id: panels.id, name: panels.name })
+    .from(panels)
+    .where(and(eq(panels.tenantId, tenantId), eq(panels.dashboardId, dashboardId), isNull(panels.deletedAt)))
+    .all();
+}
+
+/**
  * Two Panels made in the same instant in the order they were written, which
  * the order on `created_at` alone leaves to however SQLite plans the read.
  */
@@ -634,12 +647,11 @@ export function listLayoutsInWorkspace(
   // workspace and nothing that grows.
   //
   // No filter on the panels being live, deliberately: deleting a panel takes
-  // its placements with it in the same transaction (command-service.ts), so a
-  // placement naming a deleted panel is not a state this store can be in. A
-  // second filter here would be a branch nothing can reach, and the screen
-  // drawing these already drops a placement whose panel is not in the snapshot
-  // it holds - which is the case that really happens, in a browser looking at a
-  // copy from before the delete.
+  // its placements with it in the same transaction (command-service.ts), so
+  // the one placement naming a Panel the snapshot leaves out is a Panel of text
+  // an older release made (`panelIsLive`), which keeps its place. The screen
+  // drawing these drops a placement whose panel is not in the snapshot it
+  // holds, as it does in a browser looking at a copy from before a delete.
   const arrangements = db
     .select({
       layoutId: panelPlacements.layoutId,

@@ -85,6 +85,7 @@ import {
   listLayoutRows,
   layoutOfDashboard,
   listPanels,
+  panelNamesTaken,
   listPlacements,
   listWorkspaces,
   settleDuplicate,
@@ -1556,7 +1557,7 @@ export function runCommand<N extends CommandName>(
       // Scoped to this dashboard, which is one level further down than a
       // dashboard name: two dashboards of one workspace may each have a
       // Reading list.
-      const alreadyCalledThat = panelNamed(listPanels(db, tenantId, dashboard.id), cmd.name);
+      const alreadyCalledThat = panelNamed(panelNamesTaken(db, tenantId, dashboard.id), cmd.name);
       if (alreadyCalledThat) throw new PanelNameTakenError(alreadyCalledThat.name);
       // The dashboard's layout, where it has one, gets the new panel appended
       // in a row of its own, so it is drawn without anybody arranging it.
@@ -1646,7 +1647,7 @@ export function runCommand<N extends CommandName>(
       // The same question adding asks, minus this panel's own row: the title it
       // already has, in any capitalization, collides with nothing.
       const alreadyCalledThat = panelNamed(
-        listPanels(db, tenantId, panel.dashboardId),
+        panelNamesTaken(db, tenantId, panel.dashboardId),
         cmd.name,
         panel.id,
       );
@@ -1671,7 +1672,7 @@ export function runCommand<N extends CommandName>(
       if (cmd.neverPropose !== undefined) refuseAPanelNothingIsFiledOn(panel);
       if (cmd.name !== undefined) {
         const alreadyCalledThat = panelNamed(
-          listPanels(db, tenantId, panel.dashboardId),
+          panelNamesTaken(db, tenantId, panel.dashboardId),
           cmd.name,
           panel.id,
         );
@@ -1735,7 +1736,7 @@ export function runCommand<N extends CommandName>(
       if (target.id === panel.dashboardId) {
         throw new PanelAlreadyOnDashboardError(panel.name, target.name);
       }
-      const name = panelNameForMove(listPanels(db, tenantId, target.id), panel.name);
+      const name = panelNameForMove(panelNamesTaken(db, tenantId, target.id), panel.name);
       // The target's layout, where it has one, gets it appended - the same
       // reason `add_panel` does.
       const appended = appendedAcrossLayouts(db, tenantId, target.id, cmd.panelId);

@@ -4970,7 +4970,7 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "body",
-              "noLongerUsed": "Held the words of a Panel of text, and no Panel of text is left: every one was deleted with its text kept in the tombstoned row."
+              "noLongerUsed": "Held the words of a Panel of text: every one was deleted with its text kept in the tombstoned row, and any an older release made since is hidden from every read."
             },
             {
               "name": "read_only",
@@ -4980,7 +4980,7 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "readOnly",
-              "noLongerUsed": "Said whether a Panel of text was written in, and no Panel of text is left."
+              "noLongerUsed": "Said whether a Panel of text was written in, and no live Panel of text is read."
             },
             {
               "name": "format",
@@ -4990,7 +4990,7 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "format",
-              "noLongerUsed": "Said whether a Panel of text was drawn formatted, and no Panel of text is left."
+              "noLongerUsed": "Said whether a Panel of text was drawn formatted, and no live Panel of text is read."
             },
             {
               "name": "filter_conditions",

@@ -311,6 +311,23 @@ describe('Dashboards', () => {
       expect((await snapshot()).filings.filter((filing) => filing.itemId === itemId)).toEqual([]);
     });
 
+    it('keeps its name taken on its Dashboard, so a new Panel called that is refused as any taken name is', async () => {
+      const { dashboardId, ids } = await aDashboardArranged([['Waiting on', 'Notes']]);
+      await snapshot();
+      await inTheStore((sql) => {
+        sql.exec(`UPDATE panels SET kind = 'text', body = 'Agenda' WHERE id = ?`, ids['Notes']!);
+      });
+
+      const added = await asUser('http://cockpit.test/v1/commands/add_panel', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: nextId(), issuedAt: AT, workspaceId: WORKSPACE_ID, dashboardId, panelId: nextId(), name: 'Notes' }),
+      });
+
+      expect(added.status).toBe(409);
+      expect(await added.text()).toContain('a panel called Notes is already on this dashboard');
+    });
+
     it('cannot be made by a Worker still on an older release, which asks the store directly', async () => {
       await snapshot();
       const panelId = nextId();

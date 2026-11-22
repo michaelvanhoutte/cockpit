@@ -79,19 +79,21 @@ export function firstPanelFor(
 }
 
 /**
- * The live panel of *this dashboard* already going by this title, or undefined.
+ * The panel of *this dashboard* already going by this title, or undefined.
+ * `taken` is every name the dashboard's unique index holds (`panelNamesTaken`,
+ * repo.ts), a hidden Panel of text's included.
  *
  * The scope is the one thing this differs from dashboards in, and it is one
  * level further down: `live` is the panels of one dashboard, not of the
  * workspace, so two dashboards may each have a Reading list and neither knows
  * about the other's.
  */
-export function panelNamed(
-  live: readonly Panel[],
+export function panelNamed<T extends { id: string; name: string }>(
+  taken: readonly T[],
   name: string,
   except?: string,
-): Panel | undefined {
-  return namedTheSame(live, name, except);
+): T | undefined {
+  return namedTheSame(taken, name, except);
 }
 
 /**
@@ -121,7 +123,7 @@ export function panelNamed(
  * this function checks its length. Room is reserved for the suffix rather
  * than appended past the cap, found in review.
  */
-export function panelNameForMove(target: readonly Panel[], name: string): string {
+export function panelNameForMove(target: readonly { id: string; name: string }[], name: string): string {
   if (!panelNamed(target, name)) return name;
   const stripped = name.replace(/ \(\d+\)$/, '');
   const base = panelNamed(target, stripped) ? stripped : name;
