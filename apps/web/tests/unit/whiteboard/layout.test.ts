@@ -3,19 +3,15 @@ import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox } from '@cockpit/shared/board';
 import { boardDrawnAhead } from '../../../src/whiteboard/boardDrawn';
 import { boxAt, relativeTo, whyNotPlaceable } from '../../../src/whiteboard/layout';
-import { settledShare } from '../../../src/whiteboard/DashboardViews';
-import { drawnAhead } from '../../../src/drawnAhead';
-import { boardLayoutOf } from '../../../src/boardLayout';
 
 /**
  * L1 for the whiteboard's own reckoning ("Brainstorming: give every Dashboard a
  * whiteboard of its own", issue 1829): which box a card lands in, what a drop
- * of an Inbox row says, where a let-go divider settles, and how a change is
- * drawn before the server answers. What the server stores is the API's.
+ * of an Inbox row says, and how a change is drawn before the server answers. What the server stores is the API's.
  */
 const aBox = (over: Partial<BoardBox>): BoardBox => ({
   id: 'box',
-  dashboardId: 'dash',
+  panelId: 'board',
   parentBoxId: null,
   label: '',
   colour: null,
@@ -71,40 +67,18 @@ describe('Whiteboard', () => {
     });
   });
 
-  describe('the divider settles where it is let go, and shuts a pane when dragged to its edge', () => {
-    it.each([
-      { situation: 'to the left edge', share: 0.03, settles: 0 },
-      { situation: 'in the middle', share: 0.55, settles: 0.55 },
-      { situation: 'to the right edge', share: 0.97, settles: 1 },
-    ])('let go $situation', ({ share, settles }) => {
-      expect(settledShare(share)).toBe(settles);
-    });
-  });
-
-  describe('the layout and divider are remembered per Dashboard, and drawn the moment they are chosen', () => {
-    const envelope = { commandId: 'c', issuedAt: '2026-11-20T10:00:00.000Z', workspaceId: 'ws' };
-    it('reads Panels at 40% for a Dashboard never switched, and each Dashboard’s own choice after', () => {
-      let snapshot = aSnapshot();
-      expect(boardLayoutOf(snapshot, 'dash')).toEqual({ view: 'panels', splitShare: 0.4 });
-      snapshot = drawnAhead(snapshot, { name: 'set_dashboard_view', payload: { ...envelope, dashboardId: 'dash', view: 'side' } });
-      snapshot = drawnAhead(snapshot, { name: 'set_dashboard_split', payload: { ...envelope, dashboardId: 'dash', splitShare: 0.25 } });
-      expect(boardLayoutOf(snapshot, 'dash')).toEqual({ view: 'side', splitShare: 0.25 });
-      expect(boardLayoutOf(snapshot, 'other')).toEqual({ view: 'panels', splitShare: 0.4 });
-    });
-  });
-
   describe('a change on the board is drawn the moment it is made', () => {
     const envelope = { commandId: 'c', issuedAt: '2026-11-20T10:00:00.000Z', workspaceId: 'ws' };
     const boards = (snapshot: WorkspaceSnapshot) => snapshot.whiteboards!;
     it.each([
       {
         situation: 'a card placed',
-        change: { name: 'place_card', payload: { ...envelope, cardId: 'k', dashboardId: 'dash', itemId: 'a', boxId: 'people', x: 10, y: 50 } },
-        expect: (s: WorkspaceSnapshot) => expect(boards(s).cards).toEqual([{ id: 'k', dashboardId: 'dash', itemId: 'a', boxId: 'people', x: 10, y: 50 }]),
+        change: { name: 'place_card', payload: { ...envelope, cardId: 'k', panelId: 'board', itemId: 'a', boxId: 'people', x: 10, y: 50 } },
+        expect: (s: WorkspaceSnapshot) => expect(boards(s).cards).toEqual([{ id: 'k', panelId: 'board', itemId: 'a', boxId: 'people', x: 10, y: 50 }]),
       },
       {
         situation: 'a box drawn',
-        change: { name: 'draw_box', payload: { ...envelope, boxId: 'new', dashboardId: 'dash', parentBoxId: null, label: 'Places', colour: null, x: 0, y: 0, w: 200, h: 100 } },
+        change: { name: 'draw_box', payload: { ...envelope, boxId: 'new', panelId: 'board', parentBoxId: null, label: 'Places', colour: null, x: 0, y: 0, w: 200, h: 100 } },
         expect: (s: WorkspaceSnapshot) => expect(boards(s).boxes.map((one) => one.label)).toEqual(['People', 'Mentors', 'Places']),
       },
       {

@@ -232,9 +232,6 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
           };
     case 'save_layout':
       return layoutSaved(snapshot, change.payload);
-    case 'set_dashboard_view':
-    case 'set_dashboard_split':
-      return boardLayoutChosen(snapshot, change);
     case 'create_workspace':
       // A Workspace arrives with its first Dashboard and that Dashboard's Panel,
       // which `noSnapshotYet` below holds. **Only over a Workspace with no
@@ -252,23 +249,6 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
       // A whiteboard's own changes and a Panel's stages, drawn by their chunks once fetched (`drawInChunkWith`).
       return [...inChunks].reduce((drawn, draw) => draw(drawn, change), snapshot);
   }
-}
-
-/**
- * A Dashboard's layout or divider as chosen ("Brainstorming: give every
- * Dashboard a whiteboard of its own", issue 1829), here rather than in the
- * whiteboard's chunk because the layout icons are in the Dashboard bar.
- */
-function boardLayoutChosen(
-  snapshot: WorkspaceSnapshot,
-  change: Extract<Drawn, { name: 'set_dashboard_view' | 'set_dashboard_split' }>,
-): WorkspaceSnapshot {
-  if (change.payload.workspaceId !== snapshot.workspace.id) return snapshot;
-  const boards = snapshot.whiteboards ?? { layouts: [], boxes: [], cards: [], lineKinds: [], links: [], lines: [] };
-  const { dashboardId } = change.payload;
-  const was = boards.layouts.find((one) => one.dashboardId === dashboardId) ?? { dashboardId, view: null, splitShare: null };
-  const now = change.name === 'set_dashboard_view' ? { ...was, view: change.payload.view } : { ...was, splitShare: change.payload.splitShare };
-  return { ...snapshot, whiteboards: { ...boards, layouts: [...boards.layouts.filter((one) => one !== was), now] } };
 }
 
 /**
@@ -712,8 +692,6 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'move_panel_to_dashboard',
   'delete_panel',
   'save_layout',
-  'set_dashboard_view',
-  'set_dashboard_split',
   'place_card',
   'move_card',
   'take_card_off',

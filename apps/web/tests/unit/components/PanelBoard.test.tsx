@@ -5366,7 +5366,7 @@ describe('Panels', () => {
 describe('Panels', () => {
   describe('a Panel of a kind this version cannot draw is drawn with its name, colour and menu, and nothing in it', () => {
     /** A kind a later release made: what a rollback meets. */
-    const unknown = { ...aPanel('plan', 'Plan'), kind: 'whiteboard', colour: 'teal' as const };
+    const unknown = { ...aPanel('plan', 'Plan'), kind: 'timeline', colour: 'teal' as const };
 
     it('draws its name in its colour, and no rows, count, text or view switch', async () => {
       showBoard({

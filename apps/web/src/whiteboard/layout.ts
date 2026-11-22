@@ -2,8 +2,8 @@ import { itemLabel, panelTakesItems, type WorkspaceSnapshot } from '@cockpit/sha
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
 
 /**
- * Where a Dashboard's whiteboard draws its boxes and cards ("Brainstorming:
- * give every Dashboard a whiteboard of its own", issue 1829), worked out from
+ * Where a whiteboard Panel draws its boxes and cards ("Brainstorming: give
+ * every Dashboard a whiteboard of its own", issue 1829; issue 1917), worked out from
  * the Workspace's read alone. A card or box inside a box is placed relative to
  * that box's top left corner, as the board library nests them too.
  */
@@ -24,10 +24,10 @@ export interface Board {
   lines: BoardLine[];
 }
 
-/** One Dashboard's boxes, parents before what they hold, its cards and its free lines. A box naming a parent not on the board sits on open space. */
-export function boardOf(snapshot: WorkspaceSnapshot | undefined, dashboardId: string): Board {
+/** One whiteboard Panel's boxes, parents before what they hold, its cards and its free lines. A box naming a parent not on the board sits on open space. */
+export function boardOf(snapshot: WorkspaceSnapshot | undefined, panelId: string): Board {
   const all = snapshot?.whiteboards;
-  const boxes = (all?.boxes ?? []).filter((box) => box.dashboardId === dashboardId);
+  const boxes = (all?.boxes ?? []).filter((box) => box.panelId === panelId);
   const ids = new Set(boxes.map((box) => box.id));
   const placed = boxes.map((box) => (box.parentBoxId && !ids.has(box.parentBoxId) ? { ...box, parentBoxId: null } : box));
   const depth = (box: BoardBox) => {
@@ -36,9 +36,9 @@ export function boardOf(snapshot: WorkspaceSnapshot | undefined, dashboardId: st
     return d;
   };
   const cards = (all?.cards ?? [])
-    .filter((card) => card.dashboardId === dashboardId)
+    .filter((card) => card.panelId === panelId)
     .map((card) => (card.boxId && !ids.has(card.boxId) ? { ...card, boxId: null } : card));
-  const lines = (all?.lines ?? []).filter((line) => line.dashboardId === dashboardId);
+  const lines = (all?.lines ?? []).filter((line) => line.panelId === panelId);
   return { boxes: [...placed].sort((a, b) => depth(a) - depth(b)), cards, lines };
 }
 

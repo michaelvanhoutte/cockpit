@@ -5169,20 +5169,26 @@ describe('Item editing', () => {
     });
   });
 
-  /** *On whiteboards* ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829); which cards the read carries is the API's. */
+  /**
+   * *On whiteboards* ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829), each card on a whiteboard
+   * Panel named by its Dashboard until "Whiteboard Panels: Relations and the Dashboard filter still treat a whiteboard as
+   * the Dashboard's…" (issue 1918); which cards the read carries is the API's.
+   */
   describe('Relations names each whiteboard the Item is on, and the box it is in, and goes to the card', () => {
-    const card = (id: string, dashboardId: string, boxId: string | null) => ({ id, dashboardId, itemId: 'item-1', boxId, x: 0, y: 0 });
-    const box = { id: 'box-people', dashboardId: 'dash-novel', parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 300, h: 200, collapsed: false };
+    const board = (id: string, dashboardId: string): Panel => ({ ...aPanelNamed(id, 'Sketch'), dashboardId, kind: 'whiteboard' }) as Panel;
+    const card = (id: string, panelId: string, boxId: string | null) => ({ id, panelId, itemId: 'item-1', boxId, x: 0, y: 0 });
+    const box = { id: 'box-people', panelId: 'wb-novel', parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 300, h: 200, collapsed: false };
 
     it.each([
-      { situation: 'a card on open space', cards: [card('card-1', 'dash-plan', null)], reads: ['Plan'] },
-      { situation: 'a card in a box', cards: [card('card-1', 'dash-novel', 'box-people')], reads: ['Novel · in People'] },
+      { situation: 'a card on open space', cards: [card('card-1', 'wb-plan', null)], reads: ['Plan'] },
+      { situation: 'a card in a box', cards: [card('card-1', 'wb-novel', 'box-people')], reads: ['Novel · in People'] },
       { situation: 'no card', cards: [], reads: [] },
     ])('lists $situation', async ({ cards, reads }) => {
       held.dashboards = [
         { id: 'dash-novel', name: 'Novel' },
         { id: 'dash-plan', name: 'Plan' },
       ];
+      held.panels = [board('wb-novel', 'dash-novel'), board('wb-plan', 'dash-plan')];
       held.whiteboards = { layouts: [], boxes: [box], cards, lineKinds: [], links: [], lines: [] };
       const user = await theForm();
 
@@ -5197,16 +5203,19 @@ describe('Item editing', () => {
       expect(within(list).getAllByRole('button').map((one) => one.textContent)).toEqual(reads);
     });
 
-    it('goes to the card: its Dashboard opened, with that card asked to be shown', async () => {
+    it('goes to the card: its whiteboard Panel opened, with that card asked to be shown', async () => {
       held.dashboards = [{ id: 'dash-novel', name: 'Novel' }];
-      held.whiteboards = { layouts: [{ dashboardId: 'dash-novel', view: 'side', splitShare: null }], boxes: [box], cards: [card('card-1', 'dash-novel', 'box-people')], lineKinds: [], links: [], lines: [] };
+      held.panels = [board('wb-novel', 'dash-novel')];
+      held.whiteboards = { layouts: [], boxes: [box], cards: [card('card-1', 'wb-novel', 'box-people')], lineKinds: [], links: [], lines: [] };
       const user = await theForm();
       await user.click(screen.getByRole('tab', { name: /^Relations/ }));
 
       await user.click(await screen.findByRole('button', { name: 'Novel · in People' }));
 
-      expect(held.navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { workspaceId: 'ws-work', dashboardId: 'dash-novel' } }));
-      expect(cardWanted('dash-novel')).toBe('card-1');
+      expect(held.navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ to: '/w/$workspaceId/d/$dashboardId/whiteboard/$panelId', params: { workspaceId: 'ws-work', dashboardId: 'dash-novel', panelId: 'wb-novel' } }),
+      );
+      expect(cardWanted('wb-novel')).toBe('card-1');
     });
   });
 

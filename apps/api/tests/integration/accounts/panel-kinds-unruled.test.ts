@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { abortAllDurableObjects, applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import type { SqlStorage } from '@cloudflare/workers-types';
 import { panelFilterAsStored, panelSortAsStored, type Panel } from '@cockpit/shared';
+import { accountChanges } from '../../../src/accounts/changes.js';
 import { rebuildTable } from '../../../src/accounts/rebuild.js';
+import type { Statement } from '../../../src/accounts/up-to-date.js';
 import {
   ACCOUNT_NAME,
   DASHBOARD_ID,
@@ -147,9 +149,29 @@ function filled(sql: SqlStorage): void {
   insert(sql, 'rewrite_history', { ...rewrite, id: 'r-none', proposed_panel_id: null, panel_before_id: null });
 }
 
+/**
+ * The three whiteboard tables as the release before made them, empty, and the change that made them belong to a Panel
+ * unrecorded ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917): it came after this
+ * one, so no store from before this one has run it, and its tables point at `panels` in a way a rebuild does not carry.
+ */
+function whiteboardsBeforeTheirPanels(sql: SqlStorage): void {
+  for (const index of ['board_cards_panel_live_item', 'board_cards_tenant_panel', 'board_boxes_tenant_panel', 'board_lines_tenant_panel']) {
+    sql.exec(`DROP INDEX IF EXISTS ${index}`);
+  }
+  for (const table of ['board_cards', 'board_lines', 'board_boxes']) sql.exec(`DROP TABLE ${table}`);
+  const changes = accountChanges(ACCOUNT_NAME);
+  for (const statement of ['0114-whiteboards', '0115-item-links']
+    .flatMap((name) => changes.find((change) => change.name === name)!.statements)
+    .filter((step): step is Statement => 'sql' in step && /`board_(cards|boxes|lines)`/.test(step.sql))) {
+    sql.exec(statement.sql);
+  }
+  sql.exec(`DELETE FROM account_changes WHERE name = '0123-whiteboards-belong-to-panels'`);
+}
+
 /** `panels` as the release before left it, and the change unrecorded, with no copy of the store in memory believing itself up to date. */
 async function asBeforeTheChange(): Promise<void> {
   await inTheStore((sql) => {
+    whiteboardsBeforeTheirPanels(sql);
     sql.exec(`UPDATE panels SET kind = 'items' WHERE kind = 'filter'`);
     rebuildTable(sql, { table: 'panels', definition: PANELS_BEFORE });
     sql.exec('DELETE FROM account_changes WHERE name = ?', CHANGE);
@@ -246,7 +268,10 @@ describe('Panels', () => {
 
   describe('a rebuild that would leave a row naming a Panel that is not there refuses, and leaves the account as it was', () => {
     it('names the table and the row, changes nothing, and refuses the same way when tried again', async () => {
-      await inTheStore(filled);
+      await inTheStore((sql) => {
+        whiteboardsBeforeTheirPanels(sql);
+        filled(sql);
+      });
       const before = await rowsNamingAPanel();
       const shape = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
         sql.exec<{ sql: string }>(`SELECT sql FROM sqlite_master WHERE tbl_name = 'panels' ORDER BY name`).toArray(),
@@ -280,7 +305,10 @@ describe('Panels', () => {
     });
 
     it('refuses a definition that leaves a column out without naming it as dropped, and drops one it names', async () => {
-      await inTheStore(filled);
+      await inTheStore((sql) => {
+        whiteboardsBeforeTheirPanels(sql);
+        filled(sql);
+      });
       const before = await rowsNamingAPanel();
       const withoutView = PANELS_UNRULED.replace('\t`view` text,\n', '');
       const attempt = (drops?: string[]) =>
@@ -370,12 +398,12 @@ describe('Panels', () => {
     it('returns it with its kind, beside every other Panel', async () => {
       await inTheStore((sql) => {
         filled(sql);
-        aPanel(sql, 'p-board', { kind: 'whiteboard', format: 'sketch', colour: 'teal' });
+        aPanel(sql, 'p-board', { kind: 'timeline', format: 'sketch', colour: 'teal' });
       });
 
       const panels = await workspacePanels();
 
-      expect(panels.find((panel) => panel.id === 'p-board')).toMatchObject({ kind: 'whiteboard', name: 'Panel p-board', colour: 'teal', filter: null, format: 'plain' });
+      expect(panels.find((panel) => panel.id === 'p-board')).toMatchObject({ kind: 'timeline', name: 'Panel p-board', colour: 'teal', filter: null, format: 'plain' });
       expect(panels.map((panel) => panel.id).sort()).toEqual(['p-board', 'p-filter', 'p-items', 'p-text', ...(await firstPanels())].sort());
     });
   });

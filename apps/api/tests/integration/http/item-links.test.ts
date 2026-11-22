@@ -71,6 +71,13 @@ async function aDashboard(name: string): Promise<string> {
   return dashboardId;
 }
 
+/** A whiteboard Panel on a Dashboard of a Workspace ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917). */
+async function aWhiteboard(dashboardId = DASHBOARD_ID, workspaceId = WORKSPACE_ID): Promise<string> {
+  const panelId = nextId();
+  await ok('add_panel', { workspaceId, dashboardId, panelId, name: 'Plan', kind: 'whiteboard' });
+  return panelId;
+}
+
 async function aWorkspace(name: string): Promise<{ workspaceId: string; dashboardId: string }> {
   const workspaceId = nextId();
   await ok('create_workspace', { workspaceId, panelId: nextId(), name });
@@ -97,8 +104,8 @@ describe('Whiteboard', () => {
     it('stores a link from one Item to another, with its kind and no label, apart from any board', async () => {
       const [storm, ferry] = [await aFiledItem('Storm scene'), await aFiledItem('Ferry scene')];
       const plot = await aDashboard('Plot');
-      for (const dashboardId of [DASHBOARD_ID, plot]) {
-        for (const itemId of [storm, ferry]) await ok('place_card', { cardId: nextId(), dashboardId, itemId, boxId: null, x: 0, y: 0 });
+      for (const panelId of [await aWhiteboard(), await aWhiteboard(plot)]) {
+        for (const itemId of [storm, ferry]) await ok('place_card', { cardId: nextId(), panelId, itemId, boxId: null, x: 0, y: 0 });
       }
       const { linkId, res } = await link(storm, ferry);
       expect(res.status).toBe(200);
@@ -250,29 +257,30 @@ describe('Whiteboard', () => {
           .toArray()
           .map((row) => row.detail);
       });
-      expect(plan).toContainEqual(expect.stringMatching(/board_lines USING INDEX board_lines_tenant_dashboard/));
+      expect(plan).toContainEqual(expect.stringMatching(/board_lines USING INDEX board_lines_tenant_panel/));
     });
   });
 
-  describe('a free line belongs to its Dashboard’s board alone', () => {
+  describe('a free line belongs to its whiteboard Panel alone', () => {
     it('is on the board it was drawn on and no other, is labelled, removed and brought back', async () => {
-      const plot = await aDashboard('Plot');
+      const [board, other] = [await aWhiteboard(), await aWhiteboard(await aDashboard('Plot'))];
       const lineId = nextId();
-      await ok('draw_line', { lineId, dashboardId: DASHBOARD_ID, x1: 0, y1: 0, x2: 300, y2: 120, label: '' });
-      const on = async (dashboardId: string) => (await snapshot()).whiteboards.lines.filter((line) => line.dashboardId === dashboardId);
-      expect(await on(DASHBOARD_ID)).toEqual([{ id: lineId, dashboardId: DASHBOARD_ID, x1: 0, y1: 0, x2: 300, y2: 120, label: '' }]);
-      expect(await on(plot)).toEqual([]);
+      await ok('draw_line', { lineId, panelId: board, x1: 0, y1: 0, x2: 300, y2: 120, label: '' });
+      const on = async (panelId: string) => (await snapshot()).whiteboards.lines.filter((line) => line.panelId === panelId);
+      expect(await on(board)).toEqual([{ id: lineId, panelId: board, x1: 0, y1: 0, x2: 300, y2: 120, label: '' }]);
+      expect(await on(other)).toEqual([]);
       await ok('set_line_label', { lineId, label: 'Act two' });
-      expect((await on(DASHBOARD_ID))[0]!.label).toBe('Act two');
+      expect((await on(board))[0]!.label).toBe('Act two');
       await ok('delete_line', { lineId });
-      expect(await on(DASHBOARD_ID)).toEqual([]);
+      expect(await on(board)).toEqual([]);
       await ok('restore_line', { lineId });
-      expect((await on(DASHBOARD_ID)).map((line) => line.id)).toEqual([lineId]);
+      expect((await on(board)).map((line) => line.id)).toEqual([lineId]);
     });
 
     it('is refused on another Workspace’s board', async () => {
       const elsewhere = await aWorkspace('Home');
-      const res = await send('draw_line', { lineId: nextId(), dashboardId: elsewhere.dashboardId, x1: 0, y1: 0, x2: 10, y2: 10, label: '' });
+      const panelId = await aWhiteboard(elsewhere.dashboardId, elsewhere.workspaceId);
+      const res = await send('draw_line', { lineId: nextId(), panelId, x1: 0, y1: 0, x2: 10, y2: 10, label: '' });
       expect(res.status).toBe(404);
     });
   });

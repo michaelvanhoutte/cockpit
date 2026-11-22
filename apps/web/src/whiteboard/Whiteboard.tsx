@@ -44,11 +44,14 @@ import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByC
 import './boardDrawn';
 
 /**
- * A Dashboard's whiteboard ("Brainstorming: give every Dashboard a whiteboard
- * of its own", issue 1829): cards placed from its Panels and boxes drawn on it,
- * each its own row in the Workspace's read, drawn with `@xyflow/react` in a
- * chunk of its own. It starts empty, holds no Panel and is never an Item.
- * Every change is a command drawn the moment it is made (`boardDrawn.ts`).
+ * A whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own",
+ * issue 1829), which is a Panel of its own kind, opened to draw ("Whiteboard
+ * Panels: the whiteboard is a pane every Dashboard carries…", issue 1917):
+ * cards placed from its Dashboard's Panels and boxes drawn on it, each its own
+ * row in the Workspace's read, drawn with `@xyflow/react` in a chunk of its
+ * own. It starts empty and is never an Item. Every change is a command drawn
+ * the moment it is made (`boardDrawn.ts`). On the Dashboard it is drawn as a
+ * still picture (`BoardPicture`, below).
  *
  * Gestures: a click selects, Shift-, Ctrl- or Cmd-click toggles and Shift-drag
  * draws a selection rectangle; a double-click on the same card with no key held
@@ -467,8 +470,8 @@ function LineMenu({
 }
 
 /** Snap to grid, remembered per board on this device. */
-function useGrid(dashboardId: string): [boolean, () => void] {
-  const key = `cockpit-board-grid:${dashboardId}`;
+function useGrid(panelId: string): [boolean, () => void] {
+  const key = `cockpit-board-grid:${panelId}`;
   const [grid, setGrid] = useState(() => {
     try {
       return localStorage.getItem(key) !== 'off';
@@ -501,7 +504,18 @@ type DropAsk = {
   lifted: { panelId: string | null; parentId: string | null } | null;
 };
 
-function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: string; dashboardId: string; readOnly: boolean }) {
+interface BoardProps {
+  workspaceId: string;
+  /** The Dashboard the whiteboard Panel is on: whose Panels the rows come from, and what they are picked in. */
+  dashboardId: string;
+  /** The whiteboard Panel itself, whose cards, boxes and free lines are drawn. */
+  panelId: string;
+  readOnly: boolean;
+  /** Where the tools are drawn, in the bar above the opened board; on the board itself where absent. */
+  toolsIn?: HTMLElement | null;
+}
+
+function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = null }: BoardProps) {
   const { data } = useSnapshot(workspaceId);
   const openItem = useOpenItem();
   const send = useSendCommand();
@@ -511,7 +525,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
   const initialised = useNodesInitialized();
   const { zoom } = useViewport();
   const [tool, setTool] = useState<Tool>('select');
-  const [grid, toggleGrid] = useGrid(dashboardId);
+  const [grid, toggleGrid] = useGrid(panelId);
   const [full, setFull] = useState(false);
   const [width, setWidth] = useState(1000);
   const [nodes, setNodes] = useState<FlowNode[]>([]);
@@ -556,7 +570,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
     return () => watch.disconnect();
   }, []);
 
-  const board = useMemo(() => boardOf(data, dashboardId), [data, dashboardId]);
+  const board = useMemo(() => boardOf(data, panelId), [data, panelId]);
   const items = useMemo(() => new Map((data?.items ?? []).map((item) => [item.id, item])), [data?.items]);
   const childrenOf = useCallback(
     (itemId: string) => childIdsOf(data?.children ?? [], itemId).flatMap((id) => (items.has(id) ? [items.get(id)!] : [])),
@@ -693,11 +707,11 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
   const wantedNow = useCardWanted();
   useEffect(() => {
     if (!initialised) return;
-    const cardId = cardWanted(dashboardId);
+    const cardId = cardWanted(panelId);
     if (!cardId || !cardOf(cardId)) return;
     setNodes((was) => was.map((node) => ({ ...node, selected: node.id === cardId })));
     window.setTimeout(() => flash(cardId), 50);
-  }, [initialised, wantedNow, dashboardId, cardOf, flash]);
+  }, [initialised, wantedNow, panelId, cardOf, flash]);
 
   // ---- Changes ----
   const toggleCollapsed = useCallback(
@@ -976,7 +990,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
       if (Math.hypot(event.clientX - rect.left - drawing.x0, event.clientY - rect.top - drawing.y0) < 12 || Math.hypot(x2 - x1, y2 - y1) < 12) return;
       const lineId = uuidv7();
       void run(
-        { name: 'draw_line', payload: { ...envelope(), lineId, dashboardId, x1, y1, x2, y2, label: '' } },
+        { name: 'draw_line', payload: { ...envelope(), lineId, panelId, x1, y1, x2, y2, label: '' } },
         'The line was not drawn.',
       );
       setLineMenu({ lineId, at: { x: event.clientX, y: event.clientY } });
@@ -992,7 +1006,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
     setPending(null);
     if (!was || label === null) return;
     void run(
-      { name: 'draw_box', payload: { ...envelope(), boxId: uuidv7(), dashboardId, parentBoxId: was.parentBoxId, label, colour: null, x: was.x, y: was.y, w: was.w, h: was.h } },
+      { name: 'draw_box', payload: { ...envelope(), boxId: uuidv7(), panelId, parentBoxId: was.parentBoxId, label, colour: null, x: was.x, y: was.y, w: was.w, h: was.h } },
       'The box was not drawn.',
     );
   };
@@ -1048,7 +1062,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
       const into = boxAt(board.boxes, point);
       void send({
         name: 'place_card',
-        payload: { ...envelope(), cardId: uuidv7(), dashboardId, itemId: id, boxId: into?.id ?? null, ...relativeTo(board.boxes, into, at) },
+        payload: { ...envelope(), cardId: uuidv7(), panelId, itemId: id, boxId: into?.id ?? null, ...relativeTo(board.boxes, into, at) },
       }).catch((failure: unknown) => setLine(whyNotDone(failure)));
     });
     setLine(refused.length === 0 ? null : refused.length === 1 ? refused[0]! : `${refused.length} Items are in the Inbox. File them on a Panel or put them inside an Item first.`);
@@ -1143,7 +1157,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
       `}</style>
       <div
         ref={wrapper}
-        data-whiteboard={dashboardId}
+        data-whiteboard={panelId}
         onDragOver={onDragOver}
         onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as globalThis.Node | null) && setDropTargetId(null)}
         onDrop={onDrop}
@@ -1244,7 +1258,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
         <BoardToolbar
           tool={tool}
           onTool={setTool}
-          kindPicker={<KindPicker kinds={kinds} kind={kind} compact={narrow} onPick={setKindId} onAdd={addKind} onEdit={editKind} onDelete={deleteKind} />}
+          kindPicker={<KindPicker kinds={kinds} kind={kind} compact={narrow && !toolsIn} onPick={setKindId} onAdd={addKind} onEdit={editKind} onDelete={deleteKind} />}
           showLabels={showLabels}
           onShowLabels={() => setShowLabels((was) => !was)}
           grid={grid}
@@ -1257,6 +1271,7 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
           onFull={() => setFull((was) => !was)}
           narrow={narrow}
           readOnly={readOnly}
+          toolsIn={toolsIn}
         />
 
         {line && (
@@ -1401,10 +1416,157 @@ function BoardInner({ workspaceId, dashboardId, readOnly }: { workspaceId: strin
   );
 }
 
-export default function Whiteboard(props: { workspaceId: string; dashboardId: string; readOnly: boolean }) {
+export default function Whiteboard(props: BoardProps) {
   return (
     <ReactFlowProvider>
       <BoardInner {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+const NOTHING = () => {};
+
+/**
+ * A whiteboard Panel drawn on its Dashboard as a still picture of its board,
+ * scaled to fit (issue 1917): its boxes, cards, links and free lines as the
+ * opened board draws them, and nothing on it answers the pointer, so scrolling
+ * over it scrolls the Dashboard and a click or double-click is the Panel's.
+ */
+function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: string }) {
+  const { data } = useSnapshot(workspaceId);
+  const flow = useReactFlow<FlowNode, LinkEdge>();
+  const initialised = useNodesInitialized();
+  const area = useRef<HTMLDivElement>(null);
+  const board = useMemo(() => boardOf(data, panelId), [data, panelId]);
+  const items = useMemo(() => new Map((data?.items ?? []).map((item) => [item.id, item])), [data?.items]);
+  const childrenOf = useCallback(
+    (itemId: string) => childIdsOf(data?.children ?? [], itemId).flatMap((id) => (items.has(id) ? [items.get(id)!] : [])),
+    [data?.children, items],
+  );
+  const attachmentIdsByItem = useMemo(() => {
+    const owned = new Map<string, string[]>();
+    for (const attachment of data?.attachments ?? []) owned.set(attachment.itemId, [...(owned.get(attachment.itemId) ?? []), attachment.id]);
+    return owned;
+  }, [data?.attachments]);
+  const kinds = useMemo(() => kindsOrFixed(workspaceId, data?.whiteboards?.lineKinds), [workspaceId, data?.whiteboards?.lineKinds]);
+  const nodes = useMemo((): FlowNode[] => {
+    const boxes = board.boxes.map(
+      (box): BoxNode => ({
+        id: box.id,
+        type: 'box',
+        position: { x: box.x, y: box.y },
+        ...(box.parentBoxId ? { parentId: box.parentBoxId } : {}),
+        width: box.w,
+        height: box.collapsed ? BOX_HEAD : box.h,
+        hidden: hiddenByCollapse(board.boxes, box.parentBoxId),
+        data: { box },
+      }),
+    );
+    const cards = board.cards
+      .filter((card) => items.has(card.itemId))
+      .map(
+        (card): CardNode => ({
+          id: card.id,
+          type: 'card',
+          position: { x: card.x, y: card.y },
+          ...(card.boxId ? { parentId: card.boxId } : {}),
+          hidden: hiddenByCollapse(board.boxes, card.boxId),
+          data: { itemId: card.itemId },
+        }),
+      );
+    return [...boxes, ...cards];
+  }, [board, items]);
+  const edges = useMemo(
+    () =>
+      linksOnTheBoard(data?.whiteboards?.links ?? [], kinds, board, () => []).map(
+        (drawn): LinkEdge => ({
+          id: drawn.link.id,
+          source: drawn.from.cardId,
+          target: drawn.to.cardId,
+          type: 'link',
+          ...(drawn.kind.arrow ? { markerEnd: { type: MarkerType.ArrowClosed, color: lineInk(drawn.kind), width: 28, height: 28, markerUnits: 'userSpaceOnUse' } } : {}),
+          data: { drawn, hovered: false, showLabels: false },
+        }),
+      ),
+    [data?.whiteboards?.links, kinds, board],
+  );
+  // Fitted again whenever what is on it, or the room it has, changes.
+  const fit = useCallback(() => void flow.fitView({ padding: 0.08, maxZoom: 1, minZoom: 0.01 }), [flow]);
+  useEffect(() => {
+    if (initialised) fit();
+  }, [initialised, nodes, fit]);
+  useEffect(() => {
+    const el = area.current;
+    if (!el || typeof ResizeObserver !== 'function') return;
+    const watch = new ResizeObserver(() => fit());
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [fit]);
+  // clock-ok: the due pills on cards are read against now, as a row's are.
+  const now = Date.now();
+  const ctx: Ctx = {
+    readOnly: true,
+    items,
+    childrenOf,
+    attachmentIdsOf: (itemId) => attachmentIdsByItem.get(itemId) ?? [],
+    sourceNames: data?.sourceNames,
+    stageNameOf: (item) => stageNamed(item.stageId, data?.stageLists),
+    now,
+    unfolded: new Set(),
+    flashId: null,
+    dropTargetId: null,
+    renamingId: null,
+    titlePressed: NOTHING,
+    titleClicked: NOTHING,
+    renameCard: NOTHING,
+    toggleUnfolded: NOTHING,
+    cardMenu: NOTHING,
+    boxMenu: NOTHING,
+    openItem: NOTHING,
+    toggleCollapsed: NOTHING,
+    zoomTo: NOTHING,
+    startRenaming: NOTHING,
+    rename: NOTHING,
+    resized: NOTHING,
+  };
+  const empty = board.boxes.length === 0 && board.cards.length === 0 && board.lines.length === 0;
+  return (
+    <BoardContext.Provider value={ctx}>
+      <div ref={area} data-board-picture={panelId} aria-hidden="true" className="pointer-events-none absolute inset-0 select-none [&_.board-dot]:invisible">
+        <ReactFlow<FlowNode, LinkEdge>
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          minZoom={0.01}
+          maxZoom={1}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          nodesFocusable={false}
+          edgesFocusable={false}
+          panOnDrag={false}
+          panOnScroll={false}
+          zoomOnScroll={false}
+          zoomOnPinch={false}
+          zoomOnDoubleClick={false}
+          preventScrolling={false}
+          proOptions={{ hideAttribution: true }}
+        >
+          <ViewportPortal>
+            <FreeLines lines={board.lines} readOnly onPress={NOTHING} />
+          </ViewportPortal>
+        </ReactFlow>
+        {empty && <p className="absolute inset-x-3 top-1/2 -translate-y-1/2 text-center text-sm text-ink-faint">Nothing on this whiteboard yet.</p>}
+      </div>
+    </BoardContext.Provider>
+  );
+}
+
+export function BoardPicture(props: { workspaceId: string; panelId: string }) {
+  return (
+    <ReactFlowProvider>
+      <PictureInner {...props} />
     </ReactFlowProvider>
   );
 }

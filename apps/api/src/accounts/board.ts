@@ -1,19 +1,30 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { itemLabel, type CommandPayload } from '@cockpit/shared';
-import type { BoardBox, BoardCard, DashboardLayout, ItemOnWhiteboards, Swatch, Whiteboards } from '@cockpit/shared/board';
+import type { BoardBox, BoardCard, ItemOnWhiteboards, Swatch, Whiteboards } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
-import { boardBoxes, boardCards, commands, dashboards } from './schema.js';
-import { getDashboard, getItem, withNoLiveParent, type ItemsOfTheRead } from './repo.js';
+import { boardBoxes, boardCards, commands, dashboards, panels } from './schema.js';
+import { getItem, withNoLiveParent, type ItemsOfTheRead } from './repo.js';
 import { listLinksKindsAndLines } from './links.js';
-import { DashboardNotFoundError, ItemNotFoundError } from './command-service.js';
+import { ItemNotFoundError } from './command-service.js';
+import {
+  WhiteboardMovedError,
+  isALiveWhiteboardOf,
+  isLiveWhiteboard,
+  isTheWorkspaces,
+  liveWhiteboardsOf,
+  panelWithItsDashboard,
+  whiteboardTheChangeNames,
+} from './whiteboard-panels.js';
 import { inBatchesOf } from '../domain/statements.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 type Db = AccountDb | InATransaction;
 
 /**
- * A Dashboard's whiteboard ("Brainstorming: give every Dashboard a whiteboard
- * of its own", issue 1829): its boxes and cards, what the Workspace's read
+ * A whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own",
+ * issue 1829), which is a Panel of its own kind ("Whiteboard Panels: the
+ * whiteboard is a pane every Dashboard carries…", issue 1917): its boxes and
+ * cards, each belonging to the Panel, what the Workspace's read
  * carries of them, and the rule every change that moves an Item keeps - **an
  * Item in the Inbox is never on a whiteboard**. A card is placed only for an
  * Item with a live parent (filed on a live Panel, or inside a live Item: the
@@ -24,7 +35,7 @@ type Db = AccountDb | InATransaction;
  * the board treats it as placed (`finishedParentHolds`).
  */
 
-/** A box this account does not have on a live board, or one already deleted. A 404, as a missing Item is. */
+/** A box this account does not have on a live whiteboard, or one already deleted. A 404, as a missing Item is. */
 export class BoxNotFoundError extends Error {
   constructor(boxId: string) {
     super(`box ${boxId} not found`);
@@ -32,7 +43,7 @@ export class BoxNotFoundError extends Error {
   }
 }
 
-/** A card that is not on a live board of this Workspace. A 404. */
+/** A card that is not on a live whiteboard of this Workspace. A 404. */
 export class CardNotFoundError extends Error {
   constructor(cardId: string) {
     super(`card ${cardId} not found`);
@@ -68,7 +79,7 @@ export class OnWhiteboardsError extends Error {
     const [first] = onWhiteboards;
     super(
       onWhiteboards.length === 1 && first
-        ? `${first.title} is also on the whiteboard of ${first.cards.map((card) => card.dashboardName).join(', ')}. Take it off there too?`
+        ? `${first.title} is also on the whiteboard of ${[...new Set(first.cards.map((card) => card.dashboardName))].join(', ')}. Take it off there too?`
         : `${onWhiteboards.length} Items are also on whiteboards. Take them off there too?`,
     );
     this.name = 'OnWhiteboardsError';
@@ -77,12 +88,12 @@ export class OnWhiteboardsError extends Error {
 
 // --- reads --------------------------------------------------------------------
 
-/** The live boxes of a Workspace's live Dashboards, through `board_boxes_tenant_dashboard`. */
+/** The live boxes of a Workspace's live whiteboard Panels, through `board_boxes_tenant_panel`. */
 export function boxesOfTheBoards(db: Db, tenantId: string, workspaceId: string) {
   return db
     .select({
       id: boardBoxes.id,
-      dashboardId: boardBoxes.dashboardId,
+      panelId: boardBoxes.panelId,
       parentBoxId: boardBoxes.parentBoxId,
       label: boardBoxes.label,
       colour: boardBoxes.colour,
@@ -93,79 +104,62 @@ export function boxesOfTheBoards(db: Db, tenantId: string, workspaceId: string) 
       collapsed: boardBoxes.collapsed,
     })
     .from(dashboards)
-    // A cross join, which SQLite never reorders: driven from the Workspace's Dashboards, as `childRowsOfTheRead` is from its Items.
+    // Cross joins, which SQLite never reorders: driven from the Workspace's Dashboards, then their Panels, as `childRowsOfTheRead` is from its Items.
+    .crossJoin(panels)
     .crossJoin(boardBoxes)
-    .where(
-      and(
-        eq(dashboards.tenantId, tenantId),
-        eq(dashboards.workspaceId, workspaceId),
-        isNull(dashboards.deletedAt),
-        eq(boardBoxes.tenantId, dashboards.tenantId),
-        eq(boardBoxes.dashboardId, dashboards.id),
-        isNull(boardBoxes.deletedAt),
-      ),
-    )
+    .where(and(liveWhiteboardsOf(tenantId, workspaceId), eq(boardBoxes.tenantId, panels.tenantId), eq(boardBoxes.panelId, panels.id), isNull(boardBoxes.deletedAt)))
     .orderBy(asc(boardBoxes.createdAt), asc(boardBoxes.id));
 }
 
-/** The live cards of a Workspace's live Dashboards, through `board_cards_tenant_dashboard`. */
+/** The live cards of a Workspace's live whiteboard Panels, through `board_cards_tenant_panel`. */
 export function cardsOfTheBoards(db: Db, tenantId: string, workspaceId: string) {
   return db
-    .select({ id: boardCards.id, dashboardId: boardCards.dashboardId, itemId: boardCards.itemId, boxId: boardCards.boxId, x: boardCards.x, y: boardCards.y })
+    .select({ id: boardCards.id, panelId: boardCards.panelId, itemId: boardCards.itemId, boxId: boardCards.boxId, x: boardCards.x, y: boardCards.y })
     .from(dashboards)
+    .crossJoin(panels)
     .crossJoin(boardCards)
-    .where(
-      and(
-        eq(dashboards.tenantId, tenantId),
-        eq(dashboards.workspaceId, workspaceId),
-        isNull(dashboards.deletedAt),
-        eq(boardCards.tenantId, dashboards.tenantId),
-        eq(boardCards.dashboardId, dashboards.id),
-        isNull(boardCards.deletedAt),
-      ),
-    )
+    .where(and(liveWhiteboardsOf(tenantId, workspaceId), eq(boardCards.tenantId, panels.tenantId), eq(boardCards.panelId, panels.id), isNull(boardCards.deletedAt)))
     .orderBy(asc(boardCards.createdAt), asc(boardCards.id));
 }
 
 /**
- * Every whiteboard of a Workspace, for its read: what each live Dashboard's
- * board holds and how each Dashboard that chose a layout is laid out, and the
- * links touching the Items `of` the read, with the Workspace's line kinds. A card
- * whose box is gone is never live (`delete_box` takes it off with the box).
+ * Every whiteboard of a Workspace, for its read: what each live whiteboard
+ * Panel holds, and the links touching the Items `of` the read, with the
+ * Workspace's line kinds. A card whose box is gone is never live (`delete_box`
+ * takes it off with the box). `layouts` is empty: no Dashboard has a view or
+ * divider now, and a tab of the release before reads the field.
  */
 export function listWhiteboards(db: AccountDb, tenantId: string, workspaceId: string, of: ItemsOfTheRead): Whiteboards {
-  const layouts: DashboardLayout[] = db
-    .select({ dashboardId: dashboards.id, view: dashboards.layoutView, splitShare: dashboards.splitShare })
-    .from(dashboards)
-    .where(
-      and(
-        eq(dashboards.tenantId, tenantId),
-        eq(dashboards.workspaceId, workspaceId),
-        isNull(dashboards.deletedAt),
-        sql`(${dashboards.layoutView} IS NOT NULL OR ${dashboards.splitShare} IS NOT NULL)`,
-      ),
-    )
-    .all()
-    .map((row) => ({ ...row, view: row.view as DashboardLayout['view'] }));
   const boxes: BoardBox[] = boxesOfTheBoards(db, tenantId, workspaceId)
     .all()
     .map((row) => ({ ...row, colour: row.colour as Swatch | null }));
   const cards: BoardCard[] = cardsOfTheBoards(db, tenantId, workspaceId).all();
-  return { layouts, boxes, cards, ...listLinksKindsAndLines(db, tenantId, workspaceId, of) };
+  return { layouts: [], boxes, cards, ...listLinksKindsAndLines(db, tenantId, workspaceId, of) };
 }
 
 /**
- * The live cards of some Items on live Dashboards, with each Dashboard's name,
- * through `board_cards_tenant_item`: what *On whiteboards* names and what a
+ * The live cards of some Items on live whiteboard Panels, with each Panel's
+ * Dashboard and its name, through `board_cards_tenant_item` and then each
+ * card's Panel and Dashboard by key: what *On whiteboards* names and what a
  * change sending an Item to the Inbox has to take off. At most 49 Items a call,
  * under the 100 values a statement binds.
  */
 export function cardsOfItems(db: Db, tenantId: string, itemIds: readonly string[]) {
   return db
-    .select({ cardId: boardCards.id, itemId: boardCards.itemId, dashboardId: boardCards.dashboardId, dashboardName: dashboards.name })
+    .select({ cardId: boardCards.id, itemId: boardCards.itemId, panelId: boardCards.panelId, dashboardId: dashboards.id, dashboardName: dashboards.name })
     .from(boardCards)
-    .innerJoin(dashboards, eq(dashboards.id, boardCards.dashboardId))
-    .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.itemId, [...itemIds]), isNull(boardCards.deletedAt), isNull(dashboards.deletedAt)))
+    .innerJoin(panels, eq(panels.id, boardCards.panelId))
+    .innerJoin(dashboards, eq(dashboards.id, panels.dashboardId))
+    .where(
+      and(
+        eq(boardCards.tenantId, tenantId),
+        inArray(boardCards.itemId, [...itemIds]),
+        isNull(boardCards.deletedAt),
+        isNull(panels.deletedAt),
+        eq(panels.kind, 'whiteboard'),
+        isNull(dashboards.deletedAt),
+      ),
+    )
     .orderBy(asc(dashboards.position), asc(dashboards.createdAt), asc(boardCards.id));
 }
 
@@ -242,8 +236,8 @@ export function offTheBoardsIfReopenedInTheInbox(
 
 /**
  * Brings back cards taken off, each one only where its Item may be on a board
- * again: not dismissed, out of the Inbox, its Dashboard live, and no other card
- * of it on that board by now. One whose box is gone comes back on open space.
+ * again: not dismissed, out of the Inbox, its whiteboard Panel live on a live
+ * Dashboard, and no other card of it on that Panel by now. One whose box is gone comes back on open space.
  * Answers how many came back. `stampedAt` limits it to the cards one change
  * took off, which is how bringing an Item back finds the ones its dismissal took.
  */
@@ -263,14 +257,13 @@ export function putBack(tx: InATransaction, tenantId: string, which: { cardIds: 
   let back = 0;
   for (const card of candidates) {
     if (card.deletedAt === null) continue;
-    const dashboard = tx.select({ deletedAt: dashboards.deletedAt }).from(dashboards).where(eq(dashboards.id, card.dashboardId)).get();
-    if (!dashboard || dashboard.deletedAt !== null) continue;
+    if (!isLiveWhiteboard(panelWithItsDashboard(tx, tenantId, card.panelId))) continue;
     const item = getItem(tx as unknown as AccountDb, tenantId, card.itemId);
     if (!item || item.deletedAt !== null || inTheInbox(tx, tenantId, card.itemId)) continue;
     const already = tx
       .select({ id: boardCards.id })
       .from(boardCards)
-      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.dashboardId, card.dashboardId), eq(boardCards.itemId, card.itemId), isNull(boardCards.deletedAt)))
+      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, card.panelId), eq(boardCards.itemId, card.itemId), isNull(boardCards.deletedAt)))
       .get();
     if (already) continue;
     const box = card.boxId === null ? null : liveBox(tx, tenantId, card.boxId);
@@ -320,35 +313,35 @@ export function restampCards(tx: InATransaction, tenantId: string, itemIds: read
 }
 
 /**
- * Combine made from a Dashboard ("Brainstorming: cards on the whiteboard can't
- * be nested, combined or moved between boxes", issue 1830), in its transaction
- * after the new parent holds its children: the parent's card goes where the
- * first Item's card is on that board, in its box, and the cards of the Items it
- * holds come off that board, which its card unfolds to. Nothing is placed
- * where the first Item has no card there, or the parent landed in the Inbox,
- * which no board holds; a Dashboard gone meanwhile places nothing and fails
- * nothing. Answers whether a card was made.
+ * Combine made from an opened whiteboard ("Brainstorming: cards on the
+ * whiteboard can't be nested, combined or moved between boxes", issue 1830), in
+ * its transaction after the new parent holds its children: the parent's card
+ * goes where the first Item's card is on that whiteboard Panel, in its box, and
+ * the cards of the Items it holds come off that board, which its card unfolds
+ * to. Nothing is placed where the first Item has no card there, or the parent
+ * landed in the Inbox, which no board holds; a Panel gone meanwhile places
+ * nothing and fails nothing. Answers whether a card was made.
  */
 export function placeCombinedParent(
   tx: InATransaction,
   tenantId: string,
-  on: { workspaceId: string; dashboardId: string; cardId: string; parentId: string; childIds: readonly string[]; at: string },
+  on: { workspaceId: string; panelId: string; cardId: string; parentId: string; childIds: readonly string[]; at: string },
 ): boolean {
-  if (!getDashboard(tx as unknown as AccountDb, tenantId, on.workspaceId, on.dashboardId)) return false;
+  if (!isALiveWhiteboardOf(tx, tenantId, on.workspaceId, on.panelId)) return false;
   const liveCard = (itemId: string) =>
     tx
       .select()
       .from(boardCards)
-      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.dashboardId, on.dashboardId), eq(boardCards.itemId, itemId), isNull(boardCards.deletedAt)))
+      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, on.panelId), eq(boardCards.itemId, itemId), isNull(boardCards.deletedAt)))
       .get();
   const first = liveCard(on.childIds[0]!);
   if (!first || inTheInbox(tx, tenantId, on.parentId)) return false;
   // A box the first card was in is live: `liveCard` found it on a live board, and a deleted box takes its cards off with it.
-  tx.insert(boardCards).values({ id: on.cardId, tenantId, dashboardId: on.dashboardId, itemId: on.parentId, boxId: first.boxId, x: first.x, y: first.y, createdAt: on.at }).run();
+  tx.insert(boardCards).values({ id: on.cardId, tenantId, panelId: on.panelId, itemId: on.parentId, boxId: first.boxId, x: first.x, y: first.y, createdAt: on.at }).run();
   for (const batch of inBatchesOf([...on.childIds], 2)) {
     tx.update(boardCards)
       .set({ deletedAt: on.at })
-      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.dashboardId, on.dashboardId), inArray(boardCards.itemId, batch), isNull(boardCards.deletedAt), sql`${boardCards.id} <> ${on.cardId}`))
+      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, on.panelId), inArray(boardCards.itemId, batch), isNull(boardCards.deletedAt), sql`${boardCards.id} <> ${on.cardId}`))
       .run();
   }
   return true;
@@ -359,34 +352,33 @@ export function placeCombinedParent(
 function liveBox(db: Db, tenantId: string, boxId: string) {
   const box = db.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, boxId))).get();
   if (!box || box.deletedAt !== null) return null;
-  const dashboard = db.select({ deletedAt: dashboards.deletedAt }).from(dashboards).where(eq(dashboards.id, box.dashboardId)).get();
-  return dashboard && dashboard.deletedAt === null ? box : null;
+  return isLiveWhiteboard(panelWithItsDashboard(db, tenantId, box.panelId)) ? box : null;
 }
 
-/** A live box of a live Dashboard of this Workspace, or the 404 that ends the change. */
+/** A live box of a live whiteboard Panel of this Workspace, or the 404 that ends the change. */
 function boxTheChangeIsAbout(db: Db, tenantId: string, workspaceId: string, boxId: string) {
   const box = liveBox(db, tenantId, boxId);
-  if (!box || !getDashboard(db as AccountDb, tenantId, workspaceId, box.dashboardId)) throw new BoxNotFoundError(boxId);
+  if (!box || !isTheWorkspaces(db, tenantId, workspaceId, box.panelId)) throw new BoxNotFoundError(boxId);
   return box;
 }
 
-/** A box another can go inside: live, and on the same board. */
-function parentBoxOn(db: Db, tenantId: string, dashboardId: string, parentBoxId: string | null) {
+/** A box another can go inside: live, and on the same whiteboard Panel. */
+function parentBoxOn(db: Db, tenantId: string, panelId: string, parentBoxId: string | null) {
   if (parentBoxId === null) return null;
   const parent = liveBox(db, tenantId, parentBoxId);
-  if (!parent || parent.dashboardId !== dashboardId) throw new BoxNotFoundError(parentBoxId);
+  if (!parent || parent.panelId !== panelId) throw new BoxNotFoundError(parentBoxId);
   return parent;
 }
 
-/** A live card of a live Dashboard of this Workspace, or the 404 that ends the change. */
+/** A live card of a live whiteboard Panel of this Workspace, or the 404 that ends the change. */
 function cardTheChangeIsAbout(db: Db, tenantId: string, workspaceId: string, cardId: string) {
   const card = db.select().from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cardId))).get();
-  if (!card || card.deletedAt !== null || !getDashboard(db as AccountDb, tenantId, workspaceId, card.dashboardId)) throw new CardNotFoundError(cardId);
+  if (!card || card.deletedAt !== null || !isALiveWhiteboardOf(db, tenantId, workspaceId, card.panelId)) throw new CardNotFoundError(cardId);
   return card;
 }
 
 /** A box and every box inside it to any depth whose `deleted_at` is `stamp` (null: the live ones). */
-function boxesWithin(db: Db, tenantId: string, box: { id: string; dashboardId: string }, stamp: string | null): string[] {
+function boxesWithin(db: Db, tenantId: string, box: { id: string; panelId: string }, stamp: string | null): string[] {
   const alike = stamp === null ? sql`b.deleted_at IS NULL` : sql`b.deleted_at = ${stamp}`;
   return db
     .all<{ id: string }>(
@@ -394,21 +386,10 @@ function boxesWithin(db: Db, tenantId: string, box: { id: string; dashboardId: s
             SELECT ${box.id}
             UNION
             SELECT b.id FROM board_boxes b JOIN within ON b.parent_box_id = within.id
-             WHERE b.tenant_id = ${tenantId} AND b.dashboard_id = ${box.dashboardId} AND ${alike}
+             WHERE b.tenant_id = ${tenantId} AND b.panel_id = ${box.panelId} AND ${alike}
           ) SELECT id FROM within`,
     )
     .map((row) => row.id);
-}
-
-/** Whether a Dashboard, deleted or not, is this Workspace's: what a resend is asked against, its Dashboard having maybe gone since. */
-function isTheWorkspaces(db: Db, tenantId: string, workspaceId: string, dashboardId: string): boolean {
-  return (
-    db
-      .select({ id: dashboards.id })
-      .from(dashboards)
-      .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.workspaceId, workspaceId), eq(dashboards.id, dashboardId)))
-      .get() !== undefined
-  );
 }
 
 type CommandRow = typeof commands.$inferInsert;
@@ -450,7 +431,7 @@ const BOARD_COMMANDS = new Set<string>([
 
 /**
  * One change to a whiteboard, scoped to the Workspace the envelope names as
- * every change is: a Dashboard, box or card of another Workspace is a 404.
+ * every change is: a Panel, box or card of another Workspace is a 404.
  * Answers whether it applied; a resend naming a box or card already made, a
  * card taken off twice or an Item already on that board applies nothing.
  */
@@ -463,30 +444,32 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
   switch (name) {
     case 'place_card': {
       const cmd = payload as CommandPayload<'place_card'>;
-      // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Dashboard
-      // since; one made on another Workspace's board is not this Workspace's to name, whatever Dashboard this send names.
-      const made = db.select({ dashboardId: boardCards.dashboardId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
+      // A tab of the release before named a Dashboard: refused before anything is read or written.
+      if (cmd.panelId === undefined) throw new WhiteboardMovedError();
+      // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Panel
+      // since; one made on another Workspace's board is not this Workspace's to name, whatever Panel this send names.
+      const made = db.select({ panelId: boardCards.panelId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
       if (made) {
-        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, made.dashboardId)) throw new CardNotFoundError(cmd.cardId);
+        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, made.panelId)) throw new CardNotFoundError(cmd.cardId);
         return recordOnly();
       }
-      if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
+      const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
       const item = getItem(db, tenantId, cmd.itemId);
       // A dismissed Item is gone, and another Workspace's is not one this Workspace can name, as on a Panel.
       if (!item || item.deletedAt !== null || (item.workspaceDecided && item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       // One belonging to no Workspace yet is in every Inbox, so it is refused by the rule below.
       // A finished one with no parent is refused too: it has no place, and reopening it would take the card off again.
       if (!item.workspaceDecided || inTheInbox(db, tenantId, item.id)) throw new NotPlaceableError(itemLabel(item), item.completedAt !== null);
-      parentBoxOn(db, tenantId, cmd.dashboardId, cmd.boxId);
+      parentBoxOn(db, tenantId, board.id, cmd.boxId);
       const already = db
         .select({ id: boardCards.id })
         .from(boardCards)
-        .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.dashboardId, cmd.dashboardId), eq(boardCards.itemId, item.id), isNull(boardCards.deletedAt)))
+        .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, board.id), eq(boardCards.itemId, item.id), isNull(boardCards.deletedAt)))
         .get();
       if (already) return recordOnly();
       db.transaction((tx) => {
         tx.insert(boardCards)
-          .values({ id: cmd.cardId, tenantId, dashboardId: cmd.dashboardId, itemId: item.id, boxId: cmd.boxId, x: cmd.x, y: cmd.y, createdAt: cmd.issuedAt })
+          .values({ id: cmd.cardId, tenantId, panelId: board.id, itemId: item.id, boxId: cmd.boxId, x: cmd.x, y: cmd.y, createdAt: cmd.issuedAt })
           .run();
         record(tx);
       });
@@ -495,7 +478,7 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'move_card': {
       const cmd = payload as CommandPayload<'move_card'>;
       const card = cardTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.cardId);
-      parentBoxOn(db, tenantId, card.dashboardId, cmd.boxId);
+      parentBoxOn(db, tenantId, card.panelId, cmd.boxId);
       db.transaction((tx) => {
         tx.update(boardCards).set({ boxId: cmd.boxId, x: cmd.x, y: cmd.y }).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, card.id))).run();
         record(tx);
@@ -505,10 +488,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'take_card_off': {
       const cmd = payload as CommandPayload<'take_card_off'>;
       const card = db.select().from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
-      // Taken off already is a resend, asked before the Dashboard's liveness: it may have been deleted since.
-      if (!card || !isTheWorkspaces(db, tenantId, cmd.workspaceId, card.dashboardId)) throw new CardNotFoundError(cmd.cardId);
+      // Taken off already is a resend, asked before the Panel's liveness: it may have been deleted since.
+      if (!card || !isTheWorkspaces(db, tenantId, cmd.workspaceId, card.panelId)) throw new CardNotFoundError(cmd.cardId);
       if (card.deletedAt !== null) return recordOnly();
-      if (!getDashboard(db, tenantId, cmd.workspaceId, card.dashboardId)) throw new CardNotFoundError(cmd.cardId);
+      if (!isALiveWhiteboardOf(db, tenantId, cmd.workspaceId, card.panelId)) throw new CardNotFoundError(cmd.cardId);
       db.transaction((tx) => {
         tx.update(boardCards).set({ deletedAt: cmd.issuedAt }).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, card.id))).run();
         record(tx);
@@ -522,7 +505,8 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
         db
           .select({ id: boardCards.id })
           .from(boardCards)
-          .innerJoin(dashboards, eq(dashboards.id, boardCards.dashboardId))
+          .innerJoin(panels, eq(panels.id, boardCards.panelId))
+          .innerJoin(dashboards, eq(dashboards.id, panels.dashboardId))
           .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.id, batch), eq(dashboards.workspaceId, cmd.workspaceId)))
           .all()
           .map((row) => row.id),
@@ -536,20 +520,21 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     }
     case 'draw_box': {
       const cmd = payload as CommandPayload<'draw_box'>;
-      // A resend finds the box drawn already, whatever has happened to it or its Dashboard since; another Workspace's is a 404.
-      const drawn = db.select({ dashboardId: boardBoxes.dashboardId }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
+      if (cmd.panelId === undefined) throw new WhiteboardMovedError();
+      // A resend finds the box drawn already, whatever has happened to it or its Panel since; another Workspace's is a 404.
+      const drawn = db.select({ panelId: boardBoxes.panelId }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
       if (drawn) {
-        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, drawn.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, drawn.panelId)) throw new BoxNotFoundError(cmd.boxId);
         return recordOnly();
       }
-      if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
-      parentBoxOn(db, tenantId, cmd.dashboardId, cmd.parentBoxId);
+      const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
+      parentBoxOn(db, tenantId, board.id, cmd.parentBoxId);
       db.transaction((tx) => {
         tx.insert(boardBoxes)
           .values({
             id: cmd.boxId,
             tenantId,
-            dashboardId: cmd.dashboardId,
+            panelId: board.id,
             parentBoxId: cmd.parentBoxId,
             label: cmd.label,
             colour: cmd.colour,
@@ -568,7 +553,7 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
       const cmd = payload as CommandPayload<'move_box'>;
       const box = boxTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.boxId);
       if (cmd.parentBoxId !== null) {
-        parentBoxOn(db, tenantId, box.dashboardId, cmd.parentBoxId);
+        parentBoxOn(db, tenantId, box.panelId, cmd.parentBoxId);
         if (boxesWithin(db, tenantId, box, null).includes(cmd.parentBoxId)) throw new BoxInsideItselfError(box.label);
       }
       db.transaction((tx) => {
@@ -603,10 +588,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'delete_box': {
       const cmd = payload as CommandPayload<'delete_box'>;
       const box = db.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
-      // Deleted already is a resend, asked before the Dashboard's liveness, as for a card taken off.
-      if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+      // Deleted already is a resend, asked before the Panel's liveness, as for a card taken off.
+      if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.panelId)) throw new BoxNotFoundError(cmd.boxId);
       if (box.deletedAt !== null) return recordOnly();
-      if (!getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+      if (!isALiveWhiteboardOf(db, tenantId, cmd.workspaceId, box.panelId)) throw new BoxNotFoundError(cmd.boxId);
       const within = boxesWithin(db, tenantId, box, null);
       db.transaction((tx) => {
         // One stamp on all of it: the Undo brings back what carries it.
@@ -627,10 +612,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'restore_box': {
       const cmd = payload as CommandPayload<'restore_box'>;
       const box = db.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
-      // Back already is a resend, asked before the Dashboard's liveness, as for a box deleted.
-      if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+      // Back already is a resend, asked before the Panel's liveness, as for a box deleted.
+      if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.panelId)) throw new BoxNotFoundError(cmd.boxId);
       if (box.deletedAt === null) return recordOnly();
-      if (!getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+      if (!isALiveWhiteboardOf(db, tenantId, cmd.workspaceId, box.panelId)) throw new BoxNotFoundError(cmd.boxId);
       const stamp = box.deletedAt;
       const within = boxesWithin(db, tenantId, box, stamp);
       const parentGone = box.parentBoxId !== null && !liveBox(db, tenantId, box.parentBoxId);
@@ -663,18 +648,9 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
       return true;
     }
     case 'set_dashboard_view':
-    case 'set_dashboard_split': {
-      const cmd = payload as CommandPayload<'set_dashboard_view' | 'set_dashboard_split'>;
-      if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
-      db.transaction((tx) => {
-        tx.update(dashboards)
-          .set('view' in cmd ? { layoutView: cmd.view } : { splitShare: cmd.splitShare })
-          .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.id, cmd.dashboardId)))
-          .run();
-        record(tx);
-      });
-      return true;
-    }
+    case 'set_dashboard_split':
+      // A Dashboard has no view or divider now: only a tab of the release before sends these.
+      throw new WhiteboardMovedError();
   }
   throw new Error(`not a whiteboard change: ${name}`);
 }

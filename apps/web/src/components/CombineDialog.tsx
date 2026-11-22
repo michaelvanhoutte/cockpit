@@ -97,8 +97,10 @@ export default function CombineDialog({
       }
       return answer;
     };
-    // The Dashboard open in the address bar, whose Panel a new parent prefers when the first Item is on several.
+    // The Dashboard open in the address bar, whose Panel a new parent prefers when the first Item is on several,
+    // and the whiteboard Panel opened on it, if any, whose board the new parent's card goes on (issue 1917).
     const dashboardId = /\/d\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? null;
+    const whiteboardId = /\/whiteboard\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? null;
     if (choice === 'merge') {
       const itemId = uuidv7();
       const answer = everyInbox(send({
@@ -143,13 +145,13 @@ export default function CombineDialog({
           // From the Inbox the new parent is an Item that stays there holding them, never a Panel ("Brainstorming: a Panel is an Item nobody can open", issue 1846).
           dashboardId: null,
           leaves,
-          // Where the first Item has a card on this Dashboard's whiteboard, the new parent's goes at its spot (issue 1830).
-          ...(dashboardId ? { onBoard: { dashboardId, cardId: uuidv7() } } : {}),
+          // Where the first Item has a card on the opened whiteboard, the new parent's goes at its spot (issue 1830).
+          ...(whiteboardId ? { onBoard: { panelId: whiteboardId, cardId: uuidv7() } } : {}),
         },
       }));
       unfoldAll([parentId]);
       // The cards the Items have on this board, which come off it where the first has one there: Undo puts them back.
-      const cards = (data.whiteboards?.cards ?? []).filter((card) => card.dashboardId === dashboardId);
+      const cards = whiteboardId ? (data.whiteboards?.cards ?? []).filter((card) => card.panelId === whiteboardId) : [];
       const carded = cards.some((card) => card.itemId === childIds[0]);
       const cardsTakenOff = carded ? cards.filter((card) => childIds.includes(card.itemId)).map((card) => card.id) : [];
       // Drawn unfolded once its card is there: only where the first Item has a card on this board, and not if the change is refused.

@@ -230,6 +230,7 @@ import {
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, NotPlaceableError, OnWhiteboardsError, listWhiteboards } from './board.js';
+import { WhiteboardMovedError } from './whiteboard-panels.js';
 import { FixedLineKindError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
 import type { StageList } from '@cockpit/shared/stages';
 import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
@@ -2153,7 +2154,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // Same again: the kind is there, and Leads to and Related are every Workspace's.
         error instanceof FixedLineKindError ||
         // Same again: the Panel is there, and holds text, or names stages it cannot share.
-        error instanceof StagesRefusedError
+        error instanceof StagesRefusedError ||
+        // A 400 as well: the change names a Dashboard's whiteboard, which a release before this one had.
+        error instanceof WhiteboardMovedError
       ) {
         return { status: 'refused', what: error.message };
       }
