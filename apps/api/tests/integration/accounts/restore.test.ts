@@ -37,6 +37,8 @@ const AT = '2026-09-01T10:00:00.000Z';
  * it never records either: a file made to look older leaves it out with them.
  */
 const PANELS_REBUILT = '0122-panels-without-kind-rules';
+/** The change after it, which no backup from before it can have run either. */
+const WHITEBOARDS_ON_PANELS = '0123-whiteboards-belong-to-panels';
 
 /** A Panel row as a backup from before that change holds it: a Filter stored as `items`. */
 function kindAsBefore<T extends Record<string, unknown>>(row: T): T {
@@ -501,13 +503,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0122-panels-without-kind-rules` adds none, but stores a Filter as `filter` (`kindAsBefore` puts it back);
+    // `0123-whiteboards-belong-to-panels` adds `panel_id` to the three whiteboard tables, which hold no rows here;
     // the guest's demonstration adds rows only, and only to the guest.
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0122-panels-without-kind-rules` drops none; the guest's demonstration adds rows only.
+    // `0123-whiteboards-belong-to-panels` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -525,8 +527,7 @@ describe('Backup', () => {
               for (const [column, value] of Object.entries(row)) {
                 if (!added.includes(column)) older[column] = value;
               }
-              const before = { ...older, ...COLUMNS_THE_LAST_TWO_CHANGES_DROP[table] };
-              return table === 'panels' ? kindAsBefore(before) : before;
+              return { ...older, ...COLUMNS_THE_LAST_TWO_CHANGES_DROP[table] };
             }),
           ];
         }),
@@ -639,7 +640,7 @@ describe('Backup', () => {
       const taken = await backUp(ACCOUNT_NAME);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS),
         tables: {
           ...taken.tables,
           panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => kindAsBefore(row)),
@@ -669,7 +670,7 @@ describe('Backup', () => {
       expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT),
+        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS),
         tables: { ...taken.tables, panels: taken.tables.panels!.map(kindAsBefore) },
       };
 

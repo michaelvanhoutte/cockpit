@@ -800,16 +800,18 @@ export function itemsOfTheRead(of: ItemsOfTheRead) {
 }
 
 /**
- * An Item with a card on a live Dashboard's whiteboard, which the Workspace's
- * read carries however long ago it was finished, so the card is drawn from the
- * Item's own row ("Brainstorming: give every Dashboard a whiteboard of its
- * own", issue 1829). One lookup by `board_cards_tenant_item`, made only for a
- * finished Item older than the day, so the read grows with the cards placed.
+ * An Item with a card on a live whiteboard Panel of a live Dashboard, which the
+ * Workspace's read carries however long ago it was finished, so the card is
+ * drawn from the Item's own row ("Brainstorming: give every Dashboard a
+ * whiteboard of its own", issue 1829; "Whiteboard Panels: the whiteboard is a
+ * pane every Dashboard carries…", issue 1917). One lookup by
+ * `board_cards_tenant_item`, then the Panel and Dashboard by key, made only for
+ * a finished Item older than the day, so the read grows with the cards placed.
  */
 function onAWhiteboard() {
-  return sql`EXISTS (SELECT 1 FROM board_cards bc JOIN dashboards bd ON bd.id = bc.dashboard_id
+  return sql`EXISTS (SELECT 1 FROM board_cards bc JOIN panels bp ON bp.id = bc.panel_id JOIN dashboards bd ON bd.id = bp.dashboard_id
                       WHERE bc.tenant_id = ${items.tenantId} AND bc.item_id = ${items.id}
-                        AND bc.deleted_at IS NULL AND bd.deleted_at IS NULL)`;
+                        AND bc.deleted_at IS NULL AND bp.deleted_at IS NULL AND bp.kind = 'whiteboard' AND bd.deleted_at IS NULL)`;
 }
 
 /**

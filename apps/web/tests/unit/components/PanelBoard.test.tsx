@@ -70,6 +70,9 @@ vi.mock('../../../src/components/StageBoard', async () => {
   };
 });
 
+// A whiteboard's picture is drawn with `@xyflow/react`, which a browser lays out; its menu and settings are this file's.
+vi.mock('../../../src/whiteboard/Whiteboard', () => ({ default: () => null, BoardPicture: () => null }));
+
 vi.mock('../../../src/api/queries', async () => {
   const actual = await vi.importActual<typeof import('../../../src/api/queries')>(
     '../../../src/api/queries',
@@ -133,6 +136,11 @@ function aPanelOfText(
     readOnly: holding.readOnly ?? false,
     neverPropose: false,
   };
+}
+
+/** A whiteboard Panel ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917). */
+function aWhiteboard(id: string, name: string): Panel {
+  return { ...aPanel(id, name), kind: 'whiteboard' };
 }
 
 /**
@@ -830,6 +838,16 @@ describe('Panels', () => {
       const [asked] = mutate.mock.calls[0]!;
       expect(asked.name).toBe('delete_panel');
       expect(asked.payload.panelId).toBe('reading');
+    });
+
+    it('names the board when the panel going is a whiteboard', async () => {
+      const { user } = showBoard({ panels: [aWhiteboard('plan', 'Plan')] });
+
+      await choose(user, 'Plan', 'Delete');
+
+      expect(
+        screen.getByText('Delete Plan? Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'),
+      ).toBeVisible();
     });
 
     it('names the text when the panel going is one of text', async () => {
@@ -1952,6 +1970,12 @@ describe('Panels', () => {
         panel: aPanelOfText('words', 'What matters'),
         says: 'A text panel: words written straight onto the dashboard.',
         headings: ['Name', 'Text'],
+      },
+      {
+        situation: 'a whiteboard',
+        panel: aWhiteboard('plan', 'Plan'),
+        says: 'A whiteboard: cards, boxes and lines you draw, opened from the dashboard.',
+        headings: ['Name'],
       },
     ])('$situation', async ({ panel, says, headings }) => {
       const { user } = showBoard({ panels: [panel] });
@@ -5366,7 +5390,7 @@ describe('Panels', () => {
 describe('Panels', () => {
   describe('a Panel of a kind this version cannot draw is drawn with its name, colour and menu, and nothing in it', () => {
     /** A kind a later release made: what a rollback meets. */
-    const unknown = { ...aPanel('plan', 'Plan'), kind: 'whiteboard', colour: 'teal' as const };
+    const unknown = { ...aPanel('plan', 'Plan'), kind: 'timeline', colour: 'teal' as const };
 
     it('draws its name in its colour, and no rows, count, text or view switch', async () => {
       showBoard({

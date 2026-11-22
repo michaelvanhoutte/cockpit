@@ -73,6 +73,7 @@ function aReach(over: Partial<Reach> = {}): Reach {
   return {
     workspaceId: 'today-ws',
     dashboardId: 'today',
+    panelsDrawn: true,
     workspaces: [aWorkspace('today-ws', 'Work', [['today', 'Today', [['One', 1]]]])],
     ask: vi.fn(),
     go: vi.fn(),
@@ -876,6 +877,40 @@ describe('Dashboards', () => {
         await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}{Enter}');
 
         expect(calls(reach.go)).toEqual([['research', 'push'], ['today', 'replace'], ['today', 'back']]);
+      });
+
+      it('goes to the Dashboard from one of its whiteboards opened over its Panels, and jumps once its board draws', async () => {
+        const user = userEvent.setup();
+        const reach = wide({ panelsDrawn: false });
+        const jumpTo = vi.fn();
+        const { rerender } = render(<Held listing={null} reach={reach} />);
+
+        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{Enter}');
+        rerender(<Held listing={todays(jumpTo)} reach={{ ...reach, panelsDrawn: true }} />);
+
+        expect(calls(reach.go)).toEqual([['today', 'push']]);
+        expect(jumpTo).toHaveBeenCalledExactlyOnceWith('id-One');
+      });
+
+      it('lists the Dashboard’s Panels on G from one of its whiteboards, and goes to the Dashboard for one', async () => {
+        const user = userEvent.setup();
+        const reach = aReach({
+          panelsDrawn: false,
+          panelsUnderTheBoard: [
+            { panelId: 'id-One', title: 'One', count: 1, hidden: false },
+            { panelId: 'id-Two', title: 'Two', count: 2, hidden: false },
+          ],
+        });
+        const jumpTo = vi.fn();
+        const { rerender } = render(<Held listing={null} reach={reach} />);
+
+        await user.keyboard('g');
+        expect(within(shownList()!).getAllByRole('button', { name: /^(One|Two)/ }).map((one) => one.textContent)).toEqual(['One1', 'Two2']);
+        await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+        rerender(<Held listing={todays(jumpTo)} reach={{ ...reach, panelsDrawn: true, panelsUnderTheBoard: undefined }} />);
+
+        expect(calls(reach.go)).toEqual([['today', 'push']]);
+        expect(jumpTo).toHaveBeenCalledExactlyOnceWith('id-Two');
       });
 
       it('adds an entry again on the next G', async () => {

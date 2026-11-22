@@ -1130,6 +1130,22 @@ describe('Layouts', () => {
       expect(screen.queryByText(/screen size/i)).toBeNull();
     });
 
+    /** "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917): a whiteboard is a Panel, so a Dashboard has no views. */
+    it.each([
+      { situation: 'at a desk', width: A_DESK },
+      { situation: 'on a phone', width: A_PHONE },
+    ])('draws no view icons and no Panels | Whiteboard toggle $situation', async ({ width }) => {
+      onAScreen(width);
+      showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      expect(await screen.findByRole('button', { name: '+ Panel' })).toBeVisible();
+      expect(screen.queryByRole('radiogroup', { name: 'Dashboard layout' })).toBeNull();
+      expect(screen.queryByRole('tablist', { name: 'Show' })).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Whiteboard' })).toBeNull();
+      vi.unstubAllGlobals();
+    });
+
     it('offers neither on the Inbox, where there is no dashboard to have either', async () => {
       showBar(['Dashboard 1'], { openDashboardId: null });
 
@@ -1198,6 +1214,8 @@ describe('Panels', () => {
       { situation: 'left as it opens', choose: null, kind: 'items' },
       { situation: 'asked for a panel of items', choose: 'Items', kind: 'items' },
       { situation: 'asked for a panel of text', choose: 'Text', kind: 'text' },
+      // "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917).
+      { situation: 'asked for a whiteboard', choose: 'Whiteboard', kind: 'whiteboard' },
     ])('$situation', async ({ choose, kind }) => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 

@@ -41,11 +41,14 @@ export const panelNameSchema = workspaceNameSchema;
 
 /**
  * What a Panel is made of: the Items filed into it, the text written in it
- * ("Put a panel of text on a dashboard, and write in it", issue 250), or the
+ * ("Put a panel of text on a dashboard, and write in it", issue 250), the
  * Items a rule gathers onto it ("Add a Filter panel that shows every filed item
- * due in a window", issue 463). Decided when the Panel is made and never after.
+ * due in a window", issue 463), or a whiteboard of cards, boxes and lines,
+ * drawn as a picture and opened to draw ("Whiteboard Panels: the whiteboard is
+ * a pane every Dashboard carries…", issue 1917). Decided when the Panel is made
+ * and never after.
  */
-export const PANEL_KINDS = ['items', 'text', 'filter'] as const;
+export const PANEL_KINDS = ['items', 'text', 'filter', 'whiteboard'] as const;
 export const panelKindSchema = z.enum(PANEL_KINDS);
 export type PanelKind = z.infer<typeof panelKindSchema>;
 
@@ -57,7 +60,7 @@ export type PanelKind = z.infer<typeof panelKindSchema>;
  * a kind this release has never heard of is read as it is and drawn as an empty
  * Panel (`panelHoldsRows` answers no) rather than failing the Workspace read.
  *
- * **Compare it only inside the three predicates below**, each against a
+ * **Compare it only inside the predicates below**, each against a
  * literal checked with `satisfies PanelKind`: any string compiles against this
  * type, so a mistyped kind compared at a call site would never match and never
  * fail to compile.
@@ -93,6 +96,15 @@ export function panelHoldsText(panel: { kind: StoredPanelKind }): boolean {
  */
 export function panelGathers(panel: { kind: StoredPanelKind }): boolean {
   return panel.kind === ('filter' satisfies PanelKind);
+}
+
+/**
+ * Whether a Panel is a whiteboard (issue 1917): it holds no rows and no text,
+ * only the cards, boxes and free lines placed on it. The fourth of the
+ * predicates, for the reason `panelHoldsText` gives.
+ */
+export function panelIsAWhiteboard(panel: { kind: StoredPanelKind }): boolean {
+  return panel.kind === ('whiteboard' satisfies PanelKind);
 }
 
 /**

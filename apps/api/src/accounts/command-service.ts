@@ -2663,11 +2663,12 @@ export function runCommand<N extends CommandName>(
             takeOut(tx, tenantId, leave.parentId!, leave.itemId, cmd.issuedAt);
           }
         }
-        // Made from a Dashboard: the new parent's card goes where the first Item's is (issue 1830).
-        if (cmd.onBoard) {
+        // Made from an opened whiteboard: the new parent's card goes where the first Item's is (issue 1830). A tab of
+        // the release before names a Dashboard instead of the Panel, and nothing is placed for it (issue 1917).
+        if (cmd.onBoard?.panelId) {
           placeCombinedParent(tx, tenantId, {
             workspaceId: cmd.workspaceId,
-            dashboardId: cmd.onBoard.dashboardId,
+            panelId: cmd.onBoard.panelId,
             cardId: cmd.onBoard.cardId,
             parentId: item.id,
             childIds: cmd.childIds,

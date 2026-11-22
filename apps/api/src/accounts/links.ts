@@ -14,9 +14,10 @@ import {
   type Swatch,
 } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
-import { boardLines, commands, dashboards, itemLinks, items, lineKinds } from './schema.js';
-import { getDashboard, getItem, getWorkspace, itemsOfTheRead, type ItemsOfTheRead } from './repo.js';
-import { DashboardNotFoundError, ItemNotFoundError, WorkspaceNotFoundError } from './command-service.js';
+import { boardLines, commands, dashboards, itemLinks, items, lineKinds, panels } from './schema.js';
+import { getItem, getWorkspace, itemsOfTheRead, type ItemsOfTheRead } from './repo.js';
+import { ItemNotFoundError, WorkspaceNotFoundError } from './command-service.js';
+import { isALiveWhiteboardOf, isTheWorkspaces, liveWhiteboardsOf, whiteboardTheChangeNames } from './whiteboard-panels.js';
 import { foldName } from '../domain/names.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
@@ -27,7 +28,7 @@ type Db = AccountDb | InATransaction;
  * ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
  * A link joins two Items of one Workspace, decided and not dismissed, and
  * belongs to them rather than to a board; a free line belongs to one
- * Dashboard's board alone. *Leads to* and *Related* are every Workspace's,
+ * whiteboard Panel alone. *Leads to* and *Related* are every Workspace's,
  * written the first time anything here names a kind of it.
  */
 
@@ -137,23 +138,15 @@ export function listLinks(db: Db, tenantId: string, workspaceId: string, of: Ite
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** The live free lines of a Workspace's live Dashboards, through `board_lines_tenant_dashboard`. */
+/** The live free lines of a Workspace's live whiteboard Panels, through `board_lines_tenant_panel`. */
 export function linesOfTheBoards(db: Db, tenantId: string, workspaceId: string) {
   return db
-    .select({ id: boardLines.id, dashboardId: boardLines.dashboardId, x1: boardLines.x1, y1: boardLines.y1, x2: boardLines.x2, y2: boardLines.y2, label: boardLines.label })
+    .select({ id: boardLines.id, panelId: boardLines.panelId, x1: boardLines.x1, y1: boardLines.y1, x2: boardLines.x2, y2: boardLines.y2, label: boardLines.label })
     .from(dashboards)
-    // Driven from the Workspace's Dashboards, as `boxesOfTheBoards` is.
+    // Driven from the Workspace's Dashboards and their Panels, as `boxesOfTheBoards` is.
+    .crossJoin(panels)
     .crossJoin(boardLines)
-    .where(
-      and(
-        eq(dashboards.tenantId, tenantId),
-        eq(dashboards.workspaceId, workspaceId),
-        isNull(dashboards.deletedAt),
-        eq(boardLines.tenantId, dashboards.tenantId),
-        eq(boardLines.dashboardId, dashboards.id),
-        isNull(boardLines.deletedAt),
-      ),
-    )
+    .where(and(liveWhiteboardsOf(tenantId, workspaceId), eq(boardLines.tenantId, panels.tenantId), eq(boardLines.panelId, panels.id), isNull(boardLines.deletedAt)))
     .orderBy(asc(boardLines.createdAt), asc(boardLines.id));
 }
 
@@ -266,7 +259,7 @@ function kindCalled(db: Db, tenantId: string, workspaceId: string, name: string,
 
 function lineOf(db: Db, tenantId: string, workspaceId: string, lineId: string) {
   const line = db.select().from(boardLines).where(and(eq(boardLines.tenantId, tenantId), eq(boardLines.id, lineId))).get();
-  if (!line || !getDashboard(db as AccountDb, tenantId, workspaceId, line.dashboardId)) throw new LineNotFoundError(lineId);
+  if (!line || !isALiveWhiteboardOf(db, tenantId, workspaceId, line.panelId)) throw new LineNotFoundError(lineId);
   return line;
 }
 
@@ -414,12 +407,17 @@ export function runLinkCommand<N extends LinkCommandName>(db: AccountDb, tenantI
     }
     case 'draw_line': {
       const cmd = payload as CommandPayload<'draw_line'>;
-      if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
-      if (db.select({ id: boardLines.id }).from(boardLines).where(eq(boardLines.id, cmd.lineId)).get()) return recordOnly();
+      // A resend finds the line drawn already, whatever has happened to its Panel since; another Workspace's is a 404.
+      const drawn = db.select({ panelId: boardLines.panelId }).from(boardLines).where(and(eq(boardLines.tenantId, tenantId), eq(boardLines.id, cmd.lineId))).get();
+      if (drawn && cmd.panelId !== undefined) {
+        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, drawn.panelId)) throw new LineNotFoundError(cmd.lineId);
+        return recordOnly();
+      }
+      const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
       return write((tx) =>
         tx
           .insert(boardLines)
-          .values({ id: cmd.lineId, tenantId, dashboardId: cmd.dashboardId, x1: cmd.x1, y1: cmd.y1, x2: cmd.x2, y2: cmd.y2, label: cmd.label, createdAt: cmd.issuedAt })
+          .values({ id: cmd.lineId, tenantId, panelId: board.id, x1: cmd.x1, y1: cmd.y1, x2: cmd.x2, y2: cmd.y2, label: cmd.label, createdAt: cmd.issuedAt })
           .run(),
       );
     }

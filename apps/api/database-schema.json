@@ -1861,16 +1861,25 @@
               "queriedAs": "tenantId"
             },
             {
-              "name": "dashboard_id",
+              "name": "panel_id",
               "type": "TEXT",
               "required": true,
               "default": null,
               "primaryKey": null,
               "references": {
-                "table": "dashboards",
+                "table": "panels",
                 "column": "id",
                 "onDelete": "RESTRICT"
               },
+              "queriedAs": "panelId"
+            },
+            {
+              "name": "dashboard_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
               "queriedAs": "dashboardId"
             },
             {
@@ -1966,11 +1975,11 @@
           ],
           "indexes": [
             {
-              "name": "board_boxes_tenant_dashboard",
+              "name": "board_boxes_tenant_panel",
               "unique": false,
               "columns": [
                 "tenant_id",
-                "dashboard_id"
+                "panel_id"
               ],
               "where": "`deleted_at` IS NULL"
             }
@@ -2000,16 +2009,25 @@
               "queriedAs": "tenantId"
             },
             {
-              "name": "dashboard_id",
+              "name": "panel_id",
               "type": "TEXT",
               "required": true,
               "default": null,
               "primaryKey": null,
               "references": {
-                "table": "dashboards",
+                "table": "panels",
                 "column": "id",
                 "onDelete": "RESTRICT"
               },
+              "queriedAs": "panelId"
+            },
+            {
+              "name": "dashboard_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
               "queriedAs": "dashboardId"
             },
             {
@@ -2077,20 +2095,11 @@
           ],
           "indexes": [
             {
-              "name": "board_cards_dashboard_live_item",
+              "name": "board_cards_panel_live_item",
               "unique": true,
               "columns": [
-                "dashboard_id",
+                "panel_id",
                 "item_id"
-              ],
-              "where": "`deleted_at` IS NULL"
-            },
-            {
-              "name": "board_cards_tenant_dashboard",
-              "unique": false,
-              "columns": [
-                "tenant_id",
-                "dashboard_id"
               ],
               "where": "`deleted_at` IS NULL"
             },
@@ -2100,6 +2109,15 @@
               "columns": [
                 "tenant_id",
                 "item_id"
+              ],
+              "where": "`deleted_at` IS NULL"
+            },
+            {
+              "name": "board_cards_tenant_panel",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "panel_id"
               ],
               "where": "`deleted_at` IS NULL"
             }
@@ -2129,16 +2147,25 @@
               "queriedAs": "tenantId"
             },
             {
-              "name": "dashboard_id",
+              "name": "panel_id",
               "type": "TEXT",
               "required": true,
               "default": null,
               "primaryKey": null,
               "references": {
-                "table": "dashboards",
+                "table": "panels",
                 "column": "id",
                 "onDelete": "RESTRICT"
               },
+              "queriedAs": "panelId"
+            },
+            {
+              "name": "dashboard_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
               "queriedAs": "dashboardId"
             },
             {
@@ -2207,11 +2234,11 @@
           ],
           "indexes": [
             {
-              "name": "board_lines_tenant_dashboard",
+              "name": "board_lines_tenant_panel",
               "unique": false,
               "columns": [
                 "tenant_id",
-                "dashboard_id"
+                "panel_id"
               ],
               "where": "`deleted_at` IS NULL"
             }

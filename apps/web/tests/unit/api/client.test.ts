@@ -92,7 +92,7 @@ describe('Whiteboard', () => {
         issuedAt: '2026-10-01T08:00:00.000Z',
         workspaceId: 'ws-work',
         cardId: '01a0f83f-c040-749a-b6e6-330d17bc4151',
-        dashboardId: 'db-plot',
+        panelId: '01a0f83f-c040-749a-b6e6-330d17bc4153',
         itemId: '01a0f83f-c040-749a-b6e6-330d17bc4152',
         boxId: null,
         x: 10,

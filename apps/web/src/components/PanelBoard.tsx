@@ -9,6 +9,7 @@ import {
   panelGathers,
   panelHoldsRows,
   panelHoldsText,
+  panelIsAWhiteboard,
   rowIsSection,
   uuidv7,
   dayOf,
@@ -1809,7 +1810,9 @@ export function PanelBoard({
 function deletePanelQuestion(panel: Panel, panelsInWorkspace: readonly Panel[]): string {
   const goesWith = panelHoldsText(panel)
     ? 'The text in it goes too, and it goes from every layout of this dashboard.'
-    : 'It goes from every layout of this dashboard.';
+    : panelIsAWhiteboard(panel)
+      ? 'Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'
+      : 'It goes from every layout of this dashboard.';
   const affected = filtersUsingPanel(panel.id, panelsInWorkspace);
   if (affected.length === 0) return `Delete ${panel.name}? ${goesWith}`;
   const uses = affected.length === 1 ? 'uses' : 'use';

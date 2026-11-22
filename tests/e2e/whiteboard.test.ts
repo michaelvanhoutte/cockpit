@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { type Page } from '@playwright/test';
-import { arrange, giveADashboard, giveAThumbnail, giveToAPanel, type ArrangedDashboard } from './support/arrange';
-import { ADA, dashboardBar, expect, expectNoSidewaysScroll, openDashboard, signIn, test, uniqueTitle } from './support/app';
+import { arrange, giveADashboard, giveAPanel, giveAThumbnail, giveToAPanel, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
+import { ADA, expect, expectNoSidewaysScroll, openDashboard, signIn, test, uniqueTitle } from './support/app';
 
 /**
- * F3: a Dashboard's whiteboard ("Brainstorming: give every Dashboard a
- * whiteboard of its own", issue 1829), with links and free lines
+ * F3: a whiteboard ("Brainstorming: give every Dashboard a whiteboard of its
+ * own", issue 1829), a Panel drawn as a picture on its Dashboard and opened to
+ * draw beside a column of the Dashboard's Panels ("Whiteboard Panels: the
+ * whiteboard is a pane every Dashboard carries…", issue 1917, whose stored
+ * rules are apps/api/tests/integration/http/whiteboard.test.ts and whose
+ * opened page is apps/web/tests/unit/pages/WhiteboardPage.test.tsx), with links and free lines
  * ("Brainstorming: the whiteboard can't show how Items connect", issue 1831,
  * whose stored rules are apps/api/tests/integration/http/item-links.test.ts and
  * whose drawing is apps/web/tests/unit/whiteboard/links.test.ts). What each change stores, the Inbox rule
@@ -15,8 +19,10 @@ import { ADA, dashboardBar, expect, expectNoSidewaysScroll, openDashboard, signI
  * (apps/web/tests/unit/whiteboard/, apps/web/tests/unit/whiteboardQuestion.test.tsx).
  * **What is only true in a browser** is that a row really drags onto the board,
  * that a box and a line are drawn by dragging, that a card's dot drags into a
- * link, that the pointer gestures select, toggle and open as agreed, and how
- * the board fits a desk and a phone.
+ * link, that the pointer gestures select, toggle and open as agreed, that a
+ * wheel scrolls the Dashboard over a picture and pans an opened board, that
+ * the opened board's address survives a reload and Back, and how the board
+ * fits a desk and a phone.
  *
  * **Every walk arranges its rows through the API** and drives only the board.
  */
@@ -26,18 +32,56 @@ function answerTo(page: Page, command: string) {
   return page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === `/v1/commands/${command}`);
 }
 
-/** A Dashboard of the walk's own with one Panel holding these titles, laid out as asked; its id and the Items' ids. */
-async function aDashboardWith(page: Page, titles: string[], view: 'panels' | 'side' | 'board' = 'panels'): Promise<ArrangedDashboard> {
+/**
+ * A Dashboard of the walk's own with a Panel of items after the one it arrives
+ * with holding these titles, and a whiteboard Panel *Plan* after it: the
+ * Dashboard, with the Items' ids on `panels[0]`, and Plan.
+ */
+async function aDashboardWith(page: Page, titles: string[]): Promise<{ board: ArrangedDashboard; plan: ArrangedPanel }> {
   const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
   await giveToAPanel(page, board.panels[0]!, titles);
-  if (view !== 'panels') await arrange(page, 'set_dashboard_view', { dashboardId: board.id, view });
-  return board;
+  const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
+  return { board, plan };
 }
 
-const card = (page: Page, title: string) => page.locator('.react-flow__node').filter({ has: page.locator(`[data-card="${title}"]`) });
+/** The Items on the walk's Panel of items, in the order given. */
+const itemsOf = (board: ArrangedDashboard) => board.panels[0]!.itemIds;
+
+/** Plan opened at its own address, as a reload or a link lands on it. */
+async function openPlan(page: Page, board: ArrangedDashboard, plan: ArrangedPanel): Promise<void> {
+  const workspace = new URL(page.url()).pathname.split('/')[2];
+  await page.goto(`/w/${workspace}/d/${board.id}/whiteboard/${plan.id}`);
+  await expect(page.locator('[data-whiteboard]')).toBeVisible();
+}
+
+/** This many Items captured in tens and filed on the Panel one after the other, below any it holds; their ids. */
+async function giveToAPanelInBulk(page: Page, panel: ArrangedPanel, count: number): Promise<string[]> {
+  const ids = Array.from({ length: count }, () => randomUUID());
+  for (let n = 0; n < count; n += 10) {
+    await Promise.all(ids.slice(n, n + 10).map((itemId, k) => arrange(page, 'capture_item', { itemId, message: `Card ${n + k + 1}` })));
+  }
+  for (const itemId of ids) {
+    panel.itemIds.push(itemId);
+    await arrange(page, 'add_item_to_panel', { itemId, panelId: panel.id, order: [...panel.itemIds] });
+  }
+  return ids;
+}
+
+/** The opened board; the picture on the Dashboard is never it. */
+const opened = (page: Page) => page.locator('[data-whiteboard]');
+const card = (page: Page, title: string) => opened(page).locator('.react-flow__node').filter({ has: page.locator(`[data-card="${title}"]`) });
 const isSelected = (page: Page, title: string) => card(page, title).evaluate((node) => node.classList.contains('selected'));
-/** A card on the board itself, not one drawn inside a parent's unfolded card. */
-const topCard = (page: Page, title: string) => page.locator(`[data-card-id] > [data-card="${title}"]`);
+/** A card on the opened board itself, not one drawn inside a parent's unfolded card. */
+const topCard = (page: Page, title: string) => opened(page).locator(`[data-card-id] > [data-card="${title}"]`);
+/** A row in the column beside the opened board. */
+const row = (page: Page, title: string) => page.locator('[data-panel-cell] li[data-item-row]').filter({ hasText: title });
+/** The scroller the Dashboard and the opened board are drawn in, and the opened board's camera. */
+const scrolled = (page: Page) =>
+  page.evaluate(() => ({
+    dashboard: document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTop,
+    column: document.querySelector('aside[aria-label^="Panels on"] [data-drag-scroll]')?.scrollTop ?? null,
+    camera: (document.querySelector('[data-whiteboard] .react-flow__viewport') as HTMLElement | null)?.style.transform ?? null,
+  }));
 
 /** Drags a card by its title, in steps so the board sees a drag, and lets go at a point of the page. */
 async function dragCardTo(page: Page, title: string, to: { x: number; y: number }) {
@@ -50,50 +94,82 @@ async function dragCardTo(page: Page, title: string, to: { x: number; y: number 
 const centre = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 
 test.describe('Whiteboard', () => {
-  test.describe('a row dragged onto the board becomes a card, a box and a line are drawn, a card’s dot links it to another, and all of it stays', () => {
-    test('places the row as a card, draws a named box, links two cards from a hover dot and draws a line at a desk; on a phone the board opens to look at and a tap opens the card', async ({ page, isMobile }) => {
+  test.describe('a whiteboard Panel is added and drawn as a picture, opened to draw beside the Dashboard’s Panels, and only looked at on a phone', () => {
+    test('adds Plan from + Panel and draws its picture, opens it to drag a row on, draw a box, link two cards and draw a line, pans and scrolls apart, and keeps its address; on a phone a tap opens it to look at', async ({ page, isMobile }) => {
       await signIn(page, ADA, isMobile);
       const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      const board = await aDashboardWith(page, [ferry, storm]);
 
       if (isMobile) {
-        await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId: board.panels[0]!.itemIds[0], boxId: null, x: 40, y: 40 });
+        const { board, plan } = await aDashboardWith(page, [ferry, storm]);
+        await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: itemsOf(board)[0], boxId: null, x: 40, y: 40 });
         await page.reload();
         await openDashboard(page, board.name, isMobile);
-        await page.getByRole('tab', { name: 'Whiteboard' }).click();
+        // Stacked with the Panels, a picture of the board, and no view icons or Panels | Whiteboard toggle.
+        const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
+        await picture.scrollIntoViewIfNeeded();
+        await expect(picture.locator(`[data-card="${ferry}"]`)).toBeVisible();
+        await expect(page.getByRole('tab', { name: 'Whiteboard' })).toHaveCount(0);
+        await picture.tap();
         await expect(card(page, ferry)).toBeVisible();
-        // Only to look at: no tools, nothing spilling sideways, and a tap opens the Item.
+        // Only to look at: no tools, no column, nothing spilling sideways, and a tap opens the Item.
         await expect(page.getByRole('toolbar', { name: 'Whiteboard tools' })).toHaveCount(0);
+        await expect(page.getByRole('complementary', { name: /^Panels on/ })).toHaveCount(0);
         await expectNoSidewaysScroll(page);
         await card(page, ferry).tap();
         await expect(page.getByRole('dialog')).toBeVisible();
+        await page.goBack();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await page.getByRole('link', { name: 'Back', exact: true }).tap();
+        await expect(page).not.toHaveURL(/\/whiteboard\//);
         return;
       }
 
-      await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId: board.panels[0]!.itemIds[1], boxId: null, x: 0, y: 0 });
+      // Eight Panels of items beside the board, so the column has to scroll to its last.
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People'), ...Array.from({ length: 7 }, (_, n) => uniqueTitle(`Shelf ${n + 1}`))]);
+      await giveToAPanel(page, board.panels[0]!, [ferry, storm]);
+      for (const shelf of board.panels.slice(1)) await giveToAPanel(page, shelf, [uniqueTitle('Book'), uniqueTitle('Book')]);
       await page.reload();
       await openDashboard(page, board.name, isMobile);
-      const switched = answerTo(page, 'set_dashboard_view');
-      await dashboardBar(page).getByRole('radio', { name: 'Side by side' }).click();
-      expect((await switched).status()).toBe(200);
-      const whiteboard = page.locator('[data-whiteboard]');
-      await expect(whiteboard).toBeVisible();
-      // The toolbar is one row, at a desk.
-      expect((await page.getByRole('toolbar', { name: 'Whiteboard tools' }).boundingBox())!.height).toBeLessThan(48);
 
-      await expect(topCard(page, storm)).toBeVisible();
-      const placed = answerTo(page, 'place_card');
+      const added = answerTo(page, 'add_panel');
+      await page.getByRole('button', { name: '+ Panel' }).click();
+      await page.getByRole('radio', { name: /Whiteboard/ }).check({ force: true });
+      await page.getByLabel('Name of the new panel').fill('Plan');
+      await page.getByRole('button', { name: 'Add' }).click();
+      expect((await added).status()).toBe(200);
+      const plan = page.getByRole('region', { name: 'Plan' });
+      await expect(plan.getByText('Nothing on this whiteboard yet.')).toBeVisible();
+
+      await plan.getByRole('button', { name: 'Open Plan' }).click();
+      await expect(page).toHaveURL(/\/whiteboard\//);
+      const whiteboard = opened(page);
+      await expect(whiteboard).toBeVisible();
+      await expect(page.getByRole('link', { name: `Back to ${board.name}` })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Plan' })).toBeVisible();
+      // The tools are in the bar above the board, in one row, and come onto the board in full screen, which covers the bar.
+      expect((await page.getByRole('toolbar', { name: 'Whiteboard tools' }).boundingBox())!.height).toBeLessThan(48);
+      await page.getByRole('button', { name: 'Full screen' }).click();
+      await page.getByRole('button', { name: 'Draw box' }).click();
+      await expect(page.getByRole('button', { name: 'Draw box' })).toHaveAttribute('aria-pressed', 'true');
+      await page.getByRole('button', { name: 'Select' }).click();
+      await page.getByRole('button', { name: 'Exit full screen' }).click();
+
       const area = (await whiteboard.boundingBox())!;
-      // Below Storm scene, which the board opened centred on.
-      await page.locator('[data-panel-cell] li[data-item-row]').filter({ hasText: ferry }).dragTo(whiteboard, { targetPosition: { x: area.width / 2, y: area.height - 60 } });
-      expect((await placed).status()).toBe(200);
-      await expect(card(page, ferry)).toBeVisible();
+      for (const [title, at] of [[storm, 0.3], [ferry, 0.7]] as const) {
+        const placed = answerTo(page, 'place_card');
+        await row(page, title).dragTo(whiteboard, { targetPosition: { x: area.width * at, y: area.height / 3 } });
+        expect((await placed).status()).toBe(200);
+        await expect(card(page, title)).toBeVisible();
+      }
+      // A selected card rings its row in the column.
+      await card(page, ferry).click();
+      await expect(page.locator('li[data-card-selected]')).toHaveCount(1);
 
       const drawn = answerTo(page, 'draw_box');
       await page.getByRole('button', { name: 'Draw box' }).click();
-      await page.mouse.move(area.x + 40, area.y + 80);
+      await page.mouse.move(area.x + 40, area.y + area.height / 2);
       await page.mouse.down();
-      await page.mouse.move(area.x + 260, area.y + 240, { steps: 6 });
+      await page.mouse.move(area.x + 260, area.y + area.height / 2 + 160, { steps: 6 });
       await page.mouse.up();
       await page.keyboard.type('Places');
       await page.keyboard.press('Enter');
@@ -113,9 +189,9 @@ test.describe('Whiteboard', () => {
 
       const line = answerTo(page, 'draw_line');
       await page.getByRole('button', { name: 'Draw line' }).click();
-      await page.mouse.move(area.x + 300, area.y + 80);
+      await page.mouse.move(area.x + area.width - 300, area.y + area.height - 80);
       await page.mouse.down();
-      await page.mouse.move(area.x + area.width - 40, area.y + 120, { steps: 6 });
+      await page.mouse.move(area.x + area.width - 60, area.y + area.height - 120, { steps: 6 });
       await page.mouse.up();
       expect((await line).status()).toBe(200);
       const labelled = answerTo(page, 'set_line_label');
@@ -123,26 +199,106 @@ test.describe('Whiteboard', () => {
       await page.keyboard.press('Enter');
       expect((await labelled).status()).toBe(200);
 
+      // A wheel over the board pans it and moves nothing else; one over the column scrolls the column alone, to its last Panel.
+      const before = await scrolled(page);
+      await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+      await page.mouse.wheel(0, 200);
+      await expect.poll(async () => (await scrolled(page)).camera).not.toBe(before.camera);
+      expect(await scrolled(page)).toMatchObject({ dashboard: before.dashboard, column: before.column });
+      const column = page.getByRole('complementary', { name: `Panels on ${board.name}` });
+      const columnAt = centre((await column.boundingBox())!);
+      const panned = await scrolled(page);
+      await page.mouse.move(columnAt.x, columnAt.y);
+      for (let n = 0; n < 12; n += 1) await page.mouse.wheel(0, 400);
+      await expect.poll(async () => (await scrolled(page)).column).toBeGreaterThan(0);
+      expect(await scrolled(page)).toMatchObject({ dashboard: panned.dashboard, camera: panned.camera });
+      await expect(column.getByRole('heading', { name: board.panels.at(-1)!.name, exact: true })).toBeInViewport();
+
+      // Its own address: a reload lands on it, Close and Back leave it, and Back returns to it.
       await page.reload();
       await expect(card(page, ferry)).toBeVisible();
       await expect(page.locator('[data-box="Places"]')).toBeVisible();
       await expect(whiteboard.locator('.react-flow__edge')).toHaveCount(1);
       await expect(whiteboard.locator('[data-line-label="Act two"]')).toBeVisible();
-      await expect(dashboardBar(page).getByRole('radio', { name: 'Side by side' })).toHaveAttribute('aria-checked', 'true');
+      await page.getByRole('link', { name: 'Close' }).click();
+      await expect(page).not.toHaveURL(/\/whiteboard\//);
+      await page.goBack();
+      await expect(card(page, ferry)).toBeVisible();
+      await page.goBack();
+      await expect(page).not.toHaveURL(/\/whiteboard\//);
+
+      // On the Dashboard, a picture of all of it: a wheel over it scrolls the Dashboard, and a drag on it moves nothing.
+      const picture = page.locator('[data-whiteboard-picture]');
+      await expect(picture.locator(`[data-card="${ferry}"]`)).toBeVisible();
+      await page.setViewportSize({ width: 1280, height: 560 });
+      await picture.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTo(0, 0));
+      const at = centre((await picture.boundingBox())!);
+      await page.mouse.move(at.x, Math.min(at.y, 540));
+      await page.mouse.wheel(0, 200);
+      await expect.poll(async () => (await scrolled(page)).dashboard).toBeGreaterThan(0);
+      const pictured = (await picture.locator(`[data-card="${ferry}"]`).boundingBox())!;
+      await page.mouse.move(pictured.x + pictured.width / 2, pictured.y + pictured.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(pictured.x + 120, pictured.y + 60, { steps: 6 });
+      await page.mouse.up();
+      expect((await picture.locator(`[data-card="${ferry}"]`).boundingBox())!.x).toBeCloseTo(pictured.x, 0);
+      // A double-click opens it.
+      await picture.dblclick();
+      await expect(card(page, ferry)).toBeVisible();
+    });
+
+    test('scales a board of 100 cards and a free line far past them to show every one in its picture', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'the picture fits the same way at either width; the phone’s tap is walked above');
+      await signIn(page, ADA, isMobile);
+      const { board, plan } = await aDashboardWith(page, []);
+      const items = await giveToAPanelInBulk(page, board.panels[0]!, 100);
+      for (let n = 0; n < items.length; n += 10) {
+        await Promise.all(
+          items.slice(n, n + 10).map((itemId, k) =>
+            arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId, boxId: null, x: ((n + k) % 10) * 260, y: Math.floor((n + k) / 10) * 120 }),
+          ),
+        );
+      }
+      await arrange(page, 'draw_line', { lineId: randomUUID(), panelId: plan.id, x1: 4000, y1: 2000, x2: 4400, y2: 2200, label: 'Far out' });
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
+      await picture.scrollIntoViewIfNeeded();
+      await expect(picture.locator('.react-flow__node-card')).toHaveCount(100);
+      await expect
+        .poll(() =>
+          picture.evaluate((frame) => {
+            const room = frame.getBoundingClientRect();
+            return [...frame.querySelectorAll('.react-flow__node-card')].filter((one) => {
+              const at = one.getBoundingClientRect();
+              return at.left < room.left - 1 || at.right > room.right + 1 || at.top < room.top - 1 || at.bottom > room.bottom + 1;
+            }).length;
+          }),
+        )
+        .toBe(0);
+      await expect
+        .poll(() =>
+          picture.evaluate((frame) => {
+            const room = frame.getBoundingClientRect();
+            const at = frame.querySelector('[data-free-line="Far out"]')!.getBoundingClientRect();
+            return at.width > 0 && at.left >= room.left - 1 && at.right <= room.right + 1 && at.top >= room.top - 1 && at.bottom <= room.bottom + 1;
+          }),
+        )
+        .toBe(true);
     });
   });
 
   test.describe('clicks select, toggle or open as agreed, a modifier never opens, and a click on a selected title renames', () => {
-    test('a click selects, Shift-click adds, a double-click opens, a row clicked in the Panels selects its card, and a second click on its title or F2 renames it', async ({ page, isMobile }) => {
+    test('a click selects, Shift-click adds, a double-click opens, a row clicked in the column selects its card, and a second click on its title or F2 renames it', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at, and its tap is walked above');
       await signIn(page, ADA, isMobile);
       const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      const board = await aDashboardWith(page, [ferry, storm], 'side');
-      const [ferryId, stormId] = board.panels[0]!.itemIds;
-      await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId: ferryId, boxId: null, x: 0, y: 0 });
-      await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId: stormId, boxId: null, x: 300, y: 0 });
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
+      const { board, plan } = await aDashboardWith(page, [ferry, storm]);
+      const [ferryId, stormId] = itemsOf(board);
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: ferryId, boxId: null, x: 0, y: 0 });
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: stormId, boxId: null, x: 300, y: 0 });
+      await openPlan(page, board, plan);
       await expect(card(page, storm)).toBeVisible();
 
       await card(page, ferry).click();
@@ -159,7 +315,7 @@ test.describe('Whiteboard', () => {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
-      await page.locator('[data-panel-cell] li[data-item-row]').filter({ hasText: storm }).click();
+      await row(page, storm).click();
       await expect.poll(() => isSelected(page, storm)).toBe(true);
       await expect.poll(() => isSelected(page, ferry)).toBe(false);
 
@@ -178,9 +334,8 @@ test.describe('Whiteboard', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       // F2 on a selected box, and Escape leaves the name as it was.
-      await arrange(page, 'draw_box', { boxId: randomUUID(), dashboardId: board.id, parentBoxId: null, label: 'Places', colour: null, x: 0, y: 200, w: 400, h: 200 });
+      await arrange(page, 'draw_box', { boxId: randomUUID(), panelId: plan.id, parentBoxId: null, label: 'Places', colour: null, x: 0, y: 200, w: 400, h: 200 });
       await page.reload();
-      await openDashboard(page, board.name, isMobile);
       await page.locator('[data-box="Places"]').getByText('Places').click();
       await page.keyboard.press('F2');
       await page.getByRole('textbox', { name: 'Name this box' }).fill('Dropped');
@@ -200,16 +355,14 @@ test.describe('Whiteboard', () => {
       test.skip(isMobile, 'a phone’s board is only to look at');
       await signIn(page, ADA, isMobile);
       const [chapter, storm, ferry, waves] = [uniqueTitle('Chapter 3'), uniqueTitle('Storm scene'), uniqueTitle('Ferry scene'), uniqueTitle('Waves')];
-      const board = await aDashboardWith(page, [chapter, storm, ferry, waves], 'side');
-      const [chapterId, stormId, ferryId] = board.panels[0]!.itemIds;
-      await arrange(page, 'draw_box', { boxId: randomUUID(), dashboardId: board.id, parentBoxId: null, label: 'Act one', colour: null, x: 0, y: 260, w: 560, h: 260 });
+      const { board, plan } = await aDashboardWith(page, [chapter, storm, ferry, waves]);
+      const [chapterId, stormId, ferryId] = itemsOf(board);
+      await arrange(page, 'draw_box', { boxId: randomUUID(), panelId: plan.id, parentBoxId: null, label: 'Act one', colour: null, x: 0, y: 260, w: 560, h: 260 });
       for (const [itemId, x, y] of [[chapterId, 0, 0], [stormId, 300, 0], [ferryId, 600, 0]] as const) {
-        await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId, boxId: null, x, y });
+        await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId, boxId: null, x, y });
       }
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
+      await openPlan(page, board, plan);
       await expect(topCard(page, ferry)).toBeVisible();
-      const row = (title: string) => page.locator('[data-panel-cell] li[data-item-row]').filter({ hasText: title });
 
       // Into the box, then out onto open space; the Panel's rows never change.
       const box = page.locator('[data-box="Act one"]');
@@ -217,7 +370,7 @@ test.describe('Whiteboard', () => {
       await dragCardTo(page, storm, centre((await box.boundingBox())!));
       expect((await into).status()).toBe(200);
       await page.reload();
-      await openDashboard(page, board.name, isMobile);
+      await expect(topCard(page, storm)).toBeVisible();
       const inside = (await box.boundingBox())!;
       const stormAt = (await topCard(page, storm).boundingBox())!;
       expect(stormAt.y).toBeGreaterThan(inside.y);
@@ -225,7 +378,7 @@ test.describe('Whiteboard', () => {
       const out = answerTo(page, 'move_card');
       await dragCardTo(page, storm, { x: stormAt.x + stormAt.width / 2, y: inside.y - 60 });
       expect((await out).status()).toBe(200);
-      await expect(row(storm)).toBeVisible();
+      await expect(row(page, storm)).toBeVisible();
 
       // Let go on a card: asked, and nothing moves until it is answered.
       const chapterAt = (await topCard(page, chapter).boundingBox())!;
@@ -235,47 +388,46 @@ test.describe('Whiteboard', () => {
       const added = answerTo(page, 'put_inside');
       await question.getByRole('menuitem', { name: `Put inside ${chapter}` }).click();
       expect((await added).status()).toBe(200);
-      const whiteboard = page.locator('[data-whiteboard]');
+      const whiteboard = opened(page);
       const panels = page.locator('[data-panel-cell]');
       await expect(whiteboard.getByRole('list', { name: `Inside ${chapter}` }).getByText(ferry)).toBeVisible();
       await expect(topCard(page, ferry)).toHaveCount(0);
-      // Moved, as Add as child of… moves it ("Panels: Items put inside a parent stay where they were", issue 1876): the Panel shows it once, inside Chapter.
+      // Moved, as Add as child of… moves it ("Panels: Items put inside a parent stay where they were", issue 1876): the column shows it once, inside Chapter.
       const onlyInside = async (title: string) => {
         await expect(panels.locator('[data-child-rows]').getByText(title, { exact: true })).toBeVisible();
         await expect(panels.getByText(title, { exact: true })).toHaveCount(1);
       };
       await onlyInside(ferry);
 
-      // A row from the Panels let go on a card is asked the same; one whose Item has a card of its own loses it when put inside.
-      await row(storm).dragTo(topCard(page, chapter));
+      // A row from the column let go on a card is asked the same; one whose Item has a card of its own loses it when put inside.
+      await row(page, storm).dragTo(topCard(page, chapter));
       await page.getByRole('menuitem', { name: `Put inside ${chapter}` }).click();
       await expect(whiteboard.getByRole('list', { name: `Inside ${chapter}` }).getByText(storm)).toBeVisible();
       await expect(topCard(page, storm)).toHaveCount(0);
       await onlyInside(storm);
 
       // And Combine draws the new parent where the card was.
-      await row(waves).dragTo(topCard(page, chapter));
+      await row(page, waves).dragTo(topCard(page, chapter));
       await page.getByRole('menuitem', { name: `Combine with ${chapter}…` }).click();
       const dialog = page.getByRole('dialog', { name: 'Combine 2 Items' });
       const combined = answerTo(page, 'combine_under_new_parent');
       await dialog.getByRole('button', { name: 'Combine', exact: true }).click();
       const parent = `Combined: ${chapter} +1`;
-      expect(((await combined).request().postDataJSON() as { onBoard?: unknown }).onBoard).toBeTruthy();
+      expect(((await combined).request().postDataJSON() as { onBoard?: { panelId?: string } }).onBoard?.panelId).toBe(plan.id);
       await expect(topCard(page, parent)).toBeVisible();
       await expect(topCard(page, chapter)).toHaveCount(0);
       await expect(whiteboard.getByRole('list', { name: `Inside ${parent}` }).getByText(waves)).toBeVisible();
     });
   });
 
-  test.describe('taking a card off removes only the card', () => {
-    test('comes off from its menu and Undo puts it back, with the Item still on its Panel', async ({ page, isMobile }) => {
+  test.describe('taking a card off removes only the card, and a whiteboard deleted elsewhere closes where it is open', () => {
+    test('comes off from its menu and Undo puts it back, with the Item still on its Panel; Plan deleted from another tab takes this one back to the Dashboard', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at');
       await signIn(page, ADA, isMobile);
       const ferry = uniqueTitle('Ferry scene');
-      const board = await aDashboardWith(page, [ferry], 'side');
-      await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId: board.panels[0]!.itemIds[0], boxId: null, x: 40, y: 40 });
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
+      const { board, plan } = await aDashboardWith(page, [ferry]);
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: itemsOf(board)[0], boxId: null, x: 40, y: 40 });
+      await openPlan(page, board, plan);
       await expect(topCard(page, ferry)).toBeVisible();
 
       await topCard(page, ferry).hover();
@@ -284,14 +436,18 @@ test.describe('Whiteboard', () => {
       await page.getByRole('menuitem', { name: 'Take off the whiteboard' }).click();
       expect((await off).status()).toBe(200);
       await expect(topCard(page, ferry)).toHaveCount(0);
-      await expect(page.locator('[data-panel-cell] li[data-item-row]').filter({ hasText: ferry })).toBeVisible();
+      await expect(row(page, ferry)).toBeVisible();
 
       const back = answerTo(page, 'put_cards_back');
       await page.getByRole('button', { name: 'Undo' }).click();
       expect((await back).status()).toBe(200);
       await page.reload();
-      await openDashboard(page, board.name, isMobile);
       await expect(topCard(page, ferry)).toBeVisible();
+
+      // Another tab deletes Plan: this one hears of it, reads, and is back on the Dashboard.
+      await arrange(page, 'delete_panel', { panelId: plan.id });
+      await expect(page).not.toHaveURL(/\/whiteboard\//);
+      await expect(page.getByRole('region', { name: board.panels[0]!.name })).toBeVisible();
     });
   });
 
@@ -306,17 +462,15 @@ test.describe('Whiteboard', () => {
     test('is 56 px wider and as tall as a card without one, loads the small copy, and a click on the picture selects the card and opens no image; a phone’s board shows it too', async ({ page, isMobile }) => {
       await signIn(page, ADA, isMobile);
       const [anna, storm] = [uniqueTitle('Anna'), uniqueTitle('Storm scene')];
-      const board = await aDashboardWith(page, [anna, storm], isMobile ? 'panels' : 'side');
-      const attachmentId = await giveAThumbnail(page, board.panels[0]!.itemIds[0]!);
-      for (const [n, itemId] of board.panels[0]!.itemIds.entries()) {
+      const { board, plan } = await aDashboardWith(page, [anna, storm]);
+      const attachmentId = await giveAThumbnail(page, itemsOf(board)[0]!);
+      for (const [n, itemId] of itemsOf(board).entries()) {
         // A card with a *Next:* line, as a card in use has, is already taller than the picture.
         await arrange(page, 'set_next_action', { itemId, nextAction: 'Ring the harbour' });
-        await arrange(page, 'place_card', { cardId: randomUUID(), dashboardId: board.id, itemId, boxId: null, x: 40 + n * 320, y: 40 });
+        await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId, boxId: null, x: 40 + n * 320, y: 40 });
       }
       const copyAsked = page.waitForResponse((response) => new URL(response.url()).pathname === `/v1/attachments/${attachmentId}/thumbnail`);
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
-      if (isMobile) await page.getByRole('tab', { name: 'Whiteboard' }).click();
+      await openPlan(page, board, plan);
       expect((await copyAsked).status()).toBe(200);
 
       const picture = topCard(page, anna).locator('img[data-thumbnail]');
