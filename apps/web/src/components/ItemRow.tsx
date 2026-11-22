@@ -26,6 +26,7 @@ import {
   type RepeatRule,
   type StageGroup,
   type StatusPick,
+  type StatusState,
 } from '@cockpit/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
@@ -35,6 +36,7 @@ import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, 
 import { deviceTimeZone } from '../deviceTimeZone';
 import { momentDayMonthLabel, momentWeekdayDayLabel } from '../dateFormat';
 import { pickName, statusLines, tickedPick } from '../statusChoices';
+import { fieldWrites } from '../itemFieldCommands';
 import { runChipFor, sessionHrefFor } from '../agentRunChip';
 import { CHANGED_ELSEWHERE } from '../bulkEdit';
 import { claudeEntriesFor, endCommand, reopenCommand, whatWasEnded } from '../claudeRunEnd';
@@ -139,7 +141,12 @@ export function ItemRow({
   takeOutOf,
   onTakeOffTheWhiteboard,
   stages = NO_STAGES,
+  card = false,
 }: {
+  /**
+   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame is the board's, so the row draws no rule under itself and tightens its padding to sit in it. It is dragged as a row is ("Board view: a card only drags between its own board's columns", issue 1930), and the board's columns take what is dropped on them.
+   */
+  card?: boolean;
   /**
    * The stages its Status offers, from the Panels it is filed on wherever the
    * row is drawn, and the name of the stage it is at ("Board view: an Item's
@@ -316,7 +323,7 @@ export function ItemRow({
     onPick: (withShift: boolean) => void;
     /** Everything a selection put on screen, gone - what ending one does. */
     onEndSelection: () => void;
-  };
+  } | undefined;
   /**
    * Every other live Panel or Filter this Item shows on, named - "also in
    * Today, Q3 goals" ("Say which other panels an item is also in, after its
@@ -401,7 +408,7 @@ export function ItemRow({
   /** The connector a draft is being made at for this Item, while *Email…* waits on it (issue 1708), or null. */
   const draftingAt = useDraftStarting(item.id);
   /**
-   * To do, In progress or Done ("Mark an item In progress, and see since when", issue 568); waiting is `waiting`, beside it (issue 1893). Done never reaches this row - `stillOpen`, `packages/shared/src/domain/filing.ts`.
+   * To do, In progress or Done ("Mark an item In progress, and see since when", issue 568); waiting is `waiting`, beside it (issue 1893). A list never draws a finished Item (`stillOpen`, `packages/shared/src/domain/filing.ts`); a board's Done card reaches this row as one.
    * In progress from the click on *Email…*, before the server has answered (issue 1708).
    */
   const status = draftingAt ? 'in_progress' : itemStatus(item);
@@ -428,7 +435,21 @@ export function ItemRow({
    * lasts.
    */
   const setStarted = (started: boolean, stageId: string | null = null) => {
-    command.mutate({ name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } });
+    // Not a per-call `onError`, which dies with this row: on a board the card is in another column, and so another row, before the answer comes.
+    command.mutateAsync({ name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } }).catch((failure: unknown) =>
+      // Drawn back by the queue; the bar says why, as a card moved by a drop says it.
+      offerToUndo({ what: `“${itemLabel(item)}” was not moved. ${whyNotDone(failure)}` }),
+    );
+  };
+  /**
+   * A finished Item given a status from its menu, which a board's Done column draws: reopened first, as `set_started` refuses a finished one (`fieldWrites`).
+   */
+  const reopenAs = (pick: StatusPick, name: string) => {
+    const from: StatusState = { status: itemStatus(item), started: item.startedAt !== null, waiting: item.waitingSince !== null, stage: item.stageId };
+    const writes = fieldWrites('status', envelope, pick, from, deviceTimeZone() ?? 'UTC');
+    Promise.all(writes.map((write) => send(write.command))).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${whyNotDone(failure)}` }),
+    );
   };
   /** Where the row stands among Status's choices: its stage, where it is In progress at one (issue 1895). */
   const standsAt: StatusPick = pickOf({ status, started: true, waiting: false, stage: item.stageId });
@@ -616,7 +637,9 @@ export function ItemRow({
    * The priority mark's label and colour, or nothing for an unset priority.
    */
   const priorityMark = item.priority ? PRIORITY_MARKS[item.priority] : undefined;
-  const dueDateText = dueDateLabel(item.dueDate);
+  // A finished Item has nothing left to be late for, so a board's Done card shows none.
+  const finished = item.completedAt !== null;
+  const dueDateText = finished ? null : dueDateLabel(item.dueDate);
   // The chip's hover and accessible name: the full "Dashboard ▸ Panel", then the reason - said as the closest match where it is one.
   const closestMatch = routingProposal?.fit === 'closest';
   const routingReason = routingProposal?.reason ? (closestMatch ? `Closest match: ${routingProposal.reason}` : routingProposal.reason) : '';
@@ -629,7 +652,7 @@ export function ItemRow({
    * proved without one in `dueDate.test.ts`. Only the pill carries it: the row
    * stays ordinary, however overdue.
    */
-  const deadline = deadlineOf(item.dueDate, Date.now());
+  const deadline = finished ? null : deadlineOf(item.dueDate, Date.now());
   /**
    * Whether this is a screen narrower than 768px, where the title line holds
    * only what names the item and the pill and the age give way to it ("Give an
@@ -839,7 +862,8 @@ export function ItemRow({
         );
       }
       const { pick, name } = line;
-      const ticked = pick !== 'done' && pick === tickedPick(standsAt, lines);
+      const finished = item.completedAt !== null;
+      const ticked = finished ? pick === 'done' : pick !== 'done' && pick === tickedPick(standsAt, lines);
       return (
         <M.Item
           key={pick}
@@ -850,6 +874,7 @@ export function ItemRow({
           onSelect={() => {
             if (ticked) return;
             if (pick === 'done') markDone();
+            else if (item.completedAt !== null) reopenAs(pick, name);
             else if (pick === 'to_do') setStarted(false);
             else setStarted(true, pick === 'in_progress' ? null : pick);
           }}
@@ -1458,7 +1483,7 @@ export function ItemRow({
       aria-current={dock.openId === item.id ? 'true' : undefined}
       // Its card selected on the Dashboard's whiteboard: the selection follows from the card to the row ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
       data-card-selected={cardSelected ? '' : undefined}
-      className={`group relative touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent border-b border-shade/5 last:border-b-0 pointer-coarse:select-none ${
+      className={`group relative touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${card ? '' : 'border-b border-shade/5 last:border-b-0'} pointer-coarse:select-none ${
         selecting?.picked ? 'row-picked hover:row-picked-hover' : 'hover:bg-row-hover'
       } ${
         dock.openId === item.id || receiving || cardSelected ? 'ring-2 ring-inset ring-accent ' : ''
@@ -1477,7 +1502,7 @@ export function ItemRow({
           down here with it, and the `li` keeps what belongs to its place in the
           list. */}
       <div
-        className="flex items-center gap-1.5 pl-4 pr-2 py-2"
+        className={`flex items-center gap-1.5 py-2 ${card ? 'pl-2.5 pr-1' : 'pl-4 pr-2'}`}
         style={gone === 0 ? undefined : { transform: `translateX(${gone}px)` }}
       >
         {/* The priority flag, the row's one leading mark - always drawn, so every
@@ -1814,7 +1839,7 @@ export function ItemRow({
             Not drawn on an Inbox row: the Inbox is for deciding where an Item
             belongs, and a ✓ under the pointer made finishing it the easiest
             thing to do there (issue 880). Its menu keeps Status ▸ Done. */}
-        {!inInbox && !selecting?.revealed && (
+        {!inInbox && !selecting?.revealed && !finished && (
           // The right-click still reaches the row, which moves a single pick
           // here as it does for a right-click anywhere on the row, but the row's
           // full menu stays shut: Radix opens no menu for a right-click whose

@@ -1,4 +1,4 @@
-import { itemLabel, type WorkspaceSnapshot } from '@cockpit/shared';
+import { itemLabel, panelTakesItems, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
 
 /**
@@ -118,7 +118,7 @@ export function relativeTo(boxes: readonly BoardBox[], box: BoardBox | null, poi
 export function whyNotPlaceable(snapshot: WorkspaceSnapshot, itemId: string): string | null {
   const item = snapshot.items.find((one) => one.id === itemId);
   if (!item) return null;
-  const filedOn = new Set(snapshot.panels.filter((panel) => panel.kind === 'items').map((panel) => panel.id));
+  const filedOn = new Set(snapshot.panels.filter(panelTakesItems).map((panel) => panel.id));
   const hasAParent =
     snapshot.filings.some((filing) => filing.itemId === itemId && filedOn.has(filing.panelId)) ||
     (snapshot.children ?? []).some((row) => row.childId === itemId);

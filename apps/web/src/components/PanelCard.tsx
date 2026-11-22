@@ -2,6 +2,7 @@ import { Suspense, lazy, useRef } from 'react';
 import {
   NO_CONDITIONS,
   panelGathers,
+  panelHoldsRows,
   panelHoldsText,
   panelIsBoard,
   panelTakesItems,
@@ -203,6 +204,12 @@ export function PanelCard({
   const text = panelHoldsText(panel);
   const filter = panelGathers(panel) ? (panel.filter ?? NO_CONDITIONS) : null;
   /**
+   * Whether it has rows at all: a Panel of a kind this release cannot draw
+   * ("Whiteboard Panels: Panel kinds are a database rule…", issue 1916) is drawn
+   * with its name, colour and menu, and nothing in it.
+   */
+  const holdsRows = panelHoldsRows(panel);
+  /**
    * Adding an Item here opens Capture holding this Panel. Only a Panel of
    * Items has one: nothing is filed into a Filter or a text Panel.
    */
@@ -228,7 +235,7 @@ export function PanelCard({
   const colour = panel.colour ?? null;
   /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
   const board = panelIsBoard(panel);
-  const switchesView = !text && onView !== undefined;
+  const switchesView = holdsRows && onView !== undefined;
 
   /** The Panel's rows as a list: what is drawn, or what stands in while the board loads. */
   const list = (
@@ -304,13 +311,12 @@ export function PanelCard({
             // saying why when it has none; not on a panel of text, which
             // has no rows. Its own group, so Settings keeps its place under
             // a line.
-            ...(panelTakesItems(panel) || filter
+            ...(holdsRows
               ? [
                   {
                     label: 'Select all',
                     keepsFocus: true,
-                    // A board's cards are not rows a list reports, so none is picked from it.
-                    unavailable: board ? 'Show this panel as a list to select its items' : items.length === 0 ? 'This panel has no items' : undefined,
+                    unavailable: items.length === 0 ? 'This panel has no items' : undefined,
                     onSelect: () =>
                       pickAll(
                         dashboardScope(panel.dashboardId),
@@ -335,7 +341,7 @@ export function PanelCard({
             // conditions for this to be about.
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
             // Not on a Panel of text, which has no rows.
-            ...(panelTakesItems(panel) || filter ? [{ label: 'Sort…', onSelect: onSort }] : []),
+            ...(holdsRows ? [{ label: 'Sort…', onSelect: onSort }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
               ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
@@ -573,13 +579,13 @@ export function PanelCard({
                   {/* How much is on it, which a panel of text has no answer to:
                     it holds no items, and drawing a nought beside its name would
                     be reporting on something it is not. */}
-                  {!text && (
+                  {holdsRows && (
                     <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
                       {items.length}
                     </span>
                   )}
                   {/* What is set aside, quiet, and a way to show it. Only while hidden. */}
-                  {!text && later > 0 && !laterShown && (
+                  {holdsRows && later > 0 && !laterShown && (
                     <button
                       type="button"
                       onClick={() => setLaterShown(panel.id, true)}
@@ -710,12 +716,12 @@ export function PanelCard({
           scroll position, the pages of rows loaded, a text being written. */}
       <div
         style={collapsed ? { display: 'none' } : undefined}
-        data-drag-scroll={text ? undefined : 'panel'}
+        data-drag-scroll={holdsRows ? 'panel' : undefined}
         className={`well m-1 min-h-0 flex-1 ${text ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}
       >
         {text ? (
           <PanelText panel={panel} workspaceId={workspaceId} />
-        ) : (
+        ) : !holdsRows ? null : (
           board ? (
             <WhateverTheQuestionDoes fallback={list}>
               <Suspense fallback={list}>
@@ -725,6 +731,7 @@ export function PanelCard({
                   rows={items}
                   sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
                   gathered={filter !== null}
+                  hidden={collapsed}
                   contents={contents}
                 />
               </Suspense>

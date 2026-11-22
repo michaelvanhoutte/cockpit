@@ -1,10 +1,12 @@
 import {
   NAME_MAX_LENGTH,
   panelGathers,
+  panelHoldsText,
   panelPlace,
   panelTakesItems,
   panelsInBoardOrder,
   type ReadableWorkspace,
+  type StoredPanelKind,
 } from '@cockpit/shared';
 import { foldName } from '../domain/names.js';
 
@@ -37,7 +39,7 @@ export interface PanelChoice {
 }
 
 interface Candidate extends PanelChoice {
-  kind: 'items' | 'filter' | 'text';
+  kind: StoredPanelKind;
 }
 
 /** The longest a given Panel name may be: the three names of `Workspace ▸ Dashboard ▸ Panel` and their ` ▸ ` separators, with a little over. */
@@ -198,7 +200,11 @@ export function findPanel(
   }
   const takers = taking(matches);
   if (takers.length === 0) {
-    const kind = panelGathers(matches[0]!) ? 'a Filter panel, which gathers items' : 'a text Panel, which holds none';
+    const kind = panelGathers(matches[0]!)
+      ? 'a Filter panel, which gathers items'
+      : panelHoldsText(matches[0]!)
+        ? 'a text Panel, which holds none'
+        : 'a kind of Panel that holds none';
     return refused(`${quoted(matches[0]!.name)} is ${kind}, so it takes no items. ${there}`);
   }
   if (takers.length === 1) {

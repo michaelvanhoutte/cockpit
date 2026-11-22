@@ -7,6 +7,7 @@ import {
   MIN_ROW_HEIGHT,
   NO_CONDITIONS,
   panelGathers,
+  panelHoldsRows,
   panelHoldsText,
   rowIsSection,
   uuidv7,
@@ -791,7 +792,7 @@ export function PanelBoard({
           return {
             panelId: cell.panelId,
             title: panel?.name ?? '',
-            count: panel && panelHoldsText(panel) ? null : (shows.get(cell.panelId)?.length ?? 0),
+            count: panel && !panelHoldsRows(panel) ? null : (shows.get(cell.panelId)?.length ?? 0),
             hidden: hidden?.has(cell.panelId) ?? false,
           };
         }),
