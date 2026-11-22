@@ -6882,7 +6882,9 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
           const panelId = demoId(DEMO_PANEL, panelsSoFar);
           if (!isFilter(panel)) panelIds.set(foldName(panel.name), panelId);
           statements.push({
-            // A Filter is stored as kind `filter`, with its conditions.
+            // Written as `items`, and a Filter given its kind just below: a
+            // restore replays this over a backup's own shape, which before
+            // `0122-panels-without-kind-rules` refuses kind `filter`.
             sql: `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, filter_conditions, created_at)
                     SELECT ?, ?, ?, ?, ?, ?, ?, ?
                     WHERE EXISTS (SELECT 1 FROM dashboards WHERE id = ? AND tenant_id = ?)
@@ -6893,7 +6895,7 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
               dashboardId,
               panel.name,
               foldName(panel.name),
-              isFilter(panel) ? 'filter' : 'items',
+              'items',
               isFilter(panel) ? JSON.stringify(panelFilterSchema.parse(panel.filter)) : null,
               at,
               dashboardId,
@@ -6901,6 +6903,14 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
               panelId,
             ],
           });
+          // `OR IGNORE` leaves it `items` where the table's rule refuses `filter`:
+          // only in a restore's replay, which empties these rows straight after.
+          if (isFilter(panel)) {
+            statements.push({
+              sql: `UPDATE OR IGNORE panels SET kind = 'filter' WHERE id = ? AND tenant_id = ? AND filter_conditions IS NOT NULL`,
+              params: [panelId, accountId],
+            });
+          }
           statements.push({
             sql: `INSERT INTO panel_placements (tenant_id, layout_id, panel_id, row_index, position, span)
                     SELECT ?, ?, ?, ?, ?, ?

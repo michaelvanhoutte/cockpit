@@ -194,9 +194,17 @@ describe('Panels', () => {
       await asBeforeTheChange();
       const before = await rowsNamingAPanel();
       expect(before.panels!.find((row) => row.id === 'p-filter')).toMatchObject({ kind: 'items' });
+      const rowids = () =>
+        inStoreAsItIs(ACCOUNT_NAME, (sql) => ({
+          panels: sql.exec('SELECT rowid, id FROM panels ORDER BY id').toArray(),
+          panel_items: sql.exec('SELECT rowid, panel_id, item_id FROM panel_items ORDER BY panel_id, item_id').toArray(),
+        }));
+      const rowidsBefore = await rowids();
 
       await workspacePanels();
 
+      // Rowids too, which the Panels' order made falls back on.
+      expect(await rowids()).toEqual(rowidsBefore);
       const after = await rowsNamingAPanel();
       // The Filter is the one row that changes, and only in its kind.
       const expected = {
@@ -288,6 +296,22 @@ describe('Panels', () => {
         });
 
       expect(await attempt()).toBe('rebuilding panels would drop its column view, which the rebuild does not name as dropped');
+      expect(await rowsNamingAPanel()).toEqual(before);
+
+      // One an index names is refused before anything is copied, naming the index.
+      const withoutFoldedName = PANELS_UNRULED.replace('\t`folded_name` text NOT NULL,\n', '');
+      expect(
+        await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
+          try {
+            state.storage.transactionSync(() =>
+              rebuildTable(state.storage.sql, { table: 'panels', definition: withoutFoldedName, drops: ['folded_name'] }),
+            );
+            return null;
+          } catch (error) {
+            return error instanceof Error ? error.message : String(error);
+          }
+        }),
+      ).toMatch(/^rebuilding panels would drop its column folded_name, which its index \S+ names$/);
       expect(await rowsNamingAPanel()).toEqual(before);
 
       expect(await attempt(['view'])).toBeNull();

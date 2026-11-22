@@ -4,6 +4,7 @@ import { themeOf } from '@cockpit/shared';
 import type { Workspace } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
 import { runStep } from '../../../src/accounts/rebuild.js';
+import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import {
   ACCOUNT_NAME,
   OTHER_ACCOUNT_NAME,
@@ -500,14 +501,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0121-panel-view` adds each Panel's view ("Board view: a Panel can only be a list", issue 1896);
+    // `0122-panels-without-kind-rules` adds none, but stores a Filter as `filter` (`kindAsBefore` puts it back);
     // the guest's demonstration adds rows only, and only to the guest.
-    panels: ['view'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0121-panel-view` drops none; the guest's demonstration adds rows only.
+    // `0122-panels-without-kind-rules` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -525,7 +525,8 @@ describe('Backup', () => {
               for (const [column, value] of Object.entries(row)) {
                 if (!added.includes(column)) older[column] = value;
               }
-              return { ...older, ...COLUMNS_THE_LAST_TWO_CHANGES_DROP[table] };
+              const before = { ...older, ...COLUMNS_THE_LAST_TWO_CHANGES_DROP[table] };
+              return table === 'panels' ? kindAsBefore(before) : before;
             }),
           ];
         }),
@@ -652,6 +653,33 @@ describe('Backup', () => {
       const now = await backUp(ACCOUNT_NAME);
       expect(now.changesApplied).toContain('0089-panel-columns');
       expect(now.tables.panels!.map((row) => row.columns)).toEqual(now.tables.panels!.map(() => null));
+    });
+
+    /**
+     * The guest's backup from before `panels` was rebuilt: the replay runs the
+     * guest's demonstration over the older table, whose rule refuses kind
+     * `filter`, and the account then rebuilds it with its Filters as Filters.
+     */
+    it('puts back the guest’s backup from before Panels were rebuilt, its Filters stored as Filters once up to date', async () => {
+      // "Continue as guest" makes the account, and its first read writes the demonstration.
+      const signedIn = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
+      const cookie = signedIn.headers.getSetCookie().map((one) => one.split(';')[0]!).find((one) => one.startsWith('cockpit_session='))!;
+      expect((await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } })).status).toBe(200);
+      const taken = await backUp(GUEST_ACCOUNT_NAME);
+      expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT),
+        tables: { ...taken.tables, panels: taken.tables.panels!.map(kindAsBefore) },
+      };
+
+      // Over the account as it stands, which the restore drops whole first.
+      const res = await restore(GUEST_ACCOUNT_NAME, older, { force: true });
+      expect(res.status, await res.clone().text()).toBe(200);
+
+      const now = await backUp(GUEST_ACCOUNT_NAME);
+      expect(now.changesApplied).toContain(PANELS_REBUILT);
+      expect(now.tables.panels!.map((row) => [row.id, row.kind])).toEqual(taken.tables.panels!.map((row) => [row.id, row.kind]));
     });
 
     /**

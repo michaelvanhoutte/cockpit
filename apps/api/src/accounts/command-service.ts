@@ -581,7 +581,9 @@ function refuseAPanelNothingIsFiledOn(panel: { name: string; kind: StoredPanelKi
  */
 function refuseUnlessPanelOfText(panel: { name: string; kind: StoredPanelKind }) {
   if (!panelHoldsText(panel)) {
-    throw new PanelHoldsSomethingElseError(`${panel.name} holds items, not text`);
+    throw new PanelHoldsSomethingElseError(
+      panelHoldsRows(panel) ? `${panel.name} holds items, not text` : `${panel.name} holds no text`,
+    );
   }
 }
 

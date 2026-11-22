@@ -48,7 +48,8 @@ export function rebuildTable(sql: SqlStorage, rebuild: TableRebuild): void {
   wholeTables.forEach((whole, n) => {
     const scratch = `_rebuild_rows_${n}`;
     scratchRows.set(whole, scratch);
-    run(sql, `CREATE TABLE ${ident(scratch)} AS SELECT * FROM ${ident(whole)}`);
+    // Its rowids too, which a read may order by.
+    run(sql, `CREATE TABLE ${ident(scratch)} AS SELECT rowid AS "_rebuild_rowid", * FROM ${ident(whole)}`);
     run(sql, `DELETE FROM ${ident(whole)}`);
   });
   const scratchRefs = columnRefs.map((ref, n) => {
@@ -80,11 +81,26 @@ export function rebuildTable(sql: SqlStorage, rebuild: TableRebuild): void {
   if (lost) {
     throw new RebuildRefusedError(`rebuilding ${table} would drop its column ${lost}, which the rebuild does not name as dropped`);
   }
+  // An index naming a dropped column would fail when put back, after the copy: refused first, by name.
+  for (const dropped of rebuild.drops ?? []) {
+    const index = sql
+      .exec<{ name: string }>(
+        `SELECT m.name FROM sqlite_master m WHERE m.type = 'index' AND m.tbl_name = ? AND m.sql IS NOT NULL
+           AND EXISTS (SELECT 1 FROM pragma_index_info(m.name) WHERE name = ?)`,
+        table,
+        dropped,
+      )
+      .toArray()[0];
+    if (index) {
+      throw new RebuildRefusedError(`rebuilding ${table} would drop its column ${dropped}, which its index ${index.name} names`);
+    }
+  }
   const kept = after.filter((column) => before.includes(column));
   const list = kept.map(ident).join(', ');
+  // Rowids kept, since a read may order by them (Panels in the order made).
   run(
     sql,
-    `INSERT INTO ${ident(rebuilt)} (${list}) SELECT ${list} FROM ${target}${rebuild.keep ? ` WHERE ${rebuild.keep}` : ''}`,
+    `INSERT INTO ${ident(rebuilt)} (rowid, ${list}) SELECT rowid, ${list} FROM ${target}${rebuild.keep ? ` WHERE ${rebuild.keep}` : ''}`,
   );
   run(sql, `DROP TABLE ${target}`);
   run(sql, `ALTER TABLE ${ident(rebuilt)} RENAME TO ${target}`);
@@ -116,7 +132,7 @@ export function rebuildTable(sql: SqlStorage, rebuild: TableRebuild): void {
   }
   for (const [whole, scratch] of scratchRows) {
     const columns = columnsOf(sql, whole).map(ident).join(', ');
-    run(sql, `INSERT INTO ${ident(whole)} (${columns}) SELECT ${columns} FROM ${ident(scratch)}`);
+    run(sql, `INSERT INTO ${ident(whole)} (rowid, ${columns}) SELECT "_rebuild_rowid", ${columns} FROM ${ident(scratch)}`);
     run(sql, `DROP TABLE ${ident(scratch)}`);
   }
   for (const ref of scratchRefs) {

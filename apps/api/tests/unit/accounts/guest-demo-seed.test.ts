@@ -559,8 +559,13 @@ describe('Accounts', () => {
         .filter((stored): stored is string => stored !== null);
 
       expect(filters).toHaveLength(GUEST_DEMO.flatMap(panelsOf).filter(isFilter).length);
-      // Stored as a Filter, which is what the read takes a Filter's kind from.
-      expect(panels.filter((one) => one.params![5] === 'filter')).toHaveLength(filters.length);
+      // Given kind `filter` straight after, which is what the read takes a
+      // Filter's kind from; inserted as `items` so a restore's replay over an
+      // older `panels` still runs.
+      const madeFilters = guestSeed().filter((one) => one.sql.includes("SET kind = 'filter'"));
+      expect(madeFilters.map((one) => one.params![0]).sort()).toEqual(
+        panels.filter((one) => one.params![6] !== null).map((one) => one.params![0]).sort(),
+      );
       for (const stored of filters) {
         expect(Object.keys(JSON.parse(stored)).sort(), stored).toEqual(['groupBy', 'sets']);
         expect(panelFilterFrom(stored)?.sets.length, stored).toBeGreaterThan(0);

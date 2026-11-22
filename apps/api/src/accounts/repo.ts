@@ -12,6 +12,7 @@ import {
   panelColumnsSchema,
   panelFormatSchema,
   panelViewSchema,
+  panelGathers,
   panelTakesItems,
   panelSortFrom,
   themeOf,
@@ -369,7 +370,7 @@ const panelColumns = {
 function panelAsRead(row: PanelRowRead): Panel {
   const { filterConditions, sortCriteria, format: storedFormat, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
   // Only a Filter has conditions to read.
-  const filter = rest.kind === 'filter' ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
+  const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   const sort = panelSortFrom(sortCriteria);
   const format = panelFormatSchema.safeParse(storedFormat).data ?? 'plain';
   // A name this release cannot read is one list, as a sort it cannot read is Manual.

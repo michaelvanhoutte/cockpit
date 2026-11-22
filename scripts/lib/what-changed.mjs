@@ -318,6 +318,9 @@ const STORED_DATA_PATHS = [
   'apps/api/src/db/schema.ts',
   'apps/api/src/accounts/changes.ts',
   'apps/api/src/accounts/store.ts',
+  // Rebuilding a table copies every row of it, and of every table pointing at it, out and back.
+  'apps/api/src/accounts/rebuild.ts',
+  'apps/api/src/accounts/up-to-date.ts',
   ...BACKUP_RESTORE_GUEST_RESET,
 ];
 
