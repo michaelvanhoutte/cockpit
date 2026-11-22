@@ -230,7 +230,8 @@ import {
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, NotPlaceableError, OnWhiteboardsError, listWhiteboards } from './board.js';
 import { FixedLineKindError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
-import { StagesRefusedError, listStageLists } from './stages.js';
+import type { StageList } from '@cockpit/shared/stages';
+import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
 import { bringUpToDate, type Change } from './up-to-date.js';
 import { retireAgents, whyItFailed } from './retire-agents.js';
 
@@ -1069,6 +1070,13 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       const pageIds = page.items.map((item) => item.id);
       const where = placesOfItems(db, accountName, pageIds);
       const files = attachmentsOfItems(db, accountName, pageIds);
+      // Each stage is named from its own Workspace's lists, read only for the Workspaces whose Items on this page sit in one.
+      const listsOf = new Map<string, StageList[]>();
+      const stageOf = (item: Item) => {
+        if (!item.stageId) return null;
+        if (!listsOf.has(item.workspaceId)) listsOf.set(item.workspaceId, listStageLists(db, accountName, item.workspaceId));
+        return stageNameForApp(item.stageId, listsOf.get(item.workspaceId)!);
+      };
       return {
         items: page.items.map((item) =>
           foundItem(
@@ -1079,6 +1087,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
               ...where.parents.filter((parent) => parent.childId === item.id).map((parent) => `inside ${itemLabel(parent)}`),
             ],
             files.filter((file) => file.itemId === item.id).map(({ id, filename }) => ({ id, filename })),
+            stageOf(item),
           ),
         ),
         next: page.next,

@@ -63,6 +63,15 @@ export function listStageLists(db: Db, tenantId: string, workspaceId: string): S
     .map((row) => ({ id: row.id, stages: stagesFrom(row.stages) }));
 }
 
+/** A stage's name as a connected app is told it: a deleted stage keeps its name, marked, since its Items still sit in it; null where no list holds it. */
+export function stageNameForApp(stageId: string, lists: readonly StageList[]): string | null {
+  for (const list of lists) {
+    const stage = list.stages.find((one) => one.id === stageId);
+    if (stage) return stage.deleted ? `${stage.name} (deleted)` : stage.name;
+  }
+  return null;
+}
+
 /** The query `listStageLists` runs, on its own so a test can read its plan. */
 export function stageListsOf(db: Db, tenantId: string, workspaceId: string) {
   return db

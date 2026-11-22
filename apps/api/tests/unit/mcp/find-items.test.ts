@@ -43,6 +43,7 @@ describe('MCP connections', () => {
         includeDone: false,
         text: null,
         status: null,
+        waiting: null,
         priority: null,
         due: null,
         today: '2026-10-19',
@@ -62,6 +63,9 @@ describe('MCP connections', () => {
       { situation: 'a status spelt with a space', args: { status: 'in progress' }, expected: { status: 'in_progress' } },
       { situation: 'a status spelt with an underscore', args: { status: 'IN_PROGRESS' }, expected: { status: 'in_progress' } },
       { situation: 'finished items allowed', args: { include_done: true }, expected: { includeDone: true } },
+      { situation: 'items waiting for a reply, apart from the status', args: { waiting: true }, expected: { waiting: true, status: null } },
+      { situation: 'items not waiting', args: { waiting: false }, expected: { waiting: false } },
+      { situation: 'a status and waiting together', args: { status: 'In progress', waiting: true }, expected: { status: 'in_progress', waiting: true } },
       { situation: 'text', args: { text: ' passport ' }, expected: { text: ' passport ' } },
     ])('$situation', ({ args, expected }) => {
       expect(read(args)).toMatchObject(expected);
@@ -98,7 +102,10 @@ describe('MCP connections', () => {
       { situation: 'two arguments the tool does not have', args: { a: 1, b: 2 }, says: ['a, b are not arguments'] },
       { situation: 'a type, which items no longer have', args: { type: 'Task' }, says: ['type is not an argument'] },
       { situation: 'a priority there is not', args: { priority: 'urgent' }, says: ['"Low", "Normal", "High", "None"'] },
-      { situation: 'a status there is not', args: { status: 'blocked' }, says: ['"To do", "In progress", "Waiting for reply", "Done"'] },
+      { situation: 'a status there is not', args: { status: 'blocked' }, says: ['"To do", "In progress", "Done"'] },
+      { situation: 'the status Waiting for reply, which is a flag now', args: { status: 'Waiting for reply' }, says: ['"To do", "In progress", "Done"', 'waiting true'] },
+      { situation: 'the status waiting, as an app connected before asked it', args: { status: 'waiting' }, says: ['"To do", "In progress", "Done"', 'waiting true'] },
+      { situation: 'a waiting that is not true or false', args: { waiting: 'yes' }, says: ['waiting must be true or false'] },
       { situation: 'a due window there is not', args: { due: 'next year' }, says: ['"Overdue", "Today", "This week"'] },
       { situation: 'a today that is no date', args: { today: 'tomorrow' }, says: ['today must be a date'] },
       { situation: 'a today that is no day on the calendar', args: { today: '2026-02-30' }, says: ['today must be a date'] },
@@ -177,7 +184,7 @@ describe('MCP connections', () => {
       const { inputSchema } = findItemsTool([HOME]);
 
       expect(Object.keys(inputSchema.properties).toSorted()).toEqual(
-        ['cursor', 'due', 'include_done', 'or_overdue', 'panel', 'priority', 'status', 'text', 'today', 'workspace'],
+        ['cursor', 'due', 'include_done', 'or_overdue', 'panel', 'priority', 'status', 'text', 'today', 'waiting', 'workspace'],
       );
       expect(inputSchema.additionalProperties).toBe(false);
     });
@@ -269,7 +276,8 @@ describe('MCP connections', () => {
       description: 'Bring two photos.\n\nThe office shuts at four.',
       nextAction: 'Book an appointment',
       status: 'in_progress',
-      waiting: false,
+      stage: null,
+      waitingSince: null,
       priority: 'high',
       dueDate: '2026-10-24',
       sender: 'Claude',
@@ -292,6 +300,30 @@ describe('MCP connections', () => {
       expect(said).toContain('Sender: Claude');
       expect(said).toContain('Last changed: 2026-10-19T08:00:07.123Z');
       expect(said).toContain('https://cockpit.test/w/ws-work?item=0192f1c5-aaaa-7bbb-8ccc-0123456789ab');
+    });
+
+    it('says the status, the stage and the wait apart: an In progress item in Interview, waiting since a day', () => {
+      const said = told([found({ stage: 'Interview', waitingSince: '2026-10-17T09:30:00.000Z' })]);
+
+      expect(said).toContain('Status: In progress\n');
+      expect(said).toContain('Stage: Interview');
+      expect(said).toContain('Waiting for a reply: yes, since 2026-10-17');
+      expect(said).not.toContain('Status: In progress,');
+    });
+
+    it('says none for a stage the item has not, and no for a wait it has not', () => {
+      const said = told([found()]);
+
+      expect(said).toContain('Stage: none');
+      expect(said).toContain('Waiting for a reply: no');
+    });
+
+    it('tells an app how to ask for status and for waiting, apart', () => {
+      const { description, inputSchema } = findItemsTool([HOME]);
+
+      expect(description).toContain('waiting is not a status');
+      expect(inputSchema.properties.status).toMatchObject({ enum: ['To do', 'In progress', 'Done'] });
+      expect(inputSchema.properties.waiting).toMatchObject({ type: 'boolean' });
     });
 
     it('gives a long description whole', () => {

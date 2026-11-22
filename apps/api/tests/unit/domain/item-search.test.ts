@@ -32,6 +32,7 @@ const EVERYTHING: ItemSearch = {
   includeDone: false,
   text: null,
   status: null,
+  waiting: null,
   priority: null,
   due: null,
   today: '2026-10-19',
@@ -67,13 +68,19 @@ describe('MCP connections', () => {
       anItem('high-last-month', { priority: 'high', dueDate: '2026-09-02' }),
       anItem('normal-this-week', { priority: 'normal', dueDate: '2026-10-21' }),
       anItem('no-priority-no-date'),
+      anItem('waiting-in-progress', { priority: 'low', dueDate: '2026-12-30', startedAt: '2026-10-18T08:00:00.000Z', waitingSince: '2026-10-17T08:00:00.000Z' }),
+      anItem('waiting-finished', { priority: 'low', dueDate: '2026-12-30', completedAt: '2026-10-18T08:00:00.000Z', waitingSince: '2026-10-17T08:00:00.000Z' }),
     ];
 
     it.each([
       { situation: 'a priority', over: { priority: 'high' as const }, found: ['high-today', 'high-last-month'] },
       { situation: 'no priority', over: { priority: 'none' as const }, found: ['no-priority-no-date'] },
-      { situation: 'In progress', over: { status: 'in_progress' as const }, found: ['high-today'] },
+      { situation: 'In progress', over: { status: 'in_progress' as const }, found: ['high-today', 'waiting-in-progress'] },
       { situation: 'To do', over: { status: 'to_do' as const }, found: ['high-last-month', 'normal-this-week', 'no-priority-no-date'] },
+      { situation: 'waiting, whatever the status', over: { waiting: true }, found: ['waiting-in-progress'] },
+      { situation: 'not waiting', over: { waiting: false }, found: ['high-today', 'high-last-month', 'normal-this-week', 'no-priority-no-date', 'waiting-finished'] },
+      { situation: 'In progress and waiting', over: { status: 'in_progress' as const, waiting: true }, found: ['waiting-in-progress'] },
+      { situation: 'To do and waiting', over: { status: 'to_do' as const, waiting: true }, found: [] },
       { situation: 'due today, counting what is overdue', over: { due: { window: 'today' as const, orOverdue: true } }, found: ['high-today', 'high-last-month'] },
       { situation: 'due today alone', over: { due: { window: 'today' as const, orOverdue: false } }, found: ['high-today'] },
       { situation: 'overdue', over: { due: { window: 'overdue' as const, orOverdue: false } }, found: ['high-last-month'] },

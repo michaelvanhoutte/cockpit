@@ -218,10 +218,10 @@ describe('MCP connections', () => {
       await anItem('Captured in Brussels', { timeZone: 'Europe/Brussels' });
       const itemId = await anItem('Wait on Bart');
 
-      const waited = await updateItem(token, { id: itemId, status: 'waiting', days: 7 });
+      const waited = await updateItem(token, { id: itemId, wait: 7 });
 
       expect(waited.isError).toBeFalsy();
-      expect(textOf(waited)).toContain('status Waiting for reply, due 2026-10-27');
+      expect(textOf(waited)).toContain('waiting for a reply, due 2026-10-27');
       const after = await read(itemId);
       expect(after.dueDate).toBe('2026-10-27');
       expect(after.waitingSince).toBe('2026-10-19T23:30:00.000Z');
@@ -235,7 +235,7 @@ describe('MCP connections', () => {
       vi.useFakeTimers({ toFake: ['Date'], now: LATE_EVENING });
       const itemId = await anItem('Wait on Bart');
 
-      const waited = await updateItem(token, { id: itemId, status: 'waiting', days: 7 });
+      const waited = await updateItem(token, { id: itemId, wait: 7 });
 
       expect(waited.isError).toBeFalsy();
       expect((await read(itemId)).dueDate).toBe('2026-10-26');
@@ -244,11 +244,11 @@ describe('MCP connections', () => {
     it('reopens a finished Item that kept its wait, even when the due date is already the one the wait gives', async () => {
       const { token } = await connected();
       const itemId = await anItem('Wait on Bart');
-      await updateItem(token, { id: itemId, status: 'waiting', days: 3 });
+      await updateItem(token, { id: itemId, wait: 3 });
       await updateItem(token, { id: itemId, status: 'done' });
       expect((await read(itemId)).completedAt).not.toBeNull();
 
-      const again = await updateItem(token, { id: itemId, status: 'waiting', days: 3 });
+      const again = await updateItem(token, { id: itemId, wait: 3 });
 
       expect(again.isError).toBeFalsy();
       expect(textOf(again)).not.toContain('already');
@@ -261,7 +261,7 @@ describe('MCP connections', () => {
       const { token } = await connected();
       const itemId = await anItem('Wait on Bart');
 
-      await updateItem(token, { id: itemId, status: 'waiting', days: 7, due_date: '2027-01-15' });
+      await updateItem(token, { id: itemId, wait: 7, due_date: '2027-01-15' });
 
       expect((await read(itemId)).dueDate).toBe('2027-01-15');
     });
@@ -617,13 +617,14 @@ describe('MCP connections', () => {
       expect(started.startedAt).not.toBeNull();
     });
 
-    it('sets Waiting for reply with the days, due that many days on', async () => {
+    it('waits for a reply for the days given, due that many days on, with the status given beside it', async () => {
       const { token } = await connected();
-      const said = await createItem(token, { message: 'Waiting on Bart', workspace: 'Workspace 1', status: 'waiting', days: 3 });
+      const said = await createItem(token, { message: 'Waiting on Bart', workspace: 'Workspace 1', status: 'in_progress', wait: 3 });
 
       expect(said.isError).toBeFalsy();
       const waiting = (await snapshot()).items.find((item) => item.capturedMessage === 'Waiting on Bart')!;
       expect(isWaiting(waiting)).toBe(true);
+      expect(itemStatus(waiting)).toBe('in_progress');
       const due = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
       expect(waiting.dueDate).toBe(due);
     });
