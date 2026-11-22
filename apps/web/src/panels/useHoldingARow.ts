@@ -121,11 +121,18 @@ export const HoldingARow = memo(function HoldingARow({
     return rows;
   };
 
+  /** The width the board's own content has, the box a resize observer reports. */
+  const contentWidth = (element: HTMLElement) => {
+    const style = getComputedStyle(element);
+    const sides = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'] as const;
+    return element.getBoundingClientRect().width - sides.reduce((sum, side) => sum + (parseFloat(style[side]) || 0), 0);
+  };
+
   const note = () => {
     const element = board.current;
     const known = latest.current.width;
     // Not while the board is a different width from the one the Panels were drawn for.
-    if (!element || known === null || Math.abs(element.getBoundingClientRect().width - known) > WIDTH_TOLERANCE) return;
+    if (!element || known === null || Math.abs(contentWidth(element) - known) > WIDTH_TOLERANCE) return;
     seen.current = { rows: rowsOnScreen(), openId: latest.current.openId };
   };
 
@@ -133,12 +140,18 @@ export const HoldingARow = memo(function HoldingARow({
     const element = board.current;
     const box = scrollerOf(element);
     if (!element || !box) return;
+    // Typing costs nothing: no row moves, and a field is the one thing pressed all the time.
+    const typing = (target: EventTarget | null) =>
+      target instanceof HTMLElement && target.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
     // Which row the pointer or the keyboard last touched: of an Item on two Panels, the one it was opened from.
     const touch = (event: Event) => {
       const row = event.target instanceof Element ? event.target.closest('li[data-item-id]') : null;
       if (row) touched.current = rowKey(row);
       // What is about to change a width is a press or a key: note the page as it is before it does.
-      note();
+      if (!typing(event.target)) note();
+    };
+    const key = (event: Event) => {
+      if (!typing(event.target)) note();
     };
     // The person taking the scroll back ends a hold.
     const takeBack = () => {
@@ -147,10 +160,12 @@ export const HoldingARow = memo(function HoldingARow({
     const taking = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
     document.addEventListener('pointerdown', touch, true);
     document.addEventListener('focusin', touch, true);
-    document.addEventListener('keydown', note, true);
+    document.addEventListener('keydown', key, true);
     for (const kind of taking) document.addEventListener(kind, takeBack, { capture: true, passive: true });
+    // Rows arriving or moving without a scroll, press or key (a live update, a Panel folded) are noted
+    // once a frame, so a resize after them holds the right height.
     let frame = 0;
-    const onScroll = () => {
+    const soon = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
@@ -158,13 +173,16 @@ export const HoldingARow = memo(function HoldingARow({
       });
     };
     // Captured, so a Panel's own list scrolling is heard as well: its rows are on screen differently.
-    box.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    box.addEventListener('scroll', soon, { capture: true, passive: true });
+    const changes = new MutationObserver(soon);
+    changes.observe(element, { childList: true, subtree: true });
     return () => {
       document.removeEventListener('pointerdown', touch, true);
       document.removeEventListener('focusin', touch, true);
-      document.removeEventListener('keydown', note, true);
+      document.removeEventListener('keydown', key, true);
       for (const kind of taking) document.removeEventListener(kind, takeBack, true);
-      box.removeEventListener('scroll', onScroll, true);
+      box.removeEventListener('scroll', soon, true);
+      changes.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -176,41 +194,59 @@ export const HoldingARow = memo(function HoldingARow({
     const box = scrollerOf(board.current);
     const old = seen.current;
     if (box && old && before !== null && width !== null && Math.abs(width - before) > WIDTH_TOLERANCE) {
-      const { picked, reachingFrom } = selectionNow(scope);
-      const held = heldRow({
-        rows: old.rows,
-        openId: openId ?? old.openId,
-        touched: touched.current,
-        picked: picked,
-        lastPicked: reachingFrom,
-      });
-      const row = held && old.rows.find((one) => one.key === held.key);
-      if (held && row) {
-        const put = () => {
-          const element = find(row.panelId, held.itemId);
-          box.scrollTop = scrolledToHold({
-            wanted: held.top,
-            now: element ? element.getBoundingClientRect().top : null,
-            scrollTop: box.scrollTop,
-            maxScrollTop: box.scrollHeight - box.clientHeight,
-          });
-          return element ? element.getBoundingClientRect().top : null;
-        };
-        put();
+      // Chosen again as the Panels settle: the open Item is told a moment after the width is.
+      const choose = () => {
+        const { picked, reachingFrom } = selectionNow(scope);
+        const held = heldRow({
+          rows: old.rows,
+          openId: latest.current.openId ?? old.openId,
+          touched: touched.current,
+          picked,
+          lastPicked: reachingFrom,
+        });
+        return held && old.rows.find((one) => one.key === held.key) ? held : null;
+      };
+      const maxScroll = () => box.scrollHeight - box.clientHeight;
+      let lastSet = box.scrollTop;
+      /** Scrolls to put the held row back; true where it is already where it was, or as near as the page lets it be. */
+      const put = (held: RowOnScreen & { panelId?: string }): boolean => {
+        const row = old.rows.find((one) => one.key === held.key)!;
+        const element = find(row.panelId, held.itemId);
+        const target = scrolledToHold({
+          wanted: held.top,
+          now: element ? element.getBoundingClientRect().top : null,
+          scrollTop: box.scrollTop,
+          maxScrollTop: maxScroll(),
+        });
+        if (Math.abs(target - box.scrollTop) < 0.5) return true;
+        box.scrollTop = target;
+        lastSet = box.scrollTop;
+        return false;
+      };
+      const first = choose();
+      if (first) {
+        put(first);
         // Put back again for as long as the Panels are still dealing their rows.
         const mine = ++settling.current;
         let still = 0;
         let frames = 0;
         const again = () => {
-          if (settling.current !== mine || ++frames > SETTLE_FRAMES) return;
-          const element = find(row.panelId, held.itemId);
-          if (!element) return;
-          if (Math.abs(element.getBoundingClientRect().top - held.top) < 0.5) still++;
-          else {
-            still = 0;
-            put();
+          // Ended by the person, or by anything else that scrolled: a landing on a found row, a jump.
+          // A scroll the page took back itself, its height having shrunk, is not.
+          const ours = settling.current === mine && Math.abs(box.scrollTop - Math.min(lastSet, maxScroll())) < 0.5;
+          if (!ours || ++frames > SETTLE_FRAMES) {
+            if (settling.current === mine) settling.current = 0;
+            note();
+            return;
           }
+          const held = choose();
+          if (!held) {
+            note();
+            return;
+          }
+          still = put(held) ? still + 1 : 0;
           if (still < STILL_FRAMES) requestAnimationFrame(again);
+          else note();
         };
         requestAnimationFrame(again);
       }
