@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { conversationOf, itemLabel, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
-import { emailEntryFor, emailFromItem, lastMailboxIn } from '../emailDraft';
+import { emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
 import { useUndo } from '../undo';
 import { EmailButton } from './EmailButton';
@@ -22,6 +22,7 @@ export default function ItemFormEmail({
   sourceNames,
   phoneLinks,
   className,
+  disabled = false,
 }: {
   item: Item | undefined;
   itemId: string;
@@ -31,16 +32,21 @@ export default function ItemFormEmail({
   sourceNames: SourceNames;
   phoneLinks?: PhoneLinks;
   className: string;
+  disabled?: boolean;
 }) {
   const queryClient = useQueryClient();
   const offerToUndo = useUndo();
+  const draftingAt = useDraftStarting(itemId);
   const held = conversationOf(conversations, itemId);
+  // A click replaces the button with the conversation's *Draft started*, as it did there; a second press would be dropped.
+  if (draftingAt && !held?.draftStarted) return null;
   const entry = item && !item.completedAt ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
   if (!entry) return null;
   return (
     <EmailButton
       entry={entry}
       className={className}
+      disabled={disabled}
       sourceNames={sourceNames}
       onEmail={(mailbox) => {
         void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item!), followed: held, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);

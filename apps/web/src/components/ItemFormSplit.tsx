@@ -19,6 +19,7 @@ export default function ItemFormSplit({
   onSplit,
   buttonClass,
   onTheLine = false,
+  disabled = false,
 }: {
   workspaceId: string;
   item: Item;
@@ -27,12 +28,14 @@ export default function ItemFormSplit({
   buttonClass: string;
   /** Drawn among the fields' own buttons, not on a row of its own under the description. */
   onTheLine?: boolean;
+  /** A save is in flight, as + Attach is told. */
+  disabled?: boolean;
 }) {
   const splitting = useAddingAsChild(workspaceId);
   const button = (
       <button
         type="button"
-        disabled={unwritten}
+        disabled={unwritten || disabled}
         title={unwritten ? 'Save your changes first' : undefined}
         onClick={(event) => splitting.split(item.id, event.currentTarget, onSplit)}
         className={buttonClass}

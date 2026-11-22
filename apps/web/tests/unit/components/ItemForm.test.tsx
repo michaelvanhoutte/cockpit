@@ -5017,11 +5017,22 @@ describe('Item editing', () => {
       expect(section.queryByRole('button', { name: /Reply|Email/ })).toBeNull();
     });
 
+    /** The parts are fetched behind the form: an absence is only a finding once they have arrived and drawn what they would. */
+    const theFetchedPartsHaveSettled = async () => {
+      await Promise.all([
+        import('../../../src/components/ItemFormEmail'),
+        import('../../../src/components/ItemFormSplit'),
+        import('../../../src/components/ItemFormConversation'),
+      ]);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    };
+
     it('offers neither Email… nor Split… for an Item finished with', async () => {
       aMailbox();
       await theForm(anItem({ completedAt: '2026-11-01T10:00:00.000Z' }));
 
       await waitFor(() => expect(screen.getByRole('button', { name: '+ Attach' })).toBeVisible());
+      await theFetchedPartsHaveSettled();
       expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Split…' })).toBeNull();
     });
@@ -5030,7 +5041,32 @@ describe('Item editing', () => {
       held.mailboxes = [];
       await theForm();
 
+      await theFetchedPartsHaveSettled();
       expect(await onTheLine()).toEqual(['Wait for reply…', '+ Attach', 'Split…']);
+    });
+
+    it('takes neither Email… nor Split… while a save is in flight, as + Attach is taken', async () => {
+      aMailbox();
+      held.itemFormPresentation = 'centered';
+      const user = await theForm();
+      await screen.findByRole('button', { name: 'Email…' });
+      await screen.findByRole('button', { name: 'Split…' });
+      let letItLand: (() => void) | undefined;
+      held.send.mockImplementation(
+        () =>
+          new Promise((settle) => {
+            letItLand = () => settle({ ok: true as const, applied: true });
+          }),
+      );
+
+      await user.type(screen.getByLabelText('Title'), ' more');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(screen.getByRole('button', { name: '+ Attach' })).toBeDisabled());
+      expect(screen.getByRole('button', { name: 'Email…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled();
+      letItLand?.();
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
     });
 
     it('is not in the form’s header, so the header’s buttons are the ones they were', async () => {
@@ -5095,6 +5131,8 @@ describe('Item editing', () => {
 
         await waitFor(() => expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-gmail' })));
         expect(await screen.findByText(/Draft started/)).toBeInTheDocument();
+        // The conversation says so in the button's place; a second press would be dropped.
+        expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
       });
     });
 

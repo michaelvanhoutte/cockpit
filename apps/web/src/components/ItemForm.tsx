@@ -113,11 +113,11 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
-/** The conversation an Item follows (issue 1706), with Reply…, or Email… where it follows none (issue 1708): fetched the first time a form opens. */
 /** *Split…* with its window (issue 1828), on the fields line or the chips, or under the description of a read-only phone page: fetched with the form, not in the initial bundle. */
 const ItemFormSplit = lazy(() => import('./ItemFormSplit'));
 /** *Email…* or *Reply…* among the fields' buttons (issue 1935): fetched with the form, not in the initial bundle. */
 const ItemFormEmail = lazy(() => import('./ItemFormEmail'));
+/** The conversation an Item follows (issue 1706), with *Draft started* after a click on Email… or Reply…; a read-only phone page also keeps Reply…, or Email… where it follows none (issue 1708), there: fetched the first time a form opens. */
 const ItemFormConversation = lazy(() => import('./ItemFormConversation').then((loaded) => ({ default: loaded.ItemFormConversation })));
 
 const DESCRIPTION_LIMIT = 60_000;
@@ -401,13 +401,14 @@ function TheForm({
           sourceNames={data?.sourceNames}
           phoneLinks={data?.phoneLinks}
           className={className}
+          disabled={saving}
         />
       </Suspense>
     ) : null;
   const splitButton = (className: string) =>
     item && !item.completedAt ? (
       <Suspense fallback={null}>
-        <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={className} onTheLine />
+        <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={className} disabled={saving} onTheLine />
       </Suspense>
     ) : null;
   /** What Cockpit changed on this item: read behind the paint, so the form is drawn without it. */
@@ -2446,8 +2447,8 @@ function TheForm({
                         />
                       </div>
 
-                      {/* *Split…* is on the fields line and among the chips; a read-only phone page has neither, so it sits under the words it takes apart (issues 1828 and 1935). */}
-                      {readView && item && !item.completedAt && (
+                      {/* *Split…* is on the fields line and among the chips; a read-only phone page has neither, nor has a page whose chips could not load, so it sits under the words it takes apart (issues 1828 and 1935). */}
+                      {(readView || chipsFailed) && item && !item.completedAt && (
                         <Suspense fallback={null}>
                           <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={headerButtonClass} />
                         </Suspense>
@@ -2455,8 +2456,9 @@ function TheForm({
 
                       {/* The conversation this Item follows, from the row the Workspace
                         read carries ("Show the conversation an Item follows in its
-                        form", issue 1706); none for an Item that follows none, which
-                        offers Email… there instead (issue 1708). */}
+                        form", issue 1706); none for an Item that follows none. A read-only
+                        phone page, or one whose chips could not load, also holds
+                        Reply… here, or Email… where it follows none (issue 1708). */}
                       <Suspense fallback={null}>
                         <ItemFormConversation
                           item={item}
@@ -2466,7 +2468,7 @@ function TheForm({
                           mailboxes={data?.mailboxes}
                           sourceNames={data?.sourceNames}
                           phoneLinks={data?.phoneLinks}
-                          withButton={readView}
+                          withButton={readView || chipsFailed}
                         />
                       </Suspense>
 
