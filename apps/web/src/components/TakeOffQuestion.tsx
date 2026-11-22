@@ -1,4 +1,4 @@
-import type { ItemOnWhiteboards } from '@cockpit/shared/board';
+import { whereTheCardsAre, type ItemOnWhiteboards } from '@cockpit/shared/board';
 import { answerTheQuestion, useWhiteboardQuestion } from '../whiteboardQuestion';
 import { DeleteQuestion } from './DeleteQuestion';
 
@@ -26,12 +26,11 @@ export default function TakeOffQuestion() {
   );
 }
 
-/** The question's one line: the Item and the Dashboards it is on, or how many Items for several. */
+/** The question's one line: the Item and the whiteboard Panels it is on, or how many Items for several. */
 export function questionLine(items: readonly ItemOnWhiteboards[]): string {
   const [first] = items;
   if (items.length === 1 && first) {
-    const where = [...new Set(first.cards.map((card) => card.dashboardName))];
-    return `${first.title} is also on the whiteboard of ${where.join(', ')}. Take it off there too?`;
+    return `${first.title} is also on ${whereTheCardsAre(first.cards)}. Take it off there too?`;
   }
   return `${items.length} Items are also on whiteboards. Take them off there too?`;
 }

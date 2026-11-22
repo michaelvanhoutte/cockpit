@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { itemLabel, type CommandPayload } from '@cockpit/shared';
-import type { BoardBox, BoardCard, ItemOnWhiteboards, Swatch, Whiteboards } from '@cockpit/shared/board';
+import { whereTheCardsAre, type BoardBox, type BoardCard, type ItemOnWhiteboards, type Swatch, type Whiteboards } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
 import { boardBoxes, boardCards, commands, dashboards, panels } from './schema.js';
 import { getItem, withNoLiveParent, type ItemsOfTheRead } from './repo.js';
@@ -79,7 +79,7 @@ export class OnWhiteboardsError extends Error {
     const [first] = onWhiteboards;
     super(
       onWhiteboards.length === 1 && first
-        ? `${first.title} is also on the whiteboard of ${[...new Set(first.cards.map((card) => card.dashboardName))].join(', ')}. Take it off there too?`
+        ? `${first.title} is also on ${whereTheCardsAre(first.cards)}. Take it off there too?`
         : `${onWhiteboards.length} Items are also on whiteboards. Take them off there too?`,
     );
     this.name = 'OnWhiteboardsError';
@@ -146,7 +146,7 @@ export function listWhiteboards(db: AccountDb, tenantId: string, workspaceId: st
  */
 export function cardsOfItems(db: Db, tenantId: string, itemIds: readonly string[]) {
   return db
-    .select({ cardId: boardCards.id, itemId: boardCards.itemId, panelId: boardCards.panelId, dashboardId: dashboards.id, dashboardName: dashboards.name })
+    .select({ cardId: boardCards.id, itemId: boardCards.itemId, panelId: boardCards.panelId, dashboardId: dashboards.id, dashboardName: dashboards.name, panelName: panels.name })
     .from(boardCards)
     .innerJoin(panels, eq(panels.id, boardCards.panelId))
     .innerJoin(dashboards, eq(dashboards.id, panels.dashboardId))
@@ -200,7 +200,7 @@ export function keepNoCardInTheInbox(tx: InATransaction, tenantId: string, itemI
       refused.push({
         itemId,
         title: itemLabel(item),
-        cards: its.map(({ cardId, dashboardId, dashboardName }) => ({ cardId, dashboardId, dashboardName })),
+        cards: its.map(({ cardId, dashboardId, dashboardName, panelName }) => ({ cardId, dashboardId, dashboardName, panelName })),
       });
     }
   }
