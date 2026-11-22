@@ -113,9 +113,10 @@ export default defineConfig({
   // serially within it. The fix for a slower tier is another shard, not
   // parallelism over shared state.
   workers: 1,
-  // Only so `--shard` deals individual walks rather than whole spec files, which
-  // would leave the shards uneven. A walk therefore never relies on an earlier
-  // one in its file having run: that is a bug under the testing skill's flakiness rules.
+  // So that `--shard`, which CI falls back to where it cannot deal each shard its
+  // walks itself (scripts/lib/e2e-shards.mjs), deals individual walks rather
+  // than whole spec files. Either way a walk never relies on an earlier one in
+  // its file having run: that is a bug under the testing skill's flakiness rules.
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // The last records the run on the branch's session record, where it has one.

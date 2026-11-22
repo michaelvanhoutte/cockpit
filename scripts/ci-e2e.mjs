@@ -14,11 +14,13 @@
 // checkout of a pull request's merge commit.
 //
 // `E2E_SHARD=2/4` runs the second of four shards: every shard plans the same
-// selection and passes Playwright `--shard`, which deals the selected walks
-// across them, so a selected run shards as a full one does. A shard dealt no
-// walk passes: Playwright exits 0 for an empty shard, and the plan has already
-// ruled out a selection that matches no walk anywhere. Each shard writes its own
-// record, which scripts/ci-e2e-fan-in.mjs merges.
+// selection and runs its round-robin share of the selected walks
+// (scripts/lib/e2e-shards.mjs), as a `--test-list` beside the record. Where the
+// walks cannot be listed, or a title cannot be named in a test list, it passes
+// Playwright `--shard` instead, which runs every walk but deals them unevenly. A shard dealt no walk passes: Playwright
+// exits 0 for an empty shard, and the plan has already ruled out a selection
+// that matches no walk anywhere. Each shard writes its own record, which
+// scripts/ci-e2e-fan-in.mjs merges.
 //
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -29,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { walksIn } from './lib/e2e-ceilings.mjs';
 import { buildE2eRecord, parseShard, renderE2eSummary } from './lib/e2e-record.mjs';
 import { planE2eRun } from './lib/e2e-selection.mjs';
+import { dealShard } from './lib/e2e-shards.mjs';
 import { packagesOf, readImportGraph } from './lib/import-graph.mjs';
 import { placeMergeBase } from './lib/merge-base.mjs';
 import { paint, pnpmWorkspaceList } from './lib/processes.mjs';
@@ -47,9 +50,13 @@ const reportFile = join(recordDir, 'playwright.json');
 // Throws on a value that is not a shard, so a typo fails the job rather than running every walk on every shard.
 const shard = parseShard(process.env.E2E_SHARD);
 
+const testListFile = join(recordDir, 'shard-walks.txt');
+// This shard's share as Playwright options, set once the walks are listed below: `--shard` until then, so a listing that fails still runs every walk.
+let shardArgs = shard ? [`--shard=${shard.index}/${shard.total}`] : [];
+
 /** Runs Playwright with `args`, output inherited and a JSON report beside it for the record; returns its exit code. */
 function playwright(args) {
-  const all = [`--reporter=${process.env.CI ? 'github,list' : 'list'},json`, ...(shard ? [`--shard=${shard.index}/${shard.total}`] : []), ...args];
+  const all = [`--reporter=${process.env.CI ? 'github,list' : 'list'},json`, ...shardArgs, ...args];
   const quoted = shell ? all.map((arg) => (/[\s|()]/.test(arg) ? `"${arg}"` : arg)) : all;
   const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile };
   return spawnSync('pnpm', ['exec', 'playwright', 'test', ...quoted], { cwd: root, stdio: 'inherit', shell, env }).status ?? 1;
@@ -68,8 +75,37 @@ function graphLine({ filesRead, unresolved, computedImports }, ms) {
   return [`Import graph: ${counts}${named.length > 0 ? ':' : '.'}`, ...named.map((line) => `  ${line}`)].join('\n');
 }
 
+mkdirSync(recordDir, { recursive: true });
+rmSync(reportFile, { force: true });
+
+/**
+ * Writes this shard's round-robin share of the walks `grep` selects (every walk
+ * where it is absent) as a test list, and runs that; where it cannot, warns and
+ * leaves `--shard`. The selection is listed by Playwright itself, so the deal is
+ * over exactly the walks its `--grep` runs. Never throws, so a deal that fails
+ * never changes what runs.
+ */
+function dealThisShard(listing, grep) {
+  if (!shard) return;
+  try {
+    if (!listing) throw new Error('the walks could not be listed');
+    const selected = grep ? JSON.parse(capture('pnpm', ['exec', 'playwright', 'test', '--list', '--reporter=json', '--grep', shell ? `"${grep}"` : grep])) : listing;
+    const { lines, reason } = dealShard(selected, shard);
+    if (!lines) throw new Error(reason);
+    writeFileSync(testListFile, lines.length > 0 ? `${lines.join('\n')}\n` : '');
+    shardArgs = [`--test-list=${testListFile}`];
+    console.log(paint('2', `Shard ${shard.index} of ${shard.total} is dealt ${lines.length} walks, one in every ${shard.total}.`));
+  } catch (error) {
+    const message = `Could not deal this shard its walks (${error.message}); Playwright's --shard deals them instead, unevenly.`;
+    console.error(paint('33', message));
+    // A workflow command ends at a line break, which a walk's title can hold.
+    if (process.env.GITHUB_ACTIONS) console.log(`::warning::${message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
+  }
+}
+
 let plan;
 let walks = [];
+let listing = null;
 try {
   // Inside the `try`: a graph that cannot be built is a full run, never a smaller one.
   const started = performance.now();
@@ -77,7 +113,8 @@ try {
   console.log(paint('2', graphLine(graph, performance.now() - started)));
   const { concepts } = JSON.parse(readFileSync(join(root, 'tools/test-explorer/concepts.json'), 'utf8'));
   // `--list` starts no stack and needs no browser (scripts/e2e-ceilings.mjs).
-  walks = walksIn(JSON.parse(capture('pnpm', ['exec', 'playwright', 'test', '--list', '--reporter=json'])));
+  listing = JSON.parse(capture('pnpm', ['exec', 'playwright', 'test', '--list', '--reporter=json']));
+  walks = walksIn(listing);
   plan = planE2eRun({ event, mergeBase, changedFiles, concepts, walks, graph });
 } catch (error) {
   // A selection that cannot be made is never a reason to run less.
@@ -110,18 +147,17 @@ function writeRecord() {
   }
 }
 
-mkdirSync(recordDir, { recursive: true });
-rmSync(reportFile, { force: true });
-
 let code = 0;
 if (plan.mode === 'full') {
   console.log(paint('2', `Running every browser walk (${plan.reason}).`));
+  dealThisShard(listing, null);
   code = playwright([]);
 } else if (!plan.grep) {
   console.log(paint('2', `The diff touches no area that owns a browser walk (${plan.areas.join(', ') || 'none'}); nothing to run.`));
   for (const path of plan.unplaced) console.log(paint('2', `  ${path}: nothing imports it`));
 } else {
   console.log(paint('2', `Running the browser walks of ${plan.areas.join(', ')}.`));
+  dealThisShard(listing, plan.grep);
   code = playwright(['--grep', plan.grep]);
 }
 
