@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -44,6 +44,19 @@ vi.mock('../../../src/api/drafts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/api/drafts')>()),
   makeADraft: vi.fn(),
 }));
+
+// The phone page's chips, which a case can make fail to draw as a chunk that never arrived would ("The fields could not load").
+vi.mock('../../../src/components/ItemFormChips', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/components/ItemFormChips')>();
+  return {
+    ...real,
+    default: (props: import('../../../src/components/ItemFormChips').ItemFormChipsProps) => {
+      if (chipsGoneWrong.now) throw new Error('chunk failed');
+      return createElement(real.default, props);
+    },
+  };
+});
+const chipsGoneWrong = vi.hoisted(() => ({ now: false }));
 
 vi.mock('../../../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/api/client')>()),
@@ -5018,22 +5031,32 @@ describe('Item editing', () => {
     });
 
     /** The parts are fetched behind the form: an absence is only a finding once they have arrived and drawn what they would. */
-    const theFetchedPartsHaveSettled = async () => {
+    /**
+     * The parts are fetched behind the form: an absence is only a finding once
+     * they have arrived and drawn what they would. The chunks are awaited
+     * themselves (never a sleep), then a control or section that one of them
+     * draws is waited for, since a lazy part draws a render after its chunk.
+     */
+    const theFetchedPartsHaveSettled = async (signal: 'Split…' | 'the Conversation section') => {
       await Promise.all([
         import('../../../src/components/ItemFormEmail'),
         import('../../../src/components/ItemFormSplit'),
         import('../../../src/components/ItemFormConversation'),
       ]);
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      if (signal === 'Split…') await screen.findByRole('button', { name: 'Split…' });
+      else await screen.findByRole('region', { name: 'Conversation' });
     };
 
     it('offers neither Email… nor Split… for an Item finished with', async () => {
       aMailbox();
+      held.conversations = [followed()];
       await theForm(anItem({ completedAt: '2026-11-01T10:00:00.000Z' }));
 
-      await waitFor(() => expect(screen.getByRole('button', { name: '+ Attach' })).toBeVisible());
-      await theFetchedPartsHaveSettled();
+      // The Conversation section is drawn by the chunk that once held Reply…, so its arrival is the signal.
+      await theFetchedPartsHaveSettled('the Conversation section');
+      expect(screen.getByRole('button', { name: '+ Attach' })).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Split…' })).toBeNull();
     });
 
@@ -5041,7 +5064,7 @@ describe('Item editing', () => {
       held.mailboxes = [];
       await theForm();
 
-      await theFetchedPartsHaveSettled();
+      await theFetchedPartsHaveSettled('Split…');
       expect(await onTheLine()).toEqual(['Wait for reply…', '+ Attach', 'Split…']);
     });
 
@@ -5134,6 +5157,42 @@ describe('Item editing', () => {
         // The conversation says so in the button's place; a second press would be dropped.
         expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
       });
+    });
+
+    it('offers one Split… and one Reply… where a phone page’s chips could not load, and takes them while a save is in flight', async () => {
+      aMailbox();
+      held.conversations = [followed()];
+      chipsGoneWrong.now = true;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await atPhoneWidth(390, async () => {
+          const user = await thePhonePage();
+          await user.click(screen.getByRole('button', { name: 'Edit' }));
+          expect(await screen.findByText('The fields could not load. Reload Cockpit to try again.')).toBeVisible();
+
+          const section = within(await screen.findByRole('region', { name: 'Conversation' }));
+          expect(await section.findByRole('button', { name: 'Reply…' })).toBeEnabled();
+          expect(screen.getAllByRole('button', { name: 'Split…' })).toHaveLength(1);
+          expect(screen.getAllByRole('button', { name: /^Reply…$/ })).toHaveLength(1);
+
+          let letItLand: (() => void) | undefined;
+          held.send.mockImplementation(
+            () =>
+              new Promise((settle) => {
+                letItLand = () => settle({ ok: true as const, applied: true });
+              }),
+          );
+          await user.type(screen.getByLabelText('Title'), ' more');
+          await user.click(screen.getByRole('button', { name: 'Save' }));
+
+          await waitFor(() => expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled());
+          expect(section.getByRole('button', { name: 'Reply…' })).toBeDisabled();
+          letItLand?.();
+        });
+      } finally {
+        chipsGoneWrong.now = false;
+        vi.mocked(console.error).mockRestore();
+      }
     });
 
     describe('on a phone’s page', () => {

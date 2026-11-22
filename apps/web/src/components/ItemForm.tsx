@@ -2448,9 +2448,9 @@ function TheForm({
                       </div>
 
                       {/* *Split…* is on the fields line and among the chips; a read-only phone page has neither, nor has a page whose chips could not load, so it sits under the words it takes apart (issues 1828 and 1935). */}
-                      {(readView || chipsFailed) && item && !item.completedAt && (
+                      {(readView || (onAPage && chipsFailed)) && item && !item.completedAt && (
                         <Suspense fallback={null}>
-                          <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={headerButtonClass} />
+                          <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={headerButtonClass} disabled={saving} />
                         </Suspense>
                       )}
 
@@ -2468,7 +2468,8 @@ function TheForm({
                           mailboxes={data?.mailboxes}
                           sourceNames={data?.sourceNames}
                           phoneLinks={data?.phoneLinks}
-                          withButton={readView || chipsFailed}
+                          withButton={readView || (onAPage && chipsFailed)}
+                          disabled={saving}
                         />
                       </Suspense>
 

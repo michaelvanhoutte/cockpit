@@ -13,7 +13,7 @@ import { EmailButton } from './EmailButton';
  * the conversation an Item follows in its form", issue 1706), *Draft started*
  * from a click on *Email…* or *Reply…* on. At a desk and while editing on a
  * phone those buttons are on the fields line (`ItemFormEmail`, issue 1935);
- * only a read-only phone page keeps **Reply…** by the conversation, or
+ * only a read-only phone page, or one whose chips could not load, keeps **Reply…** by the conversation, or
  * **Email…** where the Item follows none ("Email… makes a Gmail draft the Item
  * then follows", issue 1708). Fetched the first time a form is opened, apart
  * from the initial bundle; nothing where the Item follows no conversation and
@@ -28,6 +28,7 @@ export function ItemFormConversation({
   sourceNames,
   phoneLinks,
   withButton,
+  disabled = false,
 }: {
   item: Item | undefined;
   itemId: string;
@@ -36,8 +37,10 @@ export function ItemFormConversation({
   mailboxes: readonly Mailbox[] | undefined;
   sourceNames: SourceNames;
   phoneLinks?: PhoneLinks;
-  /** *Email…* or *Reply…* by the conversation: only a read-only phone page, which has no fields line to hold it. */
+  /** *Email…* or *Reply…* by the conversation: only a read-only phone page, or one whose chips could not load, which have no fields line to hold it. */
   withButton: boolean;
+  /** A save is in flight. */
+  disabled?: boolean;
 }) {
   const queryClient = useQueryClient();
   const offerToUndo = useUndo();
@@ -59,14 +62,14 @@ export function ItemFormConversation({
         phoneLinks={phoneLinksOnThisDevice(phoneLinks)}
         // Reply… in a followed conversation, or Email… again on one a click
         // left starting, which only a new draft mends.
-        reply={entry && held && <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} />}
+        reply={entry && held && <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} disabled={disabled} />}
       />
     );
   }
   // An Item following nothing offers Email… where the section would be.
   return entry ? (
     <div className="flex justify-end">
-      <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} />
+      <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} disabled={disabled} />
     </div>
   ) : null;
 }

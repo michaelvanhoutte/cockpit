@@ -38,8 +38,8 @@ export default function ItemFormEmail({
   const offerToUndo = useUndo();
   const draftingAt = useDraftStarting(itemId);
   const held = conversationOf(conversations, itemId);
-  // A click replaces the button with the conversation's *Draft started*, as it did there; a second press would be dropped.
-  if (draftingAt && !held?.draftStarted) return null;
+  // A click replaces the button with the conversation's *Draft started*, as it did there; while a draft is starting a second press is dropped.
+  if (draftingAt) return null;
   const entry = item && !item.completedAt ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
   if (!entry) return null;
   return (
