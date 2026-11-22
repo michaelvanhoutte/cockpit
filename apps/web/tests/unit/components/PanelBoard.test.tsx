@@ -2130,7 +2130,7 @@ describe('Panels', () => {
       expect(sentNames(mutate)).toEqual(['set_panel_sort']);
     });
 
-    it('marks a tab that is not shown and stops Save, with its reason, until it is fixed', async () => {
+    it('marks a tab that stops Save, shown or not, with its reason, until it is fixed', async () => {
       const { user } = showBoard();
       const form = await openSettings(user, 'Project Falcon', 'Stages');
       await user.click(within(form).getByRole('radio', { name: 'Its own stages' }));
@@ -2142,11 +2142,14 @@ describe('Panels', () => {
       expect(stages).toHaveAccessibleDescription('Stages: Every stage needs a name.');
       expect(within(form).getByText('Stages: Every stage needs a name.')).toBeVisible();
       expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(stages.querySelector('[data-problem-mark]')).not.toBeNull();
 
       await user.click(stages);
+      expect(stages.querySelector('[data-problem-mark]')).not.toBeNull();
       await user.type(within(form).getByRole('textbox', { name: 'Stage 1' }), 'Applied');
 
       expect(stages).not.toHaveAccessibleDescription();
+      expect(stages.querySelector('[data-problem-mark]')).toBeNull();
       expect(within(form).queryByText(/Every stage needs a name/)).toBeNull();
       expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
     });

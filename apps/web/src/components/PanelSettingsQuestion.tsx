@@ -107,16 +107,10 @@ function PanelSettingsQuestion({
   /** The Workspace's stage lists. */
   stageLists?: readonly StageList[] | undefined;
 }) {
-  // Every field is compared with what it was when the form opened, not with the
-  // Panel now, which the board keeps live: a field another tab changed
-  // meanwhile is not sent back over.
-  const [opened] = useState(() => ({
-    name: panel.name,
-    neverPropose: panel.neverPropose,
-    readOnly: panel.readOnly,
-    rich: panel.format === 'rich',
-    columns: panel.columns,
-  }));
+  // Every field, stages, sort and colour included, is compared with the Panel as
+  // the form opened on it, not the Panel now, which the board keeps live: a
+  // field another tab changed meanwhile is not sent back over.
+  const [opened] = useState(panel);
   const [name, setName] = useState(panel.name);
   const [suggest, setSuggest] = useState(!panel.neverPropose);
   const [readOnly, setReadOnly] = useState(panel.readOnly);
@@ -125,8 +119,6 @@ function PanelSettingsQuestion({
   const [columnWidth, setColumnWidth] = useState<PanelColumns>(panel.columns ?? 'medium');
   const [stagesOpened] = useState(() => stagesAtOpen(panel, panelsInWorkspace, stageLists));
   const [stages, setStages] = useState(stagesOpened);
-  // Sort and colour are compared with what they were when the form opened, not
-  // with the Panel now, so one another tab changed meanwhile is not sent back.
   const [sortOpened] = useState(() => sortAtOpen(panel));
   const [sort, setSort] = useState(sortOpened);
   const [colourOpened] = useState<Swatch | null>(panel.colour ?? null);
@@ -159,10 +151,10 @@ function PanelSettingsQuestion({
     if (trimmed !== opened.name) changes.name = trimmed;
     if (items && suggest === opened.neverPropose) changes.neverPropose = !suggest;
     if (text && readOnly !== opened.readOnly) changes.readOnly = readOnly;
-    if (text && rich !== opened.rich) changes.format = rich ? 'rich' : 'plain';
+    if (text && rich !== (opened.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
     if (!text && columns !== opened.columns) changes.columns = columns;
-    const stagesNow = stagesEdited ? stagesChange(stages, panel, panelsInWorkspace, stageLists) : undefined;
+    const stagesNow = stagesEdited ? stagesChange(stages, opened, panelsInWorkspace, stageLists) : undefined;
     if (stagesNow) changes.stages = stagesNow;
     if (sortEdited) changes.sort = sortOfState(sort);
     if (colour !== colourOpened) changes.colour = colour;
