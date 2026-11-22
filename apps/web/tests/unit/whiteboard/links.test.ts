@@ -15,7 +15,7 @@ const LEADS_TO: LineKind = { id: fixedLineKindId('ws', 'leads_to'), name: 'Leads
 const RELATED: LineKind = { id: fixedLineKindId('ws', 'related'), name: 'Related', style: 'solid', colour: 'grey', arrow: false, role: 'related' };
 const KINDS = [LEADS_TO, RELATED];
 
-const aCard = (itemId: string): BoardCard => ({ id: `card-${itemId}`, dashboardId: 'dash', itemId, boxId: null, x: 0, y: 0 });
+const aCard = (itemId: string): BoardCard => ({ id: `card-${itemId}`, panelId: 'board', itemId, boxId: null, x: 0, y: 0 });
 const aLink = (fromItemId: string, toItemId: string, kindId = LEADS_TO.id): ItemLink => ({ id: `${fromItemId}-${toItemId}`, fromItemId, toItemId, kindId, label: null });
 const nothingUnfolded = () => [];
 
@@ -90,9 +90,9 @@ describe('Whiteboard', () => {
     });
 
     it('draws a free line on its board and its label once typed', () => {
-      const drawn = boardDrawnAhead(aSnapshot(), { name: 'draw_line', payload: { ...envelope, lineId: 'line', dashboardId: 'dash', x1: 0, y1: 0, x2: 100, y2: 40, label: '' } });
+      const drawn = boardDrawnAhead(aSnapshot(), { name: 'draw_line', payload: { ...envelope, lineId: 'line', panelId: 'board', x1: 0, y1: 0, x2: 100, y2: 40, label: '' } });
       const labelled = boardDrawnAhead(drawn, { name: 'set_line_label', payload: { ...envelope, lineId: 'line', label: 'Act two' } });
-      expect(labelled.whiteboards!.lines).toEqual([{ id: 'line', dashboardId: 'dash', x1: 0, y1: 0, x2: 100, y2: 40, label: 'Act two' }]);
+      expect(labelled.whiteboards!.lines).toEqual([{ id: 'line', panelId: 'board', x1: 0, y1: 0, x2: 100, y2: 40, label: 'Act two' }]);
     });
   });
 });

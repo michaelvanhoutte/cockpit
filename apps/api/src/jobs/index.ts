@@ -8,6 +8,7 @@ import {
   enqueueCleanUp,
   enqueueReadingItsMeaning,
   enqueueProposalForClaude,
+  enqueueStoryRewrite,
   enrichmentJobSchema,
   proposeForClaude,
   readWhatANoteMeans,
@@ -285,11 +286,16 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
     case 'guest-arrival':
       return captureGuestArrival(env, job);
     case 'check-a-pulled-connection':
-      return checkPulledConnection(env, job, async (accountName, itemId, connectorId) => {
-        await enqueueCleanUp(env, accountName, itemId, `connector:${connectorId}`);
-        await enqueueReadingItsMeaning(env, accountName, itemId, `connector:${connectorId}`);
-        await enqueueProposalForClaude(env, accountName, itemId, `connector:${connectorId}`);
-      });
+      return checkPulledConnection(
+        env,
+        job,
+        async (accountName, itemId, connectorId) => {
+          await enqueueCleanUp(env, accountName, itemId, `connector:${connectorId}`);
+          await enqueueReadingItsMeaning(env, accountName, itemId, `connector:${connectorId}`);
+          await enqueueProposalForClaude(env, accountName, itemId, `connector:${connectorId}`);
+        },
+        (accountName, itemId) => enqueueStoryRewrite(env, accountName, itemId),
+      );
   }
 }
 

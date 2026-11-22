@@ -616,6 +616,8 @@ export interface GmailTurn {
   readonly from: string | null;
   readonly at: string;
   readonly excerpt: string;
+  /** The Subject header on one line, cut as a title is; absent where it has none (issue 1926). */
+  readonly subject?: string;
 }
 
 /**
@@ -631,11 +633,13 @@ export function turnFrom(message: unknown): GmailTurn | null {
   if (labels.includes(DRAFT) || labels.some((label) => AWAY.includes(label as string))) return null;
   const at = sentAt(held);
   if (at <= 0) return null;
+  const subject = cutTo(oneLine(headerOf(held.payload, 'Subject') ?? ''), TITLE_LENGTH);
   return {
     by: labels.includes(SENT) ? 'you' : 'them',
     from: senderIn(headerOf(held.payload, 'From')),
     at: new Date(at).toISOString(),
     excerpt: excerptOf(held),
+    ...(subject ? { subject } : {}),
   };
 }
 

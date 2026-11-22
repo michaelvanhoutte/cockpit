@@ -2,8 +2,8 @@ import { itemLabel, panelTakesItems, type WorkspaceSnapshot } from '@cockpit/sha
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
 
 /**
- * Where a Dashboard's whiteboard draws its boxes and cards ("Brainstorming:
- * give every Dashboard a whiteboard of its own", issue 1829), worked out from
+ * Where a whiteboard Panel draws its boxes and cards ("Brainstorming: give
+ * every Dashboard a whiteboard of its own", issue 1829; issue 1917), worked out from
  * the Workspace's read alone. A card or box inside a box is placed relative to
  * that box's top left corner, as the board library nests them too.
  */
@@ -24,10 +24,10 @@ export interface Board {
   lines: BoardLine[];
 }
 
-/** One Dashboard's boxes, parents before what they hold, its cards and its free lines. A box naming a parent not on the board sits on open space. */
-export function boardOf(snapshot: WorkspaceSnapshot | undefined, dashboardId: string): Board {
+/** One whiteboard Panel's boxes, parents before what they hold, its cards and its free lines. A box naming a parent not on the board sits on open space. */
+export function boardOf(snapshot: WorkspaceSnapshot | undefined, panelId: string): Board {
   const all = snapshot?.whiteboards;
-  const boxes = (all?.boxes ?? []).filter((box) => box.dashboardId === dashboardId);
+  const boxes = (all?.boxes ?? []).filter((box) => box.panelId === panelId);
   const ids = new Set(boxes.map((box) => box.id));
   const placed = boxes.map((box) => (box.parentBoxId && !ids.has(box.parentBoxId) ? { ...box, parentBoxId: null } : box));
   const depth = (box: BoardBox) => {
@@ -36,10 +36,35 @@ export function boardOf(snapshot: WorkspaceSnapshot | undefined, dashboardId: st
     return d;
   };
   const cards = (all?.cards ?? [])
-    .filter((card) => card.dashboardId === dashboardId)
+    .filter((card) => card.panelId === panelId)
     .map((card) => (card.boxId && !ids.has(card.boxId) ? { ...card, boxId: null } : card));
-  const lines = (all?.lines ?? []).filter((line) => line.dashboardId === dashboardId);
+  const lines = (all?.lines ?? []).filter((line) => line.panelId === panelId);
   return { boxes: [...placed].sort((a, b) => depth(a) - depth(b)), cards, lines };
+}
+
+/** A rectangle on the board itself. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * What a whiteboard Panel's picture is fitted to ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917):
+ * the cards and boxes drawn (`drawn`, null where there are none) and every free line's two ends,
+ * at least a point wide. Null for a board with nothing on it.
+ */
+export function pictureBounds(drawn: Rect | null, lines: readonly BoardLine[]): Rect | null {
+  let [left, top, right, bottom] = drawn ? [drawn.x, drawn.y, drawn.x + drawn.width, drawn.y + drawn.height] : [Infinity, Infinity, -Infinity, -Infinity];
+  for (const line of lines) {
+    left = Math.min(left, line.x1, line.x2);
+    top = Math.min(top, line.y1, line.y2);
+    right = Math.max(right, line.x1, line.x2);
+    bottom = Math.max(bottom, line.y1, line.y2);
+  }
+  if (left === Infinity) return null;
+  return { x: left, y: top, width: Math.max(right - left, 1), height: Math.max(bottom - top, 1) };
 }
 
 /** A box's top left corner on the board itself, adding up the boxes it sits in. */

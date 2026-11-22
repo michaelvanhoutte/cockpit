@@ -2,11 +2,12 @@ import { z } from 'zod';
 import { swatchSchema } from './swatches.js';
 
 /**
- * A Dashboard's whiteboard ("Brainstorming: give every Dashboard a whiteboard
- * of its own", issue 1829): boxes you draw and cards you place, each one row of
- * its own, never a Panel and never an Item. A card is one Item placed on one
- * Dashboard's board, at most once; placing it files nothing and filing places
- * nothing.
+ * A whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own",
+ * issue 1829), which is a Panel of its own kind ("Whiteboard Panels: the
+ * whiteboard is a pane every Dashboard carries…", issue 1917): boxes you draw
+ * and cards you place, each one row of its own belonging to that Panel, never
+ * an Item. A card is one Item placed on one whiteboard Panel, at most once;
+ * placing it files nothing and filing places nothing.
  *
  * **Positions are in board units, as the board draws them.** A card or box
  * inside a box is placed relative to that box's top left corner; on open space,
@@ -24,20 +25,21 @@ export const boxSizeSchema = z.number().positive().max(BOARD_EXTENT);
 export const boxLabelSchema = z.string().trim().max(BOX_LABEL_MAX_LENGTH);
 
 /**
- * How a Dashboard is laid out, chosen from the four icons in its bar: its Panels
- * alone, Panels and whiteboard side by side or stacked, or the whiteboard alone.
- * Null, a Dashboard never switched, draws `panels`.
+ * How a Dashboard was laid out by the four icons in its bar, before a
+ * whiteboard was a Panel (issue 1829). No release reads or writes it now: only
+ * `set_dashboard_view` from a tab of the release before names it, and is
+ * refused (issue 1917).
  */
 export const DASHBOARD_VIEWS = ['panels', 'side', 'stacked', 'board'] as const;
 export type DashboardView = (typeof DASHBOARD_VIEWS)[number];
 export const dashboardViewSchema = z.enum(DASHBOARD_VIEWS);
-/** The divider's place between the two panes, as the Panels pane's share of the width or height; null draws 0.4. */
-export const DEFAULT_SPLIT_SHARE = 0.4;
+/** Where the divider between the two panes was let go, which only a refused `set_dashboard_split` names now (issue 1917). */
 export const splitShareSchema = z.number().min(0).max(1);
 
 export const boardBoxSchema = z.object({
   id: z.string(),
-  dashboardId: z.string(),
+  /** The whiteboard Panel it is drawn on (issue 1917). */
+  panelId: z.string(),
   /** The box it sits inside, to any depth; null on open space. */
   parentBoxId: z.string().nullable(),
   label: z.string(),
@@ -52,7 +54,8 @@ export type BoardBox = z.infer<typeof boardBoxSchema>;
 
 export const boardCardSchema = z.object({
   id: z.string(),
-  dashboardId: z.string(),
+  /** The whiteboard Panel it is placed on (issue 1917). */
+  panelId: z.string(),
   itemId: z.string(),
   /** The one box it sits in; null on open space. */
   boxId: z.string().nullable(),
@@ -61,7 +64,11 @@ export const boardCardSchema = z.object({
 });
 export type BoardCard = z.infer<typeof boardCardSchema>;
 
-/** A Dashboard's chosen layout and divider, for each Dashboard that has either. */
+/**
+ * A Dashboard's chosen layout and divider, which the read carries none of now
+ * (issue 1917): `layouts` is sent empty for one release, for a tab of the
+ * release before that still reads it.
+ */
 export const dashboardLayoutSchema = z.object({
   dashboardId: z.string(),
   view: dashboardViewSchema.nullable(),
@@ -72,8 +79,8 @@ export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>;
 /**
  * The answer, with status 409, to a change that would send an Item with cards
  * to the Inbox without `takeCardsOff` (an Item in the Inbox is never on a
- * whiteboard): every such Item, and each card it has, with the Dashboard it is
- * on. Nothing was changed. Sent again with `takeCardsOff: true`, the change
+ * whiteboard): every such Item, and each card it has, with the whiteboard
+ * Panel it is on and that Panel's Dashboard. Nothing was changed. Sent again with `takeCardsOff: true`, the change
  * takes those cards off in the same step, and `put_cards_back` with their ids
  * is its Undo's other half.
  */
@@ -83,12 +90,18 @@ export const onWhiteboardsRefusalSchema = z.object({
     z.object({
       itemId: z.string(),
       title: z.string(),
-      cards: z.array(z.object({ cardId: z.string(), dashboardId: z.string(), dashboardName: z.string() })),
+      cards: z.array(z.object({ cardId: z.string(), dashboardId: z.string(), dashboardName: z.string(), panelName: z.string() })),
     }),
   ),
 });
 export type OnWhiteboardsRefusal = z.infer<typeof onWhiteboardsRefusalSchema>;
 export type ItemOnWhiteboards = OnWhiteboardsRefusal['onWhiteboards'][number];
+
+/** Where an Item's cards are, for the question about them: *the whiteboard Plan of Job search*, or *the whiteboards Plan of Job search, Ideas of Novel*. */
+export function whereTheCardsAre(cards: ItemOnWhiteboards['cards']): string {
+  const places = [...new Set(cards.map((card) => `${card.panelName} of ${card.dashboardName}`))];
+  return `the whiteboard${places.length === 1 ? '' : 's'} ${places.join(', ')}`;
+}
 
 /**
  * Links between Items, their line kinds, and free lines ("Brainstorming: the
@@ -100,8 +113,8 @@ export type ItemOnWhiteboards = OnWhiteboardsRefusal['onWhiteboards'][number];
  * none. *Leads to* and *Related* are every Workspace's, can't be renamed or
  * deleted, and have an id made from the Workspace's (`fixedLineKindId`), so a
  * Workspace has them before anything is written. A link whose kind was deleted
- * is *Related*. **A free line** is drawn between two points of one Dashboard's
- * board, with an optional label, and belongs to that board alone.
+ * is *Related*. **A free line** is drawn between two points of one whiteboard
+ * Panel's board, with an optional label, and belongs to that board alone.
  */
 export const LINE_STYLES = ['solid', 'dashed', 'dotted', 'double'] as const;
 export type LineStyle = (typeof LINE_STYLES)[number];
@@ -158,7 +171,8 @@ export type ItemLink = z.infer<typeof itemLinkSchema>;
 
 export const boardLineSchema = z.object({
   id: z.string(),
-  dashboardId: z.string(),
+  /** The whiteboard Panel it is drawn on (issue 1917). */
+  panelId: z.string(),
   x1: z.number(),
   y1: z.number(),
   x2: z.number(),
@@ -169,12 +183,12 @@ export type BoardLine = z.infer<typeof boardLineSchema>;
 
 /**
  * Every whiteboard of a Workspace, as its read carries them (`whiteboards`):
- * the live boxes, cards and free lines of each of its live Dashboards, and the
- * layout of each Dashboard that chose one. The Items the cards name are in the
+ * the live boxes, cards and free lines of each live whiteboard Panel on a live
+ * Dashboard (issue 1917), and `layouts` empty. The Items the cards name are in the
  * read's `items` whatever their status, a finished one included, so a card is
  * always drawn from the Item's own row; a dismissed Item has no card. Every
- * card of an Item is on a Dashboard of its own Workspace, so *On whiteboards*
- * is read from here too. The links are those touching the Items the read
+ * card of an Item is on a whiteboard Panel of its own Workspace, so *On
+ * whiteboards* is read from here too. The links are those touching the Items the read
  * carries, between two Items neither dismissed, and the kinds are the
  * Workspace's, *Leads to* and *Related* first.
  */

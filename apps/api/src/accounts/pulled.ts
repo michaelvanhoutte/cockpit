@@ -633,6 +633,11 @@ function followTheConversation(
   );
 }
 
+/** A turn's subject as a title is cut: on one line, as long as a title may be; empty where it has none. */
+function subjectOf(turn: ConversationTurn): string {
+  return cutTo((turn.subject ?? '').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim(), TITLE_LENGTH);
+}
+
 /** `cutTo`, which never splits a character in two, passing a missing text through. */
 function cut<T extends string | null>(text: T, limit: number): T {
   return (text === null ? null : cutTo(text, limit)) as T;
@@ -683,6 +688,7 @@ export function recordPulledTurn(
   if (!holds) return 'disconnected';
   const followed = followedBy(db, accountName, holds, turn.conversationId).get();
   if (!followed) return 'not followed';
+  const subject = subjectOf(turn);
   runCommand(
     db,
     accountName,
@@ -707,6 +713,8 @@ export function recordPulledTurn(
       ...(turn.link && turn.link.length <= LINK_LENGTH ? { link: turn.link } : {}),
       // Whether anyone but you is on it, where the connector says (issue 1760).
       ...(turn.othersOnIt !== undefined ? { othersOnIt: turn.othersOnIt } : {}),
+      // Its subject, which titles a child made for the draft this message sends (issue 1926).
+      ...(subject ? { subject } : {}),
     },
     { fromTheSource: true },
   );
@@ -749,14 +757,14 @@ export function reportPulledDraftGone(
   draft: { conversationId: string; draftId: string },
   commandId: string,
   at: string,
-): 'dropped' | 'not waited on' | 'disconnected' {
+): { answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] } {
   const holds = runHolds(db, accountName, sourceAccountId, runId);
-  if (!holds) return 'disconnected';
+  if (!holds) return { answer: 'disconnected', rewriteStoryOf: [] };
   const waiting = followedBy(db, accountName, holds, draft.conversationId)
     .all()
     .find((row) => row.draftId === draft.draftId);
-  if (!waiting) return 'not waited on';
-  runCommand(
+  if (!waiting) return { answer: 'not waited on', rewriteStoryOf: [] };
+  const dropped = runCommand(
     db,
     accountName,
     'drop_draft',
@@ -772,7 +780,8 @@ export function reportPulledDraftGone(
     },
     { fromTheSource: true },
   );
-  return 'dropped';
+  // An Item made for the draft is dismissed with it, which leaves its parent: the parents whose story is Claude's to write again.
+  return { answer: 'dropped', rewriteStoryOf: dropped.rewriteStoryOf ?? [] };
 }
 
 /** The links checked for an Item no connection to a mailbox brought in (`followedBy`). */

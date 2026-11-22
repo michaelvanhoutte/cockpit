@@ -171,7 +171,7 @@ Following the category is per message, as before.
   case; a run keeps the ones it has seen in its state (`sendsFrom`, at most 20),
   since the alias's copy and its Sent Items copy need not be in one read. Each
   turn also says whether anyone else is on it: a sender, To or Cc that is not
-  you or the alias (`othersOnIt`). Bcc is never on a copy received. Drafts and Deleted Items
+  you or the alias (`othersOnIt`), and carries its `subject` (asked in the same fields, on one line, cut as a title is, absent where empty). Bcc is never on a copy received. Drafts and Deleted Items
   are not turns. Nothing is read while no Item follows a conversation. A read
   cut short by the call budget keeps the time of the last message reported and
   answers that there is more to do; a complete one restarts five minutes

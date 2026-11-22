@@ -48,15 +48,18 @@ export const unmergeItemsSchema = commandEnvelopeSchema
 export type UnmergeItemsCommand = z.infer<typeof unmergeItemsSchema>;
 
 /**
- * Combine made from a Dashboard ("Brainstorming: cards on the whiteboard can't
- * be nested, combined or moved between boxes", issue 1830): the Dashboard's
- * whiteboard and the id the new parent's card is made with. Where the first
- * Item has a card on that board, the new parent gets a card at its spot, in its
- * box, and the cards of the Items it now holds come off that board, since the
- * parent's card unfolds to them; where the first has none, or the parent lands
- * in the Inbox, which no board holds, nothing is placed.
+ * Combine made from an opened whiteboard ("Brainstorming: cards on the
+ * whiteboard can't be nested, combined or moved between boxes", issue 1830):
+ * the whiteboard Panel and the id the new parent's card is made with. Where the
+ * first Item has a card on that board, the new parent gets a card at its spot,
+ * in its box, and the cards of the Items it now holds come off that board,
+ * since the parent's card unfolds to them; where the first has none, or the
+ * parent lands in the Inbox, which no board holds, nothing is placed. A tab of
+ * the release before names the Dashboard instead of the Panel, and nothing is
+ * placed for it ("Whiteboard Panels: the whiteboard is a pane every Dashboard
+ * carries…", issue 1917).
  */
-const onBoardSchema = z.object({ dashboardId: z.string().min(1), cardId: z.uuid() });
+const onBoardSchema = z.object({ panelId: z.uuid().optional(), dashboardId: z.string().optional(), cardId: z.uuid() });
 
 /**
  * combine_under_new_parent — **Combine ▸ Combine under a new parent** (issue

@@ -7,6 +7,8 @@ import {
   itemStatus,
   orderAfterColumnDrop,
   pickForColumn,
+  pickOf,
+  stillOpen,
   uuidv7,
 } from '@cockpit/shared';
 import type { BoardColumn, Item, Panel, PanelContents, StageGroup, StatusPick, StatusState } from '@cockpit/shared';
@@ -20,7 +22,11 @@ import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { browserStore } from '../lastVisited';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
 import { useCoarsePointer } from '../selection';
-import { ItemList } from './ItemList';
+import { ITEM_BEING_DRAGGED } from '../dropAt';
+import { countedItems, type AndThen } from '../filingSeveral';
+import { itemInTheAir, landItem, parentLiftedFrom, selectionCarried, selectionCarriedAcross } from '../itemInTheAir';
+import { endSelection, pickedNow } from '../selection';
+import { ItemList, type ArrangedDrops } from './ItemList';
 import { useUndo } from '../undo';
 
 /**
@@ -37,11 +43,18 @@ import { useUndo } from '../undo';
  * `ItemRow` in the board's frame (`arranged`), so its menu, picking, swipe and
  * keys are the row's, and the board adds the columns and its own drag.
  *
- * **Dragging a card onto a column sends the change that column means** -
+ * **A card is dragged as a row is, and the columns are where it can also land**
+ * ("Board view: a card only drags between its own board's columns", issue
+ * 1930): onto another Panel or a Dashboard's tab it is moved, onto another card
+ * or row it goes inside that Item, and a picked card carries the selection. Onto
+ * a column of its own board it sends the change that column means -
  * `set_started` with or without a stage, `set_started` off, or `set_done` - the
- * commands every other Status choice sends (`fieldWrites`), drawn at once. A
- * card dropped among its own column's cards reorders the Panel, as a row dragged
- * in a list does, and only where the Panel is in manual order.
+ * commands every other Status choice sends (`fieldWrites`), drawn at once. Onto
+ * a column of another board, or from a list's row, it is moved here by the
+ * list's own filing and then takes the column's change, each queued behind its
+ * move, with one Undo for both. A card dropped among its own column's cards
+ * reorders the Panel, as a row dragged in a list does, and only where the Panel
+ * is in manual order.
  *
  * **A board with no room for its columns is drawn one column at a time**
  * ("Board view: a board in a narrow Panel or on a phone has no room for its
@@ -64,10 +77,15 @@ export const BOARD_COLUMN_MIN_WIDTH = 160;
 const BOARD_GAP = 12;
 const BOARD_PADDING = 12;
 
-/** The type a dragged card is carried under: its own, so no list or Panel mistakes it for a row. */
-const CARD_BEING_DRAGGED = 'application/x-cockpit-card';
-/** The card in the air and the Panel it is on, since a drag's data cannot be read until it is dropped. */
-let inTheAir: { itemId: string; panelId: string } | null = null;
+/** The Items a drag in the air carries: the selection it is the grabbed one of, or the one. */
+function carriedNow(): string[] {
+  const one = itemInTheAir();
+  const selection = selectionCarried();
+  return one === null ? [] : selection?.ids.includes(one) ? [...selection.ids] : [one];
+}
+
+/** That a drag is of rows, which is what a card is. */
+const isRows = (event: React.DragEvent<HTMLElement>) => event.dataTransfer.types.includes(ITEM_BEING_DRAGGED);
 
 const COLUMN_HEAD =
   'flex items-baseline gap-1.5 border-b-2 border-accent/25 px-1 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-accent-deep';
@@ -104,6 +122,14 @@ export default function StageBoard({
   const latest = useLatestSnapshot();
   const offerToUndo = useUndo();
   const [over, setOver] = useState<{ key: string; at: number | null } | null>(null);
+  /** What the list hands its board to take a drop with (`arranged`), read by the drops below. */
+  const drops = useRef<ArrangedDrops | null>(null);
+  // The drag ends with no drop, or with one the source row is not there to hear of: no column stays outlined.
+  useEffect(() => {
+    const clear = () => setOver(null);
+    document.addEventListener('dragend', clear);
+    return () => document.removeEventListener('dragend', clear);
+  }, []);
   const now = Date.now();
   /** What was finished in the last day that the Panel would show, narrowed as `rows` is. */
   const finished = finishedRows(panel, contents, now, DONE_COLUMN_MS);
@@ -154,14 +180,16 @@ export default function StageBoard({
     itemId,
   });
 
+  const stateOf = (item: Item): StatusState => ({
+    status: itemStatus(item),
+    started: item.startedAt !== null,
+    waiting: item.waitingSince !== null,
+    stage: item.stageId,
+  });
+
   /** A card dropped on a column other than its own, or given a Status where there is no drag: the change that choice means. */
   const moveTo = (item: Item, pick: StatusPick, name: string) => {
-    const from: StatusState = {
-      status: itemStatus(item),
-      started: item.startedAt !== null,
-      waiting: item.waitingSince !== null,
-      stage: item.stageId,
-    };
+    const from = stateOf(item);
     const writes = fieldWrites('status', envelopeFor(item.id), pick, from, deviceTimeZone() ?? 'UTC');
     if (writes.length === 0) return;
     // Done ends the open run on the server; the Undo names it, to have it back.
@@ -191,6 +219,50 @@ export default function StageBoard({
       });
     }
   };
+
+  /**
+   * What an Item moved here by a drop takes from the column it landed in, queued behind its own move: not sent if the move
+   * was refused, and said as its own when it alone was ("Board view: a card only drags between its own board's columns",
+   * issue 1930). Its `back` puts the status or stage as it was, for the Undo of the move.
+   */
+  const takesColumn =
+    (column: BoardColumn): AndThen =>
+    (item, moved) => {
+      const pick = pickForColumn(column)!;
+      const from = stateOf(item);
+      const zone = deviceTimeZone() ?? 'UTC';
+      const writes = fieldWrites('status', envelopeFor(item.id), pick, from, zone);
+      if (writes.length === 0) return null;
+      const endedRunId = pick === 'done' ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
+      const sent = writes.map((write) => send(write.command, moved));
+      Promise.all(sent).catch(async (failure: unknown) => {
+        // A refused move is said once, by the filing; this is the Item on its new Panel in its old column.
+        if (await moved.then(() => true, () => false)) {
+          offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${column.name}. ${whyNotDone(failure)}` });
+        }
+      });
+      const answered = Promise.allSettled(sent);
+      return {
+        landed: answered.then((results) => results.some((result) => result.status === 'fulfilled')),
+        // Only what was sent and answered is put back: from where the last write that landed left the Item.
+        back: async () => {
+          const results = await answered;
+          const landed = results.findIndex((result) => result.status !== 'fulfilled');
+          const count = landed === -1 ? results.length : landed;
+          if (count === 0) return;
+          const now = writes[count - 1]!.held ?? from;
+          await Promise.all(
+            fieldWrites('status', envelopeFor(item.id), pickOf(from), now, zone).map((write) =>
+              send(
+                write.command.name === 'set_done' && !write.command.payload.done && endedRunId
+                  ? { ...write.command, payload: { ...write.command.payload, reopensRunId: endedRunId } }
+                  : write.command,
+              ),
+            ),
+          );
+        },
+      };
+    };
 
   /** A card dropped among its own column's cards on a Panel in manual order: the Panel's order changes. */
   const reorder = async (item: Item, column: BoardColumn, at: number) => {
@@ -234,54 +306,129 @@ export default function StageBoard({
    * `gapIn` counts, without the card in the air; -1 for the card in the air.
    */
   const gapBefore = (column: BoardColumn, at: number): number => {
-    const air = column.cards.findIndex((card) => card.item.id === inTheAir?.itemId);
+    const air = column.cards.findIndex((card) => card.item.id === itemInTheAir());
     if (air === at) return -1;
     return air !== -1 && at > air ? at - 1 : at;
   };
 
-  const dropOn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
-    const carried = inTheAir;
-    inTheAir = null;
-    setOver(null);
-    if (!carried || carried.panelId !== panel.id || column.kind === 'unsupported') return;
-    event.preventDefault();
-    const home = columns.find((one) => one.cards.some((card) => card.item.id === carried.itemId));
-    const item = home?.cards.find((card) => card.item.id === carried.itemId)?.item;
-    if (!home || !item) return;
-    if (home.key !== column.key) return moveTo(item, pickForColumn(column)!, column.name);
-    if (!reorderable || column.kind === 'done') return;
-    void reorder(item, column, gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, item.id));
+  const onBoard = (id: string) => columns.some((one) => one.cards.some((card) => card.item.id === id));
+  const columnOf = (id: string) => columns.find((one) => one.cards.some((card) => card.item.id === id));
+
+  /**
+   * Whether what is in the air may be let go on this column, and if it would change anything: nothing on Unsupported, which
+   * takes no drop, nor a child row dragged out of its parent (a list's to take), nor a row onto a Filter's board, which
+   * holds nothing of its own; and not what is already in the column, unless it is one card in a Panel in manual order,
+   * where it is a reorder.
+   */
+  const takesDrop = (column: BoardColumn): { ids: string[]; foreign: boolean; within: boolean } | null => {
+    const ids = carriedNow();
+    const grabbed = itemInTheAir();
+    if (ids.length === 0 || column.kind === 'unsupported' || (grabbed !== null && parentLiftedFrom(grabbed) !== null)) return null;
+    const open = new Set((data?.items ?? []).filter(stillOpen).map((item) => item.id));
+    // What comes from elsewhere has to be open: a finished card of another board is not filed here.
+    const foreign = ids.some((id) => !onBoard(id) && open.has(id));
+    if (!foreign && !ids.some(onBoard)) return null;
+    if (foreign && gathered) return null;
+    // Only what a drop would act on counts: a finished or unknown card of another board is neither moved nor in this column.
+    const acted = ids.filter((id) => onBoard(id) || open.has(id));
+    const within = ids.length === 1 && !foreign && column.cards.some((card) => card.item.id === ids[0]);
+    if (!foreign && acted.every((id) => column.cards.some((card) => card.item.id === id)) && !(within && reorderable && column.kind !== 'done')) return null;
+    return { ids, foreign, within };
   };
 
-  const overColumn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
-    if (!inTheAir || inTheAir.panelId !== panel.id || column.kind === 'unsupported') return;
-    const within = column.cards.some((card) => card.item.id === inTheAir!.itemId);
-    // Over its own column where a drop changes nothing (a sorted Panel's, Done): no promise of a move.
-    if (within && (!reorderable || column.kind === 'done')) return;
+  /** What is let go on a column: the cards of this board take its change, and what comes from elsewhere is moved here by the list's own filing and then takes it. */
+  const landOn = (column: BoardColumn, event: React.DragEvent<HTMLElement>, reorderAmong: HTMLElement | null) => {
+    setOver(null);
+    if (!isRows(event)) return;
+    const itemId = event.dataTransfer.getData(ITEM_BEING_DRAGGED);
+    if (!itemId || column.kind === 'unsupported') return;
+    const outOfParent = parentLiftedFrom(itemId) !== null;
+    // Read before the drop ends the drag: what is still picked when let go, not what was picked up.
+    const selection = selectionCarried();
+    const carrying = selection?.ids.includes(itemId) ? selection : null;
+    const picked = carrying ? pickedNow(carrying.scope) : null;
+    const ids = carrying ? carrying.ids.filter((id) => picked!.has(id)) : [itemId];
+    const across = selectionCarriedAcross() !== null;
+    const y = event.clientY;
+    landItem();
+    if (outOfParent) return;
     event.preventDefault();
+    event.stopPropagation();
+
+    const own = ids.flatMap((id) => {
+      const home = columnOf(id);
+      const item = home?.cards.find((card) => card.item.id === id)?.item;
+      return home && item ? [{ home, item }] : [];
+    });
+    if (own.length === 1 && ids.length === 1) {
+      const { home, item } = own[0]!;
+      if (home.key !== column.key) moveTo(item, pickForColumn(column)!, column.name);
+      else if (reorderAmong && reorderable && column.kind !== 'done') void reorder(item, column, gapIn(reorderAmong, y, item.id));
+      return;
+    }
+    // Several: the cards of this board take the column's change, and every Item of the drop is put back by one Undo.
+    const takes = own.flatMap(({ home, item }) => (home.key === column.key ? [] : (takesColumn(column)(item, Promise.resolve()) ?? [])));
+    const ownLanded = Promise.all(takes.map((one) => one.landed)).then((landed) => landed.filter(Boolean).length);
+    const putBack = () => Promise.all(takes.map((one) => one.back()));
+    /** The Undo for the cards of this board alone: kept only while one of them was answered, and putting back only those. */
+    const offerForOwn = () => {
+      if (takes.length === 0) return;
+      offerToUndo({
+        what: `${countedItems(takes.length, takes.length)} moved to ${column.name}`,
+        unlessRefused: ownLanded.then((landed) => {
+          if (landed === 0) throw new Error('every Item was refused');
+        }),
+        saidAfter: ownLanded.then((landed) => (landed > 0 && landed < takes.length ? { what: `${countedItems(landed, takes.length)} moved to ${column.name}` } : undefined)),
+        undo: putBack,
+      });
+    };
+
+    // From a list, or from another board: filed here at the top, as *Move to…* files, and then in the column.
+    const open = new Map((data?.items ?? []).filter(stillOpen).map((item) => [item.id, item]));
+    const coming = gathered ? [] : ids.filter((id) => !onBoard(id)).flatMap((id) => open.get(id) ?? []);
+    if (coming.length === 0) return offerForOwn();
+    void drops.current
+      ?.dropOnto(coming, panel.id, {
+        at: 0,
+        ...(carrying ? { scope: carrying.scope } : {}),
+        andThen: takesColumn(column),
+        ...(takes.length > 0 ? { also: { count: takes.length, landed: ownLanded, back: putBack } } : {}),
+      })
+      // The filing's offer covers the cards of this board too; where it made none (a filing already running, the code not loading, an Item that belongs to no Workspace yet), they are offered alone.
+      .then((kept) => {
+        if (!kept) offerForOwn();
+      })
+      .finally(() => {
+        // A selection that crossed to this Dashboard is over once it is answered ("Keep a dragged selection across the Dashboard switch its drag makes", issue 1218).
+        if (across && carrying) endSelection(carrying.scope);
+      });
+  };
+
+  const dropOn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) =>
+    landOn(column, event, event.currentTarget.querySelector<HTMLElement>('[data-cards]'));
+
+  const overColumn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
+    if (!isRows(event)) return;
+    const taking = takesDrop(column);
+    if (!taking) return;
+    event.preventDefault();
+    // Not on to the Panel underneath, which would take a row as a Panel reordered.
+    event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    const at =
-      within
-        ? gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, inTheAir.itemId)
-        : null;
+    const at = taking.within
+      ? gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, taking.ids[0]!)
+      : null;
     if (over?.key !== column.key || over.at !== at) setOver({ key: column.key, at });
   };
 
-  /** The card in the air let go on a tab: moved to that column, where it is not already. */
-  const dropOnTab = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
-    const carried = inTheAir;
-    inTheAir = null;
-    setOver(null);
-    if (!carried || carried.panelId !== panel.id || column.kind === 'unsupported') return;
-    event.preventDefault();
-    const home = columns.find((one) => one.cards.some((card) => card.item.id === carried.itemId));
-    const item = home?.cards.find((card) => card.item.id === carried.itemId)?.item;
-    if (home && item && home.key !== column.key) moveTo(item, pickForColumn(column)!, column.name);
-  };
+  /** What is in the air let go on a tab: the column's change, or the move here and then that. */
+  const dropOnTab = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => landOn(column, event, null);
   const overTab = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
-    // Not over the tab its own card is on, nor Unsupported, which takes no drop.
-    if (!inTheAir || inTheAir.panelId !== panel.id || column.kind === 'unsupported' || column.key === active.key) return;
+    const taking = isRows(event) ? takesDrop(column) : null;
+    // Nothing offered where a drop changes nothing, nor a reorder, which a tab has no place for.
+    if (!taking || taking.within) return;
     event.preventDefault();
+    event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
     if (over?.key !== column.key || over.at !== null) setOver({ key: column.key, at: null });
   };
@@ -297,19 +444,14 @@ export default function StageBoard({
             key={card.item.id}
             item={card.item}
             has={card.has}
-            panelId={panel.id}
             done={column.kind === 'done'}
             phone={onAPhone}
             lineAbove={over?.key === column.key && over.at === gapBefore(column, at)}
-            onDragEnd={() => {
-              inTheAir = null;
-              setOver(null);
-            }}
           >
             {rowFor(card.item)}
           </CardFrame>
         ))}
-        {over?.key === column.key && over.at !== null && over.at >= column.cards.filter((card) => card.item.id !== inTheAir?.itemId).length && (
+        {over?.key === column.key && over.at !== null && over.at >= column.cards.filter((card) => card.item.id !== itemInTheAir()).length && (
           <li aria-hidden="true" className="h-0.5 shrink-0 rounded bg-accent" />
         )}
         {column.cards.length === 0 && column.kind !== 'unsupported' && (
@@ -347,9 +489,28 @@ export default function StageBoard({
         hidden={hidden}
         sorted={sorted}
         emptyMessage=""
-        arranged={(rowFor) => (
-      oneAtATime ? (
-        <div role="group" aria-label={`${panel.name} as a board`} data-board={panel.id} data-one-column className="flex h-full min-h-40 flex-col">
+        arranged={(rowFor, handed) => {
+          drops.current = handed;
+          const { nesting } = handed;
+          /** The pointer on another card's middle half puts what is carried inside it, which no column then outlines; let go there it is settled whole. */
+          const nests = {
+            ref: handed.list,
+            onDragOverCapture: (event: React.DragEvent<HTMLElement>) => {
+              if (isRows(event) && nesting.over(event)) setOver(null);
+            },
+            onDropCapture: (event: React.DragEvent<HTMLElement>) => {
+              if (isRows(event) && nesting.drop(event)) {
+                event.preventDefault();
+                event.stopPropagation();
+                setOver(null);
+              }
+            },
+            onDragLeave: (event: React.DragEvent<HTMLElement>) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) nesting.leave();
+            },
+          };
+          return oneAtATime ? (
+        <div role="group" aria-label={`${panel.name} as a board`} data-board={panel.id} data-one-column {...nests} className="flex h-full min-h-40 flex-col">
           <div
             ref={tabs}
             role="tablist"
@@ -413,6 +574,7 @@ export default function StageBoard({
           role="group"
           aria-label={`${panel.name} as a board`}
           data-board={panel.id}
+          {...nests}
           className="grid h-full min-h-40 items-stretch"
           style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`, gridTemplateRows: 'minmax(0, 1fr)', gap: BOARD_GAP, padding: BOARD_PADDING }}
         >
@@ -436,42 +598,30 @@ export default function StageBoard({
             </section>
           ))}
         </div>
-      )
-        )}
+          );
+        }}
       />
     </div>
   );
 }
 
 /**
- * Whether a drag event is the card's own, from the card or a link inside it, and not a child's row dragged inside the card, which is draggable itself and its own drag.
- */
-function isTheCardsOwn(event: React.DragEvent<HTMLElement>): boolean {
-  const target = event.target instanceof Element ? event.target : (event.target as Node).parentElement;
-  return target?.closest('[draggable="true"]') === event.currentTarget;
-}
-
-/**
- * One card: the list's own row for the Item (`ItemRow`, as `ItemList` draws it, its children unfolding under it) in the board's frame, with what it has where it is Unsupported above it. The frame is what is dragged between columns.
+ * One card: the list's own row for the Item (`ItemRow`, as `ItemList` draws it, its children unfolding under it) in the board's frame, with what it has where it is Unsupported above it. The row is what is dragged, as in a list.
  */
 function CardFrame({
   item,
   has,
-  panelId,
   done,
   phone,
   lineAbove,
-  onDragEnd,
   children,
 }: {
   item: Item;
   has: string | null;
-  panelId: string;
   done: boolean;
-  /** Drawn for a thumb: larger, and with no drag. */
+  /** Drawn for a thumb: larger. */
   phone: boolean;
   lineAbove: boolean;
-  onDragEnd: () => void;
   children: React.ReactNode;
 }) {
   return (
@@ -479,18 +629,7 @@ function CardFrame({
       {lineAbove && <li aria-hidden="true" className="-mb-1 h-0.5 shrink-0 rounded bg-accent" />}
       <li
         data-card={item.id}
-        draggable={!phone}
-        onDragStart={(event) => {
-          if (!isTheCardsOwn(event)) return;
-          inTheAir = { itemId: item.id, panelId };
-          event.dataTransfer.setData(CARD_BEING_DRAGGED, item.id);
-          event.dataTransfer.setData('text/plain', itemLabel(item));
-          event.dataTransfer.effectAllowed = 'move';
-        }}
-        onDragEnd={(event) => {
-          if (isTheCardsOwn(event)) onDragEnd();
-        }}
-        className={`overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${phone ? 'rounded-lg' : 'cursor-grab rounded-md'} ${done ? 'opacity-70' : ''}`}
+        className={`overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${phone ? 'rounded-lg' : 'rounded-md'} ${done ? 'opacity-70' : ''}`}
       >
         {has && <p className="px-2.5 pt-2 text-[11px] font-medium text-over-ink">{has}</p>}
         <ul role="list">{children}</ul>

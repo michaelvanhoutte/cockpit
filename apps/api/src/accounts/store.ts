@@ -230,6 +230,7 @@ import {
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, NotPlaceableError, OnWhiteboardsError, listWhiteboards } from './board.js';
+import { WhiteboardMovedError } from './whiteboard-panels.js';
 import { FixedLineKindError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
 import type { StageList } from '@cockpit/shared/stages';
 import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
@@ -1374,7 +1375,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    */
   wantDraft(
     accountName: string,
-    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick,
+    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
   ): Answer<DraftWantedAnswer> {
     return this.#answer(accountName, (db) => wantDraft(db, accountName, ask, new Date().toISOString()));
   }
@@ -1394,11 +1395,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Answer<null> {
-    return this.#answer(accountName, (db) => {
-      dropDraft(db, accountName, drop, new Date().toISOString());
-      return null;
-    });
+  ): Answer<{ rewriteStoryOf: string[] }> {
+    return this.#answer(accountName, (db) => dropDraft(db, accountName, drop, new Date().toISOString()));
   }
 
   /** Saves a credential the source rotated while a draft was made, while the stored one is still the one opened (issue 1708). */
@@ -1441,7 +1439,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Answer<'dropped' | 'not waited on' | 'disconnected'> {
+  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }> {
     return this.#answer(accountName, (db) =>
       reportPulledDraftGone(db, accountName, sourceAccountId, runId, draft, commandId, new Date().toISOString()),
     );
@@ -2153,7 +2151,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // Same again: the kind is there, and Leads to and Related are every Workspace's.
         error instanceof FixedLineKindError ||
         // Same again: the Panel is there, and holds text, or names stages it cannot share.
-        error instanceof StagesRefusedError
+        error instanceof StagesRefusedError ||
+        // A 400 as well: the change names a Dashboard's whiteboard, which a release before this one had.
+        error instanceof WhiteboardMovedError
       ) {
         return { status: 'refused', what: error.message };
       }

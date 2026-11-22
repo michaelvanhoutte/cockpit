@@ -9,7 +9,9 @@ import { ORIGIN } from './connected-apps.support.js';
 
 /**
  * Integration level, through the real Worker: "Brainstorming: give every
- * Dashboard a whiteboard of its own" (issue 1829). A board is rows in the
+ * Dashboard a whiteboard of its own" (issue 1829), a whiteboard being a Panel
+ * of its own kind since "Whiteboard Panels: the whiteboard is a pane every
+ * Dashboard carries…" (issue 1917). A board is rows in the
  * account's own store, the Inbox rule it keeps is the store's SQL, and what the
  * Workspace's read carries is a query over both, so each holds only against a
  * real one. The swatches' contrast is proved at L1
@@ -60,6 +62,19 @@ async function aPanel(name: string, dashboardId = DASHBOARD_ID): Promise<string>
   return panelId;
 }
 
+/** A whiteboard Panel, *Plan* on the first Dashboard unless named otherwise. */
+async function aWhiteboard(name = 'Plan', dashboardId = DASHBOARD_ID): Promise<string> {
+  const panelId = nextId();
+  await ok('add_panel', { dashboardId, panelId, name, kind: 'whiteboard' });
+  return panelId;
+}
+
+/** *Plan*, the whiteboard Panel every test here places and draws on unless it names another. */
+let BOARD = '';
+beforeEach(async () => {
+  BOARD = await aWhiteboard();
+});
+
 async function aDashboard(name: string): Promise<string> {
   const dashboardId = nextId();
   await ok('add_dashboard', { dashboardId, panelId: nextId(), name });
@@ -75,21 +90,21 @@ async function aFiledItem(message: string, panelId?: string): Promise<{ itemId: 
   return { itemId, panelId: panel };
 }
 
-async function place(itemId: string, dashboardId = DASHBOARD_ID, boxId: string | null = null, at = { x: 10, y: 20 }) {
+async function place(itemId: string, panelId = BOARD, boxId: string | null = null, at = { x: 10, y: 20 }) {
   const cardId = nextId();
-  const res = await send('place_card', { cardId, dashboardId, itemId, boxId, ...at });
+  const res = await send('place_card', { cardId, panelId, itemId, boxId, ...at });
   return { cardId, res };
 }
 
-async function aCard(itemId: string, dashboardId = DASHBOARD_ID, boxId: string | null = null): Promise<string> {
-  const { cardId, res } = await place(itemId, dashboardId, boxId);
+async function aCard(itemId: string, panelId = BOARD, boxId: string | null = null): Promise<string> {
+  const { cardId, res } = await place(itemId, panelId, boxId);
   expect(res.status, await res.clone().text()).toBe(200);
   return cardId;
 }
 
-async function aBox(label: string, parentBoxId: string | null = null, dashboardId = DASHBOARD_ID): Promise<string> {
+async function aBox(label: string, parentBoxId: string | null = null, panelId = BOARD): Promise<string> {
   const boxId = nextId();
-  await ok('draw_box', { boxId, dashboardId, parentBoxId, label, colour: null, x: 0, y: 0, w: 400, h: 300 });
+  await ok('draw_box', { boxId, panelId, parentBoxId, label, colour: null, x: 0, y: 0, w: 400, h: 300 });
   return boxId;
 }
 
@@ -99,7 +114,7 @@ async function snapshot(): Promise<WorkspaceSnapshot & { whiteboards: Whiteboard
   return (await res.json()) as WorkspaceSnapshot & { whiteboards: Whiteboards };
 }
 
-const cardsOn = async (dashboardId = DASHBOARD_ID) => (await snapshot()).whiteboards.cards.filter((card) => card.dashboardId === dashboardId);
+const cardsOn = async (panelId = BOARD) => (await snapshot()).whiteboards.cards.filter((card) => card.panelId === panelId);
 const cardsOf = async (itemId: string) => (await snapshot()).whiteboards.cards.filter((card) => card.itemId === itemId);
 
 async function inTheInbox(itemId: string): Promise<boolean> {
@@ -107,19 +122,19 @@ async function inTheInbox(itemId: string): Promise<boolean> {
   return itemsInTheInbox(read.items, filingsThatFile(read.filings, read.panels), read.children ?? []).some((item) => item.id === itemId);
 }
 
-async function rowsIn(table: 'board_cards' | 'board_boxes' | 'items'): Promise<number> {
+async function rowsIn(table: 'board_cards' | 'board_boxes' | 'board_lines' | 'items'): Promise<number> {
   return inTheStore((sql) => sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).one().n);
 }
 
 describe('Whiteboard', () => {
-  describe('a card is one Item placed on one Dashboard’s board, at most once, and placing neither files nor is filing', () => {
+  describe('a card is one Item placed on one whiteboard Panel, at most once, and placing neither files nor is filing', () => {
     it('places a Panel’s row as one card, leaving where it is filed as it was', async () => {
       const { itemId, panelId } = await aFiledItem('Storm scene');
       const filedBefore = (await snapshot()).filings;
       const cardId = await aCard(itemId);
 
       const read = await snapshot();
-      expect(read.whiteboards.cards).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId, boxId: null, x: 10, y: 20 }]);
+      expect(read.whiteboards.cards).toEqual([{ id: cardId, panelId: BOARD, itemId, boxId: null, x: 10, y: 20 }]);
       expect(read.filings).toEqual(filedBefore);
       expect(read.filings.some((filing) => filing.panelId === panelId && filing.itemId === itemId)).toBe(true);
     });
@@ -140,7 +155,7 @@ describe('Whiteboard', () => {
       const cardId = await aCard(itemId);
       const boxId = box ? await aBox('People') : null;
       await ok('move_card', { cardId, boxId, x: 55.5, y: -12 });
-      expect(await cardsOf(itemId)).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId, boxId, x: 55.5, y: -12 }]);
+      expect(await cardsOf(itemId)).toEqual([{ id: cardId, panelId: BOARD, itemId, boxId, x: 55.5, y: -12 }]);
     });
 
     it('keeps one card when the same Item is placed on one board twice', async () => {
@@ -152,12 +167,20 @@ describe('Whiteboard', () => {
       expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([first]);
     });
 
-    it('gives the same Item one card on each of two Dashboards', async () => {
+    it('gives the same Item one card on each of two whiteboard Panels of one Dashboard', async () => {
       const { itemId } = await aFiledItem('Storm scene');
-      const other = await aDashboard('Plot');
+      const other = await aWhiteboard('Ideas');
       await aCard(itemId);
       await aCard(itemId, other);
-      expect((await cardsOf(itemId)).map((card) => card.dashboardId).sort()).toEqual([DASHBOARD_ID, other].sort());
+      expect((await cardsOf(itemId)).map((card) => card.panelId).sort()).toEqual([BOARD, other].sort());
+    });
+
+    it('gives the same Item one card on each of two Dashboards', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      const other = await aWhiteboard('Plan', await aDashboard('Plot'));
+      await aCard(itemId);
+      await aCard(itemId, other);
+      expect((await cardsOf(itemId)).map((card) => card.panelId).sort()).toEqual([BOARD, other].sort());
     });
 
     it('reads a card’s Item finished 40 days ago, which the read otherwise leaves out', async () => {
@@ -184,7 +207,7 @@ describe('Whiteboard', () => {
     it('draws a named box on open space, kept while empty', async () => {
       const boxId = await aBox('People');
       expect((await snapshot()).whiteboards.boxes).toEqual([
-        { id: boxId, dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 400, h: 300, collapsed: false },
+        { id: boxId, panelId: BOARD, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 400, h: 300, collapsed: false },
       ]);
     });
 
@@ -220,7 +243,7 @@ describe('Whiteboard', () => {
       const { itemId, panelId } = await aFiledItem('Storm scene');
       const outer = await aBox('Act one');
       const inner = await aBox('People', outer);
-      const cardId = await aCard(itemId, DASHBOARD_ID, inner);
+      const cardId = await aCard(itemId, BOARD, inner);
       const before = await snapshot();
 
       await ok('delete_box', { boxId: outer });
@@ -233,7 +256,7 @@ describe('Whiteboard', () => {
       await ok('restore_box', { boxId: outer });
       const back = await snapshot();
       expect(back.whiteboards.boxes.map((box) => box.id).sort()).toEqual([outer, inner].sort());
-      expect(back.whiteboards.cards).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId, boxId: inner, x: 10, y: 20 }]);
+      expect(back.whiteboards.cards).toEqual([{ id: cardId, panelId: BOARD, itemId, boxId: inner, x: 10, y: 20 }]);
     });
   });
 
@@ -243,9 +266,9 @@ describe('Whiteboard', () => {
       { situation: 'a box brought back', box: true },
     ])('$situation lands where it was drawn', async ({ box }) => {
       const outer = nextId();
-      await ok('draw_box', { boxId: outer, dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'Act one', colour: null, x: 5000, y: 3000, w: 900, h: 900 });
+      await ok('draw_box', { boxId: outer, panelId: BOARD, parentBoxId: null, label: 'Act one', colour: null, x: 5000, y: 3000, w: 900, h: 900 });
       const inner = nextId();
-      await ok('draw_box', { boxId: inner, dashboardId: DASHBOARD_ID, parentBoxId: outer, label: 'People', colour: null, x: 100, y: 50, w: 400, h: 300 });
+      await ok('draw_box', { boxId: inner, panelId: BOARD, parentBoxId: outer, label: 'People', colour: null, x: 100, y: 50, w: 400, h: 300 });
       if (box) {
         await ok('delete_box', { boxId: inner });
         await ok('delete_box', { boxId: outer });
@@ -253,19 +276,20 @@ describe('Whiteboard', () => {
         expect((await snapshot()).whiteboards.boxes).toEqual([expect.objectContaining({ id: inner, parentBoxId: null, x: 5100, y: 3050 })]);
       } else {
         const { itemId } = await aFiledItem('Storm scene');
-        const cardId = await aCard(itemId, DASHBOARD_ID, inner);
+        const cardId = await aCard(itemId, BOARD, inner);
         await ok('take_card_off', { cardId });
         await ok('delete_box', { boxId: outer });
         await ok('put_cards_back', { cardIds: [cardId] });
-        expect(await cardsOf(itemId)).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId, boxId: null, x: 5110, y: 3070 }]);
+        expect(await cardsOf(itemId)).toEqual([{ id: cardId, panelId: BOARD, itemId, boxId: null, x: 5110, y: 3070 }]);
       }
     });
   });
 
   describe('the Workspace’s read finds a board’s boxes and cards, and an Item’s cards, through their indexes', () => {
     it.each([
-      { situation: 'a board’s boxes', query: boxesOfTheBoards, index: /board_boxes USING INDEX board_boxes_tenant_dashboard/ },
-      { situation: 'a board’s cards', query: cardsOfTheBoards, index: /board_cards USING INDEX board_cards_tenant_dashboard/ },
+      { situation: 'a board’s boxes', query: boxesOfTheBoards, index: /board_boxes USING INDEX board_boxes_tenant_panel/ },
+      { situation: 'a board’s cards', query: cardsOfTheBoards, index: /board_cards USING INDEX board_cards_tenant_panel/ },
+      { situation: 'the whiteboard Panels the boards hang off', query: cardsOfTheBoards, index: /panels USING INDEX panels_tenant_dashboard/ },
       {
         situation: 'the cards of one Item, for On whiteboards',
         query: (db: ReturnType<typeof createAccountDb>, tenantId: string) => cardsOfItems(db, tenantId, ['it-1']),
@@ -284,13 +308,14 @@ describe('Whiteboard', () => {
     });
   });
 
-  describe('a board starts empty, holds no Panel, and is never an Item', () => {
-    it('gives a new Dashboard no boxes and no cards, and draws its Panels alone', async () => {
-      const dashboardId = await aDashboard('Plot');
-      const { whiteboards } = await snapshot();
-      expect(whiteboards.boxes.filter((box) => box.dashboardId === dashboardId)).toEqual([]);
-      expect(whiteboards.cards.filter((card) => card.dashboardId === dashboardId)).toEqual([]);
-      expect(whiteboards.layouts.some((layout) => layout.dashboardId === dashboardId)).toBe(false);
+  describe('a board starts empty, and is never an Item', () => {
+    it('gives a new whiteboard Panel no boxes and no cards, and a Dashboard no layout', async () => {
+      const panelId = await aWhiteboard('Sketch');
+      const { whiteboards, panels } = await snapshot();
+      expect(panels.find((panel) => panel.id === panelId)?.kind).toBe('whiteboard');
+      expect(whiteboards.boxes.filter((box) => box.panelId === panelId)).toEqual([]);
+      expect(whiteboards.cards.filter((card) => card.panelId === panelId)).toEqual([]);
+      expect(whiteboards.layouts).toEqual([]);
     });
 
     it('makes no Item to open, draw on or place on a board', async () => {
@@ -310,22 +335,142 @@ describe('Whiteboard', () => {
     });
   });
 
-  describe('a Dashboard’s view and divider are kept per Dashboard', () => {
-    it('keeps the view and divider chosen on one Dashboard, and nothing on another', async () => {
-      const other = await aDashboard('Plot');
-      await ok('set_dashboard_view', { dashboardId: DASHBOARD_ID, view: 'side' });
-      await ok('set_dashboard_split', { dashboardId: DASHBOARD_ID, splitShare: 0.55 });
-      const { layouts } = (await snapshot()).whiteboards;
-      expect(layouts).toEqual([{ dashboardId: DASHBOARD_ID, view: 'side', splitShare: 0.55 }]);
-      expect(layouts.some((layout) => layout.dashboardId === other)).toBe(false);
+  describe('changes from the previous release that name a Dashboard’s whiteboard are refused', () => {
+    const UPDATED = 'Cockpit was updated: whiteboards are Panels now. Reload to carry on.';
+
+    it.each([
+      {
+        command: 'place_card',
+        body: async () => ({ cardId: nextId(), dashboardId: DASHBOARD_ID, itemId: (await aFiledItem('Storm scene')).itemId, boxId: null, x: 0, y: 0 }),
+      },
+      {
+        command: 'draw_box',
+        body: async () => ({ boxId: nextId(), dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 10, h: 10 }),
+      },
+      { command: 'draw_line', body: async () => ({ lineId: nextId(), dashboardId: DASHBOARD_ID, x1: 0, y1: 0, x2: 50, y2: 50, label: '' }) },
+      { command: 'set_dashboard_view', body: async () => ({ dashboardId: DASHBOARD_ID, view: 'side' }) },
+      { command: 'set_dashboard_split', body: async () => ({ dashboardId: DASHBOARD_ID, splitShare: 0.55 }) },
+    ])('refuses $command naming only a Dashboard, saying Cockpit was updated, and writes nothing', async ({ command, body }) => {
+      const sent = await body();
+      const commands = await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM commands').one().n);
+
+      const res = await send(command, sent);
+
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe(UPDATED);
+      expect([await rowsIn('board_cards'), await rowsIn('board_boxes'), await rowsIn('board_lines')]).toEqual([0, 0, 0]);
+      expect(await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM commands').one().n)).toBe(commands);
+      expect(
+        await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM dashboards WHERE layout_view IS NOT NULL OR split_share IS NOT NULL').one().n),
+      ).toBe(0);
+    });
+  });
+
+  describe('a board belongs to its whiteboard Panel', () => {
+    it('keeps a card, box and line placed on Plan on Plan, and off a second whiteboard Panel of the same Dashboard', async () => {
+      const other = await aWhiteboard('Ideas');
+      const { itemId } = await aFiledItem('Storm scene');
+      const cardId = await aCard(itemId);
+      const boxId = await aBox('People');
+      const lineId = nextId();
+      await ok('draw_line', { lineId, panelId: BOARD, x1: 0, y1: 0, x2: 40, y2: 40, label: '' });
+
+      const { whiteboards } = await snapshot();
+      expect(whiteboards.cards.map((card) => [card.id, card.panelId])).toEqual([[cardId, BOARD]]);
+      expect(whiteboards.boxes.map((box) => [box.id, box.panelId])).toEqual([[boxId, BOARD]]);
+      expect(whiteboards.lines.map((line) => [line.id, line.panelId])).toEqual([[lineId, BOARD]]);
+      expect([...whiteboards.cards, ...whiteboards.boxes, ...whiteboards.lines].some((row) => row.panelId === other)).toBe(false);
+    });
+
+    it('keeps one card for the same place_card sent twice', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      const placing = { cardId: nextId(), panelId: BOARD, itemId, boxId: null, x: 0, y: 0 };
+      await ok('place_card', placing);
+      expect((await ok('place_card', placing)).applied).toBe(false);
+      expect(await rowsIn('board_cards')).toBe(1);
+    });
+
+    it('takes its cards, boxes and lines with it to another Dashboard, rewriting none of them', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      const cardId = await aCard(itemId);
+      const boxId = await aBox('People');
+      await ok('draw_line', { lineId: nextId(), panelId: BOARD, x1: 0, y1: 0, x2: 40, y2: 40, label: '' });
+      const rows = async () =>
+        inTheStore((sql) =>
+          ['board_cards', 'board_boxes', 'board_lines'].map((table) => sql.exec(`SELECT * FROM ${table} ORDER BY id`).toArray()),
+        );
+      const before = await rows();
+      const before_read = (await snapshot()).whiteboards;
+      const plot = await aDashboard('Plot');
+
+      await ok('move_panel_to_dashboard', { panelId: BOARD, dashboardId: plot });
+
+      const read = await snapshot();
+      expect(read.panels.find((panel) => panel.id === BOARD)?.dashboardId).toBe(plot);
+      expect(read.whiteboards.cards.map((card) => card.id)).toEqual([cardId]);
+      expect(read.whiteboards.boxes.map((box) => box.id)).toEqual([boxId]);
+      expect({ ...read.whiteboards, links: [], lineKinds: [] }).toEqual({ ...before_read, links: [], lineKinds: [] });
+      expect(await rows()).toEqual(before);
+    });
+
+    // No command brings a deleted Panel of any kind back yet; the tombstone cleared stands in for one, and proves the delete left every row as it was.
+    it('hides its board when Plan is deleted, and the Panel brought back brings all of it back', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      await aCard(itemId);
+      await aBox('People');
+      await ok('draw_line', { lineId: nextId(), panelId: BOARD, x1: 0, y1: 0, x2: 40, y2: 40, label: '' });
+      const before = (await snapshot()).whiteboards;
+
+      await ok('delete_panel', { panelId: BOARD });
+      const gone = (await snapshot()).whiteboards;
+      expect([gone.cards, gone.boxes, gone.lines]).toEqual([[], [], []]);
+
+      await inTheStore((sql) => sql.exec('UPDATE panels SET deleted_at = NULL WHERE id = ?', BOARD));
+      expect((await snapshot()).whiteboards).toEqual(before);
+    });
+
+    it('takes an Item’s cards off both whiteboard Panels of one Dashboard with Take off both, and Undo puts both back', async () => {
+      const { itemId, panelId } = await aFiledItem('Storm scene');
+      const cardIds = [await aCard(itemId), await aCard(itemId, await aWhiteboard('Ideas'))];
+      const before = (await snapshot()).whiteboards.cards;
+
+      await ok('remove_item_from_panel', { itemId, panelId, takeCardsOff: true });
+      expect(await cardsOf(itemId)).toEqual([]);
+
+      await ok('add_item_to_panel', { itemId, panelId, order: [itemId] });
+      await ok('put_cards_back', { cardIds });
+      expect((await snapshot()).whiteboards.cards).toEqual(before);
     });
 
     it.each([
-      { situation: 'a view with no icon', command: 'set_dashboard_view', body: { view: 'mosaic' } },
-      { situation: 'a divider past the edge', command: 'set_dashboard_split', body: { splitShare: 1.2 } },
-    ])('refuses $situation', async ({ command, body }) => {
-      expect((await send(command, { dashboardId: DASHBOARD_ID, ...body })).status).toBe(400);
-      expect((await snapshot()).whiteboards.layouts).toEqual([]);
+      { situation: 'a Panel of items', board: async () => aPanel('Characters'), status: 400 },
+      {
+        situation: 'a whiteboard Panel of another Workspace',
+        board: async () => {
+          await alsoWorkspaces();
+          const dashboardId = nextId();
+          await ok('add_dashboard', { workspaceId: 'ws-atlas', dashboardId, panelId: nextId(), name: 'Atlas board' });
+          const panelId = nextId();
+          await ok('add_panel', { workspaceId: 'ws-atlas', dashboardId, panelId, name: 'Plan', kind: 'whiteboard' });
+          return panelId;
+        },
+        status: 404,
+      },
+      {
+        situation: 'a deleted whiteboard Panel',
+        board: async () => {
+          const panelId = await aWhiteboard('Sketch');
+          await ok('delete_panel', { panelId });
+          return panelId;
+        },
+        status: 404,
+      },
+    ])('refuses place_card naming $situation, and writes nothing', async ({ board, status }) => {
+      const { itemId } = await aFiledItem('Storm scene');
+      const panelId = await board();
+      const { res } = await place(itemId, panelId);
+      expect(res.status).toBe(status);
+      expect(await rowsIn('board_cards')).toBe(0);
     });
   });
 
@@ -344,7 +489,7 @@ describe('Whiteboard', () => {
     });
 
     it.each([
-      { situation: 'drawn in a colour that is no swatch', send: () => send('draw_box', { boxId: nextId(), dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'People', colour: '#ff0000', x: 0, y: 0, w: 10, h: 10 }) },
+      { situation: 'drawn in a colour that is no swatch', send: () => send('draw_box', { boxId: nextId(), panelId: BOARD, parentBoxId: null, label: 'People', colour: '#ff0000', x: 0, y: 0, w: 10, h: 10 }) },
       { situation: 'given a colour that is no swatch', send: async () => send('set_box_colour', { boxId: await aBox('People'), colour: 'magenta' }) },
     ])('refuses a box $situation', async ({ send: sending }) => {
       expect((await sending()).status).toBe(400);
@@ -446,7 +591,7 @@ describe('Whiteboard', () => {
     async function placedTwice(arrange: () => Promise<Placed>) {
       const placed = await arrange();
       const plot = await aDashboard('Plot');
-      const cardIds = [await aCard(placed.itemId), await aCard(placed.itemId, plot)];
+      const cardIds = [await aCard(placed.itemId), await aCard(placed.itemId, await aWhiteboard('Plan', plot))];
       return { placed, plot, cardIds };
     }
 
@@ -464,12 +609,12 @@ describe('Whiteboard', () => {
             itemId: placed.itemId,
             title: 'Storm scene',
             cards: [
-              { cardId: cardIds[0], dashboardId: DASHBOARD_ID, dashboardName: expect.any(String) },
-              { cardId: cardIds[1], dashboardId: plot, dashboardName: 'Plot' },
+              { cardId: cardIds[0], dashboardId: DASHBOARD_ID, dashboardName: expect.any(String), panelName: 'Plan' },
+              { cardId: cardIds[1], dashboardId: plot, dashboardName: 'Plot', panelName: 'Plan' },
             ],
           },
         ]);
-        expect(refusal.error).toMatch(/^Storm scene is also on the whiteboard of .*, Plot\. Take it off there too\?$/);
+        expect(refusal.error).toMatch(/^Storm scene is also on the whiteboards Plan of .*, Plan of Plot\. Take it off there too\?$/);
         const after = await snapshot();
         expect(after.whiteboards).toEqual(before.whiteboards);
         expect(after.filings).toEqual(before.filings);
@@ -618,7 +763,7 @@ describe('Whiteboard', () => {
 
       it('is placed on another board', async () => {
         const { itemId } = await insideAFinishedParent();
-        const { res } = await place(itemId, await aDashboard('Plot'));
+        const { res } = await place(itemId, await aWhiteboard('Ideas'));
         expect(res.status).toBe(200);
       });
 
@@ -645,9 +790,8 @@ describe('Whiteboard', () => {
 
     it('takes a dismissed Item’s cards off every board, and Undo of the dismiss brings them back', async () => {
       const { itemId } = await aFiledItem('Storm scene');
-      const plot = await aDashboard('Plot');
       await aCard(itemId);
-      await aCard(itemId, plot);
+      await aCard(itemId, await aWhiteboard('Plan', await aDashboard('Plot')));
       const before = (await snapshot()).whiteboards.cards;
 
       await ok('set_dismissed', { itemId, dismissed: true });
@@ -688,13 +832,13 @@ describe('Whiteboard', () => {
       const { itemId } = await aFiledItem('Storm scene');
       const outer = await aBox('Act one');
       const inner = await aBox('People', outer);
-      const cardId = await aCard(itemId, DASHBOARD_ID, outer);
+      const cardId = await aCard(itemId, BOARD, outer);
       const filedBefore = (await snapshot()).filings;
 
       const boxId = into === 'box' ? outer : into === 'inner' ? inner : null;
       await ok('move_card', { cardId, boxId, x: 30, y: 60 });
 
-      expect(await cardsOf(itemId)).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId, boxId, x: 30, y: 60 }]);
+      expect(await cardsOf(itemId)).toEqual([{ id: cardId, panelId: BOARD, itemId, boxId, x: 30, y: 60 }]);
       expect((await snapshot()).filings).toEqual(filedBefore);
     });
   });
@@ -746,7 +890,7 @@ describe('Whiteboard', () => {
         childIds,
         panelId,
         dashboardId: null,
-        onBoard: { dashboardId: DASHBOARD_ID, cardId },
+        onBoard: { panelId: BOARD, cardId },
         ...(leaves.length > 0 ? { leaves } : {}),
       });
       return { parentId, cardId };
@@ -765,19 +909,19 @@ describe('Whiteboard', () => {
 
       const read = await snapshot();
       expect(read.filings.filter((filing) => filing.panelId === first.panelId).map((filing) => filing.itemId)).toEqual([parentId]);
-      expect(read.whiteboards.cards).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId: parentId, boxId: null, x: 10, y: 20 }]);
+      expect(read.whiteboards.cards).toEqual([{ id: cardId, panelId: BOARD, itemId: parentId, boxId: null, x: 10, y: 20 }]);
     });
 
     it('puts the parent’s card in the first card’s box, at its spot, and takes the cards of what it holds off', async () => {
       const first = await aFiledItem('Storm scene');
       const second = await aFiledItem('Ferry scene');
       const boxId = await aBox('Act one');
-      await aCard(first.itemId, DASHBOARD_ID, boxId);
+      await aCard(first.itemId, BOARD, boxId);
       await aCard(second.itemId);
 
       const { parentId, cardId } = await combine([first.itemId, second.itemId], first.panelId);
 
-      expect((await snapshot()).whiteboards.cards).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId: parentId, boxId, x: 10, y: 20 }]);
+      expect((await snapshot()).whiteboards.cards).toEqual([{ id: cardId, panelId: BOARD, itemId: parentId, boxId, x: 10, y: 20 }]);
     });
 
     it('puts it on open space where the first card is on open space', async () => {
@@ -787,7 +931,7 @@ describe('Whiteboard', () => {
 
       const { parentId, cardId } = await combine([first.itemId, second.itemId], first.panelId);
 
-      expect((await snapshot()).whiteboards.cards).toEqual([{ id: cardId, dashboardId: DASHBOARD_ID, itemId: parentId, boxId: null, x: 300, y: 80 }]);
+      expect((await snapshot()).whiteboards.cards).toEqual([{ id: cardId, panelId: BOARD, itemId: parentId, boxId: null, x: 300, y: 80 }]);
     });
 
     it('makes the parent a child of the Item the first one is inside, and draws it too', async () => {
@@ -829,12 +973,12 @@ describe('Whiteboard', () => {
 
 describe('Whiteboard', () => {
   describe('one Workspace never names another’s boards', () => {
-    it('refuses a card placed on a Dashboard of another Workspace', async () => {
+    it('refuses a card placed on a whiteboard Panel of another Workspace', async () => {
       const { itemId } = await aFiledItem('Storm scene');
       const res = await asUser(`${ORIGIN}/v1/commands/place_card`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ commandId: nextId(), issuedAt: later(), workspaceId: 'ws-2', cardId: nextId(), dashboardId: DASHBOARD_ID, itemId, boxId: null, x: 0, y: 0 }),
+        body: JSON.stringify({ commandId: nextId(), issuedAt: later(), workspaceId: 'ws-2', cardId: nextId(), panelId: BOARD, itemId, boxId: null, x: 0, y: 0 }),
       });
       expect(res.status).toBe(404);
       expect(await cardsOn()).toEqual([]);
@@ -845,7 +989,7 @@ describe('Whiteboard', () => {
     it('places one card for a card placed twice, though its box has gone since', async () => {
       const { itemId } = await aFiledItem('Storm scene');
       const boxId = await aBox('People');
-      const placing = { cardId: nextId(), dashboardId: DASHBOARD_ID, itemId, boxId, x: 0, y: 0 };
+      const placing = { cardId: nextId(), panelId: BOARD, itemId, boxId, x: 0, y: 0 };
       await ok('place_card', placing);
       await ok('delete_box', { boxId });
       expect((await ok('place_card', placing)).applied).toBe(false);
@@ -853,35 +997,35 @@ describe('Whiteboard', () => {
     });
 
 
-    describe('a change sent again after its Dashboard was deleted applies nothing, and is not refused', () => {
+    describe('a change sent again after its whiteboard Panel’s Dashboard was deleted applies nothing, and is not refused', () => {
       const resends = [
         {
           situation: 'a card placed',
-          first: async (dashboardId: string) => {
+          first: async (panelId: string) => {
             const { itemId } = await aFiledItem('Storm scene');
-            return ['place_card', { cardId: nextId(), dashboardId, itemId, boxId: null, x: 0, y: 0 }] as const;
+            return ['place_card', { cardId: nextId(), panelId, itemId, boxId: null, x: 0, y: 0 }] as const;
           },
         },
         {
           situation: 'a box drawn',
-          first: async (dashboardId: string) =>
-            ['draw_box', { boxId: nextId(), dashboardId, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 }] as const,
+          first: async (panelId: string) =>
+            ['draw_box', { boxId: nextId(), panelId, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 }] as const,
         },
         {
           situation: 'a card taken off',
-          first: async (dashboardId: string) => {
+          first: async (panelId: string) => {
             const { itemId } = await aFiledItem('Storm scene');
-            return ['take_card_off', { cardId: await aCard(itemId, dashboardId) }] as const;
+            return ['take_card_off', { cardId: await aCard(itemId, panelId) }] as const;
           },
         },
         {
           situation: 'a box deleted',
-          first: async (dashboardId: string) => ['delete_box', { boxId: await aBox('People', null, dashboardId) }] as const,
+          first: async (panelId: string) => ['delete_box', { boxId: await aBox('People', null, panelId) }] as const,
         },
         {
           situation: 'a deleted box brought back',
-          first: async (dashboardId: string) => {
-            const boxId = await aBox('People', null, dashboardId);
+          first: async (panelId: string) => {
+            const boxId = await aBox('People', null, panelId);
             await ok('delete_box', { boxId });
             return ['restore_box', { boxId }] as const;
           },
@@ -890,7 +1034,7 @@ describe('Whiteboard', () => {
 
       it.each(resends)('$situation', async ({ first }) => {
         const dashboardId = await aDashboard('Drafts');
-        const [command, body] = await first(dashboardId);
+        const [command, body] = await first(await aWhiteboard('Plan', dashboardId));
         await ok(command, body);
         await ok('delete_dashboard', { dashboardId });
         const rows = [await rowsIn('board_cards'), await rowsIn('board_boxes')];
@@ -901,7 +1045,7 @@ describe('Whiteboard', () => {
 
       it.each(resends.slice(0, 2))('$situation first sent to a deleted Dashboard is refused as not found', async ({ first }) => {
         const dashboardId = await aDashboard('Drafts');
-        const [command, body] = await first(dashboardId);
+        const [command, body] = await first(await aWhiteboard('Plan', dashboardId));
         await ok('delete_dashboard', { dashboardId });
 
         expect((await send(command, body)).status).toBe(404);
@@ -914,7 +1058,7 @@ describe('Whiteboard', () => {
         situation: 'a card placed',
         made: async () => {
           const { itemId } = await aFiledItem('Storm scene');
-          const placing = { cardId: nextId(), dashboardId: DASHBOARD_ID, itemId, boxId: null, x: 0, y: 0 };
+          const placing = { cardId: nextId(), panelId: BOARD, itemId, boxId: null, x: 0, y: 0 };
           await ok('place_card', placing);
           return ['place_card', placing] as const;
         },
@@ -922,7 +1066,7 @@ describe('Whiteboard', () => {
       {
         situation: 'a box drawn',
         made: async () => {
-          const drawing = { boxId: nextId(), dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 };
+          const drawing = { boxId: nextId(), panelId: BOARD, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 };
           await ok('draw_box', drawing);
           return ['draw_box', drawing] as const;
         },
@@ -938,15 +1082,17 @@ describe('Whiteboard', () => {
       const itemId = nextId();
       await ok('capture_item', { ...atlas, itemId, message: 'Atlas scene' });
       await ok('move_item_to_panel', { ...atlas, itemId, panelId, order: [itemId] });
+      const atlasBoard = nextId();
+      await ok('add_panel', { ...atlas, dashboardId, panelId: atlasBoard, name: 'Plan', kind: 'whiteboard' });
       const before = [await rowsIn('board_cards'), await rowsIn('board_boxes')];
 
-      expect((await send(command, { ...body, ...atlas, dashboardId, ...('itemId' in body ? { itemId } : {}) })).status).toBe(404);
+      expect((await send(command, { ...body, ...atlas, panelId: atlasBoard, ...('itemId' in body ? { itemId } : {}) })).status).toBe(404);
       expect([await rowsIn('board_cards'), await rowsIn('board_boxes')]).toEqual(before);
     });
 
     it('draws one box for a box drawn twice', async () => {
       const boxId = await aBox('People');
-      expect((await ok('draw_box', { boxId, dashboardId: DASHBOARD_ID, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 })).applied).toBe(false);
+      expect((await ok('draw_box', { boxId, panelId: BOARD, parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 1, h: 1 })).applied).toBe(false);
       expect(await rowsIn('board_boxes')).toBe(1);
     });
   });

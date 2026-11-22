@@ -71,6 +71,9 @@ vi.mock('../../../src/components/StageBoard', async () => {
   };
 });
 
+// A whiteboard's picture is drawn with `@xyflow/react`, which a browser lays out; its menu and settings are this file's.
+vi.mock('../../../src/whiteboard/Whiteboard', () => ({ default: () => null, BoardPicture: () => null }));
+
 vi.mock('../../../src/api/queries', async () => {
   const actual = await vi.importActual<typeof import('../../../src/api/queries')>(
     '../../../src/api/queries',
@@ -134,6 +137,11 @@ function aPanelOfText(
     readOnly: holding.readOnly ?? false,
     neverPropose: false,
   };
+}
+
+/** A whiteboard Panel ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917). */
+function aWhiteboard(id: string, name: string): Panel {
+  return { ...aPanel(id, name), kind: 'whiteboard' };
 }
 
 /**
@@ -251,6 +259,8 @@ function showBoard({
   agentRuns = [] as AgentRun[],
   filings = [] as Filing[],
   childRows = [] as { parentId: string; childId: string; position: number }[],
+  /** The cards on the Workspace's whiteboards. */
+  boardCards,
   /** The refusal every change is answered with, where a case is about one. */
   error,
   /** What a Panel's + and **Add an item…** open Capture with; none offers neither. */
@@ -267,6 +277,7 @@ function showBoard({
   agentRuns?: AgentRun[];
   filings?: Filing[];
   childRows?: { parentId: string; childId: string; position: number }[];
+  boardCards?: { panelId: string; itemId: string }[] | undefined;
   error?: Error;
   opensCapture?: OpenCaptureOn;
   withUndoBar?: boolean;
@@ -304,6 +315,7 @@ function showBoard({
           agentRuns={drawnRuns}
           filings={filings}
           childRows={childRows}
+          boardCards={boardCards}
         />
       </CaptureOpenerContext.Provider>
     </QueryClientProvider>
@@ -839,6 +851,16 @@ describe('Panels', () => {
       const [asked] = mutate.mock.calls[0]!;
       expect(asked.name).toBe('delete_panel');
       expect(asked.payload.panelId).toBe('reading');
+    });
+
+    it('names the board when the panel going is a whiteboard', async () => {
+      const { user } = showBoard({ panels: [aWhiteboard('plan', 'Plan')] });
+
+      await choose(user, 'Plan', 'Delete');
+
+      expect(
+        screen.getByText('Delete Plan? Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'),
+      ).toBeVisible();
     });
 
     it('names the text when the panel going is one of text', async () => {
@@ -1961,13 +1983,19 @@ describe('Panels', () => {
         says: 'A text panel: words written straight onto the dashboard.',
         tabs: ['Text', 'Colour'],
       },
+      {
+        situation: 'a whiteboard, whose one group, Colour, has no tab bar',
+        panel: aWhiteboard('plan', 'Plan'),
+        says: 'A whiteboard: cards, boxes and lines you draw, opened from the dashboard.',
+        tabs: [],
+      },
     ])('$situation', async ({ panel, says, tabs }) => {
       const { user } = showBoard({ panels: [panel] });
 
       const form = await openSettings(user, panel.name);
 
       expect(within(form).getByText(says)).toBeVisible();
-      expect(within(form).getAllByRole('tab').map((one) => one.textContent)).toEqual(tabs);
+      expect(within(form).queryAllByRole('tab').map((one) => one.textContent)).toEqual(tabs);
       expect(within(form).getByRole('textbox', { name: 'Name' })).toBeVisible();
     });
 
@@ -3847,6 +3875,24 @@ describe('Dashboards', () => {
       expect(screen.queryByRole('region', { name: hidden })).toBeNull();
     });
 
+    it.each([
+      { situation: 'one of its cards holds an Item that matches', cards: [{ panelId: 'plan', itemId: ID(1) }, { panelId: 'plan', itemId: ID(2) }], shown: true, said: null },
+      { situation: 'no card holds an Item that matches', cards: [{ panelId: 'plan', itemId: ID(4) }], shown: false, said: '1 panel hidden' },
+      { situation: 'the cards were not read at all', cards: undefined, shown: true, said: null },
+      { situation: 'it has no card', cards: [], shown: false, said: '1 panel hidden' },
+    ])('draws a whiteboard Panel only while a card of it holds an Item the filter lets through: $situation', async ({ cards, shown, said }) => {
+      filterTheDashboard({ text: 'vat' });
+      aFilteredBoard({
+        panels: [aPanel('falcon', 'Project Falcon'), aWhiteboard('plan', 'Plan')],
+        items: [...ITEMS, anItem(ID(4), 'Water bill')],
+        boardCards: cards,
+      });
+
+      await screen.findByRole('region', { name: 'Project Falcon' });
+      expect(screen.queryByRole('region', { name: 'Plan' }) !== null).toBe(shown);
+      if (said) expect(screen.getByRole('status')).toHaveTextContent(said);
+    });
+
     it('draws a board whose Done holds a matching Item finished in the last day, and still hides a list holding only that', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2026-11-22T09:00:00.000Z'));
@@ -5575,7 +5621,7 @@ describe('Panels', () => {
 describe('Panels', () => {
   describe('a Panel of a kind this version cannot draw is drawn with its name, colour and menu, and nothing in it', () => {
     /** A kind a later release made: what a rollback meets. */
-    const unknown = { ...aPanel('plan', 'Plan'), kind: 'whiteboard', colour: 'teal' as const };
+    const unknown = { ...aPanel('plan', 'Plan'), kind: 'timeline', colour: 'teal' as const };
 
     it('draws its name in its colour, and no rows, count, text or view switch', async () => {
       showBoard({

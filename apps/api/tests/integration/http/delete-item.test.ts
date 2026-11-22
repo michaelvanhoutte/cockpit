@@ -72,9 +72,9 @@ async function anItem(message: string, extra: Record<string, unknown> = {}, user
   return itemId;
 }
 
-async function aPanel(name: string): Promise<string> {
+async function aPanel(name: string, kind: 'items' | 'whiteboard' = 'items'): Promise<string> {
   const panelId = nextId();
-  expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name, kind: 'items' })).status).toBe(200);
+  expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name, kind })).status).toBe(200);
   return panelId;
 }
 
@@ -257,7 +257,7 @@ describe('MCP connections', () => {
       const parentId = await anItem('Chapter 3', { panelIds: [await aPanel('Book')] });
       const childId = await anItem('Storm scene');
       expect((await send('add_children', { parentId, childIds: [childId] })).status).toBe(200);
-      const placed = { cardId: nextId(), dashboardId: DASHBOARD_ID, itemId: childId, boxId: null, x: 0, y: 0 };
+      const placed = { cardId: nextId(), panelId: await aPanel('Plan', 'whiteboard'), itemId: childId, boxId: null, x: 0, y: 0 };
       expect((await send('place_card', placed)).status).toBe(200);
 
       const answer = await deleteItem(token, parentId);
@@ -272,7 +272,7 @@ describe('MCP connections', () => {
   describe('changing an Item’s Panels over MCP never leaves one with cards in the Inbox', () => {
     async function placed(): Promise<string> {
       const itemId = await anItem('Storm scene', { panelIds: [await aPanel('Book')] });
-      expect((await send('place_card', { cardId: nextId(), dashboardId: DASHBOARD_ID, itemId, boxId: null, x: 0, y: 0 })).status).toBe(200);
+      expect((await send('place_card', { cardId: nextId(), panelId: await aPanel('Plan', 'whiteboard'), itemId, boxId: null, x: 0, y: 0 })).status).toBe(200);
       return itemId;
     }
 

@@ -108,6 +108,16 @@ interface DropKeys {
 }
 
 /**
+ * What a board's columns and cards take a drop with, handed to `arranged` ("Board view: a card only drags between its own board's columns", issue 1930): the list's own way of filing what is carried, its drop onto a row's middle half, the element its rows are found under, and the scope picks are held in.
+ */
+export interface ArrangedDrops {
+  dropOnto: ReturnType<typeof useFilingSeveral>['dropOnto'];
+  nesting: ReturnType<typeof useNestingDrop>;
+  list: (element: HTMLElement | null) => void;
+  scope: string;
+}
+
+/**
  * A list of items, in the Inbox or on a panel, and the one way to move one out
  * of it ("Panels hold the items filed into them, and the Inbox holds the rest",
  * issue 36).
@@ -154,7 +164,7 @@ export function ItemList({
   /**
    * Draws the rows as a board's cards instead of as the list ("Board view: a card hides the row's flag, next action, source and age", issue 1928): handed `rowFor`, which draws one Item's row with everything a list's row has, its children under it, it returns the board that places them. `items` is then the cards that can be picked, in the order the board shows them; a card of an Item that is finished is drawn the same and picked by nothing. The list's own drop targets are not drawn - the board's columns are its own (`StageBoard`) - while the menu's pickers, the selection and its keys are the list's.
    */
-  arranged?: ((rowFor: (item: Item) => React.ReactNode) => React.ReactNode) | undefined;
+  arranged?: ((rowFor: (item: Item) => React.ReactNode, drops: ArrangedDrops) => React.ReactNode) | undefined;
   /**
    * The parent these rows are drawn under, unfolded from its row ("Brainstorming:
    * an Item can't hold other Items", issue 1825): each row can be taken out of
@@ -1415,7 +1425,12 @@ export function ItemList({
       {nesting.outcome}
 
       {arranged ? (
-        arranged((item) => rowFor(item))
+        arranged((item) => rowFor(item), {
+          dropOnto: filingSeveral.dropOnto,
+          nesting,
+          list: holdRows,
+          scope,
+        })
       ) : (
       <div
         // Tall enough to be dropped on. Without this the box is only as tall as

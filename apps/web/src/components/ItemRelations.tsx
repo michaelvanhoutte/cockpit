@@ -18,18 +18,19 @@ export function useRelations(workspaceId: string, item: Item) {
   /** The children the read leaves out, which the counts kept on the Item still hold. */
   const notListed = Math.max(0, (item.childrenCount ?? 0) - children.length);
   /**
-   * Its cards, one per Dashboard whose whiteboard holds it, with the box each
-   * is in ("Brainstorming: give every Dashboard a whiteboard of its own", issue
-   * 1829): *Novel · in People*.
+   * Its cards, one per whiteboard Panel holding it, with the box each is in ("Brainstorming: give every Dashboard a whiteboard
+   * of its own", issue 1829): *Plan · in Companies*. A card whose Panel the tab
+   * has just deleted is not listed.
    */
   const boards = data?.whiteboards;
   const places = (boards?.cards ?? [])
     .filter((card) => card.itemId === item.id)
     .flatMap((card) => {
-      const dashboard = data?.dashboards.find((one) => one.id === card.dashboardId);
-      if (!dashboard) return [];
+      const panel = data?.panels.find((one) => one.id === card.panelId);
+      const dashboard = panel && data?.dashboards.find((one) => one.id === panel.dashboardId);
+      if (!panel || !dashboard) return [];
       const box = card.boxId ? boards?.boxes.find((one) => one.id === card.boxId) : undefined;
-      return [{ cardId: card.id, dashboardId: dashboard.id, dashboardName: dashboard.name, boxLabel: box ? box.label || 'Box' : null }];
+      return [{ cardId: card.id, panelId: panel.id, dashboardId: dashboard.id, panelName: panel.name, boxLabel: box ? box.label || 'Box' : null }];
     });
   /** Its links, either way, between it and an Item not dismissed ("Brainstorming: the whiteboard can't show how Items connect", issue 1831). */
   // One to an Item finished long ago is listed as *an Item*, as a parent the read leaves out is.

@@ -9,7 +9,7 @@ import { BoardToolbar } from '../../../src/whiteboard/BoardToolbar';
  * a narrow board is the browser walk's (`tests/e2e/whiteboard.test.ts`), since
  * jsdom measures nothing; what it offers is here.
  */
-function theToolbar(over: { narrow?: boolean; readOnly?: boolean } = {}) {
+function theToolbar(over: { narrow?: boolean; readOnly?: boolean; toolsIn?: HTMLElement } = {}) {
   const nothing = () => {};
   render(
     <BoardToolbar
@@ -25,6 +25,7 @@ function theToolbar(over: { narrow?: boolean; readOnly?: boolean } = {}) {
       onFull={nothing}
       narrow={over.narrow ?? false}
       readOnly={over.readOnly ?? false}
+      toolsIn={over.toolsIn ?? null}
     />,
   );
 }
@@ -46,6 +47,17 @@ describe('Whiteboard', () => {
     it('offers Show labels beside the tools, pressed while every link names its kind', () => {
       theToolbar();
       expect(within(screen.getByRole('toolbar', { name: 'Whiteboard tools' })).getByRole('button', { name: 'Show labels' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    // "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917).
+    it('draws the tools in the bar above an opened board, in words however narrow the board, and the zoom on the board', () => {
+      const bar = document.body.appendChild(document.createElement('div'));
+      theToolbar({ toolsIn: bar, narrow: true });
+      const tools = within(bar).getByRole('toolbar', { name: 'Whiteboard tools' });
+      expect(within(tools).getAllByRole('button').slice(0, 3).map((one) => one.textContent)).toEqual(['Select', 'Draw box', 'Draw line']);
+      expect(within(bar).queryByRole('toolbar', { name: 'Zoom' })).toBeNull();
+      expect(screen.getByRole('toolbar', { name: 'Zoom' })).toBeVisible();
+      bar.remove();
     });
 
     it('offers no tools on a board only to look at, and keeps Fit and Full screen', () => {

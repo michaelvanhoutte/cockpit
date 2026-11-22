@@ -22,16 +22,26 @@ import {
 import { swatchSchema } from './domain/swatches.js';
 
 /**
- * The commands a Dashboard's whiteboard sends ("Brainstorming: give every
- * Dashboard a whiteboard of its own", issue 1829), registered beside
- * `commandSchemas` but kept in an entry point of their own
- * (`@cockpit/shared/board-commands`), outside the package's index, for the
- * reason `commands-combine.ts` gives. Every id is made by the tab, as a new
- * Item's is, so a resend names the same row.
+ * The commands a whiteboard sends ("Brainstorming: give every Dashboard a
+ * whiteboard of its own", issue 1829), registered beside `commandSchemas` but
+ * kept in an entry point of their own (`@cockpit/shared/board-commands`),
+ * outside the package's index, for the reason `commands-combine.ts` gives.
+ * Every id is made by the tab, as a new Item's is, so a resend names the same
+ * row.
  */
 
 /**
- * place_card — an Item dragged onto a Dashboard's board becomes a card there.
+ * The whiteboard Panel a card, box or free line goes on ("Whiteboard Panels:
+ * the whiteboard is a pane every Dashboard carries…", issue 1917). **Optional
+ * only so a tab of the release before is answered in words**: it named the
+ * Dashboard instead, which is stripped, and a change without a Panel is refused
+ * saying Cockpit was updated, where a missing field would be a bare validation
+ * failure. Every tab of this release sends it.
+ */
+const boardPanelId = z.uuid().optional();
+
+/**
+ * place_card — an Item dragged onto a whiteboard Panel becomes a card there.
  * Refused for an Item in the Inbox, which has to be filed on a Panel or put
  * inside an Item first. An Item already on that
  * board keeps the card it has: nothing is written, and the answer is not
@@ -39,7 +49,7 @@ import { swatchSchema } from './domain/swatches.js';
  */
 export const placeCardSchema = commandEnvelopeSchema.extend({
   cardId: z.uuid(),
-  dashboardId: z.string().min(1),
+  panelId: boardPanelId,
   itemId: z.uuid(),
   /** The box of that board it lands in, or null for open space. */
   boxId: z.uuid().nullable(),
@@ -65,7 +75,7 @@ export type TakeCardOffCommand = z.infer<typeof takeCardOffSchema>;
  * put_cards_back — cards taken off brought back where they were: the Undo of
  * taking one off, and the other half of the Undo of a change sent with
  * `takeCardsOff`, sent after the changes that give the Item its place back.
- * A card whose Item is in the Inbox or dismissed, whose Dashboard is gone, or
+ * A card whose Item is in the Inbox or dismissed, whose Panel is gone, or
  * whose Item has another card on that board by now stays off; one whose box is
  * gone comes back on open space. Applied where any came back.
  */
@@ -77,7 +87,7 @@ export type PutCardsBackCommand = z.infer<typeof putCardsBackSchema>;
 /** draw_box — **Draw box**: a box with a name and a colour, on open space or inside another box of the same board. */
 export const drawBoxSchema = commandEnvelopeSchema.extend({
   boxId: z.uuid(),
-  dashboardId: z.string().min(1),
+  panelId: boardPanelId,
   parentBoxId: z.uuid().nullable(),
   label: boxLabelSchema,
   colour: swatchSchema.nullable(),
@@ -132,11 +142,11 @@ export type DeleteBoxCommand = z.infer<typeof deleteBoxSchema>;
 export const restoreBoxSchema = commandEnvelopeSchema.extend({ boxId: z.uuid() });
 export type RestoreBoxCommand = z.infer<typeof restoreBoxSchema>;
 
-/** set_dashboard_view — one of the four layouts in the Dashboard bar, remembered per Dashboard. */
+/** set_dashboard_view — one of the four layouts the Dashboard bar had before a whiteboard was a Panel: sent only by a tab of the release before, and refused saying Cockpit was updated (issue 1917). */
 export const setDashboardViewSchema = commandEnvelopeSchema.extend({ dashboardId: z.string().min(1), view: dashboardViewSchema });
 export type SetDashboardViewCommand = z.infer<typeof setDashboardViewSchema>;
 
-/** set_dashboard_split — where the divider was let go, as the Panels pane's share; 0 or 1 is a pane dragged shut. */
+/** set_dashboard_split — where the divider between the Panels and the whiteboard was let go: refused as `set_dashboard_view` is (issue 1917). */
 export const setDashboardSplitSchema = commandEnvelopeSchema.extend({ dashboardId: z.string().min(1), splitShare: splitShareSchema });
 export type SetDashboardSplitCommand = z.infer<typeof setDashboardSplitSchema>;
 
@@ -186,10 +196,10 @@ export type DeleteLineKindCommand = z.infer<typeof deleteLineKindSchema>;
 export const restoreLineKindSchema = commandEnvelopeSchema.extend({ kindId: z.string().min(1) });
 export type RestoreLineKindCommand = z.infer<typeof restoreLineKindSchema>;
 
-/** draw_line — **Draw line**: a free line between two points of one Dashboard's board, with an optional label. */
+/** draw_line — **Draw line**: a free line between two points of one whiteboard Panel, with an optional label. */
 export const drawLineSchema = commandEnvelopeSchema.extend({
   lineId: z.uuid(),
-  dashboardId: z.string().min(1),
+  panelId: boardPanelId,
   x1: boardCoordinateSchema,
   y1: boardCoordinateSchema,
   x2: boardCoordinateSchema,
@@ -206,7 +216,7 @@ export type SetLineLabelCommand = z.infer<typeof setLineLabelSchema>;
 export const deleteLineSchema = commandEnvelopeSchema.extend({ lineId: z.uuid() });
 export type DeleteLineCommand = z.infer<typeof deleteLineSchema>;
 
-/** restore_line — the Undo of `delete_line`, while its Dashboard is there. */
+/** restore_line — the Undo of `delete_line`, while its whiteboard Panel is there. */
 export const restoreLineSchema = commandEnvelopeSchema.extend({ lineId: z.uuid() });
 export type RestoreLineCommand = z.infer<typeof restoreLineSchema>;
 
@@ -214,7 +224,7 @@ export type RestoreLineCommand = z.infer<typeof restoreLineSchema>;
  * Whether a change that would leave an Item in the Inbox while it has cards
  * takes those cards off every board as well (an Item in the Inbox is never on a
  * whiteboard). Absent or false, such a change is refused naming the Items and
- * their Dashboards (`onWhiteboardsRefusalSchema`), which is what a tab of the
+ * the Dashboards of their whiteboard Panels (`onWhiteboardsRefusalSchema`), which is what a tab of the
  * release before gets; true, the cards come off in the same step. A change
  * leaving no such Item ignores it.
  */

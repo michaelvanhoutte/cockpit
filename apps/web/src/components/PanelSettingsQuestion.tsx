@@ -5,6 +5,7 @@ import {
   panelGathers,
   panelHoldsRows,
   panelHoldsText,
+  panelIsAWhiteboard,
   panelTakesItems,
   type Panel,
   type PanelColumns,
@@ -55,7 +56,7 @@ const TAB_LABELS: Record<TabKey, string> = {
 /** The groups this kind of Panel has, in the order the tabs are drawn. */
 function tabsOf(panel: Panel): TabKey[] {
   if (panelHoldsText(panel)) return ['text', 'colour'];
-  // A kind a later release made has nothing here but its colour.
+  // A whiteboard, or a kind a later release made, has nothing here but its colour.
   if (!panelHoldsRows(panel)) return ['colour'];
   return ['look', 'sort', 'colour', 'stages', ...(panelTakesItems(panel) ? (['inbox'] as const) : [])];
 }
@@ -67,6 +68,7 @@ function kindLine(panel: Panel): string {
   }
   if (panelHoldsText(panel)) return 'A text panel: words written straight onto the dashboard.';
   if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
+  if (panelIsAWhiteboard(panel)) return 'A whiteboard: cards, boxes and lines you draw, opened from the dashboard.';
   // A kind a later release made, which this one draws empty.
   return 'A kind of panel made by a newer version of Cockpit, which this one cannot show.';
 }
@@ -319,7 +321,7 @@ function PanelSettingsQuestion({
               className="rounded-md border border-shade/15 bg-surface px-2.5 py-2 outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
             />
 
-            {/* A form with a single group, a kind a later release made, has nothing to switch between, so no bar. */}
+            {/* A form with a single group, a whiteboard's or a later kind's, has nothing to switch between, so no bar. */}
             {tabs.length > 1 && (
               <div
                 role="tablist"
