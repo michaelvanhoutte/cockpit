@@ -35,6 +35,7 @@ import {
   NOTHING_WRITTEN_HERE,
 } from '../../../src/whatThingsAre';
 import { CommandRefused } from '../../../src/api/client';
+import { UndoWhatJustHappened } from '../../../src/undo';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { setPanelsCollapsed } from '../../../src/panelsCollapsed';
 import { forgetEveryLaterShown, isLaterShown, setLaterShown } from '../../../src/laterItems';
@@ -254,6 +255,8 @@ function showBoard({
   error,
   /** What a Panel's + and **Add an item…** open Capture with; none offers neither. */
   opensCapture,
+  /** Draws the undo bar, for a case about what it says. */
+  withUndoBar = false,
 }: {
   panels?: Panel[];
   panelsInWorkspace?: Panel[];
@@ -266,6 +269,7 @@ function showBoard({
   childRows?: { parentId: string; childId: string; position: number }[];
   error?: Error;
   opensCapture?: OpenCaptureOn;
+  withUndoBar?: boolean;
 } = {}) {
   // The board never waits on the answer: a refusal comes back as a rejection, which it says in the undo bar.
   // The text of a Panel of text still goes through a mutation of its own, with callbacks.
@@ -284,7 +288,8 @@ function showBoard({
     drawnItems: Item[] = items,
     drawnAttachments: Attachment[] = attachments,
     drawnRuns: AgentRun[] = agentRuns,
-  ) => (
+  ) => {
+    const drawn = (
     <QueryClientProvider client={client}>
       <CaptureOpenerContext.Provider value={opensCapture ?? null}>
         <PanelBoard
@@ -302,7 +307,9 @@ function showBoard({
         />
       </CaptureOpenerContext.Provider>
     </QueryClientProvider>
-  );
+    );
+    return withUndoBar ? <UndoWhatJustHappened>{drawn}</UndoWhatJustHappened> : drawn;
+  };
   const { unmount, rerender } = render(board(panels));
   // `unmount` because a panel of text sends what is unsent on the way out, and
   // switching dashboard is what takes it off screen. `redrawnWith` is the next
@@ -346,10 +353,12 @@ async function choose(user: ReturnType<typeof userEvent.setup>, panel: string, e
   await user.click(await screen.findByRole('menuitem', { name: entry }));
 }
 
-/** Opens the Panel settings form from a panel's menu, and returns it. */
-async function openSettings(user: ReturnType<typeof userEvent.setup>, panel: string) {
+/** Opens the Panel settings form from a panel's menu, on the tab named when one is, and returns it. */
+async function openSettings(user: ReturnType<typeof userEvent.setup>, panel: string, tab?: string) {
   await choose(user, panel, 'Settings…');
-  return screen.findByRole('dialog', { name: 'Panel settings' });
+  const form = await screen.findByRole('dialog', { name: 'Panel settings' });
+  if (tab) await user.click(within(form).getByRole('tab', { name: tab }));
+  return form;
 }
 
 /** The visible "..." button on a panel's header, its own way into the same menu. */
@@ -607,20 +616,20 @@ describe('Panels', () => {
       {
         situation: 'a panel of items',
         panel: aPanel('falcon', 'Project Falcon'),
-        offers: ['Settings…', 'Sort…', 'Colour…'],
-        never: ['Rename', 'Never propose'],
+        offers: ['Settings…'],
+        never: ['Rename', 'Never propose', 'Sort…', 'Colour…'],
       },
       {
         situation: 'a filter',
         panel: aFilter('due', 'Due soon'),
-        offers: ['Settings…', 'Filter…', 'Sort…', 'Colour…'],
-        never: ['Rename'],
+        offers: ['Settings…', 'Filter…'],
+        never: ['Rename', 'Sort…', 'Colour…'],
       },
       {
         situation: 'a panel of text',
         panel: aPanelOfText('words', 'What matters'),
-        offers: ['Settings…', 'Colour…'],
-        never: ['Rename', 'Make read-only', 'Allow editing', 'Use rich text', 'Use plain text'],
+        offers: ['Settings…'],
+        never: ['Rename', 'Colour…', 'Make read-only', 'Allow editing', 'Use rich text', 'Use plain text'],
       },
     ])('offers Settings… in place of Rename and the toggles on $situation', async ({ panel, offers, never }) => {
       showBoard({ panels: [panel] });
@@ -911,9 +920,8 @@ describe('Panels', () => {
 
         expect(screen.queryByRole('menuitem', { name: new RegExp(`^${gone}`) })).toBeNull();
         // And the count, so they cannot come back under other words: select
-        // all, settings, sort, show as board, colour, move to another dashboard,
-        // delete.
-        expect(screen.getAllByRole('menuitem')).toHaveLength(7);
+        // all, settings, show as board, move to another dashboard, delete.
+        expect(screen.getAllByRole('menuitem')).toHaveLength(5);
       },
     );
   });
@@ -1787,7 +1795,7 @@ describe('Panels', () => {
         panels: [{ ...aPanel('falcon', 'Project Falcon'), neverPropose }],
       });
 
-      await openSettings(user, 'Project Falcon');
+      await openSettings(user, 'Project Falcon', 'Inbox');
 
       const box = screen.getByRole('checkbox', {
         name: 'Suggest Project Falcon for new items in the Inbox',
@@ -1804,7 +1812,7 @@ describe('Panels', () => {
         panels: [{ ...aPanel('falcon', 'Project Falcon'), neverPropose }],
       });
 
-      await openSettings(user, 'Project Falcon');
+      await openSettings(user, 'Project Falcon', 'Inbox');
       await user.click(
         screen.getByRole('checkbox', { name: 'Suggest Project Falcon for new items in the Inbox' }),
       );
@@ -1933,37 +1941,78 @@ describe('Panels', () => {
     });
   });
 
-  describe('the Panel settings form says what kind of Panel it is, and asks only what applies', () => {
+  describe('the Panel settings form says what kind of Panel it is, and shows the groups that kind has as tabs in a fixed order', () => {
     it.each([
       {
         situation: 'a panel of items',
         panel: aPanel('falcon', 'Project Falcon'),
         says: 'A panel of items: it holds what you file onto it.',
-        headings: ['Name', 'How it looks', 'Stages', 'Inbox suggestions'],
+        tabs: ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox'],
       },
       {
         situation: 'a filter',
         panel: aFilter('due', 'Due soon'),
         says: 'A filter panel: it collects items from every panel in this workspace that match its rules.',
-        headings: ['Name', 'How it looks', 'Stages'],
+        tabs: ['How it looks', 'Sort', 'Colour', 'Stages'],
       },
       {
         situation: 'a panel of text',
         panel: aPanelOfText('words', 'What matters'),
         says: 'A text panel: words written straight onto the dashboard.',
-        headings: ['Name', 'Text'],
+        tabs: ['Text', 'Colour'],
       },
-    ])('$situation', async ({ panel, says, headings }) => {
+    ])('$situation', async ({ panel, says, tabs }) => {
       const { user } = showBoard({ panels: [panel] });
 
       const form = await openSettings(user, panel.name);
 
       expect(within(form).getByText(says)).toBeVisible();
-      expect(
-        within(form)
-          .getAllByRole('heading', { level: 3 })
-          .map((one) => one.textContent),
-      ).toEqual(headings);
+      expect(within(form).getAllByRole('tab').map((one) => one.textContent)).toEqual(tabs);
+      expect(within(form).getByRole('textbox', { name: 'Name' })).toBeVisible();
+    });
+
+    it('gives a filter a Sort tab with no Manual to go back to', async () => {
+      const { user } = showBoard({ panels: [aFilter('due', 'Due soon')] });
+
+      const form = await openSettings(user, 'Due soon', 'Sort');
+
+      expect(within(form).queryByRole('radio', { name: 'Manual' })).toBeNull();
+    });
+
+    it.each([
+      { situation: 'switching to Stages and cancelling', tab: 'Stages', leave: 'Cancel' },
+      { situation: 'switching to Colour and saving', tab: 'Colour', leave: 'Save' },
+    ])('opens on its first tab every time, after $situation', async ({ tab, leave }) => {
+      const { user } = showBoard();
+      const form = await openSettings(user, 'Project Falcon', tab);
+      if (leave === 'Save') await user.click(within(form).getByRole('radio', { name: 'Teal' }));
+
+      await user.click(within(form).getByRole('button', { name: leave }));
+      const again = await openSettings(user, 'Project Falcon');
+
+      expect(within(again).getByRole('tab', { name: 'How it looks' })).toHaveAttribute('aria-selected', 'true');
+      expect(within(again).getAllByRole('tab', { selected: true })).toHaveLength(1);
+      expect(within(again).getByRole('radio', { name: 'Keep one list' })).toBeVisible();
+    });
+
+    it('moves between its tabs with the arrow keys, Home and End, and says which tab holds which panel', async () => {
+      const { user } = showBoard();
+      const form = await openSettings(user, 'Project Falcon');
+      const tab = (name: string) => within(form).getByRole('tab', { name });
+
+      tab('How it looks').focus();
+      await user.keyboard('{ArrowRight}');
+      expect(tab('Sort')).toHaveFocus();
+      expect(tab('Sort')).toHaveAttribute('aria-selected', 'true');
+      expect(within(form).getByRole('tabpanel', { name: 'Sort' })).toBeVisible();
+      await user.keyboard('{End}');
+      expect(tab('Inbox')).toHaveAttribute('aria-selected', 'true');
+      await user.keyboard('{ArrowRight}');
+      expect(tab('How it looks')).toHaveAttribute('aria-selected', 'true');
+      await user.keyboard('{ArrowLeft}');
+      expect(tab('Inbox')).toHaveFocus();
+      await user.keyboard('{Home}');
+      expect(tab('How it looks')).toHaveFocus();
     });
 
     it('sends its stages as a change of their own, beside the rest of what changed', async () => {
@@ -1971,6 +2020,7 @@ describe('Panels', () => {
 
       await openSettings(user, 'Project Falcon');
       await user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+      await user.click(screen.getByRole('tab', { name: 'Stages' }));
       await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
       await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
       await user.keyboard('Applied');
@@ -1985,6 +2035,153 @@ describe('Panels', () => {
           stages: { use: 'own', listId: expect.any(String), stages: [{ id: expect.any(String), name: 'Applied' }] },
         }),
       );
+    });
+
+    /** Chooses Sorted by Title on the Sort tab, which is open. */
+    async function sortByTitle(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('radio', { name: 'Sorted' }));
+      await user.click(screen.getByRole('button', { name: '+ Sort by…' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Title' }));
+    }
+
+    /** The names of the changes the last Save sent, in the order they were sent. */
+    const sentNames = (mutate: ReturnType<typeof vi.fn>) => mutate.mock.calls.map(([asked]) => (asked as { name: string }).name);
+
+    it.each([
+      {
+        situation: 'only the sort',
+        change: async (user: ReturnType<typeof userEvent.setup>) => {
+          await openSettings(user, 'Project Falcon', 'Sort');
+          await sortByTitle(user);
+        },
+        sends: ['set_panel_sort'],
+      },
+      {
+        situation: 'only the colour',
+        change: async (user: ReturnType<typeof userEvent.setup>) => {
+          await openSettings(user, 'Project Falcon', 'Colour');
+          await user.click(screen.getByRole('radio', { name: 'Teal' }));
+        },
+        sends: ['set_panel_colour'],
+      },
+      {
+        situation: 'the name, a stage, the sort and the colour, one on each tab',
+        change: async (user: ReturnType<typeof userEvent.setup>) => {
+          const form = await openSettings(user, 'Project Falcon');
+          await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' 2');
+          await user.click(within(form).getByRole('tab', { name: 'Colour' }));
+          await user.click(screen.getByRole('radio', { name: 'Teal' }));
+          await user.click(within(form).getByRole('tab', { name: 'Stages' }));
+          await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
+          await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+          await user.keyboard('Applied');
+          await user.click(within(form).getByRole('tab', { name: 'Sort' }));
+          await sortByTitle(user);
+          await user.click(within(form).getByRole('tab', { name: 'Inbox' }));
+        },
+        sends: ['set_panel_stages', 'set_panel_settings', 'set_panel_sort', 'set_panel_colour'],
+      },
+    ])('sends $situation, in the order stages, settings, sort, colour', async ({ change, sends }) => {
+      const { mutate, user } = showBoard();
+
+      await change(user);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(sentNames(mutate)).toEqual(sends);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('sends the sort and the colour as the whole of each, and Manual and None as null', async () => {
+      const { mutate, user } = showBoard({
+        panels: [{ ...aPanel('falcon', 'Project Falcon'), sort: [{ field: 'title', direction: 'asc' }], colour: 'teal' }],
+      });
+
+      await openSettings(user, 'Project Falcon', 'Sort');
+      await user.click(screen.getByRole('radio', { name: 'Manual' }));
+      await user.click(screen.getByRole('tab', { name: 'Colour' }));
+      await user.click(screen.getByRole('radio', { name: 'None' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(mutate.mock.calls.map(([asked]) => [asked.name, asked.payload.sort, asked.payload.colour])).toEqual([
+        ['set_panel_sort', null, undefined],
+        ['set_panel_colour', undefined, null],
+      ]);
+    });
+
+    it('does not send a colour another tab changed after the form opened, when only the sort was changed here', async () => {
+      const { mutate, user, redrawnWith } = showBoard();
+
+      await openSettings(user, 'Project Falcon', 'Sort');
+      redrawnWith([{ ...aPanel('falcon', 'Project Falcon'), colour: 'rose' }, aPanel('reading', 'To read')]);
+      await sortByTitle(user);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(sentNames(mutate)).toEqual(['set_panel_sort']);
+    });
+
+    it('marks a tab that is not shown and stops Save, with its reason, until it is fixed', async () => {
+      const { user } = showBoard();
+      const form = await openSettings(user, 'Project Falcon', 'Stages');
+      await user.click(within(form).getByRole('radio', { name: 'Its own stages' }));
+      await user.click(within(form).getByRole('button', { name: '+ Add a stage' }));
+
+      await user.click(within(form).getByRole('tab', { name: 'Inbox' }));
+
+      const stages = within(form).getByRole('tab', { name: 'Stages' });
+      expect(stages).toHaveAccessibleDescription('Stages: Every stage needs a name.');
+      expect(within(form).getByText('Stages: Every stage needs a name.')).toBeVisible();
+      expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+
+      await user.click(stages);
+      await user.type(within(form).getByRole('textbox', { name: 'Stage 1' }), 'Applied');
+
+      expect(stages).not.toHaveAccessibleDescription();
+      expect(within(form).queryByText(/Every stage needs a name/)).toBeNull();
+      expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+    });
+
+    it('marks the Sort tab when Sorted has nothing to sort by, and unmarks it once something is chosen', async () => {
+      const { user } = showBoard();
+      const form = await openSettings(user, 'Project Falcon', 'Sort');
+      await user.click(within(form).getByRole('radio', { name: 'Sorted' }));
+
+      await user.click(within(form).getByRole('tab', { name: 'Colour' }));
+
+      expect(within(form).getByRole('tab', { name: 'Sort' })).toHaveAccessibleDescription('Sort: Choose what to sort by.');
+      expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+
+      await user.click(within(form).getByRole('tab', { name: 'Sort' }));
+      await sortByTitle(user);
+
+      expect(within(form).queryByText(/^Sort: Choose what/)).toBeNull();
+      expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+    });
+
+    it('disables Save for a blank name without marking any tab, since the name sits above them', async () => {
+      const { user } = showBoard();
+      const form = await openSettings(user, 'Project Falcon');
+
+      await user.clear(within(form).getByRole('textbox', { name: 'Name' }));
+
+      expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+      for (const tab of within(form).getAllByRole('tab')) expect(tab).not.toHaveAccessibleDescription();
+    });
+
+    it('names the group that was refused, and still draws the others', async () => {
+      const { mutate, user } = showBoard({ withUndoBar: true });
+      mutate.mockImplementation(async (asked: { name: string }) => {
+        if (asked.name === 'set_panel_sort') throw new Error('refused');
+        return { ok: true as const, applied: true };
+      });
+
+      await openSettings(user, 'Project Falcon', 'Sort');
+      await sortByTitle(user);
+      await user.click(screen.getByRole('tab', { name: 'Colour' }));
+      await user.click(screen.getByRole('radio', { name: 'Teal' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText(/The sort of “Project Falcon” was not saved\./)).toBeVisible();
+      expect(sentNames(mutate)).toEqual(['set_panel_sort', 'set_panel_colour']);
     });
 
     it('sends nothing when nothing changed, and closes', async () => {
@@ -2162,7 +2359,7 @@ describe('Panels', () => {
   /**
    * Which order a sort puts rows in is packages/shared/tests/unit/domain/sorting.test.ts; what is
    * asked here is that the board draws a sorted Panel through it, says so, and
-   * that the Sort question opens on what is stored and sends the whole sort.
+   * that the Sort tab opens on what is stored and sends the whole sort.
    */
   describe('a sorted panel says so beside its name, and draws its rows by the sort', () => {
     const BY_TITLE: PanelSort = [{ field: 'title', direction: 'asc' }];
@@ -2209,26 +2406,9 @@ describe('Panels', () => {
       const unsorted = screen.getByRole('region', { name: 'Other filter' });
       expect(within(unsorted).queryByRole('img', { name: /Sorted/ })).toBeNull();
     });
-
-    it('is offered on a panel of items and a Filter, never on a panel of text', async () => {
-      showBoard({
-        panels: [aPanel('falcon', 'Project Falcon'), aPanelOfText('words', 'Words'), aFilter('due', 'Due soon')],
-      });
-
-      for (const sortable of ['Project Falcon', 'Due soon']) {
-        openMenu(sortable);
-        expect(await screen.findByRole('menuitem', { name: 'Sort…' })).toBeVisible();
-        fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-      }
-
-      openMenu('Words');
-      await screen.findByRole('menuitem', { name: 'Settings…' });
-      expect(screen.queryByRole('menuitem', { name: 'Sort…' })).toBeNull();
-      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    });
   });
 
-  describe('the Sort question opens on what is stored and saves the whole sort', () => {
+  describe('the Sort tab opens on what is stored and saves the whole sort', () => {
     const MODE = 'Manual or sorted';
 
     /** Opens *+ Sort by…* or *+ Then by…* and chooses one field. */
@@ -2255,11 +2435,11 @@ describe('Panels', () => {
         ],
       });
 
-      await choose(user, 'Project Falcon', 'Sort…');
+      await openSettings(user, 'Project Falcon', 'Sort');
       expect(await screen.findByRole('radio', { name: 'Manual' })).toBeChecked();
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-      await choose(user, 'To read', 'Sort…');
+      await openSettings(user, 'To read', 'Sort');
       expect(await screen.findByRole('radio', { name: 'Sorted' })).toBeChecked();
       expect(screen.getByRole('radiogroup', { name: 'Due date direction' })).toBeVisible();
       expect(within(screen.getByRole('radiogroup', { name: 'Priority direction' })).getByRole('radio', { name: 'Descending' })).toBeChecked();
@@ -2268,7 +2448,7 @@ describe('Panels', () => {
     it('asks a Filter without the Manual switch, opens on what it goes by, and never removes the last row', async () => {
       const { user, mutate } = showBoard({ panels: [aFilter('due', 'Due soon')] });
 
-      await choose(user, 'Due soon', 'Sort…');
+      await openSettings(user, 'Due soon', 'Sort');
 
       expect(await screen.findByRole('radiogroup', { name: 'Due date direction' })).toBeVisible();
       expect(screen.queryByRole('radiogroup', { name: MODE })).toBeNull();
@@ -2286,7 +2466,7 @@ describe('Panels', () => {
     it('offers each field once, starts Priority on Descending and every other on Ascending, and says what each direction means', async () => {
       const { user, mutate } = showBoard();
 
-      await choose(user, 'Project Falcon', 'Sort…');
+      await openSettings(user, 'Project Falcon', 'Sort');
       await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
       await addCriterion(user, 'Priority');
       await addCriterion(user, 'Title');
@@ -2314,7 +2494,7 @@ describe('Panels', () => {
     it('stops offering to add once every field has a row', async () => {
       const { user } = showBoard();
 
-      await choose(user, 'Project Falcon', 'Sort…');
+      await openSettings(user, 'Project Falcon', 'Sort');
       await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
       for (const field of ['Title', 'Priority', 'Created', 'Due date']) await addCriterion(user, field);
 
@@ -2331,7 +2511,7 @@ describe('Panels', () => {
         ],
       });
 
-      await choose(user, 'Project Falcon', 'Sort…');
+      await openSettings(user, 'Project Falcon', 'Sort');
       expect(await screen.findByRole('button', { name: 'Move Due date up' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Move Priority down' })).toBeDisabled();
       await user.click(screen.getByRole('button', { name: 'Move Priority up' }));
@@ -2347,7 +2527,7 @@ describe('Panels', () => {
         panels: [aSortedPanel('falcon', 'Project Falcon', [{ field: 'dueDate', direction: 'asc' }])],
       });
 
-      await choose(user, 'Project Falcon', 'Sort…');
+      await openSettings(user, 'Project Falcon', 'Sort');
       await user.click(await screen.findByRole('radio', { name: 'Manual' }));
       expect(screen.queryByRole('radiogroup', { name: 'Due date direction' })).toBeNull();
       await user.click(screen.getByRole('radio', { name: 'Sorted' }));
@@ -2366,13 +2546,13 @@ describe('Panels', () => {
         panels: [aSortedPanel('falcon', 'Project Falcon', [{ field: 'dueDate', direction: 'asc' }])],
       });
 
-      await choose(user, 'Project Falcon', 'Sort…');
+      await openSettings(user, 'Project Falcon', 'Sort');
       await addCriterion(user, 'Title');
       await user.click(screen.getByRole('radio', { name: 'Manual' }));
       await leave(user);
 
       expect(mutate).not.toHaveBeenCalled();
-      await choose(user, 'Project Falcon', 'Sort…');
+      await openSettings(user, 'Project Falcon', 'Sort');
       expect(await screen.findByRole('radio', { name: 'Sorted' })).toBeChecked();
       expect(screen.queryByRole('radiogroup', { name: 'Title direction' })).toBeNull();
       expect(screen.getByRole('radio', { name: 'Sorted' }).closest('[role="dialog"]')).toHaveTextContent(SORTED_DESCRIPTION);
@@ -2380,7 +2560,7 @@ describe('Panels', () => {
   });
 });
 
-/** What the Sort question says under its title while Sorted is chosen. */
+/** What the Sort tab says while Sorted is chosen. */
 const SORTED_DESCRIPTION ='By the first of these, then the next wherever two tie, then the order you set.';
 
 /** A panel of items drawing its rows by a sort. */
@@ -5267,18 +5447,31 @@ describe('Panels', () => {
       expect(region('To read').outerHTML).not.toMatch(/--color-cat-/);
     });
 
-    it('sends nothing when the question is cancelled or escaped', async () => {
+    it.each([
+      { situation: 'Cancel', leave: (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Cancel' })) },
+      { situation: 'Escape', leave: (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}') },
+    ])('sends nothing and keeps the Panel’s colour when a colour is picked and the form left on $situation', async ({ leave }) => {
       const { user, mutate } = showBoard({ panels: [coloured] });
 
-      await choose(user, 'Project Falcon', 'Colour…');
-      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-      await waitFor(() => expect(screen.queryByRole('radiogroup', { name: 'Colour' })).toBeNull());
-      await choose(user, 'Project Falcon', 'Colour…');
-      await screen.findByRole('radiogroup', { name: 'Colour' });
-      await user.keyboard('{Escape}');
+      await openSettings(user, 'Project Falcon', 'Colour');
+      await user.click(screen.getByRole('radio', { name: 'Rose' }));
+      await leave(user);
 
-      await waitFor(() => expect(screen.queryByRole('radiogroup', { name: 'Colour' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(mutate).not.toHaveBeenCalled();
+      expect(header('Project Falcon').style.background).toBe('var(--color-cat-teal-tint)');
+    });
+
+    it('does not paint the Panel for a colour picked until Save is pressed', async () => {
+      const { user } = showBoard({ panels: [coloured] });
+
+      await openSettings(user, 'Project Falcon', 'Colour');
+      await user.click(screen.getByRole('radio', { name: 'Rose' }));
+
+      expect(screen.getByRole('dialog')).toBeVisible();
+      // Behind the form, which hides what is under it from the accessibility tree.
+      const falcon = screen.getByRole('region', { name: 'Project Falcon', hidden: true });
+      expect(falcon.style.borderColor).toBe('var(--color-cat-teal)');
     });
 
     it('draws a Panel set to None as one never coloured', () => {
@@ -5288,20 +5481,22 @@ describe('Panels', () => {
       expect(region('To read').outerHTML).not.toMatch(/--color-cat-/);
     });
 
-    it('sends the colour chosen from the Panel’s menu, marks the one it has, and None sends null', async () => {
+    it('sends the colour chosen on its tab on Save, marks the one it has, and None sends null', async () => {
       const { user, mutate } = showBoard({ panels: [coloured] });
 
-      await choose(user, 'Project Falcon', 'Colour…');
-      const swatches = within(await screen.findByRole('radiogroup', { name: 'Colour' }));
+      await openSettings(user, 'Project Falcon', 'Colour');
+      const swatches = within(screen.getByRole('radiogroup', { name: 'Colour' }));
       expect(swatches.getAllByRole('radio')).toHaveLength(9);
       expect(swatches.getByRole('radio', { name: 'Teal' })).toBeChecked();
       await user.click(swatches.getByRole('radio', { name: 'Rose' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_colour', payload: { panelId: 'falcon', colour: 'rose' } });
-      await waitFor(() => expect(screen.queryByRole('radiogroup', { name: 'Colour' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-      await choose(user, 'Project Falcon', 'Colour…');
-      await user.click(await screen.findByRole('radio', { name: 'None' }));
+      await openSettings(user, 'Project Falcon', 'Colour');
+      await user.click(screen.getByRole('radio', { name: 'None' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_colour', payload: { panelId: 'falcon', colour: null } });
     });

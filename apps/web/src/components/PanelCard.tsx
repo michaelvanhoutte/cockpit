@@ -121,19 +121,6 @@ export interface PanelCardProps {
    */
   onFilter: (openedFrom: HTMLElement | null) => void;
   /**
-   * Asked to open the question that says how this Panel is sorted ("Sort a panel
-   * of items by the fields you choose", issue 526; "Choose how a Filter's rows
-   * are sorted", issue 527). Never called for a Panel of text, which is not
-   * offered the entry.
-   */
-  onSort: (openedFrom: HTMLElement | null) => void;
-  /**
-   * Asked to open the question that picks this Panel's colour ("Brainstorming:
-   * Panels can't be told apart at a glance", issue 1832). Offered on every
-   * Panel, whatever it holds.
-   */
-  onColour: (openedFrom: HTMLElement | null) => void;
-  /**
    * Asked to draw this Panel as a list or a board, saved on the Panel ("Board
    * view: a Panel can only be a list", issue 1896). Never called for a Panel of
    * text, which has no rows to draw either way.
@@ -189,8 +176,6 @@ export function PanelCard({
   dashboardFiltered = false,
   onMoveToAnotherDashboard,
   onFilter,
-  onSort,
-  onColour,
   onView,
   contents,
   lifted,
@@ -334,14 +319,10 @@ export function PanelCard({
             // Only on a Filter: a panel with nothing to gather has no
             // conditions for this to be about.
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
-            // Not on a Panel of text, which has no rows.
-            ...(panelTakesItems(panel) || filter ? [{ label: 'Sort…', onSelect: onSort }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
               ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
               : []),
-            // On every Panel, a text one too: the colour is the Panel's, not its rows'.
-            { label: 'Colour…', onSelect: onColour },
             {
               label: 'Move to another dashboard',
               unavailable: dashboardFiltered

@@ -14,7 +14,6 @@ import {
   isFiltering,
   itemIdsWithAttachments,
   itemIdsWithRun,
-  DEFAULT_FILTER_SORT,
   drawnRows,
   groupFilterRows,
   panelRows,
@@ -23,7 +22,6 @@ import {
   panelTakesItems,
   isLater,
   ancestorIdsOf,
-  sortOf,
 } from '@cockpit/shared';
 import type {
   Dashboard,
@@ -37,9 +35,7 @@ import type {
   Layout,
   LayoutRow,
   Panel,
-  PanelSort,
 } from '@cockpit/shared';
-import type { Swatch } from '@cockpit/shared/board';
 import { useSendCommand, whyNotDone } from '../api/queries';
 import type { CommandArgs } from '../api/queries';
 import { useUndo } from '../undo';
@@ -120,9 +116,6 @@ const isSectionKey = (id: string) => id.startsWith(SECTION_KEY);
 const HoldingARow = lazy(() => import('../panels/useHoldingARow').then((module) => ({ default: module.HoldingARow })));
 const FilterQuestion = lazy(() => import('./FilterQuestion'));
 
-/** A Panel's Sort question, fetched only once *Sort…* is chosen, for the reason the Filter question is. */
-const SortQuestion = lazy(() => import('./SortQuestion'));
-const PanelColourQuestion = lazy(() => import('./PanelColourQuestion'));
 const PanelSettingsQuestion = lazy(() => import('./PanelSettingsQuestion'));
 
 /** The dashboard *Move to dashboard…* picks, fetched only once it is chosen, for the reason the Filter question is. */
@@ -262,10 +255,6 @@ export function PanelBoard({
   const [movingPanel, setMovingPanel] = useState<string | null>(null);
   /** Which Filter's conditions are being edited, if any. */
   const [filtering, setFiltering] = useState<string | null>(null);
-  /** Which Panel of items' sort is being asked, if any. */
-  const [sorting, setSorting] = useState<string | null>(null);
-  /** The Panel whose colour is being asked, when one is. */
-  const [colouring, setColouring] = useState<string | null>(null);
   /**
    * Every dashboard the panel could move to: the workspace's, minus the one
    * it is already on - in tab order, which is the order `dashboards` already
@@ -452,8 +441,6 @@ export function PanelBoard({
   const beingDeleted = panels.find((panel) => panel.id === deleting);
   const beingMoved = panels.find((panel) => panel.id === movingPanel);
   const beingFiltered = panels.find((panel) => panel.id === filtering);
-  const beingSorted = panels.find((panel) => panel.id === sorting);
-  const beingColoured = panels.find((panel) => panel.id === colouring);
   const beingSet = panels.find((panel) => panel.id === settling);
 
   /**
@@ -1245,8 +1232,13 @@ export function PanelBoard({
    */
   const nameOf = (panelId: string) => panels.find((panel) => panel.id === panelId)?.name ?? 'The panel';
 
-  /** What the Panel settings form changed, written as one command ("Change a Panel's name and settings in one Panel settings form", issue 1206). */
-  const saveSettings = (panelId: string, { stages, ...changes }: PanelSettingsChanges) => {
+  /**
+   * What the Panel settings form changed, sent as one command for each group
+   * that changed, in the order stages, settings, sort, colour ("Panel settings:
+   * one form for how a Panel looks, sorts, colours and stages", issue 1927).
+   * Each is a change of its own, so one refused is named while the others land.
+   */
+  const saveSettings = (panelId: string, { stages, sort, colour, ...changes }: PanelSettingsChanges) => {
     // Its stages are a change of their own ("Board view: a Panel has no stages of its own", issue 1894).
     if (stages) sendAhead({ name: 'set_panel_stages', payload: { ...envelope(), panelId, stages } }, `The stages of “${nameOf(panelId)}” were not saved.`);
     if (Object.keys(changes).length > 0) {
@@ -1254,6 +1246,13 @@ export function PanelBoard({
         { name: 'set_panel_settings', payload: { ...envelope(), panelId, ...changes } },
         `The settings of “${nameOf(panelId)}” were not saved.`,
       );
+    }
+    // Null is Manual, and None: a choice, not a field left alone.
+    if (sort !== undefined) {
+      sendAhead({ name: 'set_panel_sort', payload: { ...envelope(), panelId, sort } }, `The sort of “${nameOf(panelId)}” was not saved.`);
+    }
+    if (colour !== undefined) {
+      sendAhead({ name: 'set_panel_colour', payload: { ...envelope(), panelId, colour } }, `The colour of “${nameOf(panelId)}” was not saved.`);
     }
     setSettling(null);
   };
@@ -1269,24 +1268,6 @@ export function PanelBoard({
       `The filter of “${nameOf(panelId)}” was not saved.`,
     );
     setFiltering(null);
-  };
-
-  /** How a Panel of items is sorted, saved whole, or null for Manual ("Sort a panel of items by the fields you choose", issue 526). */
-  const setSort = (panelId: string, sort: PanelSort | null) => {
-    sendAhead(
-      { name: 'set_panel_sort', payload: { ...envelope(), panelId, sort } },
-      `The sort of “${nameOf(panelId)}” was not saved.`,
-    );
-    setSorting(null);
-  };
-
-  /** A Panel's colour, one of the eight swatches or null for None ("Brainstorming: Panels can't be told apart at a glance", issue 1832). */
-  const setColour = (panelId: string, colour: Swatch | null) => {
-    sendAhead(
-      { name: 'set_panel_colour', payload: { ...envelope(), panelId, colour } },
-      `The colour of “${nameOf(panelId)}” was not saved.`,
-    );
-    setColouring(null);
   };
 
   const deletePanel = (panelId: string) => {
@@ -1559,8 +1540,6 @@ export function PanelBoard({
                             setDeleting(null);
                             setMovingPanel(null);
                             setFiltering(null);
-                            setSorting(null);
-                            setColouring(null);
                             askedFrom.current = openedFrom;
                             setSettlingWidth(drawnWidthOf(panel.id));
                             setSettling(panel.id);
@@ -1569,8 +1548,6 @@ export function PanelBoard({
                             setSettling(null);
                             setMovingPanel(null);
                             setFiltering(null);
-                            setSorting(null);
-                            setColouring(null);
                             askedFrom.current = openedFrom;
                             setDeleting(panel.id);
                           }}
@@ -1579,8 +1556,6 @@ export function PanelBoard({
                             setSettling(null);
                             setDeleting(null);
                             setFiltering(null);
-                            setSorting(null);
-                            setColouring(null);
                             askedFrom.current = openedFrom;
                             setMovingPanel(panel.id);
                           }}
@@ -1588,19 +1563,8 @@ export function PanelBoard({
                             setSettling(null);
                             setDeleting(null);
                             setMovingPanel(null);
-                            setSorting(null);
-                            setColouring(null);
                             askedFrom.current = openedFrom;
                             setFiltering(panel.id);
-                          }}
-                          onSort={(openedFrom) => {
-                            setSettling(null);
-                            setDeleting(null);
-                            setMovingPanel(null);
-                            setFiltering(null);
-                            setColouring(null);
-                            askedFrom.current = openedFrom;
-                            setSorting(panel.id);
                           }}
                           onView={(view) =>
                             sendAhead(
@@ -1608,15 +1572,6 @@ export function PanelBoard({
                               `“${panel.name}” was not switched to a ${view}.`,
                             )
                           }
-                          onColour={(openedFrom) => {
-                            setSettling(null);
-                            setDeleting(null);
-                            setMovingPanel(null);
-                            setFiltering(null);
-                            setSorting(null);
-                            askedFrom.current = openedFrom;
-                            setColouring(panel.id);
-                          }}
                           lifted={
                             dragging?.row
                               ? row.cells.some((one) => one.panelId === dragging.id)
@@ -1706,48 +1661,6 @@ export function PanelBoard({
               drawnWidth={settlingWidth}
               panelsInWorkspace={panelsInWorkspace}
               stageLists={stageLists}
-            />
-          </Suspense>
-        </WhateverTheQuestionDoes>
-      )}
-
-      {beingSorted && (
-        <WhateverTheQuestionDoes onFailure={() => setSorting(null)}>
-          <Suspense fallback={null}>
-            <SortQuestion
-              // Keyed on the Panel, for the reason the Filter question is.
-              key={beingSorted.id}
-              open
-              panelName={beingSorted.name}
-              // A Filter nobody has sorted opens on what it goes by, and has no
-              // Manual to go back to.
-              sort={
-                panelGathers(beingSorted)
-                  ? (sortOf(beingSorted) ?? DEFAULT_FILTER_SORT)
-                  : sortOf(beingSorted)
-              }
-              canBeManual={!panelGathers(beingSorted)}
-              onSave={(sort) => setSort(beingSorted.id, sort)}
-              onCancel={() => {
-                setSorting(null);
-              }}
-              returnFocusTo={askedFrom.current}
-            />
-          </Suspense>
-        </WhateverTheQuestionDoes>
-      )}
-
-      {beingColoured && (
-        <WhateverTheQuestionDoes onFailure={() => setColouring(null)}>
-          <Suspense fallback={null}>
-            <PanelColourQuestion
-              key={beingColoured.id}
-              open
-              panelName={beingColoured.name}
-              colour={beingColoured.colour ?? null}
-              onPick={(colour) => setColour(beingColoured.id, colour)}
-              onCancel={() => setColouring(null)}
-              returnFocusTo={askedFrom.current}
             />
           </Suspense>
         </WhateverTheQuestionDoes>

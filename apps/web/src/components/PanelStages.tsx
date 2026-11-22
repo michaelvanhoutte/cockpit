@@ -129,7 +129,6 @@ export function PanelStagesSection({
   panels,
   lists,
   state,
-  edited,
   onChange,
 }: {
   panel: Panel;
@@ -137,15 +136,12 @@ export function PanelStagesSection({
   panels: readonly Panel[];
   lists: readonly StageList[];
   state: StagesState;
-  /** Whether the section was changed since the form opened: only then does it say what stops Save. */
-  edited: boolean;
   onChange: (next: StagesState) => void;
 }) {
   const ids = useId();
   const offered = panelsWithStages(panel, panels, lists);
   const list = shown(state, panels, lists);
   const others = list === null ? [] : sharing(list.listId, panel, panels);
-  const problem = edited ? stagesProblem(state, panels, lists) : null;
   const dragging = useRef<string | null>(null);
   const focusOn = useRef<FocusOn | null>(null);
 
@@ -194,18 +190,15 @@ export function PanelStagesSection({
   const onDragEnd = () => (dragging.current = null);
 
   return (
-    <section aria-labelledby={`${ids}-stages`} className="flex flex-col gap-2 border-t border-shade/10 pt-4">
-      <h3 id={`${ids}-stages`} className="text-[11px] font-semibold uppercase tracking-[0.08em] text-accent-deep">
-        Stages
-      </h3>
+    <section aria-label="Stages" className="flex flex-col gap-2">
       <p className="text-xs text-ink-faint">The columns between To do and Done when this panel is a board.</p>
       <fieldset className="flex flex-col gap-1">
         <legend className="sr-only">Stages</legend>
-        <label className="flex items-center gap-2 py-1">
+        <label className="flex items-center gap-2 py-0.5">
           <input type="radio" name={`${ids}-use`} checked={state.use === 'none'} onChange={() => onChange({ ...state, use: 'none' })} />
           None — one In progress column
         </label>
-        <label className="flex items-center gap-2 py-1">
+        <label className="flex items-center gap-2 py-0.5">
           <input type="radio" name={`${ids}-use`} checked={state.use === 'own'} onChange={chooseOwn} />
           Its own stages
         </label>
@@ -222,7 +215,7 @@ export function PanelStagesSection({
             onDrop={onDrop}
           />
         )}
-        <div className="flex flex-wrap items-center gap-2 py-1">
+        <div className="flex flex-wrap items-center gap-2 py-0.5">
           <label className="flex items-center gap-2">
             <input
               type="radio"
@@ -264,11 +257,6 @@ export function PanelStagesSection({
           />
         )}
       </fieldset>
-      {problem !== null && (
-        <p role="status" className="text-xs text-over-ink">
-          {problem}
-        </p>
-      )}
     </section>
   );
 }
@@ -297,14 +285,14 @@ function StageListEditor({
 }) {
   return (
     <div className="ml-6 flex flex-col gap-1.5 pb-1" data-stage-list={listId}>
-      <div className="px-2 py-1 text-xs text-ink-faint">To do</div>
-      <ol aria-label="Stages in order" className="flex flex-col gap-1.5">
+      <div className="px-2 py-0.5 text-xs text-ink-faint">To do</div>
+      <ol aria-label="Stages in order" className="flex max-h-[10.875rem] flex-col gap-1.5 overflow-y-auto">
         {stages.map((stage, at) => (
           <li
             key={stage.id}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => drop(event, at)}
-            className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1.5"
+            className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1"
           >
             {/* A span rather than a button: Firefox starts no drag from a button. */}
             <span
@@ -393,7 +381,7 @@ function StageListEditor({
           + Add a stage
         </button>
       )}
-      <div className="px-2 py-1 text-xs text-ink-faint">Done</div>
+      <div className="px-2 py-0.5 text-xs text-ink-faint">Done</div>
       {sharedWith.length > 0 && (
         <p className="text-xs text-ink-faint">
           Also used by <b className="font-semibold text-ink-soft">{namesTogether(sharedWith.map((one) => one.name))}</b> · editing here

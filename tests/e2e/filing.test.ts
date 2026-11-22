@@ -2,7 +2,7 @@ import { type Page, type Response } from '@playwright/test';
 import { arrange, giveADashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
-  choosePanelAction,
+  openPanelSettings,
   dashboardBar,
   dragItemOnto,
   expect,
@@ -331,8 +331,7 @@ test.describe('Panels', () => {
       // Sorted by Title ("Sort a panel of items by the fields you choose",
       // issue 526): Chase, Read, Renew - and the mark says so.
       const sorted = answerTo(page, 'set_panel_sort');
-      await choosePanelAction(page, panel, 'Sort…', isMobile);
-      const question = page.getByRole('dialog');
+      const question = await openPanelSettings(page, panel, isMobile, 'Sort');
       await press(question.getByText('Sorted', { exact: true }), isMobile);
       await press(question.getByRole('button', { name: '+ Sort by…' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Title' }), isMobile);
@@ -356,7 +355,7 @@ test.describe('Panels', () => {
 
       // Back to Manual: the order you set, untouched by the sort or the drag.
       const manual = answerTo(page, 'set_panel_sort');
-      await choosePanelAction(page, panel, 'Sort…', isMobile);
+      await openPanelSettings(page, panel, isMobile, 'Sort');
       await press(question.getByText('Manual', { exact: true }), isMobile);
       await press(question.getByRole('button', { name: 'Save' }), isMobile);
       expect((await manual).status()).toBe(200);
