@@ -171,7 +171,7 @@ describe('MCP connections', () => {
       const set = await updateItem(token, { id: itemId, stage: 'interview' });
 
       expect(set.isError).toBeFalsy();
-      expect(textOf(set)).toContain('stage interview, In progress');
+      expect(textOf(set)).toContain('stage Interview, In progress');
       const after = await read(itemId);
       expect(itemStatus(after)).toBe('in_progress');
       expect(after.stageId).toBe(stageIds[1]);
