@@ -144,7 +144,7 @@ export function ItemRow({
   card = false,
 }: {
   /**
-   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame is the board's, so the row draws no rule under itself and tightens its padding to sit in it. It is dragged as a row is (issue 1930), and the board's columns take what is dropped on them.
+   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame is the board's, so the row draws no rule under itself and tightens its padding to sit in it. It is dragged as a row is ("Board view: a card only drags between its own board's columns", issue 1930), and the board's columns take what is dropped on them.
    */
   card?: boolean;
   /**

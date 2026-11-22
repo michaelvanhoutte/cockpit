@@ -315,7 +315,10 @@ export default function StageBoard({
     const ids = carriedNow();
     const grabbed = itemInTheAir();
     if (ids.length === 0 || column.kind === 'unsupported' || (grabbed !== null && parentLiftedFrom(grabbed) !== null)) return null;
-    const foreign = ids.some((id) => !onBoard(id));
+    const open = new Set((data?.items ?? []).filter(stillOpen).map((item) => item.id));
+    // What comes from elsewhere has to be open: a finished card of another board is not filed here.
+    const foreign = ids.some((id) => !onBoard(id) && open.has(id));
+    if (!foreign && !ids.some(onBoard)) return null;
     if (foreign && gathered) return null;
     const within = ids.length === 1 && !foreign && column.cards.some((card) => card.item.id === ids[0]);
     if (!foreign && ids.every((id) => column.cards.some((card) => card.item.id === id)) && !(within && reorderable && column.kind !== 'done')) return null;
@@ -352,17 +355,26 @@ export default function StageBoard({
       else if (reorderAmong && reorderable && column.kind !== 'done') void reorder(item, column, gapIn(reorderAmong, y, item.id));
       return;
     }
-    for (const { home, item } of own) if (home.key !== column.key) moveTo(item, pickForColumn(column)!, column.name);
+    // Several: the cards of this board take the column's change, and every Item of the drop is put back by one Undo.
+    const backs = own.flatMap(({ home, item }) => (home.key === column.key ? [] : (takesColumn(column)(item, Promise.resolve())?.back ?? [])));
+    const putBack = () => Promise.all(backs.map((back) => back()));
 
     // From a list, or from another board: filed here at the top, as *Move to…* files, and then in the column.
-    if (gathered) return;
     const open = new Map((data?.items ?? []).filter(stillOpen).map((item) => [item.id, item]));
-    const coming = ids.filter((id) => !onBoard(id)).flatMap((id) => open.get(id) ?? []);
-    if (coming.length === 0) return;
+    const coming = gathered ? [] : ids.filter((id) => !onBoard(id)).flatMap((id) => open.get(id) ?? []);
+    if (coming.length === 0) {
+      if (backs.length > 0) offerToUndo({ what: `${backs.length} items moved to ${column.name}`, undo: putBack });
+      return;
+    }
     void drops.current
-      ?.dropOnto(coming, panel.id, { at: 0, ...(carrying ? { scope: carrying.scope } : {}), andThen: takesColumn(column) })
+      ?.dropOnto(coming, panel.id, {
+        at: 0,
+        ...(carrying ? { scope: carrying.scope } : {}),
+        andThen: takesColumn(column),
+        ...(backs.length > 0 ? { alsoBack: putBack } : {}),
+      })
       .finally(() => {
-        // A selection that crossed to this Dashboard is over once it is answered (issue 1218).
+        // A selection that crossed to this Dashboard is over once it is answered ("Keep a dragged selection across the Dashboard switch its drag makes", issue 1218).
         if (across && carrying) endSelection(carrying.scope);
       });
   };
@@ -387,8 +399,9 @@ export default function StageBoard({
   /** What is in the air let go on a tab: the column's change, or the move here and then that. */
   const dropOnTab = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => landOn(column, event, null);
   const overTab = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
-    // Not over the tab its own card is on, which a drop changes nothing at.
-    if (!isRows(event) || column.key === active.key || !takesDrop(column)) return;
+    const taking = isRows(event) ? takesDrop(column) : null;
+    // Nothing offered where a drop changes nothing, nor a reorder, which a tab has no place for.
+    if (!taking || taking.within) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';

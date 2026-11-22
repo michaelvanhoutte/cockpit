@@ -11,7 +11,7 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
-import { PanelNotMade, createChangeQueue } from '../../src/changeQueue';
+import { NOT_SENT_BEHIND, PanelNotMade, createChangeQueue } from '../../src/changeQueue';
 import { connectedAppsDrawnOver } from '../../src/connectedAppsDrawnAhead';
 import { connectionsDrawnOver } from '../../src/connectionsDrawnAhead';
 import type { Requested } from '../../src/drawnAhead';
@@ -270,6 +270,19 @@ describe('Item editing', () => {
       expect(server.arrived.map((request) => request.change)).toEqual([priority('high')]);
       await expect(built).rejects.toThrow('That Panel is gone.');
       await expect(behind).rejects.toThrow('That Panel is gone.');
+    });
+
+    it('refuses a change built on one that is still pending when its turn comes, rather than waiting for what is queued after it', async () => {
+      const server = aServer();
+      const queue = createChangeQueue({ send: server.send });
+      // Waits on a change that is never answered first, as one queued after itself would be.
+      const built = queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, new Promise(() => {}));
+      built.catch(() => {});
+      void queue.enqueue(done(true));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      await expect(built).rejects.toThrow(NOT_SENT_BEHIND);
+      expect(server.arrived.map((request) => request.change)).toEqual([done(true)]);
     });
 
     it('sends a change built on an answered one right after it', async () => {

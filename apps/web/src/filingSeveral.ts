@@ -51,7 +51,7 @@ export interface FilingSeveral {
 
 /**
  * What each Item takes on landing, sent right after its own move and put back by the same Undo ("Board view: a card
- * only drags between its own board's columns", issue 1930): a board column's status or stage. `moved` is that Item's
+ * only drags between its own board's columns: drag it as a row onto other Panels and Items, and take rows onto a column", issue 1930): a board column's status or stage. `moved` is that Item's
  * move, which what it sends waits behind. Null where there is nothing to send.
  */
 export type AndThen = (item: Item, moved: Promise<unknown>) => { back: () => Promise<unknown> } | null;
@@ -90,7 +90,7 @@ export async function fileOnto(
   d: FilingSeveral,
   chosen: readonly Item[],
   target: string | null,
-  landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen },
+  landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen; alsoBack?: () => Promise<unknown> },
 ): Promise<void> {
   if (running || chosen.length === 0) return;
   running = true;
@@ -246,6 +246,8 @@ export async function fileOnto(
                 putSeveralBackInParents(d, landed.map((item) => ({ childId: item.id, parents: leftParents.get(item.id) ?? [] }))),
                 // Each one's status or stage as it was, for those whose move landed.
                 ...landed.map((item) => thenBack.get(item.id)?.back()),
+                // And what the same drop changed on cards that were already on the board.
+                ...(landing?.alsoBack ? [landing.alsoBack()] : []),
               ]);
             }),
           }),

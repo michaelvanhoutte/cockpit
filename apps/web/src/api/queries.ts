@@ -172,7 +172,9 @@ const CHANGES_THE_WORKSPACE_LIST = new Set<ClientCommandName>([
  * `behind` is an earlier change this one is built on, such as a card's status
  * after its move to another Panel: sent only if that one was answered, and refused
  * with its reason if it was not ("Board view: a card only drags between its own
- * board's columns", issue 1930).
+ * board's columns: drag it as a row onto other Panels and Items, and take rows
+ * onto a column", issue 1930). It must be a change sent before this one that waits
+ * on nothing sent after it; one still pending when this one's turn comes refuses it.
  */
 export function useSendCommand(): (args: CommandArgs, behind?: Promise<unknown>) => Promise<CommandResult> {
   const queryClient = useQueryClient();

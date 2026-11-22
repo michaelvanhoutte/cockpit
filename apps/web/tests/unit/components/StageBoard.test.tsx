@@ -915,6 +915,67 @@ describe('Panels', () => {
       });
     });
 
+    describe('one Undo covers every Item of a drop of several', () => {
+      const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+
+      it('three picked cards of this board finished together are all reopened by it', async () => {
+        await showBoard({ rows: three });
+        await letGoOn('Done', ['a', 'b', 'c'], 'jobs-panel');
+        expect(names()).toEqual(['set_done', 'set_done', 'set_done']);
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sent().filter(({ name, payload }) => name === 'set_done' && payload.done === false).map(({ payload }) => payload.itemId).sort()).toEqual(['a', 'b', 'c']));
+      });
+
+      it('a selection of cards of this board and a row from elsewhere is put back whole', async () => {
+        await showBoard({ rows: three, elsewhere: [KATROL] });
+        await letGoOn('Interview', ['a', 'b', 'katrol'], 'jobs-panel');
+        await waitFor(() => expect(sent().filter(({ name }) => name === 'set_started')).toHaveLength(3));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sent().filter(({ name }) => name === 'set_started')).toHaveLength(3));
+        expect(sent().filter(({ name }) => name === 'move_item_to_panel').map(({ payload }) => payload.itemId)).toEqual(['katrol']);
+        expect(sent().filter(({ name }) => name === 'set_started').map(({ payload }) => payload.itemId).sort()).toEqual(['a', 'b', 'katrol']);
+      });
+    });
+
+    describe('what a drop would not file is not offered', () => {
+      it('a finished card of another board, over a column, is neither outlined nor accepted', async () => {
+        const finished = anItem('old', 'Old', { startedAt: '2026-11-20T09:00:00.000Z', completedAt: '2026-11-22T08:00:00.000Z' });
+        await showBoard({ elsewhere: [finished] });
+        liftItem('old', 'list-panel');
+        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'old', setData: vi.fn(), dropEffect: '' };
+
+        const taken = !fireEvent.dragOver(column('Interview'), { dataTransfer: carried, clientY: 1 });
+        fireEvent.drop(column('Interview'), { dataTransfer: carried, clientY: 1 });
+        await act(async () => {});
+
+        expect(taken).toBe(false);
+        expect(column('Interview').className).not.toContain('outline-dashed');
+        expect(sent()).toEqual([]);
+      });
+
+      it('a row from elsewhere is taken by the tab already open on a board shown one column at a time', async () => {
+        held.width = 380;
+        await showBoard({ oneColumn: true, elsewhere: [KATROL] });
+        liftItem('katrol', 'list-panel');
+        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'katrol', setData: vi.fn(), dropEffect: '' };
+        const tab = screen.getByRole('tab', { name: /^To do/ });
+
+        const taken = !fireEvent.dragOver(tab, { dataTransfer: carried });
+        fireEvent.drop(tab, { dataTransfer: carried });
+        await act(async () => {});
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(taken).toBe(true);
+        expect(summary()).toEqual([['move_item_to_panel', 'katrol', 'jobs-panel'], ['set_started', 'katrol', false]]);
+      });
+    });
+
     describe('Undo after a drop from elsewhere puts each Item back on its Panel and in its old column', () => {
       it('one card finished by the drop: back on its Panel, and reopened where it was', async () => {
         await showBoard({ elsewhere: [KATROL] });

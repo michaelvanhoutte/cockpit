@@ -73,7 +73,8 @@ export interface ChangeQueue {
     alsoDrawnOn?: readonly string[],
     /**
      * An earlier change this one is built on: sent only if that one was answered, and refused with its
-     * reason if it was not ("Board view: a card only drags between its own board's columns", issue 1930).
+     * reason if it was not ("Board view: a card only drags between its own board's columns: drag it as a row onto other Panels and Items, and take rows onto a column", issue 1930).
+     * **It must have been enqueued before this one and wait on nothing queued after it**: when this one reaches the head of the queue and `behind` is still pending, this one is refused rather than waited for, so the queue can never wait on itself.
      */
     behind?: Promise<unknown>,
   ): Promise<CommandResult>;
@@ -197,6 +198,9 @@ const asDrawn = (kept: CaptureCommand): Drawn =>
 /** How long a change may be out before the queue gives up on it and goes on to the next. */
 export const SEND_TIMEOUT_MS = 15_000;
 
+/** What a change built on one still unanswered when its turn came says: it was not sent. */
+export const NOT_SENT_BEHIND = 'That was not sent: the change it is built on was not answered first.';
+
 /** What a change that was given up on says, the same as one the network dropped. */
 export const NOT_REACHED = 'That did not reach the server. Try again.';
 
@@ -298,15 +302,18 @@ export function createChangeQueue(options: {
         const { itemId } = next.change.payload as { itemId?: unknown };
         await until(() => !notLanded(itemId));
         if (next.behind) {
-          // Settled already, as it came before this one in the queue: refused, this one is not sent and is refused with its reason.
-          const refusal = await next.behind.then(
-            () => null,
-            (reason: unknown) => ({ reason }),
-          );
-          if (refusal) {
+          // The one it is built on came before this one, so it has settled by now. Still pending, it waits on something queued after this one (a resend behind a question), and waiting would hold the queue for good: refused instead.
+          const outcome = await Promise.race([
+            next.behind.then(
+              () => ({ answered: true as const }),
+              (reason: unknown) => ({ answered: false as const, reason }),
+            ),
+            new Promise<{ pending: true }>((resolve) => setTimeout(() => resolve({ pending: true }), 0)),
+          ]);
+          if (!('answered' in outcome && outcome.answered)) {
             drop(next);
             changed();
-            next.settle?.reject(refusal.reason);
+            next.settle?.reject('reason' in outcome ? outcome.reason : new Error(NOT_SENT_BEHIND));
             continue;
           }
         }
