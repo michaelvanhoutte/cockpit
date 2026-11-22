@@ -2,6 +2,7 @@ import { Suspense, lazy, useRef } from 'react';
 import {
   NO_CONDITIONS,
   panelGathers,
+  panelHoldsRows,
   panelIsBoard,
   panelTakesItems,
   type PanelContents,
@@ -197,6 +198,12 @@ export function PanelCard({
   // What this panel is made of, and so what its menu offers.
   const filter = panelGathers(panel) ? (panel.filter ?? NO_CONDITIONS) : null;
   /**
+   * Whether it has rows at all: a Panel of a kind this release cannot draw
+   * ("Whiteboard Panels: Panel kinds are a database rule…", issue 1916) is drawn
+   * with its name, colour and menu, and nothing in it.
+   */
+  const holdsRows = panelHoldsRows(panel);
+  /**
    * Adding an Item here opens Capture holding this Panel. Only a Panel of
    * Items has one: nothing is filed into a Filter.
    */
@@ -222,7 +229,7 @@ export function PanelCard({
   const colour = panel.colour ?? null;
   /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
   const board = panelIsBoard(panel);
-  const switchesView = onView !== undefined;
+  const switchesView = holdsRows && onView !== undefined;
 
   /** The Panel's rows as a list: what is drawn, or what stands in while the board loads. */
   const list = (
@@ -294,20 +301,23 @@ export function PanelCard({
             ...(addHere ? [{ label: 'Add an item…', onSelect: addHere }] : []),
             // Every row this Panel shows, added to what is picked on the
             // Dashboard ("Select across every panel of a dashboard",
-            // issue 863). Always there, saying why when the Panel has no
-            // rows to pick. Its own group, so Settings keeps its place under
-            // a line.
-            {
-              label: 'Select all',
-              keepsFocus: true,
-              // A board's cards are not rows a list reports, so none is picked from it.
-              unavailable: board ? 'Show this panel as a list to select its items' : items.length === 0 ? 'This panel has no items' : undefined,
-              onSelect: () =>
-                pickAll(
-                  dashboardScope(panel.dashboardId),
-                  items.map((item) => item.id),
-                ),
-            },
+            // issue 863). Always there on a Panel with rows to pick, and
+            // saying why when it has none. Its own group, so Settings keeps
+            // its place under a line.
+            ...(holdsRows
+              ? [
+                  {
+                    label: 'Select all',
+                    keepsFocus: true,
+                    unavailable: items.length === 0 ? 'This panel has no items' : undefined,
+                    onSelect: () =>
+                      pickAll(
+                        dashboardScope(panel.dashboardId),
+                        items.map((item) => item.id),
+                      ),
+                  },
+                ]
+              : []),
             // Items due more than 30 days out, set aside while this Panel
             // hides them (issue 1873); only while it holds one.
             ...(panelTakesItems(panel) && later > 0 && !laterShown
@@ -323,7 +333,8 @@ export function PanelCard({
             // Only on a Filter: a panel with nothing to gather has no
             // conditions for this to be about.
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
-            { label: 'Sort…', onSelect: onSort },
+            // Not on a Panel of a kind this release cannot draw, which has no rows.
+            ...(holdsRows ? [{ label: 'Sort…', onSelect: onSort }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
               ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
@@ -558,12 +569,16 @@ export function PanelCard({
                     the count another seventeen, so below this the name is being
                     truncated to make room for a number the list underneath
                     spells out. */}
-                  {/* How much is on it. */}
-                  <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
-                    {items.length}
-                  </span>
+                  {/* How much is on it, which a Panel of a kind this release
+                    cannot draw has no answer to: drawing a nought beside its
+                    name would be reporting on something it is not. */}
+                  {holdsRows && (
+                    <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
+                      {items.length}
+                    </span>
+                  )}
                   {/* What is set aside, quiet, and a way to show it. Only while hidden. */}
-                  {later > 0 && !laterShown && (
+                  {holdsRows && later > 0 && !laterShown && (
                     <button
                       type="button"
                       onClick={() => setLaterShown(panel.id, true)}
@@ -676,10 +691,10 @@ export function PanelCard({
           scroll position and the pages of rows loaded. */}
       <div
         style={collapsed ? { display: 'none' } : undefined}
-        data-drag-scroll="panel"
+        data-drag-scroll={holdsRows ? 'panel' : undefined}
         className="well m-1 min-h-0 flex-1 overflow-auto"
       >
-        {board ? (
+        {!holdsRows ? null : board ? (
           <WhateverTheQuestionDoes fallback={list}>
             <Suspense fallback={list}>
               <StageBoard
@@ -688,6 +703,7 @@ export function PanelCard({
                 rows={items}
                 sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
                 gathered={filter !== null}
+                hidden={collapsed}
                 contents={contents}
               />
             </Suspense>
@@ -697,6 +713,5 @@ export function PanelCard({
         )}
       </div>
     </section>
-
   );
 }

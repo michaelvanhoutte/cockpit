@@ -1,4 +1,4 @@
-import { PANELS_A_NOTE_FILES_ON, panelTakesItems, type PanelKind } from '@cockpit/shared';
+import { PANELS_A_NOTE_FILES_ON, panelTakesItems, type StoredPanelKind } from '@cockpit/shared';
 import { foldName } from './names.js';
 
 /**
@@ -15,7 +15,7 @@ export interface PlaceTreeWorkspace {
   dashboards: readonly {
     id: string;
     name: string;
-    panels: readonly { id: string; name: string; kind: PanelKind }[];
+    panels: readonly { id: string; name: string; kind: StoredPanelKind }[];
   }[];
 }
 

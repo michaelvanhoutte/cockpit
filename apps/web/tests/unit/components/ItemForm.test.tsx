@@ -25,6 +25,7 @@ import type { StageList } from '@cockpit/shared/stages';
 import { cardWanted } from '../../../src/boardFocus';
 import { changes } from '../../../src/api/changes';
 import { CommandRefused, attachmentUrl, uploadAttachment } from '../../../src/api/client';
+import { makeADraft } from '../../../src/api/drafts';
 import { dateTimeLabel, timeOfDayLabel } from '../../../src/dateFormat';
 import { ItemForm, whatChanged } from '../../../src/components/ItemForm';
 import { DESCRIPTION_TEXT_CLASS } from '../../../src/description/textClass';
@@ -43,6 +44,11 @@ vi.mock('../../../src/api/client', async (importOriginal) => ({
   uploadAttachment: vi.fn(() => Promise.resolve({ ok: true as const, applied: true })),
   // Read for an Item the Workspace's read does not hold, before saying it is gone ("Fetch a Workspace's finished Items the first time All items opens", issue 1434): nothing finished here.
   fetchFinishedItems: vi.fn(() => Promise.resolve({ items: [], filings: [], attachments: [] })),
+}));
+
+vi.mock('../../../src/api/drafts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/api/drafts')>()),
+  makeADraft: vi.fn(),
 }));
 
 /**
@@ -3519,6 +3525,68 @@ describe('Item editing', () => {
       const asked = await screen.findAllByRole('menuitem');
       expect(screen.getByText('From')).toBeInTheDocument();
       expect(asked.map((one) => one.textContent)).toEqual(['vanhoutte.michael@gmail.comGmail', 'michael@work.exampleOutlook']);
+    });
+  });
+
+  /**
+   * "Email in a new child…: right-click an Item to start a mail in a child of
+   * its own, made with the draft and gone if the draft is" (issue 1925): the
+   * form's button beside Email… or Reply….
+   */
+  describe('Email in a new child… on the form sits beside Email… or Reply…, and asks for the draft in a child', () => {
+    const WORK = { sourceAccountId: 'sa-work', connectorId: 'gmail', name: 'michael@work.example' };
+    const FOLLOWING: Conversation = {
+      itemId: 'item-1',
+      source: 'gmail',
+      conversationId: 't-1',
+      link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-1',
+      lastBy: 'them',
+      lastFrom: 'Steven Noels',
+      lastAt: '2026-11-04T09:00:00.000Z',
+      lastExcerpt: 'Thursday is tricky, how about Friday?',
+      messageCount: 4,
+      startedAt: '2026-11-04T09:00:00.000Z',
+      withWhom: 'steven@noels.be',
+    };
+
+    beforeEach(() => {
+      vi.mocked(makeADraft).mockReset();
+      vi.mocked(makeADraft).mockReturnValue(new Promise<string>(() => undefined));
+      vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, opener: {}, close: vi.fn() } as unknown as Window);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      localStorage.clear();
+    });
+
+    it('is shown beside Email… on an Item following nothing, and asks the mailbox for the draft in a new child of the Item', async () => {
+      held.mailboxes = [WORK];
+      const user = await theForm();
+
+      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Email in a new child…' }));
+
+      await waitFor(() =>
+        expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work', inNewChild: true })),
+      );
+    });
+
+    it('is shown beside Reply… on an Item following a conversation', async () => {
+      held.mailboxes = [WORK];
+      held.conversations = [FOLLOWING];
+      await theForm();
+
+      expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Email in a new child…' })).toBeVisible();
+    });
+
+    it('is not shown on an Item no Workspace holds yet, which has none to make a child in', async () => {
+      held.mailboxes = [WORK];
+      await theForm(anItem({ workspaceDecided: false }));
+
+      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
     });
   });
 

@@ -5,7 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NO_DASHBOARD_FILTER, type AgentRun, type ChildRow, type Filing, type Item, type Panel, type PanelContents, type WorkspaceSnapshot } from '@cockpit/shared';
 import StageBoard from '../../../src/components/StageBoard';
 import { foldEveryParent } from '../../../src/unfoldedParents';
+import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { UndoWhatJustHappened } from '../../../src/undo';
+import { dashboardScope, endSelection, updateSelection } from '../../../src/selection';
+import { landItem, liftItem, panelLiftedFrom } from '../../../src/itemInTheAir';
+import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 
 /**
  * F1: "Board view: a Panel can only be a list" (issue 1896). What is asked here
@@ -23,9 +27,19 @@ const held = vi.hoisted(() => ({
   children: [] as ChildRow[],
   panels: [] as Panel[],
   runs: [] as AgentRun[],
-  send: vi.fn((_args?: unknown) => Promise.resolve({ ok: true, applied: true })),
+  send: vi.fn((_args?: unknown, _behind?: unknown) => Promise.resolve({ ok: true, applied: true })),
+  /** The row's own changes (`useCommand`), and what the next one is refused with. */
+  mutate: vi.fn((_args?: unknown, _options?: unknown) => {}),
+  refuses: null as Error | null,
+  /** What the row's next change waits for before it is answered, where a test holds the answer back. */
+  answer: null as Promise<unknown> | null,
   /** What the measured width of the board is, where a test has one to say. */
   width: null as number | null,
+}));
+
+vi.mock('@tanstack/react-router', async () => ({
+  ...(await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router')),
+  useNavigate: () => vi.fn(),
 }));
 
 vi.mock('../../../src/api/queries', async () => {
@@ -60,6 +74,23 @@ vi.mock('../../../src/api/queries', async () => {
   return {
     ...actual,
     useSendCommand: () => held.send,
+    // Done, Dismiss and the row's own changes: recorded, a refusal reaching the options a caller gave.
+    useCommand: () => ({
+      mutate: (args: unknown, options?: { onError?: (failure: unknown) => void }) => {
+        held.mutate(args, options);
+        if (held.refuses) options?.onError?.(held.refuses);
+      },
+      mutateAsync: (args: unknown) => {
+        held.mutate(args);
+        if (held.answer) return held.answer;
+        return held.refuses ? Promise.reject(held.refuses) : Promise.resolve({ ok: true, applied: true });
+      },
+      reset: () => {},
+      isPending: false,
+      error: null,
+      variables: undefined,
+    }),
+    workspacesQuery: { queryKey: ['workspaces'], queryFn: () => Promise.resolve({ workspaces: [] }) },
     useLatestSnapshot: () => (workspaceId: string) => Promise.resolve(snapshot(workspaceId)),
     snapshotQuery: (workspaceId: string) => ({ queryKey: ['snapshot', workspaceId], queryFn: () => Promise.resolve(snapshot(workspaceId)) }),
   };
@@ -105,39 +136,69 @@ const contentsOf = (panel: Panel, items: Item[]): PanelContents => ({
   today: '2026-11-22',
 });
 
-const dataTransfer = () => ({ types: ['application/x-cockpit-card'], setData: vi.fn(), getData: () => '', dropEffect: '', effectAllowed: '' });
+/** What a drag carries, which a browser hands over only once the drag has started: the data set on it, and its types. */
+const dataTransfer = () => {
+  const store = new Map<string, string>();
+  return {
+    get types() {
+      return [...store.keys()];
+    },
+    setData: vi.fn((type: string, value: string) => void store.set(type, value)),
+    getData: (type: string) => store.get(type) ?? '',
+    setDragImage: vi.fn(),
+    dropEffect: '',
+    effectAllowed: '',
+  };
+};
 
-async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; oneColumn?: boolean } = {}) {
+/** What is on the Dashboard beside this board: a list Panel and what is filed on it, which a row or a card is dragged from. */
+const LIST_PANEL = { ...JOBS_PANEL, id: 'list-panel', name: 'Reading', stageListId: null, view: 'list' } as Panel;
+const KATROL = anItem('katrol', 'Katrol', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' });
+const SLOOP = anItem('sloop', 'Sloop');
+const BRUG = anItem('brug', 'Brug', { startedAt: '2026-11-20T09:00:00.000Z' });
+
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[] } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
-  held.items = over.items ?? rows;
-  held.filings = fileOn(...rows.map((row) => row.id));
-  held.panels = [JOBS_PANEL];
+  const elsewhere = over.elsewhere ?? [];
+  held.items = [...(over.items ?? rows), ...elsewhere];
+  held.filings = [...fileOn(...rows.map((row) => row.id)), ...elsewhere.map((one, position) => ({ itemId: one.id, panelId: LIST_PANEL.id, position }) as Filing)];
+  held.panels = [JOBS_PANEL, LIST_PANEL];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const board = (shown: Item[]) => (
     <QueryClientProvider client={client}>
       <UndoWhatJustHappened>
         <StageBoard
           panel={JOBS_PANEL}
           workspaceId="ws-work"
-          rows={rows}
+          rows={shown}
           sorted={over.sorted ?? false}
           gathered={over.gathered ?? false}
-          contents={contentsOf(JOBS_PANEL, [...rows, ...(over.finished ?? [])])}
+          contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
       </UndoWhatJustHappened>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(board(rows));
   // The Workspace's read, which names the stages, has landed once their columns are drawn.
   if (over.oneColumn) await screen.findByRole('tab', { name: /^Applied/ });
   else await screen.findByRole('region', { name: 'Applied' });
   await act(async () => {});
+  /** The same board drawn with other rows, as a change landing elsewhere draws it. */
+  return (shown: Item[]) => view.rerender(board(shown));
 }
 
 const column = (name: string) => screen.getByRole('region', { name });
+/** A card, from its title: the frame the row is drawn in, which is what is dragged. */
+const cardOf = (title: string) => screen.getByText(title).closest('[data-card]') as HTMLElement;
+/** The row inside a card, which is what is dragged, as a list's row is. */
+const rowOf = (title: string) => cardOf(title).querySelector<HTMLElement>('[data-item-row]')!;
+/** What the row's own commands sent, apart from what a drop sent. */
+const endEverySelection = () => endSelection(dashboardScope('d'));
+const asked = () => held.mutate.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
 
 /** Picks a card up and lets it go on a column. */
 async function drag(title: string, onto: string) {
-  const card = screen.getByRole('button', { name: title }).closest('li')!;
+  const card = rowOf(title);
   const carried = dataTransfer();
   fireEvent.dragStart(card, { dataTransfer: carried });
   fireEvent.dragOver(column(onto), { dataTransfer: carried, clientY: 1 });
@@ -155,8 +216,18 @@ const screenOf = (width: number) => {
 
 beforeEach(() => {
   held.send.mockClear();
+  held.mutate.mockClear();
+  held.refuses = null;
+  held.answer = null;
   held.width = null;
   screenOf(1280);
+  // The row's own phone layout reads the media query, which follows the screen the test says it is.
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width') && window.innerWidth >= Number(/min-width: (\d+)px/.exec(query)?.[1]),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   localStorage.clear();
   held.runs = [];
   // The board's own clock, so what was finished "in the last day" is the same on every run.
@@ -165,7 +236,9 @@ beforeEach(() => {
   foldEveryParent();
 });
 afterEach(() => {
+  landItem();
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -185,11 +258,11 @@ describe('Panels', () => {
       await showBoard({ rows: [parent, open], items: [parent, open] });
 
       expect(screen.queryByText('Email recruiter')).toBeNull();
-      expect(within(column('Interview')).getByText('2 of 3 done')).toBeTruthy();
+      expect(within(column('Interview')).getByText(/2 of 3 done/)).toBeTruthy();
       // The child filed on the Panel is inside its parent's card, not a card of its own.
       expect(within(column('To do')).queryByText('Email recruiter')).toBeNull();
 
-      await userEvent.click(screen.getByRole('button', { name: 'Unfold Acme loop' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Unfold Acme loop' }));
 
       const card = within(column('Interview'));
       expect(card.getByText('Email recruiter')).toBeTruthy();
@@ -248,6 +321,21 @@ describe('Panels', () => {
       expect(sent().map(({ name, payload }) => [name, payload.started, payload.stageId])).toEqual([['set_started', true, null]]);
     });
 
+    it('is carried by a drag that starts on a link inside the card, such as its source', async () => {
+      await showBoard({ rows: [anItem('linked', 'Linked', { source: 'gmail', sourceLink: 'https://mail.example/1' })] });
+      const link = within(cardOf('Linked')).getByRole('link');
+      const carried = dataTransfer();
+
+      fireEvent.dragStart(link, { dataTransfer: carried });
+      // Dragged as a row is, under the row's own type, so a list or another board takes it too.
+      expect(carried.setData.mock.calls.map(([type]) => type)).toContain(ITEM_BEING_DRAGGED);
+      fireEvent.dragOver(column('Applied'), { dataTransfer: carried, clientY: 1 });
+      fireEvent.drop(column('Applied'), { dataTransfer: carried, clientY: 1 });
+      await act(async () => {});
+
+      expect(sent().map(({ name, payload }) => [name, payload.stageId])).toEqual([['set_started', 'applied']]);
+    });
+
     it('onto Unsupported is not a drop target', async () => {
       await showBoard({ rows: [NORTHWIND, LOOSE] });
 
@@ -281,7 +369,7 @@ describe('Panels', () => {
     it('changes the Panel’s order on a manual Panel', async () => {
       await showBoard({ rows: two });
       const carried = dataTransfer();
-      const card = screen.getByRole('button', { name: 'First' }).closest('li')!;
+      const card = rowOf('First');
       // jsdom has no layout, so every card's middle is at 0: a pointer below it is past both.
       fireEvent.dragStart(card, { dataTransfer: carried });
       fireEvent.dragOver(column('To do'), { dataTransfer: carried, clientY: 5 });
@@ -303,11 +391,11 @@ describe('Panels', () => {
       await showBoard({ rows: three });
       // jsdom has no layout: the cards are put 100 apart, so a pointer at 150 is between the second and third.
       three.forEach((one, at) => {
-        screen.getByRole('button', { name: one.title }).closest('li')!.getBoundingClientRect = () => ({ top: at * 100, height: 100 }) as DOMRect;
+        cardOf(one.title).getBoundingClientRect = () => ({ top: at * 100, height: 100 }) as DOMRect;
       });
       const carried = dataTransfer();
 
-      fireEvent.dragStart(screen.getByRole('button', { name: dragged }).closest('li')!, { dataTransfer: carried });
+      fireEvent.dragStart(rowOf(dragged), { dataTransfer: carried });
       // jsdom carries no pointer position through a drag event, so it is put on the event itself.
       const over = createEvent.dragOver(column('To do'), { dataTransfer: carried });
       Object.defineProperty(over, 'clientY', { value: y });
@@ -321,7 +409,7 @@ describe('Panels', () => {
       const recent = (id: string, title: string, hour: number) => anItem(id, title, { completedAt: `2026-11-22T0${hour}:00:00.000Z` });
       await showBoard({ rows: [], finished: [recent('x', 'Newer', 8), recent('y', 'Older', 7)] });
       const carried = dataTransfer();
-      const card = screen.getByRole('button', { name: 'Newer' }).closest('li')!;
+      const card = rowOf('Newer');
 
       fireEvent.dragStart(card, { dataTransfer: carried });
       fireEvent.dragOver(column('Done'), { dataTransfer: carried, clientY: 5 });
@@ -335,7 +423,7 @@ describe('Panels', () => {
     it('is refused on a sorted Panel, which draws no landing line either', async () => {
       await showBoard({ rows: two, sorted: true });
       const carried = dataTransfer();
-      const card = screen.getByRole('button', { name: 'First' }).closest('li')!;
+      const card = rowOf('First');
 
       fireEvent.dragStart(card, { dataTransfer: carried });
       fireEvent.dragOver(column('To do'), { dataTransfer: carried, clientY: 5 });
@@ -392,8 +480,8 @@ describe('Panels', () => {
       expect(screen.getByRole('tab', { name: /^To do/ }).textContent).toBe('To do1');
       expect(screen.getByRole('tab', { name: /^Interview/ }).textContent).toBe('Interview');
       expect(screen.getByRole('tab', { name: /^To do/ }).getAttribute('aria-selected')).toBe('true');
-      expect(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Northwind' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Acme' })).toBeNull();
+      expect(within(screen.getByRole('tabpanel')).getByText('Northwind')).toBeTruthy();
+      expect(screen.queryByText('Acme')).toBeNull();
     });
   });
 
@@ -401,7 +489,7 @@ describe('Panels', () => {
     it('drag a card onto another tab, and it is moved to that stage', async () => {
       held.width = 380;
       await showBoard({ oneColumn: true });
-      const card = screen.getByRole('button', { name: 'Northwind' }).closest('li')!;
+      const card = rowOf('Northwind');
       const carried = dataTransfer();
 
       fireEvent.dragStart(card, { dataTransfer: carried });
@@ -416,7 +504,7 @@ describe('Panels', () => {
     it('a card let go on the tab it is on, or on Unsupported’s, sends nothing', async () => {
       held.width = 380;
       await showBoard({ rows: [NORTHWIND, LOOSE], oneColumn: true });
-      const card = screen.getByRole('button', { name: 'Northwind' }).closest('li')!;
+      const card = rowOf('Northwind');
       const carried = dataTransfer();
 
       fireEvent.dragStart(card, { dataTransfer: carried });
@@ -429,22 +517,15 @@ describe('Panels', () => {
       expect(sent()).toEqual([]);
     });
 
-    it('on a phone, Status on a card offers the columns, ticks its own, and choosing a stage moves it', async () => {
+    it('on a phone a card has no separate Status button: its menu is the row’s', async () => {
       screenOf(390);
       await showBoard({ oneColumn: true });
-      expect(screen.getByRole('button', { name: 'Northwind' }).closest('li')!.getAttribute('draggable')).toBe('false');
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
-      const sheet = screen.getByRole('dialog');
-      expect(within(sheet).getAllByRole('radio').map((one) => one.textContent)).toEqual(['To do✓', 'Applied', 'Interview', 'Done']);
-      expect(within(sheet).getByRole('radio', { name: /^To do/ }).getAttribute('aria-checked')).toBe('true');
-      await userEvent.click(within(sheet).getByRole('radio', { name: 'Interview' }));
-
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+      expect(screen.queryByRole('button', { name: /^Status of/ })).toBeNull();
+      expect(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' })).toBeTruthy();
     });
 
-    it('on a finger at a desk’s width, a narrow Panel’s card has Status as well as a drag', async () => {
+    it('on a finger at a desk’s width, a narrow Panel’s card still drags, and has no Status button either', async () => {
       vi.stubGlobal(
         'matchMedia',
         (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
@@ -453,38 +534,222 @@ describe('Panels', () => {
         held.width = 380;
         await showBoard({ oneColumn: true });
         // A mouse beside a finger still drags: draggable stays, and touch ignores it.
-        expect(screen.getByRole('button', { name: 'Northwind' }).closest('li')!.getAttribute('draggable')).toBe('true');
-        expect(screen.getByRole('button', { name: 'Status of Northwind' })).toBeTruthy();
+        expect(rowOf('Northwind').getAttribute('draggable')).toBe('true');
+        expect(screen.queryByRole('button', { name: /^Status of/ })).toBeNull();
         expect(screen.queryByText(/Drag a card onto a tab/)).toBeNull();
       } finally {
         vi.unstubAllGlobals();
       }
     });
+  });
 
-    it('on a phone, choosing the stage the card is at sends nothing, and Done finishes it with an Undo', async () => {
-      screenOf(390);
-      await showBoard({ oneColumn: true });
+  describe('a card is the Item’s list row, with its menu', () => {
+    /** Opens a card's menu from its ⋮ and goes into Status, as the list's row does. */
+    async function chooseStatus(title: string, choice: string | RegExp) {
+      await userEvent.click(within(cardOf(title)).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: choice }));
+    }
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
-      await userEvent.click(screen.getByRole('radio', { name: /^To do/ }));
-      expect(sent()).toEqual([]);
+    it('shows what the list row shows: flag, ¶, overdue pill, Next, source and age', async () => {
+      const full = anItem('full', 'Twee documenten', {
+        priority: 'high',
+        description: 'Iets',
+        nextAction: 'Beide documenten afprinten',
+        source: 'gmail',
+        sender: 'Léonie',
+        dueDate: '2026-11-19',
+        createdAt: '2026-11-17T09:00:00.000Z',
+      });
+      await showBoard({ rows: [full] });
+      const card = within(cardOf('Twee documenten'));
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
-      await userEvent.click(screen.getByRole('radio', { name: 'Done' }));
-      expect(sent().map(({ name }) => name)).toEqual(['set_done']);
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+      expect(card.getByLabelText('High priority')).toBeTruthy();
+      expect(card.getByLabelText('Has a description')).toBeTruthy();
+      expect(card.getByText(/Overdue/)).toBeTruthy();
+      expect(card.getByText('Next:')).toBeTruthy();
+      expect(card.getByText('Beide documenten afprinten', { exact: false })).toBeTruthy();
+      expect(card.getByText(/Due /)).toBeTruthy();
+      expect(card.getByText('5d')).toBeTruthy();
     });
 
-    it('on a phone, a waiting card’s sheet stops the wait and asks to wait again', async () => {
+    it('shows an Item with nothing but a title with a faint flag and its source', async () => {
+      await showBoard({ rows: [NORTHWIND] });
+      const card = within(cardOf('Northwind'));
+
+      // A level-less flag is decorative: nothing names it.
+      expect(card.queryByRole('img')).toBeNull();
+      expect(card.queryByText(/Next:|Open ↗|Due /)).toBeNull();
+    });
+
+    it('opens the row’s own menu from ⋮ and from a right-click, the same entries', async () => {
+      await showBoard();
+      await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
+      const fromTheDots = (await screen.findAllByRole('menuitem')).map((one) => one.textContent);
+      await userEvent.keyboard('{Escape}');
+
+      fireEvent.contextMenu(cardOf('Northwind').querySelector('[data-item-row]')!);
+      const fromTheMouse = (await screen.findAllByRole('menuitem')).map((one) => one.textContent);
+
+      expect(fromTheDots).toContain('Move to…');
+      expect(fromTheDots).toContain('Also show on…');
+      expect(fromTheMouse).toEqual(fromTheDots);
+    });
+
+    it('offers the board’s columns in Status, with the card’s own ticked', async () => {
+      await showBoard();
+      await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+
+      const choices = await screen.findAllByRole('menuitemradio');
+      expect(choices.map((one) => one.textContent)).toEqual(['To do✓', 'Applied', 'Interview', 'Done']);
+    });
+
+    it('moves the card to the stage chosen in Status, with the row’s own command', async () => {
+      await showBoard();
+
+      await chooseStatus('Northwind', 'Interview');
+
+      expect(asked().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+    });
+
+    it('says why in the undo bar when the server refuses a stage chosen in the menu', async () => {
+      held.refuses = new Error('That stage is gone.');
+      await showBoard();
+
+      await chooseStatus('Northwind', 'Interview');
+
+      expect(await screen.findByText(/“Northwind” was not moved\./)).toBeTruthy();
+    });
+
+    it('still says why when the card has left its column, and its row with it, before the refusal arrives', async () => {
+      let refuse: (failure: Error) => void = () => {};
+      held.answer = new Promise((_, reject) => (refuse = reject));
+      const redraw = await showBoard();
+
+      await chooseStatus('Northwind', 'Interview');
+      redraw([]);
+      await act(async () => {});
+      expect(screen.queryByText('Northwind')).toBeNull();
+      await act(async () => refuse(new Error('That stage is gone.')));
+
+      expect(await screen.findByText(/“Northwind” was not moved\./)).toBeTruthy();
+    });
+
+    it('offers a Filter panel’s own stages in Status, for an Item filed on a Panel with none', async () => {
+      const filter = { ...JOBS_PANEL, id: 'due', name: 'Due soon', kind: 'filter', filter: { sets: [], groupBy: 'none' } } as unknown as Panel;
+      held.items = [NORTHWIND];
+      held.filings = [{ itemId: 'northwind', panelId: 'plain', position: 0 } as Filing];
+      held.panels = [{ ...JOBS_PANEL, id: 'plain', name: 'Plain', stageListId: null, view: 'list' } as Panel, filter];
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <UndoWhatJustHappened>
+            <StageBoard panel={filter} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered contents={contentsOf(filter, [NORTHWIND])} />
+          </UndoWhatJustHappened>
+        </QueryClientProvider>,
+      );
+      await screen.findByRole('region', { name: 'Applied' });
+
+      // A Filter's own board: its Item is filed on a Panel with no stages, yet Status offers the Filter's.
+      await chooseStatus('Northwind', 'Interview');
+
+      expect(asked().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+    });
+
+    it('reopens a finished card chosen another status, which set_started would refuse', async () => {
+      await showBoard({ rows: [], finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
+
+      await chooseStatus('Litware', 'To do');
+
+      expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.done])).toEqual([['set_done', 'litware', false]]);
+    });
+
+    it('draws a card in Done without the ✓ and without a deadline', async () => {
+      await showBoard({ finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z', dueDate: '2026-11-01' })] });
+
+      expect(within(cardOf('Litware')).queryByRole('button', { name: 'Mark done' })).toBeNull();
+      expect(within(cardOf('Litware')).queryByText(/Due |Overdue/)).toBeNull();
+    });
+  });
+
+  describe('a card is picked as a row is', () => {
+    /** The cards that are picked, whatever column they are in. */
+    const picked = () => [...document.querySelectorAll('[data-card] [data-item-row].row-picked')].map((row) => row.textContent);
+
+    it('a click picks that card alone, and opens nothing', async () => {
+      await showBoard();
+      await userEvent.click(rowOf('Acme'));
+      await userEvent.click(rowOf('Northwind'));
+
+      expect(picked()).toHaveLength(1);
+      expect(picked()[0]).toContain('Northwind');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('ctrl-click adds a card, and shift-click picks the span in column order', async () => {
+      const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+      await showBoard({ rows: three });
+
+      await userEvent.click(rowOf('First'));
+      fireEvent.click(rowOf('Third'), { shiftKey: true });
+
+      expect(picked().map((text) => ['First', 'Second', 'Third'].find((title) => text!.includes(title)))).toEqual(['First', 'Second', 'Third']);
+    });
+
+    it('ctrl-click picks a second card, and ending the selection leaves none', async () => {
+      await showBoard();
+      await userEvent.click(rowOf('Northwind'));
+      fireEvent.click(rowOf('Acme'), { ctrlKey: true });
+      expect(picked()).toHaveLength(2);
+
+      endEverySelection();
+      await act(async () => {});
+
+      expect(picked()).toHaveLength(0);
+    });
+
+    it('does not pick a card in Done, whose Item is finished', async () => {
+      await showBoard({ rows: [], finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
+
+      await userEvent.click(rowOf('Litware'));
+
+      expect(picked()).toHaveLength(0);
+    });
+  });
+
+  describe('on a phone a card swipes as a row does', () => {
+    /** A finger down on the card's row, drawn across by `dx` and lifted. */
+    function swipe(title: string, dx: number) {
+      const row = cardOf(title).querySelector<HTMLElement>('[data-item-row]')!;
+      const base = { pointerType: 'touch', pointerId: 1, clientY: 10 };
+      fireEvent.pointerDown(row, { ...base, clientX: 200 });
+      fireEvent.pointerMove(row, { ...base, clientX: 200 + dx });
+      fireEvent.pointerUp(row, { ...base, clientX: 200 + dx });
+    }
+
+    it('left dismisses with an Undo, and right opens Move to…', async () => {
       screenOf(390);
       await showBoard({ oneColumn: true });
+
+      swipe('Northwind', -200);
+      expect(asked().map(({ name }) => name)).toEqual(['set_dismissed']);
+      expect(await screen.findByRole('button', { name: 'Undo' })).toBeTruthy();
+
+      swipe('Northwind', 200);
+      expect(await screen.findByText(/Move “Northwind”/)).toBeTruthy();
+    });
+
+    it('switching a tab fires no swipe', async () => {
+      screenOf(390);
+      await showBoard({ oneColumn: true });
+
       await userEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Acme' }));
-      expect(screen.getByRole('button', { name: 'Wait again…' })).toBeTruthy();
-      await userEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
-
-      expect(sent().map(({ name, payload }) => [name, payload.itemId])).toEqual([['stop_waiting', 'acme']]);
+      expect(asked()).toEqual([]);
     });
   });
 
@@ -519,6 +784,363 @@ describe('Panels', () => {
 
       expect(screen.getByRole('tab', { name: /^Applied/ }).getAttribute('aria-selected')).toBe('true');
       expect(localStorage.getItem('cockpit.board-tab.jobs-panel')).toBe('applied');
+    });
+  });
+});
+
+describe('Panels', () => {
+  /**
+   * "Board view: a card only drags between its own board's columns" (issue 1930): a card is dragged as a row is, and a row
+   * from a list, or a card from another board, lands on a column of this one. What is in the air is what a row's drag
+   * records (`liftItem`), which is all a drag from another Panel is to this board.
+   */
+  describe('a card is dragged as a row is, plus the columns', () => {
+    const SCOPE = dashboardScope('d');
+    const names = () => sent().map(({ name }) => name);
+    const summary = () =>
+      sent().map(({ name, payload }) => [name, payload.itemId, name === 'move_item_to_panel' ? payload.panelId : (payload.stageId ?? payload.started ?? payload.done)]);
+
+    /** What a row from another Panel carries when let go on a column: one Item, or a picked few. */
+    async function letGoOn(onto: string, ids: string[], from: string | null = LIST_PANEL.id) {
+      liftItem(ids[0]!, from, ids.length > 1 ? { ids, scope: SCOPE } : null);
+      if (ids.length > 1) updateSelection(SCOPE, () => ({ picked: new Set(ids), reachingFrom: null }));
+      const carried = { types: [ITEM_BEING_DRAGGED], getData: (type: string) => (type === ITEM_BEING_DRAGGED ? ids[0]! : ''), setData: vi.fn(), dropEffect: '' };
+      fireEvent.dragOver(column(onto), { dataTransfer: carried, clientY: 1 });
+      fireEvent.drop(column(onto), { dataTransfer: carried, clientY: 1 });
+      await act(async () => {});
+    }
+
+    afterEach(() => endEverySelection());
+
+    describe('a row or a card from elsewhere, let go on a column, is moved here and takes the column', () => {
+      it.each([
+        { onto: 'Interview', then: ['set_started', 'katrol', 'interview'] },
+        { onto: 'To do', then: ['set_started', 'katrol', false] },
+        { onto: 'Done', then: ['set_done', 'katrol', true] },
+      ])('onto $onto, the move and then the column’s change, in that order', async ({ onto, then }) => {
+        await showBoard({ elsewhere: [KATROL] });
+
+        await letGoOn(onto, ['katrol']);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(summary()).toEqual([['move_item_to_panel', 'katrol', 'jobs-panel'], then]);
+        expect(sent()[0]!.payload).toMatchObject({ fromPanelIds: ['list-panel'] });
+        // At the top of the Panel, as Move to… files.
+        expect((sent()[0]!.payload.order as string[])[0]).toBe('katrol');
+      });
+
+      it('queues the column’s change behind its own move, so a refused move sends it nowhere', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+
+        await letGoOn('Interview', ['katrol']);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(held.send.mock.calls[1]![1]).toBe(held.send.mock.results[0]!.value);
+        expect(held.send.mock.calls[0]![1]).toBeUndefined();
+      });
+
+      it('onto Unsupported is refused, and nothing is sent', async () => {
+        await showBoard({ rows: [NORTHWIND, LOOSE], elsewhere: [KATROL] });
+
+        await letGoOn('Unsupported', ['katrol']);
+
+        expect(sent()).toEqual([]);
+      });
+
+      it('is not taken by a Filter’s board, which holds nothing of its own', async () => {
+        await showBoard({ elsewhere: [KATROL], gathered: true });
+
+        await letGoOn('Interview', ['katrol']);
+
+        expect(sent()).toEqual([]);
+      });
+
+      it('is not taken from a parent’s unfolded rows, whose drop is the list’s', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        liftItem('katrol', null, null, 'some-parent');
+        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'katrol', setData: vi.fn(), dropEffect: '' };
+
+        fireEvent.drop(column('Interview'), { dataTransfer: carried, clientY: 1 });
+        await act(async () => {});
+
+        expect(sent()).toEqual([]);
+      });
+    });
+
+    describe('a picked card carries the whole selection', () => {
+      it('three picked cards of this board, let go on one of its columns, send three status changes', async () => {
+        const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+        await showBoard({ rows: three });
+        await userEvent.click(rowOf('First'));
+        fireEvent.click(rowOf('Third'), { shiftKey: true });
+        const carried = dataTransfer();
+
+        fireEvent.dragStart(rowOf('Second'), { dataTransfer: carried });
+        fireEvent.dragOver(column('Interview'), { dataTransfer: carried, clientY: 1 });
+        fireEvent.drop(column('Interview'), { dataTransfer: carried, clientY: 1 });
+        await act(async () => {});
+
+        expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.stageId])).toEqual([
+          ['set_started', 'a', 'interview'],
+          ['set_started', 'b', 'interview'],
+          ['set_started', 'c', 'interview'],
+        ]);
+      });
+
+      it('an unpicked card dragged while others are picked goes alone', async () => {
+        const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+        await showBoard({ rows: three });
+        await userEvent.click(rowOf('First'));
+        fireEvent.click(rowOf('Second'), { ctrlKey: true });
+
+        await drag('Third', 'Interview');
+
+        expect(sent().map(({ payload }) => payload.itemId)).toEqual(['c']);
+      });
+
+      it('three picked from elsewhere onto a stage are, each, moved and then in the stage: six changes in that order, drawn together', async () => {
+        await showBoard({ elsewhere: [KATROL, SLOOP, BRUG] });
+
+        await letGoOn('Interview', ['katrol', 'sloop', 'brug']);
+        await waitFor(() => expect(sent()).toHaveLength(6));
+
+        expect(summary()).toEqual([
+          ['move_item_to_panel', 'katrol', 'jobs-panel'],
+          ['set_started', 'katrol', 'interview'],
+          ['move_item_to_panel', 'sloop', 'jobs-panel'],
+          ['set_started', 'sloop', 'interview'],
+          ['move_item_to_panel', 'brug', 'jobs-panel'],
+          ['set_started', 'brug', 'interview'],
+        ]);
+      });
+    });
+
+    describe('one Undo covers every Item of a drop of several', () => {
+      const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+
+      it('three picked cards of this board finished together are all reopened by it', async () => {
+        await showBoard({ rows: three });
+        await letGoOn('Done', ['a', 'b', 'c'], 'jobs-panel');
+        expect(names()).toEqual(['set_done', 'set_done', 'set_done']);
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sent().filter(({ name, payload }) => name === 'set_done' && payload.done === false).map(({ payload }) => payload.itemId).sort()).toEqual(['a', 'b', 'c']));
+      });
+
+      it('a selection of cards of this board and a row from elsewhere is put back whole', async () => {
+        await showBoard({ rows: three, elsewhere: [KATROL] });
+        await letGoOn('Interview', ['a', 'b', 'katrol'], 'jobs-panel');
+        await waitFor(() => expect(sent().filter(({ name }) => name === 'set_started')).toHaveLength(3));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sent().filter(({ name }) => name === 'set_started')).toHaveLength(3));
+        expect(sent().filter(({ name }) => name === 'move_item_to_panel').map(({ payload }) => payload.itemId)).toEqual(['katrol']);
+        expect(sent().filter(({ name }) => name === 'set_started').map(({ payload }) => payload.itemId).sort()).toEqual(['a', 'b', 'katrol']);
+      });
+    });
+
+    describe('the Undo of a drop of several is kept for whatever landed, and says how many', () => {
+      const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+      const refuseMoves = () =>
+        held.send.mockImplementation(((args?: { name: string }) =>
+          args?.name === 'move_item_to_panel' ? Promise.reject(new Error('That Panel is gone.')) : Promise.resolve({ ok: true, applied: true })) as never);
+      const answerAll = () => held.send.mockImplementation((() => Promise.resolve({ ok: true, applied: true })) as never);
+
+      it('cards of this board and a row whose move is refused: Undo still reopens the cards', async () => {
+        await showBoard({ rows: three, elsewhere: [KATROL] });
+        refuseMoves();
+        await letGoOn('Done', ['a', 'b', 'katrol'], 'jobs-panel');
+        await act(async () => {});
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sent().filter(({ name, payload }) => name === 'set_done' && payload.done === false).map(({ payload }) => payload.itemId).sort()).toEqual(['a', 'b']));
+        answerAll();
+      });
+
+      it('cards of this board whose every change is refused leave no Undo, and send no reverse', async () => {
+        await showBoard({ rows: three });
+        held.send.mockImplementation((() => Promise.reject(new Error('Nope.'))) as never);
+        held.runs = [{ id: 'run-1', itemId: 'a' } as AgentRun];
+
+        await letGoOn('Done', ['a', 'b', 'c'], 'jobs-panel');
+        await act(async () => {});
+        await act(async () => {});
+
+        expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+        expect(sent().filter(({ payload }) => payload.done === false)).toEqual([]);
+        answerAll();
+      });
+
+      it('counts what was moved: one card is “1 item”', async () => {
+        await showBoard({ rows: [anItem('a', 'First', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'interview' }), anItem('b', 'Second')] });
+
+        await letGoOn('Interview', ['a', 'b'], 'jobs-panel');
+
+        expect(await screen.findByText('1 item moved to Interview')).toBeTruthy();
+      });
+
+      it('a mixed drop counts every Item the Undo puts back', async () => {
+        await showBoard({ rows: three, elsewhere: [KATROL] });
+
+        await letGoOn('Interview', ['a', 'b', 'katrol'], 'jobs-panel');
+
+        expect(await screen.findByText(/^3 items moved to/)).toBeTruthy();
+      });
+    });
+
+    describe('what a drop would not file is not offered', () => {
+      it('a finished card of another board, over a column, is neither outlined nor accepted', async () => {
+        const finished = anItem('old', 'Old', { startedAt: '2026-11-20T09:00:00.000Z', completedAt: '2026-11-22T08:00:00.000Z' });
+        await showBoard({ elsewhere: [finished] });
+        liftItem('old', 'list-panel');
+        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'old', setData: vi.fn(), dropEffect: '' };
+
+        const taken = !fireEvent.dragOver(column('Interview'), { dataTransfer: carried, clientY: 1 });
+        fireEvent.drop(column('Interview'), { dataTransfer: carried, clientY: 1 });
+        await act(async () => {});
+
+        expect(taken).toBe(false);
+        expect(column('Interview').className).not.toContain('outline-dashed');
+        expect(sent()).toEqual([]);
+      });
+
+      it('an Item already in the column, with a finished card of another board, changes nothing and is not offered', async () => {
+        const finished = anItem('old', 'Old', { startedAt: '2026-11-20T09:00:00.000Z', completedAt: '2026-11-22T08:00:00.000Z' });
+        await showBoard({ rows: [NORTHWIND], elsewhere: [finished] });
+        liftItem('northwind', 'jobs-panel', { ids: ['northwind', 'old'], scope: SCOPE });
+        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'northwind', setData: vi.fn(), dropEffect: '' };
+
+        const taken = !fireEvent.dragOver(column('To do'), { dataTransfer: carried, clientY: 1 });
+
+        expect(taken).toBe(false);
+      });
+
+      it('a row from elsewhere is taken by the tab already open on a board shown one column at a time', async () => {
+        held.width = 380;
+        await showBoard({ oneColumn: true, elsewhere: [KATROL] });
+        liftItem('katrol', 'list-panel');
+        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'katrol', setData: vi.fn(), dropEffect: '' };
+        const tab = screen.getByRole('tab', { name: /^To do/ });
+
+        const taken = !fireEvent.dragOver(tab, { dataTransfer: carried });
+        fireEvent.drop(tab, { dataTransfer: carried });
+        await act(async () => {});
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(taken).toBe(true);
+        expect(summary()).toEqual([['move_item_to_panel', 'katrol', 'jobs-panel'], ['set_started', 'katrol', false]]);
+      });
+    });
+
+    describe('Undo after a drop from elsewhere puts each Item back on its Panel and in its old column', () => {
+      it('one card finished by the drop: back on its Panel, and reopened where it was', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        await letGoOn('Done', ['katrol']);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['move_item_to_panel', 'set_done'])));
+
+        expect(sent().find(({ name }) => name === 'set_done')).toMatchObject({ payload: { itemId: 'katrol', done: false } });
+      });
+
+      it('one card: back on its Panel, then its old stage', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        await letGoOn('To do', ['katrol']);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(names().filter((name) => name === 'set_started')).toHaveLength(1));
+
+        expect(sent().find(({ name }) => name === 'move_item_to_panel')!.payload).toMatchObject({ itemId: 'katrol', panelId: 'list-panel' });
+        expect(sent().find(({ name }) => name === 'set_started')).toMatchObject({ payload: { itemId: 'katrol', started: true, stageId: 'beslist' } });
+      });
+
+      it('three picked cards: all three back, each at its own old status', async () => {
+        await showBoard({ elsewhere: [KATROL, SLOOP, BRUG] });
+        await letGoOn('Interview', ['katrol', 'sloop', 'brug']);
+        await waitFor(() => expect(sent()).toHaveLength(6));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(sent().filter(({ name }) => name === 'set_started')).toHaveLength(3));
+
+        expect(sent().filter(({ name }) => name === 'move_item_to_panel').map(({ payload }) => payload.itemId).sort()).toEqual(['brug', 'katrol', 'sloop']);
+        const back = Object.fromEntries(sent().filter(({ name }) => name === 'set_started').map(({ payload }) => [payload.itemId, [payload.started, payload.stageId ?? null]]));
+        expect(back).toEqual({ katrol: [true, 'beslist'], sloop: [false, null], brug: [true, null] });
+      });
+    });
+
+    describe('the ways it breaks', () => {
+      it('the move answered and the status refused: said in the bar, as the Item in its old column on the new Panel', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        held.send.mockImplementation(((args?: { name: string }) =>
+          args?.name === 'set_started' ? Promise.reject(new Error('That stage is gone.')) : Promise.resolve({ ok: true, applied: true })) as never);
+
+        await letGoOn('Interview', ['katrol']);
+
+        expect(await screen.findByText(/“Katrol” was not moved to Interview/)).toBeTruthy();
+        held.send.mockImplementation((() => Promise.resolve({ ok: true, applied: true })) as never);
+      });
+
+      it('the move refused: the filing says why, and the column’s change says nothing of its own', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        held.send.mockImplementation(((args?: { name: string }) =>
+          Promise.reject(new Error(args?.name === 'move_item_to_panel' ? 'That Panel is gone.' : 'not sent'))) as never);
+
+        await letGoOn('Interview', ['katrol']);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        await act(async () => {});
+
+        expect(screen.queryByText(/was not moved to Interview/)).toBeNull();
+        held.send.mockImplementation((() => Promise.resolve({ ok: true, applied: true })) as never);
+      });
+    });
+
+    describe('a card is the row for a list, a Panel and another card', () => {
+      it('is carried under the row’s own type, from its Panel, so any list or board takes it as it takes a row', async () => {
+        await showBoard();
+        const carried = dataTransfer();
+
+        fireEvent.dragStart(rowOf('Northwind'), { dataTransfer: carried });
+
+        expect(carried.getData(ITEM_BEING_DRAGGED)).toBe('northwind');
+        expect(panelLiftedFrom('northwind')).toBe('jobs-panel');
+      });
+
+      it('let go on the middle of another card goes inside that Item', async () => {
+        await loadNestingDrag();
+        await showBoard({ rows: [anItem('a', 'First'), anItem('b', 'Second')] });
+        const carried = dataTransfer();
+        rowOf('Second').getBoundingClientRect = () => ({ top: 100, height: 40, left: 0, width: 300 }) as DOMRect;
+        const aimed = (kind: 'dragOver' | 'drop') => {
+          const event = createEvent[kind](rowOf('Second'), { dataTransfer: carried });
+          Object.defineProperty(event, 'clientY', { value: 120 });
+          Object.defineProperty(event, 'clientX', { value: 150 });
+          fireEvent(rowOf('Second'), event);
+        };
+
+        fireEvent.dragStart(rowOf('First'), { dataTransfer: carried });
+        aimed('dragOver');
+        expect(rowOf('Second')).toHaveAttribute('data-receiving');
+        aimed('drop');
+        await act(async () => {
+          await import('../../../src/components/RowDropOutcome');
+          for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(sent().filter(({ name }) => name === 'put_inside').map(({ payload }) => [payload.parentId, payload.childIds])).toEqual([['b', ['a']]]);
+        // Not also a status change for the column it was let go over.
+        expect(names()).not.toContain('set_started');
+      });
     });
   });
 });

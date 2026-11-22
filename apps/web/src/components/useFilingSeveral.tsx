@@ -12,6 +12,7 @@ import { inShownOrder } from '../selection';
 import { askToShow } from '../showItem';
 import { useUndo, type Undoable } from '../undo';
 import { FetchedPicker } from './FetchedPicker';
+import type { AlsoChanged, AndThen } from '../filingSeveral';
 
 /**
  * Filing everything a selection holds onto one panel, and the questions around
@@ -212,11 +213,11 @@ export function useFilingSeveral({
   const fileOnto = async (
     chosen: readonly Item[],
     target: string | null,
-    landing?: { at: number; alsoShow?: boolean; scope?: string },
+    landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen; also?: AlsoChanged },
   ) => {
     // Held back by the state, and by the module's own flag once it has loaded: a
     // drop is handled by the Panel it lands on, whose hook is not the one a run began in.
-    if (filing || chosen.length === 0) return;
+    if (filing || chosen.length === 0) return false;
     let loaded: typeof import('../filingSeveral');
     try {
       loaded = await fetchedChunk(() => import('../filingSeveral'));
@@ -224,9 +225,9 @@ export function useFilingSeveral({
       // Nothing was sent: said where a refusal is, and the question closed.
       setRefusal(error instanceof Error ? error.message : null);
       setFilingSeveral(false);
-      return;
+      return false;
     }
-    await loaded.fileOnto(filingSeveralDeps(), chosen, target, landing);
+    return loaded.fileOnto(filingSeveralDeps(), chosen, target, landing);
   };
   const fileSeveral = (target: string | null) => fileOnto(inShownOrder(scope, picked), target);
 

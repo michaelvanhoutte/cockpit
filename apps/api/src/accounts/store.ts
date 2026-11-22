@@ -33,6 +33,7 @@ import { inGroupsOf, thumbnailR2Key } from '../domain/attachments.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { AccountStoreRpc, RestoreReport } from './rpc.js';
 import { accountChanges } from './changes.js';
+import { runStep } from './rebuild.js';
 import { allowanceSpent } from './allowance.js';
 import { laterOf, type RefreshAsk } from './debounce.js';
 import {
@@ -1373,7 +1374,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    */
   wantDraft(
     accountName: string,
-    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick,
+    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
   ): Answer<DraftWantedAnswer> {
     return this.#answer(accountName, (db) => wantDraft(db, accountName, ask, new Date().toISOString()));
   }
@@ -1393,11 +1394,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Answer<null> {
-    return this.#answer(accountName, (db) => {
-      dropDraft(db, accountName, drop, new Date().toISOString());
-      return null;
-    });
+  ): Answer<{ rewriteStoryOf: string[] }> {
+    return this.#answer(accountName, (db) => dropDraft(db, accountName, drop, new Date().toISOString()));
   }
 
   /** Saves a credential the source rotated while a draft was made, while the stored one is still the one opened (issue 1708). */
@@ -1440,7 +1438,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Answer<'dropped' | 'not waited on' | 'disconnected'> {
+  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }> {
     return this.#answer(accountName, (db) =>
       reportPulledDraftGone(db, accountName, sourceAccountId, runId, draft, commandId, new Date().toISOString()),
     );
@@ -1847,7 +1845,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
         for (const change of changes.filter((one) => backup.changesApplied.includes(one.name))) {
           for (const statement of change.statements) {
-            sql.exec(statement.sql, ...(statement.params ?? []));
+            runStep(sql, statement);
           }
         }
 
@@ -2237,7 +2235,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       if (rows > 0) console.warn(JSON.stringify({ level: 'warn', message: because, data: { change: change.name, rows } }));
     }
     for (const statement of change.statements) {
-      this.ctx.storage.sql.exec(statement.sql, ...(statement.params ?? []));
+      runStep(this.ctx.storage.sql, statement);
     }
     this.ctx.storage.sql.exec(
       'INSERT INTO account_changes (name, applied_at) VALUES (?, ?)',

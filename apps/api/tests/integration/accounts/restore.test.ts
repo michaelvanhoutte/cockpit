@@ -3,6 +3,8 @@ import { SELF, applyD1Migrations, env } from 'cloudflare:test';
 import { themeOf } from '@cockpit/shared';
 import type { Workspace } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
+import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import {
   ACCOUNT_NAME,
   OTHER_ACCOUNT_NAME,
@@ -29,6 +31,17 @@ import {
 
 const SECRET = 'test-operator-secret';
 const AT = '2026-09-01T10:00:00.000Z';
+
+/**
+ * The change that rebuilds `panels`, which a backup older than any change before
+ * it never records either: a file made to look older leaves it out with them.
+ */
+const PANELS_REBUILT = '0122-panels-without-kind-rules';
+
+/** A Panel row as a backup from before that change holds it: a Filter stored as `items`. */
+function kindAsBefore<T extends Record<string, unknown>>(row: T): T {
+  return row.kind === 'filter' ? { ...row, kind: 'items' } : row;
+}
 
 let seq = 0;
 function nextId(): string {
@@ -488,14 +501,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0121-panel-view` adds each Panel's view ("Board view: a Panel can only be a list", issue 1896);
+    // `0123-text-panels-deleted` adds none and writes only to Panels of text, which this backup holds none of;
     // the guest's demonstration adds rows only, and only to the guest.
-    panels: ['view'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0121-panel-view` drops none; the guest's demonstration adds rows only.
+    // `0123-text-panels-deleted` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -559,7 +571,7 @@ describe('Backup', () => {
           'CREATE TABLE IF NOT EXISTS account_changes (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL) STRICT',
         );
         for (const change of changes.slice(0, before)) {
-          for (const statement of change.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+          for (const statement of change.statements) runStep(sql, statement);
           sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
         }
         sql.exec(
@@ -626,10 +638,10 @@ describe('Backup', () => {
       const taken = await backUp(ACCOUNT_NAME);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns'),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT),
         tables: {
           ...taken.tables,
-          panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => row),
+          panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => kindAsBefore(row)),
         },
       };
       expect(older.tables.panels!.length).toBeGreaterThan(0);
@@ -640,6 +652,33 @@ describe('Backup', () => {
       const now = await backUp(ACCOUNT_NAME);
       expect(now.changesApplied).toContain('0089-panel-columns');
       expect(now.tables.panels!.map((row) => row.columns)).toEqual(now.tables.panels!.map(() => null));
+    });
+
+    /**
+     * The guest's backup from before `panels` was rebuilt: the replay runs the
+     * guest's demonstration over the older table, whose rule refuses kind
+     * `filter`, and the account then rebuilds it with its Filters as Filters.
+     */
+    it('puts back the guest’s backup from before Panels were rebuilt, its Filters stored as Filters once up to date', async () => {
+      // "Continue as guest" makes the account, and its first read writes the demonstration.
+      const signedIn = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
+      const cookie = signedIn.headers.getSetCookie().map((one) => one.split(';')[0]!).find((one) => one.startsWith('cockpit_session='))!;
+      expect((await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } })).status).toBe(200);
+      const taken = await backUp(GUEST_ACCOUNT_NAME);
+      expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT),
+        tables: { ...taken.tables, panels: taken.tables.panels!.map(kindAsBefore) },
+      };
+
+      // Over the account as it stands, which the restore drops whole first.
+      const res = await restore(GUEST_ACCOUNT_NAME, older, { force: true });
+      expect(res.status, await res.clone().text()).toBe(200);
+
+      const now = await backUp(GUEST_ACCOUNT_NAME);
+      expect(now.changesApplied).toContain(PANELS_REBUILT);
+      expect(now.tables.panels!.map((row) => [row.id, row.kind])).toEqual(taken.tables.panels!.map((row) => [row.id, row.kind]));
     });
 
     /**
@@ -741,10 +780,10 @@ describe('Backup', () => {
       const filing = { tenant_id: ACCOUNT_NAME, panel_id: panel.id, item_id: captured.id, position: 0, created_at: AT, filed_at: AT };
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0118-panels-items-deleted'),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0118-panels-items-deleted' && name !== PANELS_REBUILT),
         tables: {
           ...taken.tables,
-          panels: taken.tables.panels!.map((row) => ({ ...row, item_id: row.id === panel.id ? panel.id : null })),
+          panels: taken.tables.panels!.map((row) => kindAsBefore({ ...row, item_id: row.id === panel.id ? panel.id : null })),
           items: [...taken.tables.items!, { ...captured, id: panel.id, title: panel.name, captured_message: null, deleted_at: AT }],
           panel_items: [...(taken.tables.panel_items ?? []), filing],
           item_children: [
@@ -778,7 +817,7 @@ describe('Backup', () => {
       const panel = taken.tables.panels!.find((row) => row.deleted_at === null)!;
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0122-text-panels-deleted'),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0123-text-panels-deleted'),
         tables: {
           ...taken.tables,
           panels: taken.tables.panels!.map((row) => (row.id === panel.id ? { ...row, kind: 'text', body: 'Weekly agenda' } : row)),
@@ -794,7 +833,7 @@ describe('Backup', () => {
       expect(read.status).toBe(200);
       expect(((await read.json()) as { panels: { id: string }[] }).panels.map((one) => one.id)).not.toContain(panel.id);
       const now = await backUp(ACCOUNT_NAME);
-      expect(now.changesApplied).toContain('0122-text-panels-deleted');
+      expect(now.changesApplied).toContain('0123-text-panels-deleted');
       expect(now.tables.panels!.find((row) => row.id === panel.id)).toMatchObject({ kind: 'text', body: 'Weekly agenda', deleted_at: expect.any(String) });
     });
   });

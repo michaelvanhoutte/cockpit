@@ -16,7 +16,7 @@ import {
 } from '../seed.js';
 
 /**
- * `0122-text-panels-deleted` ("Dashboards: Panels of text go unused", issue
+ * `0123-text-panels-deleted` ("Dashboards: Panels of text go unused", issue
  * 1932). Integration level, because the rule only holds against the real store
  * bringing itself up to date: no request can make a Panel of text any more, so
  * each case arranges its Dashboard through the app, turns the Panels it names
@@ -25,7 +25,7 @@ import {
  * A backup from before the change is restored in restore.test.ts.
  */
 
-const CHANGE = '0122-text-panels-deleted';
+const CHANGE = '0123-text-panels-deleted';
 const AT = '2026-11-22T10:00:00.000Z';
 
 let seq = 0;

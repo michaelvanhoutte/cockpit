@@ -26,7 +26,7 @@ const bare = (...held: Workspace[]): ReadableWorkspace[] =>
   held.map((one) => ({ workspace: one, dashboards: [], panels: [], layouts: [] }));
 
 const dashboard = (workspaceId: string, id: string, name: string): Dashboard => ({ id, tenantId: 'tenant-default', workspaceId, name });
-const panel = (dashboardId: string, id: string, name: string, kind: 'items' | 'filter' | 'text' = 'items') =>
+const panel = (dashboardId: string, id: string, name: string, kind: 'items' | 'filter' = 'items') =>
   panelSchema.parse({ id, tenantId: 'tenant-default', dashboardId, name, kind });
 
 /** Home has Admin on one Dashboard; Work has Admin on two, and Quotes. */

@@ -161,6 +161,25 @@ describe('Panels', () => {
   });
 
   describe('a change to a Panel’s stages is refused when it cannot hold', () => {
+    it('refuses stages on a Panel of a kind this release cannot draw, in every form, and writes nothing', async () => {
+      const notes = await aPanel('Notes');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET kind = ? WHERE id = ?', 'whiteboard', notes));
+      const jobs = await aPanel('Job search');
+      await ownStages(jobs, nextId(), stagesNamed('Applied'));
+      const before = await storedLists();
+
+      for (const stages of [
+        { use: 'own', listId: nextId(), stages: stagesNamed('Draft') },
+        { use: 'same', panelId: jobs },
+        { use: 'none' },
+      ]) {
+        expect((await send('set_panel_stages', { panelId: notes, stages })).status).toBe(400);
+      }
+
+      expect(await pointedAt(notes)).toBeNull();
+      expect(await storedLists()).toEqual(before);
+    });
+
     it.each([
       { situation: 'a Panel of another workspace', expected: 404 },
       { situation: 'a deleted Panel', expected: 404 },

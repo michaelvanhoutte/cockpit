@@ -824,9 +824,8 @@ describe('Panels', () => {
 
     it('keeps a panel’s kind through every change there is a command for', async () => {
       // There is no command that changes a kind, so what this holds is that the
-      // ones that exist do not change it by accident: the stored kind of a
-      // filter is `items` (STORED_PANEL_KINDS), and it would be a panel of items
-      // from here on if any of these wrote it back.
+      // ones that exist do not change it by accident: a Filter would be a
+      // Panel of items from here on if any of these wrote `items` back.
       const { panelId } = await aFilter();
 
       expect((await send('rename_panel', { workspaceId: WORKSPACE_ID, panelId, name: aName() })).status).toBe(200);

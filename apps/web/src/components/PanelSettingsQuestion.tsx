@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   PANEL_COLUMN_WIDTHS,
   panelGathers,
+  panelHoldsRows,
   panelTakesItems,
   type Panel,
   type PanelColumns,
@@ -34,7 +35,9 @@ function kindLine(panel: Panel): string {
   if (panelGathers(panel)) {
     return 'A filter panel: it collects items from every panel in this workspace that match its rules.';
   }
-  return 'A panel of items: it holds what you file onto it.';
+  if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
+  // A kind a later release made, which this one draws empty.
+  return 'A kind of panel made by a newer version of Cockpit, which this one cannot show.';
 }
 
 /**
@@ -80,8 +83,10 @@ function PanelSettingsQuestion({
   const ids = useId();
 
   const items = panelTakesItems(panel);
+  /** Whether it has rows to lay out and stages to draw: not one of a kind this release cannot draw. */
+  const rows = panelHoldsRows(panel);
   /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
-  const stagesEdited = stages !== stagesOpened;
+  const stagesEdited = rows && stages !== stagesOpened;
   const trimmed = name.trim();
   const canSave = trimmed.length > 0 && (!stagesEdited || stagesProblem(stages, panelsInWorkspace, stageLists) === null);
   const fits = drawnWidth === null ? null : columnsThatFit(drawnWidth, PANEL_COLUMN_WIDTHS[columnWidth]);
@@ -92,7 +97,7 @@ function PanelSettingsQuestion({
     if (trimmed !== panel.name) changes.name = trimmed;
     if (items && suggest === panel.neverPropose) changes.neverPropose = !suggest;
     const columns = split ? columnWidth : null;
-    if (columns !== panel.columns) changes.columns = columns;
+    if (rows && columns !== panel.columns) changes.columns = columns;
     const stagesNow = stagesEdited ? stagesChange(stages, panel, panelsInWorkspace, stageLists) : undefined;
     if (stagesNow) changes.stages = stagesNow;
     if (Object.keys(changes).length === 0) onCancel();
@@ -133,71 +138,75 @@ function PanelSettingsQuestion({
               />
             </section>
 
-            <Section id={`${ids}-look`} title="How it looks">
-              <fieldset className="flex flex-col gap-2.5">
-                <legend className="pb-2.5 text-ink-soft">When the panel is wide enough</legend>
-                <Choice
-                  type="radio"
-                  name={`${ids}-split`}
-                  checked={!split}
-                  onChange={() => setSplit(false)}
-                  label="Keep one list"
-                  hint="Every item on its own full-width line"
-                />
-                <Choice
-                  type="radio"
-                  name={`${ids}-split`}
-                  checked={split}
-                  onChange={() => setSplit(true)}
-                  label="Split into columns"
-                  hint="Items read left to right, then down"
-                />
-              </fieldset>
-              {split && (
-                <fieldset className="ml-6 flex flex-col gap-1.5">
-                  <legend className="pb-1.5 text-ink-soft">Make each column at least</legend>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {COLUMN_CHOICES.map((choice) => (
-                      <label key={choice.value} className="relative cursor-pointer">
-                        <input
-                          type="radio"
-                          name={`${ids}-width`}
-                          checked={columnWidth === choice.value}
-                          onChange={() => setColumnWidth(choice.value)}
-                          aria-labelledby={`${ids}-${choice.value}-label`}
-                          aria-describedby={`${ids}-${choice.value}`}
-                          className="peer sr-only"
-                        />
-                        <span className="flex flex-col items-center rounded-md border border-shade/15 px-2 py-1.5 peer-checked:border-accent peer-checked:bg-accent-tint peer-checked:font-medium peer-focus-visible:ring-2 peer-focus-visible:ring-accent-soft/40">
-                          <span id={`${ids}-${choice.value}-label`}>{choice.label}</span>
-                          <span id={`${ids}-${choice.value}`} className="text-[11px] font-normal text-ink-faint">
-                            {choice.suits}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  {fits !== null && (
-                    <p className="text-xs text-ink-faint">
-                      Here that gives{' '}
-                      <span className="font-medium text-ink">
-                        {fits === 1 ? 'one column' : `${fits} columns`}
-                      </span>
-                      . Fewer on a smaller screen, one on a phone.
-                    </p>
-                  )}
+            {rows && (
+              <Section id={`${ids}-look`} title="How it looks">
+                <fieldset className="flex flex-col gap-2.5">
+                  <legend className="pb-2.5 text-ink-soft">When the panel is wide enough</legend>
+                  <Choice
+                    type="radio"
+                    name={`${ids}-split`}
+                    checked={!split}
+                    onChange={() => setSplit(false)}
+                    label="Keep one list"
+                    hint="Every item on its own full-width line"
+                  />
+                  <Choice
+                    type="radio"
+                    name={`${ids}-split`}
+                    checked={split}
+                    onChange={() => setSplit(true)}
+                    label="Split into columns"
+                    hint="Items read left to right, then down"
+                  />
                 </fieldset>
-              )}
-            </Section>
+                {split && (
+                  <fieldset className="ml-6 flex flex-col gap-1.5">
+                    <legend className="pb-1.5 text-ink-soft">Make each column at least</legend>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {COLUMN_CHOICES.map((choice) => (
+                        <label key={choice.value} className="relative cursor-pointer">
+                          <input
+                            type="radio"
+                            name={`${ids}-width`}
+                            checked={columnWidth === choice.value}
+                            onChange={() => setColumnWidth(choice.value)}
+                            aria-labelledby={`${ids}-${choice.value}-label`}
+                            aria-describedby={`${ids}-${choice.value}`}
+                            className="peer sr-only"
+                          />
+                          <span className="flex flex-col items-center rounded-md border border-shade/15 px-2 py-1.5 peer-checked:border-accent peer-checked:bg-accent-tint peer-checked:font-medium peer-focus-visible:ring-2 peer-focus-visible:ring-accent-soft/40">
+                            <span id={`${ids}-${choice.value}-label`}>{choice.label}</span>
+                            <span id={`${ids}-${choice.value}`} className="text-[11px] font-normal text-ink-faint">
+                              {choice.suits}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    {fits !== null && (
+                      <p className="text-xs text-ink-faint">
+                        Here that gives{' '}
+                        <span className="font-medium text-ink">
+                          {fits === 1 ? 'one column' : `${fits} columns`}
+                        </span>
+                        . Fewer on a smaller screen, one on a phone.
+                      </p>
+                    )}
+                  </fieldset>
+                )}
+              </Section>
+            )}
 
-            <PanelStagesSection
-              panel={panel}
-              panels={panelsInWorkspace}
-              lists={stageLists}
-              state={stages}
-              edited={stagesEdited}
-              onChange={setStages}
-            />
+            {rows && (
+              <PanelStagesSection
+                panel={panel}
+                panels={panelsInWorkspace}
+                lists={stageLists}
+                state={stages}
+                edited={stagesEdited}
+                onChange={setStages}
+              />
+            )}
 
             {items && (
               <Section id={`${ids}-inbox`} title="Inbox suggestions">

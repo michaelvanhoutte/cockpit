@@ -58,7 +58,7 @@ describe('Offline', () => {
       {
         situation: 'a value is one this version would quietly replace',
         schema: panelSchema,
-        saved: { ...aPanel(), kind: 'chart' },
+        saved: { ...aPanel(), view: 'sketch' },
         drawn: undefined,
       },
       {

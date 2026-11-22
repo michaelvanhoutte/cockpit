@@ -99,10 +99,11 @@ export function usePanelListCollapsed(
 }
 
 /**
- * One Panel as the list names it: its title, the count its header shows, and
- * whether the Dashboard filter leaves it undrawn.
+ * One Panel as the list names it: its title, the count its header shows (none
+ * on a Panel of a kind this release cannot draw), and whether the Dashboard
+ * filter leaves it undrawn.
  */
-export type PanelListEntry = { panelId: string; title: string; count: number; hidden: boolean };
+export type PanelListEntry = { panelId: string; title: string; count: number | null; hidden: boolean };
 
 /** A Section as the list names it: a sub-heading over the Panels under it, never a target. */
 export type PanelListSection = { section: string };

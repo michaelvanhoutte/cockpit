@@ -17,7 +17,8 @@ import { aClipboard } from '../support/clipboard';
 /** A read of the Workspace, which the row never makes: what it draws is what the tab already holds. */
 const readTheWorkspace = vi.hoisted(() => vi.fn(() => new Promise<never>(() => {})));
 
-vi.mock('../../../src/api/queries', () => ({
+vi.mock('../../../src/api/queries', async (importOriginal) => ({
+  whyNotDone: (await importOriginal<typeof import('../../../src/api/queries')>()).whyNotDone,
   useCommand: vi.fn(),
   useSendCommand: vi.fn(),
   snapshotQuery: (workspaceId: string) => ({ queryKey: ['snapshot', workspaceId], queryFn: readTheWorkspace }),
@@ -705,6 +706,15 @@ describe('Triage', () => {
         expect(screen.getByRole('status')).toHaveTextContent(`“Make appointment with Novy” ${said}`);
         expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible();
       });
+    });
+
+    it('says why in the undo bar when the server refuses starting work', async () => {
+      const user = userEvent.setup();
+      aRow({ refused: true });
+
+      await chooseStatus(user, 'In progress');
+
+      expect(await screen.findByText(/was not moved\./)).toBeVisible();
     });
 
     describe('the offer is taken back when the server refuses the change', () => {
@@ -3392,6 +3402,77 @@ describe('Triage', () => {
       await screen.findByRole('menuitem', { name: 'Wait for reply…' });
 
       expect(screen.queryByRole('menuitem', { name: /^(Email|Reply)…/ })?.textContent ?? null).toBe(offers);
+    });
+
+    // Issue 1925: Email in a new child… is offered wherever Email… or Reply… is, and nowhere else.
+    it.each([
+      { situation: 'following nothing', extra: { mailboxes: [WORK] }, shown: true },
+      { situation: 'following a Gmail conversation', extra: { mailboxes: [WORK], conversation: FOLLOWED }, shown: true },
+      { situation: 'in a Workspace with no mailbox', extra: { mailboxes: [] }, shown: false },
+      { situation: 'following a LinkedIn conversation', extra: { mailboxes: [WORK], conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc' } }, shown: false },
+    ])('offers Email in a new child… on an Item $situation: $shown', async ({ extra, shown }) => {
+      const user = userEvent.setup();
+      aRow({ extra });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
+
+      expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' }) !== null).toBe(shown);
+    });
+
+    it('says no new child was made, not that the Item is back as it was, where the mailbox will not make the draft', async () => {
+      const user = userEvent.setup();
+      mockMakeADraft.mockRejectedValue(
+        new DraftRefused("Couldn't make the draft: Google no longer accepts the sign-in. Connect again.", 502, true),
+      );
+      aRow({ extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Email in a new child…' }));
+
+      expect(await screen.findByText(/no new child was made\. Couldn't make the draft: Google no longer accepts the sign-in/)).toBeInTheDocument();
+      expect(screen.queryByText(/is back as it was/)).toBeNull();
+      expect(opened.close).toHaveBeenCalled();
+    });
+
+    it('offers no Email in a new child… on an Item no Workspace holds yet, which has none to make a child in', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ workspaceDecided: false }), extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
+
+      expect(screen.getByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' })).toBeNull();
+    });
+
+    it('asks for the draft in a new child of the Item, drawing the Item as it was while it waits', async () => {
+      const user = userEvent.setup();
+      mockMakeADraft.mockReturnValue(stillMaking());
+      aRow({ extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Email in a new child…' }));
+
+      expect(window.open).toHaveBeenCalledWith('', '_blank');
+      await waitFor(() =>
+        expect(mockMakeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work', inNewChild: true })),
+      );
+      expect(screen.queryByText('Gmail · Draft started')).toBeNull();
+    });
+
+    it('asks which mailbox, the last used first, as Email… does', async () => {
+      const user = userEvent.setup();
+      localStorage.setItem('cockpit.lastMailbox', JSON.stringify({ 'ws-work': 'sa-home' }));
+      aRow({ extra: { mailboxes: [WORK, HOME] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      (await screen.findByRole('menuitem', { name: /^Email in a new child…/ })).focus();
+      await user.keyboard('{ArrowRight}');
+
+      const asked = await screen.findAllByRole('menuitem', { name: /@/ });
+      expect(screen.getByText('From')).toBeInTheDocument();
+      expect(asked.map((one) => one.textContent)).toEqual(['michael@home.exampleGmail', 'michael@work.exampleGmail']);
     });
   });
 

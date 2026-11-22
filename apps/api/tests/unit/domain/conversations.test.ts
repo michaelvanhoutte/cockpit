@@ -4,6 +4,7 @@ import {
   applyConversationTurn,
   applyDropDraft,
   applyStartDraft,
+  decideDropDraft,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
   turnCountsAs,
@@ -233,6 +234,84 @@ describe('Triage', () => {
       expect(statusBeforeDraftIn(statusBeforeDraftOf(anItem(), false))?.opened).toBe(false);
       expect(statusBeforeDraftIn(null)).toBeNull();
       expect(statusBeforeDraftIn('not json')).toBeNull();
+    });
+  });
+
+  describe('Email in a new child…: a draft never made or deleted unsent takes the child made for it away, while nobody has touched it', () => {
+    const CLICKED = '2026-10-07T12:00:00.000Z';
+    const DROPPED = '2026-10-07T12:05:00.000Z';
+    const LATER = '2026-10-07T12:02:00.000Z';
+    const UNTOUCHED = { onAPanel: false, onAWhiteboard: false, holdsItems: false, hasAttachments: false };
+
+    /** A child made at the click: the Item as it was made, the status kept for the draft, and the Item as the click left it. */
+    const madeFor = (title = 'Acme') => {
+      const made = anItem({ title, updatedAt: CLICKED });
+      return {
+        before: statusBeforeDraftIn(statusBeforeDraftOf(made, true, { title, at: CLICKED }))!,
+        drafting: applyStartDraft(made, CLICKED),
+      };
+    };
+
+    it('dismisses an Item made for the draft instead of putting its status back, keeps the title it was made with, and has nothing in progress when brought back', () => {
+      const { before, drafting } = madeFor();
+
+      const decided = decideDropDraft(drafting, before, DROPPED, UNTOUCHED);
+
+      expect(before).toMatchObject({ madeForThisDraft: true, madeWithTitle: 'Acme', madeAt: CLICKED });
+      expect(decided).toMatchObject({ kind: 'dismiss', item: { deletedAt: DROPPED, startedAt: null, waitingSince: null } });
+    });
+
+    it('puts the status back on an Item that was not made for the draft, as Email… always has', () => {
+      const item = anItem();
+      const before = statusBeforeDraftIn(statusBeforeDraftOf(item, true))!;
+
+      const decided = decideDropDraft(applyStartDraft(item, CLICKED), before, DROPPED, UNTOUCHED);
+
+      expect(before).toMatchObject({ madeForThisDraft: false, madeWithTitle: null, madeAt: null });
+      expect(decided).toMatchObject({ kind: 'put back', item: { startedAt: null, deletedAt: null } });
+    });
+
+    it.each([
+      { situation: 'renamed', change: { title: 'Acme: contract', updatedAt: LATER }, worked: UNTOUCHED },
+      { situation: 'given a description', change: { description: 'Her address', updatedAt: LATER }, worked: UNTOUCHED },
+      { situation: 'given a due date', change: { dueDate: '2026-10-09' }, worked: UNTOUCHED },
+      { situation: 'given a priority', change: { priority: 'high' as const }, worked: UNTOUCHED },
+      { situation: 'given a next action', change: { nextAction: 'Call her' }, worked: UNTOUCHED },
+      { situation: 'changed in any field since the click', change: { updatedAt: LATER }, worked: UNTOUCHED },
+      { situation: 'filed on a Panel', change: {}, worked: { ...UNTOUCHED, onAPanel: true } },
+      { situation: 'put on a whiteboard', change: {}, worked: { ...UNTOUCHED, onAWhiteboard: true } },
+      { situation: 'holding an Item', change: {}, worked: { ...UNTOUCHED, holdsItems: true } },
+      { situation: 'given an attachment', change: {}, worked: { ...UNTOUCHED, hasAttachments: true } },
+    ])('puts the status back on a child $situation since it was made, which stays', ({ change, worked }) => {
+      const { before, drafting } = madeFor();
+
+      const decided = decideDropDraft({ ...drafting, ...change }, before, DROPPED, worked);
+
+      expect(decided).toMatchObject({ kind: 'put back', item: { startedAt: null, deletedAt: null } });
+    });
+
+    it('puts the status back, never dismisses, on a draft started after the child was sent (its wait ended, so what it keeps no longer says it was made for one)', () => {
+      const sent = anItem({ title: 'Acme', startedAt: CLICKED });
+      const before = statusBeforeDraftIn(statusBeforeDraftOf(sent, false))!;
+
+      const decided = decideDropDraft(applyStartDraft(sent, DROPPED), before, DROPPED, UNTOUCHED);
+
+      expect(decided?.kind).toBe('put back');
+    });
+
+    it.each([
+      { situation: 'finished meanwhile', change: { completedAt: DROPPED } },
+      { situation: 'dismissed meanwhile', change: { deletedAt: DROPPED } },
+    ])('changes nothing on a child $situation', ({ change }) => {
+      const { before, drafting } = madeFor();
+
+      expect(decideDropDraft({ ...drafting, ...change }, before, DROPPED, UNTOUCHED)).toBeNull();
+    });
+
+    it('reads a status kept by a Worker from before it as not made for the draft', () => {
+      const old = JSON.stringify({ startedAt: null, waitingSince: null, opened: true });
+
+      expect(statusBeforeDraftIn(old)).toMatchObject({ madeForThisDraft: false, madeWithTitle: null, madeAt: null });
     });
   });
 });

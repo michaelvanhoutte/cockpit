@@ -23,7 +23,7 @@ import {
   stageChoicesOf,
   stageNamed,
 } from '@cockpit/shared';
-import type { Filing, FilterGroup } from '@cockpit/shared';
+import type { Filing, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
   refusalFrom,
   useCommand,
@@ -108,6 +108,16 @@ interface DropKeys {
 }
 
 /**
+ * What a board's columns and cards take a drop with, handed to `arranged` ("Board view: a card only drags between its own board's columns", issue 1930): the list's own way of filing what is carried, its drop onto a row's middle half, the element its rows are found under, and the scope picks are held in.
+ */
+export interface ArrangedDrops {
+  dropOnto: ReturnType<typeof useFilingSeveral>['dropOnto'];
+  nesting: ReturnType<typeof useNestingDrop>;
+  list: (element: HTMLElement | null) => void;
+  scope: string;
+}
+
+/**
  * A list of items, in the Inbox or on a panel, and the one way to move one out
  * of it ("Panels hold the items filed into them, and the Inbox holds the rest",
  * issue 36).
@@ -146,7 +156,15 @@ export function ItemList({
   columns = null,
   heldBy,
   onTakeOut,
+  arranged,
+  boardStages,
 }: {
+  /** What a board's cards' Status offers instead of the stages of the Panels an Item is filed on: the board's own columns, which a Filter panel's are not among those (`arranged`). */
+  boardStages?: readonly StageGroup[] | undefined;
+  /**
+   * Draws the rows as a board's cards instead of as the list ("Board view: a card hides the row's flag, next action, source and age", issue 1928): handed `rowFor`, which draws one Item's row with everything a list's row has, its children under it, it returns the board that places them. `items` is then the cards that can be picked, in the order the board shows them; a card of an Item that is finished is drawn the same and picked by nothing. The list's own drop targets are not drawn - the board's columns are its own (`StageBoard`) - while the menu's pickers, the selection and its keys are the list's.
+   */
+  arranged?: ((rowFor: (item: Item) => React.ReactNode, drops: ArrangedDrops) => React.ReactNode) | undefined;
   /**
    * The parent these rows are drawn under, unfolded from its row ("Brainstorming:
    * an Item can't hold other Items", issue 1825): each row can be taken out of
@@ -1177,6 +1195,7 @@ export function ItemList({
     <>
     <ItemRow
       item={item}
+      card={arranged !== undefined}
       {...(landing ? { landing } : {})}
       inProposalGroup={group !== undefined}
       {...(group ? { onFileGroup: () => acceptEach(group) } : {})}
@@ -1190,15 +1209,20 @@ export function ItemList({
       {...(rowPanel ? { liftedFrom: rowPanel } : {})}
       {...(heldBy ? { liftedFromParent: heldBy.id } : {})}
       receiving={nesting.into === item.id}
-      selecting={{
-        picked: selection.picked.has(item.id),
-        revealed: selection.picked.size >= several,
-        held: selection.picked.size > 0,
-        onPickAlone: () => pickAlone(scope, item.id),
-        scope,
-        onPick: (withShift) => pick(item, withShift),
-        onEndSelection: stopSelecting,
-      }}
+      // A finished Item, which only a board's Done draws, is picked by nothing: the bar acts on open ones.
+      selecting={
+        stillOpen(item)
+          ? {
+              picked: selection.picked.has(item.id),
+              revealed: selection.picked.size >= several,
+              held: selection.picked.size > 0,
+              onPickAlone: () => pickAlone(scope, item.id),
+              scope,
+              onPick: (withShift) => pick(item, withShift),
+              onEndSelection: stopSelecting,
+            }
+          : undefined
+      }
       // Not on a Filter panel's row: its place is a consequence of the Item, so
       // there is no Panel to move it from (it keeps Also show on…). A child's
       // row moves it as an Inbox row does, off every Panel.
@@ -1226,7 +1250,7 @@ export function ItemList({
       alsoIn={alsoShownOn(item.id, alsoInByItem, data?.panels ?? [], panelId, alsoNotIn)}
       // From the Panels it is filed on, wherever it is drawn (issue 1895).
       stages={{
-        choices: stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        choices: boardStages ?? stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
         named: stageNamed(item.stageId, data?.stageLists),
       }}
       mayBeADuplicate={flagged.has(item.id)}
@@ -1400,6 +1424,14 @@ export function ItemList({
       )}
       {nesting.outcome}
 
+      {arranged ? (
+        arranged((item) => rowFor(item), {
+          dropOnto: filingSeveral.dropOnto,
+          nesting,
+          list: holdRows,
+          scope,
+        })
+      ) : (
       <div
         // Tall enough to be dropped on. Without this the box is only as tall as
         // what is in it, so an empty panel's drop target was the one line of
@@ -1626,6 +1658,7 @@ export function ItemList({
           </div>
         )}
       </div>
+      )}
 
       {/* A Dashboard's selection has one bar, drawn by its board
           (`DashboardSelection`), so a Panel draws none. */}

@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import type { CommandPayload } from '@cockpit/shared';
+import { panelHoldsRows, type CommandPayload } from '@cockpit/shared';
 import { stageSchema, type Stage, type StageList, type StageSent } from '@cockpit/shared/stages';
 import type { AccountDb } from './client.js';
 import { commands, panels, stageLists } from './schema.js';
@@ -121,6 +121,10 @@ export function isStageCommand(name: string): name is 'set_panel_stages' {
 export function runStageCommand(db: AccountDb, tenantId: string, payload: CommandPayload<'set_panel_stages'>, commandRow: CommandRow): boolean {
   const cmd = payload;
   const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
+  // Only items and Filters have Items to put in a stage; not a kind this release cannot draw.
+  if (!panelHoldsRows(panel)) {
+    throw new StagesRefusedError(`${panel.name} has no stages`);
+  }
   const pointAt = (tx: InATransaction, stageListId: string | null) =>
     tx.update(panels)
       .set({ stageListId })

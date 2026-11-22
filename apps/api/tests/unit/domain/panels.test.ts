@@ -165,7 +165,7 @@ describe('Panels', () => {
         'tenant',
       );
 
-      expect({ kind: made.kind, gathers: made.filterConditions !== null }).toEqual({ kind: 'items', gathers });
+      expect({ kind: made.kind, gathers: made.filterConditions !== null }).toEqual({ kind, gathers });
     });
   });
 });

@@ -2224,17 +2224,21 @@ test.describe('Panels', () => {
   test.describe('a Panel switched to a board shows a column per stage, and a card dragged onto a column is moved by it', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
 
-    test('switches to a board, drags a card to Interview and then to Done, and is a board after a reload', async ({ page, isMobile }) => {
-      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
-      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
+    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, and is a board after a reload', async ({ page, isMobile }) => {
+      // Wide enough for three Panels side by side and every column of a board in its own.
+      await page.setViewportSize({ width: 3600, height: 900 });
+      const [jobs, list, quiz, title, other, across] = [uniqueTitle('Job search'), uniqueTitle('List'), uniqueTitle('Quiz'), uniqueTitle('Acme'), uniqueTitle('Plain'), uniqueTitle('Katrol')];
+      const name = await ownDashboard(page, isMobile, [jobs, list, quiz], async (board) => {
         const panel = board.panels[0]!;
         const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
         await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
-        await giveToAPanel(page, panel, [title]);
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[2]!.id, stages: { use: 'own', listId: randomUUID(), stages: [{ id: randomUUID(), name: 'Beslist' }] } });
+        await giveToAPanel(page, panel, [title, across]);
+        await giveToAPanel(page, board.panels[1]!, [other]);
       });
       const region = page.getByRole('region', { name: jobs });
       const column = (stage: string) => region.getByRole('region', { name: stage, exact: true });
-      const card = (inColumn: string) => column(inColumn).getByRole('button', { name: title });
+      const card = (inColumn: string) => column(inColumn).locator('[data-item-row]', { hasText: title });
 
       const switched = answerTo(page, 'set_panel_settings');
       await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
@@ -2243,19 +2247,46 @@ test.describe('Panels', () => {
       await expect(column('Interview')).toBeVisible();
       await expect(card('To do')).toBeVisible();
 
+      // The card is the list row: a right-click opens its menu, whose Status offers the board's columns.
+      await card('To do').click({ button: 'right' });
+      await expect(page.getByRole('menuitem', { name: 'Move to…' })).toBeVisible();
+      await page.getByRole('menuitem', { name: /^Status/ }).hover();
+      const chosen = answerTo(page, 'set_started');
+      await page.getByRole('menuitemradio', { name: 'Applied' }).focus();
+      await page.keyboard.press('Enter');
+      expect((await chosen).status()).toBe(200);
+      await expect(card('Applied')).toBeVisible();
+
       const started = answerTo(page, 'set_started');
-      await card('To do').dragTo(column('Interview'));
+      await card('Applied').dragTo(column('Interview'));
       expect((await started).status()).toBe(200);
       await expect(card('Interview')).toBeVisible();
+
+      // One selection spans the board and the list beside it.
+      await card('Interview').click();
+      await page.getByRole('region', { name: list }).locator('[data-item-row]', { hasText: other }).click({ modifiers: ['ControlOrMeta'] });
+      await expect(page.getByText('2 selected')).toBeVisible();
 
       const finished = answerTo(page, 'set_done');
       await card('Interview').dragTo(column('Done'));
       expect((await finished).status()).toBe(200);
       await expect(card('Done')).toBeVisible();
 
+      // A card dragged onto another board's stage is moved there and takes that stage, as a row dragged between Panels is.
+      const quizRegion = page.getByRole('region', { name: quiz });
+      await quizRegion.getByRole('button', { name: `Show ${quiz} as a board`, exact: true }).click();
+      const beslist = quizRegion.getByRole('region', { name: 'Beslist', exact: true });
+      const [moved, staged] = [answerTo(page, 'move_item_to_panel'), answerTo(page, 'set_started')];
+      await column('To do').locator('[data-item-row]', { hasText: across }).dragTo(beslist);
+      expect((await moved).status()).toBe(200);
+      expect((await staged).status()).toBe(200);
+      await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
+      await expect(region.locator('[data-item-row]', { hasText: across })).toHaveCount(0);
+
       await page.reload();
       await openDashboard(page, name, isMobile);
       await expect(card('Done')).toBeVisible();
+      await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
     });
   });
   /**
@@ -2282,14 +2313,14 @@ test.describe('Panels', () => {
 
       await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
       await expect(tab('To do')).toHaveText('To do1');
-      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
 
       const started = answerTo(page, 'set_started');
-      await region.getByRole('button', { name: title, exact: true }).dragTo(tab('Interview'));
+      await region.locator('[data-item-row]', { hasText: title }).dragTo(tab('Interview'));
       expect((await started).status()).toBe(200);
       await expect(tab('To do')).toHaveText('To do');
       await expect(tab('Interview')).toHaveText('Interview1');
-      await expect(region.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+      await expect(region.locator('[data-item-row]', { hasText: title })).toHaveCount(0);
     });
   });
 
@@ -2301,10 +2332,10 @@ test.describe('Panels', () => {
    * chosen is still the one after a reload. Phone only: a desk Panel wide
    * enough draws every column, walked above.
    */
-  test.describe('on a phone a board shows one column at a time, and a card is moved with Status', () => {
+  test.describe('on a phone a board shows one column at a time, and a card is moved from its row’s menu', () => {
     test.skip(({ isMobile }) => !isMobile, 'one column at a time is what a phone draws; at a desk the columns are walked above');
 
-    test('moves a card to Interview from its Status sheet, and reopens on the Interview tab after a reload', async ({ page, isMobile }) => {
+    test('moves a card to Interview from its row’s menu, and reopens on the Interview tab after a reload', async ({ page, isMobile }) => {
       const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
       const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
         const panel = board.panels[0]!;
@@ -2319,26 +2350,29 @@ test.describe('Panels', () => {
       await press(region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }), isMobile);
       expect((await switched).status()).toBe(200);
       await expect(tab('To do')).toHaveText('To do1');
-      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
 
       const started = answerTo(page, 'set_started');
-      await press(region.getByRole('button', { name: `Status of ${title}` }), isMobile);
-      await press(page.getByRole('radio', { name: 'Interview' }), isMobile);
+      // The row's own menu: there is no separate Status sheet on a card.
+      await press(region.locator('[data-item-row]', { hasText: title }).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+      await press(page.getByRole('menuitemradio', { name: 'Interview' }), isMobile);
       expect((await started).status()).toBe(200);
-      await expect(region.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+      await expect(region.locator('[data-item-row]', { hasText: title })).toHaveCount(0);
       await expect(tab('To do')).toHaveText('To do');
       await expect(tab('Interview')).toHaveText('Interview1');
 
       await press(tab('Interview'), isMobile);
-      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
 
       await page.reload();
       await openDashboard(page, name, isMobile);
       await expect(tab('Interview')).toHaveAttribute('aria-selected', 'true');
-      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
       await expectNoSidewaysScroll(page);
     });
   });
+
 });
 
 test.describe('Ordering', () => {

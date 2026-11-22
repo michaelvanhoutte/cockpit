@@ -20,7 +20,6 @@ import {
   MAX_ROW_HEIGHT,
   MIN_ROW_HEIGHT,
   NAME_MAX_LENGTH,
-  STORED_PANEL_KINDS,
   prioritySchema,
   WORKSPACE_THEMES,
 } from '@cockpit/shared';
@@ -54,9 +53,9 @@ const ITEM_TYPE_COLORS: readonly string[] = WORKSPACE_THEMES.map((theme) => them
  * with or finished with", issue 154) - so the rule that a CHECK is built from
  * the same enum the contract uses (architecture, "The database is the second
  * lock") has nothing left to hold these in step with. The columns stay because
- * SQLite refuses `DROP COLUMN` for a column named in a CHECK, and `items`
- * cannot be rebuilt while `panel_items` and `associations` point at it under
- * RESTRICT.
+ * SQLite refuses `DROP COLUMN` for a column named in a CHECK, so dropping
+ * them is a rebuild of `items` (`rebuildTable`, rebuild.ts) nothing has needed
+ * yet.
  */
 const DEAD_STATUSES = [
   'to_process',
@@ -410,7 +409,7 @@ export const dashboards = sqliteTable(
      * its divider was let go, as the Panels pane's share ("Brainstorming: give
      * every Dashboard a whiteboard of its own", issue 1829). Null on every
      * Dashboard never switched, which draws its Panels alone at 0.4. No CHECK:
-     * added to a table that cannot be rebuilt, and the command's schema
+     * which views exist is the product's, and the command's schema
      * (`DASHBOARD_VIEWS`, `splitShareSchema`) is the one writer.
      */
     layoutView: text('layout_view'),
@@ -462,16 +461,17 @@ export const panels = sqliteTable(
      */
     foldedName: text('folded_name').notNull(),
     /**
-     * What the panel is made of: the items filed into it. Written when the
-     * panel is made and never again, which is what `panelKindSchema` in the
-     * contract says and why no command updates it. `text` is on tombstoned
-     * rows (`0122-text-panels-deleted`), and on any an older release made
-     * since, which no read treats as live (`panelIsLive`, repo.ts).
+     * What the panel is made of: the items filed into it, or the items a
+     * Filter gathers (`filter`). Written when the panel is made and never
+     * again, which is what `panelKindSchema` in the contract says and why no
+     * command updates it. `text` is on tombstoned rows
+     * (`0123-text-panels-deleted`), and on any an older release made since,
+     * which no read treats as live (`panelIsLive`, repo.ts).
      *
-     * **A Filter is stored as `items` here**, and is told apart by
-     * `filter_conditions` below rather than by a third value: see
-     * `STORED_PANEL_KINDS` in the contract for why this column's CHECK cannot
-     * be widened.
+     * **No CHECK** ("Whiteboard Panels: Panel kinds are a database rule…",
+     * issue 1916): which kinds exist is the product's, so the contract is the
+     * lock and a new kind changes no table. A kind this release cannot draw is
+     * read as it is and drawn as an empty Panel (`StoredPanelKind`).
      */
     kind: text('kind').notNull().default('items').$type<StoredPanelKind>(),
     /** Unused: see `NO_LONGER_USED`. Its default fills it on every insert. */
@@ -490,17 +490,13 @@ export const panels = sqliteTable(
     /**
      * What a Filter gathers, as the JSON `panelFilterAsStored` writes, and NULL
      * on every Panel that is not one ("Add a Filter panel that shows every filed
-     * item due in a window", issue 463). Being set is what *makes* a Panel a
-     * Filter, which is what let this be one `ADD COLUMN` over a table that
-     * cannot be rebuilt.
+     * item due in a window", issue 463). Its conditions only: `kind` says a
+     * Panel is a Filter.
      *
      * **Text rather than `mode: 'json'`, and read defensively** — a stored shape
      * this release cannot parse has to read as a Filter with nothing chosen
      * (`panelFilterFrom`), where drizzle's own JSON mode would throw and take
      * the whole Workspace read with it.
-     *
-     * **Nullable because NULL is the answer**: it means "not a Filter", so
-     * every Panel that already existed is right without being rewritten.
      *
      * **No CHECK, and not because one could not be added.** `0016-text-panels`
      * gave this same table three columns each carrying its own, which is what
@@ -535,7 +531,7 @@ export const panels = sqliteTable(
      * glance", issue 1832): one of the eight swatches by name, and NULL for
      * *None*. Drawn on its header and border in the lists and nowhere else; an
      * Item has no colour. **No CHECK**, for the reason `dashboards.layout_view`
-     * has none: added to a table that cannot be rebuilt, and `set_panel_colour`'s
+     * has none: which colours exist is the product's, and `set_panel_colour`'s
      * schema is the one writer.
      */
     colour: text('colour'),
@@ -544,16 +540,16 @@ export const panels = sqliteTable(
      * Done, and NULL for none ("Board view: a Panel has no stages of its own",
      * issue 1894). Panels set *Same as* each other hold the same id; deleting a
      * Panel leaves its list to them. Read with the Panel row and never filtered
-     * on, so no index. **No REFERENCES**: added to a table that cannot be
-     * rebuilt, and `set_panel_stages` is the one writer, naming only a list of
-     * the Panel's own Workspace.
+     * on, so no index. **No REFERENCES**: added by `ADD COLUMN`, which cannot
+     * carry one, and `set_panel_stages` is the one writer, naming only a list
+     * of the Panel's own Workspace.
      */
     stageListId: text('stage_list_id'),
     /**
      * How a Panel of items or a Filter is drawn, `board` for a column per
      * stage, and NULL for the list it always was ("Board view: a Panel can only
      * be a list", issue 1896). **No CHECK**, for the reason `columns` has none:
-     * added to a table that cannot be rebuilt, `set_panel_settings`' schema is
+     * which views exist is the product's, `set_panel_settings`' schema is
      * the one writer, and a value this release cannot read is drawn as a list.
      * Read with the Panel row and never filtered on, so no index.
      */
@@ -574,12 +570,6 @@ export const panels = sqliteTable(
     index('panels_tenant_dashboard').on(t.tenantId, t.dashboardId),
     check('panels_created_at_is_timestamp', isTimestamp('created_at')),
     check('panels_deleted_at_is_timestamp', isTimestamp('deleted_at')),
-    // Built from the same enum the wire contract uses, per "The database is the
-    // second lock": a kind the contract has never heard of cannot be stored.
-    // `STORED_PANEL_KINDS` rather than every kind a Panel can *read back* as,
-    // which is the contract's own distinction and the column's own comment.
-    check('panels_kind_is_known', oneOf('kind', STORED_PANEL_KINDS)),
-    check('panels_format_is_known', oneOf('format', ['plain', 'rich'])),
     // A STRICT integer column takes any integer, and this one is a flag.
     check('panels_read_only_is_a_flag', sql`read_only IN (0, 1)`),
     check('panels_never_propose_is_a_flag', sql`never_propose IN (0, 1)`),
@@ -741,8 +731,9 @@ export const layoutRows = sqliteTable(
  *
  * **Created whole, with every column it will ever need**, including two nothing
  * writes yet. Once `items.type_id` points here this table has children under
- * RESTRICT, and from that moment a CHECK cannot be altered in and the table
- * cannot be rebuilt (architecture, "Schema conventions") - so `position` and
+ * RESTRICT, and from that moment a CHECK is altered in only by rebuilding the
+ * table with every row pointing at it copied out and back (architecture, "The
+ * database is the second lock") - so `position` and
  * `deleted_at`, which "Manage the types, and put them in the order you want"
  * (issue 156) needs, arrive now with their constraints rather than later
  * without them. That is the opposite of the rule `itemColumns` in repo.ts
@@ -788,8 +779,8 @@ export const itemTypes = sqliteTable(
      * A closed set, so the database holds it too (architecture, "The database
      * is the second lock") - built from the same list the wire contract uses,
      * so the two cannot drift. `workspaces.color` has no equivalent for a
-     * reason that does not apply here: that table was already live and could
-     * not be rebuilt to attach one, and this one is created whole precisely so
+     * reason that does not apply here: that table was already live and was
+     * not rebuilt to attach one, and this one is created whole precisely so
      * every constraint it will ever need arrives up front.
      */
     check('item_types_color_is_known', oneOf('color', ITEM_TYPE_COLORS)),
@@ -915,7 +906,8 @@ export const items = sqliteTable(
      *
      * Carries no CHECK holding it to a flag, unlike `unseen` beside it: a
      * column added to a live table cannot get one, because SQLite attaches
-     * CHECKs only when a table is created and `items` cannot be rebuilt. Same
+     * CHECKs only when a table is created and `items` is rebuilt only when its
+     * structure changes. Same
      * trade `completed_at` records below.
      */
     workspaceDecided: integer('workspace_decided', { mode: 'boolean' })
@@ -971,8 +963,7 @@ export const items = sqliteTable(
      *
      * Carries no CHECK holding it to a timestamp, unlike the columns created
      * with the table: SQLite attaches CHECKs only when a table is created and
-     * `items` cannot be rebuilt while `panel_items` and `associations` point at
-     * it. Same trade `completed_at` and `workspace_decided` record above.
+     * `items` is rebuilt only when its structure changes. Same trade `completed_at` and `workspace_decided` record above.
      */
     textsSettledAt: text('texts_settled_at'),
     /**
@@ -991,8 +982,7 @@ export const items = sqliteTable(
      * written before that happens.
      *
      * Nullable and carries no CHECK, for the reason `texts_settled_at` above
-     * does: `items` cannot be rebuilt while `panel_items` and `associations`
-     * point at it under RESTRICT.
+     * does: `items` is rebuilt only when its structure changes.
      */
     textsProposedAt: text('texts_proposed_at'),
     /**
@@ -1012,8 +1002,7 @@ export const items = sqliteTable(
      *
      * Nullable for the reason `texts_settled_at` is: SQLite accepts a new
      * column on a live table only with a default of NULL or a constant, and
-     * `items` cannot be rebuilt while `panel_items` and `associations` point
-     * at it. Carries no CHECK for the same reason that column carries none -
+     * `items` is rebuilt only when its structure changes. Carries no CHECK for the same reason that column carries none -
      * SQLite attaches CHECKs only when a table is created.
      */
     readings: text('readings', { mode: 'json' }).$type<ItemReading[]>(),
@@ -1030,8 +1019,8 @@ export const items = sqliteTable(
      * only place a proposal is drawn.
      *
      * Nullable and carries no CHECK, for the reason `type_id` and
-     * `texts_settled_at` do: `items` cannot be rebuilt while `panel_items` and
-     * `associations` point at it under RESTRICT, and SQLite accepts a new
+     * `texts_settled_at` do: `items` is rebuilt only when its structure
+     * changes, and SQLite accepts a new
      * column with a REFERENCES clause only when its default is NULL.
      */
     proposedPanelId: text('proposed_panel_id').references(() => panels.id, { onDelete: 'restrict' }),
@@ -1055,7 +1044,7 @@ export const items = sqliteTable(
      * What kind of thing it is ("Capture a thought or an action, and see which
      * it is", issue 155). Nullable, which is what let it be added at all:
      * SQLite accepts a new column with a REFERENCES clause only when its
-     * default is NULL, and `items` has children so it cannot be rebuilt.
+     * default is NULL, and `items` is rebuilt only when its structure changes.
      */
     typeId: text('type_id').references(() => itemTypes.id, { onDelete: 'restrict' }),
     nextAction: text('next_action'),
@@ -1130,7 +1119,7 @@ export const items = sqliteTable(
      * so it comes back every Monday or every quarter", issue 1405), and NULL for
      * an Item that has never repeated - every Item from before it. The rule is
      * the series' own. Nullable with a REFERENCES clause, the only shape SQLite
-     * accepts for a new column on a table that cannot be rebuilt; no CHECK, for
+     * accepts for a new column on a table not rebuilt for it; no CHECK, for
      * the reason `proposed_panel_id` has none.
      */
     seriesId: text('series_id').references(() => series.id, { onDelete: 'restrict' }),
@@ -1220,11 +1209,10 @@ export const items = sqliteTable(
  * shape.** The command that lands with it moves an item to one panel, so the
  * table it *needs* is one panel per item - and building it to that need
  * (`items.panel_id`, or a unique index on `item_id`) would make adding an item
- * to a second panel a rebuild of a table that by then has children, which is
- * the case D1 cannot do (architecture, "Schema conventions": a table with rows
- * pointing at it under RESTRICT cannot be dropped, and `PRAGMA foreign_keys =
- * OFF` is accepted and ignored). So nothing constrains `item_id`: an item has a
- * row per panel it is filed on, as many as there are panels.
+ * to a second panel a rebuild of a table that by then has children, copying
+ * every row pointing at it out and back (`rebuildTable`, rebuild.ts). So
+ * nothing constrains `item_id`: an item has a row per panel it is filed on, as
+ * many as there are panels.
  *
  * **`(panel_id, item_id)` is the key**, for the reason `panel_placements` has a
  * two-column one: an item is filed on a panel once, and that pair is what has
