@@ -5493,24 +5493,25 @@ describe('Item editing', () => {
 
   /**
    * *On whiteboards* ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829), each card on a whiteboard
-   * Panel named by its Dashboard until "Whiteboard Panels: Relations and the Dashboard filter still treat a whiteboard as
-   * the Dashboard's…" (issue 1918); which cards the read carries is the API's.
+   * Panel named by the Panel (issue 1918); which cards the read carries is the API's.
    */
   describe('Relations names each whiteboard the Item is on, and the box it is in, and goes to the card', () => {
-    const board = (id: string, dashboardId: string): Panel => ({ ...aPanelNamed(id, 'Sketch'), dashboardId, kind: 'whiteboard' }) as Panel;
+    const board = (id: string, dashboardId: string, name = 'Plan'): Panel => ({ ...aPanelNamed(id, name), dashboardId, kind: 'whiteboard' }) as Panel;
     const card = (id: string, panelId: string, boxId: string | null) => ({ id, panelId, itemId: 'item-1', boxId, x: 0, y: 0 });
     const box = { id: 'box-people', panelId: 'wb-novel', parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 300, h: 200, collapsed: false };
 
     it.each([
-      { situation: 'a card on open space', cards: [card('card-1', 'wb-plan', null)], reads: ['Plan'] },
-      { situation: 'a card in a box', cards: [card('card-1', 'wb-novel', 'box-people')], reads: ['Novel · in People'] },
+      { situation: 'a card on open space', cards: [card('card-1', 'wb-plan', null)], reads: ['Ideas'] },
+      { situation: 'a card in a box', cards: [card('card-1', 'wb-novel', 'box-people')], reads: ['Plan · in People'] },
+      { situation: 'a card in a box and one on another whiteboard of the same Dashboard', cards: [card('card-1', 'wb-novel', 'box-people'), card('card-2', 'wb-plan', null)], reads: ['Plan · in People', 'Ideas'] },
+      { situation: 'a card on a whiteboard Panel deleted', cards: [card('card-1', 'wb-gone', null)], reads: [] },
       { situation: 'no card', cards: [], reads: [] },
     ])('lists $situation', async ({ cards, reads }) => {
       held.dashboards = [
         { id: 'dash-novel', name: 'Novel' },
         { id: 'dash-plan', name: 'Plan' },
       ];
-      held.panels = [board('wb-novel', 'dash-novel'), board('wb-plan', 'dash-plan')];
+      held.panels = [board('wb-novel', 'dash-novel', 'Plan'), board('wb-plan', 'dash-novel', 'Ideas')];
       held.whiteboards = { layouts: [], boxes: [box], cards, lineKinds: [], links: [], lines: [] };
       const user = await theForm();
 
@@ -5532,7 +5533,7 @@ describe('Item editing', () => {
       const user = await theForm();
       await user.click(screen.getByRole('tab', { name: /^Relations/ }));
 
-      await user.click(await screen.findByRole('button', { name: 'Novel · in People' }));
+      await user.click(await screen.findByRole('button', { name: 'Plan · in People' }));
 
       expect(held.navigate).toHaveBeenCalledWith(
         expect.objectContaining({ to: '/w/$workspaceId/d/$dashboardId/whiteboard/$panelId', params: { workspaceId: 'ws-work', dashboardId: 'dash-novel', panelId: 'wb-novel' } }),

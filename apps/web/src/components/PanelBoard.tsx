@@ -21,6 +21,7 @@ import {
   groupFilterRows,
   panelRows,
   panelIsBoard,
+  matchesDashboardFilter,
   DONE_COLUMN_MS,
   panelTakesItems,
   isLater,
@@ -174,6 +175,7 @@ export function PanelBoard({
   agentRuns = [],
   childRows = [],
   stageLists,
+  boardCards,
 }: {
   workspaceId: string;
   dashboard: Dashboard;
@@ -206,6 +208,8 @@ export function PanelBoard({
   childRows?: readonly ChildRow[];
   /** The workspace's stage lists, which Panel settings shows ("Board view: a Panel has no stages of its own", issue 1894). */
   stageLists?: readonly StageList[] | undefined;
+  /** The Workspace's whiteboard cards, which a whiteboard Panel is kept or hidden by while a Dashboard filter is on. */
+  boardCards?: readonly { panelId: string; itemId: string }[] | undefined;
 }) {
   const screenWidth = useScreenWidth();
   /**
@@ -522,8 +526,24 @@ export function PanelBoard({
       .map((item) => ({ ...item, completedAt: null }));
     return recent.length > 0 && panelRows(panel, { ...boardContents, items: recent }).rows.length > 0;
   };
+  /**
+   * That one of a whiteboard Panel's cards holds an Item the Dashboard filter
+   * lets through ("Whiteboard Panels: Relations and the Dashboard filter still
+   * treat a whiteboard as the Dashboard's…", issue 1918). Opened, the board
+   * shows every card: the filter only decides whether the Panel is drawn.
+   */
+  const whiteboardShown = (panel: Panel) => {
+    // The Workspace's cards not read (a held copy from before whiteboards): nothing says the Panel is empty, so it stays.
+    if (!boardCards) return true;
+    const held = new Set(boardCards.filter((card) => card.panelId === panel.id).map((card) => card.itemId));
+    return items.some((item) => held.has(item.id) && matchesDashboardFilter(dashboardFilter, item, withAttachments, today, withRun));
+  };
   const hidden = filteringOn
-    ? new Set(panels.filter((panel) => shows.get(panel.id)!.length === 0 && !finishedShownOn(panel)).map((panel) => panel.id))
+    ? new Set(
+        panels
+          .filter((panel) => (panelIsAWhiteboard(panel) ? !whiteboardShown(panel) : shows.get(panel.id)!.length === 0 && !finishedShownOn(panel)))
+          .map((panel) => panel.id),
+      )
     : null;
   // Each row keeps the place it has in `shown`, which is what it is keyed by:
   // a row hidden above would otherwise move every row under it to a new key

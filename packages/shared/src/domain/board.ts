@@ -79,8 +79,8 @@ export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>;
 /**
  * The answer, with status 409, to a change that would send an Item with cards
  * to the Inbox without `takeCardsOff` (an Item in the Inbox is never on a
- * whiteboard): every such Item, and each card it has, with the Dashboard its
- * whiteboard Panel is on. Nothing was changed. Sent again with `takeCardsOff: true`, the change
+ * whiteboard): every such Item, and each card it has, with the whiteboard
+ * Panel it is on and that Panel's Dashboard. Nothing was changed. Sent again with `takeCardsOff: true`, the change
  * takes those cards off in the same step, and `put_cards_back` with their ids
  * is its Undo's other half.
  */
@@ -90,12 +90,18 @@ export const onWhiteboardsRefusalSchema = z.object({
     z.object({
       itemId: z.string(),
       title: z.string(),
-      cards: z.array(z.object({ cardId: z.string(), dashboardId: z.string(), dashboardName: z.string() })),
+      cards: z.array(z.object({ cardId: z.string(), dashboardId: z.string(), dashboardName: z.string(), panelName: z.string() })),
     }),
   ),
 });
 export type OnWhiteboardsRefusal = z.infer<typeof onWhiteboardsRefusalSchema>;
 export type ItemOnWhiteboards = OnWhiteboardsRefusal['onWhiteboards'][number];
+
+/** Where an Item's cards are, for the question about them: *the whiteboard Plan of Job search*, or *the whiteboards Plan of Job search, Ideas of Novel*. */
+export function whereTheCardsAre(cards: ItemOnWhiteboards['cards']): string {
+  const places = [...new Set(cards.map((card) => `${card.panelName} of ${card.dashboardName}`))];
+  return `the whiteboard${places.length === 1 ? '' : 's'} ${places.join(', ')}`;
+}
 
 /**
  * Links between Items, their line kinds, and free lines ("Brainstorming: the
