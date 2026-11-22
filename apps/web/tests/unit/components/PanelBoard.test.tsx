@@ -3653,6 +3653,26 @@ describe('Dashboards', () => {
       expect(screen.queryByRole('region', { name: hidden })).toBeNull();
     });
 
+    it('draws a board whose Done holds a matching Item finished in the last day, and still hides a list holding only that', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-22T09:00:00.000Z'));
+      try {
+        filterTheDashboard({ text: 'vat' });
+        const finishedVat = { ...anItem(ID(4), 'VAT filed'), completedAt: '2026-11-22T08:00:00.000Z' };
+        aFilteredBoard({
+          panels: [{ ...aPanel('boardy', 'As a board'), view: 'board' }, aPanel('listy', 'As a list'), aPanel('falcon', 'Project Falcon')],
+          items: [...ITEMS, finishedVat],
+          filings: [...FILED, { panelId: 'boardy', itemId: ID(4), position: 0 }, { panelId: 'listy', itemId: ID(4), position: 0 }],
+        });
+
+        await screen.findByRole('region', { name: 'Project Falcon' });
+        expect(screen.getByRole('region', { name: 'As a board' })).toBeTruthy();
+        expect(screen.queryByRole('region', { name: 'As a list' })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('draws a Filter panel only where its own conditions and the Dashboard filter have Items in common', async () => {
       filterTheDashboard({ priorities: ['low'] });
       aFilteredBoard({ panels: [aPanel('falcon', 'Project Falcon'), aFilter('highs', 'The highs', [PRIORITY_HIGH])] });

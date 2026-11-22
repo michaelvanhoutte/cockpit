@@ -18,6 +18,8 @@ import {
   drawnRows,
   groupFilterRows,
   panelRows,
+  panelIsBoard,
+  DONE_COLUMN_MS,
   panelTakesItems,
   isLater,
   ancestorIdsOf,
@@ -494,8 +496,22 @@ export function PanelBoard({
       ? groupFilterRows(shows.get(panel.id)!, groupBy, filings, panelsInWorkspace, dashboards, layouts)
       : undefined;
   };
+  /**
+   * That a board's Done holds a card the Dashboard filter lets through: an Item
+   * finished in the last day, read as if reopened, which the Panel would show
+   * (the rule `finishedRows` draws Done by, asked here only for whether there is
+   * one, so the board's own code stays in its chunk).
+   */
+  const finishedShownOn = (panel: Panel) => {
+    if (!panelIsBoard(panel)) return false;
+    const now = Date.now();
+    const recent = items
+      .filter((item) => item.completedAt !== null && now - Date.parse(item.completedAt) <= DONE_COLUMN_MS)
+      .map((item) => ({ ...item, completedAt: null }));
+    return recent.length > 0 && panelRows(panel, { ...boardContents, items: recent }).rows.length > 0;
+  };
   const hidden = filteringOn
-    ? new Set(panels.filter((panel) => shows.get(panel.id)!.length === 0).map((panel) => panel.id))
+    ? new Set(panels.filter((panel) => shows.get(panel.id)!.length === 0 && !finishedShownOn(panel)).map((panel) => panel.id))
     : null;
   // Each row keeps the place it has in `shown`, which is what it is keyed by:
   // a row hidden above would otherwise move every row under it to a new key
