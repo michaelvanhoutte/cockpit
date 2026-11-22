@@ -75,7 +75,7 @@ function showPlan(width: number) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('Whiteboard Panels', () => {
+describe('Whiteboard', () => {
   describe('a whiteboard Panel is drawn as a picture of its board, with Open on its header', () => {
     it('draws the picture and Open, and no count, rows, + or view switch', async () => {
       const { plan } = showPlan(A_DESK);

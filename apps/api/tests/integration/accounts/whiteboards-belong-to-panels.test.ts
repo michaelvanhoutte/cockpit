@@ -104,7 +104,7 @@ beforeEach(async () => {
   await seedRegister();
 });
 
-describe('Whiteboard Panels', () => {
+describe('Whiteboard', () => {
   describe('content found under a Dashboard gets a Whiteboard Panel', () => {
     it('gives a Dashboard with live cards, boxes and lines a Whiteboard Panel at its foot holding them, boxes inside boxes kept', async () => {
       await asBeforeTheChange((sql) => {

@@ -95,7 +95,7 @@ afterEach(() => {
   setLaterShown('p-apps', false);
 });
 
-describe('Whiteboard Panels', () => {
+describe('Whiteboard', () => {
   describe('opened, the board fills the Dashboard beside a column of its Panels of items, under a bar of its own', () => {
     it('draws ← Job search, Plan and Close, and the board of Plan, to draw on', async () => {
       onAScreen(A_DESK);
