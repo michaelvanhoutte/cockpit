@@ -1,7 +1,6 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { dashboardScope } from '../selection';
-import { HoldingARow } from '../panels/useHoldingARow';
 import {
   GRID_COLUMNS,
   isPhoneWidth,
@@ -117,6 +116,8 @@ const isSectionKey = (id: string) => id.startsWith(SECTION_KEY);
  * draws around `RichDescription` and `DrawnText` (`FilterQuestion.tsx`'s own
  * doc comment).
  */
+// Drawn with the board but not needed to draw it: the hold on a row as the width changes, fetched once the board is up.
+const HoldingARow = lazy(() => import('../panels/useHoldingARow').then((module) => ({ default: module.HoldingARow })));
 const FilterQuestion = lazy(() => import('./FilterQuestion'));
 
 /** A Panel's Sort question, fetched only once *Sort…* is chosen, for the reason the Filter question is. */
@@ -1335,7 +1336,9 @@ export function PanelBoard({
       data-selection-home={dashboardScope(dashboard.id)}
       className="flex min-w-0 flex-col outline-none"
     >
-      <HoldingARow board={boardRef} width={measured} scope={dashboardScope(dashboard.id)} />
+      <Suspense fallback={null}>
+        <HoldingARow board={boardRef} width={measured} scope={dashboardScope(dashboard.id)} />
+      </Suspense>
       {/* The name, for whoever is not looking at the screen. It used to be a
           heading here as well as the tab above, which said the same thing
           twice a centimetre apart ("Modernise the app shell", issue 125) -
