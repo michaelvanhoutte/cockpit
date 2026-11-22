@@ -633,6 +633,11 @@ function followTheConversation(
   );
 }
 
+/** A turn's subject as a title is cut: on one line, as long as a title may be; empty where it has none. */
+function subjectOf(turn: ConversationTurn): string {
+  return cutTo((turn.subject ?? '').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim(), TITLE_LENGTH);
+}
+
 /** `cutTo`, which never splits a character in two, passing a missing text through. */
 function cut<T extends string | null>(text: T, limit: number): T {
   return (text === null ? null : cutTo(text, limit)) as T;
@@ -683,6 +688,7 @@ export function recordPulledTurn(
   if (!holds) return 'disconnected';
   const followed = followedBy(db, accountName, holds, turn.conversationId).get();
   if (!followed) return 'not followed';
+  const subject = subjectOf(turn);
   runCommand(
     db,
     accountName,
@@ -707,6 +713,8 @@ export function recordPulledTurn(
       ...(turn.link && turn.link.length <= LINK_LENGTH ? { link: turn.link } : {}),
       // Whether anyone but you is on it, where the connector says (issue 1760).
       ...(turn.othersOnIt !== undefined ? { othersOnIt: turn.othersOnIt } : {}),
+      // Its subject, which titles a child made for the draft this message sends (issue 1926).
+      ...(subject ? { subject } : {}),
     },
     { fromTheSource: true },
   );

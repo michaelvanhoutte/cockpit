@@ -99,6 +99,7 @@ import {
   applyConversationTurn,
   applyStartDraft,
   decideDropDraft,
+  madeChildTitledBy,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
   turnCountsAs,
@@ -3716,7 +3717,14 @@ export function runCommand<N extends CommandName>(
       // draft's own stamp whatever the two clocks say, and is its first.
       const opening = statusBeforeDraftIn(followed?.statusBeforeDraft ?? null)?.opened === true && cmd.standing !== true;
       const newer = followed !== undefined && (cmd.standing === true || opening || cmd.at > followed.lastAt);
-      const updated = newer ? turnApplied(db, tenantId, existing, cmd.by, cmd.issuedAt, cmd.othersOnIt) : null;
+      const turned = newer ? turnApplied(db, tenantId, existing, cmd.by, cmd.issuedAt, cmd.othersOnIt) : null;
+      // The first message of yours on a draft *Email in a new child…* made titles the child with its subject,
+      // unless it was renamed since; the same turn clears the marker, so no later message does (issue 1926).
+      const retitled =
+        turned !== null && cmd.standing !== true && cmd.by === 'you'
+          ? madeChildTitledBy(existing, statusBeforeDraftIn(followed?.statusBeforeDraft ?? null), cmd.subject)
+          : null;
+      const updated = turned !== null && retitled !== null ? { ...turned, title: retitled } : turned;
       if (!followed || updated === null) {
         db.insert(commands).values(commandRow).run();
         applied = false;
