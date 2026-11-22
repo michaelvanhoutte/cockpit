@@ -627,6 +627,13 @@ const rowsFor: {
     sql: `INSERT INTO board_boxes (id, tenant_id, dashboard_id, parent_box_id, label, colour, x, y, w, h, created_at)
           VALUES ('bx-before', ?, 'db-before', NULL, 'People', 'rose', 0, 0, 400, 300, ?)`,
     params: (name) => [name, AT],
+    // On a Panel once the board belongs to one (`0123-whiteboards-belong-to-panels`); which kind it is, the commands check.
+    once: {
+      column: 'panel_id',
+      sql: `INSERT INTO board_boxes (id, tenant_id, panel_id, parent_box_id, label, colour, x, y, w, h, created_at)
+            VALUES ('bx-before', ?, 'pn-before', NULL, 'People', 'rose', 0, 0, 400, 300, ?)`,
+      params: (name) => [name, AT],
+    },
   },
   {
     // A card in it (`0114-whiteboards`).
@@ -634,6 +641,12 @@ const rowsFor: {
     sql: `INSERT INTO board_cards (id, tenant_id, dashboard_id, item_id, box_id, x, y, created_at)
           VALUES ('cd-before', ?, 'db-before', 'it-before', 'bx-before', 10, 20, ?)`,
     params: (name) => [name, AT],
+    once: {
+      column: 'panel_id',
+      sql: `INSERT INTO board_cards (id, tenant_id, panel_id, item_id, box_id, x, y, created_at)
+            VALUES ('cd-before', ?, 'pn-before', 'it-before', 'bx-before', 10, 20, ?)`,
+      params: (name) => [name, AT],
+    },
   },
   {
     // A Workspace's own line kind (`0115-item-links`), for the next update to meet.
@@ -655,6 +668,12 @@ const rowsFor: {
     sql: `INSERT INTO board_lines (id, tenant_id, dashboard_id, x1, y1, x2, y2, label, created_at)
           VALUES ('bl-before', ?, 'db-before', 0, 0, 300, 120, 'Act two', ?)`,
     params: (name) => [name, AT],
+    once: {
+      column: 'panel_id',
+      sql: `INSERT INTO board_lines (id, tenant_id, panel_id, x1, y1, x2, y2, label, created_at)
+            VALUES ('bl-before', ?, 'pn-before', 0, 0, 300, 120, 'Act two', ?)`,
+      params: (name) => [name, AT],
+    },
   },
   {
     // A Workspace's stage list (`0119-stage-lists`), for the next update to meet.
@@ -3848,7 +3867,8 @@ describe('Triage', () => {
 
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
-      const after = await panelsIn(name);
+      // The Panels it already had: its whiteboard's content gets a Panel of its own on the same open (`0123-whiteboards-belong-to-panels`).
+      const after = (await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id));
       expect(after.map((row) => row.view)).toEqual(before.map(() => null));
       expect(after.map(({ view: _view, ...row }) => kindAsBefore(row))).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
@@ -3859,7 +3879,7 @@ describe('Triage', () => {
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-      expect(await panelsIn(name)).toEqual(after);
+      expect((await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id))).toEqual(after);
     });
   });
 });

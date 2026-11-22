@@ -209,8 +209,8 @@ describe('Item editing', () => {
           layouts: [],
           boxes: [],
           cards: [
-            { id: 'card-bart', dashboardId: 'd1', itemId: BART, boxId: null, x: 0, y: 0 },
-            { id: 'card-lisa', dashboardId: 'd1', itemId: LISA, boxId: null, x: 0, y: 0 },
+            { id: 'card-bart', panelId: 'board', itemId: BART, boxId: null, x: 0, y: 0 },
+            { id: 'card-lisa', panelId: 'board', itemId: LISA, boxId: null, x: 0, y: 0 },
           ],
           lineKinds: [],
           links: [],

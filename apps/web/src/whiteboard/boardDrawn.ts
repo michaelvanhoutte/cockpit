@@ -3,8 +3,8 @@ import type { BoardBox, BoardCard, BoardLine, ItemLink, LineKind, Whiteboards } 
 import { drawInChunkWith, type Drawn } from '../drawnAhead';
 
 /**
- * A whiteboard's own changes drawn the moment they are made ("Brainstorming:
- * give every Dashboard a whiteboard of its own", issue 1829), as the server will
+ * A whiteboard Panel's own changes drawn the moment they are made ("Brainstorming:
+ * give every Dashboard a whiteboard of its own", issue 1829; issue 1917), as the server will
  * make them, so a card dragged stays where it was let go and a box drawn is
  * there at once. Registered with the queue's drawing when the whiteboard's
  * chunk is fetched (`drawInChunkWith`); nothing is sent from a board before then.
@@ -32,10 +32,12 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
   const lines = (update: (lines: BoardLine[]) => BoardLine[]) => ({ ...snapshot, whiteboards: { ...boards, lines: update(boards.lines) } });
   switch (change.name) {
     case 'place_card': {
-      const { cardId, dashboardId, itemId, boxId, x, y } = change.payload;
+      const { cardId, panelId, itemId, boxId, x, y } = change.payload;
+      // Named by a tab of the release before, which the server refuses.
+      if (panelId === undefined) return snapshot;
       // An Item already on that board keeps the card it has, as the server does.
-      if (boards.cards.some((card) => card.dashboardId === dashboardId && card.itemId === itemId)) return snapshot;
-      return cards((all) => [...all, { id: cardId, dashboardId, itemId, boxId, x, y }]);
+      if (boards.cards.some((card) => card.panelId === panelId && card.itemId === itemId)) return snapshot;
+      return cards((all) => [...all, { id: cardId, panelId, itemId, boxId, x, y }]);
     }
     case 'move_card': {
       const { cardId, boxId, x, y } = change.payload;
@@ -44,9 +46,9 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
     case 'take_card_off':
       return cards((all) => all.filter((card) => card.id !== change.payload.cardId));
     case 'draw_box': {
-      const { boxId, dashboardId, parentBoxId, label, colour, x, y, w, h } = change.payload;
-      if (boards.boxes.some((one) => one.id === boxId)) return snapshot;
-      return boxes((all) => [...all, { id: boxId, dashboardId, parentBoxId, label, colour, x, y, w, h, collapsed: false }]);
+      const { boxId, panelId, parentBoxId, label, colour, x, y, w, h } = change.payload;
+      if (panelId === undefined || boards.boxes.some((one) => one.id === boxId)) return snapshot;
+      return boxes((all) => [...all, { id: boxId, panelId, parentBoxId, label, colour, x, y, w, h, collapsed: false }]);
     }
     case 'move_box':
       return box(change.payload.boxId, { parentBoxId: change.payload.parentBoxId, x: change.payload.x, y: change.payload.y });
@@ -115,9 +117,9 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
       };
     }
     case 'draw_line': {
-      const { lineId, dashboardId, x1, y1, x2, y2, label } = change.payload;
-      if (boards.lines.some((one) => one.id === lineId)) return snapshot;
-      return lines((all) => [...all, { id: lineId, dashboardId, x1, y1, x2, y2, label }]);
+      const { lineId, panelId, x1, y1, x2, y2, label } = change.payload;
+      if (panelId === undefined || boards.lines.some((one) => one.id === lineId)) return snapshot;
+      return lines((all) => [...all, { id: lineId, panelId, x1, y1, x2, y2, label }]);
     }
     case 'set_line_label':
       return lines((all) => all.map((one) => (one.id === change.payload.lineId ? { ...one, label: change.payload.label } : one)));

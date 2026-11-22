@@ -405,12 +405,12 @@ export const dashboards = sqliteTable(
      */
     deletedAt: text('deleted_at'),
     /**
-     * How the Dashboard is laid out, from the four icons in its bar, and where
-     * its divider was let go, as the Panels pane's share ("Brainstorming: give
-     * every Dashboard a whiteboard of its own", issue 1829). Null on every
-     * Dashboard never switched, which draws its Panels alone at 0.4. No CHECK:
-     * which views exist is the product's, and the command's schema
-     * (`DASHBOARD_VIEWS`, `splitShareSchema`) is the one writer.
+     * How the Dashboard was laid out by the four icons in its bar, and where
+     * its divider was let go ("Brainstorming: give every Dashboard a whiteboard
+     * of its own", issue 1829). **Unused**: read and written by nothing since a
+     * whiteboard is a Panel ("Whiteboard Panels: the whiteboard is a pane every
+     * Dashboard carries…", issue 1917), kept one release for a release rolled
+     * back to, then dropped. No CHECK, which no unused column needs.
      */
     layoutView: text('layout_view'),
     splitShare: real('split_share'),
@@ -465,7 +465,7 @@ export const panels = sqliteTable(
      * Filter gathers (`filter`). Written when the panel is made and never
      * again, which is what `panelKindSchema` in the contract says and why no
      * command updates it. `text` is on tombstoned rows
-     * (`0123-text-panels-deleted`), and on any an older release made since,
+     * (`0124-text-panels-deleted`), and on any an older release made since,
      * which no read treats as live (`panelIsLive`, repo.ts).
      *
      * **No CHECK** ("Whiteboard Panels: Panel kinds are a database rule…",
@@ -530,9 +530,8 @@ export const panels = sqliteTable(
      * The Panel's colour ("Brainstorming: Panels can't be told apart at a
      * glance", issue 1832): one of the eight swatches by name, and NULL for
      * *None*. Drawn on its header and border in the lists and nowhere else; an
-     * Item has no colour. **No CHECK**, for the reason `dashboards.layout_view`
-     * has none: which colours exist is the product's, and `set_panel_colour`'s
-     * schema is the one writer.
+     * Item has no colour. **No CHECK**: which colours exist is the product's,
+     * and `set_panel_colour`'s schema is the one writer.
      */
     colour: text('colour'),
     /**
@@ -1316,29 +1315,35 @@ export const itemChildren = sqliteTable(
 );
 
 /**
- * A box drawn on a Dashboard's whiteboard ("Brainstorming: give every Dashboard
- * a whiteboard of its own", issue 1829): a name, one of the swatches or none, a
- * frame and a collapsed flag, on open space or inside another box to any depth.
- * Never a Panel and never an Item. `x` and `y` are relative to the box it sits
- * in, else to the board.
+ * A box drawn on a whiteboard Panel ("Brainstorming: give every Dashboard a
+ * whiteboard of its own", issue 1829; "Whiteboard Panels: the whiteboard is a
+ * pane every Dashboard carries…", issue 1917): a name, one of the swatches or
+ * none, a frame and a collapsed flag, on open space or inside another box to
+ * any depth. Never an Item. `x` and `y` are relative to the box it sits in,
+ * else to the board.
  *
+ * - **Belongs to its Panel** (`panel_id`), so moving the Panel to another
+ *   Dashboard rewrites none of its rows, and deleting it hides them.
+ * - **`dashboard_id` is unused**: optional with no rule, written and read by
+ *   nothing, kept one release for a release rolled back to, then dropped.
  * - **Tombstoned**: *Delete box…* stamps it, the boxes inside it and their
  *   cards with one `deleted_at`, which is how its Undo finds them again.
  * - **`parent_box_id` points at no table**: a box moved into one drawn after it
  *   would otherwise be a row a restore, writing rows in the order they were
  *   made, cannot insert before its parent. The commands keep it on one board
  *   and out of a circle.
- * - **`colour`** has no CHECK, for the reason `dashboards.layout_view` has none:
- *   the swatch list grows with the command's schema (`SWATCHES`).
+ * - **`colour`** has no CHECK: the swatch list grows with the command's schema
+ *   (`SWATCHES`).
  */
 export const boardBoxes = sqliteTable(
   'board_boxes',
   {
     id: text('id').primaryKey(),
     tenantId: text('tenant_id').notNull(),
-    dashboardId: text('dashboard_id')
+    panelId: text('panel_id')
       .notNull()
-      .references(() => dashboards.id, { onDelete: 'restrict' }),
+      .references(() => panels.id, { onDelete: 'restrict' }),
+    dashboardId: text('dashboard_id'),
     parentBoxId: text('parent_box_id'),
     label: text('label').notNull(),
     colour: text('colour'),
@@ -1352,8 +1357,8 @@ export const boardBoxes = sqliteTable(
   },
   (t) => [
     // A board's boxes, for the Workspace's read.
-    index('board_boxes_tenant_dashboard')
-      .on(t.tenantId, t.dashboardId)
+    index('board_boxes_tenant_panel')
+      .on(t.tenantId, t.panelId)
       .where(sql`${t.deletedAt} IS NULL`),
     check('board_boxes_size_is_positive', sql.raw('w > 0 AND h > 0')),
     check('board_boxes_collapsed_is_a_flag', sql.raw('collapsed IN (0, 1)')),
@@ -1363,13 +1368,13 @@ export const boardBoxes = sqliteTable(
 );
 
 /**
- * One Item placed on one Dashboard's whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829): at most one live
- * card per Item per board, on open space or in one box of that board. Placing
- * files nothing and filing places nothing. An Item in the Inbox is never on a
- * whiteboard, so a card exists only for an Item filed on a live Panel or inside
- * a live Item, and the changes that would take that away take its cards off in
- * the same transaction (`board.ts`). `x` and `y` are relative to its box, else
- * to the board.
+ * One Item placed on one whiteboard Panel (issues 1829 and 1917): at most one
+ * live card per Item per whiteboard Panel, on open space or in one box of that
+ * board. Placing files nothing and filing places nothing. An Item in the Inbox
+ * is never on a whiteboard, so a card exists only for an Item filed on a live
+ * Panel or inside a live Item, and the changes that would take that away take
+ * its cards off in the same transaction (`board.ts`). `x` and `y` are relative
+ * to its box, else to the board. `dashboard_id` is unused, as on a box.
  *
  * Tombstoned: taking a card off, dismissing its Item or deleting its box stamps
  * `deleted_at`, and each Undo clears it again where the Item may still be placed.
@@ -1379,9 +1384,10 @@ export const boardCards = sqliteTable(
   {
     id: text('id').primaryKey(),
     tenantId: text('tenant_id').notNull(),
-    dashboardId: text('dashboard_id')
+    panelId: text('panel_id')
       .notNull()
-      .references(() => dashboards.id, { onDelete: 'restrict' }),
+      .references(() => panels.id, { onDelete: 'restrict' }),
+    dashboardId: text('dashboard_id'),
     itemId: text('item_id')
       .notNull()
       .references(() => items.id, { onDelete: 'restrict' }),
@@ -1392,12 +1398,12 @@ export const boardCards = sqliteTable(
     deletedAt: text('deleted_at'),
   },
   (t) => [
-    uniqueIndex('board_cards_dashboard_live_item')
-      .on(t.dashboardId, t.itemId)
+    uniqueIndex('board_cards_panel_live_item')
+      .on(t.panelId, t.itemId)
       .where(sql`${t.deletedAt} IS NULL`),
     // A board's cards, for the Workspace's read; an Item's cards, for the changes that take them off.
-    index('board_cards_tenant_dashboard')
-      .on(t.tenantId, t.dashboardId)
+    index('board_cards_tenant_panel')
+      .on(t.tenantId, t.panelId)
       .where(sql`${t.deletedAt} IS NULL`),
     index('board_cards_tenant_item')
       .on(t.tenantId, t.itemId)
@@ -1533,10 +1539,11 @@ export const itemLinks = sqliteTable(
 );
 
 /**
- * A free line on one Dashboard's whiteboard (*Draw line*, "Brainstorming: the
- * whiteboard can't show how Items connect", issue 1831): two
- * points on the board itself and an optional label, empty for none. It belongs
- * to that board alone and joins nothing. Tombstoned: *Remove line* stamps
+ * A free line on one whiteboard Panel (*Draw line*, "Brainstorming: the
+ * whiteboard can't show how Items connect", issue 1831): two points on the
+ * board itself and an optional label, empty for none. It belongs to that
+ * Panel's board alone (`panel_id`, issue 1917) and joins nothing; `dashboard_id`
+ * is unused, as on a box. Tombstoned: *Remove line* stamps
  * `deleted_at`, and its Undo clears it.
  */
 export const boardLines = sqliteTable(
@@ -1544,9 +1551,10 @@ export const boardLines = sqliteTable(
   {
     id: text('id').primaryKey(),
     tenantId: text('tenant_id').notNull(),
-    dashboardId: text('dashboard_id')
+    panelId: text('panel_id')
       .notNull()
-      .references(() => dashboards.id, { onDelete: 'restrict' }),
+      .references(() => panels.id, { onDelete: 'restrict' }),
+    dashboardId: text('dashboard_id'),
     x1: real('x1').notNull(),
     y1: real('y1').notNull(),
     x2: real('x2').notNull(),
@@ -1557,8 +1565,8 @@ export const boardLines = sqliteTable(
   },
   (t) => [
     // A board's free lines, for the Workspace's read.
-    index('board_lines_tenant_dashboard')
-      .on(t.tenantId, t.dashboardId)
+    index('board_lines_tenant_panel')
+      .on(t.tenantId, t.panelId)
       .where(sql`${t.deletedAt} IS NULL`),
     check('board_lines_created_at_is_timestamp', isTimestamp('created_at')),
     check('board_lines_deleted_at_is_timestamp', isTimestamp('deleted_at')),

@@ -21,7 +21,6 @@ import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { carryAcrossSwitch } from '../itemInTheAir';
 import { browserStore } from '../lastVisited';
 import { useRoomForTheInbox } from '../roomForTheInbox';
-import { LayoutSwitch, PhoneBoardSwitch } from './LayoutSwitch';
 import { keepingTheOpenItem } from '../itemForm';
 import { useTabDrag } from '../tabDrag';
 import { useUndo } from '../undo';
@@ -588,8 +587,6 @@ export function DashboardBar({
       )}
       {openDashboardId && (
         <div className="ml-auto flex shrink-0 items-end gap-1 pl-2">
-          {/* Panels, whiteboard or both at a desk; one or the other on a phone. */}
-          {roomForTheInbox ? <LayoutSwitch workspaceId={workspaceId} dashboardId={openDashboardId} /> : <PhoneBoardSwitch dashboardId={openDashboardId} />}
           <AddPanel
             workspaceId={workspaceId}
             dashboardId={openDashboardId}
@@ -993,11 +990,11 @@ function WhatItHolds({
       <legend className="mb-2 block text-xs font-semibold uppercase tracking-wide text-ink-faint">
         What it holds
       </legend>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {WHAT_A_PANEL_HOLDS.map((choice) => (
           <label
             key={choice.kind}
-            className={`flex-1 cursor-pointer rounded-md border px-3 py-2 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
+            className={`min-w-[7.5rem] flex-1 cursor-pointer rounded-md border px-3 py-2 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
               kind === choice.kind
                 ? 'border-accent bg-accent-tint text-accent-deep'
                 : 'border-shade/10 hover:bg-accent-tint/50'

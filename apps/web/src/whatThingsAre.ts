@@ -44,6 +44,8 @@ export const NOTHING_FILED_HERE = 'Nothing filed here yet.';
 export const WHAT_A_PANEL_HOLDS = [
   { kind: 'items' as const, label: 'Items', says: 'Holds whatever you file into it.' },
   { kind: 'filter' as const, label: 'Filter', says: 'Gathers what matches a rule.' },
+  // Cards, boxes and lines, drawn on the Dashboard as a picture and opened to draw ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
+  { kind: 'whiteboard' as const, label: 'Whiteboard', says: 'Cards and boxes you open to draw.' },
   // Not a Panel at all, but a titled row of the board ("Add, rename and delete
   // a titled Section on a Dashboard", issue 896), offered where a Panel is
   // added because that is where a board's structure is added.

@@ -37,6 +37,8 @@ const AT = '2026-09-01T10:00:00.000Z';
  * it never records either: a file made to look older leaves it out with them.
  */
 const PANELS_REBUILT = '0122-panels-without-kind-rules';
+/** The change after it, which no backup from before it can have run either. */
+const WHITEBOARDS_ON_PANELS = '0123-whiteboards-belong-to-panels';
 
 /** A Panel row as a backup from before that change holds it: a Filter stored as `items`. */
 function kindAsBefore<T extends Record<string, unknown>>(row: T): T {
@@ -501,13 +503,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0123-text-panels-deleted` adds none and writes only to Panels of text, which this backup holds none of;
+    // `0124-text-panels-deleted` adds none and writes only to Panels of text, which this backup holds none of;
     // the guest's demonstration adds rows only, and only to the guest.
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0123-text-panels-deleted` drops none; the guest's demonstration adds rows only.
+    // `0124-text-panels-deleted` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -638,7 +640,7 @@ describe('Backup', () => {
       const taken = await backUp(ACCOUNT_NAME);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS),
         tables: {
           ...taken.tables,
           panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => kindAsBefore(row)),
@@ -668,7 +670,7 @@ describe('Backup', () => {
       expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT),
+        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS),
         tables: { ...taken.tables, panels: taken.tables.panels!.map(kindAsBefore) },
       };
 
@@ -817,7 +819,7 @@ describe('Backup', () => {
       const panel = taken.tables.panels!.find((row) => row.deleted_at === null)!;
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0123-text-panels-deleted'),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0124-text-panels-deleted'),
         tables: {
           ...taken.tables,
           panels: taken.tables.panels!.map((row) => (row.id === panel.id ? { ...row, kind: 'text', body: 'Weekly agenda' } : row)),
@@ -833,7 +835,7 @@ describe('Backup', () => {
       expect(read.status).toBe(200);
       expect(((await read.json()) as { panels: { id: string }[] }).panels.map((one) => one.id)).not.toContain(panel.id);
       const now = await backUp(ACCOUNT_NAME);
-      expect(now.changesApplied).toContain('0123-text-panels-deleted');
+      expect(now.changesApplied).toContain('0124-text-panels-deleted');
       expect(now.tables.panels!.find((row) => row.id === panel.id)).toMatchObject({ kind: 'text', body: 'Weekly agenda', deleted_at: expect.any(String) });
     });
   });

@@ -46,6 +46,10 @@ export type ReachWorkspace = {
 export type Reach = {
   workspaceId: string;
   dashboardId: string;
+  /** Whether the Dashboard's Panels are drawn: not while one of its whiteboard Panels is opened over them ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917). */
+  panelsDrawn: boolean;
+  /** While they are not drawn, the Dashboard's Panels in reading order, which Go to panel lists in place of the board's. */
+  panelsUnderTheBoard?: readonly (PanelListEntry | PanelListSection)[] | undefined;
   /** In tab order. */
   workspaces: readonly ReachWorkspace[];
   /** The Workspace on screen as its snapshot holds it, which Find item searches; undefined until it has been read. */
@@ -122,6 +126,7 @@ export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
   const navigate = useNavigate();
   const workspaceId = params.workspaceId ?? '';
   const dashboardId = params.dashboardId ?? '';
+  const panelsDrawn = params.panelId === undefined;
   const { data: list } = useWorkspaces();
   const workspaces: readonly Workspace[] = list?.workspaces ?? [];
   // Drawn, so a Panel's count agrees with the board the moment an Item is filed.
@@ -166,5 +171,8 @@ export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
   );
 
   const snapshot = snapshots[workspaces.findIndex((workspace) => workspace.id === workspaceId)]?.data;
-  return { workspaceId, dashboardId, workspaces: reaching, snapshot, ask, go };
+  // Read from the copy the opened whiteboard already holds, so listing them asks for nothing.
+  const panelsUnderTheBoard =
+    !panelsDrawn && snapshot ? (dashboardsOf(snapshot, browserStore()).find((one) => one.id === dashboardId)?.entries ?? []) : undefined;
+  return { workspaceId, dashboardId, panelsDrawn, panelsUnderTheBoard, workspaces: reaching, snapshot, ask, go };
 }

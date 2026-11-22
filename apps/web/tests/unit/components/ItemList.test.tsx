@@ -4732,10 +4732,11 @@ describe('Triage', () => {
       );
     });
 
-    it('sends the Dashboard’s whiteboard with the new parent, so its card is drawn where the first card is', async () => {
+    it('sends the opened whiteboard Panel with the new parent, so its card is drawn where the first card is', async () => {
       held.dashboards = [TODAY];
       held.panels = [aPanel('p-falcon', TODAY.id, 'Falcon')];
       held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      window.history.pushState({}, '', `/w/ws-work/d/${TODAY.id}/whiteboard/p-plan`);
       const { user, dialog } = await combining([BART, LISA]);
 
       await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
@@ -4743,9 +4744,19 @@ describe('Triage', () => {
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'combine_under_new_parent',
-          payload: expect.objectContaining({ onBoard: { dashboardId: TODAY.id, cardId: expect.any(String) } }),
+          payload: expect.objectContaining({ onBoard: { panelId: 'p-plan', cardId: expect.any(String) } }),
         }),
       );
+    });
+
+    it('sends no whiteboard from a Dashboard with none opened', async () => {
+      held.dashboards = [TODAY];
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      const sent = held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
+      expect(sent.find((one) => one.name === 'combine_under_new_parent')?.payload).not.toHaveProperty('onBoard');
     });
 
     it('combines them under a new parent filed on the Panel the first one is filed on', async () => {

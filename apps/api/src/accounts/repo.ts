@@ -326,7 +326,7 @@ export function getDashboard(
  * Whether a Panel is there to be read: not tombstoned, and not a Panel of text.
  * **Every read of a Panel asks this**, so none treats it as anything else.
  *
- * `0123-text-panels-deleted` tombstoned every Panel of text once, but an older
+ * `0124-text-panels-deleted` tombstoned every Panel of text once, but an older
  * release re-promoted after it ran can make another, which the change, being
  * recorded, never meets. Hidden rather than deleted: a read cannot write, and
  * such a Panel would otherwise read as an empty Panel of items that Items can
@@ -819,16 +819,18 @@ export function itemsOfTheRead(of: ItemsOfTheRead) {
 }
 
 /**
- * An Item with a card on a live Dashboard's whiteboard, which the Workspace's
- * read carries however long ago it was finished, so the card is drawn from the
- * Item's own row ("Brainstorming: give every Dashboard a whiteboard of its
- * own", issue 1829). One lookup by `board_cards_tenant_item`, made only for a
- * finished Item older than the day, so the read grows with the cards placed.
+ * An Item with a card on a live whiteboard Panel of a live Dashboard, which the
+ * Workspace's read carries however long ago it was finished, so the card is
+ * drawn from the Item's own row ("Brainstorming: give every Dashboard a
+ * whiteboard of its own", issue 1829; "Whiteboard Panels: the whiteboard is a
+ * pane every Dashboard carries…", issue 1917). One lookup by
+ * `board_cards_tenant_item`, then the Panel and Dashboard by key, made only for
+ * a finished Item older than the day, so the read grows with the cards placed.
  */
 function onAWhiteboard() {
-  return sql`EXISTS (SELECT 1 FROM board_cards bc JOIN dashboards bd ON bd.id = bc.dashboard_id
+  return sql`EXISTS (SELECT 1 FROM board_cards bc JOIN panels bp ON bp.id = bc.panel_id JOIN dashboards bd ON bd.id = bp.dashboard_id
                       WHERE bc.tenant_id = ${items.tenantId} AND bc.item_id = ${items.id}
-                        AND bc.deleted_at IS NULL AND bd.deleted_at IS NULL)`;
+                        AND bc.deleted_at IS NULL AND bp.deleted_at IS NULL AND bp.kind = 'whiteboard' AND bd.deleted_at IS NULL)`;
 }
 
 /**

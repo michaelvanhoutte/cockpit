@@ -1,11 +1,7 @@
-import { itemLabel, uuidv7, type Item } from '@cockpit/shared';
-import { DEFAULT_SPLIT_SHARE } from '@cockpit/shared/board';
+import { itemLabel, type Item } from '@cockpit/shared';
 import { useNavigate } from '@tanstack/react-router';
-import { useSendCommand } from '../api/queries';
-import { boardLayoutOf } from '../boardLayout';
 import { showTheCard } from '../boardFocus';
 import { useOpenItem } from '../itemForm';
-import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useRelations } from './ItemRelations';
 import { kindsOrFixed, linksByKind } from '../whiteboard/links';
 
@@ -21,24 +17,25 @@ export default function ItemRelationsTab({ workspaceId, item }: { workspaceId: s
   const { data, parents, children, notListed, places, links } = useRelations(workspaceId, item);
   const openItem = useOpenItem();
   const navigate = useNavigate();
-  const send = useSendCommand();
-  const atADesk = useRoomForTheInbox();
   if (!data) return null;
   if (parents.length === 0 && children.length === 0 && notListed === 0 && links.length === 0 && places.length === 0) {
     return <p className="text-sm text-ink-faint">No parents, children, links or whiteboards yet.</p>;
   }
   const linked = linksByKind(item.id, links, kindsOrFixed(workspaceId, data.whiteboards?.lineKinds));
-  /** Goes to the card: its Dashboard, with the whiteboard beside its Panels where only they were shown, the card selected and in view. */
+  /**
+   * Goes to the card: its whiteboard Panel opened, the card selected and in view
+   * ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…",
+   * issue 1917). Named by its Dashboard until "Whiteboard Panels: Relations and
+   * the Dashboard filter still treat a whiteboard as the Dashboard's…" (issue
+   * 1918) names the Panel.
+   */
   const goToCard = (place: (typeof places)[number]) => {
-    const { view, splitShare } = boardLayoutOf(data, place.dashboardId);
-    const envelope = { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, dashboardId: place.dashboardId };
-    if (atADesk && view === 'panels') void send({ name: 'set_dashboard_view', payload: { ...envelope, view: 'side' } }).catch(() => {});
-    // A board its divider has shut is opened again, whichever two-pane view it opens in.
-    if (atADesk && view !== 'board' && splitShare === 1) {
-      void send({ name: 'set_dashboard_split', payload: { ...envelope, commandId: uuidv7(), splitShare: DEFAULT_SPLIT_SHARE } }).catch(() => {});
-    }
-    showTheCard(place.dashboardId, place.cardId);
-    void navigate({ to: '/w/$workspaceId/d/$dashboardId', params: { workspaceId, dashboardId: place.dashboardId }, search: {} });
+    showTheCard(place.panelId, place.cardId);
+    void navigate({
+      to: '/w/$workspaceId/d/$dashboardId/whiteboard/$panelId',
+      params: { workspaceId, dashboardId: place.dashboardId, panelId: place.panelId },
+      search: {},
+    });
   };
   const byId = new Map(data.items.map((one) => [one.id, one]));
   const name = (id: string) => {

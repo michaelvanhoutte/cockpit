@@ -327,16 +327,17 @@
     {
       "key": "Whiteboard",
       "label": "Whiteboard",
-      "browserWalks": 5,
+      "browserWalks": 6,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/whiteboard/**",
-        "apps/web/src/components/LayoutSwitch.tsx",
+        "apps/web/src/pages/WhiteboardPage.tsx",
+        "apps/web/src/components/BoardColumn.tsx",
         "apps/web/src/components/TakeOffQuestion.tsx",
         "apps/web/src/whiteboardQuestion.ts",
-        "apps/web/src/boardLayout.ts",
         "apps/web/src/boardFocus.ts",
         "apps/api/src/accounts/board.ts",
+        "apps/api/src/accounts/whiteboard-panels.ts",
         "packages/shared/src/board.ts",
         "packages/shared/src/domain/board.ts",
         "packages/shared/src/domain/swatches.ts",
@@ -352,7 +353,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 21,
+      "browserWalks": 22,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",

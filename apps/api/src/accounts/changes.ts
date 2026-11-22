@@ -31,7 +31,7 @@ import {
   type GuideTask,
 } from './getting-started-data.js';
 import { DEAD_STATUS_VALUE } from './schema.js';
-import type { Change, Statement } from './up-to-date.js';
+import type { Change, Statement, Step } from './up-to-date.js';
 
 /**
  * Every change an account's store has ever needed, oldest first. An account
@@ -208,6 +208,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_STAGE,
     PANEL_VIEW,
     PANELS_WITHOUT_KIND_RULES,
+    WHITEBOARDS_BELONG_TO_PANELS,
     TEXT_PANELS_DELETED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -2587,6 +2588,182 @@ const PANELS_WITHOUT_KIND_RULES: Change = {
 };
 
 /**
+ * A live Dashboard with live whiteboard content, a card, box or free line not
+ * taken off: the Dashboards `0123-whiteboards-belong-to-panels` gives a
+ * *Whiteboard* Panel. `d` is the Dashboard.
+ */
+const HOLDS_A_WHITEBOARD = `d.deleted_at IS NULL AND (
+     EXISTS (SELECT 1 FROM board_cards c WHERE c.dashboard_id = d.id AND c.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM board_boxes b WHERE b.dashboard_id = d.id AND b.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM board_lines l WHERE l.dashboard_id = d.id AND l.deleted_at IS NULL))`;
+
+/** The rows of one whiteboard table no *Whiteboard* Panel will hold: their Dashboard is deleted, or holds nothing live. */
+const leftOutOf = (table: string) =>
+  `(SELECT count(*) FROM ${table} t WHERE NOT EXISTS (SELECT 1 FROM dashboards d WHERE d.id = t.dashboard_id AND ${HOLDS_A_WHITEBOARD}))`;
+
+/** A random uuid, in SQL, of the kind `add_panel`'s `panelId` takes. */
+const RANDOM_UUID = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-'
+  || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`;
+
+/** One whiteboard table rebuilt to belong to a whiteboard Panel: `panel_id` required, `dashboard_id` optional with no rule. */
+function boardTableOnPanels(table: string, columns: string, rules: readonly string[]): Step {
+  return {
+    rebuild: {
+      table,
+      definition: `
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`panel_id\` text NOT NULL,
+	\`dashboard_id\` text,
+${columns}
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	FOREIGN KEY (\`panel_id\`) REFERENCES \`panels\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+${rules.map((rule) => `\t${rule},\n`).join('')}	${timestampCheck(table, 'created_at')},
+	${timestampCheck(table, 'deleted_at')}
+`,
+      keep: 'panel_id IS NOT NULL',
+    },
+  };
+}
+
+/**
+ * Every whiteboard belongs to a whiteboard Panel ("Whiteboard Panels: the
+ * whiteboard is a pane every Dashboard carries…", issue 1917): `board_cards`,
+ * `board_boxes` and `board_lines` rebuilt with `panel_id` required and pointing
+ * at `panels`, `dashboard_id` left optional with no rule, unread and unwritten,
+ * and their indexes on a Dashboard replaced by ones on a Panel. Whatever a
+ * Dashboard's whiteboard held is given a Panel first: each live Dashboard with
+ * a live card, box or free line gets a whiteboard Panel named *Whiteboard*, or
+ * *Whiteboard (2)* and on where that name is taken, at the foot of its Layout,
+ * holding all of that Dashboard's rows, taken-off ones included so their Undo
+ * still works. `schema.ts` says what each column carries.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**, except the rows below
+ *   that no Panel can hold; every other row is copied out and back by
+ *   `rebuildTable` (rebuild.ts), boxes inside boxes and every position kept.
+ * - **If it stops halfway:** it cannot; the Panels, the backfill, the three
+ *   rebuilds and the record that they ran commit in one transaction.
+ * - **Runs twice:** it cannot. One that failed is not recorded and runs again
+ *   on the next opening, failing the same way until a fix ships, and that
+ *   account cannot open meanwhile.
+ * - **Rows already breaking the rule:** a card, box or line whose Dashboard is
+ *   deleted, or whose Dashboard holds nothing live, is left out of the copy and
+ *   counted in the log (`leavesAlone`), never given a Panel; a row naming a box
+ *   or Panel the rebuilt tables do not hold makes it refuse and roll back,
+ *   naming table and row.
+ * - **What is in each environment:** whiteboard tables expected empty in
+ *   staging and production, so no Panel is expected to be made; `pnpm
+ *   backup:export` runs before the deploy.
+ * - **Rolled back after it has run:** the previous release reads boards by
+ *   Dashboard and finds none, drawing an empty whiteboard pane, and its
+ *   `place_card`, `draw_box` and `draw_line` fail on the required `panel_id`,
+ *   refusing rather than corrupting. A *Whiteboard* Panel it reads is of a kind
+ *   it cannot draw, an empty Panel with its name ("Whiteboard Panels: Panel
+ *   kinds are a database rule…", issue 1916).
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const WHITEBOARDS_BELONG_TO_PANELS: Change = {
+  name: '0123-whiteboards-belong-to-panels',
+  leavesAlone: {
+    count: { sql: `SELECT ${leftOutOf('board_cards')} + ${leftOutOf('board_boxes')} + ${leftOutOf('board_lines')} AS n` },
+    because: 'whiteboard cards, boxes or lines on a deleted Dashboard, or one holding nothing live, were left out: no Panel holds them',
+  },
+  statements: [
+    { sql: 'ALTER TABLE `board_cards` ADD COLUMN `panel_id` text' },
+    { sql: 'ALTER TABLE `board_boxes` ADD COLUMN `panel_id` text' },
+    { sql: 'ALTER TABLE `board_lines` ADD COLUMN `panel_id` text' },
+    // The Panel each Dashboard holding a whiteboard gets, and its name: the first of Whiteboard, Whiteboard (2), … no live Panel there has.
+    {
+      sql: `CREATE TABLE \`_whiteboards_found\` AS
+            WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < 999)
+            SELECT d.id AS dashboard_id, d.tenant_id AS tenant_id, ${RANDOM_UUID} AS panel_id,
+                   (SELECT CASE WHEN k = 1 THEN 'Whiteboard' ELSE 'Whiteboard (' || k || ')' END FROM n
+                     WHERE NOT EXISTS (SELECT 1 FROM panels p WHERE p.tenant_id = d.tenant_id AND p.dashboard_id = d.id AND p.deleted_at IS NULL
+                                         AND p.folded_name = CASE WHEN k = 1 THEN 'whiteboard' ELSE 'whiteboard (' || k || ')' END)
+                     ORDER BY k LIMIT 1) AS name
+              FROM dashboards d WHERE ${HOLDS_A_WHITEBOARD}`,
+    },
+    {
+      sql: `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, created_at)
+            SELECT panel_id, tenant_id, dashboard_id, name, lower(name), 'whiteboard', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+              FROM _whiteboards_found ORDER BY dashboard_id`,
+    },
+    // At the foot of the Dashboard's Layout, where it has one, in a row of its own: what `add_panel` appends.
+    {
+      sql: `CREATE TABLE \`_whiteboards_placed\` AS
+            SELECT f.tenant_id AS tenant_id, l.id AS layout_id, f.panel_id AS panel_id,
+                   1 + coalesce((SELECT max(row_index) FROM (SELECT row_index FROM layout_rows r WHERE r.layout_id = l.id
+                                                              UNION ALL SELECT row_index FROM panel_placements p WHERE p.layout_id = l.id)), -1) AS row_index
+              FROM _whiteboards_found f JOIN layouts l ON l.dashboard_id = f.dashboard_id AND l.tenant_id = f.tenant_id`,
+    },
+    {
+      sql: `INSERT INTO layout_rows (tenant_id, layout_id, row_index, height, title)
+            SELECT tenant_id, layout_id, row_index, NULL, NULL FROM _whiteboards_placed`,
+    },
+    {
+      sql: `INSERT INTO panel_placements (tenant_id, layout_id, panel_id, row_index, position, span)
+            SELECT tenant_id, layout_id, panel_id, row_index, 0, 12 FROM _whiteboards_placed`,
+    },
+    ...['board_cards', 'board_boxes', 'board_lines'].map((table) => ({
+      sql: `UPDATE ${table} SET panel_id = (SELECT f.panel_id FROM _whiteboards_found f WHERE f.dashboard_id = ${table}.dashboard_id)`,
+    })),
+    // Cards first: nothing points at them, and they point at boxes, whose rebuild then finds every card's box still held.
+    boardTableOnPanels(
+      'board_cards',
+      `	\`item_id\` text NOT NULL,
+	\`box_id\` text,
+	\`x\` real NOT NULL,
+	\`y\` real NOT NULL,`,
+      [
+        'FOREIGN KEY (`item_id`) REFERENCES `items`(`id`) ON UPDATE no action ON DELETE restrict',
+        'FOREIGN KEY (`box_id`) REFERENCES `board_boxes`(`id`) ON UPDATE no action ON DELETE restrict',
+      ],
+    ),
+    { sql: 'DROP INDEX IF EXISTS `board_cards_dashboard_live_item`' },
+    { sql: 'DROP INDEX IF EXISTS `board_cards_tenant_dashboard`' },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `board_cards_panel_live_item` ON `board_cards` (`panel_id`,`item_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_cards_tenant_panel` ON `board_cards` (`tenant_id`,`panel_id`) WHERE `deleted_at` IS NULL',
+    },
+    boardTableOnPanels(
+      'board_boxes',
+      `	\`parent_box_id\` text,
+	\`label\` text NOT NULL,
+	\`colour\` text,
+	\`x\` real NOT NULL,
+	\`y\` real NOT NULL,
+	\`w\` real NOT NULL,
+	\`h\` real NOT NULL,
+	\`collapsed\` integer DEFAULT 0 NOT NULL,`,
+      ['CONSTRAINT "board_boxes_size_is_positive" CHECK(w > 0 AND h > 0)', 'CONSTRAINT "board_boxes_collapsed_is_a_flag" CHECK(collapsed IN (0, 1))'],
+    ),
+    { sql: 'DROP INDEX IF EXISTS `board_boxes_tenant_dashboard`' },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_boxes_tenant_panel` ON `board_boxes` (`tenant_id`,`panel_id`) WHERE `deleted_at` IS NULL',
+    },
+    boardTableOnPanels(
+      'board_lines',
+      `	\`x1\` real NOT NULL,
+	\`y1\` real NOT NULL,
+	\`x2\` real NOT NULL,
+	\`y2\` real NOT NULL,
+	\`label\` text NOT NULL,`,
+      [],
+    ),
+    { sql: 'DROP INDEX IF EXISTS `board_lines_tenant_dashboard`' },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_lines_tenant_panel` ON `board_lines` (`tenant_id`,`panel_id`) WHERE `deleted_at` IS NULL',
+    },
+    { sql: 'DROP TABLE `_whiteboards_placed`' },
+    { sql: 'DROP TABLE `_whiteboards_found`' },
+  ],
+};
+
+/**
  * Every Panel of text is deleted, as its menu's *Delete* would ("Dashboards:
  * Panels of text go unused", issue 1932): its places in every Layout go, then
  * any untitled row that leaves holding nothing, then the Panel is tombstoned.
@@ -2622,11 +2799,11 @@ const PANELS_WITHOUT_KIND_RULES: Change = {
  *   changes, so this one applies the next time the account is opened.
  */
 const TEXT_PANELS_DELETED: Change = {
-  name: '0123-text-panels-deleted',
+  name: '0124-text-panels-deleted',
   statements: textPanelsDeleted(),
 };
 
-/** `0123-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
+/** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
 function textPanelsDeleted(): Statement[] {
   const textPanels = `SELECT id FROM panels WHERE kind = 'text' AND deleted_at IS NULL`;
   const inTheRow = `p.tenant_id = layout_rows.tenant_id AND p.layout_id = layout_rows.layout_id AND p.row_index = layout_rows.row_index`;

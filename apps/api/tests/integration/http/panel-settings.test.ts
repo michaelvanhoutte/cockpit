@@ -248,11 +248,11 @@ describe('Panels', () => {
       { situation: 'Never propose on a filter', kind: 'filter', changes: { name: 'Renamed', neverPropose: true } },
       { situation: 'Read-only, which no Panel has any more', kind: undefined, changes: { name: 'Renamed', readOnly: false } },
       { situation: 'Show formatting, which no Panel has any more', kind: undefined, changes: { name: 'Renamed', format: 'rich' } },
-      { situation: 'columns on a panel of a kind this release cannot draw', kind: 'whiteboard', changes: { name: 'Renamed', columns: 'medium' } },
-      { situation: 'a board on a panel of a kind this release cannot draw', kind: 'whiteboard', changes: { name: 'Renamed', view: 'board' } },
+      { situation: 'columns on a panel of a kind this release cannot draw', kind: 'timeline', changes: { name: 'Renamed', columns: 'medium' } },
+      { situation: 'a board on a panel of a kind this release cannot draw', kind: 'timeline', changes: { name: 'Renamed', view: 'board' } },
     ])('$situation', async ({ kind, changes }) => {
       // A kind no release makes yet is written to the store as a later release would.
-      const unknown = kind === 'whiteboard';
+      const unknown = kind === 'timeline';
       const panelId = await aPanel(await aDashboard(), 'Original', unknown ? undefined : kind);
       if (unknown) await inTheStore((sql) => sql.exec('UPDATE panels SET kind = ? WHERE id = ?', kind, panelId));
       const before = await panelNow(panelId);

@@ -1,8 +1,10 @@
 import { Suspense, lazy, useRef } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import {
   NO_CONDITIONS,
   panelGathers,
   panelHoldsRows,
+  panelIsAWhiteboard,
   panelIsBoard,
   panelTakesItems,
   type PanelContents,
@@ -23,6 +25,7 @@ import { dashboardScope, pickAll } from '../selection';
 import { useOpenCaptureOn } from '../captureOpener';
 import { SurfaceMenu, SurfaceMenuButton, menuButtonClassName, opensOnKey, opensOnActivate } from './Menu';
 import { setLaterShown } from '../laterItems';
+import { useRoomForTheInbox } from '../roomForTheInbox';
 import {
   NOTHING_CHOSEN_TO_SHOW,
   NOTHING_FILED_HERE,
@@ -33,12 +36,19 @@ import {
 const StageBoard = lazy(() => import('./StageBoard'));
 
 /**
+ * A whiteboard Panel's still picture of its board, in the whiteboard's own chunk, fetched once a Dashboard holding one
+ * is drawn ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
+ */
+const BoardPicture = lazy(() => import('../whiteboard/Whiteboard').then((chunk) => ({ default: chunk.BoardPicture })));
+
+/**
  * One panel on a dashboard: a titled box you can move, resize and rename in
  * place ("Panels on a dashboard, with per-screen-size layouts", issue 33).
  *
- * **It holds the items filed into it, or gathers them by a rule** ("Add a
- * Filter panel that shows every filed item due in a window", issue 463), and
- * which of the two is settled when the panel is made. Items come in the order they were
+ * **It holds the items filed into it, gathers them by a rule** ("Add a
+ * Filter panel that shows every filed item due in a window", issue 463), **or
+ * is a whiteboard drawn as a picture** (issue 1917), and which is settled when
+ * the panel is made. Items come in the order they were
  * filed ("Panels hold the items filed into them, and the Inbox holds the rest",
  * issue 36) unless the panel is sorted by their fields ("Sort a panel of items
  * by the fields you choose", issue 526); a rule for what *arrives* in a panel
@@ -230,6 +240,21 @@ export function PanelCard({
   /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
   const board = panelIsBoard(panel);
   const switchesView = holdsRows && onView !== undefined;
+  /**
+   * A whiteboard is drawn as a still picture and opened to draw, at its own
+   * address (issue 1917): **Open** on its header or in its menu, a double-click
+   * on the picture at a desk, or a tap on it on a phone, where it opens to look at.
+   */
+  const whiteboard = panelIsAWhiteboard(panel);
+  const navigate = useNavigate();
+  const atADesk = useRoomForTheInbox();
+  const open = whiteboard
+    ? () =>
+        void navigate({
+          to: '/w/$workspaceId/d/$dashboardId/whiteboard/$panelId',
+          params: { workspaceId, dashboardId: panel.dashboardId, panelId: panel.id },
+        })
+    : null;
 
   /** The Panel's rows as a list: what is drawn, or what stands in while the board loads. */
   const list = (
@@ -297,6 +322,8 @@ export function PanelCard({
         <SurfaceMenu
           label={`Actions for ${panel.name}`}
           entries={[
+            // The header's Open by another door, for a keyboard and a long press.
+            ...(open ? [{ label: 'Open', onSelect: open }] : []),
             // The header's + by another door, for a keyboard and a long press.
             ...(addHere ? [{ label: 'Add an item…', onSelect: addHere }] : []),
             // Every row this Panel shows, added to what is picked on the
@@ -333,7 +360,7 @@ export function PanelCard({
             // Only on a Filter: a panel with nothing to gather has no
             // conditions for this to be about.
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
-            // Not on a Panel of a kind this release cannot draw, which has no rows.
+            // Not on a whiteboard, nor a Panel of a kind this release cannot draw, which have no rows.
             ...(holdsRows ? [{ label: 'Sort…', onSelect: onSort }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
@@ -495,7 +522,7 @@ export function PanelCard({
               <>
                 <div
                   className={`flex min-w-0 flex-1 items-center gap-2 ${
-                    switchesView ? (addHere ? 'pr-36 @max-[200px]:pr-11' : 'pr-28 @max-[200px]:pr-11') : addHere ? 'pr-20 @max-[200px]:pr-11' : 'pr-11'
+                    switchesView ? (addHere ? 'pr-36 @max-[200px]:pr-11' : 'pr-28 @max-[200px]:pr-11') : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
                   }`}
                 >
                   {/* The same heading the Inbox's carries in the band above it
@@ -569,9 +596,9 @@ export function PanelCard({
                     the count another seventeen, so below this the name is being
                     truncated to make room for a number the list underneath
                     spells out. */}
-                  {/* How much is on it, which a Panel of a kind this release
-                    cannot draw has no answer to: drawing a nought beside its
-                    name would be reporting on something it is not. */}
+                  {/* How much is on it, which a whiteboard or a Panel of a kind
+                    this release cannot draw has no answer to: drawing a nought
+                    beside its name would be reporting on something it is not. */}
                   {holdsRows && (
                     <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
                       {items.length}
@@ -659,6 +686,25 @@ export function PanelCard({
                     same reason. It goes where the count goes, on a header too
                     narrow for both, and the menu's *Add an item…* stays. Its own keys are kept off the header, whose
                     Enter and Space open the menu. */}
+                {/* Open, beside the menu's button and positioned the same way, in
+                    the accent: the one thing to do with a whiteboard on a
+                    Dashboard. Its keys are kept off the header, as the +'s are. */}
+                {open && (
+                  <button
+                    type="button"
+                    aria-label={`Open ${panel.name}`}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      open();
+                    }}
+                    className="absolute top-1/2 right-11 -translate-y-1/2 rounded-md bg-accent px-3 py-1 text-xs font-semibold text-on-accent hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    Open
+                  </button>
+                )}
                 {addHere && (
                   <button
                     type="button"
@@ -692,9 +738,25 @@ export function PanelCard({
       <div
         style={collapsed ? { display: 'none' } : undefined}
         data-drag-scroll={holdsRows ? 'panel' : undefined}
-        className="well m-1 min-h-0 flex-1 overflow-auto"
+        className={`well m-1 min-h-0 flex-1 ${open ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}
       >
-        {!holdsRows ? null : board ? (
+        {open ? (
+          // The picture answers no pointer of its own, so a wheel over it scrolls the Dashboard and the gesture that
+          // opens it is the well's: a double-click at a desk, a tap on a phone.
+          <div
+            data-whiteboard-picture={panel.id}
+            title={atADesk ? 'Double-click to open' : undefined}
+            onDoubleClick={atADesk ? open : undefined}
+            onClick={atADesk ? undefined : open}
+            className="relative min-h-[240px] flex-1 cursor-pointer"
+          >
+            <WhateverTheQuestionDoes>
+              <Suspense fallback={null}>
+                <BoardPicture workspaceId={workspaceId} panelId={panel.id} />
+              </Suspense>
+            </WhateverTheQuestionDoes>
+          </div>
+        ) : !holdsRows ? null : board ? (
           <WhateverTheQuestionDoes fallback={list}>
             <Suspense fallback={list}>
               <StageBoard

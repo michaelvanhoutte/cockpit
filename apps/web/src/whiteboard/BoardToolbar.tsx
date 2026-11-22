@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 export type Tool = 'select' | 'box' | 'line';
 
@@ -42,7 +43,10 @@ const TOOLS: { value: Tool; label: string; icon: ReactNode }[] = [
  * left ("Brainstorming: the whiteboard can't show how Items connect", issue
  * 1831), the zoom, *Fit* and *Full screen* on the right. A narrow
  * board (under 700px) draws each as its icon, named on hover. A board only to
- * look at, on a phone, has the right-hand one alone.
+ * look at, on a phone, has the right-hand one alone. An opened whiteboard Panel
+ * ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…",
+ * issue 1917) draws the tools in the bar above it (`toolsIn`), and the zoom at
+ * the board's foot.
  */
 export function BoardToolbar({
   tool,
@@ -60,6 +64,7 @@ export function BoardToolbar({
   onFull,
   narrow,
   readOnly,
+  toolsIn = null,
 }: {
   tool: Tool;
   onTool: (tool: Tool) => void;
@@ -77,51 +82,56 @@ export function BoardToolbar({
   onFull: () => void;
   narrow: boolean;
   readOnly: boolean;
+  /** The bar the tools are drawn in, beside the board rather than on it. */
+  toolsIn?: HTMLElement | null;
 }) {
   const said = (label: string, icon: ReactNode) => (narrow ? icon : label);
+  // In the opened board's bar the tools have the bar's width, not the board's, so they keep their words.
+  const toolSaid = (label: string, icon: ReactNode) => (narrow && !toolsIn ? icon : label);
   const fullLabel = full ? 'Exit full screen' : 'Full screen';
+  const tools = !readOnly && (
+    <div className={toolsIn ? 'flex items-center gap-1' : `absolute top-3 left-3 z-20 ${chip}`} role="toolbar" aria-label="Whiteboard tools">
+      {TOOLS.map((one) => (
+        <button
+          key={one.value}
+          type="button"
+          aria-label={one.label}
+          title={one.label}
+          aria-pressed={tool === one.value}
+          onClick={() => onTool(one.value)}
+          className={`flex items-center rounded px-2 py-1 text-xs ${tool === one.value ? 'bg-accent text-on-accent' : 'text-ink hover:bg-accent-tint'}`}
+        >
+          {toolSaid(one.label, one.icon)}
+        </button>
+      ))}
+      <span className="mx-1 h-4 w-px bg-shade/15" />
+      {kindPicker}
+      <button
+        type="button"
+        aria-label="Show labels"
+        title="Show labels"
+        aria-pressed={showLabels}
+        onClick={onShowLabels}
+        className={`${small} ${showLabels ? 'bg-accent-tint text-accent-deep' : ''}`}
+      >
+        {toolSaid('Show labels', <span className="text-[11px] font-semibold">Aa</span>)}
+      </button>
+      <button
+        type="button"
+        aria-label="Snap to grid"
+        title="Snap to grid"
+        aria-pressed={grid}
+        onClick={onGrid}
+        className={`${small} ${grid ? '' : 'opacity-60'}`}
+      >
+        {toolSaid(grid ? 'Grid: on' : 'Grid: off', <span className="text-[13px]">⋯</span>)}
+      </button>
+    </div>
+  );
   return (
     <>
-      {!readOnly && (
-        <div className={`absolute top-3 left-3 z-20 ${chip}`} role="toolbar" aria-label="Whiteboard tools">
-          {TOOLS.map((one) => (
-            <button
-              key={one.value}
-              type="button"
-              aria-label={one.label}
-              title={one.label}
-              aria-pressed={tool === one.value}
-              onClick={() => onTool(one.value)}
-              className={`flex items-center rounded px-2 py-1 text-xs ${tool === one.value ? 'bg-accent text-on-accent' : 'text-ink hover:bg-accent-tint'}`}
-            >
-              {said(one.label, one.icon)}
-            </button>
-          ))}
-          <span className="mx-1 h-4 w-px bg-shade/15" />
-          {kindPicker}
-          <button
-            type="button"
-            aria-label="Show labels"
-            title="Show labels"
-            aria-pressed={showLabels}
-            onClick={onShowLabels}
-            className={`${small} ${showLabels ? 'bg-accent-tint text-accent-deep' : ''}`}
-          >
-            {said('Show labels', <span className="text-[11px] font-semibold">Aa</span>)}
-          </button>
-          <button
-            type="button"
-            aria-label="Snap to grid"
-            title="Snap to grid"
-            aria-pressed={grid}
-            onClick={onGrid}
-            className={`${small} ${grid ? '' : 'opacity-60'}`}
-          >
-            {said(grid ? 'Grid: on' : 'Grid: off', <span className="text-[13px]">⋯</span>)}
-          </button>
-        </div>
-      )}
-      <div className={`absolute top-3 right-3 z-20 ${chip}`} role="toolbar" aria-label="Zoom">
+      {toolsIn ? tools && createPortal(tools, toolsIn) : tools}
+      <div className={`absolute ${toolsIn ? 'right-3 bottom-3' : 'top-3 right-3'} z-20 ${chip}`} role="toolbar" aria-label="Zoom">
         <button type="button" aria-label="Zoom out" title="Zoom out" onClick={onZoomOut} className={small}>
           −
         </button>

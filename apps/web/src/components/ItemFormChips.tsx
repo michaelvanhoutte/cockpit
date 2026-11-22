@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import { prioritySchema, type Priority, type Day, type StageGroup, type StatusPick } from '@cockpit/shared';
@@ -23,6 +23,8 @@ const CHIP = 'inline-flex h-9 max-w-full items-center gap-1 rounded-full px-3 te
 /** A field with nothing set: outline only, named for the field. */
 const UNSET = 'border border-shade/20 bg-transparent text-ink-faint';
 const SET = 'border border-transparent';
+/** A button chip with no field behind it: + Attach, *Email…* and *Split…*. */
+const OUTLINE_CHIP = `${CHIP} ${UNSET} hover:border-accent hover:text-ink`;
 
 const days: readonly [string, (now: Date) => Day][] = [
   ['Today', dueToday],
@@ -48,6 +50,9 @@ export interface ItemFormChipsProps {
   wait?: WaitChoice | undefined;
   /** *Stop waiting*, offered where the Item waits; absent otherwise (issue 1893). */
   onStopWaiting?: (() => void) | undefined;
+  /** *Email…* or *Reply…* before + Attach, and *Split…* after it, each given the class that draws it as a chip ("Item form: Split… and Email… take a row each under the description, squeezing it — move them onto the fields line beside Wait for reply… and + Attach", issue 1935). */
+  email?: ((className: string) => ReactNode) | undefined;
+  split?: ((className: string) => ReactNode) | undefined;
 }
 
 function Ticked({ on }: { on: boolean }) {
@@ -234,14 +239,13 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         />
       )}
 
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={props.onAttach}
-        className={`${CHIP} ${UNSET} hover:border-accent hover:text-ink`}
-      >
+      {props.email?.(OUTLINE_CHIP)}
+
+      <button type="button" disabled={disabled} onClick={props.onAttach} className={OUTLINE_CHIP}>
         + Attach
       </button>
+
+      {props.split?.(OUTLINE_CHIP)}
     </div>
   );
 }

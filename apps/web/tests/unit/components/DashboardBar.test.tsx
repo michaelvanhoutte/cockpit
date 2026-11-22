@@ -1127,6 +1127,22 @@ describe('Layouts', () => {
       expect(screen.queryByText(/screen size/i)).toBeNull();
     });
 
+    /** "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917): a whiteboard is a Panel, so a Dashboard has no views. */
+    it.each([
+      { situation: 'at a desk', width: A_DESK },
+      { situation: 'on a phone', width: A_PHONE },
+    ])('draws no view icons and no Panels | Whiteboard toggle $situation', async ({ width }) => {
+      onAScreen(width);
+      showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      expect(await screen.findByRole('button', { name: '+ Panel' })).toBeVisible();
+      expect(screen.queryByRole('radiogroup', { name: 'Dashboard layout' })).toBeNull();
+      expect(screen.queryByRole('tablist', { name: 'Show' })).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Whiteboard' })).toBeNull();
+      vi.unstubAllGlobals();
+    });
+
     it('offers neither on the Inbox, where there is no dashboard to have either', async () => {
       showBar(['Dashboard 1'], { openDashboardId: null });
 
@@ -1191,18 +1207,20 @@ describe('Panels', () => {
   });
 
   describe('adding a panel asks what it holds, because that is settled when it is made', () => {
-    it('offers Items, Filter and Section, and nothing else', async () => {
+    it('offers Items, Filter, Whiteboard and Section, and nothing else', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));
 
-      expect(screen.getAllByRole('radio').map((choice) => (choice as HTMLInputElement).value)).toEqual(['items', 'filter', 'section']);
+      expect(screen.getAllByRole('radio').map((choice) => (choice as HTMLInputElement).value)).toEqual(['items', 'filter', 'whiteboard', 'section']);
     });
 
     it.each([
       { situation: 'left as it opens', choose: null, kind: 'items' },
       { situation: 'asked for a panel of items', choose: 'Items', kind: 'items' },
       { situation: 'asked for a Filter', choose: 'Filter', kind: 'filter' },
+      // "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917).
+      { situation: 'asked for a whiteboard', choose: 'Whiteboard', kind: 'whiteboard' },
     ])('$situation', async ({ choose, kind }) => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 

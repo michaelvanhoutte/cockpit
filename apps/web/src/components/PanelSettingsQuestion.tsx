@@ -4,6 +4,7 @@ import {
   PANEL_COLUMN_WIDTHS,
   panelGathers,
   panelHoldsRows,
+  panelIsAWhiteboard,
   panelTakesItems,
   type Panel,
   type PanelColumns,
@@ -36,6 +37,7 @@ function kindLine(panel: Panel): string {
     return 'A filter panel: it collects items from every panel in this workspace that match its rules.';
   }
   if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
+  if (panelIsAWhiteboard(panel)) return 'A whiteboard: cards, boxes and lines you draw, opened from the dashboard.';
   // A kind a later release made, which this one draws empty.
   return 'A kind of panel made by a newer version of Cockpit, which this one cannot show.';
 }

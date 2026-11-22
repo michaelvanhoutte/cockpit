@@ -8,6 +8,7 @@ import {
   redirect,
   useRouter,
 } from '@tanstack/react-router';
+import { panelIsAWhiteboard } from '@cockpit/shared';
 import { NotSignedIn } from './api/client';
 import { changes } from './api/changes';
 import { snapshotQuery, workspacesQuery } from './api/queries';
@@ -36,6 +37,7 @@ const FirstWorkspacePage = lazy(() =>
   import('./pages/FirstWorkspacePage').then((page) => ({ default: page.FirstWorkspacePage })),
 );
 import { DashboardPage } from './pages/DashboardPage';
+import { WhiteboardPage } from './pages/WhiteboardPage';
 import { whereToLand } from './landing';
 import { Layout } from './pages/Layout';
 import { WorkspacePage } from './pages/WorkspacePage';
@@ -339,6 +341,36 @@ export const dashboardRoute = createRoute({
 });
 
 /**
+ * One whiteboard Panel, opened to draw ("Whiteboard Panels: the whiteboard is a
+ * pane every Dashboard carries…", issue 1917). An address of its own naming the
+ * Dashboard and the Panel, so Back, a reload and *On whiteboards* land on it,
+ * and nothing about being opened is stored. A Dashboard that is gone goes back
+ * to the workspace, as the Dashboard's own address does; a Panel that is gone,
+ * or never was a whiteboard, back to its Dashboard, here and on the read that
+ * finds it gone (`WhiteboardPage`).
+ */
+export const whiteboardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/w/$workspaceId/d/$dashboardId/whiteboard/$panelId',
+  beforeLoad: async ({ context, params, preload }) => {
+    await workspaceMustExist(context.queryClient, params.workspaceId);
+    const { dashboards, panels } = await snapshotOf(context.queryClient, params.workspaceId);
+    if (!dashboards.some((d) => d.id === params.dashboardId)) {
+      throw redirect({ to: '/w/$workspaceId', params: { workspaceId: params.workspaceId } });
+    }
+    if (!panels.some((panel) => panel.id === params.panelId && panel.dashboardId === params.dashboardId && panelIsAWhiteboard(panel))) {
+      throw redirect({ to: '/w/$workspaceId/d/$dashboardId', params: { workspaceId: params.workspaceId, dashboardId: params.dashboardId } });
+    }
+    // The workspace opens next time on the Dashboard, not on the board opened on it: being opened is this address's alone.
+    if (!preload) {
+      rememberView(browserStore(), params.workspaceId, { on: 'dashboard', dashboardId: params.dashboardId });
+      rememberWorkspace(browserStore(), params.workspaceId);
+    }
+  },
+  component: WhiteboardPage,
+});
+
+/**
  * Every item of the workspace in one table. It has an address of its own, like
  * the Inbox's phone tab, so Back, a reload and a copied link land on it - and
  * so the dashboard bar has no dashboard to mark as the one you are on.
@@ -450,6 +482,7 @@ const routeTree = rootRoute.addChildren([
     workspaceRoute,
     inboxRoute,
     dashboardRoute,
+    whiteboardRoute,
     allItemsRoute,
   ]),
 ]);
