@@ -90,9 +90,21 @@ async function sendAll(sending: Sending, commands: readonly CommandArgs[]): Prom
   }
 }
 
-/** The Items a choice would change: those not already holding the value. */
+/**
+ * The Items a choice would change: those not already holding the value. Plain
+ * In progress is offered only where the picked Items share no stages, so it
+ * starts those not In progress and leaves every stage where it is, rather than
+ * taking Items out of stages their own rows offer ("Board view: an Item's step
+ * in a process can't be recorded", issue 1895).
+ */
 export function needingTheChange(items: readonly Item[], field: BulkField, value: BulkValue): Item[] {
+  if (field === 'status' && value === 'in_progress') return items.filter((item) => itemStatus(item) !== 'in_progress');
   return items.filter((item) => valueOf(item, field) !== value);
+}
+
+/** The value one Item is sent: plain In progress keeps a started Item's stage, so a finished one reopens in it. */
+function valueFor(item: Item, field: BulkField, value: BulkValue): BulkValue {
+  return field === 'status' && value === 'in_progress' && item.startedAt && item.stageId ? item.stageId : value;
 }
 
 /**
@@ -125,7 +137,7 @@ export function editSeveral(
 ): Promise<{ changed: Changed[]; refused: Refused[] }> {
   const { field, value } = options;
   const runs = needingTheChange(options.items, field, value).map((item) => {
-    const writes = fieldWrites(field, sending.envelope(item.id), value, stateOf(item));
+    const writes = fieldWrites(field, sending.envelope(item.id), valueFor(item, field, value), stateOf(item));
     const sends = writes.map((write) => sending.send(write.command));
     const endedRunId = field === 'status' && value === 'done' ? options.runOf(item.id) : undefined;
     const changing: Changed = {

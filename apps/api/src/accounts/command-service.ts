@@ -3472,11 +3472,11 @@ export function runCommand<N extends CommandName>(
       // and see since when", issue 568).
       const existing = getItem(db, tenantId, cmd.itemId);
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
-      // A stage only of the Item's own Workspace, live ("Board view: an Item's step in a process can't be recorded", issue 1895).
-      if (cmd.stageId) refuseUnlessLiveStage(db, tenantId, existing.workspaceId, cmd.stageId);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
 
       const updated = applySetStarted(existing, cmd);
+      // A stage only of the Item's own Workspace, live ("Board view: an Item's step in a process can't be recorded", issue 1895); a stale command changes nothing, so is logged rather than refused.
+      if (updated !== null && cmd.stageId) refuseUnlessLiveStage(db, tenantId, existing.workspaceId, cmd.stageId);
       if (updated === null) {
         // Stale by last-write-wins: log the command, change nothing.
         db.insert(commands).values(commandRow).run();

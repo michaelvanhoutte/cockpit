@@ -38,3 +38,13 @@ export function pickName(pick: StatusPick, groups: readonly StageGroup[], stageN
   for (const group of groups) for (const stage of group.stages) if (stage.id === pick) return stage.name;
   return stageName ?? STATUS_NAMES.in_progress;
 }
+
+/**
+ * The pick a Status menu ticks: the one it stands at, or plain In progress
+ * where it stands at a stage the menu does not offer, as when its Panel's
+ * stages were set to none - so choosing that tick changes nothing.
+ */
+export function tickedPick(pick: StatusPick, lines: readonly StatusLine[]): StatusPick {
+  if (isStatus(pick) || lines.some((line) => 'pick' in line && line.pick === pick)) return pick;
+  return 'in_progress';
+}

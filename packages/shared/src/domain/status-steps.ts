@@ -44,7 +44,7 @@ export function afterStep(state: StatusState, step: StatusStep): StatusState {
     ...state,
     started: step.started,
     status: step.started ? 'in_progress' : 'to_do',
-    stage: step.started ? (step.stage === undefined ? (state.stage ?? null) : step.stage) : null,
+    stage: step.started ? (step.stage === undefined ? (state.started ? (state.stage ?? null) : null) : step.stage) : null,
   };
 }
 

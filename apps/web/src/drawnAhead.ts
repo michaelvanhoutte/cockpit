@@ -133,7 +133,7 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
         // Kept from when it first started, as the server keeps it.
         startedAt: started ? (held?.startedAt ?? issuedAt) : null,
         // A stage named is drawn at once, none named keeps it, To do drops it (issue 1895).
-        stageId: started ? (stageId === undefined ? (held?.stageId ?? null) : stageId) : null,
+        stageId: started ? (stageId === undefined ? (held?.startedAt ? (held.stageId ?? null) : null) : stageId) : null,
         // A wait is left as it is ("Board view: setting an Item waiting takes it out of In progress", issue 1893).
       });
     }

@@ -269,6 +269,7 @@ export function useEditingSeveral({
     menu: (
       <EditSeveralMenu
         picked={picked}
+        stageLists={data?.stageLists}
         stages={sharedStageChoices(
           picked.map((item) => stageChoicesOf(item.id, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? [])),
         )}

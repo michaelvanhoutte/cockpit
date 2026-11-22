@@ -1,7 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
 import { momentWeekdayDayLabel } from '../dateFormat';
-import { pickName, statusLines } from '../statusChoices';
+import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
 import { Suspense, lazy, useRef, useState } from 'react';
 import type { WaitChoice } from './WaitForReply';
@@ -79,7 +79,7 @@ export function ItemFormLine({
             event.preventDefault();
           }}
         >
-          {statusLines(stages).map((line) =>
+          {statusLines(stages).map((line, _, lines) =>
             'heading' in line ? (
               <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
                 {line.heading}
@@ -88,12 +88,14 @@ export function ItemFormLine({
             <DropdownMenu.Item
               key={line.pick}
               role="menuitemradio"
-              aria-checked={line.pick === status}
+              aria-checked={line.pick === tickedPick(status, lines)}
               className={menuItemSplitClass}
-              onSelect={() => onStatus(line.pick)}
+              onSelect={() => {
+                if (line.pick !== tickedPick(status, lines)) onStatus(line.pick);
+              }}
             >
               <span>{line.name}</span>
-              {line.pick === status && <span aria-hidden="true">✓</span>}
+              {line.pick === tickedPick(status, lines) && <span aria-hidden="true">✓</span>}
             </DropdownMenu.Item>
             ),
           )}

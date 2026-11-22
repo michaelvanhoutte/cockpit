@@ -1684,13 +1684,29 @@ describe('Triage', () => {
       expect(menu).toHaveTextContent('Job searchInterviewWritingDrafting');
     });
 
-    it('plain In progress, offered where it has no stages, clears a stage it still has', async () => {
+    it('plain In progress, offered where it has no stages, starts the Item at none', async () => {
       const user = userEvent.setup();
       const { mutate } = aRow();
 
       await chooseStatus(user, 'In progress');
 
       expect(mutate.mock.calls[0]![0].payload).toMatchObject({ started: true, stageId: null });
+    });
+
+    it('an Item at a stage its Panels no longer offer reads the stage, ticks In progress, and choosing it changes nothing', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ item: inInterview, extra: { stages: { choices: [], named: 'Interview' } } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      expect(status).toHaveTextContent('Interview');
+      status.focus();
+      await user.keyboard('{ArrowRight}');
+      const inProgress = await screen.findByRole('menuitemradio', { name: 'In progress' });
+      expect(inProgress).toBeChecked();
+      await user.click(inProgress);
+
+      expect(mutate).not.toHaveBeenCalled();
     });
   });
 

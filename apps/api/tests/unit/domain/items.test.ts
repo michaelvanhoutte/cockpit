@@ -358,6 +358,12 @@ describe('Triage', () => {
         stage: INTERVIEW,
       },
       {
+        situation: 'a start naming no stage on a To do Item still holding one, as a release rolled back leaves it',
+        act: (i: Item) => staged({ ...i, stageId: INTERVIEW }, LATER, undefined),
+        started: LATER,
+        stage: null,
+      },
+      {
         situation: 'Done, then undo',
         act: (i: Item) => done(done(staged(i, LATER, INTERVIEW), LATEST, true)!, AFTER, false)!,
         started: LATER,

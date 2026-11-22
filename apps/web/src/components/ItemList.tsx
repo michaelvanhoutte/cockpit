@@ -23,7 +23,7 @@ import {
   stageChoicesOf,
   stageNamed,
 } from '@cockpit/shared';
-import type { FilterGroup } from '@cockpit/shared';
+import type { Filing, FilterGroup } from '@cockpit/shared';
 import {
   refusalFrom,
   useCommand,
@@ -268,6 +268,16 @@ export function ItemList({
       ),
     [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today],
   );
+  /** Each Item's filings, grouped once for the list so a row's stage choices (issue 1895) scan its own, not the Workspace's. */
+  const filingsByItem = useMemo(() => {
+    const by = new Map<string, Filing[]>();
+    for (const filing of data?.filings ?? []) {
+      const held = by.get(filing.itemId);
+      if (held) held.push(filing);
+      else by.set(filing.itemId, [filing]);
+    }
+    return by;
+  }, [data?.filings]);
   /** Each Item's open run, looked up once for the list rather than searched per row. */
   const runsByItem = useMemo(
     () => new Map((data?.agentRuns ?? []).map((run) => [run.itemId, run])),
@@ -1216,7 +1226,7 @@ export function ItemList({
       alsoIn={alsoShownOn(item.id, alsoInByItem, data?.panels ?? [], panelId, alsoNotIn)}
       // From the Panels it is filed on, wherever it is drawn (issue 1895).
       stages={{
-        choices: stageChoicesOf(item.id, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        choices: stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
         named: stageNamed(item.stageId, data?.stageLists),
       }}
       mayBeADuplicate={flagged.has(item.id)}

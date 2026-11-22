@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { isWaiting, type Item, type Priority, type StageGroup } from '@cockpit/shared';
+import { isWaiting, stageNamed, type Item, type Priority, type StageGroup } from '@cockpit/shared';
 import { sharedValue, type BulkField, type BulkValue } from '../bulkEdit';
 import { pickName, statusLines } from '../statusChoices';
 import { dueDateLabel } from '../dueDate';
@@ -49,8 +49,11 @@ export function EditSeveralMenu({
   onAddAsChildOf,
   onCombine,
   stages = [],
+  stageLists,
 }: {
-  /** The stage choices every picked Item shares, offered in Status; none where any two differ (issue 1895, the parent's decision 7). */
+  /** The Workspace's stage lists, which name a stage the picked Items share where Status does not offer it. */
+  stageLists?: Parameters<typeof stageNamed>[1];
+  /** The stage choices every picked Item shares, offered in Status; none where any two differ ("The selection bar offers stages only when every picked Item has the same stage choices", a decision of "Dashboards: a Panel can't show which step each Item is at", issue 1891). */
   stages?: readonly StageGroup[];
   /** *Combine…* ("Brainstorming: related loose notes can't be brought together", issue 1826): merges the picked Items or puts them under a parent. Absent, it is not offered: with fewer than two picked there is nothing to combine. */
   onCombine?: ((ids: readonly string[]) => void) | undefined;
@@ -119,7 +122,7 @@ export function EditSeveralMenu({
     const named = choices.find((choice) => !choice.heading && choice.value === shared.value)?.name;
     if (named) return named;
     // A stage shared but not offered here: one of other Panels' lists.
-    if (field === 'status') return pickName(shared.value as string, stages);
+    if (field === 'status') return pickName(shared.value as string, stages, stageNamed(shared.value as string, stageLists));
     if (shared.value === null) return 'None';
     // A due date that is not one of the shortcuts' days.
     return dueDateLabel(shared.value) ?? 'None';

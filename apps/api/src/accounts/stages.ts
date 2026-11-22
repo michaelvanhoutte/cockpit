@@ -88,7 +88,9 @@ export function stagesAfterSave(held: readonly Stage[], sent: readonly StageSent
 /**
  * Refuses a stage that is not a live stage of a list of the Workspace an Item
  * belongs to ("Board view: an Item's step in a process can't be recorded",
- * issue 1895; the parent's decision 3): another Workspace's, a deleted one or
+ * issue 1895; "A stage set on an Item is refused unless it belongs to a list
+ * of the Item's Workspace", a decision of "Dashboards: a Panel can't show
+ * which step each Item is at", issue 1891): another Workspace's, a deleted one or
  * an id no list holds. Matched by id, so a renamed stage keeps its Items.
  */
 export function refuseUnlessLiveStage(db: Db, tenantId: string, workspaceId: string, stageId: string): void {

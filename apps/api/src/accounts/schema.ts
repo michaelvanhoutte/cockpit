@@ -1081,8 +1081,9 @@ export const items = sqliteTable(
      * process can't be recorded", issue 1895). Kept by Done, cleared by To do
      * and plain In progress. Read with the Item and grouped on the device,
      * never filtered on, so no index; **no REFERENCES**, since a stage is an
-     * entry in a list's JSON, and `set_started` is the one writer, naming
-     * only a live stage of the Item's Workspace.
+     * entry in a list's JSON, and `set_started` is the one writer naming a
+     * stage, only a live one of the Item's Workspace; `drop_draft` only
+     * clears it, with the start.
      */
     stageId: text('stage_id'),
     /**

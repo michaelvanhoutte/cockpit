@@ -235,8 +235,8 @@ export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null
   return {
     ...item,
     startedAt: cmd.started ? (item.startedAt ?? cmd.issuedAt) : null,
-    // A stage named is the stage, null is plain In progress, and none named keeps it; To do clears it.
-    stageId: cmd.started ? (cmd.stageId === undefined ? (item.stageId ?? null) : cmd.stageId) : null,
+    // A stage named is the stage, null is plain In progress, and none named keeps a started Item's; To do clears it.
+    stageId: cmd.started ? (cmd.stageId === undefined ? (item.startedAt ? (item.stageId ?? null) : null) : cmd.stageId) : null,
     updatedAt: cmd.issuedAt,
   };
 }

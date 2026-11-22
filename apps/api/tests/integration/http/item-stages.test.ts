@@ -127,6 +127,23 @@ describe('Triage', () => {
       expect(await stored(itemId)).toEqual({ started_at: null, stage_id: null, completed_at: null });
     });
 
+    it('a stale change naming a stage deleted since is logged as stale, not refused', async () => {
+      const ours = await aPanelWithStages(['Applied', 'Interview']);
+      const itemId = await anItem();
+      await send('set_panel_stages', { panelId: ours.panelId, stages: { use: 'own', listId: ours.listId, stages: [{ id: ours.stageIds[0], name: 'Applied' }] } });
+
+      // Issued before the Item was captured, as a tab offline since then sends it.
+      const res = await asUser('http://cockpit.test/v1/commands/set_started', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: nextId(), issuedAt: '2026-11-21T09:00:00.000Z', workspaceId: WORKSPACE_ID, itemId, started: true, stageId: ours.stageIds[1] }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ applied: false });
+      expect(await stored(itemId)).toEqual({ started_at: null, stage_id: null, completed_at: null });
+    });
+
     it('the same change sent twice is one change', async () => {
       const { stageIds } = await aPanelWithStages(['Applied', 'Interview']);
       const itemId = await anItem();

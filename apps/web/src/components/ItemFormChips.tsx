@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import { prioritySchema, type Priority, type Day, type StageGroup, type StatusPick } from '@cockpit/shared';
-import { pickName, statusLines } from '../statusChoices';
+import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
@@ -84,7 +84,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
             event.preventDefault();
           }}
         >
-          {statusLines(stages).map((line) =>
+          {statusLines(stages).map((line, _, lines) =>
             'heading' in line ? (
               <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
                 {line.heading}
@@ -93,12 +93,14 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
               <DropdownMenu.Item
                 key={line.pick}
                 role="menuitemradio"
-                aria-checked={line.pick === status}
+                aria-checked={line.pick === tickedPick(status, lines)}
                 className={menuItemSplitClass}
-                onSelect={() => props.onStatus(line.pick)}
+                onSelect={() => {
+                  if (line.pick !== tickedPick(status, lines)) props.onStatus(line.pick);
+                }}
               >
                 <span>{line.name}</span>
-                <Ticked on={line.pick === status} />
+                <Ticked on={line.pick === tickedPick(status, lines)} />
               </DropdownMenu.Item>
             ),
           )}

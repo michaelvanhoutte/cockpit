@@ -45,7 +45,8 @@ export function stageChoicesOf(
 /**
  * The stage choices every one of several Items shares, or none where any two
  * differ ("The selection bar offers stages only when every picked Item has the
- * same stage choices", the parent's decision 7).
+ * same stage choices", a decision of "Dashboards: a Panel can't show
+ * which step each Item is at", issue 1891).
  */
 export function sharedStageChoices(each: readonly StageGroup[][]): StageGroup[] {
   const [first, ...rest] = each;

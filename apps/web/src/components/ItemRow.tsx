@@ -34,7 +34,7 @@ import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { momentDayMonthLabel, momentWeekdayDayLabel } from '../dateFormat';
-import { pickName, statusLines } from '../statusChoices';
+import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { runChipFor, sessionHrefFor } from '../agentRunChip';
 import { CHANGED_ELSEWHERE } from '../bulkEdit';
 import { claudeEntriesFor, endCommand, reopenCommand, whatWasEnded } from '../claudeRunEnd';
@@ -825,7 +825,7 @@ export function ItemRow({
    * changes nothing.
    */
   const statusEntries = (M: Pick<MenuPrimitive, 'Item'>, keyed: (key: string) => object = () => ({})) =>
-    (statusLines(stages.choices).map((line) => {
+    (statusLines(stages.choices).map((line, _, lines) => {
       // The Panel a list of stages is from, where the Item's Panels have two (issue 1895).
       if ('heading' in line) {
         return (
@@ -835,7 +835,7 @@ export function ItemRow({
         );
       }
       const { pick, name } = line;
-      const ticked = pick !== 'done' && pick === standsAt;
+      const ticked = pick !== 'done' && pick === tickedPick(standsAt, lines);
       return (
         <M.Item
           key={pick}
@@ -1789,7 +1789,7 @@ export function ItemRow({
         {/* Mark done in one click ("Mark an item done with a ✓ that appears on
             hover", issue 716): the menu's Status ▸ Done, sent the same way, so
             the Undo bar offers it back identically. A right-click on it opens
-            the four statuses alone, the Status submenu's own entries ("Item
+            the Status submenu's own entries alone ("Item
             rows: setting a status other than Done takes two steps through the
             row menu: right-click the hover ✓ to pick any status", issue 1772),
             not the row's full menu. Shown only under a fine pointer hovering
