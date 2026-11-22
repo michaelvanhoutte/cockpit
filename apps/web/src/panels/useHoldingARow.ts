@@ -7,6 +7,10 @@ const WIDTH_TOLERANCE = 0.5;
 /** How long a hold is kept right after a width change, for what is drawn a render later (Panels split into columns). */
 const SETTLE_FRAMES = 60;
 const STILL_FRAMES = 8;
+/** Rows are noted at most this often as the board changes under them, so a drag or a menu costs a few measurements, not one a frame. */
+const NOTE_EVERY_MS = 100;
+/** A scroll within this of the one the hold set is the hold's own, the page rounding it. */
+const SCROLL_TOLERANCE = 1;
 
 interface Seen {
   rows: (RowOnScreen & { panelId: string })[];
@@ -68,7 +72,10 @@ export const HoldingARow = memo(function HoldingARow({
   const seen = useRef<Seen | null>(null);
   const was = useRef<number | null>(null);
   const touched = useRef<string | null>(null);
+  /** Which hold is on, 0 for none; `holds` only ever counts up, so a frame queued by one hold never answers to the next. */
   const settling = useRef(0);
+  const holds = useRef(0);
+  const anchorWas = useRef<string | null>(null);
   const latest = useRef({ openId, width, scope });
   latest.current = { openId, width, scope };
 
@@ -150,8 +157,9 @@ export const HoldingARow = memo(function HoldingARow({
       // What is about to change a width is a press or a key: note the page as it is before it does.
       if (!typing(event.target)) note();
     };
-    const key = (event: Event) => {
-      if (!typing(event.target)) note();
+    const key = (event: KeyboardEvent) => {
+      // A field's Escape or Enter can close or open a form; the rest of what is typed moves nothing.
+      if (!typing(event.target) || event.key === 'Escape' || event.key === 'Enter') note();
     };
     // The person taking the scroll back ends a hold.
     const takeBack = () => {
@@ -163,19 +171,25 @@ export const HoldingARow = memo(function HoldingARow({
     document.addEventListener('keydown', key, true);
     for (const kind of taking) document.addEventListener(kind, takeBack, { capture: true, passive: true });
     // Rows arriving or moving without a scroll, press or key (a live update, a Panel folded) are noted
-    // once a frame, so a resize after them holds the right height.
-    let frame = 0;
+    // soon after, so a resize after them holds the right height.
+    let timer: number | undefined;
     const soon = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
         note();
-      });
+      }, NOTE_EVERY_MS);
     };
     // Captured, so a Panel's own list scrolling is heard as well: its rows are on screen differently.
     box.addEventListener('scroll', soon, { capture: true, passive: true });
     const changes = new MutationObserver(soon);
-    changes.observe(element, { childList: true, subtree: true });
+    changes.observe(element, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'style', 'class'],
+    });
     return () => {
       document.removeEventListener('pointerdown', touch, true);
       document.removeEventListener('focusin', touch, true);
@@ -183,7 +197,7 @@ export const HoldingARow = memo(function HoldingARow({
       for (const kind of taking) document.removeEventListener(kind, takeBack, true);
       box.removeEventListener('scroll', soon, true);
       changes.disconnect();
-      if (frame) cancelAnimationFrame(frame);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width === null]);
@@ -207,7 +221,8 @@ export const HoldingARow = memo(function HoldingARow({
         return held && old.rows.find((one) => one.key === held.key) ? held : null;
       };
       const maxScroll = () => box.scrollHeight - box.clientHeight;
-      let lastSet = box.scrollTop;
+      // Where the scroll is expected to be: what the hold set, lowered only as the page's own height takes it back.
+      let expected = box.scrollTop;
       /** Scrolls to put the held row back; true where it is already where it was, or as near as the page lets it be. */
       const put = (held: RowOnScreen & { panelId?: string }): boolean => {
         const row = old.rows.find((one) => one.key === held.key)!;
@@ -220,33 +235,38 @@ export const HoldingARow = memo(function HoldingARow({
         });
         if (Math.abs(target - box.scrollTop) < 0.5) return true;
         box.scrollTop = target;
-        lastSet = box.scrollTop;
+        expected = box.scrollTop;
         return false;
       };
       const first = choose();
       if (first) {
         put(first);
         // Put back again for as long as the Panels are still dealing their rows.
-        const mine = ++settling.current;
+        // The browser's own scroll anchoring would move the row too, so it is left out for the hold.
+        if (anchorWas.current === null) anchorWas.current = box.style.overflowAnchor;
+        box.style.overflowAnchor = 'none';
+        const mine = ++holds.current;
+        settling.current = mine;
         let still = 0;
         let frames = 0;
         const again = () => {
           // Ended by the person, or by anything else that scrolled: a landing on a found row, a jump.
           // A scroll the page took back itself, its height having shrunk, is not.
-          const ours = settling.current === mine && Math.abs(box.scrollTop - Math.min(lastSet, maxScroll())) < 0.5;
-          if (!ours || ++frames > SETTLE_FRAMES) {
-            if (settling.current === mine) settling.current = 0;
-            note();
+          expected = Math.min(expected, maxScroll());
+          const ours = settling.current === mine && Math.abs(box.scrollTop - expected) <= SCROLL_TOLERANCE;
+          const held = ours && ++frames <= SETTLE_FRAMES ? choose() : null;
+          if (held) still = put(held) ? still + 1 : 0;
+          if (held && still < STILL_FRAMES) {
+            requestAnimationFrame(again);
             return;
           }
-          const held = choose();
-          if (!held) {
-            note();
-            return;
+          if (settling.current === mine) settling.current = 0;
+          // Given back by the last hold standing, not by one a newer hold has taken over from.
+          if (settling.current === 0 && anchorWas.current !== null) {
+            box.style.overflowAnchor = anchorWas.current;
+            anchorWas.current = null;
           }
-          still = put(held) ? still + 1 : 0;
-          if (still < STILL_FRAMES) requestAnimationFrame(again);
-          else note();
+          note();
         };
         requestAnimationFrame(again);
       }
