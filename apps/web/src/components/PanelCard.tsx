@@ -1,9 +1,12 @@
-import { useRef } from 'react';
+import { Suspense, lazy, useRef } from 'react';
 import {
   NO_CONDITIONS,
   panelGathers,
   panelHoldsText,
+  panelIsBoard,
   panelTakesItems,
+  type PanelContents,
+  type PanelView,
   type Dashboard,
   type Item,
   type Panel,
@@ -15,6 +18,7 @@ import { swatchInk, swatchTint } from '../panelColour';
 import { saysWhatItShows } from '../filters';
 import { saysHowItIsSorted } from '../sorting';
 import { ItemList } from './ItemList';
+import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { dashboardScope, pickAll } from '../selection';
 import { useOpenCaptureOn } from '../captureOpener';
 import { PanelText } from '../panels/PanelText';
@@ -25,6 +29,9 @@ import {
   NOTHING_FILED_HERE,
   NOTHING_MATCHES_YET,
 } from '../whatThingsAre';
+
+/** A Panel switched to a board, fetched only once one is drawn so a list's first paint never carries it ("Board view: a Panel can only be a list", issue 1896); the list stands in if it does not arrive. */
+const StageBoard = lazy(() => import('./StageBoard'));
 
 /**
  * One panel on a dashboard: a titled box you can move, resize and rename in
@@ -127,6 +134,14 @@ export interface PanelCardProps {
    */
   onColour: (openedFrom: HTMLElement | null) => void;
   /**
+   * Asked to draw this Panel as a list or a board, saved on the Panel ("Board
+   * view: a Panel can only be a list", issue 1896). Never called for a Panel of
+   * text, which has no rows to draw either way.
+   */
+  onView?: (view: PanelView) => void;
+  /** What a board's Done is worked out from, which the board itself reads (`finishedRows`); only a board uses it. */
+  contents: PanelContents;
+  /**
    * That this is the panel in the air, so it can say so. The board knows
    * which one it is; the card is what draws it.
    */
@@ -176,6 +191,8 @@ export function PanelCard({
   onFilter,
   onSort,
   onColour,
+  onView,
+  contents,
   lifted,
   collapsed = false,
   onPickUp,
@@ -209,6 +226,36 @@ export function PanelCard({
   const pressed = useRef<{ at: number; x: number; y: number } | null>(null);
   /** The colour it is drawn in on its header and border, and nowhere else; none is the accent as before. */
   const colour = panel.colour ?? null;
+  /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
+  const board = panelIsBoard(panel);
+  const switchesView = !text && onView !== undefined;
+
+  /** The Panel's rows as a list: what is drawn, or what stands in while the board loads or where it has no room. */
+  const list = (
+    <ItemList
+      workspaceId={workspaceId}
+      items={items}
+      groups={groups}
+      openDashboardId={panel.dashboardId}
+      panelId={panel.id}
+      // A Filter's rows are gathered rather than filed, so nothing is
+      // dropped here, nothing is reordered, and no row offers to be
+      // removed from a panel it was never put on.
+      gathered={filter !== null}
+      hidden={collapsed}
+      columns={panel.columns}
+      // A sorted Panel's rows go where the sort puts them, so none is
+      // dragged to a new place in it.
+      sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+      emptyMessage={
+        filter
+          ? filter.sets.length === 0
+            ? NOTHING_CHOSEN_TO_SHOW
+            : NOTHING_MATCHES_YET
+          : NOTHING_FILED_HERE
+      }
+    />
+  );
 
   return (
     <section
@@ -262,7 +309,8 @@ export function PanelCard({
                   {
                     label: 'Select all',
                     keepsFocus: true,
-                    unavailable: items.length === 0 ? 'This panel has no items' : undefined,
+                    // A board's cards are not rows a list reports, so none is picked from it.
+                    unavailable: board ? 'Show this panel as a list to select its items' : items.length === 0 ? 'This panel has no items' : undefined,
                     onSelect: () =>
                       pickAll(
                         dashboardScope(panel.dashboardId),
@@ -288,6 +336,10 @@ export function PanelCard({
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
             // Not on a Panel of text, which has no rows.
             ...(panelTakesItems(panel) || filter ? [{ label: 'Sort…', onSelect: onSort }] : []),
+            // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
+            ...(switchesView
+              ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
+              : []),
             // On every Panel, a text one too: the colour is the Panel's, not its rows'.
             { label: 'Colour…', onSelect: onColour },
             {
@@ -442,7 +494,11 @@ export function PanelCard({
             } ${onTap ? 'touch-manipulation select-none' : ''}`}
           >
               <>
-                <div className={`flex min-w-0 flex-1 items-center gap-2 ${addHere ? 'pr-20 @max-[200px]:pr-11' : 'pr-11'}`}>
+                <div
+                  className={`flex min-w-0 flex-1 items-center gap-2 ${
+                    switchesView ? (addHere ? 'pr-36 @max-[200px]:pr-11' : 'pr-28 @max-[200px]:pr-11') : addHere ? 'pr-20 @max-[200px]:pr-11' : 'pr-11'
+                  }`}
+                >
                   {/* The same heading the Inbox's carries in the band above it
                     (components/InboxPanel.tsx): small, uppercase and in the accent,
                     because a header on the sheet has no fill or rule to say it is a
@@ -572,6 +628,49 @@ export function PanelCard({
                   label={`Actions for ${panel.name}`}
                   className="absolute top-1/2 right-2 -translate-y-1/2"
                 />
+                {/* The list/board switch, saved on the Panel and the same on every
+                    device ("Board view: a Panel can only be a list", issue 1896): beside the +, positioned the same way for
+                    the same reason, and gone where the count goes. Its keys are
+                    kept off the header, whose Enter and Space open the menu; the
+                    menu's *Show as board* is the way in where it is hidden. */}
+                {switchesView && (
+                  <div
+                    role="group"
+                    aria-label="View"
+                    className={`absolute top-1/2 ${addHere ? 'right-20' : 'right-11'} flex -translate-y-1/2 overflow-hidden rounded-md border border-shade/25 @max-[200px]:hidden`}
+                  >
+                    {(['list', 'board'] as const).map((view) => (
+                      <button
+                        key={view}
+                        type="button"
+                        aria-label={`Show ${panel.name} as a ${view}`}
+                        aria-pressed={board === (view === 'board')}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+                        }}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (board !== (view === 'board')) onView(view);
+                        }}
+                        className={`px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+                          board === (view === 'board') ? 'bg-accent text-on-accent' : 'text-ink-soft hover:bg-row-hover'
+                        }`}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                          {view === 'list' ? (
+                            <path d="M3 4h10M3 8h10M3 12h10" />
+                          ) : (
+                            <>
+                              <rect x="2" y="3" width="3.5" height="10" rx="1" />
+                              <rect x="6.25" y="3" width="3.5" height="7" rx="1" />
+                              <rect x="10.5" y="3" width="3.5" height="5" rx="1" />
+                            </>
+                          )}
+                        </svg>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {/* Beside the menu's button, and positioned the same way for the
                     same reason. It goes where the count goes, on a header too
                     narrow for both, and the menu's *Add an item…* stays. Its own keys are kept off the header, whose
@@ -617,29 +716,23 @@ export function PanelCard({
         {text ? (
           <PanelText panel={panel} workspaceId={workspaceId} />
         ) : (
-          <ItemList
-            workspaceId={workspaceId}
-            items={items}
-            groups={groups}
-            openDashboardId={panel.dashboardId}
-            panelId={panel.id}
-            // A Filter's rows are gathered rather than filed, so nothing is
-            // dropped here, nothing is reordered, and no row offers to be
-            // removed from a panel it was never put on.
-            gathered={filter !== null}
-            hidden={collapsed}
-            columns={panel.columns}
-            // A sorted Panel's rows go where the sort puts them, so none is
-            // dragged to a new place in it.
-            sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
-            emptyMessage={
-              filter
-                ? filter.sets.length === 0
-                  ? NOTHING_CHOSEN_TO_SHOW
-                  : NOTHING_MATCHES_YET
-                : NOTHING_FILED_HERE
-            }
-          />
+          board ? (
+            <WhateverTheQuestionDoes fallback={list}>
+              <Suspense fallback={list}>
+                <StageBoard
+                  panel={panel}
+                  workspaceId={workspaceId}
+                  rows={items}
+                  sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+                  gathered={filter !== null}
+                  contents={contents}
+                  asList={list}
+                />
+              </Suspense>
+            </WhateverTheQuestionDoes>
+          ) : (
+            list
+          )
         )}
       </div>
     </section>

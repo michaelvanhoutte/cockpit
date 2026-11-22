@@ -3839,6 +3839,39 @@ describe('Triage', () => {
       expect(await itemsIn(name)).toEqual(after);
     });
   });
+
+  /**
+   * "Board view: a Panel can only be a list" (issue 1896): an account from
+   * before it gains a column on its Panels, and every Panel it already had is
+   * drawn as the list it was.
+   */
+  describe('every Panel an account already had is a list once a Panel can be a board', () => {
+    const PANEL_VIEW = '0121-panel-view';
+    const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
+
+    it('adds the column, leaves every Panel as it was, and reads each as a list', async () => {
+      const name = 'aged-store-before-panel-view';
+      await agedTo(name, justBefore(PANEL_VIEW));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await panelsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await panelsIn(name);
+      expect(after.map((row) => row.view)).toEqual(before.map(() => null));
+      expect(after.map(({ view: _view, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((panel) => panel.view)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await panelsIn(name)).toEqual(after);
+    });
+  });
 });
 
 /**
@@ -3863,7 +3896,7 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
- * null stages `0120-item-stage` adds.
+ * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
   const rows = (table: string) => (kept[table] ?? []) as Record<string, unknown>[];
@@ -3875,7 +3908,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
       .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ...row }) => row),
-    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, ...row }) => row),
+    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, ...row }) => row),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
     ...(kept.attachments ? { attachments: rows('attachments').map(({ moved_from_item_id: _from, ...row }) => row) } : {}),
@@ -4805,7 +4838,7 @@ describe('Panels', () => {
       const { stage_lists: _lists, ...counts } = after.counts;
       expect({ ...counts, account_changes: 0 }).toEqual({ ...before.counts, account_changes: 0 });
       expect(after.filings).toEqual(before.filings);
-      expect(after.panels.map(({ stage_list_id: _list, ...panel }) => panel)).toEqual(before.panels);
+      expect(after.panels.map(({ stage_list_id: _list, view: _view, ...panel }) => panel)).toEqual(before.panels);
       expect(await whatAPersonSees(name)).toEqual({
         // Hero, finished long before the day the read keeps, is filed there as well.
         onPanels: { People: ['Villain', 'Mentor'] },
@@ -5128,8 +5161,8 @@ describe('Panels', () => {
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
       const after = await shapeOfPanels(name);
-      // With the column `0119-stage-lists`, applied on the same open, adds.
-      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id']);
+      // With the columns `0119-stage-lists` and `0121-panel-view`, applied on the same open, add.
+      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view']);
       expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
     });
 

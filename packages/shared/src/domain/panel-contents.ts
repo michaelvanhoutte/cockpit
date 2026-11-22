@@ -98,3 +98,40 @@ export function panelRows(panel: Panel, c: PanelContents): { rows: Item[]; later
 export function itemsShownOn(panel: Panel, c: PanelContents): Item[] {
   return panelRows(panel, c).rows;
 }
+
+/**
+ * What a board's Done column holds ("Board view: a Panel can only be a list",
+ * issue 1896): the Items finished in the last day (`doneMs`) that the Panel
+ * would show were they open, newest first - the ones the Workspace's read
+ * already carries. A Panel of Items holds those filed on it; a Filter those that
+ * meet its conditions, **read as if reopened** since a Filter never draws a
+ * finished Item; and the Dashboard filter narrows them as it narrows the open
+ * rows. Nothing is read beyond `c`.
+ */
+export function finishedRows(panel: Panel, c: PanelContents, now: number, doneMs: number): Item[] {
+  if (!panelGathers(panel) && !panelTakesItems(panel)) return [];
+  const recent = c.items.filter((item) => item.completedAt !== null && now - Date.parse(item.completedAt) <= doneMs);
+  if (recent.length === 0) return [];
+  const reopened = new Map(recent.map((item) => [item.id, { ...item, completedAt: null }]));
+  const copies = [...reopened.values()];
+  const held = panelGathers(panel)
+    ? itemsMatchingFilter(
+        copies,
+        c.filings,
+        c.panelsInWorkspace,
+        c.dashboards,
+        panel.filter ?? NO_CONDITIONS,
+        c.withRun,
+        c.today,
+        sortOf(panel) ?? DEFAULT_FILTER_SORT,
+        c.locale,
+      )
+    : itemsOnPanel(copies, c.filings, panel.id);
+  const narrowed = isFiltering(c.filter)
+    ? held.filter((item) => matchesDashboardFilter(c.filter, item, c.withAttachments, c.today, c.withRun))
+    : held;
+  const originals = new Map(recent.map((item) => [item.id, item]));
+  return narrowed
+    .map((item) => originals.get(item.id)!)
+    .sort((a, b) => Date.parse(b.completedAt!) - Date.parse(a.completedAt!));
+}

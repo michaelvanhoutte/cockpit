@@ -1743,6 +1743,10 @@ export function runCommand<N extends CommandName>(
       if (cmd.columns !== undefined && panelHoldsText(panel)) {
         throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to split into columns`);
       }
+      // Likewise a view: a Panel of text has no rows to draw as columns ("Board view: a Panel can only be a list", issue 1896).
+      if (cmd.view !== undefined && panelHoldsText(panel)) {
+        throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to draw as a board`);
+      }
       if (cmd.name !== undefined) {
         const alreadyCalledThat = panelNamed(
           listPanels(db, tenantId, panel.dashboardId),
@@ -1760,6 +1764,8 @@ export function runCommand<N extends CommandName>(
             ...(cmd.readOnly !== undefined ? { readOnly: cmd.readOnly } : {}),
             ...(cmd.format !== undefined ? { format: cmd.format } : {}),
             ...(cmd.columns !== undefined ? { columns: cmd.columns } : {}),
+            // Null is the list; stored as null rather than the word, so a Panel switched back is as it began.
+            ...(cmd.view !== undefined ? { view: cmd.view === 'board' ? 'board' : null } : {}),
           })
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
           .run();

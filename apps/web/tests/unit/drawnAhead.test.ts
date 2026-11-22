@@ -679,6 +679,15 @@ describe('Panels', () => {
       expect(panelOf(back, PANEL_A)).toMatchObject({ neverPropose: true, columns: null });
     });
 
+    it('draws a Panel as a board the moment it is switched, and as a list once switched back ("Board view: a Panel can only be a list", issue 1896)', () => {
+      const board = drawnAhead(withPanels(), { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, view: 'board' } });
+      const list = drawnAhead(board, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, view: 'list' } });
+
+      expect(panelOf(board, PANEL_A)).toMatchObject({ view: 'board' });
+      expect(panelOf(list, PANEL_A)).toMatchObject({ view: 'list' });
+      expect(panelOf(board, PANEL_B)?.view).toBeUndefined();
+    });
+
     it('shows the conditions and the grouping a Filter was given', () => {
       const sets = [[[{ field: 'priority', values: ['high'] }]]];
 

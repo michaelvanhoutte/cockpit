@@ -52,6 +52,7 @@ import {
   filterGroupingSchema,
   panelSortSchema,
   panelColumnsSchema,
+  panelViewSchema,
   panelFormatSchema,
   panelKindSchema,
   panelNameSchema,
@@ -209,6 +210,8 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     format: panelFormatSchema.optional(),
     /** A Panel of items or a Filter; null is one list. */
     columns: panelColumnsSchema.nullable().optional(),
+    /** A Panel of items or a Filter; null is the list ("Board view: a Panel can only be a list", issue 1896). */
+    view: panelViewSchema.nullable().optional(),
   })
   .refine(
     (cmd) =>
@@ -216,7 +219,8 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
       cmd.neverPropose !== undefined ||
       cmd.readOnly !== undefined ||
       cmd.format !== undefined ||
-      cmd.columns !== undefined,
+      cmd.columns !== undefined ||
+      cmd.view !== undefined,
     { message: 'a save with nothing changed is not a command', path: ['name'] },
   );
 export type SetPanelSettingsCommand = z.infer<typeof setPanelSettingsSchema>;

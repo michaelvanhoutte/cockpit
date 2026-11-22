@@ -55,6 +55,21 @@ import { renderHook } from '@testing-library/react';
  * tests/e2e/panels.test.ts.
  */
 
+/**
+ * A board whose chunk does not arrive, or whose drawing throws: StageBoard is
+ * the real one unless a case says it breaks (`theBoard.breaks`).
+ */
+const theBoard = vi.hoisted(() => ({ breaks: false }));
+vi.mock('../../../src/components/StageBoard', async () => {
+  const actual = await vi.importActual<typeof import('../../../src/components/StageBoard')>('../../../src/components/StageBoard');
+  return {
+    default: (props: React.ComponentProps<typeof actual.default>) => {
+      if (theBoard.breaks) throw new Error('the board did not arrive');
+      return actual.default(props);
+    },
+  };
+});
+
 vi.mock('../../../src/api/queries', async () => {
   const actual = await vi.importActual<typeof import('../../../src/api/queries')>(
     '../../../src/api/queries',
@@ -896,8 +911,9 @@ describe('Panels', () => {
 
         expect(screen.queryByRole('menuitem', { name: new RegExp(`^${gone}`) })).toBeNull();
         // And the count, so they cannot come back under other words: select
-        // all, settings, sort, colour, move to another dashboard, delete.
-        expect(screen.getAllByRole('menuitem')).toHaveLength(6);
+        // all, settings, sort, show as board, colour, move to another dashboard,
+        // delete.
+        expect(screen.getAllByRole('menuitem')).toHaveLength(7);
       },
     );
   });
@@ -3637,6 +3653,26 @@ describe('Dashboards', () => {
       expect(screen.queryByRole('region', { name: hidden })).toBeNull();
     });
 
+    it('draws a board whose Done holds a matching Item finished in the last day, and still hides a list holding only that', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-22T09:00:00.000Z'));
+      try {
+        filterTheDashboard({ text: 'vat' });
+        const finishedVat = { ...anItem(ID(4), 'VAT filed'), completedAt: '2026-11-22T08:00:00.000Z' };
+        aFilteredBoard({
+          panels: [{ ...aPanel('boardy', 'As a board'), view: 'board' }, aPanel('listy', 'As a list'), aPanel('falcon', 'Project Falcon')],
+          items: [...ITEMS, finishedVat],
+          filings: [...FILED, { panelId: 'boardy', itemId: ID(4), position: 0 }, { panelId: 'listy', itemId: ID(4), position: 0 }],
+        });
+
+        await screen.findByRole('region', { name: 'Project Falcon' });
+        expect(screen.getByRole('region', { name: 'As a board' })).toBeTruthy();
+        expect(screen.queryByRole('region', { name: 'As a list' })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('draws a Filter panel only where its own conditions and the Dashboard filter have Items in common', async () => {
       filterTheDashboard({ priorities: ['low'] });
       aFilteredBoard({ panels: [aPanel('falcon', 'Project Falcon'), aFilter('highs', 'The highs', [PRIORITY_HIGH])] });
@@ -5268,6 +5304,60 @@ describe('Panels', () => {
       await user.click(await screen.findByRole('radio', { name: 'None' }));
 
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_colour', payload: { panelId: 'falcon', colour: null } });
+    });
+  });
+
+  describe('a Panel of items or a Filter switches between list and board from its header ("Board view: a Panel can only be a list", issue 1896)', () => {
+    const region = (panel: string) => screen.getByRole('region', { name: panel });
+    const switchOf = (panelName: string) => within(within(region(panelName)).getByRole('group', { name: 'View' }));
+
+    it('says which view it is in and sends the other when it is pressed', async () => {
+      const { user, mutate } = showBoard({ panels: [aPanel('jobs', 'Job search')] });
+      expect(switchOf('Job search').getByRole('button', { name: 'Show Job search as a list' })).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(switchOf('Job search').getByRole('button', { name: 'Show Job search as a board' }));
+
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', view: 'board' } });
+    });
+
+    it('presses the one it is already in without sending anything, and the menu offers the other way', async () => {
+      const { user, mutate } = showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
+      expect(switchOf('Job search').getByRole('button', { name: 'Show Job search as a board' })).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(switchOf('Job search').getByRole('button', { name: 'Show Job search as a board' }));
+      expect(mutate).not.toHaveBeenCalled();
+
+      await choose(user, 'Job search', 'Show as list');
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', view: 'list' } });
+    });
+
+    it('draws the list where the board does not arrive, rather than taking the Dashboard down', async () => {
+      theBoard.breaks = true;
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
+
+        expect(await screen.findByRole('region', { name: 'Job search' })).toBeTruthy();
+        expect(screen.queryByRole('group', { name: 'Job search as a board' })).toBeNull();
+      } finally {
+        theBoard.breaks = false;
+        quiet.mockRestore();
+      }
+    });
+
+    it('says why Select all is unavailable on a board, whose cards are not rows to pick', () => {
+      showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
+
+      openMenu('Job search');
+
+      expect(screen.getByRole('menuitem', { name: /^Select all: Show this panel as a list/ })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('is on a Filter and not on a Panel of text', () => {
+      showBoard({ panels: [{ ...aPanel('due', 'Due soon'), kind: 'filter', filter: { sets: [], groupBy: 'none' } }, aPanelOfText('notes', 'Notes')] });
+
+      expect(within(region('Due soon')).getByRole('group', { name: 'View' })).toBeTruthy();
+      expect(within(region('Notes')).queryByRole('group', { name: 'View' })).toBeNull();
     });
   });
 });
