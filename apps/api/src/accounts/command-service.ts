@@ -28,6 +28,7 @@ import {
   agentRuns,
   associations,
   attachments,
+  boardCards,
   commands,
   connectionFailures,
   connectorAccounts,
@@ -96,8 +97,8 @@ import { applyKeepMyStory, applyProposedStory, applyUseStory } from '../domain/s
 import { captureDay } from '../domain/capture-day.js';
 import {
   applyConversationTurn,
-  applyDropDraft,
   applyStartDraft,
+  decideDropDraft,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
   turnCountsAs,
@@ -3758,8 +3759,30 @@ export function runCommand<N extends CommandName>(
       // names it - an unrecorded one this Item already has is taken over, its
       // status before kept, so a click after one that stopped halfway leaves no
       // second row.
+      //
+      // *Email in a new child…* (issue 1925) first makes the Item - titled as
+      // the Item it is inside, in its Workspace, on no Panel - and puts it
+      // inside, in this one transaction. Only the Workspace's own open Item can
+      // have one made. The Item and its row remember it was made for this draft.
       const cmd = payload as CommandPayload<'start_draft'>;
-      const existing = getItem(db, tenantId, cmd.itemId);
+      const parent = cmd.childOf === undefined ? null : getItem(db, tenantId, cmd.childOf);
+      if (cmd.childOf !== undefined && (!parent || !couldStillBeActedOn(parent) || !parent.workspaceDecided || parent.workspaceId !== cmd.workspaceId)) {
+        throw new ItemNotFoundError(cmd.childOf);
+      }
+      const madeAlready = parent ? getItem(db, tenantId, cmd.itemId) : undefined;
+      const made =
+        parent && !madeAlready
+          ? {
+              ...captureItem(
+                { commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.itemId, message: parent.title, title: parent.title },
+                tenantId,
+              ),
+              // The mail is the Item's only story, and its title the parent's: nothing for Claude's clean-up to propose over.
+              description: null,
+              textsSettledAt: cmd.issuedAt,
+            }
+          : null;
+      const existing = made ?? madeAlready ?? getItem(db, tenantId, cmd.itemId);
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
       const ofTheItem = and(
         eq(itemConversations.tenantId, tenantId),
@@ -3782,11 +3805,16 @@ export function runCommand<N extends CommandName>(
               .get()
           : undefined;
       const keptBefore = replyingIn?.statusBeforeDraft ?? standingIn?.statusBeforeDraft ?? null;
-      const before = keptBefore ?? statusBeforeDraftOf(existing, cmd.replyIn === null);
+      const before = keptBefore ?? statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt } : undefined);
       const updated = applyStartDraft(existing, cmd.issuedAt);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
-        storeItem(tx, tenantId, updated);
+        if (made && parent) {
+          tx.insert(items).values({ ...asStored(updated), status: DEAD_STATUS_VALUE }).run();
+          putInside(tx, tenantId, parent.id, [updated.id], cmd.issuedAt);
+        } else {
+          storeItem(tx, tenantId, updated);
+        }
         if (cmd.replyIn !== null) {
           tx.update(itemConversations)
             .set({ statusBeforeDraft: before, draftId: null, draftLink: null, claudeDraftDigest: null })
@@ -3818,6 +3846,8 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
+      // The new child joins the Items inside its parent, as `add_children` has it.
+      if (made && parent) storyOfItems.add(parent.id);
       break;
     }
     case 'drop_draft': {
@@ -3847,16 +3877,30 @@ export function runCommand<N extends CommandName>(
         applied = false;
         break;
       }
-      const updated = applyDropDraft(existing, before, cmd.issuedAt);
+      // The status put back, or the Item dismissed where it was made for this draft and is still as it was made (issue 1925).
+      // A new draft started in the same Item (`keepItem`) is the person going on with it, so it is kept.
+      const decided = decideDropDraft(existing, cmd.keepItem ? { ...before, madeForThisDraft: false } : before, cmd.issuedAt, {
+        onAPanel: panelsHeldBy(db, tenantId, [cmd.itemId]).length > 0,
+        onAWhiteboard: db.select({ id: boardCards.id }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.itemId, cmd.itemId), isNull(boardCards.deletedAt))).get() !== undefined,
+        holdsItems: itemChildrenHeldBy(db, tenantId, [cmd.itemId]).length > 0,
+        hasAttachments: db.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, cmd.itemId))).get() !== undefined,
+      });
+      const updated = decided?.item ?? null;
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
         if (updated) {
           storeItem(tx, tenantId, updated);
+          if (decided?.kind === 'dismiss') {
+            // As `set_dismissed` has it: what the Item held that is in the Inbox leaves with it.
+            keepNoCardInTheInbox(tx, tenantId, [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], takeCardsOff || fromTheSource, updated.deletedAt!);
+            endTheOpenRun(tx, tenantId, cmd.itemId, cmd.issuedAt);
+          }
         }
         if (before.opened) tx.delete(itemConversations).where(where).run();
         else tx.update(itemConversations).set({ draftId: null, draftLink: null, claudeDraftDigest: null, statusBeforeDraft: null }).where(where).run();
         tx.insert(commands).values(commandRow).run();
       });
+      if (decided?.kind === 'dismiss') for (const parentId of itemParentsHolding(db, tenantId, [cmd.itemId])) storyOfItems.add(parentId);
       break;
     }
     case 'set_repeat': {

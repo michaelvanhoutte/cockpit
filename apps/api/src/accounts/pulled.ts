@@ -749,14 +749,14 @@ export function reportPulledDraftGone(
   draft: { conversationId: string; draftId: string },
   commandId: string,
   at: string,
-): 'dropped' | 'not waited on' | 'disconnected' {
+): { answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] } {
   const holds = runHolds(db, accountName, sourceAccountId, runId);
-  if (!holds) return 'disconnected';
+  if (!holds) return { answer: 'disconnected', rewriteStoryOf: [] };
   const waiting = followedBy(db, accountName, holds, draft.conversationId)
     .all()
     .find((row) => row.draftId === draft.draftId);
-  if (!waiting) return 'not waited on';
-  runCommand(
+  if (!waiting) return { answer: 'not waited on', rewriteStoryOf: [] };
+  const dropped = runCommand(
     db,
     accountName,
     'drop_draft',
@@ -772,7 +772,8 @@ export function reportPulledDraftGone(
     },
     { fromTheSource: true },
   );
-  return 'dropped';
+  // An Item made for the draft is dismissed with it, which leaves its parent: the parents whose story is Claude's to write again.
+  return { answer: 'dropped', rewriteStoryOf: dropped.rewriteStoryOf ?? [] };
 }
 
 /** The links checked for an Item no connection to a mailbox brought in (`followedBy`). */

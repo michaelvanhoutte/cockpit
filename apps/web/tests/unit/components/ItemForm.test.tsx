@@ -3544,6 +3544,68 @@ describe('Item editing', () => {
   });
 
   /**
+   * "Email in a new child…: right-click an Item to start a mail in a child of
+   * its own, made with the draft and gone if the draft is" (issue 1925): the
+   * form's button beside Email… or Reply….
+   */
+  describe('Email in a new child… on the form sits beside Email… or Reply…, and asks for the draft in a child', () => {
+    const WORK = { sourceAccountId: 'sa-work', connectorId: 'gmail', name: 'michael@work.example' };
+    const FOLLOWING: Conversation = {
+      itemId: 'item-1',
+      source: 'gmail',
+      conversationId: 't-1',
+      link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-1',
+      lastBy: 'them',
+      lastFrom: 'Steven Noels',
+      lastAt: '2026-11-04T09:00:00.000Z',
+      lastExcerpt: 'Thursday is tricky, how about Friday?',
+      messageCount: 4,
+      startedAt: '2026-11-04T09:00:00.000Z',
+      withWhom: 'steven@noels.be',
+    };
+
+    beforeEach(() => {
+      vi.mocked(makeADraft).mockReset();
+      vi.mocked(makeADraft).mockReturnValue(new Promise<string>(() => undefined));
+      vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, opener: {}, close: vi.fn() } as unknown as Window);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      localStorage.clear();
+    });
+
+    it('is shown beside Email… on an Item following nothing, and asks the mailbox for the draft in a new child of the Item', async () => {
+      held.mailboxes = [WORK];
+      const user = await theForm();
+
+      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Email in a new child…' }));
+
+      await waitFor(() =>
+        expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work', inNewChild: true })),
+      );
+    });
+
+    it('is shown beside Reply… on an Item following a conversation', async () => {
+      held.mailboxes = [WORK];
+      held.conversations = [FOLLOWING];
+      await theForm();
+
+      expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Email in a new child…' })).toBeVisible();
+    });
+
+    it('is not shown on an Item no Workspace holds yet, which has none to make a child in', async () => {
+      held.mailboxes = [WORK];
+      await theForm(anItem({ workspaceDecided: false }));
+
+      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
+    });
+  });
+
+  /**
    * "Capture append: add to the Item you just captured with an Add to this
    * button" (issue 1640): the additions arrive in the Workspace's snapshot,
    * which is what lets fifty be listed without a read of their own.
@@ -4987,7 +5049,7 @@ describe('Item editing', () => {
       startedAt: '2026-11-04T09:00:00.000Z',
       withWhom: 'steven@noels.be',
     });
-    const NAMES = ['Wait for reply…', 'Email…', 'Reply…', '+ Attach', 'Split…'];
+    const NAMES = ['Wait for reply…', 'Email…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…'];
     /** The buttons of the fields line or chips row that are about mail, attaching or splitting, in the order drawn. */
     const onTheLine = async () => {
       const fields = within(await screen.findByRole('group', { name: 'Fields' }));
@@ -5011,7 +5073,7 @@ describe('Item editing', () => {
       await theForm();
       await screen.findByRole('button', { name: 'Email…' });
 
-      expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', '+ Attach', 'Split…']);
+      expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', 'Email in a new child…', '+ Attach', 'Split…']);
       const attach = screen.getByRole('button', { name: '+ Attach' });
       for (const name of ['Email…', 'Split…']) {
         expect(screen.getByRole('button', { name })).toHaveClass(...attach.className.split(' ').filter(Boolean));
@@ -5024,7 +5086,7 @@ describe('Item editing', () => {
       await theForm();
       await screen.findByRole('button', { name: 'Reply…' });
 
-      expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', '+ Attach', 'Split…']);
+      expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…']);
       const section = within(screen.getByRole('region', { name: 'Conversation' }));
       expect(section.getByRole('link', { name: 'Open the latest email in Gmail' })).toBeVisible();
       expect(section.queryByRole('button', { name: /Reply|Email/ })).toBeNull();
@@ -5087,6 +5149,7 @@ describe('Item editing', () => {
 
       await waitFor(() => expect(screen.getByRole('button', { name: '+ Attach' })).toBeDisabled());
       expect(screen.getByRole('button', { name: 'Email…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Email in a new child…' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled();
       letItLand?.();
       await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
@@ -5156,6 +5219,7 @@ describe('Item editing', () => {
         expect(await screen.findByText(/Draft started/)).toBeInTheDocument();
         // The conversation says so in the button's place; a second press would be dropped.
         expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
       });
     });
 
@@ -5187,6 +5251,7 @@ describe('Item editing', () => {
 
           await waitFor(() => expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled());
           expect(section.getByRole('button', { name: 'Reply…' })).toBeDisabled();
+          expect(section.getByRole('button', { name: 'Email in a new child…' })).toBeDisabled();
           letItLand?.();
         });
       } finally {
@@ -5201,7 +5266,7 @@ describe('Item editing', () => {
         await atPhoneWidth(390, async () => {
           await theEditingPhonePage();
 
-          expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', '+ Attach', 'Split…']);
+          expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', 'Email in a new child…', '+ Attach', 'Split…']);
           const attach = screen.getByRole('button', { name: '+ Attach' });
           expect(attach).toHaveClass('h-9');
           for (const name of ['Email…', 'Split…']) {
@@ -5216,7 +5281,7 @@ describe('Item editing', () => {
         await atPhoneWidth(390, async () => {
           await theEditingPhonePage();
 
-          expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', '+ Attach', 'Split…']);
+          expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…']);
           expect(within(screen.getByRole('region', { name: 'Conversation' })).queryByRole('button', { name: /Reply/ })).toBeNull();
         });
       });
@@ -5229,7 +5294,9 @@ describe('Item editing', () => {
 
           expect(screen.queryByRole('group', { name: 'Fields' })).toBeNull();
           expect(await screen.findByRole('button', { name: 'Split…' })).toBeInTheDocument();
-          expect(await within(screen.getByRole('region', { name: 'Conversation' })).findByRole('button', { name: 'Reply…' })).toBeInTheDocument();
+          const section = within(screen.getByRole('region', { name: 'Conversation' }));
+          expect(await section.findByRole('button', { name: 'Reply…' })).toBeInTheDocument();
+          expect(section.getByRole('button', { name: 'Email in a new child…' })).toBeInTheDocument();
         });
       });
 

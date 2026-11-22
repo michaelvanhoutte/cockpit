@@ -32,7 +32,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
 import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
-import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { momentDayMonthLabel, momentWeekdayDayLabel } from '../dateFormat';
 import { pickName, statusLines, tickedPick } from '../statusChoices';
@@ -144,7 +144,7 @@ export function ItemRow({
   card = false,
 }: {
   /**
-   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame, and the drag that moves it between columns, are the board's, so the row draws no rule under itself, is not itself dragged, and tightens its padding to sit in the frame.
+   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame is the board's, so the row draws no rule under itself and tightens its padding to sit in it. It is dragged as a row is ("Board view: a card only drags between its own board's columns", issue 1930), and the board's columns take what is dropped on them.
    */
   card?: boolean;
   /**
@@ -420,6 +420,10 @@ export function ItemRow({
   const emailEntry = emailEntryFor(conversation, mailboxes, lastMailboxIn(workspaceId));
   const emailWith = (mailbox: Mailbox) => {
     void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), followed: conversation, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
+  };
+  /** *Email in a new child…* (issue 1925): the same mailboxes, a new conversation in a child of this Item, whatever it follows. */
+  const emailInANewChildWith = (mailbox: Mailbox) => {
+    void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), inNewChild: true, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
   /** Whether this is a desk-width screen (768px and up): where the Status submenu has room beside the menu, and the row's phone layout's switch (`onAPhone`). Watched, so a window resized under an open menu is answered. */
   const roomBesideTheMenu = useRoomForTheInbox();
@@ -1117,31 +1121,38 @@ export function ItemRow({
         // Email… or Reply… (issue 1708): one mailbox is used as it is; several
         // are asked between, the last used first. The draft opens in a tab the
         // choice itself opens, so no pop-up blocker refuses it.
-        emailEntry &&
-          (emailEntry.mailboxes.length === 1 ? (
-            <M.Item key="email" className={menuItemClass} onSelect={() => emailWith(emailEntry.mailboxes[0]!)}>
-              {emailEntry.label}
-            </M.Item>
-          ) : (
-            <M.Sub key="email">
-              <M.SubTrigger className={subTriggerClass}>
-                <span>{emailEntry.label}</span>
-                <span aria-hidden="true" className="text-xs text-ink-faint">
-                  ▸
-                </span>
-              </M.SubTrigger>
-              <M.Portal>
-                <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
-                  <div className={fromHeadingClass}>From</div>
-                  {emailEntry.mailboxes.map((mailbox) => (
-                    <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => emailWith(mailbox)}>
-                      <MailboxChoice mailbox={mailbox} names={sourceNames} />
-                    </M.Item>
-                  ))}
-                </M.SubContent>
-              </M.Portal>
-            </M.Sub>
-          )),
+        ...(emailEntry
+          ? [
+              [`email`, emailEntry.label, emailWith],
+              // A child is made inside an Item of a Workspace: one the Inbox has not placed in any has none to make it in.
+              ...(undecided ? [] : [[`email-in-a-new-child`, EMAIL_IN_A_NEW_CHILD, emailInANewChildWith]]),
+            ].map(([key, label, onEmail]) =>
+              emailEntry.mailboxes.length === 1 ? (
+                <M.Item key={key as string} className={menuItemClass} onSelect={() => (onEmail as (mailbox: Mailbox) => void)(emailEntry.mailboxes[0]!)}>
+                  {label as string}
+                </M.Item>
+              ) : (
+                <M.Sub key={key as string}>
+                  <M.SubTrigger className={subTriggerClass}>
+                    <span>{label as string}</span>
+                    <span aria-hidden="true" className="text-xs text-ink-faint">
+                      ▸
+                    </span>
+                  </M.SubTrigger>
+                  <M.Portal>
+                    <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
+                      <div className={fromHeadingClass}>From</div>
+                      {emailEntry.mailboxes.map((mailbox) => (
+                        <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => (onEmail as (mailbox: Mailbox) => void)(mailbox)}>
+                          <MailboxChoice mailbox={mailbox} names={sourceNames} />
+                        </M.Item>
+                      ))}
+                    </M.SubContent>
+                  </M.Portal>
+                </M.Sub>
+              ),
+            )
+          : []),
         <M.Item key="wait" className={menuItemClass} onSelect={askToWait}>
           {waiting ? 'Wait again…' : 'Wait for reply…'}
         </M.Item>,
@@ -1245,7 +1256,7 @@ export function ItemRow({
       // drag across the text a move rather than a selection, which is the trade
       // this gesture is - and the reason there is no drag on touch at all,
       // where the same movement is a swipe.
-      draggable={!card}
+      draggable
       // Picks the row out, from anywhere on it: a plain click picks it alone,
       // replacing any selection, and ctrl/cmd or shift add to one ("Pick a row
       // with a plain click, and keep a single pick's own actions", issue 1236,
@@ -1432,8 +1443,6 @@ export function ItemRow({
         if (selecting?.held && !selecting.revealed && !selecting.picked) selecting.onPickAlone();
       }}
       onDragStart={(event) => {
-        // A card is dragged by the board's frame alone, and a drag that starts on a link inside it reaches here first.
-        if (card) return;
         event.dataTransfer.setData(ITEM_BEING_DRAGGED, item.id);
         // Its own type *and* text, because Firefox starts no drag at all
         // without something it recognises on the transfer.
@@ -1453,7 +1462,7 @@ export function ItemRow({
         if (selecting?.held && !selecting.picked) setTimeout(selecting.onEndSelection, 0);
         if (carrying) underThePointer(event.dataTransfer, carrying.ids.length);
       }}
-      onDragEnd={card ? undefined : dragEnded}
+      onDragEnd={dragEnded}
       // `touch-action: pan-y` leaves vertical scrolling to the browser and
       // gives this the horizontal component. `select-none` stops a long press
       // turning the row into selected text mid-swipe, and is
