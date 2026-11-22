@@ -144,7 +144,7 @@ export function ItemRow({
   card = false,
 }: {
   /**
-   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame, and the drag that moves it between columns, are the board's, so the row draws no rule under itself, is not itself dragged, and tightens its padding to sit in the frame.
+   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame is the board's, so the row draws no rule under itself and tightens its padding to sit in it. It is dragged as a row is ("Board view: a card only drags between its own board's columns", issue 1930), and the board's columns take what is dropped on them.
    */
   card?: boolean;
   /**
@@ -1245,7 +1245,7 @@ export function ItemRow({
       // drag across the text a move rather than a selection, which is the trade
       // this gesture is - and the reason there is no drag on touch at all,
       // where the same movement is a swipe.
-      draggable={!card}
+      draggable
       // Picks the row out, from anywhere on it: a plain click picks it alone,
       // replacing any selection, and ctrl/cmd or shift add to one ("Pick a row
       // with a plain click, and keep a single pick's own actions", issue 1236,
@@ -1432,8 +1432,6 @@ export function ItemRow({
         if (selecting?.held && !selecting.revealed && !selecting.picked) selecting.onPickAlone();
       }}
       onDragStart={(event) => {
-        // A card is dragged by the board's frame alone, and a drag that starts on a link inside it reaches here first.
-        if (card) return;
         event.dataTransfer.setData(ITEM_BEING_DRAGGED, item.id);
         // Its own type *and* text, because Firefox starts no drag at all
         // without something it recognises on the transfer.
@@ -1453,7 +1451,7 @@ export function ItemRow({
         if (selecting?.held && !selecting.picked) setTimeout(selecting.onEndSelection, 0);
         if (carrying) underThePointer(event.dataTransfer, carrying.ids.length);
       }}
-      onDragEnd={card ? undefined : dragEnded}
+      onDragEnd={dragEnded}
       // `touch-action: pan-y` leaves vertical scrolling to the browser and
       // gives this the horizontal component. `select-none` stops a long press
       // turning the row into selected text mid-swipe, and is
