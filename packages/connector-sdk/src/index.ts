@@ -439,6 +439,13 @@ export interface ConversationTurn extends ConversationMessage {
   link?: string;
   /** As `ConversationRead.othersOnIt`, as this message shows it. Absent is yes. */
   othersOnIt?: boolean;
+  /**
+   * The message's subject, cut as a title is, from what the connector already
+   * read of it - never an extra request ("Email in a new child…", issue 1926).
+   * The host titles a child made for a draft with it once your message is
+   * read. Absent, or empty, where the source gives none: nothing is retitled.
+   */
+  subject?: string;
 }
 
 /**

@@ -117,6 +117,19 @@ export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string
 }
 
 /**
+ * The sent email's subject as the title of an Item *Email in a new child…* made
+ * for this draft (issue 1926), or null where the title stays: no subject, the
+ * Item was not made for the draft, or the person renamed it since. The source's
+ * word and not the person's: only the title changes, and neither the texts'
+ * settling nor a text correction is written.
+ */
+export function madeChildTitledBy(item: Item, before: StatusBeforeDraft | null, subject: string | undefined): string | null {
+  if (!before?.madeForThisDraft || item.title !== before.madeWithTitle) return null;
+  const title = (subject ?? '').trim();
+  return title && title !== item.title ? title : null;
+}
+
+/**
  * What a draft never made, or deleted unsent, does to the Item: put its status
  * back (`applyDropDraft`), or - where the Item was made for this draft
  * ("Email in a new child…", issue 1925) and nobody has touched it since -

@@ -5,6 +5,7 @@ import {
   applyDropDraft,
   applyStartDraft,
   decideDropDraft,
+  madeChildTitledBy,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
   turnCountsAs,
@@ -306,6 +307,28 @@ describe('Triage', () => {
       const { before, drafting } = madeFor();
 
       expect(decideDropDraft({ ...drafting, ...change }, before, DROPPED, UNTOUCHED)).toBeNull();
+    });
+
+    it.each([
+      { situation: 'a subject differing from the title', title: 'Acme', subject: 'Re: planning gesprek', is: 'Re: planning gesprek' },
+      { situation: 'a subject with spaces round it', title: 'Acme', subject: '  Re: planning  ', is: 'Re: planning' },
+      { situation: 'the subject the child was made with', title: 'Acme', subject: 'Acme', is: null },
+      { situation: 'an empty subject', title: 'Acme', subject: '', is: null },
+      { situation: 'a subject of blanks', title: 'Acme', subject: '   ', is: null },
+      { situation: 'no subject', title: 'Acme', subject: undefined, is: null },
+      { situation: 'a child renamed since it was made', title: 'Acme: contract', subject: 'Re: planning gesprek', is: null },
+    ])('titles the child made for the draft with the sent subject: $situation gives $is', ({ title, subject, is }) => {
+      const { before, drafting } = madeFor('Acme');
+
+      expect(madeChildTitledBy({ ...drafting, title }, before, subject)).toBe(is);
+    });
+
+    it('never titles an Item that was not made for the draft, or one with nothing kept', () => {
+      const item = anItem({ title: 'Acme' });
+      const emailed = statusBeforeDraftIn(statusBeforeDraftOf(item, true))!;
+
+      expect(madeChildTitledBy(item, emailed, 'Re: planning gesprek')).toBeNull();
+      expect(madeChildTitledBy(item, null, 'Re: planning gesprek')).toBeNull();
     });
 
     it('reads a status kept by a Worker from before it as not made for the draft', () => {

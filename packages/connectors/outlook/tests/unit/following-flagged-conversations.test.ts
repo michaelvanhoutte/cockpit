@@ -156,9 +156,26 @@ describe('Triage', () => {
       // Each with where Outlook shows it, which Open then goes to as the newest (issue 1720).
       const link = (id: string) => `https://outlook.office365.com/owa/?ItemID=${id}&exvsurl=1&viewmodel=ReadMessageItem`;
       expect(next.turns).toEqual([
-        { conversationId: 'c-1', messageId: 'm-2', by: 'them', from: 'Pieter Claes', at: '2026-10-09T12:10:00.000Z', excerpt: 'Friday suits me.', link: link('m-2'), othersOnIt: true },
-        { conversationId: 'c-1', messageId: 'm-3', by: 'you', from: 'Anna', at: '2026-10-09T12:30:00.000Z', excerpt: 'Great.', link: link('m-3'), othersOnIt: true },
+        { conversationId: 'c-1', messageId: 'm-2', by: 'them', from: 'Pieter Claes', at: '2026-10-09T12:10:00.000Z', excerpt: 'Friday suits me.', link: link('m-2'), othersOnIt: true, subject: 'About m-2' },
+        { conversationId: 'c-1', messageId: 'm-3', by: 'you', from: 'Anna', at: '2026-10-09T12:30:00.000Z', excerpt: 'Great.', link: link('m-3'), othersOnIt: true, subject: 'About m-3' },
       ]);
+    });
+
+    it('gives each turn its message’s subject, cut as a title is, asked in the fields the read already asks for and by no request of its own', async () => {
+      const { world, host } = await aFollowedConversation();
+      world.arrives('m-2', { conversation: 'c-1', folder: SENT_ITEMS_ID, from: ANNA, receivedAt: '2026-10-09T12:10:00Z', subject: 'Re: planning gesprek' });
+      world.arrives('m-3', { conversation: 'c-1', folder: SENT_ITEMS_ID, from: ANNA, receivedAt: '2026-10-09T12:20:00Z', subject: 'y'.repeat(250) });
+      world.arrives('m-4', { conversation: 'c-1', folder: SENT_ITEMS_ID, from: ANNA, receivedAt: '2026-10-09T12:30:00Z', subject: '' });
+      world.forget();
+
+      const next = host.next();
+      await world.connector().sync(next);
+
+      expect(next.turns.map((turn) => turn.subject)).toEqual(['Re: planning gesprek', 'y'.repeat(200), undefined]);
+      expect(next.turns[2]).not.toHaveProperty('subject');
+      expect(world.receivedReads()).toHaveLength(1);
+      expect(world.receivedReads()[0]).toContain('subject');
+      expect(world.readsInFull()).toEqual([]);
     });
 
     it('reports your alias’s copy of a later mail of yours as yours, with whoever else it names, learning your address from an earlier read', async () => {

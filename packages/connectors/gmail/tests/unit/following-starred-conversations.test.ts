@@ -266,6 +266,35 @@ describe('Capture', () => {
       expect(next.turns).toEqual([expect.objectContaining({ by, from })]);
     });
 
+    it('gives each turn the subject of the message it is, cut as a title is, and none where the message has none', async () => {
+      const { world, host } = await followed();
+      const sent = world.replies('t-1', [], { sent: true, subject: 'Re: planning gesprek' });
+      const long = world.replies('t-1', [], { sent: true, subject: `${'x'.repeat(250)}` });
+      const none = world.replies('t-1', [], { sent: true });
+      const blank = world.replies('t-1', [], { sent: true, subject: '   ' });
+      world.forget();
+
+      const next = await checked(world, host);
+
+      const by = (id: string) => next.turns.find((turn) => turn.messageId === id)!;
+      expect(by(sent).subject).toBe('Re: planning gesprek');
+      expect(by(long).subject).toBe('x'.repeat(200));
+      expect(by(none)).not.toHaveProperty('subject');
+      expect(by(blank)).not.toHaveProperty('subject');
+    });
+
+    it('reads the subject from the message it already reads: three turns cost three message reads and no other', async () => {
+      const { world, host } = await followed();
+      const replies = [1, 2, 3].map((n) => world.replies('t-1', [], { sent: true, subject: `Re: ${n}` }));
+      world.forget();
+
+      const next = await checked(world, host);
+
+      expect(next.turns.map((turn) => turn.subject)).toEqual(['Re: 1', 'Re: 2', 'Re: 3']);
+      expect(world.emailReads()).toEqual(replies);
+      expect(world.readsInFull()).toEqual([]);
+    });
+
     it('reports no turn for a draft being written in the conversation', async () => {
       const { world, host } = await followed();
       world.drafts('t-1');
