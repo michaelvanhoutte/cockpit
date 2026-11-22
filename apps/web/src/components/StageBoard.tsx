@@ -53,7 +53,7 @@ import { useUndo } from '../undo';
  * columns as tabs with their counts, the chosen tab's cards under them. That is
  * every board on a screen under 768 px and any whose Panel is under the width
  * its columns need - a column is never drawn under about 160 px. At a desk a
- * card is dragged onto a tab; on a phone, which has no drag, it is moved with
+ * card is dragged onto a tab; on a phone or any touch screen, which has no drag, it is moved with
  * *Status* on the card (`StatusSheet`). The tab chosen is remembered for the
  * Panel on this device (`boardTab.ts`).
  */
@@ -136,6 +136,10 @@ export default function StageBoard({
   const [moving, setMoving] = useState<string | null>(null);
   /** The sheet's card and its column, read from the board as it is now, so a card moved elsewhere while the sheet is open is ticked where it stands. */
   const movingCard = moving === null ? undefined : columns.flatMap((one) => one.cards.map((card) => ({ item: card.item, column: one }))).find((one) => one.item.id === moving);
+  useEffect(() => {
+    // A card gone from the board closes its sheet, rather than leaving it to open again if the card comes back.
+    if (moving !== null && !movingCard) setMoving(null);
+  }, [moving, movingCard]);
   const [waitAsked, setWaitAsked] = useState<Item | null>(null);
   const openedFrom = useRef<HTMLElement | null>(null);
   const tabs = useRef<HTMLDivElement | null>(null);
@@ -155,7 +159,7 @@ export default function StageBoard({
     itemId,
   });
 
-  /** A card dropped on a column other than its own, or given a Status on a phone: the change that choice means. */
+  /** A card dropped on a column other than its own, or given a Status where there is no drag: the change that choice means. */
   const moveTo = (item: Item, pick: StatusPick, name: string) => {
     const from: StatusState = {
       status: itemStatus(item),
@@ -395,7 +399,7 @@ export default function StageBoard({
                   } ${over?.key === column.key && over.at === null ? 'bg-accent-tint outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
                 >
                   {column.name}
-                  {column.cards.length > 0 && <span className={`ml-1 font-normal text-ink-faint ${onAPhone ? 'text-xs' : ''}`}>{column.cards.length}</span>}
+                  {column.cards.length > 0 && <span className={`pointer-events-none ml-1 font-normal text-ink-faint ${onAPhone ? 'text-xs' : ''}`}>{column.cards.length}</span>}
                 </button>
               );
             })}
@@ -492,9 +496,9 @@ function Card({
   card: BoardCard;
   panelId: string;
   done: boolean;
-  /** Drawn for a thumb: larger, not dragged, and with the *Status* button that moves it. */
+  /** Drawn for a thumb: larger. */
   phone: boolean;
-  /** Not dragged: it has the *Status* button that moves it instead. */
+  /** On a touch screen, which has no drag: it has the *Status* button that moves it. */
   noDrag: boolean;
   lineAbove: boolean;
   /** Opens the card's Status sheet, handed the button that asked so focus can come back to it. */
@@ -512,7 +516,7 @@ function Card({
       {lineAbove && <li aria-hidden="true" className="-mb-1 h-0.5 shrink-0 rounded bg-accent" />}
       <li
         data-card={item.id}
-        draggable={!noDrag}
+        draggable={!phone}
         onDragStart={(event) => {
           inTheAir = { itemId: item.id, panelId };
           event.dataTransfer.setData(CARD_BEING_DRAGGED, item.id);
@@ -522,7 +526,7 @@ function Card({
         onDragEnd={() => {
           onDragEnd();
         }}
-        className={`flex flex-col shadow-sm ring-1 ring-shade/10 bg-surface ${phone ? 'gap-2 rounded-lg px-3.5 py-3' : 'gap-1.5 rounded-md px-2.5 py-2'} ${noDrag ? '' : 'cursor-grab'} ${done ? 'opacity-70' : ''}`}
+        className={`flex flex-col shadow-sm ring-1 ring-shade/10 bg-surface ${phone ? 'gap-2 rounded-lg px-3.5 py-3' : 'gap-1.5 rounded-md px-2.5 py-2'} ${phone ? '' : 'cursor-grab'} ${done ? 'opacity-70' : ''}`}
       >
         {has && <p className="text-[11px] font-medium text-over-ink">{has}</p>}
         <div className="flex items-start justify-between gap-2">
@@ -538,7 +542,7 @@ function Card({
               type="button"
               aria-label={`Status of ${itemLabel(item)}`}
               onClick={(event) => onStatus(event.currentTarget)}
-              className="-mr-2 -mt-2 flex size-11 shrink-0 items-center justify-center rounded-md text-ink-soft focus-visible:outline-2 focus-visible:outline-accent"
+              className={`flex shrink-0 ${phone ? '-mr-2 -mt-2 size-11' : '-mr-1.5 -mt-1.5 size-10'} items-center justify-center rounded-md text-ink-soft focus-visible:outline-2 focus-visible:outline-accent`}
             >
               <span aria-hidden="true" className="text-lg leading-none">⋯</span>
             </button>
