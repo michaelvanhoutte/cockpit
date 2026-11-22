@@ -25,6 +25,7 @@ import { useOpenItem } from '../itemForm';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { browserStore } from '../lastVisited';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
+import { useCoarsePointer } from '../selection';
 import { statusLines } from '../statusChoices';
 import { useUnfolded } from '../unfoldedParents';
 import { StatusSheet } from './StatusSheet';
@@ -123,13 +124,18 @@ export default function StageBoard({
   const onAPhone = useScreenWidth() < ROOM_FOR_THE_INBOX_PX;
   /** One column at a time: on a phone whatever the Panel's width, and at a desk where the columns do not fit. */
   const oneAtATime = onAPhone || (width !== null && width < needs);
+  /** No drag to move a card with: a phone, and a finger on a screen wide enough for a desk (a tablet). */
+  const coarse = useCoarsePointer();
+  const noDrag = onAPhone || coarse;
   const reorderable = !sorted && !gathered;
 
   /** The tab chosen for this Panel on this device, which names no column once its stage is deleted, or once Unsupported has emptied. */
   const [chosen, choose] = useState(() => readBoardTab(browserStore(), panel.id));
   const active = columns.find((one) => one.key === chosen) ?? columns[0]!;
   /** The card whose Status sheet, or whose wait question, is open. */
-  const [moving, setMoving] = useState<{ item: Item; column: BoardColumn } | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
+  /** The sheet's card and its column, read from the board as it is now, so a card moved elsewhere while the sheet is open is ticked where it stands. */
+  const movingCard = moving === null ? undefined : columns.flatMap((one) => one.cards.map((card) => ({ item: card.item, column: one }))).find((one) => one.item.id === moving);
   const [waitAsked, setWaitAsked] = useState<Item | null>(null);
   const openedFrom = useRef<HTMLElement | null>(null);
   const tabs = useRef<HTMLDivElement | null>(null);
@@ -307,10 +313,11 @@ export default function StageBoard({
             panelId={panel.id}
             done={column.kind === 'done'}
             phone={onAPhone}
+            noDrag={noDrag}
             lineAbove={over?.key === column.key && over.at === gapBefore(column, at)}
             onStatus={(from) => {
               openedFrom.current = from;
-              setMoving({ item: card.item, column });
+              setMoving(card.item.id);
             }}
             onDragEnd={() => {
               inTheAir = null;
@@ -373,7 +380,9 @@ export default function StageBoard({
                   onClick={() => pick(column.key)}
                   onKeyDown={tabKey}
                   onDragOver={(event) => overTab(column, event)}
-                  onDragLeave={() => setOver((now) => (now?.key === column.key ? null : now))}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === column.key ? null : now));
+                  }}
                   onDrop={(event) => dropOnTab(column, event)}
                   className={`-mb-px shrink-0 whitespace-nowrap border-b-2 font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
                     onAPhone ? 'min-h-11 px-2.5 py-2.5 text-sm' : 'px-2 py-1.5 text-xs'
@@ -404,7 +413,7 @@ export default function StageBoard({
             className={`flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over?.key === active.key && over.at === null ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
           >
             {cardsOf(active)}
-            {!onAPhone && active.cards.length > 0 && columns.length > 1 && (
+            {!noDrag && active.cards.length > 0 && columns.length > 1 && (
               <p className="shrink-0 px-0.5 text-[11px] text-ink-faint">Drag a card onto a tab to move it to that stage.</p>
             )}
           </section>
@@ -438,18 +447,18 @@ export default function StageBoard({
           ))}
         </div>
       )}
-      {moving && (
+      {movingCard && (
         <StatusSheet
-          title={itemLabel(moving.item)}
+          title={itemLabel(movingCard.item)}
           lines={statusLines(sheetGroups)}
-          standsAt={pickForColumn(moving.column)}
-          waiting={moving.item.waitingSince !== null}
-          onPick={(chosenPick, name) => moveTo(moving.item, chosenPick, name)}
+          standsAt={pickForColumn(movingCard.column)}
+          waiting={movingCard.item.waitingSince !== null}
+          onPick={(chosenPick, name) => moveTo(movingCard.item, chosenPick, name)}
           onWait={() => {
-            setWaitAsked(moving.item);
+            setWaitAsked(movingCard.item);
             setMoving(null);
           }}
-          onStopWaiting={() => stopWaiting(moving.item)}
+          onStopWaiting={() => stopWaiting(movingCard.item)}
           onClose={() => {
             setMoving(null);
             openedFrom.current?.focus();
@@ -475,6 +484,7 @@ function Card({
   panelId,
   done,
   phone,
+  noDrag,
   lineAbove,
   onStatus,
   onDragEnd,
@@ -484,6 +494,8 @@ function Card({
   done: boolean;
   /** Drawn for a thumb: larger, not dragged, and with the *Status* button that moves it. */
   phone: boolean;
+  /** Not dragged: it has the *Status* button that moves it instead. */
+  noDrag: boolean;
   lineAbove: boolean;
   /** Opens the card's Status sheet, handed the button that asked so focus can come back to it. */
   onStatus: (from: HTMLElement) => void;
@@ -500,7 +512,7 @@ function Card({
       {lineAbove && <li aria-hidden="true" className="-mb-1 h-0.5 shrink-0 rounded bg-accent" />}
       <li
         data-card={item.id}
-        draggable={!phone}
+        draggable={!noDrag}
         onDragStart={(event) => {
           inTheAir = { itemId: item.id, panelId };
           event.dataTransfer.setData(CARD_BEING_DRAGGED, item.id);
@@ -510,7 +522,7 @@ function Card({
         onDragEnd={() => {
           onDragEnd();
         }}
-        className={`flex flex-col shadow-sm ring-1 ring-shade/10 bg-surface ${phone ? 'gap-2 rounded-lg px-3.5 py-3' : 'cursor-grab gap-1.5 rounded-md px-2.5 py-2'} ${done ? 'opacity-70' : ''}`}
+        className={`flex flex-col shadow-sm ring-1 ring-shade/10 bg-surface ${phone ? 'gap-2 rounded-lg px-3.5 py-3' : 'gap-1.5 rounded-md px-2.5 py-2'} ${noDrag ? '' : 'cursor-grab'} ${done ? 'opacity-70' : ''}`}
       >
         {has && <p className="text-[11px] font-medium text-over-ink">{has}</p>}
         <div className="flex items-start justify-between gap-2">
@@ -521,7 +533,7 @@ function Card({
           >
             {itemLabel(item)}
           </button>
-          {phone && (
+          {noDrag && (
             <button
               type="button"
               aria-label={`Status of ${itemLabel(item)}`}

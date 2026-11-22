@@ -2346,6 +2346,41 @@ test.describe('Panels', () => {
   });
   /**
    * "Board view: a board in a narrow Panel or on a phone has no room for its
+   * columns" (issue 1897), at a desk: a Panel too narrow for its columns draws
+   * them as tabs and a real drag onto a tab moves the card. Desktop only: a
+   * phone's walk is below.
+   */
+  test.describe('at a desk a board too narrow for its columns draws tabs, and a card dragged onto a tab is moved to it', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
+
+    test('drags a card from the To do tab onto Interview, and the counts change', async ({ page, isMobile }) => {
+      // Narrow enough that six columns of at least 160 px do not fit beside the Inbox, and wide enough to be a desk.
+      await page.setViewportSize({ width: 800, height: 900 });
+      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
+      await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Screening', 'Interview', 'Offer'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [title]);
+      });
+      const region = page.getByRole('region', { name: jobs });
+      const tab = (stage: string) => region.getByRole('tab', { name: new RegExp(`^${stage}`) });
+
+      await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
+      await expect(tab('To do')).toHaveText('To do1');
+      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+
+      const started = answerTo(page, 'set_started');
+      await region.getByRole('button', { name: title, exact: true }).dragTo(tab('Interview'));
+      expect((await started).status()).toBe(200);
+      await expect(tab('To do')).toHaveText('To do');
+      await expect(tab('Interview')).toHaveText('Interview1');
+      await expect(region.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+    });
+  });
+
+  /**
+   * "Board view: a board in a narrow Panel or on a phone has no room for its
    * columns" (issue 1897). What each width draws and what a tab or a sheet
    * choice sends is F1 (StageBoard.test.tsx); what is only true here is that a
    * phone draws the tabs, the sheet moves a card in a real browser, and the tab

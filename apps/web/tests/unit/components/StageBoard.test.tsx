@@ -444,6 +444,22 @@ describe('Panels', () => {
       expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
     });
 
+    it('on a finger at a desk’s width, a narrow Panel’s card has Status instead of a drag', async () => {
+      vi.stubGlobal(
+        'matchMedia',
+        (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+      );
+      try {
+        held.width = 380;
+        await showBoard({ oneColumn: true });
+        expect(screen.getByRole('button', { name: 'Northwind' }).closest('li')!.getAttribute('draggable')).toBe('false');
+        expect(screen.getByRole('button', { name: 'Status of Northwind' })).toBeTruthy();
+        expect(screen.queryByText(/Drag a card onto a tab/)).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('on a phone, choosing the stage the card is at sends nothing, and Done finishes it with an Undo', async () => {
       screenOf(390);
       await showBoard({ oneColumn: true });
