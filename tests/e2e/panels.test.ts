@@ -2344,6 +2344,52 @@ test.describe('Panels', () => {
       await expect(card('Done')).toBeVisible();
     });
   });
+  /**
+   * "Board view: a board in a narrow Panel or on a phone has no room for its
+   * columns" (issue 1897). What each width draws and what a tab or a sheet
+   * choice sends is F1 (StageBoard.test.tsx); what is only true here is that a
+   * phone draws the tabs, the sheet moves a card in a real browser, and the tab
+   * chosen is still the one after a reload. Phone only: a desk Panel wide
+   * enough draws every column, walked above.
+   */
+  test.describe('on a phone a board shows one column at a time, and a card is moved with Status', () => {
+    test.skip(({ isMobile }) => !isMobile, 'one column at a time is what a phone draws; at a desk the columns are walked above');
+
+    test('moves a card to Interview from its Status sheet, and reopens on the Interview tab after a reload', async ({ page, isMobile }) => {
+      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
+      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [title]);
+      });
+      const region = page.getByRole('region', { name: jobs });
+      const tab = (stage: string) => region.getByRole('tab', { name: new RegExp(`^${stage}`) });
+
+      const switched = answerTo(page, 'set_panel_settings');
+      await press(region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }), isMobile);
+      expect((await switched).status()).toBe(200);
+      await expect(tab('To do')).toHaveText('To do1');
+      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+
+      const started = answerTo(page, 'set_started');
+      await press(region.getByRole('button', { name: `Status of ${title}` }), isMobile);
+      await press(page.getByRole('radio', { name: 'Interview' }), isMobile);
+      expect((await started).status()).toBe(200);
+      await expect(region.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+      await expect(tab('To do')).toHaveText('To do');
+      await expect(tab('Interview')).toHaveText('Interview1');
+
+      await press(tab('Interview'), isMobile);
+      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(tab('Interview')).toHaveAttribute('aria-selected', 'true');
+      await expect(region.getByRole('button', { name: title, exact: true })).toBeVisible();
+      await expectNoSidewaysScroll(page);
+    });
+  });
 });
 
 test.describe('Ordering', () => {

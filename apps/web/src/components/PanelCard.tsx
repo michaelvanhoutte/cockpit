@@ -230,7 +230,7 @@ export function PanelCard({
   const board = panelIsBoard(panel);
   const switchesView = !text && onView !== undefined;
 
-  /** The Panel's rows as a list: what is drawn, or what stands in while the board loads or where it has no room. */
+  /** The Panel's rows as a list: what is drawn, or what stands in while the board loads. */
   const list = (
     <ItemList
       workspaceId={workspaceId}
@@ -726,7 +726,6 @@ export function PanelCard({
                   sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
                   gathered={filter !== null}
                   contents={contents}
-                  asList={list}
                 />
               </Suspense>
             </WhateverTheQuestionDoes>

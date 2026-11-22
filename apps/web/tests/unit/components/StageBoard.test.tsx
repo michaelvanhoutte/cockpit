@@ -107,7 +107,7 @@ const contentsOf = (panel: Panel, items: Item[]): PanelContents => ({
 
 const dataTransfer = () => ({ types: ['application/x-cockpit-card'], setData: vi.fn(), getData: () => '', dropEffect: '', effectAllowed: '' });
 
-async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; drawn?: boolean } = {}) {
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; oneColumn?: boolean } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
   held.items = over.items ?? rows;
   held.filings = fileOn(...rows.map((row) => row.id));
@@ -123,13 +123,13 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           sorted={over.sorted ?? false}
           gathered={over.gathered ?? false}
           contents={contentsOf(JOBS_PANEL, [...rows, ...(over.finished ?? [])])}
-          asList={<p>the list</p>}
         />
       </UndoWhatJustHappened>
     </QueryClientProvider>,
   );
   // The Workspace's read, which names the stages, has landed once their columns are drawn.
-  if (over.drawn !== false) await screen.findByRole('region', { name: 'Applied' });
+  if (over.oneColumn) await screen.findByRole('tab', { name: /^Applied/ });
+  else await screen.findByRole('region', { name: 'Applied' });
   await act(async () => {});
 }
 
@@ -148,9 +148,16 @@ async function drag(title: string, onto: string) {
 
 const sent = () => held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
 
+/** A screen of this width, which is what a phone is to the board (`window.innerWidth`). */
+const screenOf = (width: number) => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+};
+
 beforeEach(() => {
   held.send.mockClear();
   held.width = null;
+  screenOf(1280);
+  localStorage.clear();
   held.runs = [];
   // The board's own clock, so what was finished "in the last day" is the same on every run.
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -230,7 +237,7 @@ describe('Panels', () => {
       render(
         <QueryClientProvider client={new QueryClient()}>
           <UndoWhatJustHappened>
-            <StageBoard panel={plain} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered={false} contents={contentsOf(plain, [NORTHWIND])} asList={null} />
+            <StageBoard panel={plain} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered={false} contents={contentsOf(plain, [NORTHWIND])} />
           </UndoWhatJustHappened>
         </QueryClientProvider>,
       );
@@ -340,16 +347,164 @@ describe('Panels', () => {
     });
   });
 
-  describe('a board too narrow for its columns is drawn as a list', () => {
+  describe('a board shows every column when they fit and one at a time when they do not', () => {
     it.each([
-      { situation: 'with room for every column', width: 900, board: true },
-      { situation: 'with no room for them', width: 380, board: false },
-    ])('$situation', async ({ width, board }) => {
+      { situation: 'a desk Panel with room for every column', width: 900, screen: 1280, oneColumn: false },
+      { situation: 'a desk Panel too narrow for its columns', width: 380, screen: 1280, oneColumn: true },
+      { situation: 'a phone, whatever the Panel’s width', width: 900, screen: 390, oneColumn: true },
+    ])('$situation', async ({ width, screen, oneColumn }) => {
       held.width = width;
-      await showBoard({ drawn: board });
+      screenOf(screen);
+      await showBoard({ oneColumn });
 
-      expect(screen.queryByRole('group', { name: 'Job search as a board' }) !== null).toBe(board);
-      expect(screen.queryByText('the list') !== null).toBe(!board);
+      expect(tabsShown().length > 0).toBe(oneColumn);
+      expect(regionShown('Applied')).toBe(!oneColumn);
+    });
+
+    it('draws every column again, nothing stored changed, once the Panel is wide enough', async () => {
+      held.width = 380;
+      await showBoard({ oneColumn: true });
+      await userEvent.click(screen.getByRole('tab', { name: /^Interview/ }));
+      const stored = JSON.stringify({ ...localStorage });
+
+      held.width = 900;
+      cleanup();
+      await showBoard();
+
+      expect(regionShown('Interview')).toBe(true);
+      expect(JSON.stringify({ ...localStorage })).toBe(stored);
+    });
+
+    it('draws an Unsupported tab only while it holds a card', async () => {
+      held.width = 380;
+      await showBoard({ oneColumn: true });
+      expect(screen.queryByRole('tab', { name: /^Unsupported/ })).toBeNull();
+
+      cleanup();
+      await showBoard({ rows: [NORTHWIND, LOOSE], oneColumn: true });
+      expect(screen.getByRole('tab', { name: /^Unsupported/ }).textContent).toBe('Unsupported1');
+    });
+
+    it('says each column’s count on its tab, none for an empty one, and shows the chosen tab’s cards', async () => {
+      held.width = 380;
+      await showBoard({ oneColumn: true });
+
+      expect(screen.getByRole('tab', { name: /^To do/ }).textContent).toBe('To do1');
+      expect(screen.getByRole('tab', { name: /^Interview/ }).textContent).toBe('Interview');
+      expect(screen.getByRole('tab', { name: /^To do/ }).getAttribute('aria-selected')).toBe('true');
+      expect(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Northwind' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Acme' })).toBeNull();
+    });
+  });
+
+  describe('a card moves by its tab at a desk and by Status on a phone', () => {
+    it('drag a card onto another tab, and it is moved to that stage', async () => {
+      held.width = 380;
+      await showBoard({ oneColumn: true });
+      const card = screen.getByRole('button', { name: 'Northwind' }).closest('li')!;
+      const carried = dataTransfer();
+
+      fireEvent.dragStart(card, { dataTransfer: carried });
+      fireEvent.dragOver(screen.getByRole('tab', { name: /^Interview/ }), { dataTransfer: carried });
+      fireEvent.drop(screen.getByRole('tab', { name: /^Interview/ }), { dataTransfer: carried });
+      fireEvent.dragEnd(card, { dataTransfer: carried });
+      await act(async () => {});
+
+      expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+    });
+
+    it('a card let go on the tab it is on, or on Unsupported’s, sends nothing', async () => {
+      held.width = 380;
+      await showBoard({ rows: [NORTHWIND, LOOSE], oneColumn: true });
+      const card = screen.getByRole('button', { name: 'Northwind' }).closest('li')!;
+      const carried = dataTransfer();
+
+      fireEvent.dragStart(card, { dataTransfer: carried });
+      for (const tab of [/^To do/, /^Unsupported/]) {
+        fireEvent.dragOver(screen.getByRole('tab', { name: tab }), { dataTransfer: carried });
+        fireEvent.drop(screen.getByRole('tab', { name: tab }), { dataTransfer: carried });
+      }
+      await act(async () => {});
+
+      expect(sent()).toEqual([]);
+    });
+
+    it('on a phone, Status on a card offers the columns, ticks its own, and choosing a stage moves it', async () => {
+      screenOf(390);
+      await showBoard({ oneColumn: true });
+      expect(screen.getByRole('button', { name: 'Northwind' }).closest('li')!.getAttribute('draggable')).toBe('false');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
+      const sheet = screen.getByRole('dialog');
+      expect(within(sheet).getAllByRole('radio').map((one) => one.textContent)).toEqual(['To do✓', 'Applied', 'Interview', 'Done']);
+      expect(within(sheet).getByRole('radio', { name: /^To do/ }).getAttribute('aria-checked')).toBe('true');
+      await userEvent.click(within(sheet).getByRole('radio', { name: 'Interview' }));
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+    });
+
+    it('on a phone, choosing the stage the card is at sends nothing, and Done finishes it with an Undo', async () => {
+      screenOf(390);
+      await showBoard({ oneColumn: true });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
+      await userEvent.click(screen.getByRole('radio', { name: /^To do/ }));
+      expect(sent()).toEqual([]);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
+      await userEvent.click(screen.getByRole('radio', { name: 'Done' }));
+      expect(sent().map(({ name }) => name)).toEqual(['set_done']);
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    });
+
+    it('on a phone, a waiting card’s sheet stops the wait and asks to wait again', async () => {
+      screenOf(390);
+      await showBoard({ oneColumn: true });
+      await userEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Status of Acme' }));
+      expect(screen.getByRole('button', { name: 'Wait again…' })).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
+
+      expect(sent().map(({ name, payload }) => [name, payload.itemId])).toEqual([['stop_waiting', 'acme']]);
+    });
+  });
+
+  describe('the chosen tab is remembered per Panel on this device', () => {
+    it('opens the tab chosen last time, and keeps one per Panel', async () => {
+      held.width = 380;
+      await showBoard({ oneColumn: true });
+      await userEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
+      expect(screen.getByRole('tab', { name: /^Applied/ }).getAttribute('aria-selected')).toBe('true');
+      cleanup();
+
+      await showBoard({ oneColumn: true });
+
+      expect(screen.getByRole('tab', { name: /^Applied/ }).getAttribute('aria-selected')).toBe('true');
+      expect(localStorage.getItem('cockpit.board-tab.other-panel')).toBeNull();
+    });
+
+    it('falls back to To do where the tab’s stage has been deleted', async () => {
+      localStorage.setItem('cockpit.board-tab.jobs-panel', 'a-stage-since-deleted');
+      held.width = 380;
+      await showBoard({ oneColumn: true });
+
+      expect(screen.getByRole('tab', { name: /^To do/ }).getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('moves the choice with the arrow keys', async () => {
+      held.width = 380;
+      await showBoard({ oneColumn: true });
+      screen.getByRole('tab', { name: /^To do/ }).focus();
+
+      await userEvent.keyboard('{ArrowRight}');
+
+      expect(screen.getByRole('tab', { name: /^Applied/ }).getAttribute('aria-selected')).toBe('true');
+      expect(localStorage.getItem('cockpit.board-tab.jobs-panel')).toBe('applied');
     });
   });
 });
+
+const tabsShown = () => screen.queryAllByRole('tab');
+const regionShown = (name: string) => screen.queryByRole('region', { name }) !== null;
