@@ -111,6 +111,7 @@ import {
   panelFilterAsStored,
   panelSortAsStored,
   panelGathers,
+  panelHoldsRows,
   panelHoldsText,
   panelTakesItems,
 } from '@cockpit/shared';
@@ -561,9 +562,9 @@ function dashboardTheChangeIsAbout(
  *
  * Takes the null a move to the Inbox carries, so the caller need not ask twice.
  *
- * The kind is the contract's own type rather than a bare string: the check is a
- * comparison against a literal, and a mistyped one would compile, never refuse,
- * and quietly reopen the hole this exists to close.
+ * The kind is compared only inside the contract's predicates, against literals
+ * checked as `PanelKind`: a mistyped one compared here would compile, never
+ * refuse, and quietly reopen the hole this exists to close.
  */
 function refuseAPanelNothingIsFiledOn(panel: { name: string; kind: StoredPanelKind } | null) {
   const why = panel && whyNothingIsFiledOn(panel);
@@ -1741,13 +1742,17 @@ export function runCommand<N extends CommandName>(
       // field writes none of the others.
       if (cmd.neverPropose !== undefined) refuseAPanelNothingIsFiledOn(panel);
       if (cmd.readOnly !== undefined || cmd.format !== undefined) refuseUnlessPanelOfText(panel);
-      // A Panel of text has no rows to split; items and Filters both draw some.
-      if (cmd.columns !== undefined && panelHoldsText(panel)) {
-        throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to split into columns`);
+      // Only items and Filters draw rows to split; not text, nor a kind this release cannot draw.
+      if (cmd.columns !== undefined && !panelHoldsRows(panel)) {
+        throw new PanelHoldsSomethingElseError(
+          panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to split into columns` : `${panel.name} has no rows to split into columns`,
+        );
       }
-      // Likewise a view: a Panel of text has no rows to draw as columns ("Board view: a Panel can only be a list", issue 1896).
-      if (cmd.view !== undefined && panelHoldsText(panel)) {
-        throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to draw as a board`);
+      // Likewise a view ("Board view: a Panel can only be a list", issue 1896).
+      if (cmd.view !== undefined && !panelHoldsRows(panel)) {
+        throw new PanelHoldsSomethingElseError(
+          panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to draw as a board` : `${panel.name} has no rows to draw as a board`,
+        );
       }
       if (cmd.name !== undefined) {
         const alreadyCalledThat = panelNamed(

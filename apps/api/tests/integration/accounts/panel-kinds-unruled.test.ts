@@ -270,6 +270,32 @@ describe('Panels', () => {
 
       expect(await attempt()).toBe(first);
     });
+
+    it('refuses a definition that leaves a column out without naming it as dropped, and drops one it names', async () => {
+      await inTheStore(filled);
+      const before = await rowsNamingAPanel();
+      const withoutView = PANELS_UNRULED.replace('\t`view` text,\n', '');
+      const attempt = (drops?: string[]) =>
+        runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
+          try {
+            state.storage.transactionSync(() =>
+              rebuildTable(state.storage.sql, { table: 'panels', definition: withoutView, ...(drops ? { drops } : {}) }),
+            );
+            return null;
+          } catch (error) {
+            return error instanceof Error ? error.message : String(error);
+          }
+        });
+
+      expect(await attempt()).toBe('rebuilding panels would drop its column view, which the rebuild does not name as dropped');
+      expect(await rowsNamingAPanel()).toEqual(before);
+
+      expect(await attempt(['view'])).toBeNull();
+      const columns = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('panels')`).toArray().map((row) => row.name),
+      );
+      expect(columns).not.toContain('view');
+    });
   });
 
   describe('a Filter is stored as a Filter, and reads exactly as before', () => {

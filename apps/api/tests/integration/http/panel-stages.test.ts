@@ -161,8 +161,12 @@ describe('Panels', () => {
   });
 
   describe('a change to a Panel’s stages is refused when it cannot hold', () => {
-    it('refuses stages on a Panel of text, in every form, and writes nothing', async () => {
-      const notes = await aPanel('Notes', 'text');
+    it.each([
+      { situation: 'a Panel of text', stored: null },
+      { situation: 'a Panel of a kind this release cannot draw', stored: 'whiteboard' },
+    ])('refuses stages on $situation, in every form, and writes nothing', async ({ stored }) => {
+      const notes = await aPanel('Notes', stored ? 'items' : 'text');
+      if (stored) await inTheStore((sql) => sql.exec('UPDATE panels SET kind = ? WHERE id = ?', stored, notes));
       const jobs = await aPanel('Job search');
       await ownStages(jobs, nextId(), stagesNamed('Applied'));
       const before = await storedLists();

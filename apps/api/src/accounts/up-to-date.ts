@@ -41,6 +41,13 @@ export interface TableRebuild {
    * makes the rebuild refuse.
    */
   readonly keep?: string;
+  /**
+   * Columns of the table as it was that the new definition leaves out on
+   * purpose, and whose values go with them. Any other column missing from the
+   * definition makes the rebuild refuse, so a column is never lost by
+   * omission.
+   */
+  readonly drops?: readonly string[];
 }
 
 /** One step of a change: a statement, or a table rebuilt. */

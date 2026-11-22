@@ -41,7 +41,7 @@ function kindLine(panel: Panel): string {
   if (panelHoldsText(panel)) return 'A text panel: words written straight onto the dashboard.';
   if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
   // A kind a later release made, which this one draws empty.
-  return 'A kind of panel this version of Cockpit cannot show. Reload to update.';
+  return 'A kind of panel made by a newer version of Cockpit, which this one cannot show.';
 }
 
 /**

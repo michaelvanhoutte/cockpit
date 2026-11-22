@@ -151,8 +151,9 @@ export function orderIsNotOfThePanel(
  * Filing an item and adding it to one more panel are the same act with
  * different answers about where it was before ("Ask whether to move an item to
  * a panel or add it to one", issue 142), so they cannot be allowed to come to
- * disagree about what a panel will take. The kind is the contract's own type: a
- * mistyped literal would compile, never refuse, and reopen the hole this closes.
+ * disagree about what a panel will take. The kind is compared only inside the
+ * contract's predicates, against literals checked as `PanelKind`: a mistyped
+ * one compared here would compile, never refuse, and reopen the hole this closes.
  */
 export function whyNothingIsFiledOn(panel: { name: string; kind: StoredPanelKind }): string | null {
   if (panelTakesItems(panel)) return null;

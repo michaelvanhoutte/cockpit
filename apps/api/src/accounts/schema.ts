@@ -543,9 +543,9 @@ export const panels = sqliteTable(
      * Done, and NULL for none ("Board view: a Panel has no stages of its own",
      * issue 1894). Panels set *Same as* each other hold the same id; deleting a
      * Panel leaves its list to them. Read with the Panel row and never filtered
-     * on, so no index. **No REFERENCES**: added to a table that cannot be
-     * rebuilt, and `set_panel_stages` is the one writer, naming only a list of
-     * the Panel's own Workspace.
+     * on, so no index. **No REFERENCES**: added by `ADD COLUMN`, which cannot
+     * carry one, and `set_panel_stages` is the one writer, naming only a list
+     * of the Panel's own Workspace.
      */
     stageListId: text('stage_list_id'),
     /**
@@ -1212,11 +1212,10 @@ export const items = sqliteTable(
  * shape.** The command that lands with it moves an item to one panel, so the
  * table it *needs* is one panel per item - and building it to that need
  * (`items.panel_id`, or a unique index on `item_id`) would make adding an item
- * to a second panel a rebuild of a table that by then has children, which is
- * the case D1 cannot do (architecture, "Schema conventions": a table with rows
- * pointing at it under RESTRICT cannot be dropped, and `PRAGMA foreign_keys =
- * OFF` is accepted and ignored). So nothing constrains `item_id`: an item has a
- * row per panel it is filed on, as many as there are panels.
+ * to a second panel a rebuild of a table that by then has children, copying
+ * every row pointing at it out and back (`rebuildTable`, rebuild.ts). So
+ * nothing constrains `item_id`: an item has a row per panel it is filed on, as
+ * many as there are panels.
  *
  * **`(panel_id, item_id)` is the key**, for the reason `panel_placements` has a
  * two-column one: an item is filed on a panel once, and that pair is what has

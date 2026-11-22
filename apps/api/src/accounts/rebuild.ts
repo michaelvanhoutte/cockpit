@@ -73,7 +73,14 @@ export function rebuildTable(sql: SqlStorage, rebuild: TableRebuild): void {
     .map((row) => row.sql);
   const rebuilt = `_rebuild_${table}`;
   run(sql, `CREATE TABLE ${ident(rebuilt)} (${rebuild.definition}) STRICT`);
-  const kept = columnsOf(sql, rebuilt).filter((column) => columnsOf(sql, table).includes(column));
+  const before = columnsOf(sql, table);
+  const after = columnsOf(sql, rebuilt);
+  // A column is dropped only by name, never by being left out of the definition.
+  const lost = before.find((column) => !after.includes(column) && !(rebuild.drops ?? []).includes(column));
+  if (lost) {
+    throw new RebuildRefusedError(`rebuilding ${table} would drop its column ${lost}, which the rebuild does not name as dropped`);
+  }
+  const kept = after.filter((column) => before.includes(column));
   const list = kept.map(ident).join(', ');
   run(
     sql,

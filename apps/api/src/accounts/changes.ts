@@ -2540,6 +2540,11 @@ const PANEL_VIEW: Change = {
  *   dropped.
  * - **Rolled back after it has run:** the previous release reads a Filter from
  *   `filter_conditions`, so it still reads one, and never meets another kind.
+ *   But a Filter it makes is stored as `items`, which this change, once
+ *   recorded, never rewrites: back on this release it reads as a Panel of
+ *   items. So a rollback past it is the softer floor docs/deployment.md
+ *   ("Migrations and rollback") describes for a one-shot backfill, repaired by
+ *   another change carrying this one's `UPDATE`.
  * - **A backup restored from before it:** the restore replays the recorded
  *   changes, so this one applies the next time the account is opened.
  */
@@ -4480,11 +4485,10 @@ const REWRITE_HISTORY: Change = {
  * What a Filter gathers ("Add a Filter panel that shows every filed item due in
  * a window", issue 463).
  *
- * **One nullable column, and nothing else.** Being set is what makes a Panel a
- * Filter — see `STORED_PANEL_KINDS` in the contract for why the `kind` column's
- * own CHECK is not widened instead, which would have meant rebuilding a table
- * that filings, placements and an Item's proposed Panel all point at under
- * RESTRICT.
+ * **One nullable column, and nothing else.** Being set made a Panel a Filter,
+ * its `kind` left at `items`, until `0122-panels-without-kind-rules` rebuilt
+ * `panels` and stored the kind as `filter`; the column now holds a Filter's
+ * conditions only.
  *
  * Its failure modes, per the `scoping` skill:
  *

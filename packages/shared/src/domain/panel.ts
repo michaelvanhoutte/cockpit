@@ -55,14 +55,14 @@ export type PanelKind = z.infer<typeof panelKindSchema>;
  * are a database rule…", issue 1916). The store holds whatever kind a release
  * wrote, the contract being the only lock on which kinds are made, so a Panel of
  * a kind this release has never heard of is read as it is and drawn as an empty
- * Panel (`panelKindIsKnown`) rather than failing the Workspace read.
+ * Panel (`panelHoldsRows` answers no) rather than failing the Workspace read.
+ *
+ * **Compare it only inside the three predicates below**, each against a
+ * literal checked with `satisfies PanelKind`: any string compiles against this
+ * type, so a mistyped kind compared at a call site would never match and never
+ * fail to compile.
  */
 export type StoredPanelKind = PanelKind | (string & {});
-
-/** Whether this release can draw a Panel of this kind; one it cannot is drawn as an empty Panel with its name and menu. */
-export function panelKindIsKnown(panel: { kind: StoredPanelKind }): boolean {
-  return (PANEL_KINDS as readonly string[]).includes(panel.kind);
-}
 
 /**
  * Whether a Panel takes Items filed onto it — a Panel of items alone. Nothing
@@ -70,7 +70,7 @@ export function panelKindIsKnown(panel: { kind: StoredPanelKind }): boolean {
  * gathers what is already filed elsewhere (issue 463).
  */
 export function panelTakesItems(panel: { kind: StoredPanelKind }): boolean {
-  return panel.kind === 'items';
+  return panel.kind === ('items' satisfies PanelKind);
 }
 
 /**
@@ -83,7 +83,7 @@ export function panelTakesItems(panel: { kind: StoredPanelKind }): boolean {
  * drift that way.
  */
 export function panelHoldsText(panel: { kind: StoredPanelKind }): boolean {
-  return panel.kind === 'text';
+  return panel.kind === ('text' satisfies PanelKind);
 }
 
 /**
@@ -92,13 +92,13 @@ export function panelHoldsText(panel: { kind: StoredPanelKind }): boolean {
  * in a window", issue 463). The third of the three, for the reason above.
  */
 export function panelGathers(panel: { kind: StoredPanelKind }): boolean {
-  return panel.kind === 'filter';
+  return panel.kind === ('filter' satisfies PanelKind);
 }
 
 /**
  * Whether a Panel has rows: a Panel of items or a Filter. Not a Panel of text,
- * nor one of a kind this release cannot draw (`panelKindIsKnown`), which is
- * drawn empty.
+ * nor one of a kind this release cannot draw, which is drawn as an empty Panel
+ * with its name, colour and menu.
  */
 export function panelHoldsRows(panel: { kind: StoredPanelKind }): boolean {
   return panelTakesItems(panel) || panelGathers(panel);
@@ -584,7 +584,7 @@ export type PanelView = z.infer<typeof panelViewSchema>;
 
 /** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never a Panel of text or of a kind this release cannot draw. */
 export function panelIsBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
-  return panel.view === 'board' && (panelTakesItems(panel) || panelGathers(panel));
+  return panel.view === 'board' && panelHoldsRows(panel);
 }
 
 /**
@@ -600,8 +600,8 @@ export const panelSchema = z.object({
   name: z.string(),
   /**
    * As stored, whatever it is: a kind a later release made reads as itself, and
-   * is drawn as an empty Panel (`panelKindIsKnown`). `.catch` covers the field
-   * being absent (architecture.md §4.4).
+   * is drawn as an empty Panel (`panelHoldsRows`). `.catch` covers the field
+   * being absent (architecture.md, "packages/shared: schema and command rationale").
    */
   kind: (z.string() as z.ZodType<StoredPanelKind, string>).catch('items'),
   /** Whether that text is drawn as characters or as what they mean. Permissive like `kind`. */
