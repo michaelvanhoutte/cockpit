@@ -146,7 +146,10 @@ describe('Capture', () => {
       { situation: 'a title of two lines', args: { title: 'one\ntwo' }, says: ['title must be one line'] },
       { situation: 'a due date that is no day', args: { due_date: '2026-02-30' }, says: ['due_date'] },
       { situation: 'a priority nobody has', args: { priority: 'urgent' }, says: ['priority'] },
-      { situation: 'waiting with no days', args: { status: 'waiting' }, says: ['needs days'] },
+      { situation: 'status waiting, which is a flag and no status', args: { status: 'waiting' }, says: ['status cannot be waiting', 'wait'] },
+      { situation: 'days, which the wait is now', args: { days: 3 }, says: ['days is not an argument', 'give wait'] },
+      { situation: 'a wait beside Done', args: { status: 'done', wait: 3 }, says: ['wait', 'finished'] },
+      { situation: 'a stage, which a capture has no Panel to choose from', args: { stage: 'Interview' }, says: ['stage is not an argument'] },
       { situation: 'a description, which the message is', args: { description: 'x' }, says: ['description is not an argument'] },
     ])('refuses $situation, saying what would do', ({ args, says }) => {
       const read = readCapture({ message: 'x', ...args }, WITH_PANELS);
@@ -158,8 +161,9 @@ describe('Capture', () => {
       { situation: 'to do, which is how a capture starts', status: { status: 'to_do' }, commands: [] },
       { situation: 'in progress', status: { status: 'in_progress' }, commands: ['set_started'] },
       { situation: 'done', status: { status: 'done' }, commands: ['set_done'] },
-      { situation: 'waiting for a reply', status: { status: 'waiting', days: 3 }, commands: ['wait_for_reply'] },
-      { situation: 'waiting, with a due date given beside it', status: { status: 'waiting', days: 3, due_date: '2026-11-06' }, commands: ['wait_for_reply', 'set_due_date'] },
+      { situation: 'to do, waiting for a reply', status: { wait: 3 }, commands: ['wait_for_reply'] },
+      { situation: 'in progress, waiting for a reply', status: { status: 'in_progress', wait: 3 }, commands: ['set_started', 'wait_for_reply'] },
+      { situation: 'waiting, with a due date given beside it', status: { wait: 3, due_date: '2026-11-06' }, commands: ['wait_for_reply', 'set_due_date'] },
     ])('follows the capture, for status $situation, with the row’s own steps', ({ status, commands }) => {
       const read = readCapture({ message: 'x', ...status }, bare(HOME));
       if (!read.ok) throw new Error(read.refusal);
@@ -175,7 +179,7 @@ describe('Capture', () => {
       const items = (tool.inputSchema.properties.panels as { items: { enum: string[] } }).items;
       expect(items.enum).toContain('Sales ▸ Admin');
       expect(Object.keys(tool.inputSchema.properties)).toEqual(
-        expect.arrayContaining(['message', 'workspace', 'title', 'next_action', 'priority', 'due_date', 'status', 'days', 'panels']),
+        expect.arrayContaining(['message', 'workspace', 'title', 'next_action', 'priority', 'due_date', 'status', 'wait', 'panels']),
       );
       expect(tool.inputSchema.required).toEqual(['message']);
     });

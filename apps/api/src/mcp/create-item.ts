@@ -7,6 +7,7 @@ import {
   cutTo,
   prioritySchema,
   statusSteps,
+  afterStep,
   uuidv7,
   waitSteps,
   type Priority,
@@ -18,7 +19,7 @@ import type { CommandToRun } from '../accounts/answer.js';
 import { namedTheSame } from '../domain/names.js';
 import { ADD_FILES_SCHEMA, readAddFiles, type FileToAdd } from './files.js';
 import { describePanels, findPanel, panelNamesAllowed } from './panels.js';
-import { MOST_PANELS_NAMED, readFieldArgs, readPanelNames, type UpdateFields } from './update-item.js';
+import { MOST_PANELS_NAMED, WAIT_INSTEAD, commandOfStep, readFieldArgs, readPanelNames, type UpdateFields } from './update-item.js';
 
 /**
  * The tool an app connected to Cockpit captures with ("Connect Claude to
@@ -47,7 +48,7 @@ export const CREATE_ITEM = 'create_item';
 export const SERVER_INSTRUCTIONS = [
   'Use create_item when the user asks to capture, note or remember something in Cockpit, with the title, priority, due date, status, Panel or files they name.',
   'Use find_items when the user asks what is in Cockpit, and before capturing something that may already be there.',
-  'Use update_item when the user asks to change an item in Cockpit: its title, next action, description, priority, due date, status, Panels or files.',
+  'Use update_item when the user asks to change an item in Cockpit: its title, next action, description, priority, due date, status, stage, wait for a reply, Panels or files.',
   'Use delete_item when the user asks to delete or remove something in Cockpit, and restore_item to undo it.',
 ].join(' ');
 
@@ -83,7 +84,7 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
     description: [
       "Capture a note into the user's Cockpit, the way they would type it into its capture box.",
       'Cockpit proposes a title and a fuller description from the message itself; give title and the message becomes the description.',
-      'Every field the capture box sets can be given: title, next_action, priority (low, normal or high), due_date (YYYY-MM-DD), status (to_do, in_progress, done, or waiting, which needs days: how many days to wait for a reply), panels and add_files (files to attach, as base64, at most 10 MB together).',
+      'Every field the capture box sets can be given: title, next_action, priority (low, normal or high), due_date (YYYY-MM-DD), status (to_do, in_progress or done), wait (how many days to wait for a reply: waiting is a flag beside the status, not a status), panels and add_files (files to attach, as base64, at most 10 MB together).',
       `Workspaces: ${named(workspaceNames)}. Leave workspace out when it is unclear, and the item waits in every Inbox for the user to decide; with panels it is filed on them, on top, in the Panels' workspace.`,
       `Panels that take items: ${describePanels(catalogue)}. A Panel is named as above, in any case, within the workspace; where several share a name, write Dashboard ▸ Panel.`,
     ].join(' '),
@@ -115,14 +116,14 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
         due_date: { type: 'string', description: 'The due date as YYYY-MM-DD.' },
         status: {
           type: 'string',
-          enum: ['to_do', 'in_progress', 'done', 'waiting'],
-          description: 'to_do, in_progress, done, or waiting (Waiting for reply), which needs days. To do if left out.',
+          enum: ['to_do', 'in_progress', 'done'],
+          description: 'to_do, in_progress or done. To do if left out. Waiting for a reply is no status: give wait.',
         },
-        days: {
+        wait: {
           type: 'integer',
           minimum: 1,
           maximum: MOST_FOLLOW_UP_DAYS,
-          description: `With status waiting only: how many days to wait for a reply, 1 to ${MOST_FOLLOW_UP_DAYS}. The item is due that many days from today.`,
+          description: `Wait for a reply: how many days, 1 to ${MOST_FOLLOW_UP_DAYS}. The item is due that many days from today, and has the status given beside it. Not with status done.`,
         },
         panels: {
           type: 'array',
@@ -155,6 +156,8 @@ export type ReadCapture =
       dueDate?: string;
       /** A status other than to do, which the capture is followed by the steps to. */
       status?: NonNullable<UpdateFields['status']>;
+      /** How many days to wait for a reply, which the capture is followed by a wait of. */
+      wait?: number;
       /** The Panels to file it on, found: each of the one workspace. */
       panels: { id: string; place: string }[];
       /** The files to attach, read and checked, not yet decoded. */
@@ -170,7 +173,7 @@ const ARGUMENTS = [
   'priority',
   'due_date',
   'status',
-  'days',
+  'wait',
   'panels',
   'add_files',
 ] as const;
@@ -216,7 +219,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
   if (strange.length) {
     return {
       ok: false,
-      refusal: `${strange.join(', ')} ${strange.length === 1 ? 'is not an argument' : 'are not arguments'} of create_item; leave ${strange.length === 1 ? 'it' : 'them'} out.`,
+      refusal: `${strange.join(', ')} ${strange.length === 1 ? 'is not an argument' : 'are not arguments'} of create_item; leave ${strange.length === 1 ? 'it' : 'them'} out.${strange.includes('days') ? ` To wait for a reply give ${WAIT_INSTEAD}.` : ''}`,
     };
   }
 
@@ -235,7 +238,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
 
   const form = readFieldArgs(given);
   if (!form.ok) return form;
-  const { title, nextAction, priority, dueDate, status } = form.fields;
+  const { title, nextAction, priority, dueDate, status, wait } = form.fields;
 
   const files = readAddFiles(given.add_files);
   if (!files.ok) return files;
@@ -281,6 +284,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
     ...(priority ? { priority } : {}),
     ...(dueDate ? { dueDate } : {}),
     ...(status && status.to !== 'to_do' ? { status } : {}),
+    ...(wait !== undefined ? { wait } : {}),
     panels: panels.map(({ id, place }) => ({ id, place })),
     files: files.files,
   };
@@ -298,21 +302,13 @@ export function stepsAfterCapture(
   issuedAt: string,
   timeZone: string,
 ): CommandToRun[] {
-  if (!read.status) return [];
+  if (!read.status && read.wait === undefined) return [];
   const fresh = { status: 'to_do' as const, started: false, waiting: false };
-  const steps: StatusStep[] =
-    read.status.to === 'waiting' ? waitSteps(fresh, read.status.days) : statusSteps(fresh, read.status.to);
+  const first = read.status ? statusSteps(fresh, read.status.to) : [];
+  const steps: StatusStep[] = [...first, ...(read.wait === undefined ? [] : waitSteps(first.reduce(afterStep, fresh), read.wait))];
   const e = () => ({ commandId: uuidv7(), issuedAt, workspaceId: read.workspaceId, itemId });
-  const commands = steps.map<CommandToRun>((step) =>
-    step.name === 'set_done'
-      ? { name: 'set_done', payload: { ...e(), done: step.done } }
-      : step.name === 'set_started'
-        ? { name: 'set_started', payload: { ...e(), started: step.started } }
-        : step.name === 'stop_waiting'
-          ? { name: 'stop_waiting', payload: e() }
-          : { name: 'wait_for_reply', payload: { ...e(), days: step.days, timeZone } },
-  );
-  if (read.status.to === 'waiting' && read.dueDate) {
+  const commands = steps.map<CommandToRun>((step) => commandOfStep(step, e(), timeZone));
+  if (read.wait !== undefined && read.dueDate) {
     commands.push({ name: 'set_due_date', payload: { ...e(), dueDate: read.dueDate } });
   }
   return commands;

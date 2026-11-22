@@ -6,7 +6,7 @@ import {
   ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
-import { ACCOUNT_WIDE, UNTITLED, textsFromCapture, uuidv7 } from '@cockpit/shared';
+import { ACCOUNT_WIDE, UNTITLED, stageChoicesOf, textsFromCapture, uuidv7, type Item } from '@cockpit/shared';
 import { ConflictInAccountError, NotFoundInAccountError, RefusedByAccountError, openAccount, putAttachment, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
 import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning, enqueueRepropose, enqueueStoryRewrite } from '../jobs/enrichment.js';
@@ -23,11 +23,13 @@ import {
 import {
   UPDATE_ITEM,
   describeUpdate,
+  findStage,
   planUpdate,
   readUpdate,
   resolveUpdatePanels,
   updateItemTool,
   waitTimeZone,
+  type StageFound,
 } from './update-item.js';
 import {
   CREATE_ITEM,
@@ -200,7 +202,7 @@ async function capture(
   const itemId = uuidv7();
   const sender = senderFrom(app.clientName);
   // A wait counts its days on the calendar of the account's latest capture.
-  const timeZone = read.status?.to === 'waiting' ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
+  const timeZone = read.wait !== undefined ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
   // Every read is behind us, so the files are put just before the store call and not before; `now` is taken after, so the commands are stamped when they are sent and not before an upload that takes seconds.
   const stored = await putFiles(env, accountName, itemId, read.files);
   const now = new Date();
@@ -431,6 +433,15 @@ async function update(
     if (!panels.ok) return { refusal: panels.refusal };
   }
 
+  // A stage is found by its name among the stage choices the Item's own Panels offer, as its row's Status reads them,
+  // before anything is stored: a name that is none of them, or that two lists of its Panels share, writes nothing.
+  let stage: { id: string; name: string } | null = null;
+  if (read.fields.stage !== undefined) {
+    const found = await findStageOf(account, item, read.fields.stage);
+    if (!found.ok) return { refusal: found.refusal };
+    stage = found.stage;
+  }
+
   // Files to take off are found by name among the Item's own, before anything is stored.
   let removals: { id: string; filename: string }[] = [];
   if (read.fields.files?.remove.length) {
@@ -442,14 +453,22 @@ async function update(
   // A wait counts its days on the calendar of the account's latest capture, so
   // the zones are read only where a wait is asked for.
   const timeZone =
-    read.fields.status?.to === 'waiting' ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
+    read.fields.wait !== undefined ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
   // Every check is behind us: the bytes go into R2 now, and are recorded in the store call below. `now` is taken after, so the commands are stamped when they are sent and not before an upload that takes seconds.
   const stored = await putFiles(env, accountName, item.id, read.fields.files?.add ?? []);
   const now = new Date();
-  const plan = planUpdate(item, read.fields, now, timeZone, panels?.ok ? panels.panels : null, {
-    remove: removals,
-    add: stored,
-  });
+  const plan = planUpdate(
+    item,
+    read.fields,
+    now,
+    timeZone,
+    panels?.ok ? panels.panels : null,
+    {
+      remove: removals,
+      add: stored,
+    },
+    stage,
+  );
 
   const title = item.title.trim() || UNTITLED;
   const linkTo = (workspaceId: string) => {
@@ -488,6 +507,24 @@ async function update(
   // An Item no Workspace had been chosen for is in the Workspace of the Panel it was filed on now.
   const settledIn = item.workspaceDecided ? undefined : filed.map((i) => plan.steps[i]!.change.payload.workspaceId)[0];
   return describeUpdate(title, read.fields, plan, applied, linkTo(settledIn ?? item.workspaceId));
+}
+
+/**
+ * The stage a call names, found among the choices the Item's Panels offer: its Workspace's Panels, filings and stage
+ * lists, read from the Workspace's own snapshot (an existing read, which this call pays whole), and a finished Item's
+ * filings from the finished Items' read where the snapshot does not carry them. The Item's stage choices are those of
+ * the Panels it is filed on, never of any Panel it is looked at on (`stageChoicesOf`).
+ */
+async function findStageOf(account: Account, item: Item, name: string): Promise<StageFound> {
+  try {
+    const snapshot = await account.snapshot(item.workspaceId);
+    const carried = snapshot.items.some((one) => one.id === item.id);
+    const filings = carried ? snapshot.filings : [...snapshot.filings, ...(await account.finishedItems(item.workspaceId)).filings];
+    return findStage(name, stageChoicesOf(item.id, filings, snapshot.panels, snapshot.stageLists ?? []));
+  } catch (error) {
+    if (error instanceof NotFoundInAccountError) return { ok: false, refusal: 'That item\'s workspace was removed, so its stages cannot be read.' };
+    throw error;
+  }
 }
 
 /**

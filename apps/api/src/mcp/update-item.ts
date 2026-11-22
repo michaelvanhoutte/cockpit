@@ -2,6 +2,7 @@ import {
   MOST_FOLLOW_UP_DAYS,
   NEXT_ACTION_LENGTH,
   TITLE_LENGTH,
+  afterStep,
   asNextAction,
   daysOnFrom,
   itemDescriptionSchema,
@@ -10,17 +11,19 @@ import {
   prioritySchema,
   setDueDateSchema,
   statusSteps,
+  stopWaitingSteps,
   uuidv7,
   waitSteps,
   type Item,
   type ItemStatus,
+  type StageGroup,
   type Priority,
   panelPlace,
   type ReadableWorkspace,
   type StatusState,
   type StatusStep,
 } from '@cockpit/shared';
-import type { ChangeToRun, ChangesApplied } from '../accounts/answer.js';
+import type { ChangeToRun, ChangesApplied, CommandToRun } from '../accounts/answer.js';
 import { captureDay } from '../domain/capture-day.js';
 import { foldName } from '../domain/names.js';
 import type { ToolDefinition } from './create-item.js';
@@ -49,7 +52,7 @@ import { describePanels, findPanel, namesLeftOut, PANEL_GIVEN_MAX_LENGTH, panelN
 export const UPDATE_ITEM = 'update_item';
 
 /** The fields a call may change, in the order they are written. */
-export const UPDATE_FIELDS = ['title', 'nextAction', 'description', 'priority', 'status', 'dueDate', 'panels', 'files'] as const;
+export const UPDATE_FIELDS = ['title', 'nextAction', 'description', 'priority', 'status', 'stage', 'wait', 'dueDate', 'panels', 'files'] as const;
 export type UpdateField = (typeof UPDATE_FIELDS)[number];
 
 /** What each field is called to the model: its argument's name, in words. */
@@ -59,6 +62,8 @@ const FIELD_NAMES: Record<UpdateField, string> = {
   description: 'description',
   priority: 'priority',
   status: 'status',
+  stage: 'stage',
+  wait: 'wait for a reply',
   dueDate: 'due date',
   panels: 'Panels',
   files: 'files',
@@ -73,7 +78,9 @@ const ARGUMENTS = [
   'priority',
   'due_date',
   'status',
-  'days',
+  'stage',
+  'wait',
+  'stop_waiting',
   'add_panels',
   'remove_panels',
   'move_to_panel',
@@ -87,7 +94,7 @@ export const INBOX = 'Inbox';
 /** The most Panels one call names. */
 export const MOST_PANELS_NAMED = 50;
 
-const STATUS_VALUES = ['to_do', 'in_progress', 'done', 'waiting'] as const;
+const STATUS_VALUES = ['to_do', 'in_progress', 'done'] as const;
 
 /** What each status is called in the app, which is what the model is told it is now. */
 const STATUS_LABELS: Record<ItemStatus, string> = {
@@ -117,8 +124,11 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
     description: [
       "Change an item in the user's Cockpit, as they would on its form: only the fields you give change.",
       'Name the item by the id or the link find_items gives.',
-      'Fields: title, next_action, description, priority (low, normal or high), due_date (YYYY-MM-DD) and status (to_do, in_progress, done, or waiting, which needs days: how many days to wait for a reply, so it is due that many days from today).',
-      'Give a field empty or null to clear it, except status.',
+      'Fields: title, next_action, description, priority (low, normal or high), due_date (YYYY-MM-DD) and, apart from each other, status (to_do, in_progress or done), stage, and the wait for a reply (wait, stop_waiting).',
+      'Waiting for a reply is not a status but a flag beside it: an item can be To do, In progress or Done and waiting too, and changing its status or stage keeps the wait. find_items says each item\'s status, its stage and whether it is waiting.',
+      'stage is the name of a step inside In progress, one of the stages the item\'s own Panels offer, which find_items shows on the items that have one: it makes the item In progress at that stage, keeping when it first started. A name that is not one of its stages is refused with the ones it has, and a name that two of its Panels\' different stage lists both use is refused naming those Panels. status in_progress alone keeps the stage the item has, to_do takes it out of every stage, and stage cannot go with to_do or done.',
+      'wait is how many days to wait for a reply (Wait for reply…, or Wait again… on one already waiting): the item is due that many days from today and its status is left as it is, except that a finished item is reopened first. stop_waiting ends the wait and changes nothing else.',
+      'Give a field empty or null to clear it, except status, stage, wait and stop_waiting, where null is the same as leaving it out.',
       'A title, next action or description you set becomes the user\'s own text, and Cockpit stops proposing one.',
       'Setting a pulled Gmail or Outlook item to done or to do puts its label or star back or takes it off at the source.',
       'Panels: add_panels files it on more Panels, remove_panels takes it off some, and move_to_panel takes it off every Panel and puts it on one, or "Inbox" takes it off every Panel and out of every item holding it; each puts it on top. Do not combine move_to_panel with the other two.',
@@ -161,13 +171,21 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
         status: {
           type: 'string',
           enum: [...STATUS_VALUES],
-          description: 'to_do, in_progress, done, or waiting (Waiting for reply), which needs days.',
+          description: 'to_do, in_progress or done. A stage or a wait is kept; to_do takes the stage off.',
         },
-        days: {
+        stage: {
+          type: ['string', 'null'],
+          description: 'The name of one of the stages the item\'s Panels offer, as find_items shows it: the item becomes In progress at that stage. Not with to_do or done.',
+        },
+        wait: {
           type: ['integer', 'null'],
           minimum: 1,
           maximum: MOST_FOLLOW_UP_DAYS,
-          description: `With status waiting only: how many days to wait for a reply, 1 to ${MOST_FOLLOW_UP_DAYS}. The item is due that many days from today.`,
+          description: `Wait for a reply: how many days, 1 to ${MOST_FOLLOW_UP_DAYS}. The item is due that many days from today, and keeps its status and stage.`,
+        },
+        stop_waiting: {
+          type: ['boolean', 'null'],
+          description: 'True ends the wait for a reply and changes nothing else. Not with wait.',
         },
         add_panels: {
           type: ['array', 'null'],
@@ -208,7 +226,13 @@ export interface UpdateFields {
   description?: string | null;
   priority?: Priority | null;
   dueDate?: string | null;
-  status?: { to: 'to_do' | 'in_progress' | 'done' } | { to: 'waiting'; days: number };
+  status?: { to: 'to_do' | 'in_progress' | 'done' };
+  /** The name of a stage of the Item's own Panels, not yet found among them: which needs the Panels, and the Worker reads them. */
+  stage?: string;
+  /** How many days to wait for a reply. */
+  wait?: number;
+  /** End the wait, and change nothing else. */
+  stopWaiting?: true;
   panels?: PanelsAsked;
   files?: FilesAsked;
 }
@@ -223,7 +247,10 @@ export interface FilesAsked {
 export type ReadUpdate = { ok: true; itemId: string; fields: UpdateFields } | { ok: false; refusal: string };
 
 const CAN_CHANGE =
-  'Give at least one field to change: title, next_action, description, priority, due_date, status (with days for waiting), add_panels, remove_panels, move_to_panel, add_files or remove_files.';
+  'Give at least one field to change: title, next_action, description, priority, due_date, status, stage, wait, stop_waiting, add_panels, remove_panels, move_to_panel, add_files or remove_files.';
+
+/** What an app that still sends the argument `days`, or status waiting, is told: waiting is not a status any more ("Dashboards: a Panel can't show which step each Item is at", issue 1891). */
+export const WAIT_INSTEAD = 'wait, the number of days to wait for a reply';
 
 /** Whether an argument was left out: absent, or null where the field may be cleared by null. */
 const given = (value: unknown) => value !== undefined;
@@ -236,8 +263,13 @@ const given = (value: unknown) => value !== undefined;
  * - An argument this tool does not have, `type` or `workspace` among them, is
  *   refused by name: ignored in silence, a caller would believe it honoured.
  * - A text, the priority or the due date given null or empty is a clear.
- * - `status` is not cleared by null: an Item always has one. `waiting` needs
- *   `days` and no other status takes them.
+ * - `status` is not cleared by null: an Item always has one, and it is To do,
+ *   In progress or Done: **waiting is no status**, and a call that says so is
+ *   told to give `wait`.
+ * - `stage` is a name, found among the Item's stages by the Worker, and goes
+ *   with In progress only; `wait` and `stop_waiting` contradict each other and
+ *   are refused together; a wait on a Done item is refused, since a finished
+ *   Item is not waiting.
  */
 export function readUpdate(args: unknown): ReadUpdate {
   const arg = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
@@ -246,7 +278,7 @@ export function readUpdate(args: unknown): ReadUpdate {
   if (unknown.length) {
     return {
       ok: false,
-      refusal: `${unknown.join(', ')} ${unknown.length === 1 ? 'is not an argument' : 'are not arguments'} of update_item; leave ${unknown.length === 1 ? 'it' : 'them'} out.`,
+      refusal: `${unknown.join(', ')} ${unknown.length === 1 ? 'is not an argument' : 'are not arguments'} of update_item; leave ${unknown.length === 1 ? 'it' : 'them'} out.${unknown.includes('days') ? ` To wait for a reply give ${WAIT_INSTEAD}.` : ''}`,
     };
   }
 
@@ -256,6 +288,27 @@ export function readUpdate(args: unknown): ReadUpdate {
   const read = readFieldArgs(arg);
   if (!read.ok) return read;
   const fields = read.fields;
+
+  if (given(arg.stage) && arg.stage !== null) {
+    if (typeof arg.stage !== 'string' || arg.stage.trim() === '' || arg.stage.length > 200) {
+      return { ok: false, refusal: 'stage must be the name of one of the item\'s stages, as find_items shows it.' };
+    }
+    if (fields.status && fields.status.to !== 'in_progress') {
+      return {
+        ok: false,
+        refusal: `stage puts the item In progress at that stage, so it contradicts status ${STATUS_LABELS[fields.status.to]}; leave status out or give in_progress.`,
+      };
+    }
+    fields.stage = arg.stage.trim();
+  }
+
+  if (given(arg.stop_waiting) && arg.stop_waiting !== null) {
+    if (typeof arg.stop_waiting !== 'boolean') return { ok: false, refusal: 'stop_waiting must be true or false.' };
+    if (arg.stop_waiting) {
+      if (fields.wait !== undefined) return { ok: false, refusal: 'wait and stop_waiting contradict each other; give one.' };
+      fields.stopWaiting = true;
+    }
+  }
 
   const panels = readPanelArgs(arg);
   if (!panels.ok) return panels;
@@ -336,26 +389,29 @@ export function readFieldArgs(
     }
   }
 
-  const days = arg.days === null ? undefined : arg.days;
   if (given(arg.status)) {
     const status = typeof arg.status === 'string' ? arg.status.trim().toLowerCase() : arg.status;
+    if (typeof status === 'string' && /^waiting( for (a )?repl(y|ies))?$/.test(status.replace(/[\s_-]+/g, ' '))) {
+      return {
+        ok: false,
+        refusal: `status cannot be waiting: waiting for a reply is not a status but a flag beside it. Give ${WAIT_INSTEAD} (and leave status out to keep it as it is), or stop_waiting to end a wait.`,
+      };
+    }
     if (!(STATUS_VALUES as readonly unknown[]).includes(status)) {
-      return { ok: false, refusal: 'status must be to_do, in_progress, done or waiting.' };
+      return { ok: false, refusal: 'status must be to_do, in_progress or done.' };
     }
-    if (status === 'waiting') {
-      if (days === undefined) {
-        return { ok: false, refusal: `status waiting needs days: how many days to wait for a reply, 1 to ${MOST_FOLLOW_UP_DAYS}.` };
-      }
-      if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MOST_FOLLOW_UP_DAYS) {
-        return { ok: false, refusal: `days must be a whole number from 1 to ${MOST_FOLLOW_UP_DAYS}.` };
-      }
-      fields.status = { to: 'waiting', days };
-    } else {
-      if (days !== undefined) return { ok: false, refusal: 'days goes with status waiting only; leave it out.' };
-      fields.status = { to: status as 'to_do' | 'in_progress' | 'done' };
+    fields.status = { to: status as 'to_do' | 'in_progress' | 'done' };
+  }
+
+  if (given(arg.wait) && arg.wait !== null) {
+    const days = arg.wait;
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MOST_FOLLOW_UP_DAYS) {
+      return { ok: false, refusal: `wait must be a whole number of days from 1 to ${MOST_FOLLOW_UP_DAYS}.` };
     }
-  } else if (days !== undefined) {
-    return { ok: false, refusal: 'days goes with status waiting only; leave it out.' };
+    if (fields.status?.to === 'done') {
+      return { ok: false, refusal: 'wait cannot go with status done: a finished item is not waiting for a reply.' };
+    }
+    fields.wait = days;
   }
   return { ok: true, fields };
 }
@@ -503,6 +559,8 @@ export interface UpdatePlan {
   alreadySo: UpdateField[];
   /** The due date a wait gives, where one is asked for. */
   waitDue: string | null;
+  /** The stage's own name, as the Item's Panels spell it, where the call sets one. */
+  stageName: string | null;
   /** What was done about the Panels, in words, where the call asked about them. */
   panelsSaid: string | null;
   /** What was done about the files, in words, where the call asked about them. */
@@ -517,7 +575,62 @@ export interface FilesResolved {
 
 /** Where an Item stands, for the status steps. */
 function standing(item: Item): StatusState {
-  return { status: itemStatus(item), started: item.startedAt !== null, waiting: item.waitingSince !== null };
+  return { status: itemStatus(item), started: item.startedAt !== null, waiting: item.waitingSince !== null, stage: item.stageId };
+}
+
+/** A status step as the command the row sends for it, which is what the form, the board and a connected app all send. */
+export function commandOfStep(step: StatusStep, envelope: { commandId: string; issuedAt: string; workspaceId: string; itemId: string }, timeZone: string): CommandToRun {
+  return step.name === 'set_done'
+    ? { name: 'set_done', payload: { ...envelope, done: step.done } }
+    : step.name === 'set_started'
+      ? { name: 'set_started', payload: { ...envelope, started: step.started, ...(step.stage !== undefined && { stageId: step.stage }) } }
+      : step.name === 'stop_waiting'
+        ? { name: 'stop_waiting', payload: envelope }
+        : { name: 'wait_for_reply', payload: { ...envelope, days: step.days, timeZone } };
+}
+
+/** A stage found by its name among the ones an Item's Panels offer. */
+export type StageFound = { ok: true; stage: { id: string; name: string } } | { ok: false; refusal: string };
+
+const stageNames = (groups: readonly StageGroup[]) =>
+  groups.length === 1 && groups[0]!.panel === null
+    ? groups[0]!.stages.map((stage) => JSON.stringify(stage.name)).join(', ')
+    : groups.map((group) => `${JSON.stringify(group.panel)}: ${group.stages.map((stage) => JSON.stringify(stage.name)).join(', ')}`).join('; ');
+
+/**
+ * Finds the stage a call names among the stage choices the Item's own Panels
+ * offer (`stageChoicesOf`, which the row's Status reads), by name and never by
+ * id - a model knows the names it was shown - ignoring case. Refused, nothing
+ * written, where:
+ *
+ * - the Item's Panels have no stages, or none by that name, which says the
+ *   choices there are;
+ * - **two different stage lists on its Panels both use the name**, which says
+ *   which Panels, since choosing one for the app would put the Item in a column
+ *   the person may not have meant ("Board view: connected apps see waiting as a
+ *   status and can't set a stage", issue 1898).
+ */
+export function findStage(name: string, groups: readonly StageGroup[]): StageFound {
+  if (groups.length === 0) {
+    return {
+      ok: false,
+      refusal: 'That item is on no Panel that has stages, so there is no stage to put it at; its status is to_do, in_progress or done.',
+    };
+  }
+  const folded = foldName(name);
+  const matches = groups.flatMap((group) => group.stages.filter((stage) => foldName(stage.name) === folded).map((stage) => ({ group, stage })));
+  if (matches.length === 0) {
+    return { ok: false, refusal: `No stage of that item is called ${JSON.stringify(name)}. Its stages are ${stageNames(groups)}.` };
+  }
+  if (matches.length > 1) {
+    const panels = matches.map(({ group }) => JSON.stringify(group.panel ?? 'its Panel'));
+    return {
+      ok: false,
+      refusal: `${JSON.stringify(name)} is a stage of more than one list on that item's Panels (${panels.join(' and ')}), so it is unclear which you mean. Set it in Cockpit, or take the item off one of those Panels first.`,
+    };
+  }
+  const { stage } = matches[0]!;
+  return { ok: true, stage: { id: stage.id, name: stage.name } };
 }
 
 /**
@@ -540,6 +653,7 @@ export function planUpdate(
   timeZone: string,
   panels: PanelsResolved | null = null,
   files: FilesResolved | null = null,
+  stage: { id: string; name: string } | null = null,
 ): UpdatePlan {
   const issuedAt = now.toISOString();
   const envelope = () => ({ commandId: uuidv7(), issuedAt, workspaceId: item.workspaceId });
@@ -565,31 +679,29 @@ export function planUpdate(
     else write('priority', { name: 'set_priority', payload: { ...envelope(), itemId: item.id, priority: fields.priority } });
   }
 
+  // The row's own steps, one after the other, each from where the one before left the Item: a wait ended, the status or
+  // stage, then a wait begun - so a wait never lands on a status it did not mean.
   let waitDue: string | null = null;
-  if (fields.status !== undefined) {
-    const from = standing(item);
-    let commands: StatusStep[];
-    if (fields.status.to === 'waiting') {
-      const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
-      waitDue = daysOnFrom(today, fields.status.days);
-      commands = from.waiting && from.status !== 'done' && item.dueDate === waitDue ? [] : waitSteps(from, fields.status.days);
-    } else {
-      commands = statusSteps(from, fields.status.to);
-    }
-    if (!commands.length) same('status');
+  const from = standing(item);
+  let state = from;
+  const run = (field: UpdateField, commands: StatusStep[]) => {
+    if (!commands.length) return same(field);
     for (const step of commands) {
-      const e = { ...envelope(), itemId: item.id };
-      write(
-        'status',
-        step.name === 'set_done'
-          ? { name: 'set_done', payload: { ...e, done: step.done } }
-          : step.name === 'set_started'
-            ? { name: 'set_started', payload: { ...e, started: step.started } }
-            : step.name === 'stop_waiting'
-              ? { name: 'stop_waiting', payload: e }
-              : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } },
-      );
+      write(field, commandOfStep(step, { ...envelope(), itemId: item.id }, timeZone));
+      state = afterStep(state, step);
     }
+  };
+  // The wait is stopped from an open Item, since a finished Item's is out of sight and stopping it writes nothing: before
+  // the status where that finishes it, after it where that reopens a finished one, so the wait is not back in sight.
+  const reopens = from.status === 'done' && (stage !== null || (fields.status !== undefined && fields.status.to !== 'done'));
+  if (fields.stopWaiting && !reopens) run('wait', stopWaitingSteps(state));
+  if (stage) run('stage', statusSteps(state, 'in_progress', stage.id));
+  else if (fields.status !== undefined) run('status', statusSteps(state, fields.status.to));
+  if (fields.stopWaiting && reopens) run('wait', stopWaitingSteps(state));
+  if (fields.wait !== undefined) {
+    const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
+    waitDue = daysOnFrom(today, fields.wait);
+    run('wait', from.waiting && from.status !== 'done' && item.dueDate === waitDue ? [] : waitSteps(state, fields.wait));
   }
 
   if (fields.dueDate !== undefined) {
@@ -644,7 +756,7 @@ export function planUpdate(
     filesSaid = said.join('; ');
   }
 
-  return { steps, alreadySo, waitDue, panelsSaid, filesSaid };
+  return { steps, alreadySo, waitDue, stageName: stage?.name ?? null, panelsSaid, filesSaid };
 }
 
 /** What the model is told a field now is. */
@@ -654,11 +766,13 @@ function said(field: UpdateField, fields: UpdateFields, plan: UpdatePlan): strin
       return `priority ${fields.priority ?? 'none'}`;
     case 'dueDate':
       return `due date ${fields.dueDate ?? 'none'}`;
-    case 'status': {
-      const to = fields.status?.to ?? 'to_do';
-      if (to !== 'waiting') return `status ${STATUS_LABELS[to]}`;
-      return fields.dueDate === undefined ? `status Waiting for reply, due ${plan.waitDue}` : 'status Waiting for reply';
-    }
+    case 'status':
+      return `status ${STATUS_LABELS[fields.status?.to ?? 'to_do']}`;
+    case 'stage':
+      return `stage ${plan.stageName ?? fields.stage}, In progress`;
+    case 'wait':
+      if (fields.stopWaiting) return 'wait for a reply ended';
+      return fields.dueDate === undefined ? `waiting for a reply, due ${plan.waitDue}` : 'waiting for a reply';
     case 'files':
       return plan.filesSaid ? `files: ${plan.filesSaid}` : FIELD_NAMES.files;
     case 'panels':
