@@ -760,6 +760,73 @@ test.describe('Item editing', () => {
       }
     });
 
+    /**
+     * "Move Split… and Email… onto the fields line of an Item's form" (issue
+     * 1935): the fields line's order and what a press does are the form's F1
+     * rules; what only a real layout shows is that the buttons are + Attach's
+     * height, stay inside the form where the line wraps, and leave the
+     * description the rows they used to take. No mailbox is connected here, so
+     * *Email…* is the F1 rules' alone.
+     */
+    test('puts Split… on the fields line at + Attach’s height, inside the form, with nothing between the description and On panels', async ({
+      page,
+      isMobile,
+    }) => {
+      const thought = uniqueTitle('Split from the line');
+      await openInboxHolding(page, isMobile, [thought]);
+      try {
+        if (!isMobile) {
+          await arrange(page, 'set_item_form_presentation', { workspaceId: ACCOUNT_WIDE, presentation: 'docked' });
+          await page.reload();
+          await expect(inbox(page)).toBeVisible();
+        }
+        await openItem(page, thought, isMobile);
+        await theEditorIsThere(page);
+
+        const fields = form(page).getByRole('group', { name: 'Fields' });
+        const attach = fields.getByRole('button', { name: '+ Attach' });
+        const split = fields.getByRole('button', { name: 'Split…' });
+        await expect(split).toBeVisible();
+        const inside = async () => {
+          const bounds = (await form(page).boundingBox())!;
+          for (const button of await fields.getByRole('button').all()) {
+            const box = (await button.boundingBox())!;
+            expect(box.x, 'a button starts inside the form').toBeGreaterThanOrEqual(bounds.x);
+            expect(box.x + box.width, 'a button ends inside the form').toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+          }
+        };
+
+        const attachBox = (await attach.boundingBox())!;
+        const splitBox = (await split.boundingBox())!;
+        // The last on the line: after + Attach, the same height as it.
+        expect(splitBox.y, 'Split… follows + Attach, on its row or a later one').toBeGreaterThanOrEqual(attachBox.y - 1);
+        expect(splitBox.height, 'as tall as + Attach').toBeCloseTo(attachBox.height, 0);
+        if (isMobile) expect(splitBox.height, 'a chip').toBe(36);
+        await inside();
+
+        // Nothing but the form's gap between the description and what is under it.
+        // The description's own box, which holds the toolbar and the editor and takes the height left.
+        const description = (await form(page)
+          .getByRole('toolbar', { name: 'Formatting' })
+          .locator('xpath=ancestor::div[contains(@class, "min-h-0")][1]')
+          .boundingBox())!;
+        const panels = (await form(page).getByRole('group', { name: 'On panels' }).boundingBox())!;
+        expect(panels.y - (description.y + description.height), 'only the gap between').toBeLessThan(48);
+        expect(splitBox.y + splitBox.height, 'Split… is above the description').toBeLessThanOrEqual(description.y + 1);
+
+        if (!isMobile) {
+          // A narrower window wraps the line without clipping a button.
+          await page.setViewportSize({ width: 820, height: 800 });
+          await expect(split).toBeVisible();
+          await inside();
+        }
+      } finally {
+        if (!isMobile) {
+          await arrange(page, 'set_item_form_presentation', { workspaceId: ACCOUNT_WIDE, presentation: 'centered' }).catch(() => {});
+        }
+      }
+    });
+
     test('refuses a file over the size cap, and a kind not on the allowlist, naming why', async ({
       page,
       isMobile,

@@ -16,23 +16,27 @@ export function EmailButton({
   entry,
   onEmail,
   sourceNames,
+  disabled = false,
+  className = 'shrink-0 whitespace-nowrap text-sm text-accent-deep underline hover:text-accent',
 }: {
   /** The entry as the Item offers it; its label is what the button says (*Email in a new child…* is the same entry under another label, issue 1925). */
   entry: EmailEntry;
   onEmail: (mailbox: Mailbox) => void;
   sourceNames?: SourceNames | undefined;
+  /** The look of the button: an underlined link by the conversation, or a field line's button or chip beside + Attach. */
+  className?: string;
+  disabled?: boolean;
 }) {
-  const className = 'shrink-0 whitespace-nowrap text-sm text-accent-deep underline hover:text-accent';
   if (entry.mailboxes.length === 1) {
     return (
-      <button type="button" className={className} onClick={() => onEmail(entry.mailboxes[0]!)}>
+      <button type="button" disabled={disabled} className={className} onClick={() => onEmail(entry.mailboxes[0]!)}>
         {entry.label}
       </button>
     );
   }
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className={className}>{entry.label}</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger disabled={disabled} className={className}>{entry.label}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} className={mailboxMenuClass}>
           <div className={fromHeadingClass}>From</div>

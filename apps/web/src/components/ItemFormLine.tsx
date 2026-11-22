@@ -3,7 +3,7 @@ import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
 import { momentWeekdayDayLabel } from '../dateFormat';
 import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
-import { Suspense, lazy, useRef, useState } from 'react';
+import { Suspense, lazy, useRef, useState, type ReactNode } from 'react';
 import type { WaitChoice } from './WaitForReply';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
@@ -11,13 +11,18 @@ import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoi
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */
 const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitChip })));
 
+/** + Attach's look, shared by *Email…* and *Split…* beside it. */
+const LINE_BUTTON = `${STRIP_BUTTON} ${QUIET_BUTTON} text-ink-soft`;
+
 /**
  * The Item form's status, priority and due date on one line at a desk, docked
  * and modal alike ("Set status, priority and due date on one line in the Item
  * form at a desk", issue 1102): a Status chip, then the flags and Due chips as
  * Capture's strip draws them. What a choice does is the form's - written at
  * once when docked, held until Save in the modal - so this only reports it.
- * *Wait for reply…* follows the Due chips, before + Attach. **Waiting is no
+ * *Wait for reply…* follows the Due chips, then *Email…* or *Reply…*, then + Attach
+ * and last *Split…* ("Move Split… and Email… onto the fields line of an Item's
+ * form", issue 1935), the last two in + Attach's own style. **Waiting is no
  * status** ("Board view: setting an Item waiting takes it out of In progress",
  * issue 1893): *Wait for reply…* or *Wait again…* on Status asks how long, in the
  * same popover, and *Stop waiting* ends it; *Waiting since* stands beside the
@@ -36,6 +41,8 @@ export function ItemFormLine({
   wait,
   onStopWaiting,
   onAttach,
+  email,
+  split,
 }: {
   /** The status picked, a stage's id where it is In progress at one. */
   status: StatusPick;
@@ -54,6 +61,9 @@ export function ItemFormLine({
   onStopWaiting?: (() => void) | undefined;
   /** Opens the file picker: attaching is on the line whichever tab is open ("Give an Item's attachments a tab of their own", issue 1410). */
   onAttach: () => void;
+  /** *Email…* or *Reply…* before + Attach, and *Split…* after it, each given the class that draws it as + Attach is drawn; absent where the Item has neither. */
+  email?: ((className: string) => ReactNode) | undefined;
+  split?: ((className: string) => ReactNode) | undefined;
 }) {
   const [waitFailed, setWaitFailed] = useState(false);
   const [waitOpen, setWaitOpen] = useState(false);
@@ -136,9 +146,11 @@ export function ItemFormLine({
             </Suspense>
           </WhateverTheQuestionDoes>
         ))}
-      <button type="button" disabled={disabled} onClick={onAttach} className={`${STRIP_BUTTON} ${QUIET_BUTTON} text-ink-soft`}>
+      {email?.(LINE_BUTTON)}
+      <button type="button" disabled={disabled} onClick={onAttach} className={LINE_BUTTON}>
         + Attach
       </button>
+      {split?.(LINE_BUTTON)}
     </div>
   );
 }
