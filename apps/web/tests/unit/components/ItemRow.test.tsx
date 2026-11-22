@@ -17,7 +17,8 @@ import { aClipboard } from '../support/clipboard';
 /** A read of the Workspace, which the row never makes: what it draws is what the tab already holds. */
 const readTheWorkspace = vi.hoisted(() => vi.fn(() => new Promise<never>(() => {})));
 
-vi.mock('../../../src/api/queries', () => ({
+vi.mock('../../../src/api/queries', async (importOriginal) => ({
+  whyNotDone: (await importOriginal<typeof import('../../../src/api/queries')>()).whyNotDone,
   useCommand: vi.fn(),
   useSendCommand: vi.fn(),
   snapshotQuery: (workspaceId: string) => ({ queryKey: ['snapshot', workspaceId], queryFn: readTheWorkspace }),
@@ -705,6 +706,15 @@ describe('Triage', () => {
         expect(screen.getByRole('status')).toHaveTextContent(`“Make appointment with Novy” ${said}`);
         expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible();
       });
+    });
+
+    it('says why in the undo bar when the server refuses starting work', async () => {
+      const user = userEvent.setup();
+      aRow({ refused: true });
+
+      await chooseStatus(user, 'In progress');
+
+      expect(await screen.findByText(/was not moved\./)).toBeVisible();
     });
 
     describe('the offer is taken back when the server refuses the change', () => {

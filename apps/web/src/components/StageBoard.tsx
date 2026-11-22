@@ -2,34 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import {
   DONE_COLUMN_MS,
   boardColumns,
-  doneOfHeld,
-  holdsItems,
   finishedRows,
-  isWaiting,
   itemLabel,
   itemStatus,
   orderAfterColumnDrop,
   pickForColumn,
   uuidv7,
 } from '@cockpit/shared';
-import type { BoardCard, BoardColumn, Item, Panel, PanelContents, StageGroup, StatusPick, StatusState } from '@cockpit/shared';
+import type { BoardColumn, Item, Panel, PanelContents, StageGroup, StatusPick, StatusState } from '@cockpit/shared';
 import { useLatestSnapshot, useSendCommand, whyNotDone } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import { readBoardTab, writeBoardTab } from '../boardTab';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
-import { momentWeekdayDayLabel } from '../dateFormat';
 import { filedOrderOnPanel } from '../filing';
 import { fieldWrites } from '../itemFieldCommands';
-import { useOpenItem } from '../itemForm';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { browserStore } from '../lastVisited';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
 import { useCoarsePointer } from '../selection';
-import { statusLines } from '../statusChoices';
-import { useUnfolded } from '../unfoldedParents';
-import { StatusSheet } from './StatusSheet';
-import { WaitPopover } from './WaitForReply';
+import { ItemList } from './ItemList';
 import { useUndo } from '../undo';
 
 /**
@@ -40,6 +31,11 @@ import { useUndo } from '../undo';
  *
  * **Fetched only for a Panel that has been switched to a board**, so a list's
  * first paint never carries it; the list stands in while it loads.
+ *
+ * **A card is the list's row** ("Board view: a card hides the row's flag, next
+ * action, source and age", issue 1928): `ItemList` draws each Item's own
+ * `ItemRow` in the board's frame (`arranged`), so its menu, picking, swipe and
+ * keys are the row's, and the board adds the columns and its own drag.
  *
  * **Dragging a card onto a column sends the change that column means** -
  * `set_started` with or without a stage, `set_started` off, or `set_done` - the
@@ -54,7 +50,7 @@ import { useUndo } from '../undo';
  * every board on a screen under 768 px and any whose Panel is under the width
  * its columns need - a column is never drawn under about 160 px. At a desk a
  * card is dragged onto a tab; on a phone or any touch screen, which has no drag, it is moved with
- * *Status* on the card (`StatusSheet`). The tab chosen is remembered for the
+ * *Status* in the row's menu. The tab chosen is remembered for the
  * Panel on this device (`boardTab.ts`).
  */
 
@@ -83,7 +79,10 @@ export default function StageBoard({
   sorted,
   gathered,
   contents,
+  hidden = false,
 }: {
+  /** That the Panel is collapsed, on a phone: its cards are mounted and not on screen (`ItemList`). */
+  hidden?: boolean;
   panel: Panel;
   workspaceId: string;
   /** What the Panel shows that is open, in its order. */
@@ -120,6 +119,12 @@ export default function StageBoard({
     now,
   });
 
+  /** What Status in every card's menu offers, at a desk and on a phone: the board's own columns, which are the tabs (Unsupported is a place a card is, never one to choose). */
+  const columnStages: StageGroup[] = columns.some((one) => one.kind === 'stage')
+    ? [{ panel: null, stages: columns.filter((one) => one.kind === 'stage').map((one) => ({ id: one.stageId!, name: one.name })) }]
+    : [];
+  /** The cards a click can pick, in the order the board shows them: every column's but Done, whose Items are finished. */
+  const pickable = columns.filter((one) => one.kind !== 'done').flatMap((one) => one.cards.map((card) => card.item));
   const needs = columns.length * BOARD_COLUMN_MIN_WIDTH + (columns.length - 1) * BOARD_GAP + 2 * BOARD_PADDING;
   const onAPhone = useScreenWidth() < ROOM_FOR_THE_INBOX_PX;
   /** One column at a time: on a phone whatever the Panel's width, and at a desk where the columns do not fit. */
@@ -132,16 +137,6 @@ export default function StageBoard({
   /** The tab chosen for this Panel on this device, which names no column once its stage is deleted, or once Unsupported has emptied. */
   const [chosen, choose] = useState(() => readBoardTab(browserStore(), panel.id));
   const active = columns.find((one) => one.key === chosen) ?? columns[0]!;
-  /** The card whose Status sheet, or whose wait question, is open. */
-  const [moving, setMoving] = useState<string | null>(null);
-  /** The sheet's card and its column, read from the board as it is now, so a card moved elsewhere while the sheet is open is ticked where it stands. */
-  const movingCard = moving === null ? undefined : columns.flatMap((one) => one.cards.map((card) => ({ item: card.item, column: one }))).find((one) => one.item.id === moving);
-  useEffect(() => {
-    // A card gone from the board closes its sheet, rather than leaving it to open again if the card comes back.
-    if (moving !== null && !movingCard) setMoving(null);
-  }, [moving, movingCard]);
-  const [waitAsked, setWaitAsked] = useState<Item | null>(null);
-  const openedFrom = useRef<HTMLElement | null>(null);
   const tabs = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     // The chosen tab scrolled into view in a row of tabs that is wider than the Panel, without moving the page.
@@ -195,19 +190,6 @@ export default function StageBoard({
           }),
       });
     }
-  };
-
-  /** *Wait for reply…* and *Stop waiting* from a card's sheet: the commands a row's menu sends, drawn at once, a refusal said in the undo bar. */
-  const waitForReply = (item: Item, days: number) => {
-    const notDone = item.waitingSince ? 'still waits on its old due date' : 'is not waiting for a reply';
-    send({ name: 'wait_for_reply', payload: { ...envelopeFor(item.id)(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).catch((failure: unknown) =>
-      offerToUndo({ what: `“${itemLabel(item)}” ${notDone}. ${whyNotDone(failure)}` }),
-    );
-  };
-  const stopWaiting = (item: Item) => {
-    send({ name: 'stop_waiting', payload: envelopeFor(item.id)() }).catch((failure: unknown) =>
-      offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
-    );
   };
 
   /** A card dropped among its own column's cards on a Panel in manual order: the Panel's order changes. */
@@ -305,29 +287,27 @@ export default function StageBoard({
   };
 
   /** A column's cards and what it says about itself: the same list wide and one at a time. */
-  const cardsOf = (column: BoardColumn) => (
+  const cardsOf = (column: BoardColumn, rowFor: (item: Item) => React.ReactNode) => (
     <>
       {column.kind === 'done' && <p className="px-1 text-[11px] text-ink-faint">Last day</p>}
       {column.kind === 'unsupported' && <p className="px-1 text-[11px] text-ink-faint">Not a stage of this Panel</p>}
       <ul data-cards className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
         {column.cards.map((card, at) => (
-          <Card
+          <CardFrame
             key={card.item.id}
-            card={card}
+            item={card.item}
+            has={card.has}
             panelId={panel.id}
             done={column.kind === 'done'}
             phone={onAPhone}
-            noDrag={noDrag}
             lineAbove={over?.key === column.key && over.at === gapBefore(column, at)}
-            onStatus={(from) => {
-              openedFrom.current = from;
-              setMoving(card.item.id);
-            }}
             onDragEnd={() => {
               inTheAir = null;
               setOver(null);
             }}
-          />
+          >
+            {rowFor(card.item)}
+          </CardFrame>
         ))}
         {over?.key === column.key && over.at !== null && over.at >= column.cards.filter((card) => card.item.id !== inTheAir?.itemId).length && (
           <li aria-hidden="true" className="h-0.5 shrink-0 rounded bg-accent" />
@@ -355,14 +335,20 @@ export default function StageBoard({
     writeBoardTab(browserStore(), panel.id, key);
   };
 
-  /** What the Status sheet offers: the board's own columns, which are the tabs (Unsupported is a place a card is, never one to choose). */
-  const sheetGroups: StageGroup[] = columns.some((one) => one.kind === 'stage')
-    ? [{ panel: null, stages: columns.filter((one) => one.kind === 'stage').map((one) => ({ id: one.stageId!, name: one.name })) }]
-    : [];
-
   return (
     <div ref={measure} className="h-full min-h-0">
-      {oneAtATime ? (
+      <ItemList
+        workspaceId={workspaceId}
+        items={pickable}
+        boardStages={columnStages}
+        openDashboardId={panel.dashboardId}
+        panelId={panel.id}
+        gathered={gathered}
+        hidden={hidden}
+        sorted={sorted}
+        emptyMessage=""
+        arranged={(rowFor) => (
+      oneAtATime ? (
         <div role="group" aria-label={`${panel.name} as a board`} data-board={panel.id} data-one-column className="flex h-full min-h-40 flex-col">
           <div
             ref={tabs}
@@ -416,7 +402,7 @@ export default function StageBoard({
             onDrop={(event) => dropOn(active, event)}
             className={`flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over?.key === active.key && over.at === null ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
           >
-            {cardsOf(active)}
+            {cardsOf(active, rowFor)}
             {!noDrag && active.cards.length > 0 && columns.length > 1 && (
               <p className="shrink-0 px-0.5 text-[11px] text-ink-faint">Drag a card onto a tab to move it to that stage.</p>
             )}
@@ -446,71 +432,48 @@ export default function StageBoard({
                 <h4 className="min-w-0 truncate">{column.name}</h4>
                 <span className="text-[11px] font-medium tracking-normal text-ink-faint">{column.cards.length}</span>
               </div>
-              {cardsOf(column)}
+              {cardsOf(column, rowFor)}
             </section>
           ))}
         </div>
-      )}
-      {movingCard && (
-        <StatusSheet
-          title={itemLabel(movingCard.item)}
-          lines={statusLines(sheetGroups)}
-          standsAt={pickForColumn(movingCard.column)}
-          waiting={movingCard.item.waitingSince !== null}
-          onPick={(chosenPick, name) => moveTo(movingCard.item, chosenPick, name)}
-          onWait={() => {
-            setWaitAsked(movingCard.item);
-            setMoving(null);
-          }}
-          onStopWaiting={() => stopWaiting(movingCard.item)}
-          onClose={() => {
-            setMoving(null);
-            openedFrom.current?.focus();
-          }}
-        />
-      )}
-      {waitAsked && (
-        <WaitPopover
-          anchor={openedFrom}
-          workspaceId={workspaceId}
-          waitingSince={waitAsked.waitingSince}
-          onClose={() => setWaitAsked(null)}
-          onWait={(days) => waitForReply(waitAsked, days)}
-        />
-      )}
+      )
+        )}
+      />
     </div>
   );
 }
 
-/** One card: the title that opens the Item, what it has where it is Unsupported, its wait and due date, and its children. */
-function Card({
-  card,
+/**
+ * Whether a drag event is the card's own, from the card or a link inside it, and not a child's row dragged inside the card, which is draggable itself and its own drag.
+ */
+function isTheCardsOwn(event: React.DragEvent<HTMLElement>): boolean {
+  const target = event.target instanceof Element ? event.target : (event.target as Node).parentElement;
+  return target?.closest('[draggable="true"]') === event.currentTarget;
+}
+
+/**
+ * One card: the list's own row for the Item (`ItemRow`, as `ItemList` draws it, its children unfolding under it) in the board's frame, with what it has where it is Unsupported above it. The frame is what is dragged between columns.
+ */
+function CardFrame({
+  item,
+  has,
   panelId,
   done,
   phone,
-  noDrag,
   lineAbove,
-  onStatus,
   onDragEnd,
+  children,
 }: {
-  card: BoardCard;
+  item: Item;
+  has: string | null;
   panelId: string;
   done: boolean;
-  /** Drawn for a thumb: larger. */
+  /** Drawn for a thumb: larger, and with no drag. */
   phone: boolean;
-  /** On a touch screen, which has no drag: it has the *Status* button that moves it. */
-  noDrag: boolean;
   lineAbove: boolean;
-  /** Opens the card's Status sheet, handed the button that asked so focus can come back to it. */
-  onStatus: (from: HTMLElement) => void;
   onDragEnd: () => void;
+  children: React.ReactNode;
 }) {
-  const { item, has, children } = card;
-  const open = useOpenItem();
-  const { unfolded, toggle } = useUnfolded(item.id);
-  const deadline = deadlineOf(item.dueDate, Date.now());
-  const dueText = dueDateLabel(item.dueDate);
-  const holds = holdsItems(item);
   return (
     <>
       {lineAbove && <li aria-hidden="true" className="-mb-1 h-0.5 shrink-0 rounded bg-accent" />}
@@ -518,84 +481,19 @@ function Card({
         data-card={item.id}
         draggable={!phone}
         onDragStart={(event) => {
+          if (!isTheCardsOwn(event)) return;
           inTheAir = { itemId: item.id, panelId };
           event.dataTransfer.setData(CARD_BEING_DRAGGED, item.id);
           event.dataTransfer.setData('text/plain', itemLabel(item));
           event.dataTransfer.effectAllowed = 'move';
         }}
-        onDragEnd={() => {
-          onDragEnd();
+        onDragEnd={(event) => {
+          if (isTheCardsOwn(event)) onDragEnd();
         }}
-        className={`flex flex-col shadow-sm ring-1 ring-shade/10 bg-surface ${phone ? 'gap-2 rounded-lg px-3.5 py-3' : 'gap-1.5 rounded-md px-2.5 py-2'} ${phone ? '' : 'cursor-grab'} ${done ? 'opacity-70' : ''}`}
+        className={`overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${phone ? 'rounded-lg' : 'cursor-grab rounded-md'} ${done ? 'opacity-70' : ''}`}
       >
-        {has && <p className="text-[11px] font-medium text-over-ink">{has}</p>}
-        <div className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => open(item.id)}
-            className={`text-left font-medium text-ink-strong hover:underline focus-visible:outline-2 focus-visible:outline-accent ${phone ? 'text-[15px] leading-snug' : 'text-[13px] leading-snug'}`}
-          >
-            {itemLabel(item)}
-          </button>
-          {noDrag && (
-            <button
-              type="button"
-              aria-label={`Status of ${itemLabel(item)}`}
-              onClick={(event) => onStatus(event.currentTarget)}
-              className={`flex shrink-0 ${phone ? '-mr-2 -mt-2 size-11' : '-mr-1.5 -mt-1.5 size-10'} items-center justify-center rounded-md text-ink-soft focus-visible:outline-2 focus-visible:outline-accent`}
-            >
-              <span aria-hidden="true" className="text-lg leading-none">⋯</span>
-            </button>
-          )}
-        </div>
-        {(isWaiting(item) || (dueText && !done)) && (
-          <div className="flex flex-wrap items-center gap-1">
-            {isWaiting(item) && item.waitingSince && (
-              <span className="rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
-                Waiting since {momentWeekdayDayLabel(item.waitingSince)}
-              </span>
-            )}
-            {dueText && !done && (
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${deadline ? DEADLINE_PILLS[deadline.level] : 'border border-due text-due-ink'}`}
-              >
-                {deadline ? deadline.label : `Due ${dueText}`}
-              </span>
-            )}
-          </div>
-        )}
-        {holds && (
-          <div className="text-xs text-ink-soft">
-            <button
-              type="button"
-              aria-expanded={unfolded}
-              aria-label={`${unfolded ? 'Fold' : 'Unfold'} ${itemLabel(item)}`}
-              onClick={toggle}
-              className="flex items-center gap-1.5 text-left text-xs text-ink-soft"
-            >
-              <span aria-hidden="true" className="w-3 text-accent-deep">
-                {unfolded ? '▾' : '▸'}
-              </span>
-              {doneOfHeld(item)}
-            </button>
-            {unfolded && (
-              <ul className="mt-1 flex flex-col gap-1">
-                {children.map((child) => (
-                  <li key={child.id} className="flex flex-wrap items-baseline gap-1.5 pl-4 text-xs text-ink">
-                    <button type="button" onClick={() => open(child.id)} className="text-left hover:underline">
-                      {itemLabel(child)}
-                    </button>
-                    {isWaiting(child) && child.waitingSince && (
-                      <span className="rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
-                        Waiting since {momentWeekdayDayLabel(child.waitingSince)}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        {has && <p className="px-2.5 pt-2 text-[11px] font-medium text-over-ink">{has}</p>}
+        <ul role="list">{children}</ul>
       </li>
     </>
   );

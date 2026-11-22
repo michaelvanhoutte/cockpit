@@ -309,8 +309,7 @@ export function PanelCard({
                   {
                     label: 'Select all',
                     keepsFocus: true,
-                    // A board's cards are not rows a list reports, so none is picked from it.
-                    unavailable: board ? 'Show this panel as a list to select its items' : items.length === 0 ? 'This panel has no items' : undefined,
+                    unavailable: items.length === 0 ? 'This panel has no items' : undefined,
                     onSelect: () =>
                       pickAll(
                         dashboardScope(panel.dashboardId),
@@ -725,6 +724,7 @@ export function PanelCard({
                   rows={items}
                   sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
                   gathered={filter !== null}
+                  hidden={collapsed}
                   contents={contents}
                 />
               </Suspense>
