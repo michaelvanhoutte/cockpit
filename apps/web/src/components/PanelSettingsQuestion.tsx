@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   PANEL_COLUMN_WIDTHS,
   panelGathers,
+  panelHoldsRows,
   panelHoldsText,
   panelTakesItems,
   type Panel,
@@ -54,6 +55,8 @@ const TAB_LABELS: Record<TabKey, string> = {
 /** The groups this kind of Panel has, in the order the tabs are drawn. */
 function tabsOf(panel: Panel): TabKey[] {
   if (panelHoldsText(panel)) return ['text', 'colour'];
+  // A kind a later release made has nothing here but its colour.
+  if (!panelHoldsRows(panel)) return ['colour'];
   return ['look', 'sort', 'colour', 'stages', ...(panelTakesItems(panel) ? (['inbox'] as const) : [])];
 }
 
@@ -63,7 +66,9 @@ function kindLine(panel: Panel): string {
     return 'A filter panel: it collects items from every panel in this workspace that match its rules.';
   }
   if (panelHoldsText(panel)) return 'A text panel: words written straight onto the dashboard.';
-  return 'A panel of items: it holds what you file onto it.';
+  if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
+  // A kind a later release made, which this one draws empty.
+  return 'A kind of panel made by a newer version of Cockpit, which this one cannot show.';
 }
 
 /**
@@ -132,15 +137,17 @@ function PanelSettingsQuestion({
   const text = panelHoldsText(panel);
   const gathers = panelGathers(panel);
   /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
-  const stagesEdited = !text && stages !== stagesOpened;
-  const sortEdited = !text && !sameSort(sort, sortOpened);
+  /** Whether it has rows to lay out, sort and stage: not a Panel of text, nor one of a kind this release cannot draw. */
+  const rows = panelHoldsRows(panel);
+  const stagesEdited = rows && stages !== stagesOpened;
+  const sortEdited = rows && !sameSort(sort, sortOpened);
   const trimmed = name.trim();
 
   /** What stops Save, by the tab it is on. */
   const problems: { tab: TabKey; reason: string }[] = [];
   const stagesStops = stagesEdited ? stagesProblem(stages, panelsInWorkspace, stageLists) : null;
   if (stagesStops !== null) problems.push({ tab: 'stages', reason: stagesStops });
-  const sortStops = text ? null : sortProblem(sort);
+  const sortStops = rows ? sortProblem(sort) : null;
   if (sortStops !== null) problems.push({ tab: 'sort', reason: sortStops });
   const canSave = trimmed.length > 0 && problems.length === 0;
   const fits = drawnWidth === null ? null : columnsThatFit(drawnWidth, PANEL_COLUMN_WIDTHS[columnWidth]);
@@ -153,7 +160,7 @@ function PanelSettingsQuestion({
     if (text && readOnly !== opened.readOnly) changes.readOnly = readOnly;
     if (text && rich !== (opened.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
-    if (!text && columns !== opened.columns) changes.columns = columns;
+    if (rows && columns !== opened.columns) changes.columns = columns;
     const stagesNow = stagesEdited ? stagesChange(stages, opened, panelsInWorkspace, stageLists) : undefined;
     if (stagesNow) changes.stages = stagesNow;
     if (sortEdited) changes.sort = sortOfState(sort);
@@ -312,7 +319,7 @@ function PanelSettingsQuestion({
               className="rounded-md border border-shade/15 bg-surface px-2.5 py-2 outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
             />
 
-            {/* A form with a single group has nothing to switch between, so no bar; no kind has one today. */}
+            {/* A form with a single group, a kind a later release made, has nothing to switch between, so no bar. */}
             {tabs.length > 1 && (
               <div
                 role="tablist"

@@ -1,7 +1,7 @@
 import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
 import { splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
-import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, Item, PanelKind } from '@cockpit/shared';
+import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -111,6 +111,7 @@ import {
   panelFilterAsStored,
   panelSortAsStored,
   panelGathers,
+  panelHoldsRows,
   panelHoldsText,
   panelTakesItems,
 } from '@cockpit/shared';
@@ -561,11 +562,11 @@ function dashboardTheChangeIsAbout(
  *
  * Takes the null a move to the Inbox carries, so the caller need not ask twice.
  *
- * The kind is the contract's own type rather than a bare string: the check is a
- * comparison against a literal, and a mistyped one would compile, never refuse,
- * and quietly reopen the hole this exists to close.
+ * The kind is compared only inside the contract's predicates, against literals
+ * checked as `PanelKind`: a mistyped one compared here would compile, never
+ * refuse, and quietly reopen the hole this exists to close.
  */
-function refuseAPanelNothingIsFiledOn(panel: { name: string; kind: PanelKind } | null) {
+function refuseAPanelNothingIsFiledOn(panel: { name: string; kind: StoredPanelKind } | null) {
   const why = panel && whyNothingIsFiledOn(panel);
   if (why) throw new PanelHoldsSomethingElseError(why);
 }
@@ -578,9 +579,11 @@ function refuseAPanelNothingIsFiledOn(panel: { name: string; kind: PanelKind } |
  * and how it is drawn - and three copies of one rule are three chances for them
  * to answer differently about the same panel.
  */
-function refuseUnlessPanelOfText(panel: { name: string; kind: PanelKind }) {
+function refuseUnlessPanelOfText(panel: { name: string; kind: StoredPanelKind }) {
   if (!panelHoldsText(panel)) {
-    throw new PanelHoldsSomethingElseError(`${panel.name} holds items, not text`);
+    throw new PanelHoldsSomethingElseError(
+      panelHoldsRows(panel) ? `${panel.name} holds items, not text` : `${panel.name} holds no text`,
+    );
   }
 }
 
@@ -592,7 +595,7 @@ function refuseUnlessPanelOfText(panel: { name: string; kind: PanelKind }) {
  * is made of is settled when it is made, so a command about one kind reaching
  * another is a stale client rather than a state to accept quietly.
  */
-function refuseUnlessAFilter(panel: { name: string; kind: PanelKind }) {
+function refuseUnlessAFilter(panel: { name: string; kind: StoredPanelKind }) {
   if (!panelGathers(panel)) {
     throw new PanelHoldsSomethingElseError(`${panel.name} is not a filter`);
   }
@@ -606,12 +609,14 @@ function refuseUnlessAFilter(panel: { name: string; kind: PanelKind }) {
  * to go back to. The fourth of the same family, for the same reason.
  */
 function refuseUnlessSortable(
-  panel: { name: string; kind: PanelKind },
+  panel: { name: string; kind: StoredPanelKind },
   sort: readonly unknown[] | null,
 ) {
   if (panelTakesItems(panel)) return;
   if (!panelGathers(panel)) {
-    throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to sort`);
+    throw new PanelHoldsSomethingElseError(
+      panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to sort` : `${panel.name} has no rows to sort`,
+    );
   }
   if (sort === null) {
     throw new PanelHoldsSomethingElseError(`${panel.name} is a filter, which is never Manual`);
@@ -667,7 +672,7 @@ function liveDestinationPanel(
   tenantId: string,
   workspaceId: string,
   panelId: string,
-): { id: string; kind: PanelKind } | null {
+): { id: string; kind: StoredPanelKind } | null {
   if (!getWorkspace(db, tenantId, workspaceId)) return null;
   const panel = getPanel(db, tenantId, panelId);
   // A panel flagged Never propose is checked here, freshly, for the reason
@@ -1739,13 +1744,17 @@ export function runCommand<N extends CommandName>(
       // field writes none of the others.
       if (cmd.neverPropose !== undefined) refuseAPanelNothingIsFiledOn(panel);
       if (cmd.readOnly !== undefined || cmd.format !== undefined) refuseUnlessPanelOfText(panel);
-      // A Panel of text has no rows to split; items and Filters both draw some.
-      if (cmd.columns !== undefined && panelHoldsText(panel)) {
-        throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to split into columns`);
+      // Only items and Filters draw rows to split; not text, nor a kind this release cannot draw.
+      if (cmd.columns !== undefined && !panelHoldsRows(panel)) {
+        throw new PanelHoldsSomethingElseError(
+          panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to split into columns` : `${panel.name} has no rows to split into columns`,
+        );
       }
-      // Likewise a view: a Panel of text has no rows to draw as columns ("Board view: a Panel can only be a list", issue 1896).
-      if (cmd.view !== undefined && panelHoldsText(panel)) {
-        throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to draw as a board`);
+      // Likewise a view ("Board view: a Panel can only be a list", issue 1896).
+      if (cmd.view !== undefined && !panelHoldsRows(panel)) {
+        throw new PanelHoldsSomethingElseError(
+          panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to draw as a board` : `${panel.name} has no rows to draw as a board`,
+        );
       }
       if (cmd.name !== undefined) {
         const alreadyCalledThat = panelNamed(

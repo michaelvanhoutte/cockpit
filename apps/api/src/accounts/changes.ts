@@ -207,6 +207,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     STAGE_LISTS,
     ITEM_STAGE,
     PANEL_VIEW,
+    PANELS_WITHOUT_KIND_RULES,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2011,7 +2012,7 @@ function filingsCopiedAgain(): Statement[] {
  * - **`attachments.moved_from_item_id`**: the Item a file was moved from.
  * - **`item_additions.from_item_id`**: the original an Addition was made from.
  *
- * Four nullable or defaulted columns on tables that cannot be rebuilt, nothing
+ * Four nullable or defaulted columns on tables not rebuilt for them, nothing
  * written to an existing row and nothing read until a Merge writes one, so:
  * - **Nothing is deleted, re-seeded, wiped or restored**.
  * - **Stopping halfway:** one change is one transaction (store.ts), so an
@@ -2042,7 +2043,7 @@ const MERGE_TRAIL: Change = {
  *   never had one.
  * - **`items.story_proposed_at`**: when it was written.
  *
- * Two nullable columns on a table that cannot be rebuilt, nothing written to
+ * Two nullable columns on a table not rebuilt for them, nothing written to
  * an existing row and nothing read until a rewrite writes one, so:
  * - **Nothing is deleted, re-seeded, wiped or restored.**
  * - **Stopping halfway:** one change is one transaction (store.ts), so an
@@ -2270,9 +2271,8 @@ const ITEM_LINKS: Change = {
  *
  * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
  *   nullable with no default, so no row is written and every Panel reads *None*.
- *   No CHECK, for the reason `dashboards.layout_view` has none: added to a
- *   table that cannot be rebuilt, and `set_panel_colour`'s schema is the one
- *   writer.
+ *   No CHECK, for the reason `dashboards.layout_view` has none: which colours
+ *   exist is the product's, and `set_panel_colour`'s schema is the one writer.
  * - **If it stops halfway, or runs twice:** it commits with its record in one
  *   transaction, and once recorded never runs again.
  * - **Rolled back after it has run:** an older release names no such column;
@@ -2516,6 +2516,73 @@ const ITEM_STAGE: Change = {
 const PANEL_VIEW: Change = {
   name: '0121-panel-view',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `view` text' }],
+};
+
+/**
+ * `panels` without its rules on `kind` and `format`, and a Filter stored as
+ * kind `filter` ("Whiteboard Panels: Panel kinds are a database rule…", issue
+ * 1916): which kinds and formats exist is the product's, so the contract is
+ * their only lock and a new kind changes no table. Every other column, rule,
+ * foreign key and index is kept, and every Panel with conditions set becomes a
+ * `filter`; `schema.ts` says what each column carries.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: the rebuild copies
+ *   every Panel and every row naming one, filings, Layout places, recurring
+ *   Items' Panels, an Item's proposed Panel and both history tables' Panels,
+ *   out and back (`rebuildTable`, rebuild.ts).
+ * - **If it stops halfway:** it cannot; the rebuild, the rewrite and the record
+ *   that they ran commit in one transaction.
+ * - **Runs twice:** it cannot. One that failed is not recorded and runs again
+ *   on the next opening, failing the same way until a fix ships, and that
+ *   account cannot open meanwhile.
+ * - **Rows already breaking the rule:** a row naming a Panel the rebuilt table
+ *   does not hold makes it refuse and roll back, naming table and row; none is
+ *   dropped.
+ * - **Rolled back after it has run:** the previous release reads a Filter from
+ *   `filter_conditions`, so it still reads one, and never meets another kind.
+ *   But a Filter it makes is stored as `items`, which this change, once
+ *   recorded, never rewrites: back on this release it reads as a Panel of
+ *   items. So a rollback past it is the softer floor docs/deployment.md
+ *   ("Migrations and rollback") describes for a one-shot backfill, repaired by
+ *   another change carrying this one's `UPDATE`.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANELS_WITHOUT_KIND_RULES: Change = {
+  name: '0122-panels-without-kind-rules',
+  statements: [
+    {
+      rebuild: {
+        table: 'panels',
+        definition: `
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`dashboard_id\` text NOT NULL,
+	\`name\` text NOT NULL,
+	\`folded_name\` text NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	\`kind\` text DEFAULT 'items' NOT NULL,
+	\`body\` text DEFAULT '' NOT NULL,
+	\`read_only\` integer DEFAULT 0 NOT NULL,
+	\`format\` text DEFAULT 'plain' NOT NULL,
+	\`filter_conditions\` text,
+	\`sort_criteria\` text,
+	\`never_propose\` integer DEFAULT 0 NOT NULL,
+	\`columns\` text,
+	\`colour\` text,
+	\`stage_list_id\` text,
+	\`view\` text,
+	FOREIGN KEY (\`dashboard_id\`) REFERENCES \`dashboards\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "panels_read_only_is_a_flag" CHECK(read_only IN (0, 1)),
+	CONSTRAINT "panels_never_propose_is_a_flag" CHECK(never_propose IN (0, 1)),
+	${timestampCheck('panels', 'created_at')},
+	${timestampCheck('panels', 'deleted_at')}
+`,
+      },
+    },
+    { sql: "UPDATE panels SET kind = 'filter' WHERE filter_conditions IS NOT NULL" },
+  ],
 };
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */
@@ -3862,8 +3929,8 @@ const ITEM_PROPOSED_PANEL: Change = {
  * added to and altered later** - the same shape `SCREEN_SIZES` and
  * `ITEM_READINGS` use, and the reason is the same one this file gives for
  * both: a table created here can carry a CHECK from the start, unlike a
- * column added to `items` or `panels`, which cannot be rebuilt while other
- * tables point at them under RESTRICT.
+ * column added to `items` or `panels`, which gets one only by a rebuild
+ * copying out every row pointing at them.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -3991,7 +4058,7 @@ const ITEM_TEXTS_PROPOSED: Change = {
  * **A brand new table, created whole with its CHECKs**, the same shape
  * `DECISION_HISTORY` above uses and for the same reason: a table created here
  * can carry a CHECK from the start, unlike a column added to `items`, which
- * cannot be rebuilt while other tables point at it under RESTRICT.
+ * gets one only by a rebuild copying out every row pointing at it.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -4042,8 +4109,8 @@ const TEXT_CORRECTIONS: Change = {
  * **Two brand new tables, created whole with their CHECKs** - the same shape
  * `DECISION_HISTORY` and `WORKSPACE_ROUTING_SUMMARY` above use, and for the
  * reason this file gives for both: a table created here carries its CHECKs from
- * the start, unlike a column added to `items`, which cannot be rebuilt while
- * other tables point at it under RESTRICT. `item_duplicates_is_one_unordered_pair`
+ * the start, unlike a column added to `items`, which gets one only by a
+ * rebuild copying out every row pointing at it. `item_duplicates_is_one_unordered_pair`
  * is the one that matters - it is what makes a pair one row rather than two.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
@@ -4172,8 +4239,8 @@ const ACCOUNT_TEXT_RULES: Change = {
  * **A brand new table, created whole with its CHECKs**, the same shape
  * `ITEM_MEANINGS` above uses and for the same reason: a table created here
  * carries its CHECKs from the start, unlike a column added to `items` or to
- * `item_duplicates`, which cannot be rebuilt while other tables point at them
- * under RESTRICT.
+ * `item_duplicates`, which gets one only by a rebuild copying out every row
+ * pointing at them.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -4418,11 +4485,10 @@ const REWRITE_HISTORY: Change = {
  * What a Filter gathers ("Add a Filter panel that shows every filed item due in
  * a window", issue 463).
  *
- * **One nullable column, and nothing else.** Being set is what makes a Panel a
- * Filter — see `STORED_PANEL_KINDS` in the contract for why the `kind` column's
- * own CHECK is not widened instead, which would have meant rebuilding a table
- * that filings, placements and an Item's proposed Panel all point at under
- * RESTRICT.
+ * **One nullable column, and nothing else.** Being set made a Panel a Filter,
+ * its `kind` left at `items`, until `0122-panels-without-kind-rules` rebuilt
+ * `panels` and stored the kind as `filter`; the column now holds a Filter's
+ * conditions only.
  *
  * Its failure modes, per the `scoping` skill:
  *
@@ -5082,9 +5148,9 @@ const PANEL_ITEMS: Change = {
  * Being finished with an item stops being one of eight statuses and becomes a
  * time ("An item is either yours to deal with or finished with", issue 154).
  *
- * **Additive, because `items` cannot be rebuilt.** `panel_items` and
- * `associations` point at it under RESTRICT, and a `DROP TABLE` performs an
- * implicit delete the foreign key refuses (architecture, "Schema conventions").
+ * **Additive, because rebuilding `items` means copying out every row pointing
+ * at it.** `panel_items` and `associations` point at it under RESTRICT, and a
+ * `DROP TABLE` performs an implicit delete the foreign key refuses.
  * So `status`, `focus_horizon` and `snoozed_until` stay where they are with the
  * CHECKs they were created with, and nothing reads them again.
  *
@@ -5215,8 +5281,8 @@ function itemTypes(accountId: string): Change {
  * it should have - all of them were captured into a Workspace deliberately - so
  * there is no backfill, and therefore nothing that can be half-done. Additive
  * for the reason `0007` was: `panel_items` and `associations` point at `items`
- * under RESTRICT, so it cannot be rebuilt, which is also why the column carries
- * no CHECK holding it to 0 or 1.
+ * under RESTRICT, so it is not rebuilt for one column, which is also why the
+ * column carries no CHECK holding it to 0 or 1.
  *
  * Its failure modes, per the scoping skill:
  *
@@ -5740,8 +5806,8 @@ function standardTypes(accountId: string): Change {
  * (3.35+, and D1 runs 3.37+) refuses one carried by an index, a primary key or
  * a CHECK, and `preview` is in none: `items_tenant_workspace_status` names
  * three other columns and every CHECK on `items` names another column. So the
- * table is altered rather than rebuilt, which `items` could not be anyway -
- * `associations` and `panel_items` point at it under RESTRICT.
+ * table is altered rather than rebuilt, which for `items` would mean copying
+ * out `associations` and `panel_items`, which point at it under RESTRICT.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -6816,11 +6882,11 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
           const panelId = demoId(DEMO_PANEL, panelsSoFar);
           if (!isFilter(panel)) panelIds.set(foldName(panel.name), panelId);
           statements.push({
-            // A Filter is a Panel whose conditions are set, its stored kind
-            // left at `items` (`STORED_PANEL_KINDS`), so the column is all
-            // that tells one from the other.
-            sql: `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, filter_conditions, created_at)
-                    SELECT ?, ?, ?, ?, ?, ?, ?
+            // Written as `items`, and a Filter given its kind just below: a
+            // restore replays this over a backup's own shape, which before
+            // `0122-panels-without-kind-rules` refuses kind `filter`.
+            sql: `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, filter_conditions, created_at)
+                    SELECT ?, ?, ?, ?, ?, ?, ?, ?
                     WHERE EXISTS (SELECT 1 FROM dashboards WHERE id = ? AND tenant_id = ?)
                       AND NOT EXISTS (SELECT 1 FROM panels WHERE id = ?)`,
             params: [
@@ -6829,6 +6895,7 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
               dashboardId,
               panel.name,
               foldName(panel.name),
+              'items',
               isFilter(panel) ? JSON.stringify(panelFilterSchema.parse(panel.filter)) : null,
               at,
               dashboardId,
@@ -6836,6 +6903,14 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
               panelId,
             ],
           });
+          // `OR IGNORE` leaves it `items` where the table's rule refuses `filter`:
+          // only in a restore's replay, which empties these rows straight after.
+          if (isFilter(panel)) {
+            statements.push({
+              sql: `UPDATE OR IGNORE panels SET kind = 'filter' WHERE id = ? AND tenant_id = ? AND filter_conditions IS NOT NULL`,
+              params: [panelId, accountId],
+            });
+          }
           statements.push({
             sql: `INSERT INTO panel_placements (tenant_id, layout_id, panel_id, row_index, position, span)
                     SELECT ?, ?, ?, ?, ?, ?

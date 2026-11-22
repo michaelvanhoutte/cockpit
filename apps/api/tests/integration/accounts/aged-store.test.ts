@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
 import type { SqlStorage } from '@cloudflare/workers-types';
 import { GMAIL_RECONNECT_REASON, accountChanges, filterRowsStatements } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
 import { filingsThatFile, itemStatus, itemsInTheInbox, themeOf } from '@cockpit/shared';
 import { inStoreAsItIs, storeNamed } from '../seed.js';
 
@@ -109,7 +110,7 @@ async function agedTo(name: string, applied: number): Promise<void> {
     );
     for (const change of changes.slice(0, applied)) {
       for (const statement of change.statements) {
-        sql.exec(statement.sql, ...(statement.params ?? []));
+        runStep(sql, statement);
       }
       sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
     }
@@ -796,7 +797,7 @@ async function applyChange(name: string, change: string): Promise<void> {
   expect(found, `no change called ${change}`).toBeDefined();
   await inStoreAsItIs(name, (sql) => {
     for (const statement of found!.statements) {
-      sql.exec(statement.sql, ...(statement.params ?? []));
+      runStep(sql, statement);
     }
     sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', found!.name, AT);
   });
@@ -2318,7 +2319,7 @@ describe('Connector management', () => {
       // Its statement again, as a retry over a store somehow already marked would run it.
       await inStoreAsItIs(name, (sql) => {
         for (const statement of accountChanges(name).find((one) => one.name === GMAIL_RECONNECT)!.statements) {
-          sql.exec(statement.sql, ...(statement.params ?? []));
+          runStep(sql, statement);
         }
       });
 
@@ -2714,7 +2715,7 @@ describe('Agents', () => {
       // store itself never does - so this asks the statement, not the record.
       const change = accountChanges(name).find((update) => update.name === '0058-end-runs-on-closed-items');
       await inStoreAsItIs(name, (sql) => {
-        for (const statement of change!.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+        for (const statement of change!.statements) runStep(sql, statement);
       });
 
       expect(await runsIn(name)).toEqual(once);
@@ -3506,7 +3507,7 @@ describe('Panels', () => {
       const migrated = await filtersIn(name);
       const again = () =>
         inStoreAsItIs(name, (sql) => {
-          for (const statement of filterRowsStatements(name)) sql.exec(statement.sql, ...(statement.params ?? []));
+          for (const statement of filterRowsStatements(name)) runStep(sql, statement);
         });
 
       await again();
@@ -3860,7 +3861,7 @@ describe('Triage', () => {
 
       const after = await panelsIn(name);
       expect(after.map((row) => row.view)).toEqual(before.map(() => null));
-      expect(after.map(({ view: _view, ...row }) => row)).toEqual(before);
+      expect(after.map(({ view: _view, ...row }) => kindAsBefore(row))).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3896,7 +3897,8 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
- * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds.
+ * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds,
+ * nor the kind `0122-panels-without-kind-rules` stores a Filter as.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
   const rows = (table: string) => (kept[table] ?? []) as Record<string, unknown>[];
@@ -3908,12 +3910,16 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
       .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ...row }) => row),
-    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, ...row }) => row),
+    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, ...row }) => kindAsBefore(row)),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
     ...(kept.attachments ? { attachments: rows('attachments').map(({ moved_from_item_id: _from, ...row }) => row) } : {}),
   } as unknown as T;
 };
+
+/** A Panel with the kind it had before `0122-panels-without-kind-rules` stored a Filter as `filter`. */
+const kindAsBefore = <T extends Record<string, unknown>>(row: T): T =>
+  row.kind === 'filter' ? { ...row, kind: 'items' } : row;
 
 /** Every filing as it was, with `0105-panel-items-filed-at`'s column null: when it landed is unknown for every filing made before it. */
 const withFilingsUnstamped = <T extends Record<string, unknown[]>>(kept: T): T => ({
@@ -4485,7 +4491,7 @@ describe('Panels', () => {
       // As the switch's copy step will carry the same statements again (issue 1825).
       await inStoreAsItIs(name, (sql) => {
         for (const statement of accountChanges(name).find((change) => change.name === PANELS_BECOME_ITEMS)!.statements) {
-          sql.exec(statement.sql, ...(statement.params ?? []));
+          runStep(sql, statement);
         }
       });
 
@@ -4622,7 +4628,7 @@ describe('Panels', () => {
 
       await inStoreAsItIs(name, (sql) => {
         for (const statement of accountChanges(name).find((change) => change.name === COPIED_AGAIN)!.statements) {
-          sql.exec(statement.sql, ...(statement.params ?? []));
+          runStep(sql, statement);
         }
       });
 
@@ -4854,7 +4860,7 @@ describe('Panels', () => {
 
       await inStoreAsItIs(name, (sql) => {
         for (const statement of accountChanges(name).find((change) => change.name === DISMISSED)!.statements) {
-          sql.exec(statement.sql, ...(statement.params ?? []));
+          runStep(sql, statement);
         }
       });
 

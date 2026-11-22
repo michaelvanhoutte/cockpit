@@ -34,7 +34,8 @@ const MIDNIGHT = Date.parse(`${DAY}T00:00:00.000Z`);
 function seedFor(accountId: string): Statement[] {
   const change = accountChanges(accountId).find((one) => one.name === SEED);
   expect(change, `${SEED} is not in the list`).toBeDefined();
-  return [...change!.statements];
+  // The seed writes rows and rebuilds nothing.
+  return change!.statements.filter((step): step is Statement => 'sql' in step);
 }
 
 const guestSeed = () => [...guestDemoStatements(GUEST_ACCOUNT_NAME, DAY)];
@@ -552,12 +553,19 @@ describe('Accounts', () => {
       // The demonstration is written by this release, never migrated
       // ("Store every Filter as rows, and save the All / Any choice as rows",
       // issue 1081), so what it stores has to be what the app reads.
-      const filters = guestSeed()
-        .filter((one) => one.sql.includes('INSERT INTO panels '))
-        .map((one) => one.params![5])
+      const panels = guestSeed().filter((one) => one.sql.includes('INSERT INTO panels '));
+      const filters = panels
+        .map((one) => one.params![6])
         .filter((stored): stored is string => stored !== null);
 
       expect(filters).toHaveLength(GUEST_DEMO.flatMap(panelsOf).filter(isFilter).length);
+      // Given kind `filter` straight after, which is what the read takes a
+      // Filter's kind from; inserted as `items` so a restore's replay over an
+      // older `panels` still runs.
+      const madeFilters = guestSeed().filter((one) => one.sql.includes("SET kind = 'filter'"));
+      expect(madeFilters.map((one) => one.params![0]).sort()).toEqual(
+        panels.filter((one) => one.params![6] !== null).map((one) => one.params![0]).sort(),
+      );
       for (const stored of filters) {
         expect(Object.keys(JSON.parse(stored)).sort(), stored).toEqual(['groupBy', 'sets']);
         expect(panelFilterFrom(stored)?.sets.length, stored).toBeGreaterThan(0);

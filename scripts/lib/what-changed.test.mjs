@@ -304,6 +304,11 @@ describe('isSecurityPath and isStoredDataPath', () => {
     assert.equal(isStoredDataPath('apps/api/src/accounts/store.ts'), true, "the Durable Object every account's rows are actually read and written through");
   });
 
+  it('calls the account store\'s table rebuild stored data, since it copies every row of a table out and back', () => {
+    assert.equal(isStoredDataPath('apps/api/src/accounts/rebuild.ts'), true);
+    assert.equal(isStoredDataPath('apps/api/src/accounts/up-to-date.ts'), true);
+  });
+
   it('calls the Android widget security, since it keeps a sign-in token on a phone', () => {
     assert.equal(isSecurityPath('apps/android-widget/app/src/main/java/com/conselit/cockpit/widget/Storage.kt'), true);
     assert.equal(isStoredDataPath('apps/android-widget/app/src/main/java/com/conselit/cockpit/widget/Storage.kt'), false);

@@ -4,7 +4,7 @@ import { placesFiledOn } from './filing.js';
 import { itemLabel } from './item.js';
 import type { Dashboard, Item, Priority, Workspace } from './item.js';
 import { itemsShownOn } from './panel-contents.js';
-import { NO_CONDITIONS, panelGathers, panelHoldsText } from './panel.js';
+import { NO_CONDITIONS, panelGathers, panelHoldsRows } from './panel.js';
 import type { Filing, Layout, Panel } from './panel.js';
 import type { AgentRun } from './agent-run.js';
 import type { Day } from './filters.js';
@@ -117,8 +117,8 @@ export function panelsInBoardOrder(w: Pick<ReadableWorkspace, 'dashboards' | 'pa
 
 /**
  * Every Workspace with its Dashboards and their Panels, in the order Cockpit
- * shows them, for the picker. **Only Panels a read can be made of**: a Panel of
- * text has no Items to read. A Dashboard holding none is still listed, and
+ * shows them, for the picker. **Only Panels a read can be made of** (`panelHoldsRows`):
+ * a Panel of text has no Items to read. A Dashboard holding none is still listed, and
  * left for the reader to leave out.
  */
 export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
@@ -126,7 +126,7 @@ export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
     workspaces: workspaces.map((w) => {
       const inBoardOrder = panelsInBoardOrder({
         dashboards: w.dashboards,
-        panels: w.panels.filter((panel) => !panelHoldsText(panel)),
+        panels: w.panels.filter(panelHoldsRows),
         layouts: w.layouts,
       });
       return {
@@ -159,7 +159,7 @@ export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
  */
 export function panelRead(snapshot: ReadableSnapshot, panelId: string, today: Day): PanelRead | null {
   const panel = snapshot.panels.find((one) => one.id === panelId);
-  if (!panel || panelHoldsText(panel)) return null;
+  if (!panel || !panelHoldsRows(panel)) return null;
 
   const withRun = itemIdsWithRun(snapshot.agentRuns);
   const shown = itemsShownOn(panel, {

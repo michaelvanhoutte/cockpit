@@ -50,32 +50,27 @@ export const panelKindSchema = z.enum(PANEL_KINDS);
 export type PanelKind = z.infer<typeof panelKindSchema>;
 
 /**
- * The two kinds the store's own `kind` column has ever held, and the only two
- * it may hold.
+ * A Panel's kind as it is stored and read back: one of `PANEL_KINDS`, or one a
+ * later release made that this one cannot draw ("Whiteboard Panels: Panel kinds
+ * are a database rule…", issue 1916). The store holds whatever kind a release
+ * wrote, the contract being the only lock on which kinds are made, so a Panel of
+ * a kind this release has never heard of is read as it is and drawn as an empty
+ * Panel (`panelHoldsRows` answers no) rather than failing the Workspace read.
  *
- * **A Filter is not one of them, and that is the whole shape of issue 463's
- * store change.** Widening the column's CHECK would mean rebuilding `panels`,
- * which filings, placements and an Item's proposed Panel all point at under
- * RESTRICT — the wall "Take the width and the name off a layout, now that its
- * size carries them" (issue 264) hit on `layouts`. So a Filter is a Panel whose
- * `filter_conditions` column is set, its stored `kind` stays `items`, and the
- * read is where the wire's kind becomes `filter`.
- *
- * It is also what makes rolling the release back survivable: an older release
- * reads a Filter as an empty Panel of items rather than as a kind it has never
- * heard of.
+ * **Compare it only inside the three predicates below**, each against a
+ * literal checked with `satisfies PanelKind`: any string compiles against this
+ * type, so a mistyped kind compared at a call site would never match and never
+ * fail to compile.
  */
-export const STORED_PANEL_KINDS = ['items', 'text'] as const;
-export const storedPanelKindSchema = z.enum(STORED_PANEL_KINDS);
-export type StoredPanelKind = z.infer<typeof storedPanelKindSchema>;
+export type StoredPanelKind = PanelKind | (string & {});
 
 /**
  * Whether a Panel takes Items filed onto it — a Panel of items alone. Nothing
  * is filed onto a Panel of text (issue 250) and nothing onto a Filter, which
  * gathers what is already filed elsewhere (issue 463).
  */
-export function panelTakesItems(panel: { kind: PanelKind }): boolean {
-  return panel.kind === 'items';
+export function panelTakesItems(panel: { kind: StoredPanelKind }): boolean {
+  return panel.kind === ('items' satisfies PanelKind);
 }
 
 /**
@@ -87,8 +82,8 @@ export function panelTakesItems(panel: { kind: PanelKind }): boolean {
  * `refuseUnlessPanelOfText`, which had been asking it. A named question cannot
  * drift that way.
  */
-export function panelHoldsText(panel: { kind: PanelKind }): boolean {
-  return panel.kind === 'text';
+export function panelHoldsText(panel: { kind: StoredPanelKind }): boolean {
+  return panel.kind === ('text' satisfies PanelKind);
 }
 
 /**
@@ -96,8 +91,17 @@ export function panelHoldsText(panel: { kind: PanelKind }): boolean {
  * filed onto it — a Filter ("Add a Filter panel that shows every filed item due
  * in a window", issue 463). The third of the three, for the reason above.
  */
-export function panelGathers(panel: { kind: PanelKind }): boolean {
-  return panel.kind === 'filter';
+export function panelGathers(panel: { kind: StoredPanelKind }): boolean {
+  return panel.kind === ('filter' satisfies PanelKind);
+}
+
+/**
+ * Whether a Panel has rows: a Panel of items or a Filter. Not a Panel of text,
+ * nor one of a kind this release cannot draw, which is drawn as an empty Panel
+ * with its name, colour and menu.
+ */
+export function panelHoldsRows(panel: { kind: StoredPanelKind }): boolean {
+  return panelTakesItems(panel) || panelGathers(panel);
 }
 
 /**
@@ -578,9 +582,9 @@ export const PANEL_COLUMN_GAP = 24;
 export const panelViewSchema = z.enum(['list', 'board']);
 export type PanelView = z.infer<typeof panelViewSchema>;
 
-/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never a Panel of text. */
-export function panelIsBoard(panel: { kind: PanelKind; view?: PanelView | null | undefined }): boolean {
-  return panel.view === 'board' && panel.kind !== 'text';
+/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never a Panel of text or of a kind this release cannot draw. */
+export function panelIsBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
+  return panel.view === 'board' && panelHoldsRows(panel);
 }
 
 /**
@@ -594,8 +598,12 @@ export const panelSchema = z.object({
   tenantId: z.string(),
   dashboardId: z.string(),
   name: z.string(),
-  /** Permissive read-back field; `.catch` also covers the field being absent (architecture.md §4.4). */
-  kind: panelKindSchema.catch('items'),
+  /**
+   * As stored, whatever it is: a kind a later release made reads as itself, and
+   * is drawn as an empty Panel (`panelHoldsRows`). `.catch` covers the field
+   * being absent (architecture.md, "packages/shared: schema and command rationale").
+   */
+  kind: (z.string() as z.ZodType<StoredPanelKind, string>).catch('items'),
   /** Whether that text is drawn as characters or as what they mean. Permissive like `kind`. */
   format: panelFormatSchema.catch('plain'),
   /** The Markdown of a Panel of text. Empty for a Panel of items. */
@@ -609,9 +617,8 @@ export const panelSchema = z.object({
    */
   neverPropose: z.boolean().default(false),
   /**
-   * What a Filter gathers, and null on every other Panel — the field the wire's
-   * `kind` of `filter` is derived from (`STORED_PANEL_KINDS` above). Permissive
-   * like `kind`: a copy kept by a browser from before this existed reads as a
+   * What a Filter gathers, and null on every other Panel. Permissive like
+   * `kind`: a copy kept by a browser from before this existed reads as a
    * Panel that is not a Filter rather than as no Panel at all.
    */
   filter: panelFilterSchema.nullable().catch(null).default(null),
