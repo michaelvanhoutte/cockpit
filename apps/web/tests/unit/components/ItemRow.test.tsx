@@ -2723,8 +2723,6 @@ describe('Selection', () => {
         expect(mutate).toHaveBeenCalledTimes(1);
         expect(mutate).toHaveBeenCalledWith(
           expect.objectContaining({ name: 'set_started', payload: expect.objectContaining({ itemId: 'item-1', started: true }) }),
-          // A refusal is said in the undo bar, by the row.
-          expect.objectContaining({ onError: expect.any(Function) }),
         );
       });
 

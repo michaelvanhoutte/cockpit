@@ -23,7 +23,7 @@ import {
   stageChoicesOf,
   stageNamed,
 } from '@cockpit/shared';
-import type { Filing, FilterGroup } from '@cockpit/shared';
+import type { Filing, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
   refusalFrom,
   useCommand,
@@ -147,7 +147,10 @@ export function ItemList({
   heldBy,
   onTakeOut,
   arranged,
+  boardStages,
 }: {
+  /** What a board's cards' Status offers instead of the stages of the Panels an Item is filed on: the board's own columns, which a Filter panel's are not among those (`arranged`). */
+  boardStages?: readonly StageGroup[] | undefined;
   /**
    * Draws the rows as a board's cards instead of as the list ("Board view: a card hides the row's flag, next action, source and age", issue 1928): handed `rowFor`, which draws one Item's row with everything a list's row has, its children under it, it returns the board that places them. `items` is then the cards that can be picked, in the order the board shows them; a card of an Item that is finished is drawn the same and picked by nothing. The list's own drop targets are not drawn - the board's columns are its own (`StageBoard`) - while the menu's pickers, the selection and its keys are the list's.
    */
@@ -1237,7 +1240,7 @@ export function ItemList({
       alsoIn={alsoShownOn(item.id, alsoInByItem, data?.panels ?? [], panelId, alsoNotIn)}
       // From the Panels it is filed on, wherever it is drawn (issue 1895).
       stages={{
-        choices: stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        choices: boardStages ?? stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
         named: stageNamed(item.stageId, data?.stageLists),
       }}
       mayBeADuplicate={flagged.has(item.id)}

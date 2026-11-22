@@ -9,7 +9,7 @@ import {
   pickForColumn,
   uuidv7,
 } from '@cockpit/shared';
-import type { BoardColumn, Item, Panel, PanelContents, StatusPick, StatusState } from '@cockpit/shared';
+import type { BoardColumn, Item, Panel, PanelContents, StageGroup, StatusPick, StatusState } from '@cockpit/shared';
 import { useLatestSnapshot, useSendCommand, whyNotDone } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import { readBoardTab, writeBoardTab } from '../boardTab';
@@ -119,6 +119,10 @@ export default function StageBoard({
     now,
   });
 
+  /** What Status on a card offers: the board's own columns, which are the tabs (Unsupported is a place a card is, never one to choose). */
+  const sheetGroups: StageGroup[] = columns.some((one) => one.kind === 'stage')
+    ? [{ panel: null, stages: columns.filter((one) => one.kind === 'stage').map((one) => ({ id: one.stageId!, name: one.name })) }]
+    : [];
   /** The cards a click can pick, in the order the board shows them: every column's but Done, whose Items are finished. */
   const pickable = columns.filter((one) => one.kind !== 'done').flatMap((one) => one.cards.map((card) => card.item));
   const needs = columns.length * BOARD_COLUMN_MIN_WIDTH + (columns.length - 1) * BOARD_GAP + 2 * BOARD_PADDING;
@@ -336,6 +340,7 @@ export default function StageBoard({
       <ItemList
         workspaceId={workspaceId}
         items={pickable}
+        boardStages={sheetGroups}
         openDashboardId={panel.dashboardId}
         panelId={panel.id}
         gathered={gathered}
@@ -439,6 +444,14 @@ export default function StageBoard({
 }
 
 /**
+ * Whether a drag event is the card's own, from the card or a link inside it, and not a child's row dragged inside the card, which is draggable itself and its own drag.
+ */
+function isTheCardsOwn(event: React.DragEvent<HTMLElement>): boolean {
+  const target = event.target instanceof Element ? event.target : (event.target as Node).parentElement;
+  return target?.closest('[draggable="true"]') === event.currentTarget;
+}
+
+/**
  * One card: the list's own row for the Item (`ItemRow`, as `ItemList` draws it, its children unfolding under it) in the board's frame, with what it has where it is Unsupported above it. The frame is what is dragged between columns.
  */
 function CardFrame({
@@ -468,15 +481,14 @@ function CardFrame({
         data-card={item.id}
         draggable={!phone}
         onDragStart={(event) => {
-          // A child's row dragged inside this card is its own drag, which this one must not take for the card's.
-          if (event.target !== event.currentTarget) return;
+          if (!isTheCardsOwn(event)) return;
           inTheAir = { itemId: item.id, panelId };
           event.dataTransfer.setData(CARD_BEING_DRAGGED, item.id);
           event.dataTransfer.setData('text/plain', itemLabel(item));
           event.dataTransfer.effectAllowed = 'move';
         }}
         onDragEnd={(event) => {
-          if (event.target === event.currentTarget) onDragEnd();
+          if (isTheCardsOwn(event)) onDragEnd();
         }}
         className={`overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${phone ? 'rounded-lg' : 'cursor-grab rounded-md'} ${done ? 'opacity-70' : ''}`}
       >

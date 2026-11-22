@@ -408,7 +408,7 @@ export function ItemRow({
   /** The connector a draft is being made at for this Item, while *Email…* waits on it (issue 1708), or null. */
   const draftingAt = useDraftStarting(item.id);
   /**
-   * To do, In progress or Done ("Mark an item In progress, and see since when", issue 568); waiting is `waiting`, beside it (issue 1893). Done never reaches this row - `stillOpen`, `packages/shared/src/domain/filing.ts`.
+   * To do, In progress or Done ("Mark an item In progress, and see since when", issue 568); waiting is `waiting`, beside it (issue 1893). A list never draws a finished Item (`stillOpen`, `packages/shared/src/domain/filing.ts`); a board's Done card reaches this row as one.
    * In progress from the click on *Email…*, before the server has answered (issue 1708).
    */
   const status = draftingAt ? 'in_progress' : itemStatus(item);
@@ -431,10 +431,10 @@ export function ItemRow({
    * lasts.
    */
   const setStarted = (started: boolean, stageId: string | null = null) => {
-    command.mutate(
-      { name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } },
+    // Not a per-call `onError`, which dies with this row: on a board the card is in another column, and so another row, before the answer comes.
+    Promise.resolve(command.mutateAsync({ name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } })).catch((failure: unknown) =>
       // Drawn back by the queue; the bar says why, as a card moved by a drop says it.
-      { onError: (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” was not moved. ${whyNotDone(failure)}` }) },
+      offerToUndo({ what: `“${itemLabel(item)}” was not moved. ${whyNotDone(failure)}` }),
     );
   };
   /**

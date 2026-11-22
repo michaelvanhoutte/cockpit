@@ -28,6 +28,9 @@ const held = vi.hoisted(() => ({
   /** The row's own changes (`useCommand`), and what the next one is refused with. */
   mutate: vi.fn((_args?: unknown, _options?: unknown) => {}),
   refuses: null as Error | null,
+  /** What the row's next change waits for before it is answered, where a test holds the answer back. */
+  answer: null as Promise<unknown> | null,
+  /** A Filter's own board: its Items are filed on Panels with no stages. */
   /** What the measured width of the board is, where a test has one to say. */
   width: null as number | null,
 }));
@@ -77,6 +80,7 @@ vi.mock('../../../src/api/queries', async () => {
       },
       mutateAsync: (args: unknown) => {
         held.mutate(args);
+        if (held.answer) return held.answer;
         return held.refuses ? Promise.reject(held.refuses) : Promise.resolve({ ok: true, applied: true });
       },
       reset: () => {},
@@ -138,24 +142,27 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
   held.filings = fileOn(...rows.map((row) => row.id));
   held.panels = [JOBS_PANEL];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const board = (shown: Item[]) => (
     <QueryClientProvider client={client}>
       <UndoWhatJustHappened>
         <StageBoard
           panel={JOBS_PANEL}
           workspaceId="ws-work"
-          rows={rows}
+          rows={shown}
           sorted={over.sorted ?? false}
           gathered={over.gathered ?? false}
-          contents={contentsOf(JOBS_PANEL, [...rows, ...(over.finished ?? [])])}
+          contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
       </UndoWhatJustHappened>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(board(rows));
   // The Workspace's read, which names the stages, has landed once their columns are drawn.
   if (over.oneColumn) await screen.findByRole('tab', { name: /^Applied/ });
   else await screen.findByRole('region', { name: 'Applied' });
   await act(async () => {});
+  /** The same board drawn with other rows, as a change landing elsewhere draws it. */
+  return (shown: Item[]) => view.rerender(board(shown));
 }
 
 const column = (name: string) => screen.getByRole('region', { name });
@@ -187,6 +194,7 @@ beforeEach(() => {
   held.send.mockClear();
   held.mutate.mockClear();
   held.refuses = null;
+  held.answer = null;
   held.width = null;
   screenOf(1280);
   // The row's own phone layout reads the media query, which follows the screen the test says it is.
@@ -286,6 +294,19 @@ describe('Panels', () => {
       await drag('Northwind', 'In progress');
 
       expect(sent().map(({ name, payload }) => [name, payload.started, payload.stageId])).toEqual([['set_started', true, null]]);
+    });
+
+    it('is carried by a drag that starts on a link inside the card, such as its source', async () => {
+      await showBoard({ rows: [anItem('linked', 'Linked', { source: 'gmail', sourceLink: 'https://mail.example/1' })] });
+      const link = within(cardOf('Linked')).getByRole('link');
+      const carried = dataTransfer();
+
+      fireEvent.dragStart(link, { dataTransfer: carried });
+      fireEvent.dragOver(column('Applied'), { dataTransfer: carried, clientY: 1 });
+      fireEvent.drop(column('Applied'), { dataTransfer: carried, clientY: 1 });
+      await act(async () => {});
+
+      expect(sent().map(({ name, payload }) => [name, payload.stageId])).toEqual([['set_started', 'applied']]);
     });
 
     it('onto Unsupported is not a drop target', async () => {
@@ -577,6 +598,39 @@ describe('Panels', () => {
       await chooseStatus('Northwind', 'Interview');
 
       expect(await screen.findByText(/“Northwind” was not moved\./)).toBeTruthy();
+    });
+
+    it('still says why when the card has left its column, and its row with it, before the refusal arrives', async () => {
+      let refuse: (failure: Error) => void = () => {};
+      held.answer = new Promise((_, reject) => (refuse = reject));
+      const redraw = await showBoard();
+
+      await chooseStatus('Northwind', 'Interview');
+      redraw([]);
+      await act(async () => {});
+      expect(screen.queryByText('Northwind')).toBeNull();
+      await act(async () => refuse(new Error('That stage is gone.')));
+
+      expect(await screen.findByText(/“Northwind” was not moved\./)).toBeTruthy();
+    });
+
+    it('offers a Filter panel’s own stages in Status, for an Item filed on a Panel with none', async () => {
+      const filter = { ...JOBS_PANEL, id: 'due', name: 'Due soon', kind: 'filter', filter: { sets: [], groupBy: 'none' } } as unknown as Panel;
+      held.items = [NORTHWIND];
+      held.filings = [{ itemId: 'northwind', panelId: 'plain', position: 0 } as Filing];
+      held.panels = [{ ...JOBS_PANEL, id: 'plain', name: 'Plain', stageListId: null, view: 'list' } as Panel, filter];
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <UndoWhatJustHappened>
+            <StageBoard panel={filter} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered contents={contentsOf(filter, [NORTHWIND])} />
+          </UndoWhatJustHappened>
+        </QueryClientProvider>,
+      );
+      await screen.findByRole('region', { name: 'Applied' });
+
+      await chooseStatus('Northwind', 'Interview');
+
+      expect(asked().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
     });
 
     it('reopens a finished card chosen another status, which set_started would refuse', async () => {
