@@ -3,6 +3,7 @@ import { SELF, applyD1Migrations, env, runDurableObjectAlarm, runInDurableObject
 import { FIRST_WORKSPACE_NAME } from '@cockpit/shared';
 import type { SourceAccount, Workspace, WorkspaceSnapshot } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { inStoreAsItIs, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
 import { handleScheduled } from '../../../src/jobs/index.js';
@@ -392,7 +393,7 @@ describe('Accounts', () => {
            ) STRICT`,
         );
         for (const change of changes.slice(0, seedAt)) {
-          for (const statement of change.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+          for (const statement of change.statements) runStep(sql, statement);
           sql.exec(
             'INSERT INTO account_changes (name, applied_at) VALUES (?, ?)',
             change.name,

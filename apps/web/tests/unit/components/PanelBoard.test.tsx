@@ -5361,3 +5361,47 @@ describe('Panels', () => {
     });
   });
 });
+
+describe('Panels', () => {
+  describe('a Panel of a kind this version cannot draw is drawn with its name, colour and menu, and nothing in it', () => {
+    /** A kind a later release made: what a rollback meets. */
+    const unknown = { ...aPanel('plan', 'Plan'), kind: 'whiteboard', colour: 'teal' as const };
+
+    it('draws its name in its colour, and no rows, count, text or view switch', async () => {
+      showBoard({
+        panels: [unknown, aPanel('falcon', 'Project Falcon')],
+        items: [anItem('one', 'Answer Tom')],
+        filings: [{ panelId: 'falcon', itemId: 'one', position: 0 }],
+      });
+
+      expect(await screen.findByText('Answer Tom')).toBeInTheDocument();
+      const plan = screen.getByRole('region', { name: 'Plan' });
+      expect(within(handleOf('Plan')).getByRole('heading', { name: 'Plan' }).style.color).toBe('var(--color-cat-teal)');
+      expect(plan.style.borderColor).toBe('var(--color-cat-teal)');
+      expect(within(plan).queryByRole('list')).toBeNull();
+      expect(within(plan).queryByText('0')).toBeNull();
+      expect(within(plan).queryByText(NOTHING_FILED_HERE)).toBeNull();
+      expect(within(plan).queryByRole('textbox')).toBeNull();
+      expect(within(plan).queryByRole('group', { name: 'View' })).toBeNull();
+      expect(within(plan).queryByRole('button', { name: 'Add an item to Plan' })).toBeNull();
+    });
+
+    it('offers what any Panel offers in its menu, and nothing about rows', async () => {
+      showBoard({ panels: [unknown], dashboards: [DASHBOARD, RESEARCH] });
+      openMenu('Plan');
+
+      const offered = (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent);
+      expect(offered).toEqual(['Settings…', 'Colour…', 'Move to another dashboard', 'Delete']);
+    });
+
+    it('asks only its name in its settings, saying this version cannot show it', async () => {
+      const { user } = showBoard({ panels: [unknown] });
+      const settings = await openSettings(user, 'Plan');
+
+      expect(within(settings).getByText(/cannot show/)).toBeInTheDocument();
+      expect(within(settings).getByRole('textbox', { name: /name/i })).toBeInTheDocument();
+      expect(within(settings).queryByText('When the panel is wide enough')).toBeNull();
+      expect(within(settings).queryByText(/stages/i)).toBeNull();
+    });
+  });
+});

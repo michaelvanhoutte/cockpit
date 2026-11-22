@@ -6,9 +6,11 @@ import { swatchSchema } from '@cockpit/shared/board';
 import {
   DEFAULT_ITEM_FORM_PRESENTATION,
   FOLLOW_UP_DAYS,
+  NO_CONDITIONS,
   REWRITE_HISTORY_LIMIT,
   panelFilterFrom,
   panelColumnsSchema,
+  panelFormatSchema,
   panelViewSchema,
   panelTakesItems,
   panelSortFrom,
@@ -340,7 +342,7 @@ const panelColumns = {
   readOnly: panels.readOnly,
   // Whether proposals leave a Panel of items out.
   neverPropose: panels.neverPropose,
-  // What a Filter gathers, which is also what says the panel is one.
+  // What a Filter gathers.
   filterConditions: panels.filterConditions,
   // How a panel of items is sorted, or null for Manual.
   sortCriteria: panels.sortCriteria,
@@ -355,32 +357,34 @@ const panelColumns = {
 };
 
 /**
- * One stored panel as everything outside this file reads it: the wire's kind is
- * `filter` wherever the conditions column is set, and what it holds and how it
- * is sorted are the parsed shapes rather than the text of two columns.
+ * One stored panel as everything outside this file reads it: its kind as
+ * stored, whatever it is, and what it holds and how it is sorted as the parsed
+ * shapes rather than the text of two columns.
  *
- * **The one place that translation happens** ("Add a Filter panel that shows
- * every filed item due in a window", issue 463), so nothing above this has to
- * remember that the stored kind and the read kind are not the same question.
+ * **A kind this release cannot draw is read as it is** ("Whiteboard Panels:
+ * Panel kinds are a database rule…", issue 1916), never refused: the Workspace
+ * read carries it, and the Dashboard draws it as an empty Panel. A format it
+ * cannot read is plain, as a sort it cannot read is Manual.
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
-  const filter = panelFilterFrom(filterConditions);
+  const { filterConditions, sortCriteria, format: storedFormat, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
+  // Only a Filter has conditions to read.
+  const filter = rest.kind === 'filter' ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   const sort = panelSortFrom(sortCriteria);
+  const format = panelFormatSchema.safeParse(storedFormat).data ?? 'plain';
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
   const columns = panelColumnsSchema.safeParse(storedColumns).data ?? null;
   // Likewise a colour this release has no swatch for is None.
   const colour = swatchSchema.safeParse(storedColour).data ?? null;
   // And a view it cannot read is the list ("Board view: a Panel can only be a list", issue 1896).
   const view = panelViewSchema.safeParse(storedView).data ?? null;
-  return filter === null
-    ? { ...rest, filter: null, sort, columns, colour, view }
-    : { ...rest, kind: 'filter', filter, sort, columns, colour, view };
+  return { ...rest, format, filter, sort, columns, colour, view };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'format' | 'filter' | 'sort' | 'columns' | 'colour' | 'view'> & {
   kind: StoredPanelKind;
+  format: string;
   filterConditions: string | null;
   sortCriteria: string | null;
   columns: string | null;

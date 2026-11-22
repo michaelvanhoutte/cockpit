@@ -1,10 +1,10 @@
-import { panelGathers, panelTakesItems } from '@cockpit/shared';
+import { panelGathers, panelHoldsText, panelTakesItems } from '@cockpit/shared';
 import type {
   AddItemToPanelCommand,
   Filing,
   Item,
   MoveItemToPanelCommand,
-  PanelKind,
+  StoredPanelKind,
 } from '@cockpit/shared';
 import { decisionHistoryEntryFor, type DecisionHistoryRow } from './decision-history.js';
 import { decideWorkspace } from './items.js';
@@ -154,18 +154,19 @@ export function orderIsNotOfThePanel(
  * disagree about what a panel will take. The kind is the contract's own type: a
  * mistyped literal would compile, never refuse, and reopen the hole this closes.
  */
-export function whyNothingIsFiledOn(panel: { name: string; kind: PanelKind }): string | null {
+export function whyNothingIsFiledOn(panel: { name: string; kind: StoredPanelKind }): string | null {
   if (panelTakesItems(panel)) return null;
-  return panelGathers(panel)
-    ? `${panel.name} gathers what it shows, so nothing is filed on it`
-    : `${panel.name} holds text, so nothing is filed on it`;
+  if (panelGathers(panel)) return `${panel.name} gathers what it shows, so nothing is filed on it`;
+  if (panelHoldsText(panel)) return `${panel.name} holds text, so nothing is filed on it`;
+  // A kind a later release made, which this one draws as an empty Panel.
+  return `${panel.name} is a kind of Panel nothing is filed on`;
 }
 
 /** The Panel a filing lands on, as loaded. */
 export interface FilingTarget {
   id: string;
   name: string;
-  kind: PanelKind;
+  kind: StoredPanelKind;
 }
 
 /** A Panel a move names to take the Item off, as loaded. */

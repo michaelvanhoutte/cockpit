@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   PANEL_COLUMN_WIDTHS,
   panelGathers,
+  panelHoldsRows,
   panelHoldsText,
   panelTakesItems,
   type Panel,
@@ -38,7 +39,9 @@ function kindLine(panel: Panel): string {
     return 'A filter panel: it collects items from every panel in this workspace that match its rules.';
   }
   if (panelHoldsText(panel)) return 'A text panel: words written straight onto the dashboard.';
-  return 'A panel of items: it holds what you file onto it.';
+  if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
+  // A kind a later release made, which this one draws empty.
+  return 'A kind of panel this version of Cockpit cannot show. Reload to update.';
 }
 
 /**
@@ -87,8 +90,10 @@ function PanelSettingsQuestion({
 
   const items = panelTakesItems(panel);
   const text = panelHoldsText(panel);
+  /** Whether it has rows to lay out and stages to draw: not a Panel of text, nor one of a kind this release cannot draw. */
+  const rows = panelHoldsRows(panel);
   /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
-  const stagesEdited = !text && stages !== stagesOpened;
+  const stagesEdited = rows && stages !== stagesOpened;
   const trimmed = name.trim();
   const canSave = trimmed.length > 0 && (!stagesEdited || stagesProblem(stages, panelsInWorkspace, stageLists) === null);
   const fits = drawnWidth === null ? null : columnsThatFit(drawnWidth, PANEL_COLUMN_WIDTHS[columnWidth]);
@@ -101,7 +106,7 @@ function PanelSettingsQuestion({
     if (text && readOnly !== panel.readOnly) changes.readOnly = readOnly;
     if (text && rich !== (panel.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
-    if (!text && columns !== panel.columns) changes.columns = columns;
+    if (rows && columns !== panel.columns) changes.columns = columns;
     const stagesNow = stagesEdited ? stagesChange(stages, panel, panelsInWorkspace, stageLists) : undefined;
     if (stagesNow) changes.stages = stagesNow;
     if (Object.keys(changes).length === 0) onCancel();
@@ -142,7 +147,7 @@ function PanelSettingsQuestion({
               />
             </section>
 
-            {!text && (
+            {rows && (
               <Section id={`${ids}-look`} title="How it looks">
                 <fieldset className="flex flex-col gap-2.5">
                   <legend className="pb-2.5 text-ink-soft">When the panel is wide enough</legend>
@@ -201,7 +206,7 @@ function PanelSettingsQuestion({
               </Section>
             )}
 
-            {!text && (
+            {rows && (
               <PanelStagesSection
                 panel={panel}
                 panels={panelsInWorkspace}

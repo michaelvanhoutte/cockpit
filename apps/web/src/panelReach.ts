@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import {
-  panelHoldsText,
+  panelHoldsRows,
   rowIsSection,
   isFiltering,
   itemIdsWithAttachments,
@@ -92,7 +92,7 @@ export function dashboardsOf(snapshot: WorkspaceSnapshot, store: Storage | undef
       return {
         panelId: panel.id,
         title: panel.name,
-        count: panelHoldsText(panel) ? null : shown.length,
+        count: panelHoldsRows(panel) ? shown.length : null,
         hidden: shown.length === 0 && isFiltering(filter),
       };
     };

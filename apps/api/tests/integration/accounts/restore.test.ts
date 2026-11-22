@@ -3,6 +3,7 @@ import { SELF, applyD1Migrations, env } from 'cloudflare:test';
 import { themeOf } from '@cockpit/shared';
 import type { Workspace } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
 import {
   ACCOUNT_NAME,
   OTHER_ACCOUNT_NAME,
@@ -29,6 +30,17 @@ import {
 
 const SECRET = 'test-operator-secret';
 const AT = '2026-09-01T10:00:00.000Z';
+
+/**
+ * The change that rebuilds `panels`, which a backup older than any change before
+ * it never records either: a file made to look older leaves it out with them.
+ */
+const PANELS_REBUILT = '0122-panels-without-kind-rules';
+
+/** A Panel row as a backup from before that change holds it: a Filter stored as `items`. */
+function kindAsBefore<T extends Record<string, unknown>>(row: T): T {
+  return row.kind === 'filter' ? { ...row, kind: 'items' } : row;
+}
 
 let seq = 0;
 function nextId(): string {
@@ -559,7 +571,7 @@ describe('Backup', () => {
           'CREATE TABLE IF NOT EXISTS account_changes (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL) STRICT',
         );
         for (const change of changes.slice(0, before)) {
-          for (const statement of change.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+          for (const statement of change.statements) runStep(sql, statement);
           sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
         }
         sql.exec(
@@ -626,10 +638,10 @@ describe('Backup', () => {
       const taken = await backUp(ACCOUNT_NAME);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns'),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT),
         tables: {
           ...taken.tables,
-          panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => row),
+          panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => kindAsBefore(row)),
         },
       };
       expect(older.tables.panels!.length).toBeGreaterThan(0);
@@ -741,10 +753,10 @@ describe('Backup', () => {
       const filing = { tenant_id: ACCOUNT_NAME, panel_id: panel.id, item_id: captured.id, position: 0, created_at: AT, filed_at: AT };
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0118-panels-items-deleted'),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0118-panels-items-deleted' && name !== PANELS_REBUILT),
         tables: {
           ...taken.tables,
-          panels: taken.tables.panels!.map((row) => ({ ...row, item_id: row.id === panel.id ? panel.id : null })),
+          panels: taken.tables.panels!.map((row) => kindAsBefore({ ...row, item_id: row.id === panel.id ? panel.id : null })),
           items: [...taken.tables.items!, { ...captured, id: panel.id, title: panel.name, captured_message: null, deleted_at: AT }],
           panel_items: [...(taken.tables.panel_items ?? []), filing],
           item_children: [

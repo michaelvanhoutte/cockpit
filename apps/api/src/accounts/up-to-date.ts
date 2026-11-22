@@ -23,10 +23,33 @@ export interface Statement {
   readonly params?: readonly unknown[];
 }
 
-/** One change to an account's store: a name it is recorded under, and its statements in order. */
+/**
+ * A table built again to a new definition, with every row pointing at it kept:
+ * `rebuildTable` (rebuild.ts) is what runs it, and says how.
+ */
+export interface TableRebuild {
+  /** The table rebuilt, under the same name. */
+  readonly table: string;
+  /**
+   * Everything between the parentheses of its `CREATE TABLE`: columns, keys
+   * and rules. Always STRICT. Its indexes are carried over as they are.
+   */
+  readonly definition: string;
+  /**
+   * Which of its rows are carried, as a condition on the table as it was;
+   * every row where absent. A row left out that another table still names
+   * makes the rebuild refuse.
+   */
+  readonly keep?: string;
+}
+
+/** One step of a change: a statement, or a table rebuilt. */
+export type Step = Statement | { readonly rebuild: TableRebuild };
+
+/** One change to an account's store: a name it is recorded under, and its steps in order. */
 export interface Change {
   readonly name: string;
-  readonly statements: readonly Statement[];
+  readonly statements: readonly Step[];
   /**
    * Rows the change keeps out of its rule on purpose though they break it -
    * left as they are, or stopped where its header says so: `count` answers how

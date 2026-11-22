@@ -3,6 +3,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { WORKSPACE_THEMES } from '@cockpit/shared';
 import type { Workspace } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { asUser, inStoreAsItIs, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
 
@@ -107,7 +108,7 @@ describe('Workspace management', () => {
         );
         for (const change of accountChanges(GUEST_ACCOUNT_NAME).slice(0, before)) {
           for (const statement of change.statements) {
-            sql.exec(statement.sql, ...(statement.params ?? []));
+            runStep(sql, statement);
           }
           sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
         }
