@@ -67,7 +67,7 @@ export default function StageBoard({
   rows,
   sorted,
   gathered,
-  dashboardFiltered,
+  finished,
   asList,
 }: {
   panel: Panel;
@@ -78,8 +78,8 @@ export default function StageBoard({
   sorted: boolean;
   /** That the Panel gathers what is filed elsewhere (a Filter), where nothing is reordered. */
   gathered: boolean;
-  /** That the Dashboard is filtered, which narrows `rows` and leaves nothing to say about what was finished. */
-  dashboardFiltered: boolean;
+  /** What was finished in the last day that the Panel would show, narrowed as `rows` is (`finishedRows`). */
+  finished: readonly Item[];
   /** The Panel drawn as a list, for a width the columns do not fit. */
   asList: ReactNode;
 }) {
@@ -91,14 +91,6 @@ export default function StageBoard({
   const [over, setOver] = useState<{ key: string; at: number | null } | null>(null);
   const now = Date.now();
 
-  // Done holds what was finished in the last day among the Items filed here; a Filter never draws a finished Item.
-  const filedHere = new Set((data?.filings ?? []).filter((filing) => filing.panelId === panel.id).map((filing) => filing.itemId));
-  const finished =
-    gathered || dashboardFiltered
-      ? []
-      : (data?.items ?? [])
-          .filter((item) => item.completedAt !== null && filedHere.has(item.id))
-          .sort((a, b) => Date.parse(b.completedAt!) - Date.parse(a.completedAt!));
   const columns = boardColumns({
     panel,
     panels: data?.panels ?? [],

@@ -18,6 +18,9 @@ import {
   drawnRows,
   groupFilterRows,
   panelRows,
+  panelIsBoard,
+  finishedRows,
+  DONE_COLUMN_MS,
   panelTakesItems,
   isLater,
   ancestorIdsOf,
@@ -478,6 +481,16 @@ export function PanelBoard({
    * proportions; nothing is stored, so clearing the filter brings every Panel
    * back.
    */
+  /** What a board's Done holds, from the same read and narrowed the same way as its open rows. */
+  const finishedOn = (panel: Panel) =>
+    panelIsBoard(panel)
+      ? finishedRows(
+          panel,
+          { items, filings, panelsInWorkspace, dashboards, filter: dashboardFilter, withAttachments, withRun, today },
+          Date.now(),
+          DONE_COLUMN_MS,
+        )
+      : [];
   const rowsByPanel = new Map(panels.map((panel) => [panel.id, rowsOf(panel, !laterShownOn(panel.id))]));
   const shows = new Map([...rowsByPanel].map(([id, drawn]) => [id, drawn.rows]));
   /**
@@ -1518,6 +1531,7 @@ export function PanelBoard({
                           workspaceId={workspaceId}
                           dashboardFiltered={filteringOn}
                           items={shows.get(panel.id) ?? []}
+                          finished={finishedOn(panel)}
                           later={rowsByPanel.get(panel.id)?.later ?? 0}
                           laterShown={laterShownOn(panel.id)}
                           groups={groupsOf(panel)}

@@ -94,7 +94,7 @@ const fileOn = (...ids: string[]): Filing[] => ids.map((itemId, position) => ({ 
 
 const dataTransfer = () => ({ types: ['application/x-cockpit-card'], setData: vi.fn(), getData: () => '', dropEffect: '', effectAllowed: '' });
 
-async function showBoard(over: { rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; drawn?: boolean } = {}) {
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; drawn?: boolean } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
   held.items = over.items ?? rows;
   held.filings = fileOn(...rows.map((row) => row.id));
@@ -109,7 +109,7 @@ async function showBoard(over: { rows?: Item[]; items?: Item[]; sorted?: boolean
           rows={rows}
           sorted={over.sorted ?? false}
           gathered={over.gathered ?? false}
-          dashboardFiltered={false}
+          finished={over.finished ?? []}
           asList={<p>the list</p>}
         />
       </UndoWhatJustHappened>
@@ -170,6 +170,12 @@ describe('Panels', () => {
       held.children = [];
     });
 
+    it('draws the Items it is given as finished in Done', async () => {
+      await showBoard({ finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
+
+      expect(within(column('Done')).getByText('Litware')).toBeTruthy();
+    });
+
     it('says what a card in Unsupported has instead of a column', async () => {
       await showBoard({ rows: [LOOSE] });
 
@@ -198,7 +204,7 @@ describe('Panels', () => {
       render(
         <QueryClientProvider client={new QueryClient()}>
           <UndoWhatJustHappened>
-            <StageBoard panel={plain} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered={false} dashboardFiltered={false} asList={null} />
+            <StageBoard panel={plain} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered={false} finished={[]} asList={null} />
           </UndoWhatJustHappened>
         </QueryClientProvider>,
       );

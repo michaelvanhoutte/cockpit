@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   boardColumns,
+  finishedRows,
+  DONE_COLUMN_MS,
+  NO_DASHBOARD_FILTER,
+  type Filing,
   orderAfterColumnDrop,
   panelIsBoard,
   pickForColumn,
@@ -204,6 +208,39 @@ describe('Panels', () => {
       { situation: 'a Panel of text, whatever it says', kind: 'text', view: 'board', board: false },
     ] as const)('$situation', ({ kind, view: v, board: expected }) => {
       expect(view(kind, v)).toBe(expected);
+    });
+  });
+
+  describe('Done holds what was finished in the last day that the Panel would show', () => {
+    const own = (id: string, over: Partial<Item> = {}) => ({ ...finishedAgo(id, 3), ...over });
+    const filed = (panelId: string, ...ids: string[]): Filing[] => ids.map((itemId, position) => ({ itemId, panelId, position }) as Filing);
+    const itemsPanel = { id: 'p', kind: 'items', filter: null, sort: null } as unknown as Panel;
+    const filterOf = (conditions: unknown[]) => ({ id: 'f', kind: 'filter', sort: null, filter: { sets: [conditions.map((one) => [one])], groupBy: 'none' } }) as unknown as Panel;
+    const read = (panel: Panel, items: Item[], filings: Filing[], filter = NO_DASHBOARD_FILTER) =>
+      finishedRows(
+        panel,
+        { items, filings, panelsInWorkspace: [itemsPanel, panel], dashboards: [], filter, withAttachments: new Set(), withRun: new Set(), today: '2026-11-22' },
+        NOW,
+        DONE_COLUMN_MS,
+      ).map((item) => item.id);
+
+    it('is, on a Panel of items, those filed on it that were finished in the last day, newest first', () => {
+      const items = [finishedAgo('older', 10), finishedAgo('newer', 2), finishedAgo('stale', 30), finishedAgo('elsewhere', 1)];
+      expect(read(itemsPanel, items, [...filed('p', 'older', 'newer', 'stale'), ...filed('other', 'elsewhere')])).toEqual(['newer', 'older']);
+    });
+
+    it('is, on a Filter, those finished in the last day that meet its conditions as if reopened', () => {
+      const high = own('high', { priority: 'high' } as Partial<Item>);
+      const low = own('low', { priority: 'low' } as Partial<Item>);
+      const inProgress = filterOf([{ field: 'status', values: ['in_progress'] }, { field: 'priority', values: ['high'] }]);
+      expect(read(inProgress, [high, low], filed('p', 'high', 'low'))).toEqual(['high']);
+    });
+
+    it('is narrowed by the Dashboard filter as the open rows are', () => {
+      const high = own('high', { priority: 'high' } as Partial<Item>);
+      const low = own('low', { priority: 'low' } as Partial<Item>);
+      const narrowed = { ...NO_DASHBOARD_FILTER, priorities: ['high'] } as typeof NO_DASHBOARD_FILTER;
+      expect(read(itemsPanel, [high, low], filed('p', 'high', 'low'), narrowed)).toEqual(['high']);
     });
   });
 });

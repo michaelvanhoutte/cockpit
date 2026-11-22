@@ -137,6 +137,8 @@ export interface PanelCardProps {
    * text, which has no rows to draw either way.
    */
   onView?: (view: PanelView) => void;
+  /** What a board's Done holds: finished in the last day, narrowed as `items` is (`finishedRows`). */
+  finished?: readonly Item[];
   /**
    * That this is the panel in the air, so it can say so. The board knows
    * which one it is; the card is what draws it.
@@ -188,6 +190,7 @@ export function PanelCard({
   onSort,
   onColour,
   onView,
+  finished = [],
   lifted,
   collapsed = false,
   onPickUp,
@@ -718,7 +721,7 @@ export function PanelCard({
                 rows={items}
                 sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
                 gathered={filter !== null}
-                dashboardFiltered={dashboardFiltered}
+                finished={finished}
                 asList={list}
               />
             </Suspense>
