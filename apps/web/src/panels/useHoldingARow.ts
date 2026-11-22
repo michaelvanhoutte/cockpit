@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useDockedItem } from '../itemForm';
+import { selectionNow } from '../selection';
 import { heldRow, scrolledToHold, type RowOnScreen } from './holding';
 
-const SCROLLER = '[data-drag-scroll="dashboard"]';
 const WIDTH_TOLERANCE = 0.5;
+/** How long a hold is kept right after a width change, for what is drawn a render later (Panels split into columns). */
+const SETTLE_FRAMES = 60;
+const STILL_FRAMES = 8;
 
 interface Seen {
   rows: (RowOnScreen & { panelId: string })[];
-  scrollTop: number;
   /**
    * The Item open when this was seen: a Close is a width change, so it is
    * what the form had open that the hold is for, the page having been noted
@@ -14,6 +17,20 @@ interface Seen {
    */
   openId: string | null;
 }
+
+/** The nearest box the board is scrolled in: the Dashboard's, or the Panels' pane beside a whiteboard. */
+function scrollerOf(board: HTMLElement | null): HTMLElement | null {
+  for (let at = board?.parentElement ?? null; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === 'auto' || overflowY === 'scroll') return at;
+  }
+  return null;
+}
+
+const clips = (box: Element) => {
+  const { overflowX, overflowY } = getComputedStyle(box);
+  return [overflowX, overflowY].some((one) => one !== 'visible');
+};
 
 /**
  * Holds a row at the same height on screen as the Dashboard's width changes
@@ -25,123 +42,182 @@ interface Seen {
  * (`useMeasuredWidth`), whatever caused it - the docked form, the Inbox, the
  * Go to panel column, the window. A browser tells that width after laying the
  * page out but before React has rewrapped the Panels, so where the row was is
- * only known from before: it is noted from the page whenever the Panels are
- * drawn for the width the board has (after a draw, and as the Dashboard
- * scrolls), and never while the board is already narrower or wider than the
- * Panels were drawn for, since that layout is neither the old nor the new.
+ * only known from before: it is noted from the page as the person scrolls, and
+ * as they press or type (what changes a width is nearly always one of those),
+ * and whenever the Panels are drawn for a new width; never while the board is
+ * already narrower or wider than the Panels were drawn for, since that layout
+ * is neither the old nor the new.
+ *
+ * **Held for a moment after**, because a Panel split into columns measures its
+ * own width and deals its rows again a render later: the row is put back
+ * until it has stood still for a few frames, or the person scrolls.
+ *
+ * A component drawing nothing, so what it reads - the open Item - re-renders
+ * this alone; the selection is read when a width changes, not subscribed to.
  */
-export function useHoldingARow({
+export const HoldingARow = memo(function HoldingARow({
   board,
   width,
-  openId,
-  picked,
-  lastPicked,
+  scope,
 }: {
-  board: React.RefObject<HTMLElement | null>;
+  board: RefObject<HTMLElement | null>;
   width: number | null;
-  openId: string | null;
-  picked: ReadonlySet<string>;
-  lastPicked: string | null;
+  scope: string;
 }) {
+  const openId = useDockedItem().openId;
   const seen = useRef<Seen | null>(null);
   const was = useRef<number | null>(null);
   const touched = useRef<string | null>(null);
-  const latest = useRef({ openId, picked, lastPicked });
-  latest.current = { openId, picked, lastPicked };
+  const settling = useRef(0);
+  const latest = useRef({ openId, width, scope });
+  latest.current = { openId, width, scope };
 
-  const scroller = () => board.current?.closest<HTMLElement>(SCROLLER) ?? null;
   const rowKey = (row: Element) =>
     `${row.closest('[data-panel-cell]')?.getAttribute('data-panel-cell') ?? ''}|${(row as HTMLElement).dataset.itemId ?? ''}`;
+  const find = (panelId: string, itemId: string) =>
+    board.current?.querySelector<HTMLElement>(`[data-panel-cell="${panelId}"] [data-item-id="${itemId}"]`) ?? null;
 
-  /** The rows on screen, read off the page as it is drawn now. */
+  /** The rows on screen: inside the Dashboard's view below its sticky bar, and inside whatever box clips them. */
   const rowsOnScreen = (): Seen['rows'] => {
-    const view = scroller()?.getBoundingClientRect();
-    if (!view || !board.current) return [];
+    const element = board.current;
+    const scroller = scrollerOf(element);
+    if (!element || !scroller) return [];
+    const view = scroller.getBoundingClientRect();
+    const bar = element.querySelector<HTMLElement>(':scope > .sticky.top-0');
+    const viewTop = Math.max(view.top, bar ? bar.getBoundingClientRect().bottom : view.top);
+    const clipped = new Map<Element, DOMRect | null>();
+    const clipOf = (box: Element) => {
+      if (!clipped.has(box)) clipped.set(box, clips(box) ? box.getBoundingClientRect() : null);
+      return clipped.get(box)!;
+    };
     const rows: Seen['rows'] = [];
-    for (const cell of board.current.querySelectorAll<HTMLElement>('[data-panel-cell]')) {
-      const box = cell.getBoundingClientRect();
-      const top = Math.max(box.top, view.top);
-      const bottom = Math.min(box.bottom, view.bottom);
-      if (bottom <= top) continue;
-      for (const row of cell.querySelectorAll<HTMLElement>('[data-item-id]')) {
-        const at = row.getBoundingClientRect();
-        if (at.bottom <= top || at.top >= bottom || at.height === 0) continue;
-        const itemId = row.dataset.itemId!;
-        rows.push({ key: rowKey(row), itemId, top: at.top, left: at.left, panelId: cell.dataset.panelCell ?? '' });
+    for (const row of element.querySelectorAll<HTMLElement>('[data-panel-cell] [data-item-id]')) {
+      const at = row.getBoundingClientRect();
+      if (at.height === 0) continue;
+      let top = Math.max(viewTop, at.top);
+      let bottom = Math.min(view.bottom, at.bottom);
+      let left = at.left;
+      let right = at.right;
+      const cell = row.closest('[data-panel-cell]')!;
+      for (let box = row.parentElement; box && box !== element; box = box.parentElement) {
+        const rect = clipOf(box);
+        if (rect) {
+          top = Math.max(top, rect.top);
+          bottom = Math.min(bottom, rect.bottom);
+          left = Math.max(left, rect.left);
+          right = Math.min(right, rect.right);
+        }
+        if (box === cell) break;
       }
+      if (bottom <= top || right <= left) continue;
+      rows.push({
+        key: rowKey(row),
+        itemId: row.dataset.itemId!,
+        top: at.top,
+        left: at.left,
+        panelId: cell.getAttribute('data-panel-cell') ?? '',
+      });
     }
     return rows;
   };
 
-  const note = (known: number | null) => {
+  const note = () => {
     const element = board.current;
-    const now = scroller();
+    const known = latest.current.width;
     // Not while the board is a different width from the one the Panels were drawn for.
-    if (!element || !now || known === null || Math.abs(element.getBoundingClientRect().width - known) > WIDTH_TOLERANCE) return;
-    seen.current = { rows: rowsOnScreen(), scrollTop: now.scrollTop, openId: latest.current.openId };
+    if (!element || known === null || Math.abs(element.getBoundingClientRect().width - known) > WIDTH_TOLERANCE) return;
+    seen.current = { rows: rowsOnScreen(), openId: latest.current.openId };
   };
-
-  const widthNow = useRef(width);
-  widthNow.current = width;
-
-  // Which row the pointer or the keyboard last touched: of an Item on two Panels, the one it was opened from.
-  const touch = useCallback((target: EventTarget | null) => {
-    const row = target instanceof Element ? target.closest('li[data-item-id]') : null;
-    if (row) touched.current = rowKey(row);
-  }, []);
 
   useEffect(() => {
     const element = board.current;
-    const box = scroller();
+    const box = scrollerOf(element);
     if (!element || !box) return;
-    const down = (event: Event) => touch(event.target);
-    element.addEventListener('pointerdown', down, true);
-    element.addEventListener('focusin', down, true);
+    // Which row the pointer or the keyboard last touched: of an Item on two Panels, the one it was opened from.
+    const touch = (event: Event) => {
+      const row = event.target instanceof Element ? event.target.closest('li[data-item-id]') : null;
+      if (row) touched.current = rowKey(row);
+      // What is about to change a width is a press or a key: note the page as it is before it does.
+      note();
+    };
+    // The person taking the scroll back ends a hold.
+    const takeBack = () => {
+      settling.current = 0;
+    };
+    const taking = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+    document.addEventListener('pointerdown', touch, true);
+    document.addEventListener('focusin', touch, true);
+    document.addEventListener('keydown', note, true);
+    for (const kind of taking) document.addEventListener(kind, takeBack, { capture: true, passive: true });
     let frame = 0;
     const onScroll = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        note(widthNow.current);
+        note();
       });
     };
-    box.addEventListener('scroll', onScroll, { passive: true });
+    // Captured, so a Panel's own list scrolling is heard as well: its rows are on screen differently.
+    box.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => {
-      element.removeEventListener('pointerdown', down, true);
-      element.removeEventListener('focusin', down, true);
-      box.removeEventListener('scroll', onScroll);
+      document.removeEventListener('pointerdown', touch, true);
+      document.removeEventListener('focusin', touch, true);
+      document.removeEventListener('keydown', note, true);
+      for (const kind of taking) document.removeEventListener(kind, takeBack, true);
+      box.removeEventListener('scroll', onScroll, true);
       if (frame) cancelAnimationFrame(frame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [width === null]);
 
   useLayoutEffect(() => {
     const before = was.current;
     was.current = width;
-    const box = scroller();
+    const box = scrollerOf(board.current);
     const old = seen.current;
     if (box && old && before !== null && width !== null && Math.abs(width - before) > WIDTH_TOLERANCE) {
-      const rows = old.rows;
+      const { picked, reachingFrom } = selectionNow(scope);
       const held = heldRow({
-        rows,
+        rows: old.rows,
         openId: openId ?? old.openId,
         touched: touched.current,
-        picked: latest.current.picked,
-        lastPicked: latest.current.lastPicked,
+        picked: picked,
+        lastPicked: reachingFrom,
       });
-      if (held) {
-        const row = rows.find((one) => one.key === held.key);
-        const element = row
-          ? board.current?.querySelector<HTMLElement>(`[data-panel-cell="${row.panelId}"] [data-item-id="${held.itemId}"]`)
-          : null;
-        box.scrollTop = scrolledToHold({
-          wanted: held.top,
-          now: element ? element.getBoundingClientRect().top : null,
-          scrollTop: box.scrollTop,
-          maxScrollTop: box.scrollHeight - box.clientHeight,
-        });
+      const row = held && old.rows.find((one) => one.key === held.key);
+      if (held && row) {
+        const put = () => {
+          const element = find(row.panelId, held.itemId);
+          box.scrollTop = scrolledToHold({
+            wanted: held.top,
+            now: element ? element.getBoundingClientRect().top : null,
+            scrollTop: box.scrollTop,
+            maxScrollTop: box.scrollHeight - box.clientHeight,
+          });
+          return element ? element.getBoundingClientRect().top : null;
+        };
+        put();
+        // Put back again for as long as the Panels are still dealing their rows.
+        const mine = ++settling.current;
+        let still = 0;
+        let frames = 0;
+        const again = () => {
+          if (settling.current !== mine || ++frames > SETTLE_FRAMES) return;
+          const element = find(row.panelId, held.itemId);
+          if (!element) return;
+          if (Math.abs(element.getBoundingClientRect().top - held.top) < 0.5) still++;
+          else {
+            still = 0;
+            put();
+          }
+          if (still < STILL_FRAMES) requestAnimationFrame(again);
+        };
+        requestAnimationFrame(again);
       }
     }
-    note(width);
-  });
-}
+    note();
+    // Once per width, per Item opened or closed and per Dashboard; the helpers read refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width, openId, scope]);
+  return null;
+});

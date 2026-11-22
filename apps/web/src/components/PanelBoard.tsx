@@ -1,8 +1,7 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { dashboardScope, useSelection } from '../selection';
-import { useDockedItem } from '../itemForm';
-import { useHoldingARow } from '../panels/useHoldingARow';
+import { dashboardScope } from '../selection';
+import { HoldingARow } from '../panels/useHoldingARow';
 import {
   GRID_COLUMNS,
   isPhoneWidth,
@@ -224,14 +223,6 @@ export function PanelBoard({
     },
     [measure],
   );
-  const picking = useSelection(dashboardScope(dashboard.id));
-  useHoldingARow({
-    board: boardRef,
-    width: measured,
-    openId: useDockedItem().openId,
-    picked: picking.picked,
-    lastPicked: picking.reachingFrom,
-  });
   /**
    * Whether anything on this board can be rearranged. Not on a phone, which is
    * drawn one panel across whatever Layouts exist and has no surface to change
@@ -1344,6 +1335,7 @@ export function PanelBoard({
       data-selection-home={dashboardScope(dashboard.id)}
       className="flex min-w-0 flex-col outline-none"
     >
+      <HoldingARow board={boardRef} width={measured} scope={dashboardScope(dashboard.id)} />
       {/* The name, for whoever is not looking at the screen. It used to be a
           heading here as well as the tab above, which said the same thing
           twice a centimetre apart ("Modernise the app shell", issue 125) -

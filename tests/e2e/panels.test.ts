@@ -2484,16 +2484,18 @@ test.describe('Dashboards', () => {
 
     test('double-click a row low in a Dashboard of three Panels across, then Close', async ({ page, isMobile }) => {
       await page.setViewportSize({ width: 1500, height: 900 });
-      const names = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((at) => uniqueTitle(`Panel ${at}`));
+      const names = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((at) => uniqueTitle(`Panel ${at}`));
       const note = uniqueTitle('Row held in place');
       const opener = uniqueTitle('Row to dock the form on');
       await ownDashboard(page, isMobile, names, async (board) => {
         await giveToAPanel(page, board.panels[0]!, [opener]);
-        await giveToAPanel(page, board.panels[6]!, [note]);
+        // Split into columns, so the Panel deals its rows again a render after the Panels rewrap.
+        await giveToAPanel(page, board.panels[6]!, [uniqueTitle('Above'), uniqueTitle('Beside'), note, uniqueTitle('Below')]);
+        await arrange(page, 'set_panel_settings', { panelId: board.panels[6]!.id, columns: 'narrow' });
         await giveAnArrangement(
           page,
           board,
-          [0, 3, 6].map((from) => ({ panels: board.panels.slice(from, from + 3), height: 500 })),
+          [0, 3, 6, 9].map((from) => ({ panels: board.panels.slice(from, from + 3), height: 500 })),
         );
       });
       const row = page.getByRole('region', { name: names[6]! }).getByRole('listitem').filter({ hasText: note });
@@ -2506,21 +2508,27 @@ test.describe('Dashboards', () => {
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
         await expect.poll(() => acrossOnTheFirstLine(page)).toBe(3);
-        await scroller.evaluate((box) => box.scrollTo({ top: 700 }));
-        await expect.poll(async () => (await scroller.evaluate((box) => box.scrollTop))).toBeGreaterThan(300);
-        await expect(row).toBeInViewport();
+        await stoodStill(page);
+        const wanted = (await row.boundingBox())!.y - (await scroller.boundingBox())!.y - 300;
+        await scroller.evaluate((box, by) => box.scrollBy({ top: by }), wanted);
+        expect(await scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(300);
+        const view = (await scroller.boundingBox())!;
+        expect(await topOf()).toBeGreaterThan(view.y);
+        expect(await topOf()).toBeLessThan(view.y + view.height - 60);
         const before = await topOf();
 
         await row.dblclick();
         await expect(page.getByRole('dialog')).toHaveAttribute('data-docked-form', '');
+        await stoodStill(page);
         // Fewer across, so the Panels really did rewrap under the row.
         await expect.poll(() => acrossOnTheFirstLine(page)).toBeLessThan(3);
-        await expect.poll(async () => Math.abs((await topOf()) - before)).toBeLessThan(1);
+        expect(Math.abs((await topOf()) - before)).toBeLessThan(1);
 
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect.poll(() => acrossOnTheFirstLine(page)).toBe(3);
-        await expect.poll(async () => Math.abs((await topOf()) - before)).toBeLessThan(1);
+        await stoodStill(page);
+        expect(Math.abs((await topOf()) - before)).toBeLessThan(1);
       } finally {
         await row.dblclick().catch(() => {});
         await putTheFormBackCentered(page);
@@ -2528,3 +2536,22 @@ test.describe('Dashboards', () => {
     });
   });
 });
+
+/** Waits until the Dashboard's scroll and height have not moved for a dozen frames, the Panels having finished dealing their rows. */
+async function stoodStill(page: Page): Promise<void> {
+  await page.locator('[data-drag-scroll="dashboard"]').evaluate(
+    (box) =>
+      new Promise<void>((resolve) => {
+        let last = '';
+        let still = 0;
+        const tick = () => {
+          const now = `${box.scrollTop}/${box.scrollHeight}`;
+          still = now === last ? still + 1 : 0;
+          last = now;
+          if (still >= 12) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
