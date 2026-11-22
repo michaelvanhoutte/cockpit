@@ -42,6 +42,31 @@ export function boardOf(snapshot: WorkspaceSnapshot | undefined, panelId: string
   return { boxes: [...placed].sort((a, b) => depth(a) - depth(b)), cards, lines };
 }
 
+/** A rectangle on the board itself. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * What a whiteboard Panel's picture is fitted to ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917):
+ * the cards and boxes drawn (`drawn`, null where there are none) and every free line's two ends,
+ * at least a point wide. Null for a board with nothing on it.
+ */
+export function pictureBounds(drawn: Rect | null, lines: readonly BoardLine[]): Rect | null {
+  let [left, top, right, bottom] = drawn ? [drawn.x, drawn.y, drawn.x + drawn.width, drawn.y + drawn.height] : [Infinity, Infinity, -Infinity, -Infinity];
+  for (const line of lines) {
+    left = Math.min(left, line.x1, line.x2);
+    top = Math.min(top, line.y1, line.y2);
+    right = Math.max(right, line.x1, line.x2);
+    bottom = Math.max(bottom, line.y1, line.y2);
+  }
+  if (left === Infinity) return null;
+  return { x: left, y: top, width: Math.max(right - left, 1), height: Math.max(bottom - top, 1) };
+}
+
 /** A box's top left corner on the board itself, adding up the boxes it sits in. */
 export function originOf(boxes: readonly BoardBox[], boxId: string | null): { x: number; y: number } {
   let x = 0;

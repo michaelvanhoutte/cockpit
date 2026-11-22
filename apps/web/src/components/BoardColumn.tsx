@@ -10,7 +10,7 @@ import {
   type Dashboard,
   type WorkspaceSnapshot,
 } from '@cockpit/shared';
-import { useLaterShown } from '../laterItems';
+import { setLaterShown, useLaterShown } from '../laterItems';
 import { swatchInk, swatchTint } from '../panelColour';
 import { NOTHING_CHOSEN_TO_SHOW, NOTHING_FILED_HERE, NOTHING_MATCHES_YET } from '../whatThingsAre';
 import { DashboardSelection } from './DashboardSelection';
@@ -52,6 +52,8 @@ export function BoardColumn({ workspaceId, dashboard, data }: { workspaceId: str
         {panels.map((panel) => {
           const filter = panelGathers(panel) ? (panel.filter ?? NO_CONDITIONS) : null;
           const colour = panel.colour ?? null;
+          const laterHidden = !laterShownOn(panel.id);
+          const { rows, later } = panelRows(panel, { ...contents, hideLater: laterHidden });
           return (
             <section
               key={panel.id}
@@ -60,16 +62,24 @@ export function BoardColumn({ workspaceId, dashboard, data }: { workspaceId: str
               style={colour ? { borderColor: swatchInk(colour), borderStyle: 'solid', borderWidth: 2 } : undefined}
               className="flex shrink-0 flex-col rounded-sm border border-dotted border-shade/15"
             >
-              <h3
-                className="truncate px-3 pt-2.5 pb-1.5 text-xs font-semibold tracking-[0.11em] text-accent-deep uppercase"
-                style={colour ? { color: swatchInk(colour), background: swatchTint(colour) } : undefined}
-              >
-                {panel.name}
-              </h3>
+              <div className="flex items-baseline gap-2 px-3 pt-2.5 pb-1.5" style={colour ? { background: swatchTint(colour) } : undefined}>
+                <h3
+                  className="min-w-0 truncate text-xs font-semibold tracking-[0.11em] text-accent-deep uppercase"
+                  style={colour ? { color: swatchInk(colour) } : undefined}
+                >
+                  {panel.name}
+                </h3>
+                {/* What the Panel sets aside on the Dashboard, and a way to show it, as its header there has. */}
+                {later > 0 && laterHidden && (
+                  <button type="button" onClick={() => setLaterShown(panel.id, true)} className="shrink-0 text-xs tabular-nums text-ink-faint hover:text-ink">
+                    · {later} later
+                  </button>
+                )}
+              </div>
               <div className="well m-1">
                 <ItemList
                   workspaceId={workspaceId}
-                  items={panelRows(panel, { ...contents, hideLater: !laterShownOn(panel.id) }).rows}
+                  items={rows}
                   openDashboardId={dashboard.id}
                   panelId={panel.id}
                   gathered={filter !== null}

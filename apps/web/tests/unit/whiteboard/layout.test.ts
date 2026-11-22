@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox } from '@cockpit/shared/board';
 import { boardDrawnAhead } from '../../../src/whiteboard/boardDrawn';
-import { boxAt, relativeTo, whyNotPlaceable } from '../../../src/whiteboard/layout';
+import type { BoardLine } from '@cockpit/shared/board';
+import { boxAt, pictureBounds, relativeTo, whyNotPlaceable } from '../../../src/whiteboard/layout';
 
 /**
  * L1 for the whiteboard's own reckoning ("Brainstorming: give every Dashboard a
@@ -54,6 +55,21 @@ describe('Whiteboard', () => {
     it('never lands a box in itself or a box it holds, and not in what a collapsed box hides', () => {
       expect(boxAt([people, mentors], { x: 150, y: 220 }, new Set(['people', 'mentors']))).toBeNull();
       expect(boxAt([{ ...people, collapsed: true }, mentors], { x: 150, y: 220 })).toBeNull();
+    });
+  });
+
+  describe('a whiteboard Panel’s picture is fitted to its cards, boxes and free lines together', () => {
+    const aLine = (x1: number, y1: number, x2: number, y2: number): BoardLine => ({ id: `line-${x1}`, panelId: 'board', x1, y1, x2, y2, label: '' });
+    const cards = { x: 0, y: 0, width: 500, height: 300 };
+
+    it.each([
+      { situation: 'cards alone', drawn: cards, lines: [], fits: cards },
+      { situation: 'a free line past the cards', drawn: cards, lines: [aLine(4400, 2200, 4000, 2000)], fits: { x: 0, y: 0, width: 4400, height: 2200 } },
+      { situation: 'free lines alone', drawn: null, lines: [aLine(4000, 2000, 4400, 2200), aLine(-100, 2100, 4100, 2100)], fits: { x: -100, y: 2000, width: 4500, height: 200 } },
+      { situation: 'one level line alone, still a point tall', drawn: null, lines: [aLine(10, 50, 90, 50)], fits: { x: 10, y: 50, width: 80, height: 1 } },
+      { situation: 'nothing', drawn: null, lines: [], fits: null },
+    ])('$situation', ({ drawn, lines, fits }) => {
+      expect(pictureBounds(drawn, lines)).toEqual(fits);
     });
   });
 

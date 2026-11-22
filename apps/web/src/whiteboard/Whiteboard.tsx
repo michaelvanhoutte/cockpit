@@ -40,7 +40,7 @@ import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksOnTheBoard } from './links';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
-import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, relativeTo, whyNotPlaceable, type Board } from './layout';
+import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, whyNotPlaceable, type Board } from './layout';
 import './boardDrawn';
 
 /**
@@ -1495,22 +1495,8 @@ function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: 
   // Fitted to its cards, boxes and free lines together, again whenever what is on it, or the room it has, changes.
   const fit = useCallback(() => {
     const shown = flow.getNodes().filter((node) => !node.hidden);
-    let left = Infinity;
-    let top = Infinity;
-    let right = -Infinity;
-    let bottom = -Infinity;
-    if (shown.length > 0) {
-      const bounds = flow.getNodesBounds(shown);
-      [left, top, right, bottom] = [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height];
-    }
-    for (const line of board.lines) {
-      left = Math.min(left, line.x1, line.x2);
-      top = Math.min(top, line.y1, line.y2);
-      right = Math.max(right, line.x1, line.x2);
-      bottom = Math.max(bottom, line.y1, line.y2);
-    }
-    if (left === Infinity) return;
-    void flow.fitBounds({ x: left, y: top, width: Math.max(right - left, 1), height: Math.max(bottom - top, 1) }, { padding: 0.08 });
+    const bounds = pictureBounds(shown.length > 0 ? flow.getNodesBounds(shown) : null, board.lines);
+    if (bounds) void flow.fitBounds(bounds, { padding: 0.08 });
   }, [flow, board.lines]);
   useEffect(() => {
     // A board of free lines alone has no node to wait on.

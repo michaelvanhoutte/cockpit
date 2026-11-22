@@ -131,7 +131,8 @@ export function PanelList({
   const needle = query.trim().toLowerCase();
   const matches = (name: string) => needle !== '' && name.toLowerCase().includes(needle);
 
-  const rows = listing?.rows ?? [];
+  // An opened whiteboard draws no board to hand its Panels over, so they are read from the Workspace.
+  const rows = listing?.rows ?? (reach.panelsUnderTheBoard ? rowsOfRun(reach.panelsUnderTheBoard) : []);
   const total = entriesIn(rows).length;
   // A Dashboard of Sections alone has nothing to go to, so their titles stand under "No Panels" for nothing.
   const shownRows = total === 0 ? [] : rowsLeftBy(rows, needle, (entry) => matches(entry.title));
@@ -558,7 +559,7 @@ export function PanelList({
       : 'Search every Workspace';
   };
 
-  const noPanels = scope === 1 ? listing && total === 0 : false;
+  const noPanels = scope === 1 ? (listing || reach.panelsUnderTheBoard) && total === 0 : false;
   const noMatch = scope === 1 ? total > 0 && flat.length === 0 : needle !== '' && flat.length === 0 && sections.length === 0;
 
   return (

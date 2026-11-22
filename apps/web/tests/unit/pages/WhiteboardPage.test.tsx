@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Dashboard, Filing, Item, Layout, Panel, WorkspaceSnapshot } from '@cockpit/shared';
 import { WhiteboardPage } from '../../../src/pages/WhiteboardPage';
 import { setLaterShown } from '../../../src/laterItems';
@@ -128,15 +129,27 @@ describe('Whiteboard Panels', () => {
     });
 
     it.each([
-      { shown: false, rows: 'Acme' },
-      { shown: true, rows: 'AcmeGlobex' },
-    ])('draws an Item due months out in the column only where its Panel shows its later Items on the Dashboard ($shown)', async ({ shown, rows }) => {
+      { situation: 'leaves out an Item due months out while its Panel sets later Items aside on the Dashboard', shown: false, rows: 'Acme' },
+      { situation: 'draws an Item due months out where its Panel shows its later Items on the Dashboard', shown: true, rows: 'AcmeGlobex' },
+    ])('$situation', async ({ shown, rows }) => {
       onAScreen(A_DESK);
       setLaterShown('p-apps', shown);
       held.snapshot = aSnapshot([APPLICATIONS, PLAN]);
       render(<WhiteboardPage />);
 
       expect(await screen.findByRole('list', { name: 'Rows of p-apps' })).toHaveTextContent(new RegExp(`^${rows}$`));
+    });
+
+    it('shows a Panel’s later Items from its · 1 later in the column, as its header on the Dashboard does', async () => {
+      const user = userEvent.setup();
+      onAScreen(A_DESK);
+      held.snapshot = aSnapshot([APPLICATIONS, PLAN]);
+      render(<WhiteboardPage />);
+
+      await user.click(await screen.findByRole('button', { name: '· 1 later' }));
+
+      expect(screen.getByRole('list', { name: 'Rows of p-apps' })).toHaveTextContent(/^AcmeGlobex$/);
+      expect(screen.queryByRole('button', { name: '· 1 later' })).toBeNull();
     });
 
     it('on a phone draws the board only to look at, with a back arrow and no column or Close', async () => {
