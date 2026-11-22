@@ -631,7 +631,7 @@ export type SetDismissedCommand = z.infer<typeof setDismissedSchema>;
 export const setStartedSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   started: z.boolean(),
-  /** An undo of a wait's way of saying it only takes the wait back, so the run the wait left open stays open ("Set an Item Waiting for reply", issue 1463). */
+  /** Sent by a tab on the previous release, whose undo of a wait went through To do or In progress and said the run the wait left open stays open ("Set an Item Waiting for reply", issue 1463); the wait is now ended by `stop_waiting`, so this app never sets it. */
   keepsRun: z.boolean().optional(),
   /**
    * The stage it is in once started ("Board view: an Item's step in a process
@@ -657,6 +657,17 @@ export const waitForReplySchema = commandEnvelopeSchema.extend({
   timeZone: captureTimeZoneSchema,
 });
 export type WaitForReplyCommand = z.infer<typeof waitForReplySchema>;
+
+/**
+ * stop_waiting - *Stop waiting* on the row menu, the form and the selection bar
+ * ("Board view: setting an Item waiting takes it out of In progress", issue
+ * 1893): the wait ends and nothing else changes, the status and due date as they
+ * were. Nothing is written for an Item not waiting.
+ */
+export const stopWaitingSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+});
+export type StopWaitingCommand = z.infer<typeof stopWaitingSchema>;
 
 /**
  * send_item_to_claude — an Item sent to Cowork or Claude Code from its row,
@@ -949,8 +960,9 @@ export type DropDraftCommand = z.infer<typeof dropDraftSchema>;
  * source reported it (issue 1705). **The core decides what it does to the
  * Item** (`applyConversationTurn`, apps/api/src/domain/conversations.ts): yours
  * makes it Waiting for reply, due after the Follow-ups delay, where anyone else
- * is on the conversation (`othersOnIt`), and is a note otherwise; theirs makes it To
- * do, due after `connectionDays`, else the Follow-ups delay; on a finished or
+ * is on the conversation (`othersOnIt`), and is a note otherwise; theirs ends the
+ * wait and makes it due today, keeping its status and start
+ * (`connectionDays` is still sent and no longer read); on a finished or
  * dismissed Item, nothing. Its id derives from the message, so a turn read twice
  * is applied once. Self-sent, by the account's store on a pulled check.
  */
@@ -1439,6 +1451,7 @@ export const commandSchemas = {
   set_done: setDoneSchema,
   set_started: setStartedSchema,
   wait_for_reply: waitForReplySchema,
+  stop_waiting: stopWaitingSchema,
   send_item_to_claude: sendItemToClaudeSchema,
   report_claude_run: reportClaudeRunSchema,
   end_claude_run: endClaudeRunSchema,

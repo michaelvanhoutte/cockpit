@@ -227,6 +227,7 @@ function sentenceFor(
     return valuesSentence('Filed on', 'Not filed on', condition.exclude, names);
   }
   if (condition.field === 'agent') return 'Agent running';
+  if (condition.field === 'waiting') return condition.exclude ? 'Not waiting for a reply' : 'Waiting for a reply';
   if (condition.field === 'status') {
     const names = statusValuesOf(condition).map((value) => STATUS_LABELS[value]);
     return valuesSentence('Status is', 'Status is not', condition.exclude, names);

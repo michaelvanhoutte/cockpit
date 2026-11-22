@@ -11,15 +11,14 @@ import { isStatus, type ItemStatus, type StageGroup, type StatusPick } from '@co
 export const STATUS_NAMES: Record<ItemStatus, string> = {
   to_do: 'To do',
   in_progress: 'In progress',
-  waiting: 'Waiting for reply',
   done: 'Done',
 };
 
 /** One line of a Status menu: a choice, or the name of the Panel whose stages follow. */
 export type StatusLine = { heading: string } | { pick: StatusPick; name: string };
 
-/** The lines in order; `waiting` offers Waiting for reply before Done. */
-export function statusLines(groups: readonly StageGroup[], waiting: boolean): StatusLine[] {
+/** The lines in order. The wait is a flag beside them, which each menu offers below them ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
+export function statusLines(groups: readonly StageGroup[]): StatusLine[] {
   const line = (pick: ItemStatus): StatusLine => ({ pick, name: STATUS_NAMES[pick] });
   return [
     line('to_do'),
@@ -29,7 +28,6 @@ export function statusLines(groups: readonly StageGroup[], waiting: boolean): St
           ...(group.panel ? [{ heading: group.panel }] : []),
           ...group.stages.map((stage) => ({ pick: stage.id, name: stage.name })),
         ])),
-    ...(waiting ? [line('waiting')] : []),
     line('done'),
   ];
 }

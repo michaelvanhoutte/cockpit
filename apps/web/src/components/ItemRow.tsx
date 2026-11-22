@@ -7,6 +7,7 @@ import {
   itemHasOpenReadings,
   asNextAction,
   itemLabel,
+  isWaiting,
   itemStatus,
   pickOf,
   doneOfHeld,
@@ -400,10 +401,12 @@ export function ItemRow({
   /** The connector a draft is being made at for this Item, while *Email…* waits on it (issue 1708), or null. */
   const draftingAt = useDraftStarting(item.id);
   /**
-   * To do, In progress, Waiting for reply or Done ("Mark an item In progress, and see since when", issue 568). Done never reaches this row - `stillOpen`, `packages/shared/src/domain/filing.ts`.
+   * To do, In progress or Done ("Mark an item In progress, and see since when", issue 568); waiting is `waiting`, beside it (issue 1893). Done never reaches this row - `stillOpen`, `packages/shared/src/domain/filing.ts`.
    * In progress from the click on *Email…*, before the server has answered (issue 1708).
    */
   const status = draftingAt ? 'in_progress' : itemStatus(item);
+  /** Waiting for a reply, beside the status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
+  const waiting = isWaiting(item);
   /** The conversation the row's line draws, *Draft started* from that click on (issue 1708). */
   const shownConversation = draftingAt && !conversation?.draftStarted ? draftBeingStarted(item.id, draftingAt, conversation) : conversation;
   /** *Email…* or *Reply…*, and the mailboxes it offers, last used first (issue 1708); null where the row offers neither. */
@@ -435,9 +438,15 @@ export function ItemRow({
    */
   const waitForReply = (days: number) => {
     // Refused, *Wait again…* leaves it waiting on its old due date.
-    const notDone = status === 'waiting' ? 'still waits on its old due date' : 'is not waiting for a reply';
+    const notDone = waiting ? 'still waits on its old due date' : 'is not waiting for a reply';
     send({ name: 'wait_for_reply', payload: { ...envelope(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).catch(
       (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” ${notDone}. ${whyNotDone(failure)}` }),
+    );
+  };
+  /** *Stop waiting*: drawn at once, with no undo bar, as *Wait for reply…* is; a refusal takes the pill back and the bar says why. */
+  const stopWaiting = () => {
+    send({ name: 'stop_waiting', payload: envelope() }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
     );
   };
   const askToWait = () => {
@@ -643,7 +652,7 @@ export function ItemRow({
    * the reminding ("Set an Item Waiting for reply", issue 1463) - on the title
    * line at a desk, under the title on a phone, as that pill is.
    */
-  const waitingPill = status === 'waiting' && item.waitingSince && (
+  const waitingPill = waiting && item.waitingSince && (
     <span className="shrink-0 rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
       Waiting since {momentWeekdayDayLabel(item.waitingSince)}
     </span>
@@ -816,7 +825,7 @@ export function ItemRow({
    * changes nothing.
    */
   const statusEntries = (M: Pick<MenuPrimitive, 'Item'>, keyed: (key: string) => object = () => ({})) =>
-    statusLines(stages.choices, true).map((line) => {
+    (statusLines(stages.choices).map((line) => {
       // The Panel a list of stages is from, where the Item's Panels have two (issue 1895).
       if ('heading' in line) {
         return (
@@ -837,7 +846,6 @@ export function ItemRow({
           onSelect={() => {
             if (ticked) return;
             if (pick === 'done') markDone();
-            else if (pick === 'waiting') askToWait();
             else if (pick === 'to_do') setStarted(false);
             else setStarted(true, pick === 'in_progress' ? null : pick);
           }}
@@ -846,7 +854,19 @@ export function ItemRow({
           {ticked && <span aria-hidden="true">✓</span>}
         </M.Item>
       );
-    });
+    }) as React.ReactElement[]).concat([
+      // The wait beside the status, never one of its values: a wait asked for or ended, below the three.
+      <M.Item key="wait" className={menuItemSplitClass} onSelect={askToWait}>
+        <span>{waiting ? 'Wait again…' : 'Wait for reply…'}</span>
+      </M.Item>,
+      ...(waiting
+        ? [
+            <M.Item key="stop-waiting" className={menuItemSplitClass} onSelect={stopWaiting}>
+              <span>Stop waiting</span>
+            </M.Item>,
+          ]
+        : []),
+    ]);
 
   /**
    * What this row offers, drawn into whichever primitive opens it - the
@@ -1098,7 +1118,7 @@ export function ItemRow({
             </M.Sub>
           )),
         <M.Item key="wait" className={menuItemClass} onSelect={askToWait}>
-          {status === 'waiting' ? 'Wait again…' : 'Wait for reply…'}
+          {waiting ? 'Wait again…' : 'Wait for reply…'}
         </M.Item>,
         <M.Sub key="status">
           <M.SubTrigger className={subTriggerClass}>
@@ -1594,7 +1614,10 @@ export function ItemRow({
           )}
           {/* Where it came from, on one line under the title. Its own element,
               so it is a thing on the row rather than part of a sentence. */}
-          <span className="flex min-w-0 gap-1 text-xs text-ink-faint">
+          {/* Wraps where the status, the *Open ↗* link and the due date leave the
+              source no room, rather than squeezing it to nothing: a waiting Item
+              keeps its In progress mark beside its wait (issue 1893). */}
+          <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-ink-faint">
             {/* The one thing worth saying about status on a row that already
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
@@ -1848,7 +1871,7 @@ export function ItemRow({
               <WaitPopover
                 anchor={trigger}
                 workspaceId={workspaceId}
-                waitingSince={status === 'waiting' ? item.waitingSince : null}
+                waitingSince={waiting ? item.waitingSince : null}
                 onClose={() => setWaitAsked(false)}
                 onWait={waitForReply}
               />

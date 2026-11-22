@@ -738,7 +738,7 @@ test.describe("Triage", () => {
   });
 
   test.describe("Email… with an Outlook connection opens the draft it made in a new tab, and the row follows the draft", () => {
-    test("opens a tab at the mailbox’s draft and reads Outlook · Draft started, then Waiting for reply once the draft is sent", async ({
+    test("opens a tab at the mailbox’s draft and reads Outlook · Draft started, then waiting for a reply once the draft is sent", async ({
       page,
       isMobile,
     }) => {

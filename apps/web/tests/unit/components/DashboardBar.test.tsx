@@ -1393,6 +1393,21 @@ describe('Dashboards', () => {
       expect(screen.queryByRole('search', BAR)).toBeNull();
     });
 
+    it('opens the bar, fills the funnel, and is cleared by ×, for Waiting alone, beside Agent running', async () => {
+      const { user } = showBar(['Waiting one'], { openDashboardId: id('Waiting one'), withFilterBar: true });
+      await user.click(await screen.findByRole('button', { name: 'Filter this dashboard' }));
+      const waiting = screen.getByRole('button', { name: 'Waiting' });
+      expect(screen.getByRole('button', { name: 'Agent running' }).compareDocumentPosition(waiting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      await user.click(waiting);
+
+      expect(waiting).toHaveAttribute('aria-pressed', 'true');
+      expect(readDashboardFilter(localStorage, id('Waiting one')).waiting).toBe(true);
+      expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: 'Clear the filter' }));
+      expect(readDashboardFilter(localStorage, id('Waiting one'))).toEqual(NO_DASHBOARD_FILTER);
+    });
+
     it('opens the bar, fills the funnel, and is cleared by ×, for a Status alone', async () => {
       const { user } = showBar(['Status one'], { openDashboardId: id('Status one'), withFilterBar: true });
       await user.click(await screen.findByRole('button', { name: 'Filter this dashboard' }));
@@ -1408,11 +1423,11 @@ describe('Dashboards', () => {
       expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeDisabled();
     });
 
-    it('offers To do, In progress and Waiting for reply on a dashboard, and Done as well where it is told to', async () => {
+    it('offers To do and In progress on a dashboard, and Done as well where it is told to', async () => {
       const group = () => within(screen.getByRole('group', { name: 'Status' }));
       writeDashboardFilter(localStorage, 'offers-a', { ...NO_DASHBOARD_FILTER, text: 'x' });
       const { unmount } = render(<DashboardFilterBar dashboardId="offers-a" />);
-      expect(group().getAllByRole('button').map((b) => b.textContent)).toEqual(['To do', 'In progress', 'Waiting for reply']);
+      expect(group().getAllByRole('button').map((b) => b.textContent)).toEqual(['To do', 'In progress']);
       unmount();
 
       writeDashboardFilter(localStorage, 'offers-b', { ...NO_DASHBOARD_FILTER, text: 'x' });
@@ -1420,7 +1435,6 @@ describe('Dashboards', () => {
       expect(group().getAllByRole('button').map((b) => b.textContent)).toEqual([
         'To do',
         'In progress',
-        'Waiting for reply',
         'Done',
       ]);
     });
@@ -1588,6 +1602,7 @@ describe('Dashboards', () => {
         { situation: 'With attachments', filter: { attachments: 'with' }, pills: ['With attachments'] },
         { situation: 'Without attachments', filter: { attachments: 'without' }, pills: ['Without attachments'] },
         { situation: 'Agent running', filter: { agentRunning: true }, pills: ['Agent running'] },
+        { situation: 'Waiting', filter: { waiting: true }, pills: ['Waiting'] },
         {
           situation: 'every condition',
           filter: {

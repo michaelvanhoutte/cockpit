@@ -145,6 +145,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                     {/* The stage an In progress Item is at, where it is at one (issue 1895). */}
                     <td className="px-2 py-1.5">
                       {(row.status === 'in_progress' && stageNamed(row.item.stageId, data?.stageLists)) || STATUS_LABELS[row.status]}
+                      {row.waiting ? ', waiting' : ''}
                     </td>
                     <td className="px-2 py-1.5">{row.priority ? PRIORITY_LABELS[row.priority] : ''}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">{dueDateLabel(row.due) ?? row.due ?? ''}</td>

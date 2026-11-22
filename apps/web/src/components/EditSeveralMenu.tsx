@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Item, Priority, StageGroup } from '@cockpit/shared';
+import { isWaiting, type Item, type Priority, type StageGroup } from '@cockpit/shared';
 import { sharedValue, type BulkField, type BulkValue } from '../bulkEdit';
 import { pickName, statusLines } from '../statusChoices';
 import { dueDateLabel } from '../dueDate';
@@ -45,6 +45,7 @@ export function EditSeveralMenu({
   onPickDate,
   endRuns,
   onEndRuns,
+  onStopWaiting,
   onAddAsChildOf,
   onCombine,
   stages = [],
@@ -59,6 +60,8 @@ export function EditSeveralMenu({
   /** *End Claude run*: on offer where a picked row has an open run, and saying so where none does. */
   endRuns: { available: boolean; why: string | null };
   onEndRuns: () => void;
+  /** *Stop waiting* on the Status submenu, ending the wait on the picked Items that have one (issue 1893). */
+  onStopWaiting: () => void;
   /** Unavailable while a run is going or a filing is. */
   disabled: boolean;
   /** `name` is what the choice is called, or null for the due date being cleared. */
@@ -103,7 +106,7 @@ export function EditSeveralMenu({
     {
       field: 'status',
       name: 'Status',
-      choices: statusLines(stages, false).map((line) =>
+      choices: statusLines(stages).map((line) =>
         'heading' in line ? { name: line.heading, value: null, heading: true as const } : { name: line.name, value: line.pick },
       ),
     },
@@ -115,7 +118,7 @@ export function EditSeveralMenu({
     if (shared.mixed) return 'Mixed';
     const named = choices.find((choice) => !choice.heading && choice.value === shared.value)?.name;
     if (named) return named;
-    // A status shared but not offered here - Waiting for reply, which needs its days, or a stage of other Panels.
+    // A stage shared but not offered here: one of other Panels' lists.
     if (field === 'status') return pickName(shared.value as string, stages);
     if (shared.value === null) return 'None';
     // A due date that is not one of the shortcuts' days.
@@ -198,6 +201,11 @@ export function EditSeveralMenu({
                         </DropdownMenu.Item>
                       );
                     })}
+                    {field === 'status' && picked.some(isWaiting) && (
+                      <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>
+                        <span>Stop waiting</span>
+                      </DropdownMenu.Item>
+                    )}
                     {field === 'dueDate' && (
                       <DropdownMenu.Item
                         className={menuItemSplitClass}

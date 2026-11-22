@@ -134,12 +134,13 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
         startedAt: started ? (held?.startedAt ?? issuedAt) : null,
         // A stage named is drawn at once, none named keeps it, To do drops it (issue 1895).
         stageId: started ? (stageId === undefined ? (held?.stageId ?? null) : stageId) : null,
-        // To do and In progress both end a wait for a reply ("Set an Item Waiting for reply", issue 1463).
-        waitingSince: null,
+        // A wait is left as it is ("Board view: setting an Item waiting takes it out of In progress", issue 1893).
       });
     }
     case 'wait_for_reply':
       return waitDrawn(snapshot, change.payload);
+    case 'stop_waiting':
+      return withItem(snapshot, change.payload.itemId, { waitingSince: null });
     case 'set_priority':
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
     case 'set_due_date':
@@ -687,6 +688,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_done',
   'set_started',
   'wait_for_reply',
+  'stop_waiting',
   'set_priority',
   'set_due_date',
   'write_recurring_item',

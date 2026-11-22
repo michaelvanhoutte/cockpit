@@ -240,7 +240,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, option: string) 
   await user.click(await screen.findByText(option));
 }
 
-const STATES = ['To do', 'In progress', 'Waiting for reply', 'Done'];
+const STATES = ['To do', 'In progress', 'Done'];
 
 /**
  * Picks a state from the menu already open, by keyboard: arrow-right opens
@@ -372,7 +372,7 @@ describe('Triage', () => {
       expect(screen.queryByRole('status')).toBeNull();
     });
 
-    it('opens the four states by arrow-right and chooses one by arrows and Enter', async () => {
+    it('opens the three statuses by arrow-right and chooses one by arrows and Enter', async () => {
       const user = userEvent.setup();
       const { mutate } = aRow();
 
@@ -380,7 +380,7 @@ describe('Triage', () => {
       const row = await screen.findByRole('menuitem', { name: /^Status/ });
       row.focus();
       await user.keyboard('{ArrowRight}');
-      expect(await screen.findAllByRole('menuitemradio')).toHaveLength(4);
+      expect(await screen.findAllByRole('menuitemradio')).toHaveLength(3);
       await user.keyboard('{ArrowDown}{Enter}');
 
       expect(mutate).toHaveBeenCalledTimes(1);
@@ -1631,10 +1631,22 @@ describe('Triage', () => {
         'To do',
         'Screening',
         'Interview',
-        'Waiting for reply',
         'Done',
       ]);
       expect(screen.getByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
+    });
+
+    it('a waiting Item in a stage wears the stage and the wait together, and its Status offers Stop waiting below the stages', async () => {
+      const user = userEvent.setup();
+      aRow({ item: { ...inInterview, waitingSince: '2026-11-10T10:00:00.000Z' }, extra: { stages: { ...JOBS, named: 'Interview' } } });
+
+      expect(screen.getByText(/^Interview since /)).toBeInTheDocument();
+      expect(screen.getByText(/^Waiting since /)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
+      expect(screen.getByRole('menuitem', { name: 'Stop waiting' })).toBeInTheDocument();
     });
 
     it('choosing a stage starts the Item at it', async () => {
@@ -1975,14 +1987,14 @@ describe('Triage', () => {
    * row is drawn at once and goes back when refused is
    * `ChangesAtOnce.test.tsx`.
    */
-  describe('a row asks how long to wait for a reply from Wait for reply…, Wait again… and Status ▸ Waiting for reply', () => {
+  describe('a row asks how long to wait for a reply from Wait for reply…, Wait again… and Status ▸ Wait for reply…', () => {
     it.each([
       { situation: 'a To do row offers Wait for reply…', over: {}, entry: 'Wait for reply…', status: 'To do' },
       {
         situation: 'a waiting row offers Wait again…',
         over: { waitingSince: '2026-08-12T10:00:00.000Z' },
         entry: 'Wait again…',
-        status: 'Waiting for reply',
+        status: 'To do',
       },
     ])('$situation', async ({ over, entry, status }) => {
       const user = userEvent.setup();
@@ -2043,15 +2055,54 @@ describe('Triage', () => {
       expect(readTheWorkspace).not.toHaveBeenCalled();
     });
 
-    it('Waiting for reply in the Status submenu opens the same question', async () => {
+    it('Wait for reply… in the Status submenu opens the same question', async () => {
       const user = userEvent.setup();
       const { send } = aRow();
 
-      await chooseStatus(user, 'Waiting for reply');
+      await user.click(screen.getByLabelText('Item actions'));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click((await screen.findAllByRole('menuitem', { name: 'Wait for reply…' })).at(-1)!);
       await screen.findByLabelText('Days to wait');
       await user.keyboard('{Enter}');
 
       expect(send).toHaveBeenCalledWith({ name: 'wait_for_reply', payload: expect.objectContaining({ days: 3 }) });
+    });
+
+    it('lists To do, In progress, Done, Wait again… and Stop waiting under Status of a waiting Item, and Stop waiting alone ends the wait', async () => {
+      const user = userEvent.setup();
+      const { send, mutate } = aRow({
+        item: anItem({ startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' }),
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      expect(status).toHaveTextContent('In progress');
+      status.focus();
+      await user.keyboard('{ArrowRight}');
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'In progress',
+        'Done',
+      ]);
+      await user.click(screen.getByRole('menuitem', { name: 'Stop waiting' }));
+
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({
+        name: 'stop_waiting',
+        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work' }),
+      });
+    });
+
+    it('offers no Stop waiting on an Item that is not waiting', async () => {
+      const user = userEvent.setup();
+      aRow();
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await screen.findByRole('menuitem', { name: /^Status/ });
+
+      expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
     });
 
     it.each(['0', '366', '2.5'])('asks nothing for %s days, and says what it takes', async (typed) => {
@@ -2623,14 +2674,19 @@ describe('Selection', () => {
       expect(screen.queryByRole('button', { name: 'Mark done' }) !== null).toBe(shown);
     });
 
-    describe('a right-click on the row’s ✓ opens the four statuses alone', () => {
-      const STATUS_ENTRIES = ['To do', 'In progress', 'Waiting for reply', 'Done'];
+    describe('a right-click on the row’s ✓ opens the statuses and the wait alone', () => {
+      const STATUS_ENTRIES = ['To do', 'In progress', 'Done'];
 
       it.each([
-        { situation: 'a To do item', over: {}, ticked: 'To do' },
-        { situation: 'an In progress item', over: { startedAt: '2026-08-12T11:00:00.000Z' }, ticked: 'In progress' },
-        { situation: 'a Waiting for reply item', over: { waitingSince: '2026-08-12T10:00:00.000Z' }, ticked: 'Waiting for reply' },
-      ])('lists To do, In progress, Waiting for reply and Done for $situation, ticking $ticked', async ({ over, ticked }) => {
+        { situation: 'a To do item', over: {}, ticked: 'To do', wait: ['Wait for reply…'] },
+        { situation: 'an In progress item', over: { startedAt: '2026-08-12T11:00:00.000Z' }, ticked: 'In progress', wait: ['Wait for reply…'] },
+        {
+          situation: 'a waiting In progress item, which stays In progress',
+          over: { startedAt: '2026-08-12T11:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' },
+          ticked: 'In progress',
+          wait: ['Wait again…', 'Stop waiting'],
+        },
+      ])('lists To do, In progress and Done, then the wait, for $situation, ticking $ticked', async ({ over, ticked, wait }) => {
         aRow({ item: anItem(over) });
 
         fireEvent.contextMenu(screen.getByRole('button', { name: 'Mark done' }));
@@ -2638,7 +2694,7 @@ describe('Selection', () => {
         const entries = await screen.findAllByRole('menuitemradio');
         expect(entries.map((entry) => entry.textContent?.replace('✓', ''))).toEqual(STATUS_ENTRIES);
         expect(entries.filter((entry) => entry.getAttribute('aria-checked') === 'true').map((entry) => entry.textContent?.replace('✓', ''))).toEqual([ticked]);
-        expect(screen.queryByRole('menuitem')).toBeNull();
+        expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(wait);
       });
 
       it('sends the start-work command and reads In progress at once when In progress is picked', async () => {

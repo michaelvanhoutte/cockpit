@@ -169,6 +169,7 @@ import {
   applySetDismissed,
   applySetDone,
   applySetStarted,
+  applyStopWaiting,
   applyWaitForReply,
   applySetDueDate,
   applySetNextAction,
@@ -1177,16 +1178,12 @@ function turnApplied(
   item: Item,
   by: ConversationTurnBy,
   issuedAt: string,
-  connectionDays: number | null,
   othersOnIt: boolean | undefined,
 ): Item | null {
   if (item.completedAt !== null || item.deletedAt !== null) return null;
   // Your message on a conversation nobody else is on is a note (issue 1760).
   const counted = turnCountsAs(by, othersOnIt);
-  const dueDate = turnDueDate(counted, issuedAt, recentCapturedTimeZones(db, tenantId), {
-    connectionDays,
-    followUpDays: getFollowUpDays(db, tenantId),
-  });
+  const dueDate = turnDueDate(counted, issuedAt, recentCapturedTimeZones(db, tenantId), getFollowUpDays(db, tenantId));
   return applyConversationTurn(item, { by: counted, recordedAt: issuedAt }, dueDate);
 }
 
@@ -3521,6 +3518,29 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
+    case 'stop_waiting': {
+      // The wait ends and nothing else changes ("Board view: setting an Item
+      // waiting takes it out of In progress", issue 1893). Refused on a finished
+      // or dismissed Item as `wait_for_reply` is: the wait is out of sight
+      // behind Done, and Done's undo brings it back.
+      const cmd = payload as CommandPayload<'stop_waiting'>;
+      const existing = getItem(db, tenantId, cmd.itemId);
+      if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
+      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+
+      const updated = applyStopWaiting(existing, cmd);
+      if (updated === null) {
+        // Stale, or nothing waiting - sent twice, or already stopped on another device: log the command, change nothing.
+        db.insert(commands).values(commandRow).run();
+        applied = false;
+      } else {
+        db.transaction((tx) => {
+          storeItem(tx, tenantId, updated);
+          tx.insert(commands).values(commandRow).run();
+        });
+      }
+      break;
+    }
     case 'follow_conversation': {
       // An Item comes to follow a conversation at its source ("A Gmail starred
       // conversation is one Item whose status follows who wrote last", issue
@@ -3618,7 +3638,7 @@ export function runCommand<N extends CommandName>(
         applied = false;
         break;
       }
-      const updated = turnApplied(db, tenantId, existing, cmd.latest.by, cmd.issuedAt, cmd.connectionDays, cmd.othersOnIt);
+      const updated = turnApplied(db, tenantId, existing, cmd.latest.by, cmd.issuedAt, cmd.othersOnIt);
       if (updated && !existing.workspaceDecided) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
         tx.insert(itemConversations)
@@ -3679,7 +3699,7 @@ export function runCommand<N extends CommandName>(
       // draft's own stamp whatever the two clocks say, and is its first.
       const opening = statusBeforeDraftIn(followed?.statusBeforeDraft ?? null)?.opened === true && cmd.standing !== true;
       const newer = followed !== undefined && (cmd.standing === true || opening || cmd.at > followed.lastAt);
-      const updated = newer ? turnApplied(db, tenantId, existing, cmd.by, cmd.issuedAt, cmd.connectionDays, cmd.othersOnIt) : null;
+      const updated = newer ? turnApplied(db, tenantId, existing, cmd.by, cmd.issuedAt, cmd.othersOnIt) : null;
       if (!followed || updated === null) {
         db.insert(commands).values(commandRow).run();
         applied = false;

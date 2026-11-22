@@ -2544,6 +2544,7 @@ describe('Onboarding', () => {
           'Panel',
           'Dashboard',
           'Status',
+          'Waiting',
           'Agent running',
         ]);
         await user.click(screen.getByRole('menuitem', { name: 'Agent running' }));
@@ -2648,6 +2649,7 @@ describe('Onboarding', () => {
           'Panel',
           'Dashboard',
           'Status',
+          'Waiting',
           'Agent running',
         ]);
         await user.keyboard('{Escape}');
@@ -2658,6 +2660,7 @@ describe('Onboarding', () => {
           'Panel',
           'Dashboard',
           'Status',
+          'Waiting',
           'Agent running',
         ]);
         await user.click(screen.getByRole('menuitem', { name: 'Due date' }));
@@ -2677,6 +2680,7 @@ describe('Onboarding', () => {
           'Panel',
           'Dashboard',
           'Status',
+          'Waiting',
           'Agent running',
         ]);
         await user.click(screen.getByRole('menuitem', { name: 'Priority' }));
@@ -2692,6 +2696,7 @@ describe('Onboarding', () => {
           { field: 'panel', values: [] },
           { field: 'dashboard', values: [] },
           { field: 'status' },
+          { field: 'waiting' },
           { field: 'agent' },
         ];
         const { user } = showBoard({ panels: [aFilterOfRows('due', 'Due soon', [everything])] });
@@ -3245,7 +3250,7 @@ describe('Onboarding', () => {
       );
     });
 
-    it('offers a Status card To do, In progress and Waiting for reply but not Done, and sends what is ticked', async () => {
+    it('offers a Status card To do and In progress but not Done or Waiting for reply, and sends what is ticked', async () => {
       const { mutate, user } = showBoard({ panels: [aFilter('due', 'Due soon')] });
 
       await choose(user, 'Due soon', 'Filter…');
@@ -3253,18 +3258,34 @@ describe('Onboarding', () => {
       await openList(user, 'Status');
       expect(screen.getByRole('checkbox', { name: 'To do' })).toBeVisible();
       expect(screen.getByRole('checkbox', { name: 'In progress' })).toBeChecked();
-      expect(screen.getByRole('checkbox', { name: 'Waiting for reply' })).not.toBeChecked();
+      expect(screen.queryByRole('checkbox', { name: 'Waiting for reply' })).toBeNull();
       expect(screen.queryByRole('checkbox', { name: 'Done' })).toBeNull();
       await user.click(screen.getByRole('checkbox', { name: 'To do' }));
       await user.click(screen.getByRole('checkbox', { name: 'In progress' }));
-      await user.click(screen.getByRole('checkbox', { name: 'Waiting for reply' }));
       await user.keyboard('{Escape}');
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(mutate).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'set_panel_filter',
-          payload: expect.objectContaining({ sets: [[[{ field: 'status', values: ['to_do', 'waiting'] }]]] }),
+          payload: expect.objectContaining({ sets: [[[{ field: 'status', values: ['to_do'] }]]] }),
+        }),
+      );
+    });
+
+    it('adds a Waiting condition that reads is, switches to is not, and saves it with no values', async () => {
+      const { mutate, user } = showBoard({ panels: [aFilter('due', 'Due soon')] });
+
+      await choose(user, 'Due soon', 'Filter…');
+      await addCondition(user, 'Waiting');
+      expect(await screen.findByRole('combobox', { name: 'Waiting is or is not' })).toHaveValue('is');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Waiting is or is not' }), 'not');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'set_panel_filter',
+          payload: expect.objectContaining({ sets: [[[{ field: 'waiting', exclude: true }]]] }),
         }),
       );
     });
@@ -3512,7 +3533,7 @@ describe('Onboarding', () => {
       });
     });
 
-    it('offers Due date, Priority, Panel, Dashboard, Status and Agent running on its add menu, and no Type', async () => {
+    it('offers Due date, Priority, Panel, Dashboard, Status, Waiting and Agent running on its add menu, and no Type', async () => {
       const { user } = showBoard({ panels: [aFilter('due', 'Due soon')] });
 
       await choose(user, 'Due soon', 'Filter…');
@@ -3524,6 +3545,7 @@ describe('Onboarding', () => {
         'Panel',
         'Dashboard',
         'Status',
+        'Waiting',
         'Agent running',
       ]);
     });

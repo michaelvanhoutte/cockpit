@@ -35,6 +35,7 @@ export function filterPills(filter: DashboardFilter): string[] {
   if (filter.attachments === 'with') pills.push('With attachments');
   if (filter.attachments === 'without') pills.push('Without attachments');
   if (filter.agentRunning) pills.push('Agent running');
+  if (filter.waiting) pills.push('Waiting');
   return pills;
 }
 
@@ -419,6 +420,18 @@ function SheetControls({
           onClick={() => setFilter({ ...filter, agentRunning: !filter.agentRunning })}
         >
           Agent running
+        </button>,
+      )}
+      {row(
+        'Waiting',
+        <button
+          type="button"
+          aria-pressed={filter.waiting}
+          title="Only Items waiting for a reply, whatever their status"
+          className={option(filter.waiting)}
+          onClick={() => setFilter({ ...filter, waiting: !filter.waiting })}
+        >
+          Waiting
         </button>,
       )}
     </>

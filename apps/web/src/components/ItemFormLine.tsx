@@ -1,5 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
+import { momentWeekdayDayLabel } from '../dateFormat';
 import { pickName, statusLines } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
 import { Suspense, lazy, useRef, useState } from 'react';
@@ -16,8 +17,11 @@ const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default
  * form at a desk", issue 1102): a Status chip, then the flags and Due chips as
  * Capture's strip draws them. What a choice does is the form's - written at
  * once when docked, held until Save in the modal - so this only reports it.
- * *Wait for reply…* follows the Due chips, before + Attach. **Waiting for reply on
- * Status asks how long**, in the same popover.
+ * *Wait for reply…* follows the Due chips, before + Attach. **Waiting is no
+ * status** ("Board view: setting an Item waiting takes it out of In progress",
+ * issue 1893): *Wait for reply…* or *Wait again…* on Status asks how long, in the
+ * same popover, and *Stop waiting* ends it; *Waiting since* stands beside the
+ * chip.
  */
 export function ItemFormLine({
   status,
@@ -30,6 +34,7 @@ export function ItemFormLine({
   onPriority,
   onDueDate,
   wait,
+  onStopWaiting,
   onAttach,
 }: {
   /** The status picked, a stage's id where it is In progress at one. */
@@ -45,6 +50,8 @@ export function ItemFormLine({
   onDueDate: (dueDate: string | null) => void;
   /** *Wait for reply…* or *Wait again…*; absent where the Item cannot wait. */
   wait?: WaitChoice | undefined;
+  /** *Stop waiting*, offered where the Item waits; absent otherwise. */
+  onStopWaiting?: (() => void) | undefined;
   /** Opens the file picker: attaching is on the line whichever tab is open ("Give an Item's attachments a tab of their own", issue 1410). */
   onAttach: () => void;
 }) {
@@ -72,7 +79,7 @@ export function ItemFormLine({
             event.preventDefault();
           }}
         >
-          {statusLines(stages, Boolean(wait && !waitFailed)).map((line) =>
+          {statusLines(stages).map((line) =>
             'heading' in line ? (
               <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
                 {line.heading}
@@ -83,20 +90,34 @@ export function ItemFormLine({
               role="menuitemradio"
               aria-checked={line.pick === status}
               className={menuItemSplitClass}
-              onSelect={() => {
-                if (line.pick !== 'waiting') return onStatus(line.pick);
-                if (line.pick === status) return;
-                askingToWait.current = true;
-                setWaitOpen(true);
-              }}
+              onSelect={() => onStatus(line.pick)}
             >
               <span>{line.name}</span>
               {line.pick === status && <span aria-hidden="true">✓</span>}
             </DropdownMenu.Item>
             ),
           )}
+          {wait && !waitFailed && (
+            <DropdownMenu.Item
+              className={menuItemSplitClass}
+              onSelect={() => {
+                askingToWait.current = true;
+                setWaitOpen(true);
+              }}
+            >
+              {wait.waitingSince ? 'Wait again…' : 'Wait for reply…'}
+            </DropdownMenu.Item>
+          )}
+          {wait?.waitingSince && onStopWaiting && (
+            <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>
+              Stop waiting
+            </DropdownMenu.Item>
+          )}
         </MenuContent>
       </DropdownMenu.Root>
+      {wait?.waitingSince && (
+        <span className="text-sm text-ink-soft">Waiting since {momentWeekdayDayLabel(wait.waitingSince)}</span>
+      )}
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />
       <DueChips due={dueDate} onDue={onDueDate} disabled={disabled} />
       {wait &&

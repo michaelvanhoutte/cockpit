@@ -1,4 +1,4 @@
-import { itemStatus } from './item.js';
+import { isWaiting, itemStatus } from './item.js';
 import type { Item, ItemStatus, Priority } from './item.js';
 import type { AgentRun } from './agent-run.js';
 import type { Attachment } from './attachment.js';
@@ -7,7 +7,7 @@ import { dueHolds } from './filters.js';
 import type { Day } from './filters.js';
 
 /**
- * A Dashboard filter: six conditions, all of which must hold, narrowing what
+ * A Dashboard filter: seven conditions, all of which must hold, narrowing what
  * the Panels of items and Filter panels already on one Dashboard show
  * ("Filter a dashboard by priority, due date, text and attachments", issue 633).
  * What decides whether an Item meets one is here; where the browser keeps a
@@ -31,6 +31,8 @@ export type DashboardFilter = {
   attachments: AttachmentsChoice;
   /** Only Items with an open run, whatever its status - a refused start included, which still shows its chip. */
   agentRunning: boolean;
+  /** Only Items waiting for a reply, whatever their status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
+  waiting: boolean;
 };
 
 export const NO_DASHBOARD_FILTER: DashboardFilter = {
@@ -40,9 +42,10 @@ export const NO_DASHBOARD_FILTER: DashboardFilter = {
   text: '',
   attachments: 'any',
   agentRunning: false,
+  waiting: false,
 };
 
-/** Whether any of the six conditions is set - which is all "filtered" means. */
+/** Whether any of the seven conditions is set - which is all "filtered" means. */
 export function isFiltering(filter: DashboardFilter): boolean {
   return (
     filter.statuses.length > 0 ||
@@ -50,7 +53,8 @@ export function isFiltering(filter: DashboardFilter): boolean {
     filter.due !== null ||
     filter.text.trim() !== '' ||
     filter.attachments !== 'any' ||
-    filter.agentRunning
+    filter.agentRunning ||
+    filter.waiting
   );
 }
 
@@ -97,6 +101,7 @@ export function matchesDashboardFilter(
   if (filter.attachments === 'with' && !withAttachments.has(item.id)) return false;
   if (filter.attachments === 'without' && withAttachments.has(item.id)) return false;
   if (filter.agentRunning && !withRun.has(item.id)) return false;
+  if (filter.waiting && !isWaiting(item)) return false;
   return true;
 }
 

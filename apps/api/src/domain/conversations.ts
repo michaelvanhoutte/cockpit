@@ -20,22 +20,15 @@ export function turnCountsAs(by: ConversationTurnBy, othersOnIt: boolean | undef
   return by === 'you' && othersOnIt === false ? 'them' : by;
 }
 
-/** The days a turn's due date is counted with: the connection's, where it gives some, and the Follow-ups delay. */
-export interface TurnDays {
-  connectionDays: number | null;
-  followUpDays: number;
-}
-
 /**
  * The due date a turn gives: **yours** waits the Follow-ups delay, as *Wait for
- * reply…* does; **theirs** is due after the connection's days, else the
- * Follow-ups delay. Counted from the day the turn is recorded, on the calendar
- * of the account's latest capture zone, as a connection's date on arrival is
- * (`dueDateOnArrival`).
+ * reply…* does; **theirs** is due today, the day they replied ("Board view:
+ * setting an Item waiting takes it out of In progress", issue 1893). Counted
+ * from the day the turn is recorded, on the calendar of the account's latest
+ * capture zone, as a connection's date on arrival is (`dueDateOnArrival`).
  */
-export function turnDueDate(by: ConversationTurnBy, recordedAt: string, zones: readonly string[], days: TurnDays): string {
-  const counted = by === 'you' ? days.followUpDays : (days.connectionDays ?? days.followUpDays);
-  return dueDateOnArrival(recordedAt, zones, counted);
+export function turnDueDate(by: ConversationTurnBy, recordedAt: string, zones: readonly string[], followUpDays: number): string {
+  return dueDateOnArrival(recordedAt, zones, by === 'you' ? followUpDays : 0);
 }
 
 /**
@@ -70,14 +63,13 @@ export function statusBeforeDraftOf(item: Item, opened: boolean): string {
 
 /**
  * *Email…* pressed: In progress, started now unless it already was, the wait
- * taken off - as *In progress* on Status makes it (`applySetStarted`). Stamped
+ * left as it was - as *In progress* on Status makes it (`applySetStarted`). Stamped
  * on the store's clock, so never refused as stale; a later `updatedAt` is kept.
  */
 export function applyStartDraft(item: Item, at: string): Item {
   return {
     ...item,
     startedAt: item.startedAt ?? at,
-    waitingSince: null,
     updatedAt: at < item.updatedAt ? item.updatedAt : at,
   };
 }
@@ -90,10 +82,12 @@ export function applyStartDraft(item: Item, at: string): Item {
  */
 export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string): Item | null {
   if (item.completedAt !== null || item.deletedAt !== null) return null;
-  if (item.startedAt === null || item.waitingSince !== null) return null;
+  if (item.startedAt === null || item.waitingSince !== before.waitingSince) return null;
   return {
     ...item,
     startedAt: before.startedAt,
+    // Back to To do has no stage, as To do never does (issue 1895).
+    stageId: before.startedAt === null ? null : item.stageId,
     waitingSince: before.waitingSince,
     updatedAt: at < item.updatedAt ? item.updatedAt : at,
   };
@@ -103,9 +97,12 @@ export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string
  * What a turn does to the Item following the conversation, or null where it
  * does nothing:
  *
- * - **Yours**: Waiting for reply, as *Wait for reply…* makes it - waiting since
- *   it first started waiting, so a second message of yours moves only the date.
- * - **Theirs**: To do, the wait and any start taken back.
+ * - **Yours**: waiting, as *Wait for reply…* makes it - since it first started
+ *   waiting, so a second message of yours moves only the date. The status and
+ *   the start are left alone.
+ * - **Theirs**: the wait ended, due today, and the status, the start and the
+ *   stage left alone ("Board view: setting an Item waiting takes it out of In
+ *   progress", issue 1893).
  * - **Either replaces the due date**, one set by hand included. The date is the
  *   source's, not the person's choice, so the marker that a reading may not
  *   replace it is left as it was.
@@ -126,5 +123,5 @@ export function applyConversationTurn(
   const due = { dueDate, dueDateSetAt: turn.recordedAt, updatedAt };
   return turn.by === 'you'
     ? { ...item, ...due, waitingSince: item.waitingSince ?? turn.recordedAt }
-    : { ...item, ...due, startedAt: null, waitingSince: null };
+    : { ...item, ...due, waitingSince: null };
 }

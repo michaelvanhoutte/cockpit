@@ -93,7 +93,6 @@ const STATUS_VALUES = ['to_do', 'in_progress', 'done', 'waiting'] as const;
 const STATUS_LABELS: Record<ItemStatus, string> = {
   to_do: 'To do',
   in_progress: 'In progress',
-  waiting: 'Waiting for reply',
   done: 'Done',
 };
 
@@ -531,7 +530,8 @@ function standing(item: Item): StatusState {
  * `alreadySo`, so the same call sent twice changes nothing new. The form reads
  * a title or description the same way, trimmed. A wait is the exception that
  * is compared on its result: waiting again moves nothing where the Item
- * already waits and is already due the day it would be.
+ * already waits and is already due the day it would be - a finished Item's
+ * kept wait is out of sight, so waiting again reopens it.
  */
 export function planUpdate(
   item: Item,
@@ -572,7 +572,7 @@ export function planUpdate(
     if (fields.status.to === 'waiting') {
       const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
       waitDue = daysOnFrom(today, fields.status.days);
-      commands = from.status === 'waiting' && item.dueDate === waitDue ? [] : waitSteps(from, fields.status.days);
+      commands = from.waiting && from.status !== 'done' && item.dueDate === waitDue ? [] : waitSteps(from, fields.status.days);
     } else {
       commands = statusSteps(from, fields.status.to);
     }
@@ -585,7 +585,9 @@ export function planUpdate(
           ? { name: 'set_done', payload: { ...e, done: step.done } }
           : step.name === 'set_started'
             ? { name: 'set_started', payload: { ...e, started: step.started } }
-            : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } },
+            : step.name === 'stop_waiting'
+              ? { name: 'stop_waiting', payload: e }
+              : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } },
       );
     }
   }

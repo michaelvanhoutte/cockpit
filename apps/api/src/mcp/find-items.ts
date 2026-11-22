@@ -28,7 +28,7 @@ import { oneLine } from './files.js';
 export const FIND_ITEMS = 'find_items';
 
 /** The words each value of `status`, `priority` and `due` goes by, as the screen's filter bar says them. */
-const STATUS_NAMES: Record<ItemStatus, string> = {
+const STATUS_NAMES: Record<ItemStatus | 'waiting', string> = {
   to_do: 'To do',
   in_progress: 'In progress',
   waiting: 'Waiting for reply',
@@ -200,7 +200,7 @@ export function readFind(args: unknown, workspaces: readonly Workspace[], now: D
     panel = given.panel;
   }
 
-  let status: ItemStatus | null = null;
+  let status: ItemStatus | 'waiting' | null = null;
   if (!notGiven(given.status)) {
     status = chosenFrom(STATUS_NAMES, given.status) ?? null;
     if (!status) return refused(`status must be one of ${quoted(Object.values(STATUS_NAMES))}.`);
@@ -326,7 +326,7 @@ export function describeFound(
     return [
       item.title.trim() || UNTITLED,
       `Next action: ${item.nextAction?.trim() || 'none'}`,
-      `Status: ${STATUS_NAMES[item.status]}`,
+      `Status: ${STATUS_NAMES[item.status]}${item.waiting ? ', waiting for a reply' : ''}`,
       `Priority: ${item.priority ? PRIORITY_NAMES[item.priority] : 'none'}`,
       `Due: ${item.dueDate ?? 'none'}`,
       `Sender: ${item.sender ?? 'none'}`,

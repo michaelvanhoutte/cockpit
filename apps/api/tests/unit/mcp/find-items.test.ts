@@ -269,6 +269,7 @@ describe('MCP connections', () => {
       description: 'Bring two photos.\n\nThe office shuts at four.',
       nextAction: 'Book an appointment',
       status: 'in_progress',
+      waiting: false,
       priority: 'high',
       dueDate: '2026-10-24',
       sender: 'Claude',

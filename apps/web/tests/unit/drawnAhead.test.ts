@@ -77,7 +77,7 @@ describe('Item editing', () => {
         change: { name: 'wait_for_reply', payload: { ...envelope(BART), days: 3, timeZone: 'Europe/Brussels' } } as CommandArgs,
         from: { dueDate: '2026-12-01' },
         shown: (item: Item) => [itemStatus(item), item.waitingSince, item.dueDate],
-        expected: ['waiting', AT, '2026-10-23'],
+        expected: ['to_do', AT, '2026-10-23'],
       },
       {
         situation: 'waiting again, since the day it first waited',
@@ -87,18 +87,25 @@ describe('Item editing', () => {
         expected: ['2026-10-13T09:00:00.000Z', '2026-10-27'],
       },
       {
-        situation: 'taking a waiting Item back to To do',
+        situation: 'taking a waiting Item back to To do, which stays waiting',
         change: { name: 'set_started', payload: { ...envelope(BART), started: false } } as CommandArgs,
-        from: { waitingSince: '2026-10-19T09:00:00.000Z' },
-        shown: (item: Item) => itemStatus(item),
-        expected: 'to_do',
+        from: { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z' },
+        shown: (item: Item) => [itemStatus(item), item.waitingSince],
+        expected: ['to_do', '2026-10-19T09:00:00.000Z'],
       },
       {
-        situation: 'starting a waiting Item',
+        situation: 'starting a waiting Item, which stays waiting',
         change: { name: 'set_started', payload: { ...envelope(BART), started: true } } as CommandArgs,
         from: { waitingSince: '2026-10-19T09:00:00.000Z' },
-        shown: (item: Item) => itemStatus(item),
-        expected: 'in_progress',
+        shown: (item: Item) => [itemStatus(item), item.waitingSince],
+        expected: ['in_progress', '2026-10-19T09:00:00.000Z'],
+      },
+      {
+        situation: 'stopping a wait, drawn not waiting at once',
+        change: { name: 'stop_waiting', payload: { ...envelope(BART) } } as CommandArgs,
+        from: { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z', dueDate: '2026-10-25' },
+        shown: (item: Item) => [itemStatus(item), item.waitingSince, item.dueDate],
+        expected: ['in_progress', null, '2026-10-25'],
       },
       // "Board view: an Item's step in a process can't be recorded" (issue 1895).
       {

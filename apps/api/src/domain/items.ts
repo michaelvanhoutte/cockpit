@@ -23,6 +23,7 @@ import {
   type SetStartedCommand,
   type SetTitleCommand,
   type Source,
+  type StopWaitingCommand,
   type WaitForReplyCommand,
 } from '@cockpit/shared';
 import { dueDateIsTheConnections } from './due-in-days.js';
@@ -219,8 +220,10 @@ export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
  * start time to begin with and undoing it returns there instead. Nothing here
  * has to know which of the two that will be.
  *
- * **Either way it ends a wait for a reply** ("Set an Item Waiting for reply",
- * issue 1463): To do and In progress are both a status the Item is in instead.
+ * **Leaves a wait for a reply alone** ("Board view: setting an Item waiting
+ * takes it out of In progress", issue 1893): waiting is a flag beside To do and
+ * In progress, ended only by `applyStopWaiting`, Done being undone and their
+ * reply (`applyConversationTurn`).
  *
  * **A stage rides on a start** ("Board view: an Item's step in a process can't
  * be recorded", issue 1895): choosing one starts the Item, keeping when it first
@@ -234,9 +237,23 @@ export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null
     startedAt: cmd.started ? (item.startedAt ?? cmd.issuedAt) : null,
     // A stage named is the stage, null is plain In progress, and none named keeps it; To do clears it.
     stageId: cmd.started ? (cmd.stageId === undefined ? (item.stageId ?? null) : cmd.stageId) : null,
-    waitingSince: null,
     updatedAt: cmd.issuedAt,
   };
+}
+
+/**
+ * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
+ * progress", issue 1893): the wait ends and nothing else changes - not the
+ * status, the start or the due date.
+ *
+ * **Null, nothing to write, for an Item that is not waiting**, which is also
+ * what makes the command sent twice one change: the second finds no wait. Stale
+ * by last-write-wins like every Item command.
+ */
+export function applyStopWaiting(item: Item, cmd: StopWaitingCommand): Item | null {
+  if (isStale(item, cmd.issuedAt)) return null;
+  if (item.waitingSince === null) return null;
+  return { ...item, waitingSince: null, updatedAt: cmd.issuedAt };
 }
 
 /**
@@ -249,7 +266,7 @@ export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null
  * rule `applySetStarted` keeps for a start: chasing is not a new wait. The due
  * date is the person's own, so its marker is stamped as `applySetDueDate`
  * stamps it, and its ramp starts now. The start time is left alone, so the
- * status reads In progress again only once something clears the wait.
+ * status is whatever it was.
  */
 export function applyWaitForReply(item: Item, cmd: WaitForReplyCommand, today: string): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;

@@ -1264,6 +1264,7 @@ export function ItemList({
         openDashboardId={openDashboardId}
         hidden={hidden}
         sorted={sorted}
+        inside={heldBy}
       />
       </Suspense>
     )}
