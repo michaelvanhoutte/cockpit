@@ -50,6 +50,13 @@ export interface FilingSeveral {
 }
 
 /**
+ * What each Item takes on landing, sent right after its own move and put back by the same Undo ("Board view: a card
+ * only drags between its own board's columns", issue 1930): a board column's status or stage. `moved` is that Item's
+ * move, which what it sends waits behind. Null where there is nothing to send.
+ */
+export type AndThen = (item: Item, moved: Promise<unknown>) => { back: () => Promise<unknown> } | null;
+
+/**
  * That a filing of several is going, in this tab: a drop is handled by the Panel
  * it lands on, so a second drop on another Panel is a different hook asking.
  */
@@ -83,7 +90,7 @@ export async function fileOnto(
   d: FilingSeveral,
   chosen: readonly Item[],
   target: string | null,
-  landing?: { at: number; alsoShow?: boolean; scope?: string },
+  landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen },
 ): Promise<void> {
   if (running || chosen.length === 0) return;
   running = true;
@@ -97,6 +104,8 @@ export async function fileOnto(
     leftParents: ReadonlyMap<string, readonly LeftParent[]>;
     /** The moves themselves, whose answers say which cards *Take off both* took with them. */
     sends: readonly Promise<unknown>[];
+    /** What each took on landing, which Undo puts back. */
+    thenBack: ReadonlyMap<string, { back: () => Promise<unknown> }>;
   } | null = null;
   try {
     // The screen's own copy, with the changes made a moment ago over it, so
@@ -132,6 +141,7 @@ export async function fileOnto(
     // which must not offer an undo of nothing.
     if (reordering && orders[orders.length - 1]!.join() === held.join()) return;
 
+    const thenBack = new Map<string, { back: () => Promise<unknown> }>();
     const sends = chosen.map((item, at) => {
       const sent = how.get(item.id)!;
       const envelope = {
@@ -142,18 +152,23 @@ export async function fileOnto(
       };
       // An add where the selection's Dashboard holds it on no Panel to leave:
       // a move naming none would take it off every Panel (`howToFileSelected`).
-      return sent.how === 'add'
-        ? d.send({ name: 'add_item_to_panel', payload: { ...envelope, panelId: target!, order: orders[at]! } })
-        : d.send({
-            name: 'move_item_to_panel',
-            payload: {
-              ...envelope,
-              panelId: target,
-              // The Inbox has no order - it is by age - so filing there sends none.
-              order: target ? orders[at]! : [],
-              ...(sent.fromPanelIds ? { fromPanelIds: sent.fromPanelIds } : {}),
-            },
-          });
+      const moved =
+        sent.how === 'add'
+          ? d.send({ name: 'add_item_to_panel', payload: { ...envelope, panelId: target!, order: orders[at]! } })
+          : d.send({
+              name: 'move_item_to_panel',
+              payload: {
+                ...envelope,
+                panelId: target,
+                // The Inbox has no order - it is by age - so filing there sends none.
+                order: target ? orders[at]! : [],
+                ...(sent.fromPanelIds ? { fromPanelIds: sent.fromPanelIds } : {}),
+              },
+            });
+      // Queued straight behind its own move, so each Item's two changes go in that order.
+      const then = landing?.andThen?.(item, moved);
+      if (then) thenBack.set(item.id, then);
+      return moved;
     });
     // To the Inbox is out of every Item holding it as well, which the move does
     // itself ("Brainstorming: an Item can't hold other Items", issue 1825):
@@ -166,7 +181,7 @@ export async function fileOnto(
           ])
         : [],
     );
-    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, sends };
+    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, sends, thenBack };
   } catch (error) {
     d.setRefusal(refusalFrom({ error }));
   } finally {
@@ -182,7 +197,7 @@ export async function fileOnto(
     d.closeQuestion();
   }
   if (!handedOver) return;
-  const { answered, wasOn, reordering, leftParents, sends } = handedOver;
+  const { answered, wasOn, reordering, leftParents, sends, thenBack } = handedOver;
   const selectionScope = landing?.scope ?? d.scope;
   const where = d.nameOf(target);
 
@@ -229,6 +244,8 @@ export async function fileOnto(
               await Promise.all([
                 putSeveralBack({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, offPanels, wasOn),
                 putSeveralBackInParents(d, landed.map((item) => ({ childId: item.id, parents: leftParents.get(item.id) ?? [] }))),
+                // Each one's status or stage as it was, for those whose move landed.
+                ...landed.map((item) => thenBack.get(item.id)?.back()),
               ]);
             }),
           }),

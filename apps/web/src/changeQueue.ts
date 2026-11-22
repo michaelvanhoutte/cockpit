@@ -71,6 +71,11 @@ export interface ChangeQueue {
     scope?: string,
     request?: (signal: AbortSignal) => Promise<CommandResult>,
     alsoDrawnOn?: readonly string[],
+    /**
+     * An earlier change this one is built on: sent only if that one was answered, and refused with its
+     * reason if it was not ("Board view: a card only drags between its own board's columns", issue 1930).
+     */
+    behind?: Promise<unknown>,
   ): Promise<CommandResult>;
   /** The copy as the server sent it, with every change not yet covered by a read drawn over it. */
   drawnOver(snapshot: WorkspaceSnapshot): WorkspaceSnapshot;
@@ -150,6 +155,8 @@ interface Entry {
   alsoDrawnOn?: readonly string[] | undefined;
   /** The reads of `scope` and `alsoDrawnOn` still to land, once the first has. */
   stillToRead?: Set<string | null> | undefined;
+  /** The change this one is built on, which has to be answered for this one to be sent. */
+  behind?: Promise<unknown> | undefined;
   /** How a change that is not a command is sent, in place of `send`. */
   request?: ((signal: AbortSignal) => Promise<CommandResult>) | undefined;
   state: 'waiting' | 'sending' | 'answered';
@@ -290,6 +297,19 @@ export function createChangeQueue(options: {
         // A change to a note still on its way waits for it to land, or to be refused and go.
         const { itemId } = next.change.payload as { itemId?: unknown };
         await until(() => !notLanded(itemId));
+        if (next.behind) {
+          // Settled already, as it came before this one in the queue: refused, this one is not sent and is refused with its reason.
+          const refusal = await next.behind.then(
+            () => null,
+            (reason: unknown) => ({ reason }),
+          );
+          if (refusal) {
+            drop(next);
+            changed();
+            next.settle?.reject(refusal.reason);
+            continue;
+          }
+        }
         const sending = new AbortController();
         let giveUp: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -340,9 +360,9 @@ export function createChangeQueue(options: {
   }
 
   return {
-    enqueue(change, answered, scope, request, alsoDrawnOn) {
+    enqueue(change, answered, scope, request, alsoDrawnOn, behind) {
       return new Promise<CommandResult>((resolve, reject) => {
-        entries.push({ change, scope, alsoDrawnOn, request, state: 'waiting', answeredAt: 0, stamp: undefined, answered, settle: { resolve, reject } });
+        entries.push({ change, scope, alsoDrawnOn, request, behind, state: 'waiting', answeredAt: 0, stamp: undefined, answered, settle: { resolve, reject } });
         changed();
         void pump();
       });

@@ -252,6 +252,39 @@ describe('Item editing', () => {
       await expect(first).rejects.toThrow('That item is locked.');
     });
 
+    it('sends a change built on an earlier one once that is answered, and refuses it with the reason where that is refused', async () => {
+      const server = aServer();
+      const queue = createChangeQueue({ send: server.send });
+      const move = queue.enqueue(priority('high'));
+      const built = queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, move);
+      const behind = queue.enqueue(done(true), undefined, undefined, undefined, undefined, move);
+      built.catch(() => {});
+      behind.catch(() => {});
+      move.catch(() => {});
+      await settle();
+
+      server.arrived[0]!.refuse(new Error('That Panel is gone.'));
+      await settle();
+
+      // Neither was sent, and each says why the one it was built on was refused.
+      expect(server.arrived.map((request) => request.change)).toEqual([priority('high')]);
+      await expect(built).rejects.toThrow('That Panel is gone.');
+      await expect(behind).rejects.toThrow('That Panel is gone.');
+    });
+
+    it('sends a change built on an answered one right after it', async () => {
+      const server = aServer();
+      const queue = createChangeQueue({ send: server.send });
+      const move = queue.enqueue(priority('high'));
+      void queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, move);
+      await settle();
+
+      server.arrived[0]!.answer();
+      await settle();
+
+      expect(server.arrived.map((request) => request.change)).toEqual([priority('high'), priority('low')]);
+    });
+
     it('gives up on a request that never answers, sends it back as not reached, and goes on to the next', async () => {
       const server = aServer();
       const queue = createChangeQueue({ send: server.send, sendTimeoutMs: 20 });

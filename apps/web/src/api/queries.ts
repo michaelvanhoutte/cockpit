@@ -168,12 +168,17 @@ const CHANGES_THE_WORKSPACE_LIST = new Set<ClientCommandName>([
  * answer has landed (`changeQueue.ts`), so a form reopened straight after a save
  * opens on what was saved, and a filing made straight after another is built on
  * it.
+ *
+ * `behind` is an earlier change this one is built on, such as a card's status
+ * after its move to another Panel: sent only if that one was answered, and refused
+ * with its reason if it was not ("Board view: a card only drags between its own
+ * board's columns", issue 1930).
  */
-export function useSendCommand(): (args: CommandArgs) => Promise<CommandResult> {
+export function useSendCommand(): (args: CommandArgs, behind?: Promise<unknown>) => Promise<CommandResult> {
   const queryClient = useQueryClient();
   return useCallback(
-    async (args: CommandArgs) => {
-      const answer = await sendChange(args, queryClient);
+    async (args: CommandArgs, behind?: Promise<unknown>) => {
+      const answer = await sendChange(args, queryClient, behind);
       await afterChanging(queryClient, args);
       return answer;
     },
@@ -345,7 +350,7 @@ function refuseUnlessCapture(args: CommandArgs): void {
  * own, is already shown the moment it is made, and must not wait behind a slow
  * change to something else.
  */
-async function sendChange(args: CommandArgs, queryClient: QueryClient): Promise<CommandResult> {
+async function sendChange(args: CommandArgs, queryClient: QueryClient, behind?: Promise<unknown>): Promise<CommandResult> {
   refuseUnlessCapture(args);
   if (args.name === 'capture_item') {
     // Into a Workspace just added, behind its add: sent first, the server would not know the Workspace yet.
@@ -357,11 +362,18 @@ async function sendChange(args: CommandArgs, queryClient: QueryClient): Promise<
   // Registered as the answer comes in, so a burst is read once when it ends
   // (`snapshotReads.ts`).
   const enqueue = (change: CommandArgs) =>
-    changes.enqueue(change, (answer) => {
-      if (!NOT_READ_BACK_WITH_THE_SNAPSHOT.has(change.name)) {
-        readAfterOwnChange(queryClient, snapshotsReadAfter(change), answer.at);
-      }
-    });
+    changes.enqueue(
+      change,
+      (answer) => {
+        if (!NOT_READ_BACK_WITH_THE_SNAPSHOT.has(change.name)) {
+          readAfterOwnChange(queryClient, snapshotsReadAfter(change), answer.at);
+        }
+      },
+      undefined,
+      undefined,
+      undefined,
+      behind,
+    );
   if (!ASKS_ABOUT_WHITEBOARDS.has(args.name)) return enqueue(args);
   // A change that would send an Item with cards to the Inbox is refused naming
   // them, and asks "Take it off there too?" before it is sent again taking them

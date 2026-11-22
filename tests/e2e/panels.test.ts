@@ -2310,15 +2310,16 @@ test.describe('Panels', () => {
   test.describe('a Panel switched to a board shows a column per stage, and a card dragged onto a column is moved by it', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
 
-    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, and is a board after a reload', async ({ page, isMobile }) => {
-      // Wide enough for two Panels side by side and every column of the board in its own.
-      await page.setViewportSize({ width: 2400, height: 900 });
-      const [jobs, list, title, other] = [uniqueTitle('Job search'), uniqueTitle('List'), uniqueTitle('Acme'), uniqueTitle('Plain')];
-      const name = await ownDashboard(page, isMobile, [jobs, list], async (board) => {
+    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, and is a board after a reload', async ({ page, isMobile }) => {
+      // Wide enough for three Panels side by side and every column of a board in its own.
+      await page.setViewportSize({ width: 3600, height: 900 });
+      const [jobs, list, quiz, title, other, across] = [uniqueTitle('Job search'), uniqueTitle('List'), uniqueTitle('Quiz'), uniqueTitle('Acme'), uniqueTitle('Plain'), uniqueTitle('Katrol')];
+      const name = await ownDashboard(page, isMobile, [jobs, list, quiz], async (board) => {
         const panel = board.panels[0]!;
         const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
         await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
-        await giveToAPanel(page, panel, [title]);
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[2]!.id, stages: { use: 'own', listId: randomUUID(), stages: [{ id: randomUUID(), name: 'Beslist' }] } });
+        await giveToAPanel(page, panel, [title, across]);
         await giveToAPanel(page, board.panels[1]!, [other]);
       });
       const region = page.getByRole('region', { name: jobs });
@@ -2357,9 +2358,21 @@ test.describe('Panels', () => {
       expect((await finished).status()).toBe(200);
       await expect(card('Done')).toBeVisible();
 
+      // A card dragged onto another board's stage is moved there and takes that stage, as a row dragged between Panels is.
+      const quizRegion = page.getByRole('region', { name: quiz });
+      await quizRegion.getByRole('button', { name: `Show ${quiz} as a board`, exact: true }).click();
+      const beslist = quizRegion.getByRole('region', { name: 'Beslist', exact: true });
+      const [moved, staged] = [answerTo(page, 'move_item_to_panel'), answerTo(page, 'set_started')];
+      await column('To do').locator('[data-item-row]', { hasText: across }).dragTo(beslist);
+      expect((await moved).status()).toBe(200);
+      expect((await staged).status()).toBe(200);
+      await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
+      await expect(region.locator('[data-item-row]', { hasText: across })).toHaveCount(0);
+
       await page.reload();
       await openDashboard(page, name, isMobile);
       await expect(card('Done')).toBeVisible();
+      await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
     });
   });
   /**
