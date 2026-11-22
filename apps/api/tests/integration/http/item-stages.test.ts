@@ -89,6 +89,19 @@ describe('Triage', () => {
     });
   });
 
+  describe('a stage on a waiting Item puts it in the stage, still waiting', () => {
+    it('keeps the wait and records the stage', async () => {
+      const { stageIds } = await aPanelWithStages(['Screening', 'Interview']);
+      const itemId = await anItem();
+      expect((await send('wait_for_reply', { itemId, days: 3, timeZone: 'Europe/Brussels' })).status).toBe(200);
+
+      expect((await send('set_started', { itemId, started: true, stageId: stageIds[1] })).status).toBe(200);
+
+      const item = (await read()).items.find((one) => one.id === itemId)!;
+      expect({ stageId: item.stageId, waiting: item.waitingSince !== null }).toEqual({ stageId: stageIds[1], waiting: true });
+    });
+  });
+
   describe('a stage outside the Item’s Workspace, deleted or unknown is refused', () => {
     it.each([
       { situation: 'a stage of another Workspace’s list' },
