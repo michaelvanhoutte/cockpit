@@ -416,9 +416,9 @@ export interface Account {
    * to make the draft, then the draft recorded or dropped, and a credential the
    * source rotated meanwhile saved while the stored one is still the one opened.
    */
-  wantDraft(ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick): Promise<DraftWantedAnswer>;
+  wantDraft(ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick): Promise<DraftWantedAnswer>;
   recordDraft(record: { workspaceId: string; itemId: string; sourceAccountId: string; draft: DraftMade; claudeDigest?: string | null } & DraftClick): Promise<null>;
-  dropDraft(drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick): Promise<null>;
+  dropDraft(drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick): Promise<{ rewriteStoryOf: string[] }>;
   /** What the Worker needs to list one connection's recent sent mail (issue 1710). */
   listingAsk(workspaceId: string, sourceAccountId: string): Promise<ListingAsk>;
   /** Every connection of one connector in the account, oldest first, with what each was granted: the ones a pasted link may be read with ("Read pasted Teams links", issue 1755). */
@@ -457,8 +457,14 @@ export interface PulledRun {
   recordTurn(turn: ConversationTurn, commandId: string): Promise<'recorded' | 'not followed' | 'disconnected'>;
   /** The drafts Email… made that the connection's open Items still wait on (issue 1708). */
   draftsWaiting(): Promise<DraftWaiting[]>;
-  /** A draft found gone unsent, under the caller's derived id: the Item's status put back (issue 1708). */
-  draftGone(draft: { conversationId: string; draftId: string }, commandId: string): Promise<'dropped' | 'not waited on' | 'disconnected'>;
+  /**
+   * A draft found gone unsent, under the caller's derived id: the Item's status put back (issue 1708), or an Item made
+   * for the draft dismissed, which asks for its parents' stories to be written again (issue 1925).
+   */
+  draftGone(
+    draft: { conversationId: string; draftId: string },
+    commandId: string,
+  ): Promise<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }>;
   /** Records an Item's names as the source reported them, filing it by the new ones (issue 1146), and answers what each name did (issue 1197). */
   reportNames(report: NamesReport, forms: NameForms): Promise<{ answer: 'recorded' | 'unknown' | 'disconnected'; named: NamedOn | null }>;
   /** Applies the day the source gives an Item as due, only while its date is still the connection's (issue 1759). */

@@ -31,9 +31,14 @@ export class DraftRefused extends Error {
 export async function makeADraft(
   workspaceId: string,
   itemId: string,
-  ask: { clickId: string; sourceAccountId: string; withClaude?: boolean; points?: string },
+  ask: { clickId: string; sourceAccountId: string; withClaude?: boolean; points?: string; inNewChild?: boolean },
 ): Promise<string> {
-  const res = await api.v1.workspaces[':workspaceId'].items[':itemId'].draft.$post({ param: { workspaceId, itemId }, json: ask });
+  // In a new child (issue 1925) the click is named apart, so a Worker from before it refuses the request rather than make the draft on the Item.
+  const { clickId, inNewChild, ...rest } = ask;
+  const res = await api.v1.workspaces[':workspaceId'].items[':itemId'].draft.$post({
+    param: { workspaceId, itemId },
+    json: inNewChild ? { newChildClickId: clickId, ...rest } : { clickId, ...rest },
+  });
   if (res.ok) return draftMadeSchema.parse(await res.json()).link;
   if (res.status === 401) throw refusal('making the draft', res.status);
   const said = (await res.json().catch(() => null)) as { error?: unknown; putBack?: unknown } | null;

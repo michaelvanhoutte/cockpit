@@ -17,6 +17,7 @@ export function EmailButton({
   onEmail,
   sourceNames,
 }: {
+  /** The entry as the Item offers it; its label is what the button says (*Email in a new child…* is the same entry under another label, issue 1925). */
   entry: EmailEntry;
   onEmail: (mailbox: Mailbox) => void;
   sourceNames?: SourceNames | undefined;

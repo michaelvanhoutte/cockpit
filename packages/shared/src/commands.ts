@@ -935,12 +935,19 @@ export type FollowConversationCommand = z.infer<typeof followConversationSchema>
  * replies in, or null for a new one, whose row stands in for it until the
  * draft is recorded (`DRAFT_STARTING_PREFIX`). Self-sent, by the route that
  * makes the draft.
+ *
+ * **`childOf` makes the Item first** ("Email in a new child…", issue 1925):
+ * `itemId` is then a new Item, titled as the Item `childOf` names, in its
+ * Workspace, on no Panel and inside it, and the draft is started on that. All
+ * one transaction; the Item and what it keeps beside the draft say it was made
+ * for this draft, so a drop dismisses it.
  */
 export const startDraftSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   connectorId: z.string().min(1),
   externalAccountKey: z.string().min(1),
   replyIn: z.string().min(1).max(500).nullable(),
+  childOf: z.uuid().optional(),
 });
 export type StartDraftCommand = z.infer<typeof startDraftSchema>;
 
@@ -956,6 +963,11 @@ export const dropDraftSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   ...conversationAtSchema,
   draftId: z.string().min(1).max(500).nullable(),
+  /**
+   * A new draft is started in the same Item at once ("Email in a new child…", issue 1925): an Item made for the draft
+   * is kept, with its status put back, instead of dismissed.
+   */
+  keepItem: z.boolean().optional(),
 });
 export type DropDraftCommand = z.infer<typeof dropDraftSchema>;
 
