@@ -23,7 +23,7 @@ import { browserStore } from '../lastVisited';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
 import { useCoarsePointer } from '../selection';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
-import type { AndThen } from '../filingSeveral';
+import { countedItems, type AndThen } from '../filingSeveral';
 import { itemInTheAir, landItem, parentLiftedFrom, selectionCarried, selectionCarriedAcross } from '../itemInTheAir';
 import { endSelection, pickedNow } from '../selection';
 import { ItemList, type ArrangedDrops } from './ItemList';
@@ -234,16 +234,24 @@ export default function StageBoard({
       const writes = fieldWrites('status', envelopeFor(item.id), pick, from, zone);
       if (writes.length === 0) return null;
       const endedRunId = pick === 'done' ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
-      Promise.all(writes.map((write) => send(write.command, moved))).catch(async (failure: unknown) => {
+      const sent = writes.map((write) => send(write.command, moved));
+      Promise.all(sent).catch(async (failure: unknown) => {
         // A refused move is said once, by the filing; this is the Item on its new Panel in its old column.
         if (await moved.then(() => true, () => false)) {
           offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${column.name}. ${whyNotDone(failure)}` });
         }
       });
-      const now = writes[writes.length - 1]!.held ?? from;
+      const answered = Promise.allSettled(sent);
       return {
-        back: () =>
-          Promise.all(
+        landed: answered.then((results) => results.some((result) => result.status === 'fulfilled')),
+        // Only what was sent and answered is put back: from where the last write that landed left the Item.
+        back: async () => {
+          const results = await answered;
+          const landed = results.findIndex((result) => result.status !== 'fulfilled');
+          const count = landed === -1 ? results.length : landed;
+          if (count === 0) return;
+          const now = writes[count - 1]!.held ?? from;
+          await Promise.all(
             fieldWrites('status', envelopeFor(item.id), pickOf(from), now, zone).map((write) =>
               send(
                 write.command.name === 'set_done' && !write.command.payload.done && endedRunId
@@ -251,7 +259,8 @@ export default function StageBoard({
                   : write.command,
               ),
             ),
-          ),
+          );
+        },
       };
     };
 
@@ -320,8 +329,10 @@ export default function StageBoard({
     const foreign = ids.some((id) => !onBoard(id) && open.has(id));
     if (!foreign && !ids.some(onBoard)) return null;
     if (foreign && gathered) return null;
+    // Only what a drop would act on counts: a finished or unknown card of another board is neither moved nor in this column.
+    const acted = ids.filter((id) => onBoard(id) || open.has(id));
     const within = ids.length === 1 && !foreign && column.cards.some((card) => card.item.id === ids[0]);
-    if (!foreign && ids.every((id) => column.cards.some((card) => card.item.id === id)) && !(within && reorderable && column.kind !== 'done')) return null;
+    if (!foreign && acted.every((id) => column.cards.some((card) => card.item.id === id)) && !(within && reorderable && column.kind !== 'done')) return null;
     return { ids, foreign, within };
   };
 
@@ -356,22 +367,36 @@ export default function StageBoard({
       return;
     }
     // Several: the cards of this board take the column's change, and every Item of the drop is put back by one Undo.
-    const backs = own.flatMap(({ home, item }) => (home.key === column.key ? [] : (takesColumn(column)(item, Promise.resolve())?.back ?? [])));
-    const putBack = () => Promise.all(backs.map((back) => back()));
+    const takes = own.flatMap(({ home, item }) => (home.key === column.key ? [] : (takesColumn(column)(item, Promise.resolve()) ?? [])));
+    const ownLanded = Promise.all(takes.map((one) => one.landed)).then((landed) => landed.filter(Boolean).length);
+    const putBack = () => Promise.all(takes.map((one) => one.back()));
+    /** The Undo for the cards of this board alone: kept only while one of them was answered, and putting back only those. */
+    const offerForOwn = () => {
+      if (takes.length === 0) return;
+      offerToUndo({
+        what: `${countedItems(takes.length, takes.length)} moved to ${column.name}`,
+        unlessRefused: ownLanded.then((landed) => {
+          if (landed === 0) throw new Error('every Item was refused');
+        }),
+        saidAfter: ownLanded.then((landed) => (landed > 0 && landed < takes.length ? { what: `${countedItems(landed, takes.length)} moved to ${column.name}` } : undefined)),
+        undo: putBack,
+      });
+    };
 
     // From a list, or from another board: filed here at the top, as *Move to…* files, and then in the column.
     const open = new Map((data?.items ?? []).filter(stillOpen).map((item) => [item.id, item]));
     const coming = gathered ? [] : ids.filter((id) => !onBoard(id)).flatMap((id) => open.get(id) ?? []);
-    if (coming.length === 0) {
-      if (backs.length > 0) offerToUndo({ what: `${backs.length} items moved to ${column.name}`, undo: putBack });
-      return;
-    }
+    if (coming.length === 0) return offerForOwn();
     void drops.current
       ?.dropOnto(coming, panel.id, {
         at: 0,
         ...(carrying ? { scope: carrying.scope } : {}),
         andThen: takesColumn(column),
-        ...(backs.length > 0 ? { alsoBack: putBack } : {}),
+        ...(takes.length > 0 ? { also: { count: takes.length, landed: ownLanded, back: putBack } } : {}),
+      })
+      // The filing's offer covers the cards of this board too; where it made none (a filing already running, the code not loading, an Item that belongs to no Workspace yet), they are offered alone.
+      .then((kept) => {
+        if (!kept) offerForOwn();
       })
       .finally(() => {
         // A selection that crossed to this Dashboard is over once it is answered ("Keep a dragged selection across the Dashboard switch its drag makes", issue 1218).

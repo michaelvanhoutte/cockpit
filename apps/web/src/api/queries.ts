@@ -173,20 +173,28 @@ const CHANGES_THE_WORKSPACE_LIST = new Set<ClientCommandName>([
  * after its move to another Panel: sent only if that one was answered, and refused
  * with its reason if it was not ("Board view: a card only drags between its own
  * board's columns: drag it as a row onto other Panels and Items, and take rows
- * onto a column", issue 1930). It must be a change sent before this one that waits
- * on nothing sent after it; one still pending when this one's turn comes refuses it.
+ * onto a column", issue 1930). It is waited for as the queue answered it, not
+ * as the refetches after it did, and this one is held out of the queue's turns
+ * meanwhile, so a resend behind a question cannot wait on it.
  */
 export function useSendCommand(): (args: CommandArgs, behind?: Promise<unknown>) => Promise<CommandResult> {
   const queryClient = useQueryClient();
   return useCallback(
-    async (args: CommandArgs, behind?: Promise<unknown>) => {
-      const answer = await sendChange(args, queryClient, behind);
-      await afterChanging(queryClient, args);
+    (args: CommandArgs, behind?: Promise<unknown>) => {
+      const settled = sendChange(args, queryClient, behind && (queued.get(behind) ?? behind));
+      const answer = settled.then(async (result) => {
+        await afterChanging(queryClient, args);
+        return result;
+      });
+      queued.set(answer, settled);
       return answer;
     },
     [queryClient],
   );
 }
+
+/** What a change's own answer is, before its refetches: what a change built on it waits for (`useSendCommand`'s `behind`). */
+const queued = new WeakMap<Promise<unknown>, Promise<unknown>>();
 
 /**
  * The workspace as the screen draws it now - the held copy with this tab's

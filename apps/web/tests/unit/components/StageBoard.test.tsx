@@ -943,6 +943,57 @@ describe('Panels', () => {
       });
     });
 
+    describe('the Undo of a drop of several is kept for whatever landed, and says how many', () => {
+      const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+      const refuseMoves = () =>
+        held.send.mockImplementation(((args?: { name: string }) =>
+          args?.name === 'move_item_to_panel' ? Promise.reject(new Error('That Panel is gone.')) : Promise.resolve({ ok: true, applied: true })) as never);
+      const answerAll = () => held.send.mockImplementation((() => Promise.resolve({ ok: true, applied: true })) as never);
+
+      it('cards of this board and a row whose move is refused: Undo still reopens the cards', async () => {
+        await showBoard({ rows: three, elsewhere: [KATROL] });
+        refuseMoves();
+        await letGoOn('Done', ['a', 'b', 'katrol'], 'jobs-panel');
+        await act(async () => {});
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sent().filter(({ name, payload }) => name === 'set_done' && payload.done === false).map(({ payload }) => payload.itemId).sort()).toEqual(['a', 'b']));
+        answerAll();
+      });
+
+      it('cards of this board whose every change is refused leave no Undo, and send no reverse', async () => {
+        await showBoard({ rows: three });
+        held.send.mockImplementation((() => Promise.reject(new Error('Nope.'))) as never);
+        held.runs = [{ id: 'run-1', itemId: 'a' } as AgentRun];
+
+        await letGoOn('Done', ['a', 'b', 'c'], 'jobs-panel');
+        await act(async () => {});
+        await act(async () => {});
+
+        expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+        expect(sent().filter(({ payload }) => payload.done === false)).toEqual([]);
+        answerAll();
+      });
+
+      it('counts what was moved: one card is “1 item”', async () => {
+        await showBoard({ rows: [anItem('a', 'First', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'interview' }), anItem('b', 'Second')] });
+
+        await letGoOn('Interview', ['a', 'b'], 'jobs-panel');
+
+        expect(await screen.findByText('1 item moved to Interview')).toBeTruthy();
+      });
+
+      it('a mixed drop counts every Item the Undo puts back', async () => {
+        await showBoard({ rows: three, elsewhere: [KATROL] });
+
+        await letGoOn('Interview', ['a', 'b', 'katrol'], 'jobs-panel');
+
+        expect(await screen.findByText(/^3 items moved to/)).toBeTruthy();
+      });
+    });
+
     describe('what a drop would not file is not offered', () => {
       it('a finished card of another board, over a column, is neither outlined nor accepted', async () => {
         const finished = anItem('old', 'Old', { startedAt: '2026-11-20T09:00:00.000Z', completedAt: '2026-11-22T08:00:00.000Z' });
@@ -957,6 +1008,17 @@ describe('Panels', () => {
         expect(taken).toBe(false);
         expect(column('Interview').className).not.toContain('outline-dashed');
         expect(sent()).toEqual([]);
+      });
+
+      it('an Item already in the column, with a finished card of another board, changes nothing and is not offered', async () => {
+        const finished = anItem('old', 'Old', { startedAt: '2026-11-20T09:00:00.000Z', completedAt: '2026-11-22T08:00:00.000Z' });
+        await showBoard({ rows: [NORTHWIND], elsewhere: [finished] });
+        liftItem('northwind', 'jobs-panel', { ids: ['northwind', 'old'], scope: SCOPE });
+        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'northwind', setData: vi.fn(), dropEffect: '' };
+
+        const taken = !fireEvent.dragOver(column('To do'), { dataTransfer: carried, clientY: 1 });
+
+        expect(taken).toBe(false);
       });
 
       it('a row from elsewhere is taken by the tab already open on a board shown one column at a time', async () => {

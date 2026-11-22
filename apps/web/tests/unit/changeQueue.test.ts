@@ -11,7 +11,7 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
-import { NOT_SENT_BEHIND, PanelNotMade, createChangeQueue } from '../../src/changeQueue';
+import { PanelNotMade, createChangeQueue } from '../../src/changeQueue';
 import { connectedAppsDrawnOver } from '../../src/connectedAppsDrawnAhead';
 import { connectionsDrawnOver } from '../../src/connectionsDrawnAhead';
 import type { Requested } from '../../src/drawnAhead';
@@ -272,17 +272,43 @@ describe('Item editing', () => {
       await expect(behind).rejects.toThrow('That Panel is gone.');
     });
 
-    it('refuses a change built on one that is still pending when its turn comes, rather than waiting for what is queued after it', async () => {
+    it('does not hold the queue for a change built on one still pending, and sends it once that is answered', async () => {
       const server = aServer();
       const queue = createChangeQueue({ send: server.send });
-      // Waits on a change that is never answered first, as one queued after itself would be.
-      const built = queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, new Promise(() => {}));
-      built.catch(() => {});
+      let answerEarlier!: () => void;
+      const earlier = new Promise<void>((resolve) => (answerEarlier = resolve));
+      const built = queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, earlier);
       void queue.enqueue(done(true));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settle();
 
-      await expect(built).rejects.toThrow(NOT_SENT_BEHIND);
+      // The one behind waits off to the side: what came after it goes out.
       expect(server.arrived.map((request) => request.change)).toEqual([done(true)]);
+      server.arrived[0]!.answer();
+      answerEarlier();
+      await settle();
+      expect(server.arrived.map((request) => request.change)).toEqual([done(true), priority('low')]);
+      server.arrived[1]!.answer();
+      await expect(built).resolves.toBeTruthy();
+    });
+
+    it('sends a change built on a move that is refused, asked again and answered, once the second ask has landed', async () => {
+      const server = aServer();
+      const queue = createChangeQueue({ send: server.send });
+      // The move, refused with a question and sent again behind the change built on it: what it is built on is the whole of that.
+      const move = queue.enqueue(priority('high'));
+      const wholeMove = move.catch(() => queue.enqueue(priority('high', 'ws-again')));
+      const built = queue.enqueue(done(true), undefined, undefined, undefined, undefined, wholeMove);
+      await settle();
+
+      server.arrived[0]!.refuse(new Error('Take it off there too?'));
+      await settle();
+      expect(server.arrived.map((request) => request.change)).toEqual([priority('high'), priority('high', 'ws-again')]);
+      server.arrived[1]!.answer();
+      await settle();
+
+      expect(server.arrived.map((request) => request.change)).toEqual([priority('high'), priority('high', 'ws-again'), done(true)]);
+      server.arrived[2]!.answer();
+      await expect(built).resolves.toBeTruthy();
     });
 
     it('sends a change built on an answered one right after it', async () => {
