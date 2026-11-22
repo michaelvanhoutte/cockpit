@@ -10,11 +10,14 @@ import { EmailButton } from './EmailButton';
 
 /**
  * The Item form's conversation part: the conversation the Item follows ("Show
- * the conversation an Item follows in its form", issue 1706) with **Reply…**,
- * or **Email…** where it follows none ("Email… makes a Gmail draft the Item then
- * follows", issue 1708), *Draft started* from the click on. Fetched the first
- * time a form is opened, apart from the initial bundle; nothing where the Item
- * follows no conversation and no mailbox can start one.
+ * the conversation an Item follows in its form", issue 1706), *Draft started*
+ * from a click on *Email…* or *Reply…* on. At a desk and while editing on a
+ * phone those buttons are on the fields line (`ItemFormEmail`, issue 1935);
+ * only a read-only phone page keeps **Reply…** by the conversation, or
+ * **Email…** where the Item follows none ("Email… makes a Gmail draft the Item
+ * then follows", issue 1708). Fetched the first time a form is opened, apart
+ * from the initial bundle; nothing where the Item follows no conversation and
+ * the page has no button to draw.
  */
 export function ItemFormConversation({
   item,
@@ -24,6 +27,7 @@ export function ItemFormConversation({
   mailboxes,
   sourceNames,
   phoneLinks,
+  withButton,
 }: {
   item: Item | undefined;
   itemId: string;
@@ -32,6 +36,8 @@ export function ItemFormConversation({
   mailboxes: readonly Mailbox[] | undefined;
   sourceNames: SourceNames;
   phoneLinks?: PhoneLinks;
+  /** *Email…* or *Reply…* by the conversation: only a read-only phone page, which has no fields line to hold it. */
+  withButton: boolean;
 }) {
   const queryClient = useQueryClient();
   const offerToUndo = useUndo();
@@ -40,7 +46,7 @@ export function ItemFormConversation({
   /** The conversation the section draws: *Draft started* from a click on *Email…* or *Reply…* on. */
   const shown = draftingAt && !held?.draftStarted ? draftBeingStarted(itemId, draftingAt, held) : held;
   /** *Email…* or *Reply…*, where a mailbox of the Workspace can make the draft. */
-  const entry = item && !item.completedAt ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
+  const entry = withButton && item && !item.completedAt ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
   const emailWith = (mailbox: Mailbox) => {
     if (item) void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item), followed: held, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };

@@ -3,8 +3,10 @@ import { useAddingAsChild } from './useAddingAsChild';
 
 /**
  * *Split…* on an Item's form ("Brainstorming: a note holding several ideas
- * can't be taken apart", issue 1828), under the words it takes apart. In a chunk
- * of its own fetched with the form, so none of it is in the initial bundle.
+ * can't be taken apart", issue 1828): on the fields line at a desk and among the
+ * chips of a phone's page while editing, under the words it takes apart on a
+ * read-only phone page. In a chunk of its own fetched with the form, so none of
+ * it is in the initial bundle.
  *
  * Disabled while what is typed is not yet written: it is not what the window
  * would read. The form is closed once the Item is split, as it holds the words
@@ -16,16 +18,18 @@ export default function ItemFormSplit({
   unwritten,
   onSplit,
   buttonClass,
+  onTheLine = false,
 }: {
   workspaceId: string;
   item: Item;
   unwritten: boolean;
   onSplit: () => void;
   buttonClass: string;
+  /** Drawn among the fields' own buttons, not on a row of its own under the description. */
+  onTheLine?: boolean;
 }) {
   const splitting = useAddingAsChild(workspaceId);
-  return (
-    <div className="flex shrink-0 justify-end pt-1">
+  const button = (
       <button
         type="button"
         disabled={unwritten}
@@ -35,6 +39,15 @@ export default function ItemFormSplit({
       >
         Split…
       </button>
+  );
+  return onTheLine ? (
+    <>
+      {button}
+      {splitting.dialog}
+    </>
+  ) : (
+    <div className="flex shrink-0 justify-end pt-1">
+      {button}
       {splitting.dialog}
     </div>
   );

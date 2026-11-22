@@ -16,12 +16,14 @@ export function EmailButton({
   entry,
   onEmail,
   sourceNames,
+  className = 'shrink-0 whitespace-nowrap text-sm text-accent-deep underline hover:text-accent',
 }: {
   entry: EmailEntry;
   onEmail: (mailbox: Mailbox) => void;
   sourceNames?: SourceNames | undefined;
+  /** The look of the button: an underlined link by the conversation, or a field line's button or chip beside + Attach. */
+  className?: string;
 }) {
-  const className = 'shrink-0 whitespace-nowrap text-sm text-accent-deep underline hover:text-accent';
   if (entry.mailboxes.length === 1) {
     return (
       <button type="button" className={className} onClick={() => onEmail(entry.mailboxes[0]!)}>
