@@ -48,7 +48,7 @@ export const CREATE_ITEM = 'create_item';
 export const SERVER_INSTRUCTIONS = [
   'Use create_item when the user asks to capture, note or remember something in Cockpit, with the title, priority, due date, status, Panel or files they name.',
   'Use find_items when the user asks what is in Cockpit, and before capturing something that may already be there.',
-  'Use update_item when the user asks to change an item in Cockpit: its title, next action, description, priority, due date, status, Panels or files.',
+  'Use update_item when the user asks to change an item in Cockpit: its title, next action, description, priority, due date, status, stage, wait for a reply, Panels or files.',
   'Use delete_item when the user asks to delete or remove something in Cockpit, and restore_item to undo it.',
 ].join(' ');
 

@@ -127,8 +127,8 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
       'Fields: title, next_action, description, priority (low, normal or high), due_date (YYYY-MM-DD) and, apart from each other, status (to_do, in_progress or done), stage, and the wait for a reply (wait, stop_waiting).',
       'Waiting for a reply is not a status but a flag beside it: an item can be To do, In progress or Done and waiting too, and changing its status or stage keeps the wait. find_items says each item\'s status, its stage and whether it is waiting.',
       'stage is the name of a step inside In progress, one of the stages the item\'s own Panels offer, which find_items shows on the items that have one: it makes the item In progress at that stage, keeping when it first started. A name that is not one of its stages is refused with the ones it has, and a name that two of its Panels\' different stage lists both use is refused naming those Panels. status in_progress alone keeps the stage the item has, to_do takes it out of every stage, and stage cannot go with to_do or done.',
-      'wait is how many days to wait for a reply (Wait for reply…, or Wait again… on one already waiting): the item is due that many days from today and its status is left as it is. stop_waiting ends the wait and changes nothing else.',
-      'Give a field empty or null to clear it, except status.',
+      'wait is how many days to wait for a reply (Wait for reply…, or Wait again… on one already waiting): the item is due that many days from today and its status is left as it is, except that a finished item is reopened first. stop_waiting ends the wait and changes nothing else.',
+      'Give a field empty or null to clear it, except status, stage, wait and stop_waiting, where null is the same as leaving it out.',
       'A title, next action or description you set becomes the user\'s own text, and Cockpit stops proposing one.',
       'Setting a pulled Gmail or Outlook item to done or to do puts its label or star back or takes it off at the source.',
       'Panels: add_panels files it on more Panels, remove_panels takes it off some, and move_to_panel takes it off every Panel and puts it on one, or "Inbox" takes it off every Panel and out of every item holding it; each puts it on top. Do not combine move_to_panel with the other two.',
@@ -559,6 +559,8 @@ export interface UpdatePlan {
   alreadySo: UpdateField[];
   /** The due date a wait gives, where one is asked for. */
   waitDue: string | null;
+  /** The stage's own name, as the Item's Panels spell it, where the call sets one. */
+  stageName: string | null;
   /** What was done about the Panels, in words, where the call asked about them. */
   panelsSaid: string | null;
   /** What was done about the files, in words, where the call asked about them. */
@@ -677,9 +679,8 @@ export function planUpdate(
     else write('priority', { name: 'set_priority', payload: { ...envelope(), itemId: item.id, priority: fields.priority } });
   }
 
-  // The row's own steps, one after the other, each from where the one before left the Item: the wait ended first, then the
-  // status or stage, then a wait begun - so a finished Item's wait is ended before it is finished, and a wait never lands
-  // on a status it did not mean.
+  // The row's own steps, one after the other, each from where the one before left the Item: a wait ended, the status or
+  // stage, then a wait begun - so a wait never lands on a status it did not mean.
   let waitDue: string | null = null;
   const from = standing(item);
   let state = from;
@@ -690,9 +691,13 @@ export function planUpdate(
       state = afterStep(state, step);
     }
   };
-  if (fields.stopWaiting) run('wait', stopWaitingSteps(state));
+  // The wait is stopped from an open Item, since a finished Item's is out of sight and stopping it writes nothing: before
+  // the status where that finishes it, after it where that reopens a finished one, so the wait is not back in sight.
+  const reopens = from.status === 'done' && (stage !== null || (fields.status !== undefined && fields.status.to !== 'done'));
+  if (fields.stopWaiting && !reopens) run('wait', stopWaitingSteps(state));
   if (stage) run('stage', statusSteps(state, 'in_progress', stage.id));
   else if (fields.status !== undefined) run('status', statusSteps(state, fields.status.to));
+  if (fields.stopWaiting && reopens) run('wait', stopWaitingSteps(state));
   if (fields.wait !== undefined) {
     const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
     waitDue = daysOnFrom(today, fields.wait);
@@ -751,7 +756,7 @@ export function planUpdate(
     filesSaid = said.join('; ');
   }
 
-  return { steps, alreadySo, waitDue, panelsSaid, filesSaid };
+  return { steps, alreadySo, waitDue, stageName: stage?.name ?? null, panelsSaid, filesSaid };
 }
 
 /** What the model is told a field now is. */
@@ -764,7 +769,7 @@ function said(field: UpdateField, fields: UpdateFields, plan: UpdatePlan): strin
     case 'status':
       return `status ${STATUS_LABELS[fields.status?.to ?? 'to_do']}`;
     case 'stage':
-      return `stage ${fields.stage}, In progress`;
+      return `stage ${plan.stageName ?? fields.stage}, In progress`;
     case 'wait':
       if (fields.stopWaiting) return 'wait for a reply ended';
       return fields.dueDate === undefined ? `waiting for a reply, due ${plan.waitDue}` : 'waiting for a reply';

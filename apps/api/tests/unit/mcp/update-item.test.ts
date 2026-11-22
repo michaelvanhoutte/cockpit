@@ -384,6 +384,27 @@ describe('MCP connections', () => {
       ]);
     });
 
+    it('ends the kept wait of a finished item it reopens, after the reopen, since a finished item has none in sight to stop', () => {
+      const finished = anItem({ startedAt: started, completedAt: '2026-10-12T09:00:00.000Z', waitingSince: '2026-10-11T09:00:00.000Z' });
+
+      expect(writes(finished, { status: 'in_progress', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {}']);
+      expect(withStage(finished, { stage: 'Interview', stop_waiting: true })).toEqual([
+        'set_done {"done":false}',
+        'set_started {"started":true,"stageId":"stage-interview"}',
+        'stop_waiting {}',
+      ]);
+      expect(writes(finished, { status: 'done', stop_waiting: true })).toEqual([]);
+    });
+
+    it('names the stage as its Panels spell it, not as the app typed it', () => {
+      const args = { stage: ' interview' };
+      const plan = planUpdate(anItem(), fieldsOf(args), NOON_UTC, 'UTC', null, null, INTERVIEW);
+
+      expect(describeUpdate('Send the quote', fieldsOf(args), plan, { results: [{ ok: true, applied: true }] }, 'https://x/')).toEqual({
+        reply: 'Changed stage Interview, In progress on "Send the quote". Open it: https://x/',
+      });
+    });
+
     it('tells the app what it set, in the app’s words', () => {
       const args = { stage: 'Interview', wait: 3 };
       const plan = planUpdate(anItem(), fieldsOf(args), NOON_UTC, 'UTC', null, null, INTERVIEW);
