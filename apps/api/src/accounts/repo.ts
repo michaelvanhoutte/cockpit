@@ -321,6 +321,20 @@ export function getDashboard(
 }
 
 /**
+ * Whether a Panel is there to be read: not tombstoned, and not a Panel of text.
+ * **Every read of a Panel asks this**, so none treats it as anything else.
+ *
+ * `0122-text-panels-deleted` tombstoned every Panel of text once, but an older
+ * release re-promoted after it ran can make another, which the change, being
+ * recorded, never meets. Hidden rather than deleted: a read cannot write, and
+ * such a Panel would otherwise read as an empty Panel of items that Items can
+ * be filed onto. `add_panel` refuses the kind itself (command-service.ts).
+ */
+function panelIsLive(panel: { deletedAt: Column | SQLWrapper; kind: Column | SQLWrapper } = panels) {
+  return sql`(${panel.deletedAt} IS NULL AND ${panel.kind} <> 'text')`;
+}
+
+/**
  * The columns a panel is read by, named one by one for the reason the workspace
  * and dashboard ones are: a bare `select()` names every column of the table,
  * which makes dropping one a two-release job. `folded_name` is deliberately not
@@ -369,9 +383,8 @@ function panelAsRead(row: PanelRowRead): Panel {
   const colour = swatchSchema.safeParse(storedColour).data ?? null;
   // And a view it cannot read is the list ("Board view: a Panel can only be a list", issue 1896).
   const view = panelViewSchema.safeParse(storedView).data ?? null;
-  // A stored `text` is only ever on a tombstoned row (`0122-text-panels-deleted`),
-  // which only a filing's own read could name and none was ever filed on, so
-  // every Panel that is not a Filter reads as a Panel of items.
+  // A stored `text` is never read as live (`panelIsLive`), so every Panel that
+  // is not a Filter reads as a Panel of items.
   return filter === null
     ? { ...rest, kind: 'items', filter: null, sort, columns, colour, view }
     : { ...rest, kind: 'filter', filter, sort, columns, colour, view };
@@ -400,7 +413,7 @@ export function listPanels(db: AccountDb, tenantId: string, dashboardId: string)
       and(
         eq(panels.tenantId, tenantId),
         eq(panels.dashboardId, dashboardId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
       ),
     )
     .orderBy(panels.createdAt, panelsInTheOrderMade)
@@ -420,7 +433,7 @@ export function getPanel(db: AccountDb, tenantId: string, panelId: string): Pane
     db
       .select(panelColumns)
       .from(panels)
-      .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panelId), isNull(panels.deletedAt)))
+      .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panelId), panelIsLive()))
       .get() ?? null;
   return row === null ? null : panelAsRead(row);
 }
@@ -441,7 +454,7 @@ export function workspaceOfPanel(db: AccountDb, tenantId: string, panelId: strin
       and(
         eq(panels.tenantId, tenantId),
         eq(panels.id, panelId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
@@ -474,7 +487,7 @@ export function listPanelsInWorkspace(
       and(
         eq(panels.tenantId, tenantId),
         eq(dashboards.workspaceId, workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
@@ -921,7 +934,7 @@ export function placesOfItems(
         eq(panelItems.tenantId, tenantId),
         inArray(panelItems.itemId, [...itemIds]),
         eq(items.workspaceId, dashboards.workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
@@ -1655,7 +1668,7 @@ export function filingsOfTheRead(db: AccountDb, tenantId: string, workspaceId: s
         eq(items.tenantId, tenantId),
         eq(items.workspaceId, workspaceId),
         eq(dashboards.workspaceId, workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
         itemsOfTheRead(of),
       ),
@@ -1809,7 +1822,7 @@ export function listMostUsedPanels(db: AccountDb, tenantId: string, now: Date): 
       .from(panels)
       .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
       .innerJoin(workspaces, eq(dashboards.workspaceId, workspaces.id))
-      .where(and(eq(panels.tenantId, tenantId), isNull(panels.deletedAt), isNull(dashboards.deletedAt), live(tenantId)))
+      .where(and(eq(panels.tenantId, tenantId), panelIsLive(), isNull(dashboards.deletedAt), live(tenantId)))
       .all()
       .map((panel) => [panel.panelId, panel]),
   );
@@ -1905,7 +1918,7 @@ export function decisionHistoryForWorkspace(
         eq(decisionHistory.tenantId, tenantId),
         eq(decisionHistory.workspaceId, workspaceId),
         isNull(items.deletedAt),
-        isNull(chosenPanels.deletedAt),
+        panelIsLive(chosenPanels),
         isNull(dashboards.deletedAt),
         // Filings onto a Panel flagged Never propose are not learned from,
         // read now so clearing the flag puts them back (issue 848).
@@ -2379,7 +2392,7 @@ function filedItemIds(db: AccountDb, tenantId: string): Set<string> {
     .from(panelItems)
     .innerJoin(panels, eq(panelItems.panelId, panels.id))
     .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
-    .where(and(eq(panelItems.tenantId, tenantId), isNull(panels.deletedAt), isNull(dashboards.deletedAt)))
+    .where(and(eq(panelItems.tenantId, tenantId), panelIsLive(), isNull(dashboards.deletedAt)))
     .all();
   const inside = db
     .selectDistinct({ itemId: itemChildren.childId })
@@ -2459,7 +2472,7 @@ function noLiveParent() {
 export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string, { finishedParentHolds = false } = {}) {
   return sql`NOT EXISTS (SELECT 1 FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
                           WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
-                            AND p.deleted_at IS NULL AND d.deleted_at IS NULL)
+                            AND ${panelIsLive({ deletedAt: sql.raw('p.deleted_at'), kind: sql.raw('p.kind') })} AND d.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id
                           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId}
                             AND c.deleted_at IS NULL AND p.deleted_at IS NULL
@@ -2635,7 +2648,7 @@ export function isItemFiled(db: AccountDb, tenantId: string, itemId: string): bo
         and(
           eq(panelItems.tenantId, tenantId),
           eq(panelItems.itemId, itemId),
-          isNull(panels.deletedAt),
+          panelIsLive(),
           isNull(dashboards.deletedAt),
         ),
       )
@@ -2701,7 +2714,7 @@ export function claudeProposalContext(
       and(
         eq(panelItems.tenantId, tenantId),
         eq(panelItems.itemId, itemId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )

@@ -71,22 +71,20 @@ export interface RichDescriptionProps {
   label?: string;
   /**
    * Whether the toolbar is drawn at all. A description's is always there, being
-   * on a form somebody opened to edit; a panel's is drawn only while somebody
-   * is writing in that panel, a formatting bar standing over a dashboard the
-   * rest of the time being chrome for something nobody is doing.
+   * on a form somebody opened to edit.
    */
   toolbar?: boolean;
   /**
-   * Whether to fill what it is in rather than sit in a box of its own. A
-   * panel's well is already the box, and a second border inside it reads as an
-   * editor stuck to the top of a panel.
+   * Whether to fill what it is in rather than sit in a box of its own: the
+   * caller draws the box, as the Item's form and the capture note do, and a
+   * second border inside it reads as an editor stuck to the top of it.
    */
   fill?: boolean;
   /**
    * Where an image put into the text goes, which is what offers images at all:
    * the button, and a paste or drop of an image file. An Item's description
-   * passes one; a panel's text has no Item to attach to, and leaves pasted and
-   * dropped files to the editor, which does nothing with them.
+   * passes one; a capture note has no Item yet to attach to, and leaves pasted
+   * and dropped files to the editor, which does nothing with them.
    */
   uploadImage?: UploadImage | undefined;
   /**

@@ -12,6 +12,7 @@ import {
   inTheStoreAsItIs,
   seedRegister,
   startFromEmpty,
+  storeNamed,
 } from '../seed.js';
 
 /**
@@ -277,6 +278,59 @@ describe('Dashboards', () => {
         sql.exec<{ panel_id: string }>('SELECT panel_id FROM panel_items WHERE item_id = ?', itemId).toArray(),
       );
       expect(filings).toEqual([{ panel_id: ids['Weekly agenda'] }]);
+    });
+  });
+
+  describe('a Panel of text made on an older release after the change ran is drawn nowhere and takes nothing', () => {
+    it('is left out of the Workspace, and filing onto it is refused', async () => {
+      const { ids } = await aDashboardArranged([['Waiting on', 'Weekly agenda']]);
+      await snapshot();
+      // The change has run and is recorded; an older release then made this one.
+      await inTheStore((sql) => {
+        sql.exec(`UPDATE panels SET kind = 'text', body = 'Agenda' WHERE id = ?`, ids['Weekly agenda']!);
+      });
+      const itemId = nextId();
+      await send('capture_item', { itemId, message: 'Reply to Bart' });
+
+      const read = await snapshot();
+      const filed = await asUser('http://cockpit.test/v1/commands/move_item_to_panel', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          commandId: nextId(),
+          issuedAt: AT,
+          workspaceId: WORKSPACE_ID,
+          itemId,
+          panelId: ids['Weekly agenda']!,
+          order: [itemId],
+        }),
+      });
+
+      expect(read.panels.map((panel) => panel.name)).not.toContain('Weekly agenda');
+      expect(filed.status).toBe(404);
+      expect((await snapshot()).filings.filter((filing) => filing.itemId === itemId)).toEqual([]);
+    });
+
+    it('cannot be made by a Worker still on an older release, which asks the store directly', async () => {
+      await snapshot();
+      const panelId = nextId();
+
+      // The store's own entrance: the request's check that refuses the kind is the newer Worker's.
+      const answer = await storeNamed(ACCOUNT_NAME).applyChange(ACCOUNT_NAME, 'add_panel', {
+        commandId: nextId(),
+        issuedAt: AT,
+        workspaceId: WORKSPACE_ID,
+        dashboardId: DASHBOARD_ID,
+        panelId,
+        name: 'Weekly agenda',
+        kind: 'text' as never,
+      });
+
+      expect(answer.status).toBe('refused');
+      const stored = await inTheStoreAsItIs(
+        (sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM panels WHERE id = ?', panelId).toArray()[0]!.n,
+      );
+      expect(stored).toBe(0);
     });
   });
 

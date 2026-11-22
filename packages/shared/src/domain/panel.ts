@@ -52,10 +52,11 @@ export type PanelKind = z.infer<typeof panelKindSchema>;
  * The two kinds the store's own `kind` column has ever held, and the only two
  * it may hold.
  *
- * **`text` is only on tombstoned rows**: a Panel of text was the third wire
+ * **`text` is never read as a live Panel**: a Panel of text was the third wire
  * kind until "Dashboards: Panels of text go unused" (issue 1932) deleted every
- * one (`0122-text-panels-deleted`). It stays here because the column's CHECK
- * still allows it, and changing that means rebuilding `panels`.
+ * one (`0122-text-panels-deleted`), and the store's reads hide any an older
+ * release makes after. It stays here because the column's CHECK still allows
+ * it, and changing that means rebuilding `panels`.
  *
  * **A Filter is not one of them, and that is the whole shape of issue 463's
  * store change.** Widening the column's CHECK would mean rebuilding `panels`,
@@ -331,6 +332,15 @@ export const filterGroupingSchema = z.enum(FILTER_GROUPINGS);
 export type FilterGrouping = z.infer<typeof filterGroupingSchema>;
 
 /**
+ * What a field read with `.catch` is described as in the API's own document
+ * (`/v1/openapi.json`), whose generator has no description of its own for a
+ * catch and otherwise refuses to build the document at all.
+ */
+function described(type: string | string[]) {
+  return { type };
+}
+
+/**
  * What a Filter shows: its sets, an Item meeting every row of any one of them,
  * each row met by meeting any one of its conditions ("Let a Filter hold sets of
  * rows joined by or", issue 1737) - and what its Items are grouped under
@@ -347,7 +357,7 @@ export type FilterGrouping = z.infer<typeof filterGroupingSchema>;
  */
 export const panelFilterSchema = z.object({
   sets: z.array(z.array(z.array(filterConditionSchema))).default([]),
-  groupBy: filterGroupingSchema.catch('none'),
+  groupBy: filterGroupingSchema.catch('none').meta(described('string')),
 });
 export type PanelFilter = z.infer<typeof panelFilterSchema>;
 
@@ -572,12 +582,13 @@ export const panelSchema = z.object({
   dashboardId: z.string(),
   name: z.string(),
   /** Permissive read-back field; `.catch` also covers the field being absent (architecture.md §4.4). */
-  kind: panelKindSchema.catch('items'),
+  kind: panelKindSchema.catch('items').meta(described('string')),
   /**
-   * What every Panel carried while Panels of text existed (issue 1932), and
-   * the server no longer sends: accepted and never read, so a Workspace this
-   * device saved before then is still drawn offline. A saved Panel of text is
-   * not, its `kind` being one `.catch` replaces.
+   * What every Panel carried while Panels of text existed ("Dashboards:
+   * Panels of text go unused", issue 1932), and the server no longer sends:
+   * accepted and never read, so a Workspace this device saved before then is
+   * still drawn offline. A saved Panel of text is not, its `kind` being one
+   * `.catch` replaces.
    */
   body: z.string().optional(),
   format: z.string().optional(),
@@ -594,21 +605,21 @@ export const panelSchema = z.object({
    * like `kind`: a copy kept by a browser from before this existed reads as a
    * Panel that is not a Filter rather than as no Panel at all.
    */
-  filter: panelFilterSchema.nullable().catch(null).default(null),
+  filter: panelFilterSchema.nullable().catch(null).meta(described(['object', 'null'])).default(null),
   /**
    * How a Panel of items draws its rows, and null for Manual — the order the
    * filings carry ("Sort a panel of items by the fields you choose", issue
    * 526). Permissive like `filter`: a copy from before this existed, or one it
    * cannot read, is a Panel in the order you set.
    */
-  sort: panelSortSchema.nullable().catch(null).default(null),
+  sort: panelSortSchema.nullable().catch(null).meta(described(['object', 'null'])).default(null),
   /**
    * The narrowest a column of this Panel's rows may be, and null for one list
    * ("Split a wide Panel's rows into columns, at a minimum width set in its
    * settings", issue 1207). Permissive like `sort`: a copy from before this
    * existed, or a width this release has never heard of, reads as one list.
    */
-  columns: panelColumnsSchema.nullable().catch(null).default(null),
+  columns: panelColumnsSchema.nullable().catch(null).meta(described(['string', 'null'])).default(null),
   /**
    * The Panel's colour, drawn on its header and border in the lists, or null
    * for *None* ("Brainstorming: Panels can't be told apart at a glance", issue
@@ -616,7 +627,7 @@ export const panelSchema = z.object({
    * name this release has never heard of, reads as *None*; optional so that a
    * Panel built without one is one.
    */
-  colour: swatchSchema.nullable().catch(null).optional(),
+  colour: swatchSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
   /**
    * The Workspace's stage list this Panel's board draws between To do and Done,
    * or null for none - one In progress column ("Board view: a Panel has no
@@ -624,14 +635,14 @@ export const panelSchema = z.object({
    * same list. Optional and permissive like `colour`: a copy from before this
    * existed has none.
    */
-  stageListId: z.string().nullable().catch(null).optional(),
+  stageListId: z.string().nullable().catch(null).meta(described(['string', 'null'])).optional(),
   /**
    * Whether the Panel is drawn as a list or a board, a column per stage ("Board
    * view: a Panel can only be a list", issue 1896); null is the list every
    * Panel was. Permissive like `columns`: a copy from before this existed, or
    * a value this release has never heard of, reads as the list.
    */
-  view: panelViewSchema.nullable().catch(null).optional(),
+  view: panelViewSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
 });
 export type Panel = z.infer<typeof panelSchema>;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { worthReporting } from '../../../src/http/app.js';
+import app, { worthReporting } from '../../../src/http/app.js';
 
 /**
  * Unit level, because none of this needs a real dependency to be proved.
@@ -32,5 +32,17 @@ describe('Offline', () => {
     it.each(situations)('$situation', ({ aborted, closed, reported }) => {
       expect(worthReporting({ aborted, closed })).toBe(reported);
     });
+  });
+});
+
+/**
+ * Unit level, because building the description reads only the routes' own
+ * schemas; `/v1/openapi.json` answers with exactly this document.
+ */
+describe('Across the app', () => {
+  it('the description of every request the API answers can be built, the refused fields included', () => {
+    const document = app.getOpenAPI31Document({ openapi: '3.1.0', info: { title: 'Cockpit API', version: '0.0.0' } });
+
+    expect(Object.keys(document.paths ?? {})).toContain('/v1/commands/set_panel_settings');
   });
 });

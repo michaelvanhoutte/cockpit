@@ -63,6 +63,16 @@ import { hexColorSchema } from './domain/workspace-themes.js';
 export const ACCOUNT_WIDE = 'account';
 
 /**
+ * A field a command no longer takes: refused with `error` rather than dropped,
+ * since an unknown key is dropped in silence. Described to the API's own
+ * document (`/v1/openapi.json`) as accepting nothing, since its generator has
+ * no description of its own for a field that can never be given.
+ */
+function refusedField(error: string, wasA: 'string' | 'boolean') {
+  return z.never({ error }).meta({ type: wasA, not: {}, description: error }).optional();
+}
+
+/**
  * Mutations are commands, not object PUTs (architecture.md, "Mutations are
  * commands, not object PUTs"). Every command carries a client-generated command
  * ID (idempotent retries) and the client timestamp (last-write-wins conflict
@@ -203,13 +213,13 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     /** A Panel of items only. */
     neverPropose: z.boolean().optional(),
     /**
-     * Read-only and Show formatting, which only a Panel of text had (issue
-     * 1932). Refused rather than stripped, so a tab still on an older release
-     * gets its change back with a reason instead of a save that quietly did
-     * less than it showed.
+     * Read-only and Show formatting, which only a Panel of text had
+     * ("Dashboards: Panels of text go unused", issue 1932). Refused rather
+     * than stripped, so a tab still on an older release gets its change back
+     * with a reason instead of a save that quietly did less than it showed.
      */
-    readOnly: z.never().optional(),
-    format: z.never().optional(),
+    readOnly: refusedField('a Panel no longer has a Read-only setting', 'boolean'),
+    format: refusedField('a Panel no longer has a Show formatting setting', 'string'),
     /** A Panel of items or a Filter; null is one list. */
     columns: panelColumnsSchema.nullable().optional(),
     /** A Panel of items or a Filter; null is the list ("Board view: a Panel can only be a list", issue 1896). */
@@ -432,7 +442,7 @@ export const captureItemSchema = commandEnvelopeSchema.extend({
    * front door", issue 1067). Named only so a client still sending one is
    * refused - an unknown key is dropped, which would accept it in silence.
    */
-  typeId: z.never({ error: 'a capture is not given a type' }).optional(),
+  typeId: refusedField('a capture is not given a type', 'string'),
 });
 export type CaptureItemCommand = z.infer<typeof captureItemSchema>;
 

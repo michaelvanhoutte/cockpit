@@ -199,7 +199,8 @@ function MoveToPicker({
       ? `“${moving.title}”`
       : `${moving.several} ${moving.several === 1 ? 'item' : 'items'}`;
   // **Only the panels that take items**, which is every panel except a
-  // Filter: an item filed onto one would leave the Inbox and be drawn nowhere.
+  // Filter: nothing is filed onto a Filter, which gathers what is filed
+  // elsewhere.
   // Filtered once, here, so the tree below and the recent list above it cannot
   // come to disagree - and so the three call sites that hand this its panels
   // cannot each forget separately.

@@ -2547,7 +2547,10 @@ const PANEL_VIEW: Change = {
  * - **Running a second time:** it does not, once recorded; and over an account
  *   already done it finds no live text Panel and changes nothing.
  * - **Rolled back after it has run:** an older release skips tombstoned Panels,
- *   so it draws each Dashboard without them, and nothing brings them back.
+ *   so it draws each Dashboard without them, and nothing brings them back. A
+ *   Panel of text made on that release is never deleted, since this change is
+ *   recorded and does not run again: every read hides it (`panelIsLive`,
+ *   repo.ts), so it is drawn nowhere and nothing can be filed onto it.
  * - **A backup restored from before it:** the restore replays the recorded
  *   changes, so this one applies the next time the account is opened.
  */

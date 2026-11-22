@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import { splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { panelKindSchema, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, Item, PanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
@@ -622,9 +622,10 @@ export function panelTheChangeIsAbout(
 /**
  * The Panel a routing proposal names, checked exactly as strictly as a
  * person's own filing is - the Workspace live, the Panel live, its dashboard
- * live and in that Workspace, and holding items rather than text - except
- * that failing any of it answers `null` rather than throwing, and that a Panel
- * flagged Never propose fails it too, though a person may still file there.
+ * live and in that Workspace, and a Panel of items rather than a Filter -
+ * except that failing any of it answers `null` rather than throwing, and that
+ * a Panel flagged Never propose fails it too, though a person may still file
+ * there.
  *
  * **Never trust a panel id back** ("Propose where a captured note belongs,
  * without filing it there", issue 298): the model chooses among the ids it
@@ -1545,6 +1546,12 @@ export function runCommand<N extends CommandName>(
     }
     case 'add_panel': {
       const cmd = payload as CommandPayload<'add_panel'>;
+      // Refused here as well as on the request, since a Worker still on an
+      // older release forwards a Panel of text unchecked, and no read would
+      // ever show it (`panelIsLive`, repo.ts).
+      if (!panelKindSchema.safeParse(cmd.kind).success) {
+        throw new PanelHoldsSomethingElseError(`a Panel of ${String(cmd.kind)} can no longer be made`);
+      }
       const dashboard = dashboardTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.dashboardId);
       // Scoped to this dashboard, which is one level further down than a
       // dashboard name: two dashboards of one workspace may each have a

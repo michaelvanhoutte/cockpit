@@ -465,7 +465,8 @@ export const panels = sqliteTable(
      * What the panel is made of: the items filed into it. Written when the
      * panel is made and never again, which is what `panelKindSchema` in the
      * contract says and why no command updates it. `text` is on tombstoned
-     * rows only (`0122-text-panels-deleted`).
+     * rows (`0122-text-panels-deleted`), and on any an older release made
+     * since, which no read treats as live (`panelIsLive`, repo.ts).
      *
      * **A Filter is stored as `items` here**, and is told apart by
      * `filter_conditions` below rather than by a third value: see
