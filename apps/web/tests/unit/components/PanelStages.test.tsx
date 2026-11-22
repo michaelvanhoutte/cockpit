@@ -53,6 +53,8 @@ function ask(panel: Panel, panels: Panel[], lists: StageList[] = [JOBS_LIST, LEA
   render(
     <PanelSettingsQuestion panel={panel} open onSave={onSave} onCancel={vi.fn()} panelsInWorkspace={panels} stageLists={lists} />,
   );
+  // The form opens on its first tab, so Stages is switched to; a panel of text has none.
+  if (panel.kind !== 'text') fireEvent.click(screen.getByRole('tab', { name: 'Stages' }));
   const stagesSection = () => screen.getByRole('region', { name: 'Stages' });
   const stageNames = () =>
     within(within(stagesSection()).getByRole('list', { name: 'Stages in order' }))
@@ -297,7 +299,7 @@ describe('Panels', () => {
       if (type) await user.keyboard(type);
 
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(screen.getByText(says)).toBeVisible();
+      expect(screen.getByText(`Stages: ${says}`)).toBeVisible();
       expect(onSave).not.toHaveBeenCalled();
     });
 
@@ -308,7 +310,7 @@ describe('Panels', () => {
       fireEvent.change(screen.getByRole('textbox', { name: 'Stage 1' }), { target: { value: 'Applied\tInterview' } });
 
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(screen.getByText('A stage name can’t hold tabs or line breaks.')).toBeVisible();
+      expect(screen.getByText('Stages: A stage name can’t hold tabs or line breaks.')).toBeVisible();
       expect(onSave).not.toHaveBeenCalled();
     });
 

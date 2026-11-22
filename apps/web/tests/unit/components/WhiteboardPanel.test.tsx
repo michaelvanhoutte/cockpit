@@ -54,8 +54,6 @@ function showPlan(width: number) {
       canMoveToAnotherDashboard
       onMoveToAnotherDashboard={() => {}}
       onFilter={() => {}}
-      onSort={() => {}}
-      onColour={() => {}}
       contents={{
         items: [],
         filings: [],
@@ -94,7 +92,7 @@ describe('Whiteboard', () => {
       await user.click(within(plan).getByRole('button', { name: 'Actions for Plan' }));
 
       const offered = (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent);
-      expect(offered).toEqual(['Open', 'Settings…', 'Colour…', 'Move to another dashboard', 'Delete']);
+      expect(offered).toEqual(['Open', 'Settings…', 'Move to another dashboard', 'Delete']);
     });
   });
 

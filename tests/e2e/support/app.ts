@@ -787,10 +787,16 @@ export async function openPanelSettings(
   page: Page,
   panelName: string,
   isMobile: boolean,
+  /** The tab to switch to, where it is not the first: the form opens on that every time. */
+  tab?: string,
 ): Promise<Locator> {
   await choosePanelAction(page, panelName, 'Settings…', isMobile);
   const form = page.getByRole('dialog', { name: 'Panel settings' });
   await expect(form).toBeVisible();
+  if (tab) {
+    await press(form.getByRole('tab', { name: tab }), isMobile);
+    await expect(form.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
+  }
   return form;
 }
 

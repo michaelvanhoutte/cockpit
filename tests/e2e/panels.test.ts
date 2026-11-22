@@ -917,8 +917,7 @@ test.describe('Panels', () => {
 
       // Sorted, a row is dragged to no new place in it.
       const sorted = answerTo(page, 'set_panel_sort');
-      await choosePanelAction(page, panel, 'Sort…', isMobile);
-      const question = page.getByRole('dialog');
+      const question = await openPanelSettings(page, panel, isMobile, 'Sort');
       await press(question.getByText('Sorted', { exact: true }), isMobile);
       await press(question.getByRole('button', { name: '+ Sort by…' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Title' }), isMobile);
@@ -1655,7 +1654,7 @@ test.describe('Panels', () => {
       // settings in one Panel settings form", issue 1206).
       const renamed = uniqueTitle(panel);
       const answered = answerTo(page, 'set_panel_settings');
-      const form = await openPanelSettings(page, panel, isMobile);
+      const form = await openPanelSettings(page, panel, isMobile, 'Inbox');
       await form.getByRole('textbox', { name: 'Name' }).fill(renamed);
       // The box names the Panel as it is now typed.
       await form.getByRole('checkbox', { name: `Suggest ${renamed} for new items in the Inbox` }).uncheck();
@@ -2167,7 +2166,7 @@ test.describe('Panels', () => {
     });
   });
 
-  test.describe('a Panel’s colour is chosen from its menu and shows as its header and border, and nowhere else', () => {
+  test.describe('a Panel’s colour is chosen in its settings and shows as its header and border, and nowhere else', () => {
     test('paints that Panel’s header and border, leaves its rows and the other Panel as they were, keeps it through a reload, and None takes it away', async ({ page, isMobile }) => {
       const [coloured, plain] = [uniqueTitle('Falcon'), uniqueTitle('Reading')];
       const [onColoured, onPlain] = [uniqueTitle('Answer Tom'), uniqueTitle('Book the dentist')];
@@ -2194,8 +2193,13 @@ test.describe('Panels', () => {
       const before = await look(coloured, onColoured);
       const untouched = await look(plain, onPlain);
 
-      await choosePanelAction(page, coloured, 'Colour…', isMobile);
-      await press(page.getByRole('radio', { name: 'Rose' }), isMobile);
+      const picking = await openPanelSettings(page, coloured, isMobile, 'Colour');
+      await press(picking.getByRole('radio', { name: 'Rose' }), isMobile);
+      // Picked, not yet applied: the form is the question, and Save is the answer.
+      expect((await look(coloured, onColoured)).header).toBe(before.header);
+      const colourSet = answerTo(page, 'set_panel_colour');
+      await press(picking.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await colourSet).status()).toBe(200);
       await expect.poll(async () => (await look(coloured, onColoured)).header).not.toBe(before.header);
 
       const painted = await look(coloured, onColoured);
@@ -2209,10 +2213,129 @@ test.describe('Panels', () => {
       await openDashboard(page, name, isMobile);
       await expect.poll(() => look(coloured, onColoured)).toEqual(painted);
 
-      await choosePanelAction(page, coloured, 'Colour…', isMobile);
-      await expect(page.getByRole('radio', { name: 'Rose' })).toBeChecked();
-      await press(page.getByRole('radio', { name: 'None' }), isMobile);
+      const clearing = await openPanelSettings(page, coloured, isMobile, 'Colour');
+      await expect(clearing.getByRole('radio', { name: 'Rose' })).toBeChecked();
+      await press(clearing.getByRole('radio', { name: 'None' }), isMobile);
+      await press(clearing.getByRole('button', { name: 'Save' }), isMobile);
       await expect.poll(() => look(coloured, onColoured)).toEqual(before);
+    });
+  });
+
+  /**
+   * "Panel settings: one form for how a Panel looks, sorts, colours and stages"
+   * (issue 1927). What each tab sends is F1 (PanelBoard.test.tsx); this is the
+   * one path through the form, the change queue and the store, and the heights,
+   * which only a browser has.
+   */
+  test.describe('a sort and a colour chosen in the Panel settings form show on the Panel and survive a reload', () => {
+    test('sorts the rows by Title and paints the header and border in one Save, both held after a reload', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const titles = [uniqueTitle('Renew'), uniqueTitle('Answer'), uniqueTitle('Chase')];
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, titles);
+      });
+      const sortedByTitle = [...titles].sort();
+      await expect.poll(() => itemsOn(page, panel)).toEqual(titles);
+      const headerOf = () =>
+        page.getByRole('region', { name: panel }).locator('header').evaluate((header) => getComputedStyle(header).backgroundColor);
+      const before = await headerOf();
+
+      const form = await openPanelSettings(page, panel, isMobile, 'Sort');
+      await press(form.getByText('Sorted', { exact: true }), isMobile);
+      await press(form.getByRole('button', { name: '+ Sort by…' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Title' }), isMobile);
+      await press(form.getByRole('tab', { name: 'Colour' }), isMobile);
+      await press(form.getByRole('radio', { name: 'Rose' }), isMobile);
+      const [sorted, coloured] = [answerTo(page, 'set_panel_sort'), answerTo(page, 'set_panel_colour')];
+      await press(form.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await sorted).status()).toBe(200);
+      expect((await coloured).status()).toBe(200);
+
+      await expect.poll(() => itemsOn(page, panel)).toEqual(sortedByTitle);
+      await expect.poll(headerOf).not.toBe(before);
+      const painted = await headerOf();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect.poll(() => itemsOn(page, panel)).toEqual(sortedByTitle);
+      await expect.poll(headerOf).toBe(painted);
+
+      // None takes the colour away, and it stays away.
+      const clearing = await openPanelSettings(page, panel, isMobile, 'Colour');
+      await expect(clearing.getByRole('radio', { name: 'Rose' })).toBeChecked();
+      await press(clearing.getByRole('radio', { name: 'None' }), isMobile);
+      await press(clearing.getByRole('button', { name: 'Save' }), isMobile);
+      await expect.poll(headerOf).toBe(before);
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect.poll(headerOf).toBe(before);
+    });
+  });
+
+  test.describe('the Panel settings form keeps one height on every tab, and only a phone ever scrolls it', () => {
+    /** How far the form's own content runs past what it shows. */
+    const hidden = (form: Locator) => form.evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight);
+
+    test('keeps Cancel and Save where they are across every tab, with no scrolling of the form on a desk', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone may scroll the form, which the walk below proves');
+      const panel = uniqueTitle('Falcon');
+      await ownDashboard(page, isMobile, [panel]);
+
+      const form = await openPanelSettings(page, panel, isMobile);
+      const cancel = form.getByRole('button', { name: 'Cancel' });
+      const save = form.getByRole('button', { name: 'Save' });
+      const [cancelAt, saveAt] = [(await cancel.boundingBox())!, (await save.boundingBox())!];
+      for (const tab of ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox']) {
+        await press(form.getByRole('tab', { name: tab }), isMobile);
+        await expect(form.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
+        expect(await cancel.boundingBox()).toEqual(cancelAt);
+        expect(await save.boundingBox()).toEqual(saveAt);
+        expect(await hidden(form)).toBeLessThanOrEqual(0);
+      }
+      // Sorted, with its rows, and a stage list of its own, still within the one height.
+      await press(form.getByRole('tab', { name: 'Sort' }), isMobile);
+      await press(form.getByText('Sorted', { exact: true }), isMobile);
+      for (const field of ['Title', 'Priority']) {
+        await press(form.getByRole('button', { name: /^\+ (Sort|Then) by…$/ }), isMobile);
+        await press(page.getByRole('menuitem', { name: field }), isMobile);
+      }
+      expect(await save.boundingBox()).toEqual(saveAt);
+      expect(await hidden(form)).toBeLessThanOrEqual(0);
+    });
+
+    test('scrolls a list of twenty stages inside its own box, the form still, and the last stage can be reached', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone may scroll the form, which the walk below proves');
+      const panel = uniqueTitle('Job search');
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        const stages = Array.from({ length: 20 }, (_, at) => ({ id: randomUUID(), name: `Stage number ${at + 1}` }));
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[0]!.id, stages: { use: 'own', listId: randomUUID(), stages } });
+      });
+
+      const form = await openPanelSettings(page, panel, isMobile, 'Stages');
+      const save = form.getByRole('button', { name: 'Save' });
+      expect(await hidden(form)).toBeLessThanOrEqual(0);
+      const list = form.getByRole('list', { name: 'Stages in order' });
+      expect(await list.evaluate((box) => box.scrollHeight > box.clientHeight)).toBe(true);
+      const last = form.getByRole('textbox', { name: 'Stage 20' });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport();
+      expect(await hidden(form)).toBeLessThanOrEqual(0);
+      await expect(save).toBeInViewport();
+    });
+
+    test('lets a phone scroll the form to Save when its tallest tab does not fit', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk shows the whole form');
+      const panel = uniqueTitle('Job search');
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        const stages = Array.from({ length: 20 }, (_, at) => ({ id: randomUUID(), name: `Stage number ${at + 1}` }));
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[0]!.id, stages: { use: 'own', listId: randomUUID(), stages } });
+      });
+
+      const form = await openPanelSettings(page, panel, isMobile);
+      const save = form.getByRole('button', { name: 'Save' });
+      await save.scrollIntoViewIfNeeded();
+      await expect(save).toBeInViewport();
+      await expectNoSidewaysScroll(page);
     });
   });
 
@@ -2227,7 +2350,7 @@ test.describe('Panels', () => {
       const [jobs, recruiters] = [uniqueTitle('Job search'), uniqueTitle('Recruiters')];
       const name = await ownDashboard(page, isMobile, [jobs, recruiters]);
 
-      const own = await openPanelSettings(page, jobs, isMobile);
+      const own = await openPanelSettings(page, jobs, isMobile, 'Stages');
       await press(own.getByRole('radio', { name: 'Its own stages' }), isMobile);
       for (const stage of ['Applied', 'Interview']) {
         await press(own.getByRole('button', { name: '+ Add a stage' }), isMobile);
@@ -2237,7 +2360,7 @@ test.describe('Panels', () => {
       await press(own.getByRole('button', { name: 'Save' }), isMobile);
       expect((await saved).status()).toBe(200);
 
-      const linking = await openPanelSettings(page, recruiters, isMobile);
+      const linking = await openPanelSettings(page, recruiters, isMobile, 'Stages');
       await linking.getByRole('combobox', { name: 'Same stages as' }).selectOption({ label: jobs });
       const shown = linking.getByRole('list', { name: 'Stages in order' }).getByRole('textbox');
       await expect.poll(() => shown.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value))).toEqual(['Applied', 'Interview']);
@@ -2248,7 +2371,7 @@ test.describe('Panels', () => {
 
       await page.reload();
       await openDashboard(page, name, isMobile);
-      const reopened = await openPanelSettings(page, jobs, isMobile);
+      const reopened = await openPanelSettings(page, jobs, isMobile, 'Stages');
       await expect(reopened.getByRole('radio', { name: 'Same as' })).toBeChecked();
       await expect(reopened.getByText(/Also used by/)).toHaveText(`Also used by ${recruiters} · editing here changes both.`);
       await expectNoSidewaysScroll(page);

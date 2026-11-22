@@ -495,7 +495,7 @@ export function panelFilterAsStored(
 
 /**
  * What a Panel of items can be sorted by ("Sort a panel of items by the fields
- * you choose", issue 526), in the order the Sort question offers them.
+ * you choose", issue 526), in the order Panel settings' Sort tab offers them.
  */
 export const SORT_FIELDS = ['title', 'priority', 'createdAt', 'dueDate'] as const;
 export const sortFieldSchema = z.enum(SORT_FIELDS);
