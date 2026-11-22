@@ -304,6 +304,11 @@ export function pickedNow(scope: string): ReadonlySet<string> {
   return selectionIn(held, scope).picked;
 }
 
+/** The whole selection `scope` holds right now, read outside a render - by the Dashboard holding a row in place as its width changes. */
+export function selectionNow(scope: string): Selection {
+  return selectionIn(held, scope);
+}
+
 /** Changes what `scope` holds; see `afterUpdating`. */
 export function updateSelection(scope: string, update: (was: Selection) => Selection) {
   set(afterUpdating(held, scope, update));
