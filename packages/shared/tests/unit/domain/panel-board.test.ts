@@ -152,6 +152,13 @@ describe('Panels', () => {
       { parentId: 'parent', childId: 'other', position: 1 },
     ];
 
+    it('draws an open child inside a finished parent’s card in Done, never as a card of its own', () => {
+      const done = finishedAgo('done-parent', 3);
+      const columns = board({ rows: [item('open-kid')], finished: [done], children: [{ parentId: 'done-parent', childId: 'open-kid', position: 0 }] });
+      expect(placed(columns)).toMatchObject({ 'To do': [], Done: ['done-parent'] });
+      expect(columns.find((column) => column.name === 'Done')!.cards[0]!.children.map((child) => child.id)).toEqual(['open-kid']);
+    });
+
     it('draws a child filed on the Panel inside its parent’s card, never as a card of its own', () => {
       const columns = board({ rows, children });
       expect(placed(columns)).toMatchObject({ 'To do': [], Interview: ['parent'] });

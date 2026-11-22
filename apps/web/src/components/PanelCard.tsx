@@ -1,10 +1,12 @@
-import { Suspense, lazy, useRef } from 'react';
+import { Component, Suspense, lazy, useRef } from 'react';
+import type { ReactNode } from 'react';
 import {
   NO_CONDITIONS,
   panelGathers,
   panelHoldsText,
   panelIsBoard,
   panelTakesItems,
+  type PanelContents,
   type PanelView,
   type Dashboard,
   type Item,
@@ -30,6 +32,23 @@ import {
 
 /** A Panel switched to a board, fetched only once one is drawn so a list's first paint never carries it ("Board view: a Panel can only be a list", issue 1896). */
 const StageBoard = lazy(() => import('./StageBoard'));
+
+/**
+ * What a board does when its chunk does not arrive (a tab left open across a
+ * deploy, or no connection): the list stands in, so the one chunk that failed
+ * does not take the whole Dashboard down with it.
+ */
+class WhateverTheBoardDoes extends Component<{ children: ReactNode; fallback: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+
+  render() {
+    return this.state.broken ? this.props.fallback : this.props.children;
+  }
+}
 
 /**
  * One panel on a dashboard: a titled box you can move, resize and rename in
@@ -137,8 +156,8 @@ export interface PanelCardProps {
    * text, which has no rows to draw either way.
    */
   onView?: (view: PanelView) => void;
-  /** What a board's Done holds: finished in the last day, narrowed as `items` is (`finishedRows`). */
-  finished?: readonly Item[];
+  /** What a board's Done is worked out from, which the board itself reads (`finishedRows`); only a board uses it. */
+  contents: PanelContents;
   /**
    * That this is the panel in the air, so it can say so. The board knows
    * which one it is; the card is what draws it.
@@ -190,7 +209,7 @@ export function PanelCard({
   onSort,
   onColour,
   onView,
-  finished = [],
+  contents,
   lifted,
   collapsed = false,
   onPickUp,
@@ -307,7 +326,8 @@ export function PanelCard({
                   {
                     label: 'Select all',
                     keepsFocus: true,
-                    unavailable: items.length === 0 ? 'This panel has no items' : undefined,
+                    // A board's cards are not rows a list reports, so none is picked from it.
+                    unavailable: board ? 'Show this panel as a list to select its items' : items.length === 0 ? 'This panel has no items' : undefined,
                     onSelect: () =>
                       pickAll(
                         dashboardScope(panel.dashboardId),
@@ -333,7 +353,7 @@ export function PanelCard({
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
             // Not on a Panel of text, which has no rows.
             ...(panelTakesItems(panel) || filter ? [{ label: 'Sort…', onSelect: onSort }] : []),
-            // The other way to draw it, for a keyboard and where the header has no room for the switch (issue 1896).
+            // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
               ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
               : []),
@@ -626,7 +646,7 @@ export function PanelCard({
                   className="absolute top-1/2 right-2 -translate-y-1/2"
                 />
                 {/* The list/board switch, saved on the Panel and the same on every
-                    device (issue 1896): beside the +, positioned the same way for
+                    device ("Board view: a Panel can only be a list", issue 1896): beside the +, positioned the same way for
                     the same reason, and gone where the count goes. Its keys are
                     kept off the header, whose Enter and Space open the menu; the
                     menu's *Show as board* is the way in where it is hidden. */}
@@ -640,7 +660,7 @@ export function PanelCard({
                       <button
                         key={view}
                         type="button"
-                        aria-label={view === 'list' ? 'List' : 'Board'}
+                        aria-label={`Show ${panel.name} as a ${view}`}
                         aria-pressed={board === (view === 'board')}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
@@ -714,17 +734,19 @@ export function PanelCard({
           <PanelText panel={panel} workspaceId={workspaceId} />
         ) : (
           board ? (
-            <Suspense fallback={list}>
-              <StageBoard
-                panel={panel}
-                workspaceId={workspaceId}
-                rows={items}
-                sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
-                gathered={filter !== null}
-                finished={finished}
-                asList={list}
-              />
-            </Suspense>
+            <WhateverTheBoardDoes fallback={list}>
+              <Suspense fallback={list}>
+                <StageBoard
+                  panel={panel}
+                  workspaceId={workspaceId}
+                  rows={items}
+                  sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+                  gathered={filter !== null}
+                  contents={contents}
+                  asList={list}
+                />
+              </Suspense>
+            </WhateverTheBoardDoes>
           ) : (
             list
           )

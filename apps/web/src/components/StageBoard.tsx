@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+  DONE_COLUMN_MS,
   boardColumns,
   doneOfHeld,
   holdsItems,
+  finishedRows,
   isWaiting,
   itemLabel,
   itemStatus,
@@ -11,7 +13,7 @@ import {
   pickForColumn,
   uuidv7,
 } from '@cockpit/shared';
-import type { BoardCard, BoardColumn, Item, Panel, StatusState } from '@cockpit/shared';
+import type { BoardCard, BoardColumn, Item, Panel, PanelContents, StatusState } from '@cockpit/shared';
 import { useLatestSnapshot, useSendCommand, whyNotDone } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import { deviceTimeZone } from '../deviceTimeZone';
@@ -67,7 +69,7 @@ export default function StageBoard({
   rows,
   sorted,
   gathered,
-  finished,
+  contents,
   asList,
 }: {
   panel: Panel;
@@ -78,8 +80,12 @@ export default function StageBoard({
   sorted: boolean;
   /** That the Panel gathers what is filed elsewhere (a Filter), where nothing is reordered. */
   gathered: boolean;
-  /** What was finished in the last day that the Panel would show, narrowed as `rows` is (`finishedRows`). */
-  finished: readonly Item[];
+  /**
+   * What the Panel's contents are worked out from, which Done is read from
+   * (`finishedRows`) here rather than by the Dashboard, so that the Dashboard's
+   * own code never carries what only a board needs.
+   */
+  contents: PanelContents;
   /** The Panel drawn as a list, for a width the columns do not fit. */
   asList: ReactNode;
 }) {
@@ -90,6 +96,8 @@ export default function StageBoard({
   const offerToUndo = useUndo();
   const [over, setOver] = useState<{ key: string; at: number | null } | null>(null);
   const now = Date.now();
+  /** What was finished in the last day that the Panel would show, narrowed as `rows` is. */
+  const finished = finishedRows(panel, contents, now, DONE_COLUMN_MS);
 
   const columns = boardColumns({
     panel,
@@ -125,6 +133,8 @@ export default function StageBoard({
     };
     const writes = fieldWrites('status', envelopeFor(item.id), pick, from, deviceTimeZone() ?? 'UTC');
     if (writes.length === 0) return;
+    // Done ends the open run on the server; the Undo names it, to have it back.
+    const endedRunId = column.kind === 'done' ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
     const sent = writes.map((write) => send(write.command));
     const answered = Promise.all(sent);
     answered.catch((failure: unknown) =>
@@ -138,7 +148,14 @@ export default function StageBoard({
         undo: () =>
           send({
             name: 'set_done',
-            payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, done: false },
+            payload: {
+              commandId: uuidv7(),
+              issuedAt: new Date().toISOString(),
+              workspaceId,
+              itemId: item.id,
+              done: false,
+              ...(endedRunId && { reopensRunId: endedRunId }),
+            },
           }),
       });
     }
@@ -181,6 +198,16 @@ export default function StageBoard({
     return middles.filter((middle) => y > middle).length;
   };
 
+  /**
+   * The gap the landing line is drawn in before the card at `at`, counted as
+   * `gapIn` counts, without the card in the air; -1 for the card in the air.
+   */
+  const gapBefore = (column: BoardColumn, at: number): number => {
+    const air = column.cards.findIndex((card) => card.item.id === inTheAir?.itemId);
+    if (air === at) return -1;
+    return air !== -1 && at > air ? at - 1 : at;
+  };
+
   const dropOn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
     const carried = inTheAir;
     inTheAir = null;
@@ -191,7 +218,7 @@ export default function StageBoard({
     const item = home?.cards.find((card) => card.item.id === carried.itemId)?.item;
     if (!home || !item) return;
     if (home.key !== column.key) return moveTo(item, column);
-    if (!reorderable) return;
+    if (!reorderable || column.kind === 'done') return;
     void reorder(item, column, gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, item.id));
   };
 
@@ -201,7 +228,7 @@ export default function StageBoard({
     event.dataTransfer.dropEffect = 'move';
     const within = column.cards.some((card) => card.item.id === inTheAir!.itemId);
     const at =
-      within && reorderable
+      within && reorderable && column.kind !== 'done'
         ? gapIn(event.currentTarget.querySelector<HTMLElement>('[data-cards]') ?? event.currentTarget, event.clientY, inTheAir.itemId)
         : null;
     if (over?.key !== column.key || over.at !== at) setOver({ key: column.key, at });
@@ -242,7 +269,7 @@ export default function StageBoard({
                     card={card}
                     panelId={panel.id}
                     done={column.kind === 'done'}
-                    lineAbove={over?.key === column.key && over.at === at}
+                    lineAbove={over?.key === column.key && over.at === gapBefore(column, at)}
                     onDragEnd={() => {
                       inTheAir = null;
                       setOver(null);
@@ -288,7 +315,6 @@ function Card({
   const deadline = deadlineOf(item.dueDate, Date.now());
   const dueText = dueDateLabel(item.dueDate);
   const holds = holdsItems(item);
-  const dragging = useRef(false);
   return (
     <>
       {lineAbove && <li aria-hidden="true" className="-mb-1 h-0.5 shrink-0 rounded bg-accent" />}
@@ -296,14 +322,12 @@ function Card({
         data-card={item.id}
         draggable
         onDragStart={(event) => {
-          dragging.current = true;
           inTheAir = { itemId: item.id, panelId };
           event.dataTransfer.setData(CARD_BEING_DRAGGED, item.id);
           event.dataTransfer.setData('text/plain', itemLabel(item));
           event.dataTransfer.effectAllowed = 'move';
         }}
         onDragEnd={() => {
-          dragging.current = false;
           onDragEnd();
         }}
         className={`flex cursor-grab flex-col gap-1.5 rounded-md bg-surface px-2.5 py-2 shadow-sm ring-1 ring-shade/10 ${done ? 'opacity-70' : ''}`}
@@ -316,14 +340,14 @@ function Card({
         >
           {itemLabel(item)}
         </button>
-        {(isWaiting(item) || dueText) && (
+        {(isWaiting(item) || (dueText && !done)) && (
           <div className="flex flex-wrap items-center gap-1">
             {isWaiting(item) && item.waitingSince && (
               <span className="rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
                 Waiting since {momentWeekdayDayLabel(item.waitingSince)}
               </span>
             )}
-            {dueText && (
+            {dueText && !done && (
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${deadline ? DEADLINE_PILLS[deadline.level] : 'border border-due text-due-ink'}`}
               >

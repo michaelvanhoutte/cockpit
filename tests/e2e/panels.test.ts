@@ -2323,7 +2323,7 @@ test.describe('Panels', () => {
       const card = (inColumn: string) => column(inColumn).getByRole('button', { name: title });
 
       const switched = answerTo(page, 'set_panel_settings');
-      await region.getByRole('button', { name: 'Board', exact: true }).click();
+      await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
       expect((await switched).status()).toBe(200);
       await expect(column('To do')).toBeVisible();
       await expect(column('Interview')).toBeVisible();

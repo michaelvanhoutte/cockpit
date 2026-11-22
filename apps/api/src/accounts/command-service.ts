@@ -1743,7 +1743,7 @@ export function runCommand<N extends CommandName>(
       if (cmd.columns !== undefined && panelHoldsText(panel)) {
         throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to split into columns`);
       }
-      // Likewise a view: a Panel of text has no rows to draw as columns (issue 1896).
+      // Likewise a view: a Panel of text has no rows to draw as columns ("Board view: a Panel can only be a list", issue 1896).
       if (cmd.view !== undefined && panelHoldsText(panel)) {
         throw new PanelHoldsSomethingElseError(`${panel.name} holds text, so it has no rows to draw as a board`);
       }

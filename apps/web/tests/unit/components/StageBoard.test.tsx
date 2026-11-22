@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ChildRow, Filing, Item, Panel, WorkspaceSnapshot } from '@cockpit/shared';
+import { NO_DASHBOARD_FILTER, type AgentRun, type ChildRow, type Filing, type Item, type Panel, type PanelContents, type WorkspaceSnapshot } from '@cockpit/shared';
 import StageBoard from '../../../src/components/StageBoard';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -22,6 +22,7 @@ const held = vi.hoisted(() => ({
   filings: [] as Filing[],
   children: [] as ChildRow[],
   panels: [] as Panel[],
+  runs: [] as AgentRun[],
   send: vi.fn((_args?: unknown) => Promise.resolve({ ok: true, applied: true })),
   /** What the measured width of the board is, where a test has one to say. */
   width: null as number | null,
@@ -53,7 +54,7 @@ vi.mock('../../../src/api/queries', async () => {
           ],
         },
       ],
-      agentRuns: [],
+      agentRuns: held.runs,
       generatedAt: '2026-11-22T09:00:00.000Z',
     }) as unknown as WorkspaceSnapshot;
   return {
@@ -92,6 +93,18 @@ const LOOSE = anItem('loose', 'Wingtip', { startedAt: '2026-11-20T09:00:00.000Z'
 
 const fileOn = (...ids: string[]): Filing[] => ids.map((itemId, position) => ({ itemId, panelId: 'jobs-panel', position }) as Filing);
 
+/** What a board's Done is worked out from: the Items it was handed, filed on the Panel, as the Dashboard would hold them. */
+const contentsOf = (panel: Panel, items: Item[]): PanelContents => ({
+  items,
+  filings: items.map((one, position) => ({ itemId: one.id, panelId: panel.id, position }) as Filing),
+  panelsInWorkspace: [panel],
+  dashboards: [],
+  filter: NO_DASHBOARD_FILTER,
+  withAttachments: new Set(),
+  withRun: new Set(),
+  today: '2026-11-22',
+});
+
 const dataTransfer = () => ({ types: ['application/x-cockpit-card'], setData: vi.fn(), getData: () => '', dropEffect: '', effectAllowed: '' });
 
 async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; drawn?: boolean } = {}) {
@@ -109,7 +122,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           rows={rows}
           sorted={over.sorted ?? false}
           gathered={over.gathered ?? false}
-          finished={over.finished ?? []}
+          contents={contentsOf(JOBS_PANEL, [...rows, ...(over.finished ?? [])])}
           asList={<p>the list</p>}
         />
       </UndoWhatJustHappened>
@@ -138,9 +151,16 @@ const sent = () => held.send.mock.calls.map(([args]) => args as { name: string; 
 beforeEach(() => {
   held.send.mockClear();
   held.width = null;
+  held.runs = [];
+  // The board's own clock, so what was finished "in the last day" is the same on every run.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-22T09:00:00.000Z'));
   foldEveryParent();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('Panels', () => {
   describe('a board card shows the Item’s title, wait, due date and children', () => {
@@ -176,6 +196,12 @@ describe('Panels', () => {
       expect(within(column('Done')).getByText('Litware')).toBeTruthy();
     });
 
+    it('draws no due pill on a finished card, which has nothing left to be late for', async () => {
+      await showBoard({ finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z', dueDate: '2026-11-01' })] });
+
+      expect(within(column('Done')).queryByText(/overdue|due/i)).toBeNull();
+    });
+
     it('says what a card in Unsupported has instead of a column', async () => {
       await showBoard({ rows: [LOOSE] });
 
@@ -204,7 +230,7 @@ describe('Panels', () => {
       render(
         <QueryClientProvider client={new QueryClient()}>
           <UndoWhatJustHappened>
-            <StageBoard panel={plain} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered={false} finished={[]} asList={null} />
+            <StageBoard panel={plain} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered={false} contents={contentsOf(plain, [NORTHWIND])} asList={null} />
           </UndoWhatJustHappened>
         </QueryClientProvider>,
       );
@@ -221,6 +247,16 @@ describe('Panels', () => {
       await drag('Northwind', 'Unsupported');
 
       expect(sent()).toEqual([]);
+    });
+
+    it('names the agent run Done ended in the Undo, so it comes back with the Item', async () => {
+      held.runs = [{ id: 'run-1', itemId: 'acme' } as AgentRun];
+      await showBoard();
+
+      await drag('Acme', 'Done');
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+      expect(sent().at(-1)).toMatchObject({ name: 'set_done', payload: { itemId: 'acme', done: false, reopensRunId: 'run-1' } });
     });
 
     it('keeps a wait when the card moves, because the commands it sends never end one', async () => {
@@ -250,6 +286,40 @@ describe('Panels', () => {
       await waitFor(() => expect(sent()).toHaveLength(1));
 
       expect(sent()[0]).toMatchObject({ name: 'add_item_to_panel', payload: { itemId: 'a', panelId: 'jobs-panel', order: ['b', 'a'] } });
+    });
+
+    it('draws the landing line where the card will land, whichever way it is dragged', async () => {
+      const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+      await showBoard({ rows: three });
+      // jsdom has no layout: the cards are put 100 apart, so a pointer at 150 is between the second and third.
+      three.forEach((one, at) => {
+        screen.getByRole('button', { name: one.title }).closest('li')!.getBoundingClientRect = () => ({ top: at * 100, height: 100 }) as DOMRect;
+      });
+      const carried = dataTransfer();
+
+      fireEvent.dragStart(screen.getByRole('button', { name: 'First' }).closest('li')!, { dataTransfer: carried });
+      // jsdom carries no pointer position through a drag event, so it is put on the event itself.
+      const over = createEvent.dragOver(column('To do'), { dataTransfer: carried });
+      Object.defineProperty(over, 'clientY', { value: 160 });
+      fireEvent(column('To do'), over);
+
+      const lineBefore = document.querySelector('[data-column="to_do"] li[aria-hidden="true"]')!.nextElementSibling!;
+      expect(lineBefore.getAttribute('data-card')).toBe('c');
+    });
+
+    it('does not reorder Done, which is always newest finished first', async () => {
+      const recent = (id: string, title: string, hour: number) => anItem(id, title, { completedAt: `2026-11-22T0${hour}:00:00.000Z` });
+      await showBoard({ rows: [], finished: [recent('x', 'Newer', 8), recent('y', 'Older', 7)] });
+      const carried = dataTransfer();
+      const card = screen.getByRole('button', { name: 'Newer' }).closest('li')!;
+
+      fireEvent.dragStart(card, { dataTransfer: carried });
+      fireEvent.dragOver(column('Done'), { dataTransfer: carried, clientY: 5 });
+      expect(document.querySelector('[data-column="done"] li[aria-hidden="true"]')).toBeNull();
+      fireEvent.drop(column('Done'), { dataTransfer: carried, clientY: 5 });
+      await act(async () => {});
+
+      expect(sent()).toEqual([]);
     });
 
     it('is refused on a sorted Panel, which draws no landing line either', async () => {

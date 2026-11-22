@@ -70,8 +70,9 @@ export function boardColumns(input: BoardInput): BoardColumn[] {
   const stages = (list?.stages ?? []).filter((stage) => !stage.deleted);
   const hasStages = stages.length > 0;
 
-  const shown = new Set(rows.map((item) => item.id));
-  // An Item held by an open Item this board shows is inside that Item's card.
+  // Done's cards included, so a child still open under a finished parent is inside the parent's card too.
+  const shown = new Set([...rows, ...finished].map((item) => item.id));
+  // An Item held by an Item this board shows is inside that Item's card.
   const insideACard = new Set(children.filter((row) => shown.has(row.parentId) && row.parentId !== row.childId).map((row) => row.childId));
   const cardOf = (item: Item, has: string | null = null): BoardCard => ({
     item,

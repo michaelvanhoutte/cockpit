@@ -5278,22 +5278,30 @@ describe('Panels', () => {
 
     it('says which view it is in and sends the other when it is pressed', async () => {
       const { user, mutate } = showBoard({ panels: [aPanel('jobs', 'Job search')] });
-      expect(switchOf('Job search').getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+      expect(switchOf('Job search').getByRole('button', { name: 'Show Job search as a list' })).toHaveAttribute('aria-pressed', 'true');
 
-      await user.click(switchOf('Job search').getByRole('button', { name: 'Board' }));
+      await user.click(switchOf('Job search').getByRole('button', { name: 'Show Job search as a board' }));
 
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', view: 'board' } });
     });
 
     it('presses the one it is already in without sending anything, and the menu offers the other way', async () => {
       const { user, mutate } = showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
-      expect(switchOf('Job search').getByRole('button', { name: 'Board' })).toHaveAttribute('aria-pressed', 'true');
+      expect(switchOf('Job search').getByRole('button', { name: 'Show Job search as a board' })).toHaveAttribute('aria-pressed', 'true');
 
-      await user.click(switchOf('Job search').getByRole('button', { name: 'Board' }));
+      await user.click(switchOf('Job search').getByRole('button', { name: 'Show Job search as a board' }));
       expect(mutate).not.toHaveBeenCalled();
 
       await choose(user, 'Job search', 'Show as list');
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', view: 'list' } });
+    });
+
+    it('says why Select all is unavailable on a board, whose cards are not rows to pick', () => {
+      showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
+
+      openMenu('Job search');
+
+      expect(screen.getByRole('menuitem', { name: /^Select all: Show this panel as a list/ })).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('is on a Filter and not on a Panel of text', () => {
