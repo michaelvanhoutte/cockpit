@@ -24,10 +24,10 @@ describe('Item editing', () => {
       expect(panelsFiledOn('a', [filed('z'), filed('x'), filed('y', 'b')], panels)).toEqual([on('x'), on('z')]);
     });
 
-    it('leaves out a Filter that shows the Item and a Panel of text', () => {
-      const panels = [aPanel('x'), aPanel('f', 'filter'), aPanel('t', 'text')];
+    it('leaves out a Filter that shows the Item', () => {
+      const panels = [aPanel('x'), aPanel('f', 'filter')];
 
-      expect(panelsFiledOn('a', [filed('x'), filed('f'), filed('t')], panels)).toEqual([on('x')]);
+      expect(panelsFiledOn('a', [filed('x'), filed('f')], panels)).toEqual([on('x')]);
     });
 
     it('lists nothing for an Item filed nowhere', () => {

@@ -4969,7 +4969,8 @@
               "default": "''",
               "primaryKey": null,
               "references": null,
-              "queriedAs": "body"
+              "queriedAs": "body",
+              "noLongerUsed": "Held the words of a Panel of text, and no Panel of text is left: every one was deleted with its text kept in the tombstoned row."
             },
             {
               "name": "read_only",
@@ -4978,7 +4979,8 @@
               "default": "0",
               "primaryKey": null,
               "references": null,
-              "queriedAs": "readOnly"
+              "queriedAs": "readOnly",
+              "noLongerUsed": "Said whether a Panel of text was written in, and no Panel of text is left."
             },
             {
               "name": "format",
@@ -4987,7 +4989,8 @@
               "default": "'plain'",
               "primaryKey": null,
               "references": null,
-              "queriedAs": "format"
+              "queriedAs": "format",
+              "noLongerUsed": "Said whether a Panel of text was drawn formatted, and no Panel of text is left."
             },
             {
               "name": "filter_conditions",

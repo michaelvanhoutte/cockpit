@@ -1,6 +1,5 @@
 import {
   NAME_MAX_LENGTH,
-  panelGathers,
   panelPlace,
   panelTakesItems,
   panelsInBoardOrder,
@@ -24,7 +23,7 @@ import { foldName } from '../domain/names.js';
  *
  * **A name shared is refused, never guessed**, with every match in the form that
  * would have settled it, and so is a name no Panel has or one of a Panel that
- * takes no Items (a Filter or text Panel): each lists the Panels that do.
+ * takes no Items (a Filter): each lists the Panels that do.
  */
 
 /** A Panel that takes Items, with where it is. */
@@ -37,7 +36,7 @@ export interface PanelChoice {
 }
 
 interface Candidate extends PanelChoice {
-  kind: 'items' | 'filter' | 'text';
+  kind: 'items' | 'filter';
 }
 
 /** The longest a given Panel name may be: the three names of `Workspace ▸ Dashboard ▸ Panel` and their ` ▸ ` separators, with a little over. */
@@ -198,8 +197,7 @@ export function findPanel(
   }
   const takers = taking(matches);
   if (takers.length === 0) {
-    const kind = panelGathers(matches[0]!) ? 'a Filter panel, which gathers items' : 'a text Panel, which holds none';
-    return refused(`${quoted(matches[0]!.name)} is ${kind}, so it takes no items. ${there}`);
+    return refused(`${quoted(matches[0]!.name)} is a Filter panel, which gathers items, so it takes no items. ${there}`);
   }
   if (takers.length === 1) {
     const { kind: _kind, ...panel } = takers[0]!;

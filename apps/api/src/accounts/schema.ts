@@ -20,7 +20,6 @@ import {
   MAX_ROW_HEIGHT,
   MIN_ROW_HEIGHT,
   NAME_MAX_LENGTH,
-  PANEL_FORMATS,
   STORED_PANEL_KINDS,
   prioritySchema,
   WORKSPACE_THEMES,
@@ -33,7 +32,6 @@ import type {
   AssociationKind,
   ItemFormPresentation,
   ItemReading,
-  PanelFormat,
   PanelFit,
   Priority,
   RepeatFrequency,
@@ -108,6 +106,11 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
     status: 'Written on every insert to satisfy NOT NULL and its CHECK, and read nowhere: whether an Item is finished is completed_at now.',
     focus_horizon: 'Never written or read since an Item stopped having a status, a snooze or a focus horizon.',
     snoozed_until: 'Never written or read since an Item stopped having a status, a snooze or a focus horizon.',
+  },
+  panels: {
+    body: 'Held the words of a Panel of text, and no Panel of text is left: every one was deleted with its text kept in the tombstoned row.',
+    format: 'Said whether a Panel of text was drawn formatted, and no Panel of text is left.',
+    read_only: 'Said whether a Panel of text was written in, and no Panel of text is left.',
   },
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',
@@ -459,9 +462,10 @@ export const panels = sqliteTable(
      */
     foldedName: text('folded_name').notNull(),
     /**
-     * What the panel is made of: the items filed into it, or the text written
-     * in it. Written when the panel is made and never again, which is what
-     * `panelKindSchema` in the contract says and why no command updates it.
+     * What the panel is made of: the items filed into it. Written when the
+     * panel is made and never again, which is what `panelKindSchema` in the
+     * contract says and why no command updates it. `text` is on tombstoned
+     * rows only (`0122-text-panels-deleted`).
      *
      * **A Filter is stored as `items` here**, and is told apart by
      * `filter_conditions` below rather than by a third value: see
@@ -469,19 +473,11 @@ export const panels = sqliteTable(
      * be widened.
      */
     kind: text('kind').notNull().default('items').$type<StoredPanelKind>(),
-    /**
-     * Whether that text is drawn as the characters that were typed or as what
-     * they mean. Not a property of the text, which is Markdown either way.
-     */
-    format: text('format').notNull().default('plain').$type<PanelFormat>(),
-    /**
-     * The Markdown of a panel of text, and the empty string for a panel of
-     * items. NOT NULL with a default rather than nullable: "no text" and "the
-     * empty string" are the same thing to everything that reads this, and one
-     * of the two would then be a state nobody meant.
-     */
+    /** Unused: see `NO_LONGER_USED`. Its default fills it on every insert. */
+    format: text('format').notNull().default('plain'),
+    /** Unused: see `NO_LONGER_USED`. Its default fills it on every insert. */
     body: text('body').notNull().default(''),
-    /** Whether that text is read rather than written in. */
+    /** Unused: see `NO_LONGER_USED`. Its default fills it on every insert. */
     readOnly: integer('read_only', { mode: 'boolean' }).notNull().default(false),
     /**
      * Whether a Panel of items is kept out of routing proposals ("Keep a Panel
@@ -582,7 +578,7 @@ export const panels = sqliteTable(
     // `STORED_PANEL_KINDS` rather than every kind a Panel can *read back* as,
     // which is the contract's own distinction and the column's own comment.
     check('panels_kind_is_known', oneOf('kind', STORED_PANEL_KINDS)),
-    check('panels_format_is_known', oneOf('format', PANEL_FORMATS)),
+    check('panels_format_is_known', oneOf('format', ['plain', 'rich'])),
     // A STRICT integer column takes any integer, and this one is a flag.
     check('panels_read_only_is_a_flag', sql`read_only IN (0, 1)`),
     check('panels_never_propose_is_a_flag', sql`never_propose IN (0, 1)`),

@@ -140,8 +140,8 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
 const WORK = { id: 'ws-work', tenantId: 'tenant', name: 'Work', color: '#6f62b5' };
 const HOME = { id: 'ws-home', tenantId: 'tenant', name: 'Home', color: '#3f8f78' };
 
-/** What File on can offer: Work has two Dashboards, a Panel of text and a Filter that are never offered; Home has one Panel. */
-const aPanelOf = (id: string, name: string, dashboardId: string, kind: 'items' | 'text' | 'filter' = 'items') => ({
+/** What File on can offer: Work has two Dashboards and a Filter that is never offered; Home has one Panel. */
+const aPanelOf = (id: string, name: string, dashboardId: string, kind: 'items' | 'filter' = 'items') => ({
   id,
   name,
   dashboardId,
@@ -154,7 +154,6 @@ const WORK_SNAPSHOT = {
   ],
   panels: [
     aPanelOf('p-falcon', 'Falcon', 'd-today'),
-    aPanelOf('p-notes', 'Notes', 'd-today', 'text'),
     aPanelOf('p-overdue', 'Overdue', 'd-today', 'filter'),
     aPanelOf('p-reading', 'Reading list', 'd-later'),
   ],
@@ -2326,7 +2325,7 @@ describe('Capture', () => {
         choose: 'Any workspace',
         expected: ['FalconWork ▸ Today', 'Reading listWork ▸ Later', 'GardenHome ▸ House'],
       },
-    ])('offers the Panels of Items in scope when $situation, and never a Filter or a Panel of text', async ({ choose, expected }) => {
+    ])('offers the Panels of Items in scope when $situation, and never a Filter', async ({ choose, expected }) => {
       const user = await thePage();
       await user.click(chip(choose));
 

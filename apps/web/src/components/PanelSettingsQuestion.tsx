@@ -3,7 +3,6 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   PANEL_COLUMN_WIDTHS,
   panelGathers,
-  panelHoldsText,
   panelTakesItems,
   type Panel,
   type PanelColumns,
@@ -17,8 +16,6 @@ import '../stagesDrawn';
 export interface PanelSettingsChanges {
   name?: string;
   neverPropose?: boolean;
-  readOnly?: boolean;
-  format?: 'plain' | 'rich';
   /** The narrowest a column may be, or null for one list. */
   columns?: PanelColumns | null;
   /** Its stages: none, its own list, or the same as another Panel's ("Board view: a Panel has no stages of its own", issue 1894). Sent as a change of its own. */
@@ -37,7 +34,6 @@ function kindLine(panel: Panel): string {
   if (panelGathers(panel)) {
     return 'A filter panel: it collects items from every panel in this workspace that match its rules.';
   }
-  if (panelHoldsText(panel)) return 'A text panel: words written straight onto the dashboard.';
   return 'A panel of items: it holds what you file onto it.';
 }
 
@@ -77,8 +73,6 @@ function PanelSettingsQuestion({
 }) {
   const [name, setName] = useState(panel.name);
   const [suggest, setSuggest] = useState(!panel.neverPropose);
-  const [readOnly, setReadOnly] = useState(panel.readOnly);
-  const [rich, setRich] = useState(panel.format === 'rich');
   const [split, setSplit] = useState(panel.columns !== null);
   const [columnWidth, setColumnWidth] = useState<PanelColumns>(panel.columns ?? 'medium');
   const [stagesOpened] = useState(() => stagesAtOpen(panel, panelsInWorkspace, stageLists));
@@ -86,9 +80,8 @@ function PanelSettingsQuestion({
   const ids = useId();
 
   const items = panelTakesItems(panel);
-  const text = panelHoldsText(panel);
   /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
-  const stagesEdited = !text && stages !== stagesOpened;
+  const stagesEdited = stages !== stagesOpened;
   const trimmed = name.trim();
   const canSave = trimmed.length > 0 && (!stagesEdited || stagesProblem(stages, panelsInWorkspace, stageLists) === null);
   const fits = drawnWidth === null ? null : columnsThatFit(drawnWidth, PANEL_COLUMN_WIDTHS[columnWidth]);
@@ -98,10 +91,8 @@ function PanelSettingsQuestion({
     const changes: PanelSettingsChanges = {};
     if (trimmed !== panel.name) changes.name = trimmed;
     if (items && suggest === panel.neverPropose) changes.neverPropose = !suggest;
-    if (text && readOnly !== panel.readOnly) changes.readOnly = readOnly;
-    if (text && rich !== (panel.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
-    if (!text && columns !== panel.columns) changes.columns = columns;
+    if (columns !== panel.columns) changes.columns = columns;
     const stagesNow = stagesEdited ? stagesChange(stages, panel, panelsInWorkspace, stageLists) : undefined;
     if (stagesNow) changes.stages = stagesNow;
     if (Object.keys(changes).length === 0) onCancel();
@@ -142,75 +133,71 @@ function PanelSettingsQuestion({
               />
             </section>
 
-            {!text && (
-              <Section id={`${ids}-look`} title="How it looks">
-                <fieldset className="flex flex-col gap-2.5">
-                  <legend className="pb-2.5 text-ink-soft">When the panel is wide enough</legend>
-                  <Choice
-                    type="radio"
-                    name={`${ids}-split`}
-                    checked={!split}
-                    onChange={() => setSplit(false)}
-                    label="Keep one list"
-                    hint="Every item on its own full-width line"
-                  />
-                  <Choice
-                    type="radio"
-                    name={`${ids}-split`}
-                    checked={split}
-                    onChange={() => setSplit(true)}
-                    label="Split into columns"
-                    hint="Items read left to right, then down"
-                  />
-                </fieldset>
-                {split && (
-                  <fieldset className="ml-6 flex flex-col gap-1.5">
-                    <legend className="pb-1.5 text-ink-soft">Make each column at least</legend>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {COLUMN_CHOICES.map((choice) => (
-                        <label key={choice.value} className="relative cursor-pointer">
-                          <input
-                            type="radio"
-                            name={`${ids}-width`}
-                            checked={columnWidth === choice.value}
-                            onChange={() => setColumnWidth(choice.value)}
-                            aria-labelledby={`${ids}-${choice.value}-label`}
-                            aria-describedby={`${ids}-${choice.value}`}
-                            className="peer sr-only"
-                          />
-                          <span className="flex flex-col items-center rounded-md border border-shade/15 px-2 py-1.5 peer-checked:border-accent peer-checked:bg-accent-tint peer-checked:font-medium peer-focus-visible:ring-2 peer-focus-visible:ring-accent-soft/40">
-                            <span id={`${ids}-${choice.value}-label`}>{choice.label}</span>
-                            <span id={`${ids}-${choice.value}`} className="text-[11px] font-normal text-ink-faint">
-                              {choice.suits}
-                            </span>
+            <Section id={`${ids}-look`} title="How it looks">
+              <fieldset className="flex flex-col gap-2.5">
+                <legend className="pb-2.5 text-ink-soft">When the panel is wide enough</legend>
+                <Choice
+                  type="radio"
+                  name={`${ids}-split`}
+                  checked={!split}
+                  onChange={() => setSplit(false)}
+                  label="Keep one list"
+                  hint="Every item on its own full-width line"
+                />
+                <Choice
+                  type="radio"
+                  name={`${ids}-split`}
+                  checked={split}
+                  onChange={() => setSplit(true)}
+                  label="Split into columns"
+                  hint="Items read left to right, then down"
+                />
+              </fieldset>
+              {split && (
+                <fieldset className="ml-6 flex flex-col gap-1.5">
+                  <legend className="pb-1.5 text-ink-soft">Make each column at least</legend>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {COLUMN_CHOICES.map((choice) => (
+                      <label key={choice.value} className="relative cursor-pointer">
+                        <input
+                          type="radio"
+                          name={`${ids}-width`}
+                          checked={columnWidth === choice.value}
+                          onChange={() => setColumnWidth(choice.value)}
+                          aria-labelledby={`${ids}-${choice.value}-label`}
+                          aria-describedby={`${ids}-${choice.value}`}
+                          className="peer sr-only"
+                        />
+                        <span className="flex flex-col items-center rounded-md border border-shade/15 px-2 py-1.5 peer-checked:border-accent peer-checked:bg-accent-tint peer-checked:font-medium peer-focus-visible:ring-2 peer-focus-visible:ring-accent-soft/40">
+                          <span id={`${ids}-${choice.value}-label`}>{choice.label}</span>
+                          <span id={`${ids}-${choice.value}`} className="text-[11px] font-normal text-ink-faint">
+                            {choice.suits}
                           </span>
-                        </label>
-                      ))}
-                    </div>
-                    {fits !== null && (
-                      <p className="text-xs text-ink-faint">
-                        Here that gives{' '}
-                        <span className="font-medium text-ink">
-                          {fits === 1 ? 'one column' : `${fits} columns`}
                         </span>
-                        . Fewer on a smaller screen, one on a phone.
-                      </p>
-                    )}
-                  </fieldset>
-                )}
-              </Section>
-            )}
+                      </label>
+                    ))}
+                  </div>
+                  {fits !== null && (
+                    <p className="text-xs text-ink-faint">
+                      Here that gives{' '}
+                      <span className="font-medium text-ink">
+                        {fits === 1 ? 'one column' : `${fits} columns`}
+                      </span>
+                      . Fewer on a smaller screen, one on a phone.
+                    </p>
+                  )}
+                </fieldset>
+              )}
+            </Section>
 
-            {!text && (
-              <PanelStagesSection
-                panel={panel}
-                panels={panelsInWorkspace}
-                lists={stageLists}
-                state={stages}
-                edited={stagesEdited}
-                onChange={setStages}
-              />
-            )}
+            <PanelStagesSection
+              panel={panel}
+              panels={panelsInWorkspace}
+              lists={stageLists}
+              state={stages}
+              edited={stagesEdited}
+              onChange={setStages}
+            />
 
             {items && (
               <Section id={`${ids}-inbox`} title="Inbox suggestions">
@@ -223,26 +210,6 @@ function PanelSettingsQuestion({
                 />
               </Section>
             )}
-
-            {text && (
-              <Section id={`${ids}-text`} title="Text">
-                <Choice
-                  type="checkbox"
-                  checked={readOnly}
-                  onChange={setReadOnly}
-                  label="Read-only"
-                  hint="The words can be read but not typed into, until you untick this."
-                />
-                <Choice
-                  type="checkbox"
-                  checked={rich}
-                  onChange={setRich}
-                  label="Show formatting"
-                  hint="Draw the words as they are meant: headings, bold and lists. Unticked, you see the characters typed."
-                />
-              </Section>
-            )}
-
 
             <div className="flex justify-end gap-2 pt-1">
               <Dialog.Close

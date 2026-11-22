@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { panelHoldsText, type CommandPayload } from '@cockpit/shared';
+import type { CommandPayload } from '@cockpit/shared';
 import { stageSchema, type Stage, type StageList, type StageSent } from '@cockpit/shared/stages';
 import type { AccountDb } from './client.js';
 import { commands, panels, stageLists } from './schema.js';
@@ -18,7 +18,7 @@ type CommandRow = typeof commands.$inferInsert;
  * list to the others.
  */
 
-/** A stage change that cannot hold: a Panel of text, a Panel set the same as itself or as one with no stages, a list of another Workspace. A 400. */
+/** A stage change that cannot hold: a Panel set the same as itself or as one with no stages, a list of another Workspace. A 400. */
 export class StagesRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -121,8 +121,6 @@ export function isStageCommand(name: string): name is 'set_panel_stages' {
 export function runStageCommand(db: AccountDb, tenantId: string, payload: CommandPayload<'set_panel_stages'>, commandRow: CommandRow): boolean {
   const cmd = payload;
   const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
-  // A Panel of text has no Items to put in a stage.
-  if (panelHoldsText(panel)) throw new StagesRefusedError(`${panel.name} holds text, so it has no stages`);
   const pointAt = (tx: InATransaction, stageListId: string | null) =>
     tx.update(panels)
       .set({ stageListId })

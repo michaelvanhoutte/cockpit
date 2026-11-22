@@ -40,18 +40,22 @@ export const DEFAULT_CELL_SPAN = 12;
 export const panelNameSchema = workspaceNameSchema;
 
 /**
- * What a Panel is made of: the Items filed into it, the text written in it
- * ("Put a panel of text on a dashboard, and write in it", issue 250), or the
- * Items a rule gathers onto it ("Add a Filter panel that shows every filed item
- * due in a window", issue 463). Decided when the Panel is made and never after.
+ * What a Panel is made of: the Items filed into it, or the Items a rule gathers
+ * onto it ("Add a Filter panel that shows every filed item due in a window",
+ * issue 463). Decided when the Panel is made and never after.
  */
-export const PANEL_KINDS = ['items', 'text', 'filter'] as const;
+export const PANEL_KINDS = ['items', 'filter'] as const;
 export const panelKindSchema = z.enum(PANEL_KINDS);
 export type PanelKind = z.infer<typeof panelKindSchema>;
 
 /**
  * The two kinds the store's own `kind` column has ever held, and the only two
  * it may hold.
+ *
+ * **`text` is only on tombstoned rows**: a Panel of text was the third wire
+ * kind until "Dashboards: Panels of text go unused" (issue 1932) deleted every
+ * one (`0122-text-panels-deleted`). It stays here because the column's CHECK
+ * still allows it, and changing that means rebuilding `panels`.
  *
  * **A Filter is not one of them, and that is the whole shape of issue 463's
  * store change.** Widening the column's CHECK would mean rebuilding `panels`,
@@ -71,48 +75,22 @@ export type StoredPanelKind = z.infer<typeof storedPanelKindSchema>;
 
 /**
  * Whether a Panel takes Items filed onto it — a Panel of items alone. Nothing
- * is filed onto a Panel of text (issue 250) and nothing onto a Filter, which
- * gathers what is already filed elsewhere (issue 463).
+ * is filed onto a Filter, which gathers what is already filed elsewhere (issue
+ * 463).
  */
 export function panelTakesItems(panel: { kind: PanelKind }): boolean {
   return panel.kind === 'items';
 }
 
 /**
- * Whether a Panel holds the text written in it (issue 250).
- *
- * Its own function beside `panelTakesItems`, for that one's own reason: the
- * three questions used to be two answers to one comparison, and adding the
- * Filter moved what `panelTakesItems` means out from under
- * `refuseUnlessPanelOfText`, which had been asking it. A named question cannot
- * drift that way.
- */
-export function panelHoldsText(panel: { kind: PanelKind }): boolean {
-  return panel.kind === 'text';
-}
-
-/**
  * Whether a Panel gathers what is filed elsewhere rather than holding what is
  * filed onto it — a Filter ("Add a Filter panel that shows every filed item due
- * in a window", issue 463). The third of the three, for the reason above.
+ * in a window", issue 463). Its own question beside `panelTakesItems`, so
+ * adding a kind cannot move what either means out from under its callers.
  */
 export function panelGathers(panel: { kind: PanelKind }): boolean {
   return panel.kind === 'filter';
 }
-
-/**
- * How a Panel of text's words are drawn: as the characters that were typed, or
- * as what they mean ("Format what a panel says, without making every
- * dashboard pay for an editor", issue 251); architecture.md §4.4 — not a
- * conversion either way, and `'plain'` is the default for performance.
- */
-export const PANEL_FORMATS = ['plain', 'rich'] as const;
-export const panelFormatSchema = z.enum(PANEL_FORMATS);
-export type PanelFormat = z.infer<typeof panelFormatSchema>;
-
-/** The most a Panel of text holds, matching a Description's own cap (architecture.md §4.4). Not trimmed, unlike a Description. */
-export const PANEL_TEXT_LIMIT = 60_000;
-export const panelTextSchema = z.string().max(PANEL_TEXT_LIMIT);
 
 /**
  * The windows a Due date condition can ask for ("Add a Filter panel that shows
@@ -197,8 +175,7 @@ export type PriorityCondition = z.infer<typeof priorityConditionSchema>;
  * the one thing a deleted choice must never silently become.
  *
  * **Only an items Panel is ever offered as a value** (`FilterQuestion.tsx`) —
- * never a Filter, which cannot look at itself or another Filter, and never a
- * Panel of text, which nothing is ever filed onto. Matching does not have to
+ * never a Filter, which cannot look at itself or another Filter. Matching does not have to
  * enforce that itself: a Panel's kind is decided when it is made and never
  * after (`panelKindSchema`), so an id once offered stays an items Panel until
  * it is deleted.
@@ -578,9 +555,9 @@ export const PANEL_COLUMN_GAP = 24;
 export const panelViewSchema = z.enum(['list', 'board']);
 export type PanelView = z.infer<typeof panelViewSchema>;
 
-/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never a Panel of text. */
-export function panelIsBoard(panel: { kind: PanelKind; view?: PanelView | null | undefined }): boolean {
-  return panel.view === 'board' && panel.kind !== 'text';
+/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one. */
+export function panelIsBoard(panel: { view?: PanelView | null | undefined }): boolean {
+  return panel.view === 'board';
 }
 
 /**
@@ -596,12 +573,15 @@ export const panelSchema = z.object({
   name: z.string(),
   /** Permissive read-back field; `.catch` also covers the field being absent (architecture.md §4.4). */
   kind: panelKindSchema.catch('items'),
-  /** Whether that text is drawn as characters or as what they mean. Permissive like `kind`. */
-  format: panelFormatSchema.catch('plain'),
-  /** The Markdown of a Panel of text. Empty for a Panel of items. */
-  body: z.string().default(''),
-  /** Whether that text is read rather than written in — a property of the Panel, not of the viewer (architecture.md §4.4). */
-  readOnly: z.boolean().default(false),
+  /**
+   * What every Panel carried while Panels of text existed (issue 1932), and
+   * the server no longer sends: accepted and never read, so a Workspace this
+   * device saved before then is still drawn offline. A saved Panel of text is
+   * not, its `kind` being one `.catch` replaces.
+   */
+  body: z.string().optional(),
+  format: z.string().optional(),
+  readOnly: z.boolean().optional(),
   /**
    * Whether a Panel of items is kept out of routing proposals ("Keep a Panel
    * out of proposals with Never propose", issue 848). A copy from before this

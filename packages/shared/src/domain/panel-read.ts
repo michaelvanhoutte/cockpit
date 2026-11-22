@@ -4,7 +4,7 @@ import { placesFiledOn } from './filing.js';
 import { itemLabel } from './item.js';
 import type { Dashboard, Item, Priority, Workspace } from './item.js';
 import { itemsShownOn } from './panel-contents.js';
-import { NO_CONDITIONS, panelGathers, panelHoldsText } from './panel.js';
+import { NO_CONDITIONS, panelGathers } from './panel.js';
 import type { Filing, Layout, Panel } from './panel.js';
 import type { AgentRun } from './agent-run.js';
 import type { Day } from './filters.js';
@@ -41,7 +41,7 @@ import type { Day } from './filters.js';
  */
 export const PANEL_READ_LOCALE = 'en';
 
-/** The kinds of Panel a read can be made of: Panels of text hold no Items. */
+/** The kinds of Panel a read can be made of: every kind. */
 export type ReadablePanelKind = 'items' | 'filter';
 
 /** The Workspace's colour dot, as the widget draws it. */
@@ -51,7 +51,7 @@ interface WorkspaceDot {
   color: string;
 }
 
-/** Every Workspace with its Dashboards in tab order and their Panels in board order - no Panels of text, and no Items. */
+/** Every Workspace with its Dashboards in tab order and their Panels in board order - and no Items. */
 export interface PanelList {
   workspaces: (WorkspaceDot & {
     dashboards: { id: string; name: string; panels: { id: string; name: string; kind: ReadablePanelKind }[] }[];
@@ -117,8 +117,7 @@ export function panelsInBoardOrder(w: Pick<ReadableWorkspace, 'dashboards' | 'pa
 
 /**
  * Every Workspace with its Dashboards and their Panels, in the order Cockpit
- * shows them, for the picker. **Only Panels a read can be made of**: a Panel of
- * text has no Items to read. A Dashboard holding none is still listed, and
+ * shows them, for the picker. A Dashboard holding none is still listed, and
  * left for the reader to leave out.
  */
 export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
@@ -126,7 +125,7 @@ export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
     workspaces: workspaces.map((w) => {
       const inBoardOrder = panelsInBoardOrder({
         dashboards: w.dashboards,
-        panels: w.panels.filter((panel) => !panelHoldsText(panel)),
+        panels: w.panels,
         layouts: w.layouts,
       });
       return {
@@ -138,7 +137,7 @@ export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
           name: dashboard.name,
           panels: inBoardOrder
             .filter((panel) => panel.dashboardId === dashboard.id)
-            .map((panel) => ({ id: panel.id, name: panel.name, kind: panel.kind as ReadablePanelKind })),
+            .map((panel) => ({ id: panel.id, name: panel.name, kind: panel.kind })),
         })),
       };
     }),
@@ -150,8 +149,7 @@ export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
  * phone, never one this Worker works out**, since *due today* and *this week*
  * are the week of whoever is looking.
  *
- * `null` for a Panel the Workspace does not hold, and for a Panel of text,
- * which nothing is read from: both are a Panel that cannot be read.
+ * `null` for a Panel the Workspace does not hold.
  *
  * **The Dashboard's filter is not applied**: it is a person's own narrowing of
  * what their browser draws, kept in that browser, and a widget shows the
@@ -159,7 +157,7 @@ export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
  */
 export function panelRead(snapshot: ReadableSnapshot, panelId: string, today: Day): PanelRead | null {
   const panel = snapshot.panels.find((one) => one.id === panelId);
-  if (!panel || panelHoldsText(panel)) return null;
+  if (!panel) return null;
 
   const withRun = itemIdsWithRun(snapshot.agentRuns);
   const shown = itemsShownOn(panel, {

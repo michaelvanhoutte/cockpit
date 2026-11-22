@@ -627,8 +627,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   /**
    * Every live Panel of one Workspace that takes items - what a routing
    * proposal may choose from ("Propose where a captured note belongs, without
-   * filing it there", issue 298). A Panel of text is excluded here rather
-   * than left to the caller, the same rule `MoveToPicker` applies client-side:
+   * filing it there", issue 298). A Filter is excluded here rather than left
+   * to the caller, the same rule `MoveToPicker` applies client-side:
    * nothing is ever filed on one, so proposing one would be a chip that can
    * never be taken. A Panel flagged Never propose is excluded too ("Keep a
    * Panel out of proposals with Never propose", issue 848), read here at
@@ -2151,7 +2151,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof BoxInsideItselfError ||
         // Same again: the kind is there, and Leads to and Related are every Workspace's.
         error instanceof FixedLineKindError ||
-        // Same again: the Panel is there, and holds text, or names stages it cannot share.
+        // Same again: the Panel is there, and names stages it cannot share.
         error instanceof StagesRefusedError
       ) {
         return { status: 'refused', what: error.message };

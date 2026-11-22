@@ -115,14 +115,6 @@ describe('Panels', () => {
       expect(await panelNow(panelId)).toMatchObject({ name: 'Next up', neverPropose: false });
     });
 
-    it('lands read-only and formatting on a panel of text together', async () => {
-      const panelId = await aPanel(await aDashboard(), 'What matters', 'text');
-
-      expect((await settings(panelId, { readOnly: true, format: 'rich' })).status).toBe(200);
-
-      expect(await panelNow(panelId)).toMatchObject({ readOnly: true, format: 'rich' });
-    });
-
     it('lands a name a deleted panel held', async () => {
       const dashboardId = await aDashboard();
       const gone = await aPanel(dashboardId, 'To read');
@@ -212,14 +204,6 @@ describe('Panels', () => {
       expect(await panelNow(panelId)).toMatchObject({ kind: 'filter', view: 'board' });
     });
 
-    it('is refused on a Panel of text, which has no rows to draw as columns', async () => {
-      const panelId = await aPanel(await aDashboard(), 'What matters', 'text');
-
-      expect((await settings(panelId, { view: 'board' })).status).toBe(400);
-
-      expect((await panelNow(panelId)).view).toBeNull();
-    });
-
     it('reads a stored view this release has never heard of as a list', async () => {
       const panelId = await aPanel(await aDashboard(), 'Job search');
       await inTheStore((sql) => sql.exec('UPDATE panels SET view = ? WHERE id = ?', 'timeline', panelId));
@@ -262,10 +246,8 @@ describe('Panels', () => {
   describe('a setting that does not apply to the panel’s kind is refused, and nothing is written', () => {
     it.each([
       { situation: 'Never propose on a filter', kind: 'filter', changes: { name: 'Renamed', neverPropose: true } },
-      { situation: 'read-only on a panel of items', kind: undefined, changes: { name: 'Renamed', readOnly: true } },
-      { situation: 'formatting on a panel of items', kind: undefined, changes: { name: 'Renamed', format: 'rich' } },
-      { situation: 'Never propose on a panel of text', kind: 'text', changes: { name: 'Renamed', neverPropose: true } },
-      { situation: 'columns on a panel of text', kind: 'text', changes: { name: 'Renamed', columns: 'medium' } },
+      { situation: 'Read-only, which no Panel has any more', kind: undefined, changes: { name: 'Renamed', readOnly: false } },
+      { situation: 'Show formatting, which no Panel has any more', kind: undefined, changes: { name: 'Renamed', format: 'rich' } },
     ])('$situation', async ({ kind, changes }) => {
       const panelId = await aPanel(await aDashboard(), 'Original', kind);
       const before = await panelNow(panelId);

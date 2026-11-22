@@ -156,9 +156,7 @@ export function orderIsNotOfThePanel(
  */
 export function whyNothingIsFiledOn(panel: { name: string; kind: PanelKind }): string | null {
   if (panelTakesItems(panel)) return null;
-  return panelGathers(panel)
-    ? `${panel.name} gathers what it shows, so nothing is filed on it`
-    : `${panel.name} holds text, so nothing is filed on it`;
+  return `${panel.name} gathers what it shows, so nothing is filed on it`;
 }
 
 /** The Panel a filing lands on, as loaded. */
@@ -404,7 +402,7 @@ export interface FiledWhereSaid {
  *
  * **At the top of each Panel**, the rest of its order kept below. A Panel set
  * to Never propose is filed on all the same: that setting stops Cockpit
- * suggesting it, not the person choosing it. A Filter or a Panel of text never
+ * suggesting it, not the person choosing it. A Filter never
  * is, and with no Panel left nothing is filed.
  *
  * **One decision, with no proposal**: the routing settles once, on the first

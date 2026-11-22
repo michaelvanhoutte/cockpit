@@ -51,9 +51,6 @@ const panel = (id: string, name: string, dashboardId: string, over: Partial<Pane
   dashboardId,
   name,
   kind: 'items',
-  format: 'plain',
-  body: '',
-  readOnly: false,
   neverPropose: false,
   filter: null,
   sort: null,
@@ -101,7 +98,7 @@ describe('Dashboards', () => {
       panels: [
         panel('a', 'Alpha', 'today'),
         panel('b', 'Beta', 'today'),
-        panel('notes', 'Notes', 'today', { kind: 'text' }),
+        panel('notes', 'Notes', 'today'),
         panel('high', 'Urgent', 'today', {
           kind: 'filter',
           filter: { sets: [[[{ field: 'priority', values: ['high'] }]]], groupBy: 'none' },
@@ -162,14 +159,14 @@ describe('Dashboards', () => {
       ]);
     });
 
-    it('counts a Panel of items, a Filter and a Panel of text as their headers do', () => {
+    it('counts a Panel of items and a Filter as their headers do', () => {
       const [today] = dashboardsOf(snapshot, localStorage);
 
       expect(Object.fromEntries(panelsOf(today!).map((entry) => [entry.title, entry.count]))).toEqual({
         Urgent: 1,
         Beta: 0,
         Alpha: 2,
-        Notes: null,
+        Notes: 0,
       });
     });
 

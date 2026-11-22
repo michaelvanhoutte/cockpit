@@ -351,7 +351,7 @@ async function theForm(
 let theClient: QueryClient;
 
 const aPanelNamed = (id: string, name: string): Panel =>
-  ({ id, tenantId: 't', dashboardId: 'd1', name, kind: 'items', format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null }) as Panel;
+  ({ id, tenantId: 't', dashboardId: 'd1', name, kind: 'items', neverPropose: false, filter: null, sort: null }) as Panel;
 
 /**
  * What the server would do with a change, so the page can be seen reading it
@@ -1396,7 +1396,7 @@ describe('Item editing', () => {
 
   describe('Details names no Shown on, and On panels lists the Panels the Item is filed on', () => {
     const aPanelOn = (id: string, name: string, kind: Panel['kind'] = 'items'): Panel =>
-      ({ id, tenantId: 't', dashboardId: 'd1', name, kind, format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null }) as Panel;
+      ({ id, tenantId: 't', dashboardId: 'd1', name, kind, neverPropose: false, filter: null, sort: null }) as Panel;
     const FALCON = aPanelOn('p-falcon', 'Falcon');
     const ATLAS = aPanelOn('p-atlas', 'Atlas');
     const onPanels = () => within(screen.getByRole('group', { name: 'On panels' }));
@@ -1409,7 +1409,7 @@ describe('Item editing', () => {
     const lastSent = (at: number) => (held.send.mock.calls as unknown as [{ payload: unknown }][])[at]![0];
     const filedOn = (...panelIds: string[]) => {
       held.dashboards = [{ id: 'd1', name: 'Work' }];
-      held.panels = [FALCON, ATLAS, aPanelOn('p-journal', 'Journal', 'text'), aPanelOn('p-due', 'Due soon', 'filter')];
+      held.panels = [FALCON, ATLAS, aPanelOn('p-due', 'Due soon', 'filter')];
       held.filings = panelIds.map((panelId, position) => ({ panelId, itemId: 'item-1', position }));
     };
     const search = async (user: ReturnType<typeof userEvent.setup>, typed: string) => {
@@ -1467,7 +1467,7 @@ describe('Item editing', () => {
       expect(screen.queryByText('Shown on')).toBeNull();
     });
 
-    it('offers the Panels of its Workspace it is not on, never a Filter or a Panel of text', async () => {
+    it('offers the Panels of its Workspace it is not on, never a Filter', async () => {
       filedOn('p-falcon');
       const user = await theForm();
 
@@ -1476,7 +1476,6 @@ describe('Item editing', () => {
       const offered = within(await screen.findByRole('list', { name: 'Panels to file on' }));
       expect(offered.getByRole('button', { name: /Atlas/ })).toBeVisible();
       expect(offered.queryByRole('button', { name: /Falcon/ })).toBeNull();
-      expect(offered.queryByText('Journal')).toBeNull();
       expect(offered.queryByText('Due soon')).toBeNull();
     });
 
@@ -4841,9 +4840,6 @@ describe('Item editing', () => {
     dashboardId: 'd1',
     name: 'Falcon',
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,

@@ -408,9 +408,9 @@ describe('Capture', () => {
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
     });
 
-    it('offers only the panels that take items, never one made of text', async () => {
+    it('offers only the panels that take items, never a Filter', async () => {
       await aPanel('Compliance questions');
-      await aPanel('Reading list', 'text');
+      await aPanel('Reading list', 'filter');
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();

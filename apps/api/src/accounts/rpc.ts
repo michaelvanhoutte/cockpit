@@ -111,7 +111,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * Workspace - what a routing proposal may choose from ("Propose where a
    * captured note belongs, without filing it there", issue 298; "Keep a Panel
    * out of proposals with Never propose", issue 848). Read by the enrichment job and by nothing
-   * else: a browser already has the full snapshot, panels of text included.
+   * else: a browser already has the full snapshot, Filters included.
    */
   panelsThatTakeItems(accountName: string, workspaceId: string): Awaitable<Answer<Panel[]>>;
   /**

@@ -161,8 +161,7 @@ export function DescriptionBox({
       ) : (
         // `RichDescription`'s own `fill` skips its usual border/background/
         // focus ring, on the assumption a caller asking for it already sits
-        // inside a box of its own - true for `fill`'s other caller,
-        // `PanelText`'s own well, and not true here, which left the
+        // inside a box of its own - not true here, which left the
         // formatted view boxless while the Source `textarea` right beside it
         // (above) kept its (found in review). Supplied here instead, so
         // `Arriving` below drops the matching border/background it used to

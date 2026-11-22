@@ -31,8 +31,8 @@ import { SOMETHING_BROKE, grantIdOf, logged, tokenRefused, type ProtectedContext
  * - which is UTC - would be wrong for a phone an hour either side of midnight.
  *
  * **A Panel that cannot be read is not found, and nothing else is said**:
- * deleted, never held, another person's (whose store this one cannot see) and
- * one of text all answer the same, so the answer says nothing about which.
+ * deleted, never held and another person's (whose store this one cannot see)
+ * all answer the same, so the answer says nothing about which.
  */
 
 /** `2026-10-23`, and a real day in the calendar: `2026-02-30` is not one. */

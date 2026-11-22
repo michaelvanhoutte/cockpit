@@ -178,11 +178,6 @@ describe('Panels', () => {
   describe('a filing is refused for exactly the reasons it is refused today', () => {
     it.each([
       {
-        situation: 'onto a panel of text',
-        facts: facts({ panel: { ...FALCON, kind: 'text' } }),
-        refusal: 'panel-holds-something-else',
-      },
-      {
         situation: 'onto a panel that gathers what it shows',
         facts: facts({ panel: { ...FALCON, kind: 'filter' } }),
         refusal: 'panel-holds-something-else',
@@ -217,15 +212,15 @@ describe('Panels', () => {
       expect(decideAddToPanel(adding('b', 'falcon', ['b']), loaded).refusal).toBe(refusal);
     });
 
-    it('says which panel holds text, in the words the person is shown', () => {
+    it('says which panel gathers what it shows, in the words the person is shown', () => {
       const refused = decideMoveToPanel(
         moving('b', 'falcon', ['b']),
-        facts({ panel: { ...FALCON, kind: 'text' } }),
+        facts({ panel: { ...FALCON, kind: 'filter' } }),
       );
 
       expect(refused).toEqual({
         refusal: 'panel-holds-something-else',
-        why: 'Falcon holds text, so nothing is filed on it',
+        why: 'Falcon gathers what it shows, so nothing is filed on it',
       });
     });
 
@@ -417,14 +412,13 @@ describe('Capture', () => {
    */
   describe('a note is filed where it said, at the top, only if nobody has dealt with it first', () => {
     const SAID = { commandId: '018f0000-0000-7000-8000-000000000009', issuedAt: AT };
-    const named = (kind: 'items' | 'text' | 'filter' = 'items') => ({ ...FALCON, kind, held: held('falcon', ['a', 'c']) });
+    const named = (kind: 'items' | 'filter' = 'items') => ({ ...FALCON, kind, held: held('falcon', ['a', 'c']) });
 
     it.each([
       { situation: 'a note waiting in the Inbox', item: anItem(), panel: named(), filed: true },
       { situation: 'a note you dismissed first', item: anItem({ deletedAt: AT }), panel: named(), filed: false },
       { situation: 'a note you finished with first', item: anItem({ completedAt: AT }), panel: named(), filed: false },
       { situation: 'a note in no workspace yet', item: anItem({ workspaceDecided: false }), panel: named(), filed: false },
-      { situation: 'a Panel of text', item: anItem(), panel: named('text'), filed: false },
       { situation: 'a Filter', item: anItem(), panel: named('filter'), filed: false },
     ])('for $situation', ({ item, panel, filed }) => {
       const outcome = decideFilingWhereSaid(item, SAID, [panel], false);

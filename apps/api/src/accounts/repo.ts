@@ -331,13 +331,9 @@ const panelColumns = {
   tenantId: panels.tenantId,
   dashboardId: panels.dashboardId,
   name: panels.name,
-  // What the panel is made of, what it holds when that is text, how those
-  // words are drawn, and whether they are written in. Every screen that draws a
-  // panel reads all of them, so they travel in the snapshot like the name does.
+  // What the panel is made of. Every screen that draws a panel reads it, so it
+  // travels in the snapshot like the name does.
   kind: panels.kind,
-  format: panels.format,
-  body: panels.body,
-  readOnly: panels.readOnly,
   // Whether proposals leave a Panel of items out.
   neverPropose: panels.neverPropose,
   // What a Filter gathers, which is also what says the panel is one.
@@ -364,7 +360,7 @@ const panelColumns = {
  * remember that the stored kind and the read kind are not the same question.
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
+  const { kind: _stored, filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
   const filter = panelFilterFrom(filterConditions);
   const sort = panelSortFrom(sortCriteria);
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
@@ -373,8 +369,11 @@ function panelAsRead(row: PanelRowRead): Panel {
   const colour = swatchSchema.safeParse(storedColour).data ?? null;
   // And a view it cannot read is the list ("Board view: a Panel can only be a list", issue 1896).
   const view = panelViewSchema.safeParse(storedView).data ?? null;
+  // A stored `text` is only ever on a tombstoned row (`0122-text-panels-deleted`),
+  // which only a filing's own read could name and none was ever filed on, so
+  // every Panel that is not a Filter reads as a Panel of items.
   return filter === null
-    ? { ...rest, filter: null, sort, columns, colour, view }
+    ? { ...rest, kind: 'items', filter: null, sort, columns, colour, view }
     : { ...rest, kind: 'filter', filter, sort, columns, colour, view };
 }
 

@@ -221,16 +221,13 @@ describe('Panels', () => {
     });
   });
 
-  describe('the view is a board only where there are rows to draw', () => {
-    const view = (kind: Panel['kind'], v: Panel['view']) => panelIsBoard({ kind, view: v });
+  describe('the view is a board once the Panel is switched to one', () => {
     it.each([
-      { situation: 'a Panel of items switched to a board', kind: 'items', view: 'board', board: true },
-      { situation: 'a Filter switched to a board', kind: 'filter', view: 'board', board: true },
-      { situation: 'a Panel never switched', kind: 'items', view: null, board: false },
-      { situation: 'a Panel switched back to a list', kind: 'items', view: 'list', board: false },
-      { situation: 'a Panel of text, whatever it says', kind: 'text', view: 'board', board: false },
-    ] as const)('$situation', ({ kind, view: v, board: expected }) => {
-      expect(view(kind, v)).toBe(expected);
+      { situation: 'a Panel switched to a board', view: 'board', board: true },
+      { situation: 'a Panel never switched', view: null, board: false },
+      { situation: 'a Panel switched back to a list', view: 'list', board: false },
+    ] as const)('$situation', ({ view, board: expected }) => {
+      expect(panelIsBoard({ view })).toBe(expected);
     });
   });
 

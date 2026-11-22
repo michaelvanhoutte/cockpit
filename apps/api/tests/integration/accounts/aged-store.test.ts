@@ -1862,20 +1862,10 @@ describe('Panels', () => {
      * panel in every account into a filter gathering nothing, which is a panel
      * drawing none of the items filed onto it.
      */
-    it('reads an items panel and a text panel back as they were, and neither as a filter', async () => {
+    it('reads the panels of items back as they were, and none as a filter', async () => {
       const name = 'aged-store-before-filters';
       await agedTo(name, justBefore('0035-panel-filters'));
       await fillWithWhatIsAlreadyThere(name);
-      // A panel of text as well as the two panels of items `rowsFor` writes,
-      // so both kinds meet the change rather than only the default one.
-      await inStoreAsItIs(name, (sql) =>
-        sql.exec(
-          `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, created_at)
-           VALUES ('pn-words', ?, 'db-before', 'Words', 'words', 'text', ?)`,
-          name,
-          AT,
-        ),
-      );
 
       // Opening it is what applies the change, as the first request of the day
       // does for a real account.
@@ -1893,7 +1883,6 @@ describe('Panels', () => {
           : [],
       ).toEqual([
         { id: 'pn-before', kind: 'items', filter: null },
-        { id: 'pn-words', kind: 'text', filter: null },
         { id: 'pn-wrapped', kind: 'items', filter: null },
       ]);
     });

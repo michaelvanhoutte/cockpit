@@ -65,9 +65,8 @@ export interface RichDescriptionProps {
   onChange: (markdown: string) => void;
   editable: boolean;
   /**
-   * What this editor is called, for the box and the toolbar beside it. A panel
-   * of text passes the panel's own name, so a screen reader says which panel
-   * the cursor is in rather than "Description" once per panel on the screen.
+   * What this editor is called, for the box and the toolbar beside it, so a
+   * screen reader says which box the cursor is in.
    */
   label?: string;
   /**
@@ -113,13 +112,8 @@ export interface RichDescriptionProps {
  *
  * **This module is the lazy chunk.** It is the largest thing this app fetches -
  * 115KB compressed, against a 201KB budget the entry already spends most of -
- * so nothing on the cold-open path may import it. Two things may, and both only
- * through `React.lazy`: `DescriptionBox`, for an item's description, and
- * `panels/PanelText`, for a panel of text somebody is writing in formatted
- * ("Format what a panel says, without making every dashboard pay for an
- * editor", issue 251). **Reading formatted text does not come here** - that is
- * `panels/DrawnText`, a chunk a seventh of the size, and keeping the two apart
- * is the whole reason a panel has two answers rather than one.
+ * so nothing on the cold-open path may import it. One thing may, and only
+ * through `React.lazy`: `DescriptionBox`, for an item's description.
  *
  * What it may contain is `descriptionSyntax`, which is wider than this toolbar
  * on purpose - see that module.

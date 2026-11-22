@@ -6,7 +6,6 @@ import {
   panelGathers,
   panelSortAsStored,
   panelSortFrom,
-  panelHoldsText,
   panelPlace,
   panelSchema,
   panelTakesItems,
@@ -298,35 +297,25 @@ describe('Panels', () => {
     });
   });
 
-  describe('nothing is filed onto a panel of text or onto one that gathers what it shows', () => {
-    // All three together, because the point of their being functions is that
-    // they cannot come to disagree: a kind added later has one row here rather
-    // than three chances to be answered two different ways.
+  describe('nothing is filed onto a panel that gathers what it shows', () => {
+    // Both together, because the point of their being functions is that they
+    // cannot come to disagree: a kind added later has one row here rather than
+    // two chances to be answered two different ways.
     it.each([
       {
         situation: 'holds the items filed into it',
         kind: 'items' as const,
         takes: true,
-        text: false,
-        gathers: false,
-      },
-      {
-        situation: 'holds the text written in it',
-        kind: 'text' as const,
-        takes: false,
-        text: true,
         gathers: false,
       },
       {
         situation: 'gathers what matches a rule',
         kind: 'filter' as const,
         takes: false,
-        text: false,
         gathers: true,
       },
-    ])('a panel that $situation', ({ kind, takes, text, gathers }) => {
+    ])('a panel that $situation', ({ kind, takes, gathers }) => {
       expect(panelTakesItems({ kind })).toBe(takes);
-      expect(panelHoldsText({ kind })).toBe(text);
       expect(panelGathers({ kind })).toBe(gathers);
     });
   });

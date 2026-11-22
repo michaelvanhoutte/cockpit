@@ -9,7 +9,6 @@ import type {
   AddPanelCommand,
   LayoutRow,
   Panel,
-  PanelFormat,
   RowInput,
   SaveLayoutCommand,
   StoredPanelKind,
@@ -58,12 +57,8 @@ export function firstPanelFor(
     name: FIRST_PANEL_NAME,
     foldedName: foldName(FIRST_PANEL_NAME),
     // The panel a dashboard arrives with is the one an item is filed into, so
-    // it is a panel of items - and it holds no text and refuses none, being a
-    // panel that has no text to hold.
+    // it is a panel of items.
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     // Not a Filter: a dashboard arrives with somewhere to file into, and a
     // Filter is the one Panel nothing can be filed onto.
@@ -152,9 +147,6 @@ export interface PanelRow {
   name: string;
   foldedName: string;
   kind: StoredPanelKind;
-  format: PanelFormat;
-  body: string;
-  readOnly: boolean;
   /** Whether proposals leave this Panel of items out. */
   neverPropose: boolean;
   filterConditions: string | null;
@@ -206,19 +198,6 @@ export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelR
     colour: null,
     stageListId: null,
     view: null,
-    // The characters as typed, until somebody asks for formatting: it is what
-    // costs nothing to draw, and a panel with nothing in it has nothing to
-    // format anyway.
-    format: 'plain',
-    body: '',
-    /**
-     * **Open, and it is the one panel of text that arrives so.** Read-only is
-     * what a panel of text settles into - it is a thing to read, and it is how
-     * the rest of them are found - but the panel somebody has just made is the
-     * one place that would be nonsense: an empty box refusing to be written in,
-     * one menu away from the gesture that made it.
-     */
-    readOnly: false,
     // Proposed like any other until somebody says otherwise from its menu.
     neverPropose: false,
     createdAt: cmd.issuedAt,

@@ -14,7 +14,7 @@ import {
 import { changes } from '../../src/api/changes';
 import { fetchSnapshot, sendCommand } from '../../src/api/client';
 import { useSnapshot } from '../../src/api/useSnapshot';
-import { aWorkspace, anItem, itemId } from './support/savedReads';
+import { aPanel, aWorkspace, anItem, itemId } from './support/savedReads';
 
 vi.mock('../../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/api/client')>()),
@@ -161,6 +161,33 @@ describe('Offline', () => {
 
       expect(await screen.findByText('could not reach the server')).toBeInTheDocument();
       expect(screen.getByText('nothing yet')).toBeInTheDocument();
+    });
+  });
+
+  describe('a Workspace saved holding a Panel of text is not drawn offline, and its next answer replaces it', () => {
+    // "Dashboards: Panels of text go unused" (issue 1932): saved by the release before.
+    const notes = { ...aPanel({ id: 'panel-notes', name: 'Notes' }), kind: 'text', format: 'plain', body: 'Weekly agenda', readOnly: false };
+    const withNotes = { ...titled('three panels'), panels: [aPanel(), notes] };
+
+    it('draws nothing for that Workspace offline', async () => {
+      await saveRead({ queryKey: WORK, data: withNotes, savedAt: Date.now() }); // clock-ok: a saved read is drawn only within a week of now
+
+      await open(offline);
+
+      expect(await screen.findByText('could not reach the server')).toBeInTheDocument();
+      expect(screen.getByText('nothing yet')).toBeInTheDocument();
+    });
+
+    it('draws the answer once online, without the Panel of text, and saves it in its place', async () => {
+      await saveRead({ queryKey: WORK, data: withNotes, savedAt: Date.now() }); // clock-ok: a saved read is drawn only within a week of now
+
+      await open(() => Promise.resolve({ ...titled('answered'), panels: [aPanel()] }));
+
+      expect(await screen.findByText('answered')).toBeInTheDocument();
+      await vi.waitFor(async () => {
+        const [saved] = await entries<string, { data: WorkspaceSnapshot }>(savedReads);
+        expect(saved?.[1].data.panels.map((panel) => panel.name)).toEqual(['Today']);
+      });
     });
   });
 

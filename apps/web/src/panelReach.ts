@@ -2,7 +2,6 @@ import { useCallback } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import {
-  panelHoldsText,
   rowIsSection,
   isFiltering,
   itemIdsWithAttachments,
@@ -60,8 +59,8 @@ export type Reach = {
  * Every Panel of every Dashboard of a Workspace, as its header would count it:
  * in the order the Layout draws them, counted by the same rule the board uses
  * (`itemsShownOn`) against the Dashboard's own stored filter - so a Panel the
- * filter leaves undrawn reads `hidden`, a Filter panel counts what it gathers
- * and a Panel of text counts nothing.
+ * filter leaves undrawn reads `hidden`, and a Filter panel counts what it
+ * gathers.
  */
 export function dashboardsOf(snapshot: WorkspaceSnapshot, store: Storage | undefined): ReachDashboard[] {
   const panelsInWorkspace = snapshot.panels;
@@ -92,7 +91,7 @@ export function dashboardsOf(snapshot: WorkspaceSnapshot, store: Storage | undef
       return {
         panelId: panel.id,
         title: panel.name,
-        count: panelHoldsText(panel) ? null : shown.length,
+        count: shown.length,
         hidden: shown.length === 0 && isFiltering(filter),
       };
     };

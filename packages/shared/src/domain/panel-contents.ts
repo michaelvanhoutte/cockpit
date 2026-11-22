@@ -54,7 +54,7 @@ export function isLater(dueDate: string | null, today: Day): boolean {
  * What a Panel shows, and how many of its rows are *later*: Items of a Panel of
  * Items due further out than `LATER_AFTER_DAYS`, and the children under a row
  * that is not. `hideLater` leaves the Items out of `rows`; `later` counts either way. **A hidden row hides its children
- * with it** and counts as one. A Filter and a Panel of text are never narrowed.
+ * with it** and counts as one. A Filter is never narrowed.
  */
 export function panelRows(panel: Panel, c: PanelContents): { rows: Item[]; later: number } {
   const list = panelGathers(panel)

@@ -94,9 +94,6 @@ function aPanel(id: string, kind: Panel['kind'] = 'items'): Panel {
     dashboardId: 'today',
     name: id,
     kind,
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: kind === 'filter' ? { sets: [], groupBy: 'none' } : null,
     sort: null,
@@ -250,12 +247,12 @@ describe('Panels', () => {
       },
       {
         // Left out rather than named, the same as a deleted one: nothing is
-        // ever filed onto a Panel of text, so a value naming one - stored by
-        // a release that never enforced this - matches nothing, and the
+        // ever filed onto a Filter, so a value naming one - stored by a
+        // release that never enforced this - matches nothing, and the
         // sentence must not claim otherwise.
-        situation: 'a value among the values names a live Panel of text',
+        situation: 'a value among the values names a live Filter',
         conditions: [panel(wiki.id, 'journal')],
-        panels: [wiki, aPanel('journal', 'text')],
+        panels: [wiki, aPanel('journal', 'filter')],
         reads: 'Filed on wiki',
       },
       {
@@ -466,12 +463,12 @@ describe('Panels', () => {
       expect(filtersUsingPanel('wiki', [FALCON, other])).toEqual([]);
     });
 
-    it('says a Filter left holding only a live Panel of text would be left showing nothing', () => {
-      // A Panel of text still exists, so a naive "is this id still live"
+    it('says a Filter left holding only another live Filter would be left showing nothing', () => {
+      // The other Filter still exists, so a naive "is this id still live"
       // check would call the condition still holding one - but nothing is
-      // ever filed onto a Panel of text, so this Filter is about to show
-      // nothing exactly as if that id were dead too.
-      const journal = aPanel('journal', 'text');
+      // ever filed onto a Filter, so this one is about to show nothing
+      // exactly as if that id were dead too.
+      const journal = aPanel('journal', 'filter');
       const gathers = aFilterOnPanels('due', 'wiki', 'journal');
       expect(filtersUsingPanel('wiki', [FALCON, journal, gathers])).toEqual([
         { filter: gathers, leftEmpty: true },

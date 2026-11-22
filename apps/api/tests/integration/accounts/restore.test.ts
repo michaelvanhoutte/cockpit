@@ -766,6 +766,37 @@ describe('Backup', () => {
       expect(now.tables.panel_items).toContainEqual(filing);
       expect(messagesIn(now)).toContain('filed beside a Panel’s Item');
     });
+
+    /**
+     * A backup taken while an account still had a Panel of text ("Dashboards:
+     * Panels of text go unused", issue 1932): taken now and made to predate
+     * their deletion, one live Panel made a Panel of text.
+     */
+    it('puts back a backup holding a Panel of text from before they were deleted, then deletes it again', async () => {
+      await useAccount(USER_ID);
+      const taken = await backUp(ACCOUNT_NAME);
+      const panel = taken.tables.panels!.find((row) => row.deleted_at === null)!;
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== '0122-text-panels-deleted'),
+        tables: {
+          ...taken.tables,
+          panels: taken.tables.panels!.map((row) => (row.id === panel.id ? { ...row, kind: 'text', body: 'Weekly agenda' } : row)),
+        },
+      };
+      await emptyTheStore(ACCOUNT_NAME);
+
+      const restored = await restore(ACCOUNT_NAME, older);
+      expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
+
+      const workspaceId = taken.tables.dashboards!.find((row) => row.id === panel.dashboard_id)!.workspace_id;
+      const read = await asUser(`http://cockpit.test/v1/workspaces/${String(workspaceId)}/snapshot`);
+      expect(read.status).toBe(200);
+      expect(((await read.json()) as { panels: { id: string }[] }).panels.map((one) => one.id)).not.toContain(panel.id);
+      const now = await backUp(ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0122-text-panels-deleted');
+      expect(now.tables.panels!.find((row) => row.id === panel.id)).toMatchObject({ kind: 'text', body: 'Weekly agenda', deleted_at: expect.any(String) });
+    });
   });
 
   describe('a restored user can sign in', () => {

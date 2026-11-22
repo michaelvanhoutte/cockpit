@@ -14,7 +14,6 @@ const ADMIN: NamedTarget = { id: 'admin', name: 'Admin & money', kind: 'items', 
 const ADMIN_SPELT_OUT: NamedTarget = { id: 'admin-and', name: 'Admin and money', kind: 'items', dashboardId: 'home', dashboardName: 'Home' };
 const ATLAS_ELSEWHERE: NamedTarget = { id: 'atlas-home', name: 'Customer Atlas', kind: 'items', dashboardId: 'home', dashboardName: 'Home' };
 const ATLAS_FILTER: NamedTarget = { id: 'atlas-filter', name: 'Customer Atlas', kind: 'filter', dashboardId: 'work', dashboardName: 'Work' };
-const ATLAS_TEXT: NamedTarget = { id: 'atlas-text', name: 'Customer Atlas', kind: 'text', dashboardId: 'work', dashboardName: 'Work' };
 
 describe('Connector management', () => {
   describe('a name files an Item on the one Panel of Items in its Workspace that it names', () => {
@@ -41,7 +40,6 @@ describe('Connector management', () => {
         files: [],
       },
       { situation: 'a name only a Filter has', names: ['Customer Atlas'], panels: [ATLAS_FILTER], files: [] },
-      { situation: 'a name only a Panel of text has', names: ['Customer Atlas'], panels: [ATLAS_TEXT], files: [] },
       {
         situation: 'a name a Filter shares with one Panel of Items',
         names: ['Customer Atlas'],

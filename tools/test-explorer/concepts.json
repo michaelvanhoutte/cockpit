@@ -260,7 +260,7 @@
     {
       "key": "Panels",
       "label": "Panels",
-      "browserWalks": 39,
+      "browserWalks": 38,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/api/src/domain/panels.ts",
@@ -282,7 +282,6 @@
         "apps/api/src/domain/filings.ts",
         "apps/web/src/filing.ts",
         "apps/web/src/recentPanels.ts",
-        "apps/web/src/panels/PanelText.tsx",
         "apps/web/src/filters.ts",
         "packages/shared/src/domain/filing.ts",
         "packages/shared/src/domain/filters.ts",

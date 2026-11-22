@@ -209,8 +209,8 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     case 'add_panel':
       return panelAdded(snapshot, change.payload);
     case 'set_panel_settings': {
-      const { name, neverPropose, readOnly, format, columns, view } = change.payload;
-      const set = { name, neverPropose, readOnly, format, columns, view };
+      const { name, neverPropose, columns, view } = change.payload;
+      const set = { name, neverPropose, columns, view };
       return onPanel(snapshot, change.payload, Object.fromEntries(Object.entries(set).filter(([, value]) => value !== undefined)));
     }
     case 'set_panel_filter':
@@ -491,9 +491,6 @@ function panelAdded(
     dashboardId,
     name,
     kind,
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: kind === 'filter' ? NO_CONDITIONS : null,
     sort: null,
@@ -541,9 +538,6 @@ function dashboardAdded(
         dashboardId: added.dashboardId,
         name: FIRST_PANEL_NAME,
         kind: 'items',
-        format: 'plain',
-        body: '',
-        readOnly: false,
         neverPropose: false,
         filter: null,
         sort: null,

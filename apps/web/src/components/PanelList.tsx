@@ -489,7 +489,7 @@ export function PanelList({
           {entry.hidden ? (
             <span className="text-[10px]">filtered</span>
           ) : (
-            entry.count !== null && <span className="text-xs tabular-nums text-ink-faint">{entry.count}</span>
+            <span className="text-xs tabular-nums text-ink-faint">{entry.count}</span>
           )}
         </button>
       </li>

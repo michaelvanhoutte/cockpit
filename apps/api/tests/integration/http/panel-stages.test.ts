@@ -31,7 +31,7 @@ async function send(command: string, body: Record<string, unknown>, workspaceId:
   });
 }
 
-async function aPanel(name: string, kind: 'items' | 'text' | 'filter' = 'items', workspaceId = WORKSPACE_ID, dashboardId = DASHBOARD_ID): Promise<string> {
+async function aPanel(name: string, kind: 'items' | 'filter' = 'items', workspaceId = WORKSPACE_ID, dashboardId = DASHBOARD_ID): Promise<string> {
   const panelId = nextId();
   expect((await send('add_panel', { dashboardId, panelId, name, kind }, workspaceId)).status).toBe(200);
   return panelId;
@@ -161,24 +161,6 @@ describe('Panels', () => {
   });
 
   describe('a change to a Panel’s stages is refused when it cannot hold', () => {
-    it('refuses stages on a Panel of text, in every form, and writes nothing', async () => {
-      const notes = await aPanel('Notes', 'text');
-      const jobs = await aPanel('Job search');
-      await ownStages(jobs, nextId(), stagesNamed('Applied'));
-      const before = await storedLists();
-
-      for (const stages of [
-        { use: 'own', listId: nextId(), stages: stagesNamed('Draft') },
-        { use: 'same', panelId: jobs },
-        { use: 'none' },
-      ]) {
-        expect((await send('set_panel_stages', { panelId: notes, stages })).status).toBe(400);
-      }
-
-      expect(await pointedAt(notes)).toBeNull();
-      expect(await storedLists()).toEqual(before);
-    });
-
     it.each([
       { situation: 'a Panel of another workspace', expected: 404 },
       { situation: 'a deleted Panel', expected: 404 },

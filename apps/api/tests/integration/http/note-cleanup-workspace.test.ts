@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
-import { ACCOUNT_WIDE, FIRST_WORKSPACE_NAME } from '@cockpit/shared';
+import { ACCOUNT_WIDE, FIRST_WORKSPACE_NAME, panelFilterAsStored } from '@cockpit/shared';
 import { ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, asUser, inStoreAsItIs, inTheStore, storeNamed } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import {
@@ -200,8 +200,8 @@ describe('Capture', () => {
     });
 
     it('proposes nothing, and asks for no panel, where the new workspace has no panel that takes items', async () => {
-      // Its one panel is made a text panel, which takes no items.
-      await inTheStore((sql) => sql.exec("UPDATE panels SET kind = 'text' WHERE id = ?", PERSONAL_PANEL));
+      // Its one panel is made a Filter, which takes no items.
+      await inTheStore((sql) => sql.exec('UPDATE panels SET filter_conditions = ? WHERE id = ?', panelFilterAsStored([]), PERSONAL_PANEL));
       theModelNames('Personal', { panelId: PERSONAL_PANEL, reason: 'would be refused', fit: 'clear' });
 
       const itemId = await captureANote({ workspaceDecided: false });

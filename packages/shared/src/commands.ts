@@ -53,10 +53,8 @@ import {
   panelSortSchema,
   panelColumnsSchema,
   panelViewSchema,
-  panelFormatSchema,
   panelKindSchema,
   panelNameSchema,
-  panelTextSchema,
   rowInputSchema,
 } from './domain/panel.js';
 import { hexColorSchema } from './domain/workspace-themes.js';
@@ -195,8 +193,8 @@ export type RenamePanelCommand = z.infer<typeof renamePanelSchema>;
  * ("Change a Panel's name and settings in one Panel settings form", issue 1206).
  *
  * Only the fields the form changed travel, so a second tab's change to a field
- * this form never touched is not written over. The single-setting commands stay
- * beside it for a tab still on the previous release.
+ * this form never touched is not written over. `rename_panel` and
+ * `set_panel_never_propose` stay beside it for a tab still on an older release.
  */
 export const setPanelSettingsSchema = commandEnvelopeSchema
   .extend({
@@ -204,10 +202,14 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     name: panelNameSchema.optional(),
     /** A Panel of items only. */
     neverPropose: z.boolean().optional(),
-    /** A Panel of text only. */
-    readOnly: z.boolean().optional(),
-    /** A Panel of text only. */
-    format: panelFormatSchema.optional(),
+    /**
+     * Read-only and Show formatting, which only a Panel of text had (issue
+     * 1932). Refused rather than stripped, so a tab still on an older release
+     * gets its change back with a reason instead of a save that quietly did
+     * less than it showed.
+     */
+    readOnly: z.never().optional(),
+    format: z.never().optional(),
     /** A Panel of items or a Filter; null is one list. */
     columns: panelColumnsSchema.nullable().optional(),
     /** A Panel of items or a Filter; null is the list ("Board view: a Panel can only be a list", issue 1896). */
@@ -217,8 +219,6 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     (cmd) =>
       cmd.name !== undefined ||
       cmd.neverPropose !== undefined ||
-      cmd.readOnly !== undefined ||
-      cmd.format !== undefined ||
       cmd.columns !== undefined ||
       cmd.view !== undefined,
     { message: 'a save with nothing changed is not a command', path: ['name'] },
@@ -247,20 +247,6 @@ export const movePanelToDashboardSchema = commandEnvelopeSchema.extend({
 });
 export type MovePanelToDashboardCommand = z.infer<typeof movePanelToDashboardSchema>;
 
-/** set_panel_text — the whole text of a Panel of text, as it now reads (architecture.md §4.4). */
-export const setPanelTextSchema = commandEnvelopeSchema.extend({
-  panelId: z.uuid(),
-  body: panelTextSchema,
-});
-export type SetPanelTextCommand = z.infer<typeof setPanelTextSchema>;
-
-/** set_panel_read_only — whether a Panel of text is read or written in. */
-export const setPanelReadOnlySchema = commandEnvelopeSchema.extend({
-  panelId: z.uuid(),
-  readOnly: z.boolean(),
-});
-export type SetPanelReadOnlyCommand = z.infer<typeof setPanelReadOnlySchema>;
-
 /** set_panel_never_propose — whether a Panel of items is kept out of routing proposals ("Keep a Panel out of proposals with Never propose", issue 848). */
 export const setPanelNeverProposeSchema = commandEnvelopeSchema.extend({
   panelId: z.uuid(),
@@ -279,21 +265,13 @@ export const setPanelColourSchema = commandEnvelopeSchema.extend({
 });
 export type SetPanelColourCommand = z.infer<typeof setPanelColourSchema>;
 
-/** set_panel_format — how a Panel of text's words are drawn, not what they are (architecture.md §4.4). */
-export const setPanelFormatSchema = commandEnvelopeSchema.extend({
-  panelId: z.uuid(),
-  format: panelFormatSchema,
-});
-export type SetPanelFormatCommand = z.infer<typeof setPanelFormatSchema>;
-
 /**
  * set_panel_filter — what a Filter shows, whole ("Add a Filter panel that shows
  * every filed item due in a window", issue 463).
  *
- * The whole Filter rather than the row that changed, for the reason
- * `set_panel_text` carries a whole document: the question is saved at once, and
- * two people editing it is the later save standing rather than a merge nobody
- * asked for. No rows is a real answer — the Filter goes back to saying it has
+ * The whole Filter rather than the row that changed: the question is saved at
+ * once, and two people editing it is the later save standing rather than a
+ * merge nobody asked for. No rows is a real answer — the Filter goes back to saying it has
  * nothing chosen.
  *
  * **Sets only** ("Let a Filter hold sets of rows joined by or", issue 1737): an
@@ -302,8 +280,7 @@ export type SetPanelFormatCommand = z.infer<typeof setPanelFormatSchema>;
  * sends is refused, since accepting it as one set would let that tab overwrite
  * a Filter of several sets with only the part it could read.
  *
- * **Capped across all sets**, as `panelTextSchema` caps the other free-form thing a
- * Panel stores: this is written into a column every snapshot of the Workspace
+ * **Capped across all sets**: this is written into a column every snapshot of the Workspace
  * then carries to every device on it, and nothing downstream bounds it the way
  * an `order` is bounded by the Items it names. Far past any question built a
  * condition at a time.
@@ -1436,11 +1413,8 @@ export const commandSchemas = {
   set_panel_settings: setPanelSettingsSchema,
   delete_panel: deletePanelSchema,
   move_panel_to_dashboard: movePanelToDashboardSchema,
-  set_panel_text: setPanelTextSchema,
-  set_panel_read_only: setPanelReadOnlySchema,
   set_panel_never_propose: setPanelNeverProposeSchema,
   set_panel_colour: setPanelColourSchema,
-  set_panel_format: setPanelFormatSchema,
   set_panel_filter: setPanelFilterSchema,
   set_panel_sort: setPanelSortSchema,
   save_layout: saveLayoutSchema,

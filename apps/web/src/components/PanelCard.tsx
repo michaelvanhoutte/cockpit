@@ -2,7 +2,6 @@ import { Suspense, lazy, useRef } from 'react';
 import {
   NO_CONDITIONS,
   panelGathers,
-  panelHoldsText,
   panelIsBoard,
   panelTakesItems,
   type PanelContents,
@@ -21,7 +20,6 @@ import { ItemList } from './ItemList';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { dashboardScope, pickAll } from '../selection';
 import { useOpenCaptureOn } from '../captureOpener';
-import { PanelText } from '../panels/PanelText';
 import { SurfaceMenu, SurfaceMenuButton, menuButtonClassName, opensOnKey, opensOnActivate } from './Menu';
 import { setLaterShown } from '../laterItems';
 import {
@@ -37,9 +35,9 @@ const StageBoard = lazy(() => import('./StageBoard'));
  * One panel on a dashboard: a titled box you can move, resize and rename in
  * place ("Panels on a dashboard, with per-screen-size layouts", issue 33).
  *
- * **It holds either the items filed into it or the text written in it** ("Put a
- * panel of text on a dashboard, and write in it", issue 250), and which of the
- * two is settled when the panel is made. Items come in the order they were
+ * **It holds the items filed into it, or gathers them by a rule** ("Add a
+ * Filter panel that shows every filed item due in a window", issue 463), and
+ * which of the two is settled when the panel is made. Items come in the order they were
  * filed ("Panels hold the items filed into them, and the Inbox holds the rest",
  * issue 36) unless the panel is sorted by their fields ("Sort a panel of items
  * by the fields you choose", issue 526); a rule for what *arrives* in a panel
@@ -123,8 +121,7 @@ export interface PanelCardProps {
   /**
    * Asked to open the question that says how this Panel is sorted ("Sort a panel
    * of items by the fields you choose", issue 526; "Choose how a Filter's rows
-   * are sorted", issue 527). Never called for a Panel of text, which is not
-   * offered the entry.
+   * are sorted", issue 527).
    */
   onSort: (openedFrom: HTMLElement | null) => void;
   /**
@@ -135,8 +132,7 @@ export interface PanelCardProps {
   onColour: (openedFrom: HTMLElement | null) => void;
   /**
    * Asked to draw this Panel as a list or a board, saved on the Panel ("Board
-   * view: a Panel can only be a list", issue 1896). Never called for a Panel of
-   * text, which has no rows to draw either way.
+   * view: a Panel can only be a list", issue 1896).
    */
   onView?: (view: PanelView) => void;
   /** What a board's Done is worked out from, which the board itself reads (`finishedRows`); only a board uses it. */
@@ -198,13 +194,11 @@ export function PanelCard({
   onPickUp,
   onTap = null,
 }: PanelCardProps) {
-  // What this panel is made of, and so what its well holds, what its header
-  // says beside its name and what its menu offers.
-  const text = panelHoldsText(panel);
+  // What this panel is made of, and so what its menu offers.
   const filter = panelGathers(panel) ? (panel.filter ?? NO_CONDITIONS) : null;
   /**
    * Adding an Item here opens Capture holding this Panel. Only a Panel of
-   * Items has one: nothing is filed into a Filter or a text Panel.
+   * Items has one: nothing is filed into a Filter.
    */
   const openCaptureOn = useOpenCaptureOn();
   const addHere =
@@ -228,7 +222,7 @@ export function PanelCard({
   const colour = panel.colour ?? null;
   /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
   const board = panelIsBoard(panel);
-  const switchesView = !text && onView !== undefined;
+  const switchesView = onView !== undefined;
 
   /** The Panel's rows as a list: what is drawn, or what stands in while the board loads. */
   const list = (
@@ -300,25 +294,20 @@ export function PanelCard({
             ...(addHere ? [{ label: 'Add an item…', onSelect: addHere }] : []),
             // Every row this Panel shows, added to what is picked on the
             // Dashboard ("Select across every panel of a dashboard",
-            // issue 863). Always there on a Panel with rows to pick, and
-            // saying why when it has none; not on a panel of text, which
-            // has no rows. Its own group, so Settings keeps its place under
+            // issue 863). Always there, saying why when the Panel has no
+            // rows to pick. Its own group, so Settings keeps its place under
             // a line.
-            ...(panelTakesItems(panel) || filter
-              ? [
-                  {
-                    label: 'Select all',
-                    keepsFocus: true,
-                    // A board's cards are not rows a list reports, so none is picked from it.
-                    unavailable: board ? 'Show this panel as a list to select its items' : items.length === 0 ? 'This panel has no items' : undefined,
-                    onSelect: () =>
-                      pickAll(
-                        dashboardScope(panel.dashboardId),
-                        items.map((item) => item.id),
-                      ),
-                  },
-                ]
-              : []),
+            {
+              label: 'Select all',
+              keepsFocus: true,
+              // A board's cards are not rows a list reports, so none is picked from it.
+              unavailable: board ? 'Show this panel as a list to select its items' : items.length === 0 ? 'This panel has no items' : undefined,
+              onSelect: () =>
+                pickAll(
+                  dashboardScope(panel.dashboardId),
+                  items.map((item) => item.id),
+                ),
+            },
             // Items due more than 30 days out, set aside while this Panel
             // hides them (issue 1873); only while it holds one.
             ...(panelTakesItems(panel) && later > 0 && !laterShown
@@ -334,13 +323,12 @@ export function PanelCard({
             // Only on a Filter: a panel with nothing to gather has no
             // conditions for this to be about.
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
-            // Not on a Panel of text, which has no rows.
-            ...(panelTakesItems(panel) || filter ? [{ label: 'Sort…', onSelect: onSort }] : []),
+            { label: 'Sort…', onSelect: onSort },
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
               ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
               : []),
-            // On every Panel, a text one too: the colour is the Panel's, not its rows'.
+            // On every Panel: the colour is the Panel's, not its rows'.
             { label: 'Colour…', onSelect: onColour },
             {
               label: 'Move to another dashboard',
@@ -355,7 +343,7 @@ export function PanelCard({
           ]}
         >
           <header
-            // The header's faint text (its count, `· N later`, read-only) is
+            // The header's faint text (its count, `· N later`) is
             // drawn as soft over the tint, which the faint ink does not hold
             // 4.5:1 against in the dark appearance.
             style={colour ? ({ background: swatchTint(colour), '--color-ink-faint': 'var(--color-ink-soft)' } as React.CSSProperties) : undefined}
@@ -570,16 +558,12 @@ export function PanelCard({
                     the count another seventeen, so below this the name is being
                     truncated to make room for a number the list underneath
                     spells out. */}
-                  {/* How much is on it, which a panel of text has no answer to:
-                    it holds no items, and drawing a nought beside its name would
-                    be reporting on something it is not. */}
-                  {!text && (
-                    <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
-                      {items.length}
-                    </span>
-                  )}
+                  {/* How much is on it. */}
+                  <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
+                    {items.length}
+                  </span>
                   {/* What is set aside, quiet, and a way to show it. Only while hidden. */}
-                  {!text && later > 0 && !laterShown && (
+                  {later > 0 && !laterShown && (
                     <button
                       type="button"
                       onClick={() => setLaterShown(panel.id, true)}
@@ -587,21 +571,6 @@ export function PanelCard({
                     >
                       · {later} later
                     </button>
-                  )}
-                  {/* That the text is read rather than written in, said out loud
-                    because nothing else on the panel says it: a box with no
-                    cursor in it looks exactly like one nobody has clicked yet.
-
-                    **It stays at every width, where the count goes.** The count
-                    may go because the list underneath spells it out; nothing
-                    repeats this. A panel squeezed under two hundred pixels that
-                    dropped it would show prose, no cursor and no reason - and
-                    the name being truncated to keep it is the better trade,
-                    a truncated name still being recognisable. */}
-                  {text && panel.readOnly && (
-                    <span className="shrink-0 text-xs font-normal normal-case tracking-normal text-ink-faint">
-                      read-only
-                    </span>
                   )}
                 </div>
                 {/* The button `SurfaceMenu`'s own doc comment explains: a
@@ -703,35 +672,28 @@ export function PanelCard({
           whole of the treatment: the header sits up on the sheet and the list
           sits down in it, and a panel holding nothing is still a panel because
           the hollow is what draws it. */}
-      {/* A panel of text fills its well with one box and lets that box scroll,
-          rather than scrolling the well around it: a textarea that grew past
-          the panel would put a second scrollbar inside the first. */}
       {/* Hidden rather than unmounted, for what a panel keeps in its well: the
-          scroll position, the pages of rows loaded, a text being written. */}
+          scroll position and the pages of rows loaded. */}
       <div
         style={collapsed ? { display: 'none' } : undefined}
-        data-drag-scroll={text ? undefined : 'panel'}
-        className={`well m-1 min-h-0 flex-1 ${text ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}
+        data-drag-scroll="panel"
+        className="well m-1 min-h-0 flex-1 overflow-auto"
       >
-        {text ? (
-          <PanelText panel={panel} workspaceId={workspaceId} />
+        {board ? (
+          <WhateverTheQuestionDoes fallback={list}>
+            <Suspense fallback={list}>
+              <StageBoard
+                panel={panel}
+                workspaceId={workspaceId}
+                rows={items}
+                sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+                gathered={filter !== null}
+                contents={contents}
+              />
+            </Suspense>
+          </WhateverTheQuestionDoes>
         ) : (
-          board ? (
-            <WhateverTheQuestionDoes fallback={list}>
-              <Suspense fallback={list}>
-                <StageBoard
-                  panel={panel}
-                  workspaceId={workspaceId}
-                  rows={items}
-                  sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
-                  gathered={filter !== null}
-                  contents={contents}
-                />
-              </Suspense>
-            </WhateverTheQuestionDoes>
-          ) : (
-            list
-          )
+          list
         )}
       </div>
     </section>

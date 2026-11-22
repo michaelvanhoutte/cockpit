@@ -135,6 +135,19 @@ describe('Offline', () => {
         drawn: undefined,
         leftOut: undefined,
       },
+      {
+        // "Dashboards: Panels of text go unused" (issue 1932).
+        situation: 'a Panel of text was saved, before Panels of text were deleted',
+        saved: aWorkspace([anItem(1)], { panels: [aPanel(), { ...aPanel({ id: 'panel-notes', name: 'Notes' }), kind: 'text', format: 'rich', body: 'Weekly agenda', readOnly: true }] }),
+        drawn: undefined,
+        leftOut: undefined,
+      },
+      {
+        situation: 'a Panel of items was saved with the text settings every Panel then carried',
+        saved: aWorkspace([anItem(1)], { panels: [{ ...aPanel(), format: 'plain', body: '', readOnly: false }] }),
+        drawn: [itemId(1)],
+        leftOut: 0,
+      },
       // A Dashboard failing is the same check as a Panel failing: one schema
       // checks every part but the Items together, so it has no path of its own.
     ])('$situation', ({ saved, drawn, leftOut }) => {
