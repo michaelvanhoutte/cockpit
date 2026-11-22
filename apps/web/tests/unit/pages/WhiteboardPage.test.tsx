@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import type { Dashboard, Filing, Item, Layout, Panel, WorkspaceSnapshot } from '@cockpit/shared';
 import { WhiteboardPage } from '../../../src/pages/WhiteboardPage';
+import { setLaterShown } from '../../../src/laterItems';
 import { A_DESK, A_PHONE, onAScreen } from '../onAScreen';
 
 const held = vi.hoisted(() => ({
@@ -54,7 +55,9 @@ vi.mock('../../../src/components/DashboardSelection', () => ({ DashboardSelectio
 
 const panel = (id: string, name: string, kind: Panel['kind'], dashboardId = 'd-job'): Panel =>
   ({ id, tenantId: 't', dashboardId, name, kind, format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null }) as Panel;
-const anItem = (id: string, title: string) => ({ id, title, workspaceId: 'ws', completedAt: null, dueDate: null }) as unknown as Item;
+const anItem = (id: string, title: string, dueDate: string | null = null) => ({ id, title, workspaceId: 'ws', completedAt: null, dueDate }) as unknown as Item;
+/** A due date further out than 30 days whatever today is, so the Item is *later*. */
+const MONTHS_OUT = '2999-01-01';
 
 const JOB: Dashboard = { id: 'd-job', tenantId: 't', workspaceId: 'ws', name: 'Job search' } as Dashboard;
 const PLAN = panel('p-plan', 'Plan', 'whiteboard');
@@ -66,6 +69,7 @@ const IDEAS = panel('p-ideas', 'Ideas', 'whiteboard');
 function aSnapshot(panels: Panel[], layouts: Layout[] = []): WorkspaceSnapshot {
   const filings: Filing[] = [
     { panelId: 'p-apps', itemId: 'acme', position: 0 },
+    { panelId: 'p-apps', itemId: 'globex', position: 1 },
     { panelId: 'p-contacts', itemId: 'sam', position: 0 },
   ] as Filing[];
   return {
@@ -73,7 +77,7 @@ function aSnapshot(panels: Panel[], layouts: Layout[] = []): WorkspaceSnapshot {
     dashboards: [JOB],
     panels,
     layouts,
-    items: [anItem('acme', 'Acme'), anItem('sam', 'Sam')],
+    items: [anItem('acme', 'Acme'), anItem('globex', 'Globex', MONTHS_OUT), anItem('sam', 'Sam')],
     filings,
     children: [],
     agentRuns: [],
@@ -85,7 +89,10 @@ beforeEach(() => {
   held.navigate.mockReset();
   held.board.mockReset();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setLaterShown('p-apps', false);
+});
 
 describe('Whiteboard Panels', () => {
   describe('opened, the board fills the Dashboard beside a column of its Panels of items, under a bar of its own', () => {
@@ -118,6 +125,18 @@ describe('Whiteboard Panels', () => {
       const column = await screen.findByRole('complementary', { name: 'Panels on Job search' });
       expect(within(column).getAllByRole('heading').map((one) => one.textContent)).toEqual(['Contacts', 'Applications']);
       expect(within(column).getByRole('list', { name: 'Rows of p-apps' })).toHaveTextContent('Acme');
+    });
+
+    it.each([
+      { shown: false, rows: 'Acme' },
+      { shown: true, rows: 'AcmeGlobex' },
+    ])('draws an Item due months out in the column only where its Panel shows its later Items on the Dashboard ($shown)', async ({ shown, rows }) => {
+      onAScreen(A_DESK);
+      setLaterShown('p-apps', shown);
+      held.snapshot = aSnapshot([APPLICATIONS, PLAN]);
+      render(<WhiteboardPage />);
+
+      expect(await screen.findByRole('list', { name: 'Rows of p-apps' })).toHaveTextContent(new RegExp(`^${rows}$`));
     });
 
     it('on a phone draws the board only to look at, with a back arrow and no column or Close', async () => {

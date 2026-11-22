@@ -5,6 +5,7 @@ import {
   panelGathers,
   panelHoldsRows,
   panelHoldsText,
+  panelIsAWhiteboard,
   panelTakesItems,
   type Panel,
   type PanelColumns,
@@ -40,6 +41,7 @@ function kindLine(panel: Panel): string {
   }
   if (panelHoldsText(panel)) return 'A text panel: words written straight onto the dashboard.';
   if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
+  if (panelIsAWhiteboard(panel)) return 'A whiteboard: cards, boxes and lines you draw, opened from the dashboard.';
   // A kind a later release made, which this one draws empty.
   return 'A kind of panel made by a newer version of Cockpit, which this one cannot show.';
 }

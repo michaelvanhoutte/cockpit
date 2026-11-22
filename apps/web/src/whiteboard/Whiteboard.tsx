@@ -527,6 +527,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const [tool, setTool] = useState<Tool>('select');
   const [grid, toggleGrid] = useGrid(panelId);
   const [full, setFull] = useState(false);
+  // Full screen covers the bar the tools are drawn in, so they come back onto the board.
+  const toolsHere = full ? null : toolsIn;
   const [width, setWidth] = useState(1000);
   const [nodes, setNodes] = useState<FlowNode[]>([]);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -1258,7 +1260,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         <BoardToolbar
           tool={tool}
           onTool={setTool}
-          kindPicker={<KindPicker kinds={kinds} kind={kind} compact={narrow && !toolsIn} onPick={setKindId} onAdd={addKind} onEdit={editKind} onDelete={deleteKind} />}
+          kindPicker={<KindPicker kinds={kinds} kind={kind} compact={narrow && !toolsHere} onPick={setKindId} onAdd={addKind} onEdit={editKind} onDelete={deleteKind} />}
           showLabels={showLabels}
           onShowLabels={() => setShowLabels((was) => !was)}
           grid={grid}
@@ -1271,7 +1273,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           onFull={() => setFull((was) => !was)}
           narrow={narrow}
           readOnly={readOnly}
-          toolsIn={toolsIn}
+          toolsIn={toolsHere}
         />
 
         {line && (
@@ -1490,10 +1492,29 @@ function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: 
       ),
     [data?.whiteboards?.links, kinds, board],
   );
-  // Fitted again whenever what is on it, or the room it has, changes.
-  const fit = useCallback(() => void flow.fitView({ padding: 0.08, maxZoom: 1, minZoom: 0.01 }), [flow]);
+  // Fitted to its cards, boxes and free lines together, again whenever what is on it, or the room it has, changes.
+  const fit = useCallback(() => {
+    const shown = flow.getNodes().filter((node) => !node.hidden);
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    if (shown.length > 0) {
+      const bounds = flow.getNodesBounds(shown);
+      [left, top, right, bottom] = [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height];
+    }
+    for (const line of board.lines) {
+      left = Math.min(left, line.x1, line.x2);
+      top = Math.min(top, line.y1, line.y2);
+      right = Math.max(right, line.x1, line.x2);
+      bottom = Math.max(bottom, line.y1, line.y2);
+    }
+    if (left === Infinity) return;
+    void flow.fitBounds({ x: left, y: top, width: Math.max(right - left, 1), height: Math.max(bottom - top, 1) }, { padding: 0.08 });
+  }, [flow, board.lines]);
   useEffect(() => {
-    if (initialised) fit();
+    // A board of free lines alone has no node to wait on.
+    if (initialised || nodes.length === 0) fit();
   }, [initialised, nodes, fit]);
   useEffect(() => {
     const el = area.current;

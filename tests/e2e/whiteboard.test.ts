@@ -146,8 +146,13 @@ test.describe('Whiteboard', () => {
       await expect(whiteboard).toBeVisible();
       await expect(page.getByRole('link', { name: `Back to ${board.name}` })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Plan' })).toBeVisible();
-      // The tools are in the bar above the board, in one row.
+      // The tools are in the bar above the board, in one row, and come onto the board in full screen, which covers the bar.
       expect((await page.getByRole('toolbar', { name: 'Whiteboard tools' }).boundingBox())!.height).toBeLessThan(48);
+      await page.getByRole('button', { name: 'Full screen' }).click();
+      await page.getByRole('button', { name: 'Draw box' }).click();
+      await expect(page.getByRole('button', { name: 'Draw box' })).toHaveAttribute('aria-pressed', 'true');
+      await page.getByRole('button', { name: 'Select' }).click();
+      await page.getByRole('button', { name: 'Exit full screen' }).click();
 
       const area = (await whiteboard.boundingBox())!;
       for (const [title, at] of [[storm, 0.3], [ferry, 0.7]] as const) {
@@ -243,7 +248,7 @@ test.describe('Whiteboard', () => {
       await expect(card(page, ferry)).toBeVisible();
     });
 
-    test('scales a board of 100 cards to show every one of them in its picture', async ({ page, isMobile }) => {
+    test('scales a board of 100 cards and a free line far past them to show every one in its picture', async ({ page, isMobile }) => {
       test.skip(isMobile, 'the picture fits the same way at either width; the phone’s tap is walked above');
       await signIn(page, ADA, isMobile);
       const { board, plan } = await aDashboardWith(page, []);
@@ -255,6 +260,7 @@ test.describe('Whiteboard', () => {
           ),
         );
       }
+      await arrange(page, 'draw_line', { lineId: randomUUID(), panelId: plan.id, x1: 4000, y1: 2000, x2: 4400, y2: 2200, label: 'Far out' });
       await page.reload();
       await openDashboard(page, board.name, isMobile);
       const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
@@ -271,6 +277,15 @@ test.describe('Whiteboard', () => {
           }),
         )
         .toBe(0);
+      await expect
+        .poll(() =>
+          picture.evaluate((frame) => {
+            const room = frame.getBoundingClientRect();
+            const at = frame.querySelector('[data-free-line="Far out"]')!.getBoundingClientRect();
+            return at.width > 0 && at.left >= room.left - 1 && at.right <= room.right + 1 && at.top >= room.top - 1 && at.bottom <= room.bottom + 1;
+          }),
+        )
+        .toBe(true);
     });
   });
 

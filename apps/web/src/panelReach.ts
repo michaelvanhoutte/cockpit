@@ -46,6 +46,8 @@ export type ReachWorkspace = {
 export type Reach = {
   workspaceId: string;
   dashboardId: string;
+  /** Whether the Dashboard's Panels are drawn: not while one of its whiteboard Panels is opened over them (issue 1917). */
+  panelsDrawn: boolean;
   /** In tab order. */
   workspaces: readonly ReachWorkspace[];
   /** The Workspace on screen as its snapshot holds it, which Find item searches; undefined until it has been read. */
@@ -122,6 +124,7 @@ export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
   const navigate = useNavigate();
   const workspaceId = params.workspaceId ?? '';
   const dashboardId = params.dashboardId ?? '';
+  const panelsDrawn = params.panelId === undefined;
   const { data: list } = useWorkspaces();
   const workspaces: readonly Workspace[] = list?.workspaces ?? [];
   // Drawn, so a Panel's count agrees with the board the moment an Item is filed.
@@ -166,5 +169,5 @@ export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
   );
 
   const snapshot = snapshots[workspaces.findIndex((workspace) => workspace.id === workspaceId)]?.data;
-  return { workspaceId, dashboardId, workspaces: reaching, snapshot, ask, go };
+  return { workspaceId, dashboardId, panelsDrawn, workspaces: reaching, snapshot, ask, go };
 }

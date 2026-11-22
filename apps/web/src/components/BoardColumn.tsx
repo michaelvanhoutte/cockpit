@@ -10,6 +10,7 @@ import {
   type Dashboard,
   type WorkspaceSnapshot,
 } from '@cockpit/shared';
+import { useLaterShown } from '../laterItems';
 import { swatchInk, swatchTint } from '../panelColour';
 import { NOTHING_CHOSEN_TO_SHOW, NOTHING_FILED_HERE, NOTHING_MATCHES_YET } from '../whatThingsAre';
 import { DashboardSelection } from './DashboardSelection';
@@ -29,6 +30,8 @@ export function BoardColumn({ workspaceId, dashboard, data }: { workspaceId: str
   const layout = data.layouts.find((one) => one.dashboardId === dashboard.id) ?? null;
   const panels = orderedAsDrawn(onIt, layout).filter(panelHoldsRows);
   const today = dayOf(new Date());
+  // Each Panel's rows as the Dashboard draws them, its later Items shown only where it shows them there.
+  const laterShownOn = useLaterShown();
   const contents = {
     items: data.items,
     filings: data.filings,
@@ -39,7 +42,6 @@ export function BoardColumn({ workspaceId, dashboard, data }: { workspaceId: str
     withAttachments: new Set<string>(),
     withRun: itemIdsWithRun(data.agentRuns),
     today,
-    hideLater: true,
     children: data.children ?? [],
   };
   return (
@@ -67,7 +69,7 @@ export function BoardColumn({ workspaceId, dashboard, data }: { workspaceId: str
               <div className="well m-1">
                 <ItemList
                   workspaceId={workspaceId}
-                  items={panelRows(panel, contents).rows}
+                  items={panelRows(panel, { ...contents, hideLater: !laterShownOn(panel.id) }).rows}
                   openDashboardId={dashboard.id}
                   panelId={panel.id}
                   gathered={filter !== null}

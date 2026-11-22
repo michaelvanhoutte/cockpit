@@ -2111,7 +2111,7 @@ const routes = app
     }
     return c.json(result, 200);
   })
-  // A Dashboard's whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
+  // A whiteboard Panel's board ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
   .openapi(commandRoute('place_card'), async (c) => c.json(await change(c, 'place_card', c.req.valid('json')), 200))
   .openapi(commandRoute('move_card'), async (c) => c.json(await change(c, 'move_card', c.req.valid('json')), 200))
   .openapi(commandRoute('take_card_off'), async (c) => c.json(await change(c, 'take_card_off', c.req.valid('json')), 200))

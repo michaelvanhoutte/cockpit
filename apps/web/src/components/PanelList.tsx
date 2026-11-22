@@ -107,8 +107,13 @@ export function PanelList({
   const searchRef = useRef<HTMLInputElement>(null);
   const start = useRef<Start | null>(null);
   const takeKeys = useRef(false);
+  /**
+   * The Dashboard whose Panels are on screen: none while one of its whiteboards
+   * is opened over them, so going to one of its Panels goes to the Dashboard.
+   */
+  const drawnId = reach.panelsDrawn ? reach.dashboardId : '';
   /** Where the screen has been taken to, which the router reports a render late. */
-  const shownAt = useRef({ workspaceId: reach.workspaceId, dashboardId: reach.dashboardId });
+  const shownAt = useRef({ workspaceId: reach.workspaceId, dashboardId: drawnId });
   /** A Panel to go to once the board of its Dashboard draws it: after a crossing, or for one the filter hid. */
   const pending = useRef<{ dashboardId: string; panelId: string } | null>(null);
   /** The scroll to give a Dashboard back once its board has drawn again. */
@@ -229,11 +234,11 @@ export function PanelList({
 
   /** Begins the mode on `chosen`; `keys` puts the cursor in the box, `keepText` leaves what is typed there. */
   const enter = (keys: boolean, chosenMode: PanelListMode = 'panel', chosen: Scope = 1, keepText = false) => {
-    shownAt.current = { workspaceId: reach.workspaceId, dashboardId: reach.dashboardId };
+    shownAt.current = { workspaceId: reach.workspaceId, dashboardId: drawnId };
     start.current = {
       scrollTop: scroller()?.scrollTop ?? 0,
       workspaceId: reach.workspaceId,
-      dashboardId: reach.dashboardId,
+      dashboardId: drawnId,
       left: false,
     };
     takeKeys.current = keys;
