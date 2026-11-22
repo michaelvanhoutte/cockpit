@@ -511,9 +511,9 @@ async function update(
 
 /**
  * The stage a call names, found among the choices the Item's Panels offer: its Workspace's Panels, filings and stage
- * lists, read from the Workspace's own snapshot (an existing read, which this call pays whole), and a finished Item's filings from the
- * finished Items' read where the Workspace's does not carry them. The Item's stage choices are those of the Panels it is
- * filed on, never of any Panel it is looked at on (`stageChoicesOf`).
+ * lists, read from the Workspace's own snapshot (an existing read, which this call pays whole), and a finished Item's
+ * filings from the finished Items' read where the snapshot does not carry them. The Item's stage choices are those of
+ * the Panels it is filed on, never of any Panel it is looked at on (`stageChoicesOf`).
  */
 async function findStageOf(account: Account, item: Item, name: string): Promise<StageFound> {
   try {

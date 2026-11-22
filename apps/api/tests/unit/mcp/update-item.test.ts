@@ -394,6 +394,11 @@ describe('MCP connections', () => {
         'stop_waiting {}',
       ]);
       expect(writes(finished, { status: 'done', stop_waiting: true })).toEqual([]);
+      expect(writes({ ...finished, startedAt: null }, { status: 'to_do', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {}']);
+      expect(withStage({ ...finished, waitingSince: null }, { stage: 'Interview', stop_waiting: true })).toEqual([
+        'set_done {"done":false}',
+        'set_started {"started":true,"stageId":"stage-interview"}',
+      ]);
     });
 
     it('names the stage as its Panels spell it, not as the app typed it', () => {
