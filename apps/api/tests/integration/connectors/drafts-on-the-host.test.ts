@@ -548,6 +548,33 @@ describe('Triage', () => {
 
     const filedOnPanels = (itemId: string) => inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM panel_items WHERE item_id = ?', itemId).one().n);
 
+    // A story is asked for only where the environment has a key it may spend.
+    let realKey: string | undefined;
+    beforeEach(() => {
+      realKey = env.ANTHROPIC_API_KEY;
+      env.ANTHROPIC_API_KEY = 'sk-ant-api03-a-key-that-proves-nothing-WXYZ';
+    });
+    afterEach(() => {
+      env.ANTHROPIC_API_KEY = realKey ?? '';
+    });
+
+    /** The Item's story kept up to date by Claude, as its form's switch sets it. */
+    async function keepingItsStory(itemId: string): Promise<void> {
+      const res = await asUser('http://cockpit.test/v1/commands/set_keeps_story', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId, keepsStory: true }),
+      });
+      expect(res.status).toBe(200);
+      held = held.filter((job) => job.kind !== 'rewrite-story');
+    }
+
+    const storiesAskedOf = async (itemId: string) => {
+      // What a change queues behind its answer lands a moment later.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return held.filter((job) => job.kind === 'rewrite-story' && job.itemId === itemId).length;
+    };
+
     it('makes one child titled as the Item, In progress and Draft started, in its Workspace on no Panel, and leaves the Item as it was', async () => {
       const connection = await connected();
       const parentId = await captured(TITLE);
@@ -639,7 +666,7 @@ describe('Triage', () => {
       expect(statusOf(await theItem(parentId))).toBe('to do');
     });
 
-    it('dismisses the child once its draft is deleted unsent, and Undo brings it back under its Item', async () => {
+    it('dismisses the child once its draft is deleted unsent, and restoring it brings it back under its Item', async () => {
       const connection = await connected();
       const parentId = await captured(TITLE);
       expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
@@ -658,6 +685,73 @@ describe('Triage', () => {
       expect(undo.status).toBe(200);
       expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null });
       expect(await theItem(parentId)).toMatchObject({ childrenCount: 1 });
+    });
+
+    it('keeps a child its draft was deleted from before a check saw it, when another draft is started in it, which follows the new draft', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      mailbox.deletes(gmailDrafts[0]!.id);
+
+      const res = await emailed(child!.id, connection);
+
+      expect(res.status).toBe(200);
+      expect(gmailDrafts).toHaveLength(2);
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null, linkGone: null });
+      const kept = await theItem(child!.id);
+      expect(statusOf(kept)).toBe('in progress');
+      expect(kept.conversation).toEqual(expect.objectContaining({ draftStarted: true }));
+      mailbox.deletes(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null });
+      expect(statusOf(await theItem(child!.id))).toBe('to do');
+    });
+
+    it('keeps a child you renamed, whose draft is deleted unsent, with its status put back', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      const renamed = await asUser('http://cockpit.test/v1/commands/set_title', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId: child!.id, title: 'Acme: contract' }),
+      });
+      expect(renamed.status).toBe(200);
+
+      mailbox.deletes(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null, title: 'Acme: contract' });
+      expect(statusOf(await theItem(child!.id))).toBe('to do');
+    });
+
+    it('asks for the story of an Item that keeps it up to date when a child is made for it, and again when the child goes with its draft', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      await keepingItsStory(parentId);
+
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      expect(await storiesAskedOf(parentId)).toBe(1);
+
+      mailbox.deletes(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: expect.any(String) });
+      expect(await storiesAskedOf(parentId)).toBe(2);
+    });
+
+    it('asks for the story again when Gmail will not make the draft and the child goes at once', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      await keepingItsStory(parentId);
+      gmailAnswersWith(401, (call) => call === 'drafts');
+      googleRefreshes('refuses');
+
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(502);
+
+      expect(await storiesAskedOf(parentId)).toBe(2);
     });
 
     it('never dismisses a child already sent: a later draft in it deleted unsent puts its status back and it stays', async () => {
@@ -828,6 +922,29 @@ describe('Triage', () => {
       const item = await theItem(itemId);
       expect(statusOf(item)).toBe('in progress');
       expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 't-1', draftStarted: true }));
+    });
+
+    it('tells Claude the Item’s description when the draft is in a new child, which has none of its own', async () => {
+      const connection = await connected();
+      const parentId = await captured('Plan a dinner with Steven Noels');
+      const described = await asUser('http://cockpit.test/v1/commands/set_description', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId: parentId, description: 'Somewhere quiet, not on a Thursday' }),
+      });
+      expect(described.status).toBe(200);
+      claudeWrites('Hi Steven,\n\nShall we have dinner?\n\nAnna');
+
+      const res = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/items/${parentId}/draft`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ newChildClickId: crypto.randomUUID(), sourceAccountId: connection, withClaude: true, points: 'ask about the 12th' }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(claudeAsked[0]!.message).toContain('Item description: "Somewhere quiet, not on a Thursday"');
+      const [child] = await inTheStore((sql) => sql.exec('SELECT description FROM items WHERE title = ? AND id != ?', 'Plan a dinner with Steven Noels', parentId).toArray() as { description: string | null }[]);
+      expect(child!.description).toBeNull();
     });
 
     it('reads no conversation for an Item following nothing, and makes a new draft titled with the Item, with nobody to send it to', async () => {

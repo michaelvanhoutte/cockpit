@@ -52,7 +52,14 @@ export type DraftWantedAnswer =
   | { status: 'recorded'; link: string }
   | { status: 'failed' }
   | ({ status: 'look'; draft: DraftWaiting; claude: ClaudesDraft | null } & AskingTheSource)
-  | ({ status: 'make'; subject: string; description: string | null; replyIn: string | null } & AskingTheSource);
+  | ({
+      status: 'make';
+      subject: string;
+      description: string | null;
+      replyIn: string | null;
+      /** The parents whose story the draft's new child asks Claude to write again (issue 1925), for the Worker to queue. */
+      rewriteStoryOf: string[];
+    } & AskingTheSource);
 
 /**
  * A draft recorded before that is Claude's ("Mail follow-up: a Claude draft
@@ -112,6 +119,8 @@ export function wantDraft(
   if (ask.childOf !== undefined && (!parent || !couldStillBeActedOn(parent) || !parent.workspaceDecided || parent.workspaceId !== ask.workspaceId)) {
     throw new ItemNotFoundError(ask.childOf);
   }
+  // What Claude is told of the Item: a child's own description is none, so it is told its parent's (issue 1925).
+  const briefDescription = parent ? parent.description : item.description;
   if (ask.childOf === undefined) {
     if (recorded) return typeof recorded.draft?.link === 'string' ? { status: 'recorded', link: recorded.draft.link } : { status: 'failed' };
     if (dropped) return { status: 'failed' };
@@ -126,7 +135,7 @@ export function wantDraft(
     // As the draft watch is handed it (`pulledDraftsWaiting`), so the source tells sent from gone the same way.
     const draft = { conversationId: here!.conversationId, draftId: recordedDraft, after: statusBeforeDraftIn(here!.statusBeforeDraft)?.opened ? null : here!.lastAt };
     const digest = here!.claudeDraftDigest;
-    const claude = digest === null ? null : { digest, subject: item.title, description: item.description };
+    const claude = digest === null ? null : { digest, subject: item.title, description: briefDescription };
     return { status: 'look', draft, claude, ...askingTheSource(db, accountName, ask.sourceAccountId, { ...place, choice: connection.choice }) };
   }
   if (recordedDraft !== null) {
@@ -139,6 +148,8 @@ export function wantDraft(
       ...place,
       conversationId: here!.conversationId,
       draftId: recordedDraft,
+      // The person is starting another draft in this Item below, so an Item made for the one gone is kept, not dismissed.
+      keepItem: true,
     });
     here = followedHere(db, accountName, ask.itemId, place);
     // Another draft recorded meanwhile is the one to finish.
@@ -146,7 +157,7 @@ export function wantDraft(
   }
   const replyIn = here?.conversationId ?? null;
 
-  runCommand(db, accountName, 'start_draft', {
+  const started = runCommand(db, accountName, 'start_draft', {
     commandId: ask.clickId,
     issuedAt: at,
     workspaceId: ask.workspaceId,
@@ -155,7 +166,14 @@ export function wantDraft(
     replyIn,
     ...(ask.childOf === undefined ? {} : { childOf: ask.childOf }),
   });
-  return { status: 'make', subject: item.title, description: item.description, replyIn, ...askingTheSource(db, accountName, ask.sourceAccountId, { ...place, choice: connection.choice }) };
+  return {
+    status: 'make',
+    subject: item.title,
+    description: briefDescription,
+    replyIn,
+    rewriteStoryOf: started.rewriteStoryOf ?? [],
+    ...askingTheSource(db, accountName, ask.sourceAccountId, { ...place, choice: connection.choice }),
+  };
 }
 
 /**
@@ -253,16 +271,17 @@ export function recordDraft(
  * A draft the source would not make, through `drop_draft`: the Item's status
  * put back and the row that stood in for a new conversation gone. Logged under
  * the click's derived id, so the same click resent afterwards is told it failed.
+ * Answers the parents whose story the dismissal of an Item made for the draft asks to be written again.
  */
 export function dropDraft(
   db: AccountDb,
   accountName: string,
   drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
   at: string,
-): void {
+): { rewriteStoryOf: string[] } {
   const connection = getSourceAccount(db, accountName, drop.sourceAccountId);
   if (!connection || connection.externalAccountKey === null) throw new SourceAccountNotFoundError(drop.sourceAccountId);
-  runCommand(db, accountName, 'drop_draft', {
+  const dropped = runCommand(db, accountName, 'drop_draft', {
     commandId: drop.droppedId,
     issuedAt: at,
     workspaceId: drop.workspaceId,
@@ -272,6 +291,8 @@ export function dropDraft(
     conversationId: drop.replyIn ?? `${DRAFT_STARTING_PREFIX}${drop.clickId}`,
     draftId: null,
   });
+  // A child dismissed with the draft leaves its parent, whose story may be Claude's to write again (issue 1925).
+  return { rewriteStoryOf: dropped.rewriteStoryOf ?? [] };
 }
 
 /**

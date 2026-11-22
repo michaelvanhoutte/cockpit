@@ -12,7 +12,7 @@ const CLICK = '0190b6a2-7a6e-7c3d-9f00-000000000001';
 
 describe('Triage', () => {
   describe('an older Worker refuses a draft in a new child rather than make it on the Item', () => {
-    it('is rejected by the schema of the version before, which needs clickId', () => {
+    it('is refused by the version before, which would otherwise make the draft on the Item itself', () => {
       const asked = { newChildClickId: CLICK, sourceAccountId: 'sa-work' };
 
       expect(draftAskedSchema.safeParse(asked).success).toBe(false);

@@ -963,6 +963,11 @@ export const dropDraftSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   ...conversationAtSchema,
   draftId: z.string().min(1).max(500).nullable(),
+  /**
+   * A new draft is started in the same Item at once ("Email in a new child…", issue 1925): an Item made for the draft
+   * is kept, with its status put back, instead of dismissed.
+   */
+  keepItem: z.boolean().optional(),
 });
 export type DropDraftCommand = z.infer<typeof dropDraftSchema>;
 

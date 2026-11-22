@@ -507,7 +507,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Awaitable<Answer<'dropped' | 'not waited on' | 'disconnected'>>;
+  ): Awaitable<Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }>>;
   /**
    * *Email…* and *Reply…* (issue 1708): the Item In progress under the click's
    * id, then the draft the Worker had the source make recorded, or dropped
@@ -525,7 +525,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Awaitable<Answer<null>>;
+  ): Awaitable<Answer<{ rewriteStoryOf: string[] }>>;
   /** What the Worker needs to list one connection's recent sent mail (issue 1710). */
   listingAsk(accountName: string, workspaceId: string, sourceAccountId: string): Awaitable<Answer<ListingAsk>>;
   /** Every connection of one connector in the account, with what each was granted ("Read pasted Teams links", issue 1755). */

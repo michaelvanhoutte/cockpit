@@ -54,12 +54,14 @@ import type { NameForms } from '../domain/filing-by-name.js';
  * `filed` is what an Item newly filed asks for - the jobs capture's own route
  * queues - handed in by the queue consumer, since a connector may not import
  * the jobs it runs under - told which connector filed it, for the record of
- * the call its clean-up makes.
+ * the call its clean-up makes. `rewriteStory` is what a parent that lost a child
+ * asks for (a draft found gone dismisses the child made for it, issue 1925).
  */
 export async function checkPulledConnection(
   env: Env,
   job: { accountName: string; sourceAccountId: string },
   filed: (accountName: string, itemId: string, connectorId: string) => Promise<void>,
+  rewriteStory: (accountName: string, itemId: string) => Promise<void>,
 ): Promise<void> {
   let account: Account;
   try {
@@ -83,8 +85,15 @@ export async function checkPulledConnection(
       throw new Error(`this version of Cockpit does not check ${begun.connectorId}`);
     }
     const forms = { byDashboard: connector.manifest.names?.byDashboard === true };
-    const host = pulledHost(env, begun, run, did, connector.manifest.names !== undefined, forms, (itemId) =>
-      filed(job.accountName, itemId, begun.connectorId),
+    const host = pulledHost(
+      env,
+      begun,
+      run,
+      did,
+      connector.manifest.names !== undefined,
+      forms,
+      (itemId) => filed(job.accountName, itemId, begun.connectorId),
+      (itemId) => rewriteStory(job.accountName, itemId),
     );
     // Before the source is read, so a change a person made that it has not
     // heard yet is pushed first and wins over what the read finds. A push that
@@ -164,6 +173,7 @@ function pulledHost(
   reportsNames: boolean,
   forms: NameForms,
   filed: (itemId: string) => Promise<void>,
+  rewriteStory: (itemId: string) => Promise<void>,
 ): ConnectorHost {
   const { connectorId } = begun;
   /** The sealed credential this run opened, and what it opened to - the latest rotated one, once there is one. */
@@ -323,10 +333,12 @@ function pulledHost(
      */
     async reportDraftGone(draft): Promise<void> {
       const named = JSON.stringify([begun.workspaceId, connectorId, begun.externalAccountKey, draft.conversationId, draft.draftId]);
-      await run.draftGone(
+      const gone = await run.draftGone(
         { conversationId: draft.conversationId, draftId: draft.draftId },
         await derivedUuid(`pulled-draft-gone:${named}`),
       );
+      // An Item made for the draft was dismissed with it: the parent that held it keeps its story up to date.
+      for (const itemId of gone.rewriteStoryOf) await rewriteStory(itemId);
     },
 
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

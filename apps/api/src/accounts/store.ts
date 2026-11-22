@@ -1393,11 +1393,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Answer<null> {
-    return this.#answer(accountName, (db) => {
-      dropDraft(db, accountName, drop, new Date().toISOString());
-      return null;
-    });
+  ): Answer<{ rewriteStoryOf: string[] }> {
+    return this.#answer(accountName, (db) => dropDraft(db, accountName, drop, new Date().toISOString()));
   }
 
   /** Saves a credential the source rotated while a draft was made, while the stored one is still the one opened (issue 1708). */
@@ -1440,7 +1437,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Answer<'dropped' | 'not waited on' | 'disconnected'> {
+  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }> {
     return this.#answer(accountName, (db) =>
       reportPulledDraftGone(db, accountName, sourceAccountId, runId, draft, commandId, new Date().toISOString()),
     );

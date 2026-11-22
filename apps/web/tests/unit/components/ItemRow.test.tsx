@@ -3410,6 +3410,17 @@ describe('Triage', () => {
       expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' }) !== null).toBe(shown);
     });
 
+    it('offers no Email in a new child… on an Item no Workspace holds yet, which has none to make a child in', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ workspaceDecided: false }), extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
+
+      expect(screen.getByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' })).toBeNull();
+    });
+
     it('asks for the draft in a new child of the Item, drawing the Item as it was while it waits', async () => {
       const user = userEvent.setup();
       mockMakeADraft.mockReturnValue(stillMaking());

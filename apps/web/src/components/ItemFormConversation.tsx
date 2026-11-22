@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { conversationOf, itemLabel, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
+import { conversationOf, itemLabel, workspaceIsDecided, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
 import { conversationSourceName } from '../conversationLine';
 import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
@@ -48,7 +48,8 @@ export function ItemFormConversation({
   const emailInANewChildWith = (mailbox: Mailbox) => {
     if (item) void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item), inNewChild: true, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
-  const inANewChild = entry && <EmailButton entry={{ ...entry, label: EMAIL_IN_A_NEW_CHILD }} onEmail={emailInANewChildWith} sourceNames={sourceNames} />;
+  // Only an Item of a Workspace can have a child made in it: the server refuses one the Inbox has not placed in any.
+  const inANewChild = entry && item && workspaceIsDecided(item) && <EmailButton entry={{ ...entry, label: EMAIL_IN_A_NEW_CHILD }} onEmail={emailInANewChildWith} sourceNames={sourceNames} />;
   if (shown) {
     return (
       <ConversationSection

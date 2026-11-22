@@ -116,15 +116,25 @@ export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string
 /**
  * What a draft never made, or deleted unsent, does to the Item: put its status
  * back (`applyDropDraft`), or - where the Item was made for this draft
- * ("Email in a new child…", issue 1925) - dismiss it, which Undo brings back.
+ * ("Email in a new child…", issue 1925) and is still as it was made - dismiss
+ * it.
+ *
+ * **Still as it was made** is what lets a child go with its draft: its title is
+ * the one it was made with, it is filed on no Panel and it holds no Items. A
+ * child the person has worked on since is theirs, and has its status put back
+ * as an Item after *Email…* has. A dismissed child is in no list, so a
+ * dismissal is only for an Item with nothing in it worth keeping.
+ *
  * Null where nothing changes: the Item finished, dismissed, or moved on.
  */
 export function decideDropDraft(
   item: Item,
   before: StatusBeforeDraft,
   at: string,
+  worked: { onAPanel: boolean; holdsItems: boolean },
 ): { kind: 'dismiss' | 'put back'; item: Item } | null {
-  if (!before.madeForThisDraft) {
+  const asMade = before.madeForThisDraft && item.title === before.madeWithTitle && !worked.onAPanel && !worked.holdsItems;
+  if (!asMade) {
     const putBack = applyDropDraft(item, before, at);
     return putBack && { kind: 'put back', item: putBack };
   }

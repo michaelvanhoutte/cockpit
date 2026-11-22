@@ -1099,7 +1099,8 @@ export function ItemRow({
         ...(emailEntry
           ? [
               [`email`, emailEntry.label, emailWith],
-              [`email-in-a-new-child`, EMAIL_IN_A_NEW_CHILD, emailInANewChildWith],
+              // A child is made inside an Item of a Workspace: one the Inbox has not placed in any has none to make it in.
+              ...(undecided ? [] : [[`email-in-a-new-child`, EMAIL_IN_A_NEW_CHILD, emailInANewChildWith]]),
             ].map(([key, label, onEmail]) =>
               emailEntry.mailboxes.length === 1 ? (
                 <M.Item key={key as string} className={menuItemClass} onSelect={() => (onEmail as (mailbox: Mailbox) => void)(emailEntry.mailboxes[0]!)}>

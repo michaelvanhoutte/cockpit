@@ -3867,15 +3867,20 @@ export function runCommand<N extends CommandName>(
         applied = false;
         break;
       }
-      // The status put back, or the Item dismissed where it was made for this draft (issue 1925); Undo brings it back.
-      const decided = decideDropDraft(existing, before, cmd.issuedAt);
+      // The status put back, or the Item dismissed where it was made for this draft and is still as it was made (issue 1925).
+      // A new draft started in the same Item (`keepItem`) is the person going on with it, so it is kept.
+      const decided = decideDropDraft(existing, cmd.keepItem ? { ...before, madeForThisDraft: false } : before, cmd.issuedAt, {
+        onAPanel: panelsHeldBy(db, tenantId, [cmd.itemId]).length > 0,
+        holdsItems: itemChildrenHeldBy(db, tenantId, [cmd.itemId]).length > 0,
+      });
       const updated = decided?.item ?? null;
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
         if (updated) {
           storeItem(tx, tenantId, updated);
           if (decided?.kind === 'dismiss') {
-            keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff || fromTheSource, updated.deletedAt!);
+            // As `set_dismissed` has it: what the Item held that is in the Inbox leaves with it.
+            keepNoCardInTheInbox(tx, tenantId, [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], takeCardsOff || fromTheSource, updated.deletedAt!);
             endTheOpenRun(tx, tenantId, cmd.itemId, cmd.issuedAt);
           }
         }

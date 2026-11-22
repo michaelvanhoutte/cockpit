@@ -1657,6 +1657,8 @@ const routes = app
         accountName,
         { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}) },
         withClaude ? { points: points ?? '' } : undefined,
+        // A child made for the draft joins or leaves its parent, whose story Claude then writes again where it keeps it up to date.
+        (parentId) => c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, accountName, parentId)),
       );
       return c.json({ link }, 200);
     } catch (error) {

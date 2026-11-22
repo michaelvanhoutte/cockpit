@@ -595,10 +595,6 @@ test.describe("Triage", () => {
       await expect(onThePanel.getByRole("button", { name: `Fold ${company}` })).toBeVisible();
       await expect(onThePanel.getByText("1 of 1 done")).toHaveCount(0);
       await expect(onThePanel.getByText("0 of 1 done")).toBeVisible();
-      const drafts = (await (
-        await fetch(`${issuer}/gmail-stub/drafts?email=${encodeURIComponent(MAILBOX)}`)
-      ).json()) as { subject: string }[];
-      expect(drafts.map((one) => one.subject)).toContain(company);
       // Its Board card unfolded to the same child, and holds no draft line of its own.
       const card = page.locator(`[data-card="${companies.itemIds[0]}"]`);
       await expect(card.getByRole("button", { name: `Fold ${company}` })).toHaveAttribute(

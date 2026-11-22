@@ -49,7 +49,7 @@ describe('Triage', () => {
   });
 
   describe('a draft in a new child names its click apart, so a Worker from before it refuses the request', () => {
-    it('sends newChildClickId and no clickId', async () => {
+    it('asks for it in a way a version from before cannot take for a draft on the Item', async () => {
       const fetched = vi.fn().mockResolvedValue(new Response(JSON.stringify({ link: 'https://mail.google.com/mail/#drafts' }), { status: 200 }));
       vi.stubGlobal('fetch', fetched);
 
