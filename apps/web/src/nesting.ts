@@ -1,4 +1,5 @@
 import { CHILDREN_ADDED_AT_ONCE, childIdsOf, type ChildRow, type Filing, type Panel } from '@cockpit/shared';
+import { placeSeveralAmongHeld } from './dropAt';
 import { filedOrderOnPanel } from './filing';
 import type { RowDropWas } from './puttingBack';
 import { refusesNesting } from './nestingAim';
@@ -19,12 +20,25 @@ export interface Leave {
   panelId?: string;
 }
 
+/**
+ * A drop let go between a parent's unfolded children rather than on a row ("Drag to nest: drag children to reorder
+ * them", issue 1858): the rows drawn there, in order, the gap the pointer was over among them, and whether the Panel
+ * sorts them, which takes no reorder.
+ */
+export interface AmongChildren {
+  drawn: readonly string[];
+  gap: number;
+  sorted: boolean;
+}
+
 /** Where the carried row was picked up, and which list it is dropped in. */
 export interface DropOntoARow {
   /** The Items carried, in the order drawn: the grabbed one alone, or a selection. */
   carried: readonly string[];
-  /** The row they are dropped on. */
+  /** The row they are dropped on, or the parent whose children they are dropped among (`among`). */
   target: string;
+  /** Set where they are let go between the children of `target`, not on its row. */
+  among?: AmongChildren | undefined;
   rows: readonly ChildRow[];
   filings: readonly Filing[];
   /** What the grabbed row was picked up from. */
@@ -55,6 +69,8 @@ export type RowDropPlan =
       asks: boolean;
       /** Moves, adds or asks; what the question (or the keys) settles. */
       answer: 'move' | 'add' | 'ask';
+      /** The ones already inside that the drop puts in another place: what an Undo puts back in order. */
+      reordered: string[];
     };
 
 /**
@@ -185,19 +201,38 @@ export function planDropOntoARow(drop: DropOntoARow): RowDropPlan | null {
   const held = childIdsOf(drop.rows, drop.target);
   const inside = new Set(held);
   const leaves = leavesOf(drop);
+  const { among } = drop;
+  // Among the children of a parent that follows a sort, one already inside has nowhere new to go; elsewhere it is placed at the gap.
+  const placed = (id: string) => among !== undefined && !among.sorted && inside.has(id);
   // One already inside with nothing to leave has nowhere to go.
-  const childIds = drop.carried.filter((id) => !inside.has(id) || leaves.some((leave) => leave.itemId === id));
+  const childIds = drop.carried.filter((id) => !inside.has(id) || placed(id) || leaves.some((leave) => leave.itemId === id));
   if (childIds.length === 0) return null;
   if (childIds.length > CHILDREN_ADDED_AT_ONCE) {
     return { refused: `Can't put more than ${CHILDREN_ADDED_AT_ONCE} Items inside one at once` };
   }
   const arrived = childIds.filter((id) => !inside.has(id));
+  const order = among && !among.sorted ? orderAtTheGap(held, among, childIds) : [...held, ...arrived];
+  const reordered = childIds.filter((id) => inside.has(id) && placed(id));
+  // Let go where it started, leaving nothing, changes nothing.
+  if (among && arrived.length === 0 && leaves.length === 0 && order.every((id, at) => id === held[at])) return null;
   // The same list is the Panel's own top level, or the parent's own children.
   const sameList = (leave: Leave) =>
     leave.parentId !== undefined ? leave.parentId === drop.list.heldBy : leave.panelId === drop.list.panelId && drop.list.panelId !== null;
   const asks = leaves.some((leave) => !sameList(leave));
   const answer = !asks || drop.keys.move ? 'move' : drop.keys.add ? 'add' : 'ask';
-  return { childIds, order: [...held, ...arrived], arrived, leaves, asks, answer };
+  return { childIds, order, arrived, leaves, asks, answer, reordered };
+}
+
+/**
+ * The parent's whole order with `carried` put at the gap among the children drawn: a gap counted in the rows on
+ * the screen is anchored to the drawn row it was let go above, so a child finished and not drawn keeps its place,
+ * and a row let go below where it was lands there rather than one short (`placeSeveralAmongHeld`).
+ */
+export function orderAtTheGap(held: readonly string[], among: AmongChildren, carried: readonly string[]): string[] {
+  const going = new Set(carried);
+  const without = held.filter((id) => !going.has(id));
+  const at = placeSeveralAmongHeld(held, among.drawn, carried, among.gap);
+  return [...without.slice(0, at), ...carried, ...without.slice(at)];
 }
 
 /** What the plan sends once answered: everything it leaves where moved, nothing where added. */

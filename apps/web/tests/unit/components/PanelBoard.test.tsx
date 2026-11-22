@@ -1922,13 +1922,13 @@ describe('Panels', () => {
         situation: 'a panel of items',
         panel: aPanel('falcon', 'Project Falcon'),
         says: 'A panel of items: it holds what you file onto it.',
-        headings: ['Name', 'How it looks', 'Inbox suggestions'],
+        headings: ['Name', 'How it looks', 'Stages', 'Inbox suggestions'],
       },
       {
         situation: 'a filter',
         panel: aFilter('due', 'Due soon'),
         says: 'A filter panel: it collects items from every panel in this workspace that match its rules.',
-        headings: ['Name', 'How it looks'],
+        headings: ['Name', 'How it looks', 'Stages'],
       },
       {
         situation: 'a panel of text',
@@ -1947,6 +1947,27 @@ describe('Panels', () => {
           .getAllByRole('heading', { level: 3 })
           .map((one) => one.textContent),
       ).toEqual(headings);
+    });
+
+    it('sends its stages as a change of their own, beside the rest of what changed', async () => {
+      const { mutate, user } = showBoard();
+
+      await openSettings(user, 'Project Falcon');
+      await user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+      await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
+      await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+      await user.keyboard('Applied');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      const sent = mutate.mock.calls.map(([asked]) => asked as { name: string; payload: Record<string, unknown> });
+      expect(sent.map((one) => one.name).sort()).toEqual(['set_panel_settings', 'set_panel_stages']);
+      expect(sent.find((one) => one.name === 'set_panel_settings')?.payload).not.toHaveProperty('stages');
+      expect(sent.find((one) => one.name === 'set_panel_stages')?.payload).toEqual(
+        expect.objectContaining({
+          panelId: 'falcon',
+          stages: { use: 'own', listId: expect.any(String), stages: [{ id: expect.any(String), name: 'Applied' }] },
+        }),
+      );
     });
 
     it('sends nothing when nothing changed, and closes', async () => {

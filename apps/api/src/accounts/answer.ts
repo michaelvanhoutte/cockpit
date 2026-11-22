@@ -14,6 +14,7 @@ import type {
   Workspace,
 } from '@cockpit/shared';
 import type { ItemOnWhiteboards, Whiteboards } from '@cockpit/shared/board';
+import type { StageList } from '@cockpit/shared/stages';
 
 /** The full read model for one workspace, as the store answers it. */
 export interface AccountSnapshot {
@@ -44,6 +45,8 @@ export interface AccountSnapshot {
   agentRuns: AgentRun[];
   /** Every whiteboard of the Workspace's Dashboards ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829). */
   whiteboards: Whiteboards;
+  /** The Workspace's stage lists, which its Panels' `stageListId` name ("Board view: a Panel has no stages of its own", issue 1894). */
+  stageLists: StageList[];
   /** POC (own-event refetch): the newest change this snapshot is built on. */
   upTo: string | undefined;
   /**

@@ -69,6 +69,7 @@ import { dashboardTabAt } from '../panels/dashboardDrop';
 import type { TabRect } from '../panels/dashboardDrop';
 import { DeleteQuestion } from './DeleteQuestion';
 import type { PanelSettingsChanges } from './PanelSettingsQuestion';
+import type { StageList } from '@cockpit/shared/stages';
 import { anchored } from '../panels/anchoring';
 import {
   arrangedWith,
@@ -166,6 +167,7 @@ export function PanelBoard({
   attachments = [],
   agentRuns = [],
   childRows = [],
+  stageLists,
 }: {
   workspaceId: string;
   dashboard: Dashboard;
@@ -196,6 +198,8 @@ export function PanelBoard({
   agentRuns?: readonly AgentRun[];
   /** The workspace's parent-to-child rows, which a Panel's *later* count reads its hidden children from. */
   childRows?: readonly ChildRow[];
+  /** The workspace's stage lists, which Panel settings shows ("Board view: a Panel has no stages of its own", issue 1894). */
+  stageLists?: readonly StageList[] | undefined;
 }) {
   const screenWidth = useScreenWidth();
   /**
@@ -1214,11 +1218,15 @@ export function PanelBoard({
   const nameOf = (panelId: string) => panels.find((panel) => panel.id === panelId)?.name ?? 'The panel';
 
   /** What the Panel settings form changed, written as one command ("Change a Panel's name and settings in one Panel settings form", issue 1206). */
-  const saveSettings = (panelId: string, changes: PanelSettingsChanges) => {
-    sendAhead(
-      { name: 'set_panel_settings', payload: { ...envelope(), panelId, ...changes } },
-      `The settings of “${nameOf(panelId)}” were not saved.`,
-    );
+  const saveSettings = (panelId: string, { stages, ...changes }: PanelSettingsChanges) => {
+    // Its stages are a change of their own ("Board view: a Panel has no stages of its own", issue 1894).
+    if (stages) sendAhead({ name: 'set_panel_stages', payload: { ...envelope(), panelId, stages } }, `The stages of “${nameOf(panelId)}” were not saved.`);
+    if (Object.keys(changes).length > 0) {
+      sendAhead(
+        { name: 'set_panel_settings', payload: { ...envelope(), panelId, ...changes } },
+        `The settings of “${nameOf(panelId)}” were not saved.`,
+      );
+    }
     setSettling(null);
   };
 
@@ -1658,6 +1666,8 @@ export function PanelBoard({
               }}
               returnFocusTo={askedFrom.current}
               drawnWidth={settlingWidth}
+              panelsInWorkspace={panelsInWorkspace}
+              stageLists={stageLists}
             />
           </Suspense>
         </WhateverTheQuestionDoes>

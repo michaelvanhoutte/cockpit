@@ -75,6 +75,7 @@ export function DashboardPage() {
               attachments={data.attachments}
               agentRuns={data.agentRuns}
               childRows={data.children ?? []}
+              stageLists={data.stageLists}
             />
           );
           if (!showsBoard) return panels;

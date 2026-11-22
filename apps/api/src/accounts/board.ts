@@ -19,7 +19,9 @@ type Db = AccountDb | InATransaction;
  * Item with a live parent (filed on a live Panel, or inside a live Item: the
  * Inbox rule, `withNoLiveParent`), and a change that takes that away either
  * takes the Item's cards off in its own transaction or is refused naming them.
- * Dismissing an Item takes its cards off; bringing it back puts them back.
+ * Dismissing an Item takes its cards off; bringing it back puts them back. An
+ * Item whose only parents are finished is in the Inbox but keeps its cards, and
+ * the board treats it as placed (`finishedParentHolds`).
  */
 
 /** A box this account does not have on a live board, or one already deleted. A 404, as a missing Item is. */
@@ -171,9 +173,9 @@ function liveCardsOf(db: Db, tenantId: string, itemIds: readonly string[]) {
   return inBatchesOf([...new Set(itemIds)], 2).flatMap((batch) => cardsOfItems(db, tenantId, batch).all());
 }
 
-/** Whether an Item is in the Inbox by the store's rule: filed on no live Panel and inside no live Item. */
+/** Whether an Item has no place for the board: filed on no live Panel and inside no live Item, a finished one included. */
 function inTheInbox(db: Db, tenantId: string, itemId: string): boolean {
-  return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId)}) AS inbox`)?.inbox ?? 1) === 1;
+  return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId, { finishedParentHolds: true })}) AS inbox`)?.inbox ?? 1) === 1;
 }
 
 // --- the rule: an Item in the Inbox is never on a whiteboard --------------------
@@ -181,9 +183,10 @@ function inTheInbox(db: Db, tenantId: string, itemId: string): boolean {
 /**
  * Called in the transaction of a change, after its writes, with every Item the
  * change could have left without a parent or dismissed. A dismissed one's cards
- * come off, stamped `at` so bringing it back puts them back. One left in the
- * Inbox with cards has them taken off where `takeOff` says so, and otherwise
- * the whole change is refused, naming each and its Dashboards, and rolled back.
+ * come off, stamped `at` so bringing it back puts them back. A finished one
+ * keeps its cards, asked about nothing. One left in the Inbox with cards has
+ * them taken off where `takeOff` says so, and otherwise the whole change is
+ * refused, naming each and its Dashboards, and rolled back.
  */
 export function keepNoCardInTheInbox(tx: InATransaction, tenantId: string, itemIds: readonly string[], takeOff: boolean, at: string): void {
   const cards = liveCardsOf(tx, tenantId, itemIds);
@@ -192,6 +195,8 @@ export function keepNoCardInTheInbox(tx: InATransaction, tenantId: string, itemI
   const refused: ItemOnWhiteboards[] = [];
   for (const itemId of new Set(cards.map((card) => card.itemId))) {
     const item = getItem(tx as unknown as AccountDb, tenantId, itemId);
+    // A finished Item keeps its card, and no Inbox shows it, so there is nothing to ask about.
+    if (item && item.deletedAt === null && item.completedAt !== null) continue;
     const its = cards.filter((card) => card.itemId === itemId);
     if (!item || item.deletedAt !== null || takeOff) {
       if (!item || item.deletedAt !== null || inTheInbox(tx, tenantId, itemId)) goingOff.push(...its.map((card) => card.cardId));
@@ -212,6 +217,27 @@ export function keepNoCardInTheInbox(tx: InATransaction, tenantId: string, itemI
       .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.id, batch), isNull(boardCards.deletedAt)))
       .run();
   }
+}
+
+/**
+ * Called in the transaction of a change that may reopen an Item, after its
+ * writes: a finished Item keeps its cards wherever it is, so one reopened with
+ * no place for the board - its last Panel deleted while it was finished, say -
+ * has them taken off, stamped `at` as a dismissal's are. Reopening never asks.
+ */
+export function offTheBoardsIfReopenedInTheInbox(
+  tx: InATransaction,
+  tenantId: string,
+  before: { id: string; completedAt: string | null },
+  after: { completedAt: string | null; deletedAt: string | null },
+  at: string,
+): void {
+  if (before.completedAt === null || after.completedAt !== null || after.deletedAt !== null) return;
+  if (!inTheInbox(tx, tenantId, before.id)) return;
+  tx.update(boardCards)
+    .set({ deletedAt: at })
+    .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.itemId, before.id), isNull(boardCards.deletedAt)))
+    .run();
 }
 
 /**
@@ -374,6 +400,17 @@ function boxesWithin(db: Db, tenantId: string, box: { id: string; dashboardId: s
     .map((row) => row.id);
 }
 
+/** Whether a Dashboard, deleted or not, is this Workspace's: what a resend is asked against, its Dashboard having maybe gone since. */
+function isTheWorkspaces(db: Db, tenantId: string, workspaceId: string, dashboardId: string): boolean {
+  return (
+    db
+      .select({ id: dashboards.id })
+      .from(dashboards)
+      .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.workspaceId, workspaceId), eq(dashboards.id, dashboardId)))
+      .get() !== undefined
+  );
+}
+
 type CommandRow = typeof commands.$inferInsert;
 type BoardCommandName =
   | 'place_card'
@@ -426,14 +463,19 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
   switch (name) {
     case 'place_card': {
       const cmd = payload as CommandPayload<'place_card'>;
+      // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Dashboard
+      // since; one made on another Workspace's board is not this Workspace's to name, whatever Dashboard this send names.
+      const made = db.select({ dashboardId: boardCards.dashboardId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
+      if (made) {
+        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, made.dashboardId)) throw new CardNotFoundError(cmd.cardId);
+        return recordOnly();
+      }
       if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
-      // A resend whose command id was lost finds the card made already, whatever has happened to it or its box since.
-      if (db.select({ id: boardCards.id }).from(boardCards).where(eq(boardCards.id, cmd.cardId)).get()) return recordOnly();
       const item = getItem(db, tenantId, cmd.itemId);
       // A dismissed Item is gone, and another Workspace's is not one this Workspace can name, as on a Panel.
       if (!item || item.deletedAt !== null || (item.workspaceDecided && item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       // One belonging to no Workspace yet is in every Inbox, so it is refused by the rule below.
-      // A finished one with no parent is refused too, so reopening it never puts a card in the Inbox.
+      // A finished one with no parent is refused too: it has no place, and reopening it would take the card off again.
       if (!item.workspaceDecided || inTheInbox(db, tenantId, item.id)) throw new NotPlaceableError(itemLabel(item), item.completedAt !== null);
       parentBoxOn(db, tenantId, cmd.dashboardId, cmd.boxId);
       const already = db
@@ -463,8 +505,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'take_card_off': {
       const cmd = payload as CommandPayload<'take_card_off'>;
       const card = db.select().from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
-      if (!card || !getDashboard(db, tenantId, cmd.workspaceId, card.dashboardId)) throw new CardNotFoundError(cmd.cardId);
+      // Taken off already is a resend, asked before the Dashboard's liveness: it may have been deleted since.
+      if (!card || !isTheWorkspaces(db, tenantId, cmd.workspaceId, card.dashboardId)) throw new CardNotFoundError(cmd.cardId);
       if (card.deletedAt !== null) return recordOnly();
+      if (!getDashboard(db, tenantId, cmd.workspaceId, card.dashboardId)) throw new CardNotFoundError(cmd.cardId);
       db.transaction((tx) => {
         tx.update(boardCards).set({ deletedAt: cmd.issuedAt }).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, card.id))).run();
         record(tx);
@@ -492,9 +536,13 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     }
     case 'draw_box': {
       const cmd = payload as CommandPayload<'draw_box'>;
+      // A resend finds the box drawn already, whatever has happened to it or its Dashboard since; another Workspace's is a 404.
+      const drawn = db.select({ dashboardId: boardBoxes.dashboardId }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
+      if (drawn) {
+        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, drawn.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+        return recordOnly();
+      }
       if (!getDashboard(db, tenantId, cmd.workspaceId, cmd.dashboardId)) throw new DashboardNotFoundError(cmd.dashboardId);
-      // A resend finds the box drawn already, whatever has happened to it since.
-      if (db.select({ id: boardBoxes.id }).from(boardBoxes).where(eq(boardBoxes.id, cmd.boxId)).get()) return recordOnly();
       parentBoxOn(db, tenantId, cmd.dashboardId, cmd.parentBoxId);
       db.transaction((tx) => {
         tx.insert(boardBoxes)
@@ -555,8 +603,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'delete_box': {
       const cmd = payload as CommandPayload<'delete_box'>;
       const box = db.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
-      if (!box || !getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+      // Deleted already is a resend, asked before the Dashboard's liveness, as for a card taken off.
+      if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
       if (box.deletedAt !== null) return recordOnly();
+      if (!getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
       const within = boxesWithin(db, tenantId, box, null);
       db.transaction((tx) => {
         // One stamp on all of it: the Undo brings back what carries it.
@@ -577,8 +627,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
     case 'restore_box': {
       const cmd = payload as CommandPayload<'restore_box'>;
       const box = db.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, cmd.boxId))).get();
-      if (!box || !getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
+      // Back already is a resend, asked before the Dashboard's liveness, as for a box deleted.
+      if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
       if (box.deletedAt === null) return recordOnly();
+      if (!getDashboard(db, tenantId, cmd.workspaceId, box.dashboardId)) throw new BoxNotFoundError(cmd.boxId);
       const stamp = box.deletedAt;
       const within = boxesWithin(db, tenantId, box, stamp);
       const parentGone = box.parentBoxId !== null && !liveBox(db, tenantId, box.parentBoxId);

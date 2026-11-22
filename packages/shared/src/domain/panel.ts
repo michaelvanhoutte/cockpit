@@ -624,6 +624,14 @@ export const panelSchema = z.object({
    * Panel built without one is one.
    */
   colour: swatchSchema.nullable().catch(null).optional(),
+  /**
+   * The Workspace's stage list this Panel's board draws between To do and Done,
+   * or null for none - one In progress column ("Board view: a Panel has no
+   * stages of its own", issue 1894). Panels set *Same as* each other name the
+   * same list. Optional and permissive like `colour`: a copy from before this
+   * existed has none.
+   */
+  stageListId: z.string().nullable().catch(null).optional(),
 });
 export type Panel = z.infer<typeof panelSchema>;
 

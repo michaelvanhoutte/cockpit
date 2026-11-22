@@ -14,7 +14,9 @@
     "./story-commands": "./src/commands-story.ts",
     "./split-commands": "./src/commands-split.ts",
     "./board": "./src/board.ts",
-    "./board-commands": "./src/commands-board.ts"
+    "./board-commands": "./src/commands-board.ts",
+    "./stages": "./src/stages.ts",
+    "./stages-commands": "./src/commands-stages.ts"
   },
   "scripts": {
     "typecheck": "tsc",

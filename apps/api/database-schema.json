@@ -5017,15 +5017,6 @@
               "queriedAs": "columns"
             },
             {
-              "name": "item_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "itemId"
-            },
-            {
               "name": "colour",
               "type": "TEXT",
               "required": false,
@@ -5033,6 +5024,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "colour"
+            },
+            {
+              "name": "stage_list_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "stageListId"
             }
           ],
           "indexes": [
@@ -5045,14 +5045,6 @@
                 "folded_name"
               ],
               "where": "\"deleted_at\" IS NULL"
-            },
-            {
-              "name": "panels_item",
-              "unique": true,
-              "columns": [
-                "item_id"
-              ],
-              "where": "`item_id` IS NOT NULL"
             },
             {
               "name": "panels_tenant_dashboard",
@@ -5884,6 +5876,81 @@
             }
           ],
           "indexes": []
+        },
+        {
+          "name": "stage_lists",
+          "strict": true,
+          "queriedAs": "stageLists",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "workspaces",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "stages",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "stages"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            },
+            {
+              "name": "updated_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "updatedAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "stage_lists_tenant_workspace",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id"
+              ]
+            }
+          ]
         },
         {
           "name": "text_corrections",

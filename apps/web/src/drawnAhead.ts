@@ -123,7 +123,8 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
       const finished = withItem(snapshot, change.payload.itemId, {
         completedAt: change.payload.done ? change.payload.issuedAt : null,
       });
-      return children ? children.done(snapshot, finished, change.payload) : finished;
+      const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
+      return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);
     }
     case 'set_started':
       return withItem(snapshot, change.payload.itemId, {
@@ -156,8 +157,17 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
         : { ...snapshot, items: snapshot.items.filter((item) => item.id !== change.payload.itemId) };
     case 'set_duplicate_settled':
       return pairSettled(snapshot, change.payload);
-    case 'move_item_to_panel':
-      return filedAhead(snapshot, change.payload, 'move');
+    case 'move_item_to_panel': {
+      const filed = filedAhead(snapshot, change.payload, 'move');
+      // To the Inbox is out of every Item holding it too, as the server does; onto a Panel, out of the parents it names
+      // (issue 1859). Each with its row gone and its counts shrunk; a copy that never fetched them has none to take out.
+      const { commandId, issuedAt, workspaceId, itemId, panelId, fromParentIds } = change.payload;
+      const out =
+        panelId === null ? (filed.children ?? []).filter((row) => row.childId === itemId).map((row) => row.parentId) : (fromParentIds ?? []);
+      return children && out.length > 0
+        ? out.reduce((drawn, parentId) => children!.takenOut(drawn, { commandId, issuedAt, workspaceId, parentId, childId: itemId }), filed)
+        : filed;
+    }
     case 'add_item_to_panel':
       return filedAhead(snapshot, change.payload, 'add');
     case 'remove_item_from_panel':
@@ -233,8 +243,8 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
             name: FIRST_DASHBOARD_NAME,
           });
     default:
-      // A whiteboard's own changes, drawn by its chunk once fetched (`drawBoardWith`).
-      return board ? board(snapshot, change) : snapshot;
+      // A whiteboard's own changes and a Panel's stages, drawn by their chunks once fetched (`drawInChunkWith`).
+      return [...inChunks].reduce((drawn, draw) => draw(drawn, change), snapshot);
   }
 }
 
@@ -256,13 +266,15 @@ function boardLayoutChosen(
 }
 
 /**
- * How a whiteboard's own changes are drawn ahead (placing, moving and taking
- * off cards; drawing, moving and changing boxes), set by the whiteboard's chunk
- * when it is fetched (`whiteboard/boardDrawn.ts`). None is made before then.
+ * How the changes a lazy chunk makes are drawn ahead, set by that chunk when it
+ * is fetched: a whiteboard's own (placing, moving and taking off cards;
+ * drawing, moving and changing boxes, `whiteboard/boardDrawn.ts`) and a
+ * Panel's stages (`stagesDrawn.ts`, Panel settings'). None is made before
+ * then. Each returns a change it does not draw as it found it.
  */
-let board: ((snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot) | null = null;
-export function drawBoardWith(drawer: (snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot): void {
-  board = drawer;
+const inChunks = new Set<(snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot>();
+export function drawInChunkWith(drawer: (snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot): void {
+  inChunks.add(drawer);
 }
 
 /**
@@ -690,6 +702,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_panel_filter',
   'set_panel_sort',
   'set_panel_colour',
+  'set_panel_stages',
   'move_panel_to_dashboard',
   'delete_panel',
   'save_layout',
@@ -747,6 +760,20 @@ export interface ChildrenDrawn {
 let children: ChildrenDrawn | null = null;
 export function drawChildrenWith(drawers: ChildrenDrawn): void {
   children = drawers;
+}
+
+/**
+ * A finished Item keeps its cards wherever it is; reopened with no filing and
+ * no parent - finished or not, as the server counts one - it leaves every
+ * board, as the server takes its cards off in the same change.
+ */
+function offTheBoardsIfNoPlace(drawn: WorkspaceSnapshot, was: WorkspaceSnapshot, itemId: string): WorkspaceSnapshot {
+  const before = was.items.find((item) => item.id === itemId);
+  const boards = drawn.whiteboards;
+  if (!before || before.completedAt === null || !boards) return drawn;
+  const placed = drawn.filings.some((filing) => filing.itemId === itemId) || (drawn.children ?? []).some((row) => row.childId === itemId);
+  if (placed || !boards.cards.some((card) => card.itemId === itemId)) return drawn;
+  return { ...drawn, whiteboards: { ...boards, cards: boards.cards.filter((card) => card.itemId !== itemId) } };
 }
 
 export function withItem(snapshot: WorkspaceSnapshot, itemId: string, fields: Partial<Item>): WorkspaceSnapshot {

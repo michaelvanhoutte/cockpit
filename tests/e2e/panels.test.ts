@@ -711,12 +711,62 @@ test.describe('Panels', () => {
       await expect(topLevel).toHaveCount(1);
       await expect(topLevel).toContainText(chapter);
 
-      const filedAgain = answerTo(page, 'add_item_to_panel');
+      // One change that files it again and takes it out of the new parent (issue 1859).
+      const filedAgain = answerTo(page, 'move_item_to_panel');
       await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
       expect((await filedAgain).status()).toBe(200);
       await expect(inside).toHaveCount(0);
       await expect(topLevel).toHaveCount(2);
       await expect.poll(() => itemsOn(page, panel)).toEqual([storm, chapter]);
+    });
+  });
+
+  /**
+   * "Drag to nest in Panels and the Inbox" (issue 1859): dragging a child out of its parent onto its Panel's own
+   * rows is a drag, which exists only in a browser. Where each landing goes and what Undo sends are
+   * apps/web/tests/unit/components/ItemList.test.tsx's and puttingBack.test.ts's. Desktop only, as the drag above.
+   */
+  test.describe('a child dragged out of its parent onto its own Panel’s rows is taken out of it', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('becomes a top-level row of the Panel, the parent’s count drops by one, and Undo puts it back inside', async ({
+      page,
+      isMobile,
+    }) => {
+      const panel = uniqueTitle('Falcon');
+      const [storm, chapter, ferry] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4'), uniqueTitle('Ferry scene')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [storm, chapter, ferry]);
+      });
+      const region = page.getByRole('region', { name: panel });
+      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
+      const inside = region.locator('[data-child-rows] [data-item-row]');
+      const put = answerTo(page, 'put_inside');
+      const target = await itemRow(page, chapter).boundingBox();
+      await itemRow(page, storm).dragTo(itemRow(page, chapter), { targetPosition: { x: target!.width / 2, y: target!.height / 2 } });
+      expect((await put).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+      await expect(itemRow(page, chapter)).toContainText('0 of 1 done');
+
+      // Out again, onto the gap before the other row.
+      const out = answerTo(page, 'move_item_to_panel');
+      // The child's row is the one with a parent's rows around it, so it is found by its own marker.
+      const child = region.locator('[data-item-row]').filter({ hasText: storm });
+      const other = region.locator('[data-item-row]').filter({ hasText: ferry });
+      const at = await other.boundingBox();
+      // An eighth into the row, inside the outer quarter that is the gap before it.
+      await child.dragTo(other, { targetPosition: { x: at!.width / 2, y: at!.height / 8 } });
+      expect((await out).status()).toBe(200);
+      await expect(inside).toHaveCount(0);
+      await expect(topLevel).toHaveCount(3);
+      await expect(itemRow(page, chapter)).not.toContainText('of 1 done');
+
+      const back = answerTo(page, 'put_inside');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await back).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
     });
   });
 
@@ -794,24 +844,34 @@ test.describe('Panels', () => {
       const [x, y] = await Promise.all([fourth, first].map(async (title) => itemRow(page, title).boundingBox()));
       expect(x!.y).toBe(y!.y);
 
-      // An unfolded parent's children stay in its column, not a full-width band (issue 1878):
-      // the second, in the right column of the first line (after the drag above), unfolds its child under it, in that column.
+      // An unfolded parent's children stay in its column, not a full-width band (issue 1878),
+      // and only that column grows: each column stacks on its own (issue 1892). After the drag above
+      // the columns read fourth, sixth / first, third / second, fifth; the second unfolds its child under it.
       const box = async (title: string) => (await itemRow(page, title).boundingBox())!;
-      const nextLine = (await box(sixth)).y;
+      const [sixthWas, thirdWas, fifthWas] = await Promise.all([box(sixth), box(third), box(fifth)]);
       await press(page.getByRole('button', { name: `Unfold ${second}` }), isMobile);
       const under = page.locator('[data-child-rows] [data-item-row]').filter({ hasText: child });
       await expect(under).toBeVisible();
-      const [parentBox, childBox, fourthBox, sixthBox] = await Promise.all([box(second), under.boundingBox().then((found) => found!), box(fourth), box(sixth)]);
+      const [parentBox, childBox, fifthBox, sixthBox, thirdBox] = await Promise.all([
+        box(second),
+        under.boundingBox().then((found) => found!),
+        box(fifth),
+        box(sixth),
+        box(third),
+      ]);
       expect(childBox.y).toBeGreaterThanOrEqual(parentBox.y + parentBox.height - 1);
       expect(childBox.x).toBeGreaterThanOrEqual(parentBox.x);
       expect(childBox.x + childBox.width).toBeLessThanOrEqual(parentBox.x + parentBox.width + 1);
-      // The left cell of that line keeps its row's height, and the next line starts below the child.
-      expect(fourthBox.y).toBe(parentBox.y);
-      expect(sixthBox.y).toBeGreaterThanOrEqual(childBox.y + childBox.height);
-      // Folded again, the line is one row tall.
+      // Its own column runs longer: the row below it in that column starts under the child.
+      expect(fifthBox.y).toBeGreaterThanOrEqual(childBox.y + childBox.height);
+      // The other columns stay where they were, with no gap beside the child.
+      expect(sixthBox.y).toBe(sixthWas.y);
+      expect(thirdBox.y).toBe(thirdWas.y);
+      // Folded again, the columns line up as before.
       await press(page.getByRole('button', { name: `Fold ${second}` }), isMobile);
       await expect(under).toHaveCount(0);
-      expect((await box(sixth)).y).toBe(nextLine);
+      expect((await box(fifth)).y).toBe(fifthWas.y);
+      expect((await box(sixth)).y).toBe(sixthWas.y);
 
       // Sorted, a row is dragged to no new place in it.
       const sorted = answerTo(page, 'set_panel_sort');
@@ -2111,6 +2171,88 @@ test.describe('Panels', () => {
       await expect(page.getByRole('radio', { name: 'Rose' })).toBeChecked();
       await press(page.getByRole('radio', { name: 'None' }), isMobile);
       await expect.poll(() => look(coloured, onColoured)).toEqual(before);
+    });
+  });
+
+  /**
+   * "Board view: a Panel has no stages of its own" (issue 1894). What the form
+   * sends for each choice is F1 (apps/web/tests/unit/components/PanelStages.test.tsx)
+   * and what the store keeps is L2 (panel-stages.test.ts); this is that the
+   * two meet, through a reload, with the list shared rather than copied.
+   */
+  test.describe('a Panel given its own stages can be shared with another, which then says so', () => {
+    test('saves a list of stages on one Panel, links a second to it, and both say Also used by after a reload', async ({ page, isMobile }) => {
+      const [jobs, recruiters] = [uniqueTitle('Job search'), uniqueTitle('Recruiters')];
+      const name = await ownDashboard(page, isMobile, [jobs, recruiters]);
+
+      const own = await openPanelSettings(page, jobs, isMobile);
+      await press(own.getByRole('radio', { name: 'Its own stages' }), isMobile);
+      for (const stage of ['Applied', 'Interview']) {
+        await press(own.getByRole('button', { name: '+ Add a stage' }), isMobile);
+        await page.keyboard.type(stage);
+      }
+      const saved = answerTo(page, 'set_panel_stages');
+      await press(own.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await saved).status()).toBe(200);
+
+      const linking = await openPanelSettings(page, recruiters, isMobile);
+      await linking.getByRole('combobox', { name: 'Same stages as' }).selectOption({ label: jobs });
+      const shown = linking.getByRole('list', { name: 'Stages in order' }).getByRole('textbox');
+      await expect.poll(() => shown.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value))).toEqual(['Applied', 'Interview']);
+      await expect(linking.getByText(/Also used by/)).toHaveText(`Also used by ${jobs} · editing here changes both.`);
+      const linked = answerTo(page, 'set_panel_stages');
+      await press(linking.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await linked).status()).toBe(200);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      const reopened = await openPanelSettings(page, jobs, isMobile);
+      await expect(reopened.getByRole('radio', { name: 'Same as' })).toBeChecked();
+      await expect(reopened.getByText(/Also used by/)).toHaveText(`Also used by ${recruiters} · editing here changes both.`);
+      await expectNoSidewaysScroll(page);
+    });
+  });
+});
+
+test.describe('Ordering', () => {
+  /**
+   * "Drag to nest: drag children to reorder them" (issue 1858): the drag exists
+   * only in a browser. Which gap a position is, the order it comes to and what
+   * a sorted Panel refuses are apps/web/tests/unit/nesting.test.ts's and
+   * ItemList.test.tsx's; what is only true here is that a real drop reorders
+   * what is drawn and the order is kept. Desktop only: a phone has no drag.
+   */
+  test.describe('a parent’s children are reordered by dragging one above another', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('draws the second child first when let go above the first, and still does after a reload', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const [chapter, first, second] = [uniqueTitle('Chapter 3'), uniqueTitle('Storm scene'), uniqueTitle('Ferry scene')];
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [chapter]);
+        const children = await giveToTheInbox(page, [first, second]);
+        await arrange(page, 'add_children', { parentId: board.panels[0]!.itemIds[0]!, childIds: children });
+      });
+      const inside = page.getByRole('region', { name: panel }).locator('[data-child-rows] [data-item-row]');
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(first);
+
+      const target = inside.filter({ hasText: first });
+      const to = await target.boundingBox();
+      const put = answerTo(page, 'put_inside');
+      // An eighth down: inside the top quarter, which is the gap above the row.
+      await inside.filter({ hasText: second }).dragTo(target, { targetPosition: { x: to!.width / 2, y: to!.height / 8 } });
+      expect((await put).status()).toBe(200);
+
+      await expect(inside.first()).toContainText(second);
+      await expect(inside.last()).toContainText(first);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(second);
     });
   });
 });

@@ -164,6 +164,34 @@ describe('Item editing', () => {
       expect(shown(read(copy, BART)!)).not.toEqual(expected);
     });
 
+    it.each([
+      { situation: 'with no Panel and no parent left', filed: false, held: false, cardsLeft: 0 },
+      { situation: 'still filed on a Panel', filed: true, held: false, cardsLeft: 1 },
+      { situation: 'still inside an Item', filed: false, held: true, cardsLeft: 1 },
+    ])('takes a finished Item’s card off its board as it is reopened $situation', ({ filed, held, cardsLeft }) => {
+      const copy = {
+        ...workspace([anItem(BART, { completedAt: '2026-10-19T09:00:00.000Z' }), anItem(LISA)]),
+        filings: filed ? [{ itemId: BART, panelId: 'p1', position: 0 }] : [],
+        children: held ? [{ parentId: LISA, childId: BART, position: 0 }] : [],
+        whiteboards: {
+          layouts: [],
+          boxes: [],
+          cards: [
+            { id: 'card-bart', dashboardId: 'd1', itemId: BART, boxId: null, x: 0, y: 0 },
+            { id: 'card-lisa', dashboardId: 'd1', itemId: LISA, boxId: null, x: 0, y: 0 },
+          ],
+          lineKinds: [],
+          links: [],
+          lines: [],
+        },
+      } as unknown as WorkspaceSnapshot;
+
+      const reopened = drawnAhead(copy, { name: 'set_done', payload: { ...envelope(BART), done: false } } as CommandArgs);
+
+      expect(reopened.whiteboards!.cards.filter((card) => card.itemId === BART)).toHaveLength(cardsLeft);
+      expect(reopened.whiteboards!.cards.filter((card) => card.itemId === LISA)).toHaveLength(1);
+    });
+
     it('moves the done count of the Item holding it as it is finished and reopened', () => {
       const copy = {
         ...workspace([anItem(BART), anItem(LISA, { childrenCount: 1, childrenDone: 0 })]),
@@ -238,6 +266,7 @@ describe('Item editing', () => {
 const WORK = 'ws-work';
 const FALCON = 'p-falcon';
 const ANNA = 'p-anna';
+const PARENT = '11111111-1111-7111-8111-000000000003';
 
 /** A Workspace with these Items and filings, each filing as `[panel, item]` in the order the Panel holds them. */
 const filedWorkspace = (items: Item[], filings: [string, string][], id = WORK): WorkspaceSnapshot =>
@@ -306,6 +335,25 @@ describe('Panels', () => {
       for (const [panelId, order] of Object.entries(expected)) expect(orderOn(drawn, panelId)).toEqual(order);
       // The copy the server sent is as it was.
       expect(copy.filings).toHaveLength(from.length);
+    });
+
+    it.each([
+      { situation: 'a move to the Inbox takes it out of every Item holding it, each counting one fewer', to: null, order: [], held: [], counts: [0, 1] },
+      { situation: 'a move to a Panel leaves it inside them', to: FALCON, order: [BART], held: [BART, BART], counts: [1, 2] },
+    ])('$situation', ({ to, order, held, counts }) => {
+      const copy = {
+        ...filedWorkspace([anItem(BART), anItem(LISA, { childrenCount: 1 }), anItem(PARENT, { childrenCount: 2 })], [[ANNA, BART]]),
+        children: [
+          { parentId: LISA, childId: BART, position: 0 },
+          { parentId: PARENT, childId: BART, position: 0 },
+          { parentId: PARENT, childId: LISA, position: 1 },
+        ],
+      } as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(copy, move(to, order));
+
+      expect(drawn.children!.filter((row) => row.parentId !== PARENT || row.childId !== LISA).map((row) => row.childId)).toEqual(held);
+      expect([read(drawn, LISA)?.childrenCount, read(drawn, PARENT)?.childrenCount]).toEqual(counts);
     });
 
     it('settles an Item that belonged to no Workspace in the Workspace it is filed in', () => {
@@ -1206,6 +1254,22 @@ describe('Panels', () => {
       expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2 });
     });
 
+    it('draws a reorder of a parent’s children in the new order at once, its counts unchanged', () => {
+      const copy = {
+        ...snapshot(),
+        items: [anItem(PARENT, { childrenCount: 2, childrenDone: 0 }), anItem(BART), anItem(LISA)],
+        children: [
+          { parentId: PARENT, childId: LISA, position: 0 },
+          { parentId: PARENT, childId: BART, position: 1 },
+        ],
+      } as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(copy, put([BART], [BART, LISA], []));
+
+      expect(held(drawn, PARENT)).toEqual([BART, LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2, childrenDone: 0 });
+    });
+
     it('draws the copy as it was once the change is refused', async () => {
       const copy = snapshot();
       let refuse: (error: Error) => void = () => {};
@@ -1305,6 +1369,59 @@ describe('Panels', () => {
       const once = drawnAhead(copy(), combine([], PANEL));
 
       expect(drawnAhead(once, combine([], PANEL))).toBe(once);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a move naming the parents it leaves is drawn at once', () => {
+    const PARENT = '11111111-1111-7111-8111-0000000000c1';
+    const SCENES = '11111111-1111-7111-8111-0000000000d1';
+    const move = (order: string[], fromParentIds: string[]): CommandArgs =>
+      ({
+        name: 'move_item_to_panel',
+        payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'ws-work', itemId: BART, panelId: SCENES, order, fromPanelIds: [SCENES], fromParentIds },
+      }) as CommandArgs;
+    const snapshot = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work' },
+        items: [anItem(PARENT, { childrenCount: 2, childrenDone: 0 }), anItem(BART), anItem(LISA)],
+        filings: [{ panelId: SCENES, itemId: PARENT, position: 0 }],
+        panels: [],
+        children: [
+          { parentId: PARENT, childId: BART, position: 0 },
+          { parentId: PARENT, childId: LISA, position: 1 },
+        ],
+      }) as unknown as WorkspaceSnapshot;
+
+    it('draws the filing as a move does, the child row gone and the parent’s count shrunk', () => {
+      const drawn = drawnAhead(snapshot(), move([BART, PARENT], [PARENT]));
+
+      expect(drawn.filings.filter((filing) => filing.panelId === SCENES).map((filing) => filing.itemId)).toEqual([BART, PARENT]);
+      expect((drawn.children ?? []).map((row) => row.childId)).toEqual([LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 1 });
+    });
+
+    it('draws a move naming no parent as before, every row kept', () => {
+      const drawn = drawnAhead(snapshot(), move([BART, PARENT], []));
+
+      expect((drawn.children ?? []).map((row) => row.childId)).toEqual([BART, LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2 });
+    });
+
+    it('draws the copy as it was once the move is refused', async () => {
+      const copy = snapshot();
+      let refuse: (error: Error) => void = () => {};
+      const queue = createChangeQueue({ send: () => new Promise((_resolve, reject) => (refuse = reject)) });
+      const sent = queue.enqueue(move([BART, PARENT], [PARENT]));
+      sent.catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect((queue.drawnOver(copy).children ?? []).map((row) => row.childId)).toEqual([LISA]);
+
+      refuse(new Error('That changed while you were looking at it.'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(queue.drawnOver(copy)).toEqual(copy);
     });
   });
 });

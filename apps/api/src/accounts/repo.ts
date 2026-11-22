@@ -347,6 +347,8 @@ const panelColumns = {
   columns: panels.columns,
   // The colour its header and border are drawn in, or null for None.
   colour: panels.colour,
+  // The stage list its board draws, or null for none.
+  stageListId: panels.stageListId,
 };
 
 /**
@@ -403,8 +405,7 @@ export function listPanels(db: AccountDb, tenantId: string, dashboardId: string)
 
 /**
  * Two Panels made in the same instant in the order they were written, which
- * is what the order on `created_at` alone gave until `panels_item` let SQLite
- * plan the read another way (issue 1824).
+ * the order on `created_at` alone leaves to however SQLite plans the read.
  */
 const panelsInTheOrderMade = sql`"panels"."rowid"`;
 
@@ -780,19 +781,6 @@ const itemColumns = {
  */
 export type ItemsOfTheRead = 'every' | 'finished' | { finishedAfter: string };
 
-/**
- * Leaves out the Item a Panel is ("Brainstorming: give every Panel an Item and
- * store filings as Item-in-Item relations", issue 1824): it is never in the
- * Inbox, on no list, found by no search and read by no job, since the Panel is
- * what stands for it. One lookup by `panels_item` per row. Every such Item is
- * dismissed ("Brainstorming: Panels still carry a hidden Item each", issue
- * 1833), so this is what keeps it out of a read of dismissed Items too, until
- * a later release deletes them.
- */
-function notAPanelsOwnItem() {
-  return sql`NOT EXISTS (SELECT 1 FROM panels WHERE panels.item_id = ${items.id})`;
-}
-
 export function itemsOfTheRead(of: ItemsOfTheRead) {
   if (of === 'every') return undefined;
   if (of === 'finished') return and(isNotNull(items.completedAt), isNull(items.deletedAt));
@@ -845,7 +833,6 @@ export function listOpenItems(
         or(eq(items.workspaceId, workspaceId), eq(items.workspaceDecided, false)),
         isNull(items.deletedAt),
         itemsOfTheRead(of),
-        notAPanelsOwnItem(),
       ),
     )
     .orderBy(items.createdAt)
@@ -894,7 +881,6 @@ export function listItemsToSearch(
         inScope,
         isNull(items.deletedAt),
         includeDone ? undefined : isNull(items.completedAt),
-        notAPanelsOwnItem(),
       ),
     )
     .all();
@@ -935,7 +921,9 @@ export function placesOfItems(
     )
     .orderBy(asc(panelItems.position))
     .all();
-  // The Items holding them (issue 1825), named as their rows are. A Panel is no parent (issue 1846).
+  // The open Items holding them ("Brainstorming: an Item can't hold other Items", issue 1825), named as their rows are:
+  // a finished one keeps nothing out of the Inbox ("An open Item inside only a finished Item shows in no list", issue
+  // 1852). A Panel is no parent ("Brainstorming: a Panel is an Item nobody can open", issue 1846).
   const parent = alias(items, 'parent');
   const parents = db
     .select({ childId: itemChildren.childId, title: parent.title })
@@ -948,7 +936,7 @@ export function placesOfItems(
         inArray(items.id, [...itemIds]),
         eq(parent.workspaceId, items.workspaceId),
         isNull(parent.deletedAt),
-        noPanelsItem(parent.id),
+        isNull(parent.completedAt),
       ),
     )
     .orderBy(asc(parent.title))
@@ -1047,9 +1035,7 @@ export function getItem(db: AccountDb, tenantId: string, itemId: string): Item |
     db
       .select(itemColumns)
       .from(items)
-      // A Panel's own Item is not an Item any command or connected app can
-      // name, so its id reads as no Item: a Panel is changed as a Panel.
-      .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId), notAPanelsOwnItem()))
+      .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
       .get() ?? null
   );
 }
@@ -1057,8 +1043,7 @@ export function getItem(db: AccountDb, tenantId: string, itemId: string): Item |
 /**
  * Which of these Items keep their story up to date and are not dismissed, each
  * once: what a child joining or leaving asks to be rewritten (`rewriteStoryOf`,
- * "Keep its story up to date", issue 1827). A Panel's own Item is never one: a
- * Panel holds Items but tells no story.
+ * "Keep its story up to date", issue 1827).
  */
 export function storyKeepersAmong(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
   const ids = [...new Set(itemIds)];
@@ -1074,7 +1059,6 @@ export function storyKeepersAmong(db: AccountDb, tenantId: string, itemIds: read
           eq(items.keepsStory, true),
           isNull(items.deletedAt),
           inArray(items.id, ids.slice(at, at + STORY_IDS_PER_STATEMENT)),
-          notAPanelsOwnItem(),
         ),
       )
       .all();
@@ -1647,9 +1631,8 @@ export function listFilingsInWorkspace(
 /**
  * `listFilingsInWorkspace`'s query: what is filed on a live Panel is read from
  * `panel_items` ("Brainstorming: a Panel is an Item nobody can open", issue
- * 1846), never from the rows under a Panel's own Item, which are tombstoned
- * ("Brainstorming: Panels still carry a hidden Item each", issue 1833). Driven from the Items of the read, by
- * `panel_items_tenant_item`, so a Panel's finished Items cost the read nothing.
+ * 1846). Driven from the Items of the read, by `panel_items_tenant_item`, so a
+ * Panel's finished Items cost the read nothing.
  */
 export function filingsOfTheRead(db: AccountDb, tenantId: string, workspaceId: string, of: ItemsOfTheRead) {
   return db
@@ -1683,21 +1666,11 @@ function heldBy(itemId: Column, tenantId: Column) {
 }
 
 /**
- * A parent that is not a Panel's own Item ("Brainstorming: a Panel is an Item
- * nobody can open", issue 1846): a Panel holds what is filed on it and is never
- * a parent, so every read of Item inside Item leaves out the rows once written
- * under its Item, tombstoned since ("Brainstorming: Panels still carry a hidden
- * Item each", issue 1833). One lookup by `panels_item`.
- */
-function noPanelsItem(parentId: Column) {
-  return sql`NOT EXISTS (SELECT 1 FROM panels WHERE panels.item_id = ${parentId})`;
-}
-
-/**
- * The Items of the read held by another Item of this Workspace, which is not a
- * Panel's own Item and is not dismissed (issue 1825): what a parent unfolds
- * to, and what keeps a child out of the Inbox. Only the Items read, so a
- * parent's finished children cost nothing; its counts say how many it holds.
+ * The Items of the read held by another Item of this Workspace, which is not
+ * dismissed ("Brainstorming: an Item can't hold other Items", issue 1825):
+ * what a parent unfolds to, and what keeps a child out of the Inbox. Only the
+ * Items read, so a parent's finished children cost nothing; its counts say how
+ * many it holds.
  */
 export function listChildRowsInWorkspace(
   db: AccountDb,
@@ -1725,7 +1698,6 @@ export function childRowsOfTheRead(db: AccountDb, tenantId: string, workspaceId:
         isNull(items.deletedAt),
         eq(parent.workspaceId, workspaceId),
         isNull(parent.deletedAt),
-        noPanelsItem(parent.id),
         itemsOfTheRead(of),
       ),
     )
@@ -2390,10 +2362,10 @@ export function judgeableItemsForAccount(db: AccountDb, tenantId: string): Judge
 }
 
 /**
- * Every Item id with a live parent - filed on a live Panel, or inside a live
- * Item ("Brainstorming: a Panel is an Item nobody can open", issue 1846) - the
- * test `noLiveParent` makes of one Item at a time, made once here for the
- * whole account instead of once per row.
+ * Every Item id filed on a live Panel or put inside a live Item, finished or
+ * not ("Brainstorming: a Panel is an Item nobody can open", issue 1846): each
+ * is something a person did with it, made once here for the whole account
+ * instead of once per row.
  */
 function filedItemIds(db: AccountDb, tenantId: string): Set<string> {
   const filed = db
@@ -2407,7 +2379,7 @@ function filedItemIds(db: AccountDb, tenantId: string): Set<string> {
     .selectDistinct({ itemId: itemChildren.childId })
     .from(itemChildren)
     .innerJoin(items, eq(items.id, itemChildren.parentId))
-    .where(and(eq(itemChildren.tenantId, tenantId), isNull(itemChildren.deletedAt), isNull(items.deletedAt), noPanelsItem(items.id)))
+    .where(and(eq(itemChildren.tenantId, tenantId), isNull(itemChildren.deletedAt), isNull(items.deletedAt)))
     .all();
   return new Set([...filed, ...inside].map((row) => row.itemId));
 }
@@ -2459,11 +2431,12 @@ export function getEmailLocalPart(db: AccountDb, tenantId: string): string | nul
  * The store's half of the Inbox rule ("Brainstorming: a Panel is an Item nobody
  * can open", issue 1846), which `recentlyCapturedUnfiled` above and
  * `unfiledItemsInWorkspace` below both filter on: an Item filed on no live
- * Panel and inside no live Item. The browser's half is `itemsInTheInbox`
+ * Panel and inside no open Item, since no list draws a finished or dismissed
+ * one ("An open Item inside only a finished Item shows in no list", issue
+ * 1852). The browser's half is `itemsInTheInbox`
  * (@cockpit/shared). A Panel or Dashboard tombstoned since the filing leaves
  * its `panel_items` row untouched, which is what puts the Item back in the
- * Inbox, so the Panel and its Dashboard are joined live; the rows once
- * written under a Panel's own Item are no parent.
+ * Inbox, so the Panel and its Dashboard are joined live.
  */
 function noLiveParent() {
   return withNoLiveParent(items.tenantId, items.id);
@@ -2473,16 +2446,18 @@ function noLiveParent() {
  * `noLiveParent` for any Item column: also what decides whether an Item may be
  * placed on a whiteboard, and whether a change leaves an Item with cards in the
  * Inbox ("Brainstorming: give every Dashboard a whiteboard of its own", issue
- * 1829, `board.ts`), so the Inbox has one rule in the store.
+ * 1829, `board.ts`), so the Inbox has one rule in the store. The whiteboard
+ * passes `finishedParentHolds`: there a finished parent is still a place, since
+ * finishing it is no filing change and its children keep their cards.
  */
-export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string) {
+export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string, { finishedParentHolds = false } = {}) {
   return sql`NOT EXISTS (SELECT 1 FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
                           WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
                             AND p.deleted_at IS NULL AND d.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id
                           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId}
                             AND c.deleted_at IS NULL AND p.deleted_at IS NULL
-                            AND NOT EXISTS (SELECT 1 FROM panels WHERE panels.item_id = c.parent_id))`;
+                            AND ${finishedParentHolds ? sql`1 = 1` : sql`p.completed_at IS NULL`})`;
 }
 
 /**
@@ -2860,7 +2835,6 @@ export function openItemsASentenceMayFit(
         isNull(items.completedAt),
         isNull(items.deletedAt),
         workspaceId === null ? undefined : and(eq(items.workspaceDecided, true), eq(items.workspaceId, workspaceId)),
-        notAPanelsOwnItem(),
       ),
     )
     .orderBy(desc(items.updatedAt), desc(items.id))
@@ -3403,7 +3377,6 @@ export function itemsToRead(
         couldStillBeActedOn(items, tenantId),
         after === null ? undefined : gt(items.id, after),
         nothingHasReadIt,
-        notAPanelsOwnItem(),
       ),
     )
     .orderBy(asc(items.id))

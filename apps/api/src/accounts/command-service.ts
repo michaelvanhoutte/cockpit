@@ -5,10 +5,12 @@ import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, It
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
-import { isBoardCommand, keepNoCardInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
+import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
+import { isStageCommand, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
+  everyItemHolding,
   isInside,
   itemChildrenHeldBy,
   itemParentsHolding,
@@ -622,7 +624,7 @@ function refuseUnlessSortable(
  * is addressed by its own id alone, so without the last step a change could
  * reach across the account into a workspace the caller never opened.
  */
-function panelTheChangeIsAbout(
+export function panelTheChangeIsAbout(
   db: AccountDb,
   tenantId: string,
   workspaceId: string,
@@ -1204,6 +1206,14 @@ function writeTurnStatus(tx: InATransaction, tenantId: string, updated: Item, by
 /** A write's stamp, never earlier than the one on the row, which every other change measures staleness by. */
 const neverBackwards = (recorded: string, issuedAt: string): string => (recorded > issuedAt ? recorded : issuedAt);
 
+/** Clears an Item's thumbnail where its file is no longer one of the Item's own, as after a Merge or its Undo. */
+function dropThumbnailNotHeld(tx: InATransaction, tenantId: string, itemId: string): void {
+  tx.run(sql`UPDATE items SET thumbnail_attachment_id = NULL
+              WHERE tenant_id = ${tenantId} AND id = ${itemId} AND thumbnail_attachment_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM attachments a
+                                 WHERE a.tenant_id = ${tenantId} AND a.id = items.thumbnail_attachment_id AND a.item_id = ${itemId})`);
+}
+
 /** Every Item merged into this one, or into one merged into it, and so on: where a file that came in by an earlier Merge was first. */
 function mergedAwayInto(db: AccountDb, tenantId: string, itemId: string): string[] {
   const found: string[] = [];
@@ -1344,6 +1354,10 @@ export function runCommand<N extends CommandName>(
   // Links between Items, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
   if (isLinkCommand(name)) {
     return { ok: true, applied: runLinkCommand(db, tenantId, name, payload as never, commandRow), at: commandRow.receivedAt };
+  }
+  // A Panel's stages ("Board view: a Panel has no stages of its own", issue 1894).
+  if (isStageCommand(name)) {
+    return { ok: true, applied: runStageCommand(db, tenantId, payload as CommandPayload<'set_panel_stages'>, commandRow), at: commandRow.receivedAt };
   }
   // Whether a change that leaves an Item with cards in the Inbox takes them off every board too (`keepNoCardInTheInbox`).
   const takeCardsOff = (payload as { takeCardsOff?: boolean }).takeCardsOff === true;
@@ -2037,15 +2051,32 @@ export function runCommand<N extends CommandName>(
       // what settles the Item's Workspace and whether a routing is recorded.
       const named = cmd.panelId === null ? [] : (cmd.fromPanelIds ?? []);
       const decided = refusedOrFiling(decideMoveToPanel(cmd, filingFactsFor(db, tenantId, cmd, named)));
+      // The parents it leaves, which must be this Workspace's Items as put_inside's are; asked after the filing's own
+      // refusals, and before anything is written, so a refused change leaves it inside them ("Drag to nest in Panels
+      // and the Inbox", issue 1859). One it is not inside is left alone.
+      const leaving = [...new Set(cmd.fromParentIds ?? [])];
+      for (const parentId of leaving) {
+        const from = getItem(db, tenantId, parentId);
+        if (!from || from.deletedAt || from.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(parentId);
+      }
       // It has just left every other workspace's Inbox, so their snapshots are
       // stale too - the same reason a capture with no workspace carries this.
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
+      // To the Inbox is out of every Item holding it too, or it would be in no list: whoever sends the move. A dismissed
+      // one's row goes as well, or bringing that one back would take the Item out of the Inbox again; only a live one's
+      // story changes. Onto a Panel, out of the parents named that it is inside.
+      const leftParents =
+        cmd.panelId === null ? everyItemHolding(db, tenantId, cmd.itemId) : leaving.filter((parentId) => isInside(db, tenantId, parentId, cmd.itemId));
+      const storiesLeft = cmd.panelId === null ? itemParentsHolding(db, tenantId, [cmd.itemId]) : leftParents;
 
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);
+        for (const parentId of leftParents) takeOut(tx, tenantId, parentId, cmd.itemId, cmd.issuedAt);
+        // After the take-out, so an Item with cards is asked about as the Inbox Item it now is.
         keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
+      for (const parentId of storiesLeft) storyOfItems.add(parentId);
       if (decided.decision) settledRouting = true;
       break;
     }
@@ -2150,6 +2181,8 @@ export function runCommand<N extends CommandName>(
       if (stale) throw new PanelOrderStaleError(stale);
       const settling = children.filter((child) => !child.workspaceDecided);
       if (settling.length > 0) everyWorkspaceSees(commandRow);
+      // A child joining asks for its story, as `add_children` does; a reorder alone tells nothing new.
+      const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
       db.transaction((tx) => {
         for (const child of settling) {
           const settled = decideWorkspace(child, parent.workspaceId, cmd.issuedAt);
@@ -2167,6 +2200,7 @@ export function runCommand<N extends CommandName>(
         writeChildrenInOrder(tx, tenantId, parent.id, cmd.order, cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
+      if (joining) storyOfItems.add(parent.id);
       break;
     }
     case 'remove_child': {
@@ -2230,8 +2264,10 @@ export function runCommand<N extends CommandName>(
           .all()
           .map((addition) => ({ ...addition, from: original.id })),
       ]);
+      // The thumbnail goes with its file: the first original's that has one, in the order they are named.
+      const thumbnail = originals.find((original) => original.thumbnailAttachmentId)?.thumbnailAttachmentId ?? null;
       db.transaction((tx) => {
-        tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE }).run();
+        tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE, thumbnailAttachmentId: thumbnail }).run();
         for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
         for (const parentId of parents) putInside(tx, tenantId, parentId, [item.id], cmd.issuedAt);
         if (held.length > 0) putInside(tx, tenantId, item.id, held, cmd.issuedAt);
@@ -2247,6 +2283,8 @@ export function runCommand<N extends CommandName>(
             .set({ itemId: item.id, movedFromItemId: sql`coalesce(${attachments.movedFromItemId}, ${original.id})` })
             .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, original.id)))
             .run();
+          // Its thumbnail stays on it while it is dismissed as merged: Undo brings its file back to it, which makes the
+          // pointer right again, and bringing it back any other way drops a pointer at a file it no longer holds.
           tx.update(items)
             .set({ deletedAt: cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: item.id })
             .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
@@ -2305,15 +2343,18 @@ export function runCommand<N extends CommandName>(
               .set({ deletedAt: null, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: null })
               .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
               .run();
+            // Its kept thumbnail, where its file was removed from the merged Item meanwhile.
+            dropThumbnailNotHeld(tx, tenantId, original.id);
             recountHoldersOf(tx, tenantId, original.id);
             // Back on the whiteboards the Merge took it off ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
             if (original.deletedAt) putBack(tx, tenantId, { itemIds: [original.id], stampedAt: original.deletedAt });
           }
-          // The Item the Merge made is dismissed, not erased, as every Item is.
+          // The Item the Merge made is dismissed, not erased, as every Item is; a thumbnail whose file went back goes with it.
           tx.update(items)
             .set({ deletedAt: cmd.issuedAt, updatedAt: cmd.issuedAt })
             .where(and(eq(items.tenantId, tenantId), eq(items.id, merged.id), isNull(items.deletedAt)))
             .run();
+          dropThumbnailNotHeld(tx, tenantId, merged.id);
           recountHoldersOf(tx, tenantId, merged.id);
           endTheOpenRun(tx, tenantId, merged.id, cmd.issuedAt);
           // It leaves every whiteboard, and so does anything it held that is in the Inbox now.
@@ -2563,7 +2604,7 @@ export function runCommand<N extends CommandName>(
       }
       // Filed on no Panel (none named, or one that takes no Items), but the first Item is inside an Item: the new parent
       // goes inside that one, beside it, decided here from the stored rows, not sent. The first by when the first Item
-      // was put inside it (`itemParentsHolding`), which passes over a dismissed one and a Panel's own Item; also over a
+      // was put inside it (`itemParentsHolding`), which passes over a dismissed one; also over a
       // finished one, which no list draws, one in another Workspace, and one that is, or sits inside, an Item going
       // into the new parent, which would put an Item inside itself. None left: the Inbox.
       // The one the first Item leaves, where it names one, since it was picked in that parent's list (issue 1876).
@@ -4090,6 +4131,8 @@ export function runCommand<N extends CommandName>(
           .run();
         if (settled) {
           storeItem(tx, tenantId, settled);
+          // Back to To do from Done with no place for the board, it leaves every board.
+          offTheBoardsIfReopenedInTheInbox(tx, tenantId, item, settled, cmd.issuedAt);
           // As set_done records it: "Agent finished: Done" on a Gmail Task
           // takes its label off (issue 944).
           wantPulledOpenStateMirrored(tx, tenantId, item, settled, mirroring);
@@ -4164,6 +4207,8 @@ export function runCommand<N extends CommandName>(
         db.transaction((tx) => {
           // Both source columns, as the capture above (`asStored`, domain/items.ts).
           storeItem(tx, tenantId, updated);
+          // Reopened with no place for the board - a finished Item keeps its cards wherever it is - it leaves every board.
+          offTheBoardsIfReopenedInTheInbox(tx, tenantId, existing, updated, cmd.issuedAt);
           // Dismissed, it leaves every whiteboard, and what it held that is in the Inbox now leaves too where the change
           // says so (a source's dismissal always does); brought back, the cards that dismissal took come back with it
           // ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
@@ -4172,6 +4217,8 @@ export function runCommand<N extends CommandName>(
             keepNoCardInTheInbox(tx, tenantId, held, takeCardsOff || fromTheSource, updated.deletedAt);
           } else if (name === 'set_dismissed' && existing.deletedAt !== null && updated.deletedAt === null) {
             putBack(tx, tenantId, { itemIds: [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], stampedAt: existing.deletedAt });
+            // An original merged away and brought back without Undo has its files on the merged Item still.
+            dropThumbnailNotHeld(tx, tenantId, cmd.itemId);
           } else if (name === 'set_dismissed' && existing.deletedAt !== null && updated.deletedAt !== null && existing.deletedAt !== updated.deletedAt) {
             restampCards(tx, tenantId, [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], existing.deletedAt, updated.deletedAt);
           }

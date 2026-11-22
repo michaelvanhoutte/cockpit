@@ -175,6 +175,8 @@ import { handlePush } from '../connectors/push-host.js';
 import { DraftNotMadeError, checkableOf, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
 import { combineCommandSchemas } from '@cockpit/shared/combine-commands';
 import { splitCommandSchemas } from '@cockpit/shared/split-commands';
+import { stageCommandSchemas } from '@cockpit/shared/stages-commands';
+import { stageListSchema } from '@cockpit/shared/stages';
 import { proposeASplit } from './split-proposal.js';
 import { storyCommandSchemas } from '@cockpit/shared/story-commands';
 import { boardCommandSchemas } from '@cockpit/shared/board-commands';
@@ -726,8 +728,12 @@ const snapshotRoute = createRoute({
   responses: {
     200: {
       description: 'The full read model for one workspace',
-      // The whiteboards in full, which the app's own copy of the schema takes on trust ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
-      content: { 'application/json': { schema: workspaceSnapshotSchema.extend({ whiteboards: whiteboardsSchema.optional() }) } },
+      // The whiteboards and stage lists in full, which the app's own copy of the schema takes on trust ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829; "Board view: a Panel has no stages of its own", issue 1894).
+      content: {
+        'application/json': {
+          schema: workspaceSnapshotSchema.extend({ whiteboards: whiteboardsSchema.optional(), stageLists: z.array(stageListSchema).optional() }),
+        },
+      },
     },
     404: {
       description: 'Unknown workspace',
@@ -1245,7 +1251,7 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...boardCommandSchemas }[name] } },
+        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
       },
     },
     responses: {
@@ -1842,6 +1848,7 @@ const routes = app
   .openapi(commandRoute('set_panel_read_only'), async (c) => c.json(await change(c, 'set_panel_read_only', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_never_propose'), async (c) => c.json(await change(c, 'set_panel_never_propose', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_colour'), async (c) => c.json(await change(c, 'set_panel_colour', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_panel_stages'), async (c) => c.json(await change(c, 'set_panel_stages', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_format'), async (c) => c.json(await change(c, 'set_panel_format', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_filter'), async (c) => c.json(await change(c, 'set_panel_filter', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_sort'), async (c) => c.json(await change(c, 'set_panel_sort', c.req.valid('json')), 200))
@@ -2055,7 +2062,16 @@ const routes = app
   .openapi(commandRoute('add_children'), async (c) => c.json(await change(c, 'add_children', c.req.valid('json')), 200))
   .openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await change(c, 'put_inside', c.req.valid('json')), 200))
   .openapi(commandRoute('remove_child', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
-  .openapi(commandRoute('merge_items'), async (c) => c.json(await change(c, 'merge_items', c.req.valid('json')), 200))
+  .openapi(commandRoute('merge_items'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'merge_items', payload);
+    // The Item it makes is filed where its originals were, so what to do with it is proposed as for any filing changed.
+    // Only where it was made, so a resend buys nothing.
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
   .openapi(commandRoute('unmerge_items'), async (c) => c.json(await change(c, 'unmerge_items', c.req.valid('json')), 200))
   .openapi(commandRoute('split_item'), async (c) => {
     const payload = c.req.valid('json');
@@ -2085,7 +2101,16 @@ const routes = app
     }
     return c.json(result, 200);
   })
-  .openapi(commandRoute('combine_under_new_parent'), async (c) => c.json(await change(c, 'combine_under_new_parent', c.req.valid('json')), 200))
+  .openapi(commandRoute('combine_under_new_parent'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'combine_under_new_parent', payload);
+    // The new parent alone ("Combine under a new parent onto a Panel never asks Claude for a proposal for the new parent",
+    // issue 1849): its children keep the proposals they have. Only where it was made, so a resend buys nothing.
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.parentId, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
   // A Dashboard's whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
   .openapi(commandRoute('place_card'), async (c) => c.json(await change(c, 'place_card', c.req.valid('json')), 200))
   .openapi(commandRoute('move_card'), async (c) => c.json(await change(c, 'move_card', c.req.valid('json')), 200))

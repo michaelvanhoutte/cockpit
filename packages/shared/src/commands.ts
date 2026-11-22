@@ -25,6 +25,7 @@ import { recurringItemContentSchema } from './domain/recurring-item.js';
 import { repeatRuleSchema } from './domain/series.js';
 import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
 import type { boardCommandSchemas } from './commands-board.js';
+import type { stageCommandSchemas } from './commands-stages.js';
 import type { combineCommandSchemas } from './commands-combine.js';
 import type { splitCommandSchemas } from './commands-split.js';
 import type { storyCommandSchemas } from './commands-story.js';
@@ -491,7 +492,7 @@ const ONCE = { message: 'an item can only be in one place in the order', path: [
 export const moveItemToPanelSchema = commandEnvelopeSchema
   .extend({
     itemId: z.uuid(),
-    /** The Panel it lands on, or null for the Inbox. */
+    /** The Panel it lands on, or null for the Inbox, which also takes it out of every Item holding it. */
     panelId: z.uuid().nullable(),
     /**
      * Every Item on that Panel afterwards, in order, except that one finished
@@ -507,6 +508,14 @@ export const moveItemToPanelSchema = commandEnvelopeSchema
      * move to the Inbox takes it off every Panel whatever is named.
      */
     fromPanelIds: z.array(z.uuid()).optional(),
+    /**
+     * The Items holding it that it leaves in the same change ("Drag to nest in Panels and the Inbox", issue 1859):
+     * a child dragged out of its parent onto a Panel, or taken out beside it. One it is not inside is left alone,
+     * and one of another Workspace refuses the whole change, which then leaves it where it was. The Panels it comes
+     * off are still `fromPanelIds` alone, absent meaning every one: a caller that leaves a parent names the Panel it
+     * comes from, or the one it lands on, to take it off no other.
+     */
+    fromParentIds: z.array(z.uuid()).max(CHILDREN_ADDED_AT_ONCE).optional(),
   })
   .refine(namesEachItemOnce, ONCE)
   .refine((cmd) => (cmd.panelId === null ? cmd.order.length === 0 : cmd.order.includes(cmd.itemId)), {
@@ -1481,7 +1490,7 @@ export const commandSchemas = {
 
 /**
  * Every command there is: the registry above and the entries Combine, Split,
- * the story and the whiteboard add (`commands-combine.ts` and its siblings,
+ * the story, the whiteboard and a Panel's stages add (`commands-combine.ts` and its siblings,
  * each its own entry point so the app does not carry their schemas in its
  * initial bundle - the API mounts them all, `apps/api/src/http/app.ts`). The
  * whiteboard's entries replace the changes they give `takeCardsOff`.
@@ -1490,7 +1499,8 @@ type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> 
   typeof combineCommandSchemas &
   typeof storyCommandSchemas &
   typeof splitCommandSchemas &
-  typeof boardCommandSchemas;
+  typeof boardCommandSchemas &
+  typeof stageCommandSchemas;
 export type CommandName = keyof Registered;
 export type CommandPayload<N extends CommandName> = z.infer<Registered[N]>;
 

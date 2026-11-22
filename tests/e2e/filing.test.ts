@@ -825,12 +825,14 @@ test.describe('Panels', () => {
       const target = page.getByRole('region', { name: second });
       const to = await target.boundingBox();
       if (!to) throw new Error('the second panel is not on screen');
-      const filed = answerTo(page, 'move_item_to_panel');
       await row.dragTo(target, { targetPosition: { x: to.width / 2, y: to.height / 2 } });
+      // Out of its parent onto another Panel asks ("Drag to nest in Panels and the Inbox", issue 1859); Add files it there too.
+      const filed = answerTo(page, 'add_item_to_panel');
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Add it here as well' }).click();
       await filed;
 
       await expect(target.getByText(child)).toBeVisible();
-      // Still inside its parent: filing it elsewhere does not take it out.
+      // Still inside its parent: adding it elsewhere does not take it out.
       await expect(row).toBeVisible();
     });
   });

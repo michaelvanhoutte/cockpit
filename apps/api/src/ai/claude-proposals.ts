@@ -31,16 +31,13 @@ const answerShape = z.object({
  * (architecture, "AI layer"): a destination other than Cowork, Code or nothing,
  * an action with no prompt, a folder it was not offered, nothing beside an
  * action, more than three, a label or reason pointing anywhere, a link or a
- * command in the prompt of an Item someone else sent, or one shaped by past
- * sends, which came from such Items (`fromSomeoneElse`), or
- * anything that is not this shape discards the whole
- * answer rather than keeping the parts that read.
+ * command to download, install or run in any prompt, whoever wrote the Item
+ * ("Send to Claude: a parent's description written from children captured
+ * from other people is proposed under own-note checks", issue 1860), or
+ * anything that is not this shape discards the whole answer rather than
+ * keeping the parts that read.
  */
-export function readClaudeProposals(
-  raw: unknown,
-  offeredFolders: readonly string[],
-  fromSomeoneElse: boolean,
-): ClaudeProposalsRead {
+export function readClaudeProposals(raw: unknown, offeredFolders: readonly string[]): ClaudeProposalsRead {
   if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
 
   let parsed: unknown;
@@ -71,10 +68,11 @@ export function readClaudeProposals(
   if (proposals.data.some((one) => pointsSomewhere(one.destination === 'nothing' ? one.why : one.label))) {
     return { discarded: 'a reason or a label named an address, a link or a phone number' };
   }
-  // The prompt of an Item someone else sent was read out of their words, so it
-  // may name whom to reply to but never a link to open or a command to run.
-  if (fromSomeoneElse && proposals.data.some((one) => isClaudeAction(one) && LINK_OR_COMMAND.test(folded(one.prompt)))) {
-    return { discarded: "a prompt from someone else's item carried a link or a command to run" };
+  // Whoever wrote the Item - and its words may be a stranger's however it was
+  // captured - a prompt may name whom to reply to but never a link to open or a
+  // command to run.
+  if (proposals.data.some((one) => isClaudeAction(one) && LINK_OR_COMMAND.test(folded(one.prompt)))) {
+    return { discarded: 'a prompt carried a link or a command to run' };
   }
   return { proposals: proposals.data };
 }
