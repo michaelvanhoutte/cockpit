@@ -100,6 +100,7 @@ import {
   applyStartDraft,
   decideDropDraft,
   madeChildTitledBy,
+  stillTitledAsMade,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
   turnCountsAs,
@@ -3813,7 +3814,24 @@ export function runCommand<N extends CommandName>(
               .get()
           : undefined;
       const keptBefore = replyingIn?.statusBeforeDraft ?? standingIn?.statusBeforeDraft ?? null;
-      const before = keptBefore ?? statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt } : undefined);
+      // A child made for an earlier draft that is gone, left as it was made, still has its title retitled by the mail sent from this one (issue 1926).
+      const carriedTitle =
+        keptBefore === null &&
+        !made &&
+        stillTitledAsMade(
+          existing,
+          () =>
+            db
+              .select({ id: commands.commandId })
+              .from(commands)
+              .where(and(eq(commands.tenantId, tenantId), eq(commands.name, 'set_title'), sql`json_extract(${commands.payload}, '$.itemId') = ${cmd.itemId}`))
+              .get() !== undefined,
+        )
+          ? existing.title
+          : undefined;
+      const before =
+        keptBefore ??
+        statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt } : undefined, carriedTitle);
       const updated = applyStartDraft(existing, cmd.issuedAt);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {

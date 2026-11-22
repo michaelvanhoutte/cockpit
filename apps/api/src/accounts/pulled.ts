@@ -688,6 +688,7 @@ export function recordPulledTurn(
   if (!holds) return 'disconnected';
   const followed = followedBy(db, accountName, holds, turn.conversationId).get();
   if (!followed) return 'not followed';
+  const subject = subjectOf(turn);
   runCommand(
     db,
     accountName,
@@ -713,7 +714,7 @@ export function recordPulledTurn(
       // Whether anyone but you is on it, where the connector says (issue 1760).
       ...(turn.othersOnIt !== undefined ? { othersOnIt: turn.othersOnIt } : {}),
       // Its subject, which titles a child made for the draft this message sends (issue 1926).
-      ...(subjectOf(turn) ? { subject: subjectOf(turn) } : {}),
+      ...(subject ? { subject } : {}),
     },
     { fromTheSource: true },
   );

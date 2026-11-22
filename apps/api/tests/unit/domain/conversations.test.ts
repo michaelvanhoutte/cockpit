@@ -6,6 +6,7 @@ import {
   applyStartDraft,
   decideDropDraft,
   madeChildTitledBy,
+  stillTitledAsMade,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
   turnCountsAs,
@@ -321,6 +322,25 @@ describe('Triage', () => {
       const { before, drafting } = madeFor('Acme');
 
       expect(madeChildTitledBy({ ...drafting, title }, before, subject)).toBe(is);
+    });
+
+    it('titles a child with the title carried past an earlier draft, which is never dismissed with the next one', () => {
+      const { drafting } = madeFor('Acme');
+      const carried = statusBeforeDraftIn(statusBeforeDraftOf(drafting, true, undefined, 'Acme'))!;
+
+      expect(carried).toMatchObject({ madeForThisDraft: false, madeWithTitle: 'Acme', madeAt: null });
+      expect(madeChildTitledBy(drafting, carried, 'Re: planning gesprek')).toBe('Re: planning gesprek');
+      expect(madeChildTitledBy({ ...drafting, title: 'Acme: contract' }, carried, 'Re: planning gesprek')).toBeNull();
+      expect(decideDropDraft(drafting, carried, DROPPED, UNTOUCHED)).toMatchObject({ kind: 'put back' });
+    });
+
+    it.each([
+      { situation: 'texts settled at its creation, never renamed', settled: CLICKED, renamed: false, is: true },
+      { situation: 'renamed since', settled: CLICKED, renamed: true, is: false },
+      { situation: 'texts settled later by a person', settled: DROPPED, renamed: false, is: false },
+      { situation: 'texts never settled, as a captured Item', settled: null, renamed: false, is: false },
+    ])('knows a child made for a draft from one made otherwise: $situation', ({ settled, renamed, is }) => {
+      expect(stillTitledAsMade({ textsSettledAt: settled, createdAt: CLICKED }, () => renamed)).toBe(is);
     });
 
     it('never titles an Item that was not made for the draft, or one with nothing kept', () => {

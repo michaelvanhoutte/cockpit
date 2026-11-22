@@ -814,6 +814,55 @@ describe('Triage', () => {
       expect(await titleOf(child!.id)).toBe('Re: planning gesprek');
     });
 
+    /** A child made by *Email in a new child…*, worked on so a drop leaves it, whose first draft is then deleted unsent and checked. */
+    async function workedOnWithItsDraftGone(connection: string, parentId: string): Promise<string> {
+      expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
+      const [child] = await insideOf(parentId);
+      const due = await asUser('http://cockpit.test/v1/commands/set_due_date', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId: child!.id, dueDate: '2026-12-01' }),
+      });
+      expect(due.status).toBe(200);
+      mailbox.deletes(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+      expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: null });
+      return child!.id;
+    }
+
+    it('still titles a child with the sent subject when its first draft was deleted and a second one is the one sent', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      const childId = await workedOnWithItsDraftGone(connection, parentId);
+
+      expect((await emailed(childId, connection)).status).toBe(200);
+      mailbox.retitlesDraft(gmailDrafts[1]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOf(childId)).toBe('Re: planning gesprek');
+      expect(await markerOf(childId)).toBeNull();
+    });
+
+    it('keeps a child renamed after its first draft was deleted, when a second draft is sent with another subject', async () => {
+      const connection = await connected();
+      const parentId = await captured(TITLE);
+      const childId = await workedOnWithItsDraftGone(connection, parentId);
+      const renamed = await asUser('http://cockpit.test/v1/commands/set_title', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId: childId, title: 'Acme: contract' }),
+      });
+      expect(renamed.status).toBe(200);
+
+      expect((await emailed(childId, connection)).status).toBe(200);
+      mailbox.retitlesDraft(gmailDrafts[1]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOf(childId)).toBe('Acme: contract');
+    });
+
     it('keeps the title the child has when the email is sent with the subject it was made with', async () => {
       const connection = await connected();
       const parentId = await captured(TITLE);
