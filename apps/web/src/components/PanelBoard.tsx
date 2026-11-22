@@ -175,7 +175,7 @@ export function PanelBoard({
   agentRuns = [],
   childRows = [],
   stageLists,
-  boardCards = [],
+  boardCards,
 }: {
   workspaceId: string;
   dashboard: Dashboard;
@@ -209,7 +209,7 @@ export function PanelBoard({
   /** The workspace's stage lists, which Panel settings shows ("Board view: a Panel has no stages of its own", issue 1894). */
   stageLists?: readonly StageList[] | undefined;
   /** The Workspace's whiteboard cards, which a whiteboard Panel is kept or hidden by while a Dashboard filter is on. */
-  boardCards?: readonly { panelId: string; itemId: string }[];
+  boardCards?: readonly { panelId: string; itemId: string }[] | undefined;
 }) {
   const screenWidth = useScreenWidth();
   /**
@@ -533,6 +533,8 @@ export function PanelBoard({
    * shows every card: the filter only decides whether the Panel is drawn.
    */
   const whiteboardShown = (panel: Panel) => {
+    // The Workspace's cards not read (a held copy from before whiteboards): nothing says the Panel is empty, so it stays.
+    if (!boardCards) return true;
     const held = new Set(boardCards.filter((card) => card.panelId === panel.id).map((card) => card.itemId));
     return items.some((item) => held.has(item.id) && matchesDashboardFilter(dashboardFilter, item, withAttachments, today, withRun));
   };

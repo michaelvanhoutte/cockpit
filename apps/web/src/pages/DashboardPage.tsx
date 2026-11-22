@@ -62,7 +62,7 @@ export function DashboardPage() {
           agentRuns={data.agentRuns}
           childRows={data.children ?? []}
           stageLists={data.stageLists}
-          boardCards={data.whiteboards?.cards ?? []}
+          boardCards={data.whiteboards?.cards}
         />
       )}
     </div>

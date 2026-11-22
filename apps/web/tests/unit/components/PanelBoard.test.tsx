@@ -259,7 +259,7 @@ function showBoard({
   filings = [] as Filing[],
   childRows = [] as { parentId: string; childId: string; position: number }[],
   /** The cards on the Workspace's whiteboards. */
-  boardCards = [] as { panelId: string; itemId: string }[],
+  boardCards,
   /** The refusal every change is answered with, where a case is about one. */
   error,
   /** What a Panel's + and **Add an item…** open Capture with; none offers neither. */
@@ -274,7 +274,7 @@ function showBoard({
   agentRuns?: AgentRun[];
   filings?: Filing[];
   childRows?: { parentId: string; childId: string; position: number }[];
-  boardCards?: { panelId: string; itemId: string }[];
+  boardCards?: { panelId: string; itemId: string }[] | undefined;
   error?: Error;
   opensCapture?: OpenCaptureOn;
 } = {}) {
@@ -3684,6 +3684,7 @@ describe('Dashboards', () => {
     it.each([
       { situation: 'one of its cards holds an Item that matches', cards: [{ panelId: 'plan', itemId: ID(1) }, { panelId: 'plan', itemId: ID(2) }], shown: true, said: null },
       { situation: 'no card holds an Item that matches', cards: [{ panelId: 'plan', itemId: ID(4) }], shown: false, said: '1 panel hidden' },
+      { situation: 'the cards were not read at all', cards: undefined, shown: true, said: null },
       { situation: 'it has no card', cards: [], shown: false, said: '1 panel hidden' },
     ])('draws a whiteboard Panel only while a card of it holds an Item the filter lets through: $situation', async ({ cards, shown, said }) => {
       filterTheDashboard({ text: 'vat' });
