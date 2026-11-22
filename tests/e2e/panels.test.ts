@@ -2469,3 +2469,62 @@ test.describe('Ordering', () => {
     });
   });
 });
+
+/**
+ * "Keep the row you were looking at where it is when the Dashboard's width
+ * changes" (issue 1923). Which row is held, and where the Dashboard scrolls to
+ * hold it, are apps/web/tests/unit/panels/holding.test.ts's; what only a
+ * browser can say is that the rewrap and the scroll are real. Every width
+ * change reaches the hold through the board's one measured width, so the docked
+ * form's is walked and the Inbox's, Center's and the window's are not.
+ */
+test.describe('Dashboards', () => {
+  test.describe('opening and closing the docked form keeps the row you opened at the same height', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'the docked form does not exist on a phone');
+
+    test('double-click a row low in a Dashboard of three Panels across, then Close', async ({ page, isMobile }) => {
+      await page.setViewportSize({ width: 1500, height: 900 });
+      const names = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((at) => uniqueTitle(`Panel ${at}`));
+      const note = uniqueTitle('Row held in place');
+      const opener = uniqueTitle('Row to dock the form on');
+      await ownDashboard(page, isMobile, names, async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [opener]);
+        await giveToAPanel(page, board.panels[6]!, [note]);
+        await giveAnArrangement(
+          page,
+          board,
+          [0, 3, 6].map((from) => ({ panels: board.panels.slice(from, from + 3), height: 500 })),
+        );
+      });
+      const row = page.getByRole('region', { name: names[6]! }).getByRole('listitem').filter({ hasText: note });
+      const scroller = page.locator('[data-drag-scroll="dashboard"]');
+      const topOf = async () => (await row.boundingBox())!.y;
+      try {
+        // The account's form is docked, and closed again, so that what is walked is a double-click opening it.
+        await dockTheFormOn(page, names[0]!, opener);
+        await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+
+        await expect.poll(() => acrossOnTheFirstLine(page)).toBe(3);
+        await scroller.evaluate((box) => box.scrollTo({ top: 700 }));
+        await expect.poll(async () => (await scroller.evaluate((box) => box.scrollTop))).toBeGreaterThan(300);
+        await expect(row).toBeInViewport();
+        const before = await topOf();
+
+        await row.dblclick();
+        await expect(page.getByRole('dialog')).toHaveAttribute('data-docked-form', '');
+        // Fewer across, so the Panels really did rewrap under the row.
+        await expect.poll(() => acrossOnTheFirstLine(page)).toBeLessThan(3);
+        await expect.poll(async () => Math.abs((await topOf()) - before)).toBeLessThan(1);
+
+        await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect.poll(() => acrossOnTheFirstLine(page)).toBe(3);
+        await expect.poll(async () => Math.abs((await topOf()) - before)).toBeLessThan(1);
+      } finally {
+        await row.dblclick().catch(() => {});
+        await putTheFormBackCentered(page);
+      }
+    });
+  });
+});

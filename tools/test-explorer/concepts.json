@@ -219,7 +219,7 @@
     {
       "key": "Dashboards",
       "label": "Dashboards",
-      "browserWalks": 7,
+      "browserWalks": 8,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/domain/dashboards.ts",
@@ -245,6 +245,8 @@
         "apps/web/src/components/AllItemsBoard.tsx",
         "apps/web/src/pages/AllItemsPage.tsx",
         "apps/web/src/components/PanelBoard.tsx",
+        "apps/web/src/panels/holding.ts",
+        "apps/web/src/panels/useHoldingARow.ts",
         "apps/web/src/lastVisited.ts",
         "apps/web/src/router.tsx",
         "apps/web/src/components/Menu.tsx",

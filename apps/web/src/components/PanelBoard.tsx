@@ -1,6 +1,8 @@
-import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { dashboardScope } from '../selection';
+import { dashboardScope, useSelection } from '../selection';
+import { useDockedItem } from '../itemForm';
+import { useHoldingARow } from '../panels/useHoldingARow';
 import {
   GRID_COLUMNS,
   isPhoneWidth,
@@ -214,6 +216,22 @@ export function PanelBoard({
    */
   const [measure, measured] = useMeasuredWidth();
   const acrossWidth = measured ?? screenWidth;
+  const boardRef = useRef<HTMLElement | null>(null);
+  const measureBoard = useCallback(
+    (element: HTMLElement | null) => {
+      boardRef.current = element;
+      return measure(element);
+    },
+    [measure],
+  );
+  const picking = useSelection(dashboardScope(dashboard.id));
+  useHoldingARow({
+    board: boardRef,
+    width: measured,
+    openId: useDockedItem().openId,
+    picked: picking.picked,
+    lastPicked: picking.reachingFrom,
+  });
   /**
    * Whether anything on this board can be rearranged. Not on a phone, which is
    * drawn one panel across whatever Layouts exist and has no surface to change
@@ -1320,7 +1338,7 @@ export function PanelBoard({
 
   return (
     <div
-      ref={measure}
+      ref={measureBoard}
       // Where the focus goes once the bar's Dismiss has run and the bar has left (`useEditingSeveral`).
       tabIndex={-1}
       data-selection-home={dashboardScope(dashboard.id)}
