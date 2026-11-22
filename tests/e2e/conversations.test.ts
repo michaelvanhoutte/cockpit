@@ -601,7 +601,7 @@ test.describe("Triage", () => {
         "aria-expanded",
         "true",
       );
-      await expect(card.getByRole("button", { name: company, exact: true })).toHaveCount(2);
+      await expect(card.getByText("Gmail · Draft started")).toBeVisible();
       await tab.close();
 
       await openSettings(page, "Connections", isMobile);
