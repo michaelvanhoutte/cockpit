@@ -6,6 +6,7 @@ import { NO_DASHBOARD_FILTER, type AgentRun, type ChildRow, type Filing, type It
 import StageBoard from '../../../src/components/StageBoard';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { UndoWhatJustHappened } from '../../../src/undo';
+import { dashboardScope, endSelection } from '../../../src/selection';
 
 /**
  * F1: "Board view: a Panel can only be a list" (issue 1896). What is asked here
@@ -24,8 +25,16 @@ const held = vi.hoisted(() => ({
   panels: [] as Panel[],
   runs: [] as AgentRun[],
   send: vi.fn((_args?: unknown) => Promise.resolve({ ok: true, applied: true })),
+  /** The row's own changes (`useCommand`), and what the next one is refused with. */
+  mutate: vi.fn((_args?: unknown, _options?: unknown) => {}),
+  refuses: null as Error | null,
   /** What the measured width of the board is, where a test has one to say. */
   width: null as number | null,
+}));
+
+vi.mock('@tanstack/react-router', async () => ({
+  ...(await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router')),
+  useNavigate: () => vi.fn(),
 }));
 
 vi.mock('../../../src/api/queries', async () => {
@@ -60,6 +69,22 @@ vi.mock('../../../src/api/queries', async () => {
   return {
     ...actual,
     useSendCommand: () => held.send,
+    // Done, Dismiss and the row's own changes: recorded, a refusal reaching the options a caller gave.
+    useCommand: () => ({
+      mutate: (args: unknown, options?: { onError?: (failure: unknown) => void }) => {
+        held.mutate(args, options);
+        if (held.refuses) options?.onError?.(held.refuses);
+      },
+      mutateAsync: (args: unknown) => {
+        held.mutate(args);
+        return held.refuses ? Promise.reject(held.refuses) : Promise.resolve({ ok: true, applied: true });
+      },
+      reset: () => {},
+      isPending: false,
+      error: null,
+      variables: undefined,
+    }),
+    workspacesQuery: { queryKey: ['workspaces'], queryFn: () => Promise.resolve({ workspaces: [] }) },
     useLatestSnapshot: () => (workspaceId: string) => Promise.resolve(snapshot(workspaceId)),
     snapshotQuery: (workspaceId: string) => ({ queryKey: ['snapshot', workspaceId], queryFn: () => Promise.resolve(snapshot(workspaceId)) }),
   };
@@ -134,10 +159,15 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
 }
 
 const column = (name: string) => screen.getByRole('region', { name });
+/** A card, from its title: the frame the row is drawn in, which is what is dragged. */
+const cardOf = (title: string) => screen.getByText(title).closest('[data-card]') as HTMLElement;
+/** What the row's own commands sent, apart from what a drop sent. */
+const endEverySelection = () => endSelection(dashboardScope('d'));
+const asked = () => held.mutate.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
 
 /** Picks a card up and lets it go on a column. */
 async function drag(title: string, onto: string) {
-  const card = screen.getByRole('button', { name: title }).closest('li')!;
+  const card = cardOf(title);
   const carried = dataTransfer();
   fireEvent.dragStart(card, { dataTransfer: carried });
   fireEvent.dragOver(column(onto), { dataTransfer: carried, clientY: 1 });
@@ -155,8 +185,17 @@ const screenOf = (width: number) => {
 
 beforeEach(() => {
   held.send.mockClear();
+  held.mutate.mockClear();
+  held.refuses = null;
   held.width = null;
   screenOf(1280);
+  // The row's own phone layout reads the media query, which follows the screen the test says it is.
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width') && window.innerWidth >= Number(/min-width: (\d+)px/.exec(query)?.[1]),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   localStorage.clear();
   held.runs = [];
   // The board's own clock, so what was finished "in the last day" is the same on every run.
@@ -166,6 +205,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -185,11 +225,11 @@ describe('Panels', () => {
       await showBoard({ rows: [parent, open], items: [parent, open] });
 
       expect(screen.queryByText('Email recruiter')).toBeNull();
-      expect(within(column('Interview')).getByText('2 of 3 done')).toBeTruthy();
+      expect(within(column('Interview')).getByText(/2 of 3 done/)).toBeTruthy();
       // The child filed on the Panel is inside its parent's card, not a card of its own.
       expect(within(column('To do')).queryByText('Email recruiter')).toBeNull();
 
-      await userEvent.click(screen.getByRole('button', { name: 'Unfold Acme loop' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Unfold Acme loop' }));
 
       const card = within(column('Interview'));
       expect(card.getByText('Email recruiter')).toBeTruthy();
@@ -281,7 +321,7 @@ describe('Panels', () => {
     it('changes the Panel’s order on a manual Panel', async () => {
       await showBoard({ rows: two });
       const carried = dataTransfer();
-      const card = screen.getByRole('button', { name: 'First' }).closest('li')!;
+      const card = cardOf('First');
       // jsdom has no layout, so every card's middle is at 0: a pointer below it is past both.
       fireEvent.dragStart(card, { dataTransfer: carried });
       fireEvent.dragOver(column('To do'), { dataTransfer: carried, clientY: 5 });
@@ -303,11 +343,11 @@ describe('Panels', () => {
       await showBoard({ rows: three });
       // jsdom has no layout: the cards are put 100 apart, so a pointer at 150 is between the second and third.
       three.forEach((one, at) => {
-        screen.getByRole('button', { name: one.title }).closest('li')!.getBoundingClientRect = () => ({ top: at * 100, height: 100 }) as DOMRect;
+        cardOf(one.title).getBoundingClientRect = () => ({ top: at * 100, height: 100 }) as DOMRect;
       });
       const carried = dataTransfer();
 
-      fireEvent.dragStart(screen.getByRole('button', { name: dragged }).closest('li')!, { dataTransfer: carried });
+      fireEvent.dragStart(cardOf(dragged), { dataTransfer: carried });
       // jsdom carries no pointer position through a drag event, so it is put on the event itself.
       const over = createEvent.dragOver(column('To do'), { dataTransfer: carried });
       Object.defineProperty(over, 'clientY', { value: y });
@@ -321,7 +361,7 @@ describe('Panels', () => {
       const recent = (id: string, title: string, hour: number) => anItem(id, title, { completedAt: `2026-11-22T0${hour}:00:00.000Z` });
       await showBoard({ rows: [], finished: [recent('x', 'Newer', 8), recent('y', 'Older', 7)] });
       const carried = dataTransfer();
-      const card = screen.getByRole('button', { name: 'Newer' }).closest('li')!;
+      const card = cardOf('Newer');
 
       fireEvent.dragStart(card, { dataTransfer: carried });
       fireEvent.dragOver(column('Done'), { dataTransfer: carried, clientY: 5 });
@@ -335,7 +375,7 @@ describe('Panels', () => {
     it('is refused on a sorted Panel, which draws no landing line either', async () => {
       await showBoard({ rows: two, sorted: true });
       const carried = dataTransfer();
-      const card = screen.getByRole('button', { name: 'First' }).closest('li')!;
+      const card = cardOf('First');
 
       fireEvent.dragStart(card, { dataTransfer: carried });
       fireEvent.dragOver(column('To do'), { dataTransfer: carried, clientY: 5 });
@@ -392,8 +432,8 @@ describe('Panels', () => {
       expect(screen.getByRole('tab', { name: /^To do/ }).textContent).toBe('To do1');
       expect(screen.getByRole('tab', { name: /^Interview/ }).textContent).toBe('Interview');
       expect(screen.getByRole('tab', { name: /^To do/ }).getAttribute('aria-selected')).toBe('true');
-      expect(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Northwind' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Acme' })).toBeNull();
+      expect(within(screen.getByRole('tabpanel')).getByText('Northwind')).toBeTruthy();
+      expect(screen.queryByText('Acme')).toBeNull();
     });
   });
 
@@ -401,7 +441,7 @@ describe('Panels', () => {
     it('drag a card onto another tab, and it is moved to that stage', async () => {
       held.width = 380;
       await showBoard({ oneColumn: true });
-      const card = screen.getByRole('button', { name: 'Northwind' }).closest('li')!;
+      const card = cardOf('Northwind');
       const carried = dataTransfer();
 
       fireEvent.dragStart(card, { dataTransfer: carried });
@@ -416,7 +456,7 @@ describe('Panels', () => {
     it('a card let go on the tab it is on, or on Unsupported’s, sends nothing', async () => {
       held.width = 380;
       await showBoard({ rows: [NORTHWIND, LOOSE], oneColumn: true });
-      const card = screen.getByRole('button', { name: 'Northwind' }).closest('li')!;
+      const card = cardOf('Northwind');
       const carried = dataTransfer();
 
       fireEvent.dragStart(card, { dataTransfer: carried });
@@ -429,22 +469,16 @@ describe('Panels', () => {
       expect(sent()).toEqual([]);
     });
 
-    it('on a phone, Status on a card offers the columns, ticks its own, and choosing a stage moves it', async () => {
+    it('on a phone a card has no drag and no separate Status button: its menu is the row’s', async () => {
       screenOf(390);
       await showBoard({ oneColumn: true });
-      expect(screen.getByRole('button', { name: 'Northwind' }).closest('li')!.getAttribute('draggable')).toBe('false');
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
-      const sheet = screen.getByRole('dialog');
-      expect(within(sheet).getAllByRole('radio').map((one) => one.textContent)).toEqual(['To do✓', 'Applied', 'Interview', 'Done']);
-      expect(within(sheet).getByRole('radio', { name: /^To do/ }).getAttribute('aria-checked')).toBe('true');
-      await userEvent.click(within(sheet).getByRole('radio', { name: 'Interview' }));
-
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+      expect(cardOf('Northwind').getAttribute('draggable')).toBe('false');
+      expect(screen.queryByRole('button', { name: /^Status of/ })).toBeNull();
+      expect(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' })).toBeTruthy();
     });
 
-    it('on a finger at a desk’s width, a narrow Panel’s card has Status as well as a drag', async () => {
+    it('on a finger at a desk’s width, a narrow Panel’s card still drags, and has no Status button either', async () => {
       vi.stubGlobal(
         'matchMedia',
         (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
@@ -453,38 +487,189 @@ describe('Panels', () => {
         held.width = 380;
         await showBoard({ oneColumn: true });
         // A mouse beside a finger still drags: draggable stays, and touch ignores it.
-        expect(screen.getByRole('button', { name: 'Northwind' }).closest('li')!.getAttribute('draggable')).toBe('true');
-        expect(screen.getByRole('button', { name: 'Status of Northwind' })).toBeTruthy();
+        expect(cardOf('Northwind').getAttribute('draggable')).toBe('true');
+        expect(screen.queryByRole('button', { name: /^Status of/ })).toBeNull();
         expect(screen.queryByText(/Drag a card onto a tab/)).toBeNull();
       } finally {
         vi.unstubAllGlobals();
       }
     });
+  });
 
-    it('on a phone, choosing the stage the card is at sends nothing, and Done finishes it with an Undo', async () => {
-      screenOf(390);
-      await showBoard({ oneColumn: true });
+  describe('a card is the Item’s list row, with its menu', () => {
+    /** Opens a card's menu from its ⋮ and goes into Status, as the list's row does. */
+    async function chooseStatus(title: string, choice: string | RegExp) {
+      await userEvent.click(within(cardOf(title)).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: choice }));
+    }
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
-      await userEvent.click(screen.getByRole('radio', { name: /^To do/ }));
-      expect(sent()).toEqual([]);
+    it('shows what the list row shows: flag, ¶, overdue pill, Next, source and age', async () => {
+      const full = anItem('full', 'Twee documenten', {
+        priority: 'high',
+        description: 'Iets',
+        nextAction: 'Beide documenten afprinten',
+        source: 'gmail',
+        sender: 'Léonie',
+        dueDate: '2026-11-19',
+        createdAt: '2026-11-17T09:00:00.000Z',
+      });
+      await showBoard({ rows: [full] });
+      const card = within(cardOf('Twee documenten'));
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Northwind' }));
-      await userEvent.click(screen.getByRole('radio', { name: 'Done' }));
-      expect(sent().map(({ name }) => name)).toEqual(['set_done']);
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+      expect(card.getByLabelText('High priority')).toBeTruthy();
+      expect(card.getByLabelText('Has a description')).toBeTruthy();
+      expect(card.getByText(/Overdue/)).toBeTruthy();
+      expect(card.getByText('Next:')).toBeTruthy();
+      expect(card.getByText('Beide documenten afprinten', { exact: false })).toBeTruthy();
+      expect(card.getByText(/Due /)).toBeTruthy();
+      expect(card.getByText('5d')).toBeTruthy();
     });
 
-    it('on a phone, a waiting card’s sheet stops the wait and asks to wait again', async () => {
+    it('shows an Item with nothing but a title with a faint flag and its source', async () => {
+      await showBoard({ rows: [NORTHWIND] });
+      const card = within(cardOf('Northwind'));
+
+      // A level-less flag is decorative: nothing names it.
+      expect(card.queryByRole('img')).toBeNull();
+      expect(card.queryByText(/Next:|Open ↗|Due /)).toBeNull();
+    });
+
+    it('opens the row’s own menu from ⋮ and from a right-click, the same entries', async () => {
+      await showBoard();
+      await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
+      const fromTheDots = (await screen.findAllByRole('menuitem')).map((one) => one.textContent);
+      await userEvent.keyboard('{Escape}');
+
+      fireEvent.contextMenu(cardOf('Northwind').querySelector('[data-item-row]')!);
+      const fromTheMouse = (await screen.findAllByRole('menuitem')).map((one) => one.textContent);
+
+      expect(fromTheDots).toContain('Move to…');
+      expect(fromTheDots).toContain('Also show on…');
+      expect(fromTheMouse).toEqual(fromTheDots);
+    });
+
+    it('offers the board’s columns in Status, with the card’s own ticked', async () => {
+      await showBoard();
+      await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+
+      const choices = await screen.findAllByRole('menuitemradio');
+      expect(choices.map((one) => one.textContent)).toEqual(['To do✓', 'Applied', 'Interview', 'Done']);
+    });
+
+    it('moves the card to the stage chosen in Status, with the row’s own command', async () => {
+      await showBoard();
+
+      await chooseStatus('Northwind', 'Interview');
+
+      expect(asked().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+    });
+
+    it('says why in the undo bar when the server refuses a stage chosen in the menu', async () => {
+      held.refuses = new Error('That stage is gone.');
+      await showBoard();
+
+      await chooseStatus('Northwind', 'Interview');
+
+      expect(await screen.findByText(/“Northwind” was not moved\./)).toBeTruthy();
+    });
+
+    it('reopens a finished card chosen another status, which set_started would refuse', async () => {
+      await showBoard({ rows: [], finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
+
+      await chooseStatus('Litware', 'To do');
+
+      expect(sent().map(({ name, payload }) => [name, payload.itemId, payload.done])).toEqual([['set_done', 'litware', false]]);
+    });
+
+    it('draws a card in Done without the ✓ and without a deadline', async () => {
+      await showBoard({ finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z', dueDate: '2026-11-01' })] });
+
+      expect(within(cardOf('Litware')).queryByRole('button', { name: 'Mark done' })).toBeNull();
+      expect(within(cardOf('Litware')).queryByText(/Due |Overdue/)).toBeNull();
+    });
+  });
+
+  describe('a card is picked as a row is', () => {
+    /** The cards that are picked, whatever column they are in. */
+    const picked = () => [...document.querySelectorAll('[data-card] [data-item-row].row-picked')].map((row) => row.textContent);
+    const rowOf = (title: string) => cardOf(title).querySelector<HTMLElement>('[data-item-row]')!;
+
+    it('a click picks that card alone, and opens nothing', async () => {
+      await showBoard();
+      await userEvent.click(rowOf('Acme'));
+      await userEvent.click(rowOf('Northwind'));
+
+      expect(picked()).toHaveLength(1);
+      expect(picked()[0]).toContain('Northwind');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('ctrl-click adds a card, and shift-click picks the span in column order', async () => {
+      const three = [anItem('a', 'First'), anItem('b', 'Second'), anItem('c', 'Third')];
+      await showBoard({ rows: three });
+
+      await userEvent.click(rowOf('First'));
+      fireEvent.click(rowOf('Third'), { shiftKey: true });
+
+      expect(picked().map((text) => ['First', 'Second', 'Third'].find((title) => text!.includes(title)))).toEqual(['First', 'Second', 'Third']);
+    });
+
+    it('ctrl-click picks a second card, and ending the selection leaves none', async () => {
+      await showBoard();
+      await userEvent.click(rowOf('Northwind'));
+      fireEvent.click(rowOf('Acme'), { ctrlKey: true });
+      expect(picked()).toHaveLength(2);
+
+      endEverySelection();
+      await act(async () => {});
+
+      expect(picked()).toHaveLength(0);
+    });
+
+    it('does not pick a card in Done, whose Item is finished', async () => {
+      await showBoard({ rows: [], finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
+
+      await userEvent.click(rowOf('Litware'));
+
+      expect(picked()).toHaveLength(0);
+    });
+  });
+
+  describe('on a phone a card swipes as a row does', () => {
+    /** A finger down on the card's row, drawn across by `dx` and lifted. */
+    function swipe(title: string, dx: number) {
+      const row = cardOf(title).querySelector<HTMLElement>('[data-item-row]')!;
+      const base = { pointerType: 'touch', pointerId: 1, clientY: 10 };
+      fireEvent.pointerDown(row, { ...base, clientX: 200 });
+      fireEvent.pointerMove(row, { ...base, clientX: 200 + dx });
+      fireEvent.pointerUp(row, { ...base, clientX: 200 + dx });
+    }
+
+    it('left dismisses with an Undo, and right opens Move to…', async () => {
       screenOf(390);
       await showBoard({ oneColumn: true });
+
+      swipe('Northwind', -200);
+      expect(asked().map(({ name }) => name)).toEqual(['set_dismissed']);
+      expect(await screen.findByRole('button', { name: 'Undo' })).toBeTruthy();
+
+      swipe('Northwind', 200);
+      expect(await screen.findByText(/Move “Northwind”/)).toBeTruthy();
+    });
+
+    it('switching a tab fires no swipe', async () => {
+      screenOf(390);
+      await showBoard({ oneColumn: true });
+
       await userEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
 
-      await userEvent.click(screen.getByRole('button', { name: 'Status of Acme' }));
-      expect(screen.getByRole('button', { name: 'Wait again…' })).toBeTruthy();
-      await userEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
-
-      expect(sent().map(({ name, payload }) => [name, payload.itemId])).toEqual([['stop_waiting', 'acme']]);
+      expect(asked()).toEqual([]);
     });
   });
 

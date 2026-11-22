@@ -5345,12 +5345,13 @@ describe('Panels', () => {
       }
     });
 
-    it('says why Select all is unavailable on a board, whose cards are not rows to pick', () => {
+    it('offers Select all on a board, whose cards are rows to pick', () => {
       showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board' }] });
 
       openMenu('Job search');
 
-      expect(screen.getByRole('menuitem', { name: /^Select all: Show this panel as a list/ })).toHaveAttribute('aria-disabled', 'true');
+      // This Panel holds nothing, which is the one reason left for it to be unavailable.
+      expect(screen.getByRole('menuitem', { name: 'Select all: This panel has no items' })).toBeTruthy();
     });
 
     it('is on a Filter and not on a Panel of text', () => {

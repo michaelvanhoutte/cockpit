@@ -146,7 +146,12 @@ export function ItemList({
   columns = null,
   heldBy,
   onTakeOut,
+  arranged,
 }: {
+  /**
+   * Draws the rows as a board's cards instead of as the list ("Board view: a card hides the row's flag, next action, source and age", issue 1928): handed `rowFor`, which draws one Item's row with everything a list's row has, its children under it, it returns the board that places them. `items` is then the cards that can be picked, in the order the board shows them; a card of an Item that is finished is drawn the same and picked by nothing. The list's own drop targets are not drawn - the board's columns are its own (`StageBoard`) - while the menu's pickers, the selection and its keys are the list's.
+   */
+  arranged?: ((rowFor: (item: Item) => React.ReactNode) => React.ReactNode) | undefined;
   /**
    * The parent these rows are drawn under, unfolded from its row ("Brainstorming:
    * an Item can't hold other Items", issue 1825): each row can be taken out of
@@ -1177,6 +1182,7 @@ export function ItemList({
     <>
     <ItemRow
       item={item}
+      card={arranged !== undefined}
       {...(landing ? { landing } : {})}
       inProposalGroup={group !== undefined}
       {...(group ? { onFileGroup: () => acceptEach(group) } : {})}
@@ -1190,15 +1196,20 @@ export function ItemList({
       {...(rowPanel ? { liftedFrom: rowPanel } : {})}
       {...(heldBy ? { liftedFromParent: heldBy.id } : {})}
       receiving={nesting.into === item.id}
-      selecting={{
-        picked: selection.picked.has(item.id),
-        revealed: selection.picked.size >= several,
-        held: selection.picked.size > 0,
-        onPickAlone: () => pickAlone(scope, item.id),
-        scope,
-        onPick: (withShift) => pick(item, withShift),
-        onEndSelection: stopSelecting,
-      }}
+      // A finished Item, which only a board's Done draws, is picked by nothing: the bar acts on open ones.
+      selecting={
+        stillOpen(item)
+          ? {
+              picked: selection.picked.has(item.id),
+              revealed: selection.picked.size >= several,
+              held: selection.picked.size > 0,
+              onPickAlone: () => pickAlone(scope, item.id),
+              scope,
+              onPick: (withShift) => pick(item, withShift),
+              onEndSelection: stopSelecting,
+            }
+          : undefined
+      }
       // Not on a Filter panel's row: its place is a consequence of the Item, so
       // there is no Panel to move it from (it keeps Also show on…). A child's
       // row moves it as an Inbox row does, off every Panel.
@@ -1400,6 +1411,9 @@ export function ItemList({
       )}
       {nesting.outcome}
 
+      {arranged ? (
+        arranged((item) => rowFor(item))
+      ) : (
       <div
         // Tall enough to be dropped on. Without this the box is only as tall as
         // what is in it, so an empty panel's drop target was the one line of
@@ -1626,6 +1640,7 @@ export function ItemList({
           </div>
         )}
       </div>
+      )}
 
       {/* A Dashboard's selection has one bar, drawn by its board
           (`DashboardSelection`), so a Panel draws none. */}
