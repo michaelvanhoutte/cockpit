@@ -107,6 +107,16 @@ function PanelSettingsQuestion({
   /** The Workspace's stage lists. */
   stageLists?: readonly StageList[] | undefined;
 }) {
+  // Every field is compared with what it was when the form opened, not with the
+  // Panel now, which the board keeps live: a field another tab changed
+  // meanwhile is not sent back over.
+  const [opened] = useState(() => ({
+    name: panel.name,
+    neverPropose: panel.neverPropose,
+    readOnly: panel.readOnly,
+    rich: panel.format === 'rich',
+    columns: panel.columns,
+  }));
   const [name, setName] = useState(panel.name);
   const [suggest, setSuggest] = useState(!panel.neverPropose);
   const [readOnly, setReadOnly] = useState(panel.readOnly);
@@ -146,12 +156,12 @@ function PanelSettingsQuestion({
   const save = () => {
     if (!canSave) return;
     const changes: PanelSettingsChanges = {};
-    if (trimmed !== panel.name) changes.name = trimmed;
-    if (items && suggest === panel.neverPropose) changes.neverPropose = !suggest;
-    if (text && readOnly !== panel.readOnly) changes.readOnly = readOnly;
-    if (text && rich !== (panel.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
+    if (trimmed !== opened.name) changes.name = trimmed;
+    if (items && suggest === opened.neverPropose) changes.neverPropose = !suggest;
+    if (text && readOnly !== opened.readOnly) changes.readOnly = readOnly;
+    if (text && rich !== opened.rich) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
-    if (!text && columns !== panel.columns) changes.columns = columns;
+    if (!text && columns !== opened.columns) changes.columns = columns;
     const stagesNow = stagesEdited ? stagesChange(stages, panel, panelsInWorkspace, stageLists) : undefined;
     if (stagesNow) changes.stages = stagesNow;
     if (sortEdited) changes.sort = sortOfState(sort);
@@ -341,7 +351,7 @@ function PanelSettingsQuestion({
                       }`}
                     >
                       {TAB_LABELS[tab]}
-                      {problem && !selected && (
+                      {problem && (
                         <span aria-hidden className="size-1.5 rounded-full bg-over-ink" data-problem-mark />
                       )}
                     </button>

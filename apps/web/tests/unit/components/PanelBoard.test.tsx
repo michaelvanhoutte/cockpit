@@ -2119,6 +2119,17 @@ describe('Panels', () => {
       expect(sentNames(mutate)).toEqual(['set_panel_sort']);
     });
 
+    it('does not send back a name another tab changed after the form opened, when only the sort was changed here', async () => {
+      const { mutate, user, redrawnWith } = showBoard();
+
+      await openSettings(user, 'Project Falcon', 'Sort');
+      redrawnWith([aPanel('falcon', 'Project Falcon 2'), aPanel('reading', 'To read')]);
+      await sortByTitle(user);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(sentNames(mutate)).toEqual(['set_panel_sort']);
+    });
+
     it('marks a tab that is not shown and stops Save, with its reason, until it is fixed', async () => {
       const { user } = showBoard();
       const form = await openSettings(user, 'Project Falcon', 'Stages');
