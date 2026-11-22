@@ -202,6 +202,26 @@ describe('Selection', () => {
       expect(sent.map((c) => (c.payload as { priority: string | null }).priority)).toEqual(['low', 'normal', null]);
     });
 
+    it('returns Items moved to a stage each to its own stage, or to plain In progress (issue 1895)', async () => {
+      const { sent, sending } = aSender();
+      const started = { startedAt: '2026-10-01T09:00:00.000Z' };
+      const { changed } = await edit(
+        sending,
+        [anItem('a', { ...started, stageId: 'stage-applied' }), anItem('b', started)],
+        'status',
+        'stage-offer',
+      );
+      expect(sent.map((c) => (c.payload as { stageId?: string | null }).stageId)).toEqual(['stage-offer', 'stage-offer']);
+      sent.length = 0;
+
+      await putBack(sending, 'status', changed);
+
+      expect(sent.map((c) => [c.name, (c.payload as { stageId?: string | null }).stageId])).toEqual([
+        ['set_started', 'stage-applied'],
+        ['set_started', null],
+      ]);
+    });
+
     it('leaves a refused Item out of the Undo, which counts only the changed ones', async () => {
       const { sent, sending } = aSender({ b: 'refused' });
       const { changed } = await edit(sending, [anItem('a'), anItem('b'), anItem('c')], 'priority', 'high');

@@ -8,6 +8,7 @@ import {
   asNextAction,
   itemLabel,
   itemStatus,
+  pickOf,
   doneOfHeld,
   holdsItems,
   panelPlace,
@@ -19,10 +20,11 @@ import {
   type Conversation,
   type Item,
   type Mailbox,
-  type ItemStatus,
   type PanelFit,
   type Priority,
   type RepeatRule,
+  type StageGroup,
+  type StatusPick,
 } from '@cockpit/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
@@ -30,7 +32,8 @@ import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { momentWeekdayDayLabel } from '../dateFormat';
+import { momentDayMonthLabel, momentWeekdayDayLabel } from '../dateFormat';
+import { pickName, statusLines } from '../statusChoices';
 import { runChipFor, sessionHrefFor } from '../agentRunChip';
 import { CHANGED_ELSEWHERE } from '../bulkEdit';
 import { claudeEntriesFor, endCommand, reopenCommand, whatWasEnded } from '../claudeRunEnd';
@@ -77,13 +80,8 @@ type MenuPrimitive = Pick<
 /** The Status submenu's width, which on a phone it also steps back from the menu's edge by. */
 const SUBMENU_WIDTH_PX = 192;
 
-/** What the Status entry says the row stands at. */
-const STATUS_ON_THE_MENU: Record<ItemStatus, string> = {
-  to_do: 'To do',
-  in_progress: 'In progress',
-  waiting: 'Waiting for reply',
-  done: 'Done',
-};
+/** No stages to offer: To do · In progress · Done, as a row filed on no Panel with stages has. */
+const NO_STAGES: { choices: readonly StageGroup[]; named: string | null } = { choices: [], named: null };
 
 /**
  * The flag's label at each level ("Show and edit an item's priority", issue
@@ -139,7 +137,15 @@ export function ItemRow({
   onSplit,
   takeOutOf,
   onTakeOffTheWhiteboard,
+  stages = NO_STAGES,
 }: {
+  /**
+   * The stages its Status offers, from the Panels it is filed on wherever the
+   * row is drawn, and the name of the stage it is at ("Board view: an Item's
+   * step in a process can't be recorded", issue 1895). Resolved by the list,
+   * as `alsoIn` is.
+   */
+  stages?: { choices: readonly StageGroup[]; named: string | null } | undefined;
   /** *Take off the whiteboard*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
   /** *Split…* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828): opens the Item as blocks to take apart. */
@@ -414,9 +420,11 @@ export function ItemRow({
    * menu, offering the way back at once rather than for as long as a bar
    * lasts.
    */
-  const setStarted = (started: boolean) => {
-    command.mutate({ name: 'set_started', payload: { ...envelope(), started } });
+  const setStarted = (started: boolean, stageId: string | null = null) => {
+    command.mutate({ name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } });
   };
+  /** Where the row stands among Status's choices: its stage, where it is In progress at one (issue 1895). */
+  const standsAt: StatusPick = pickOf({ status, started: true, waiting: false, stage: item.stageId });
 
   /** Whether the *Wait for reply…* question is open, beside the row's ⋯ ("Set an Item Waiting for reply", issue 1463). */
   const [waitAsked, setWaitAsked] = useState(false);
@@ -808,28 +816,37 @@ export function ItemRow({
    * changes nothing.
    */
   const statusEntries = (M: Pick<MenuPrimitive, 'Item'>, keyed: (key: string) => object = () => ({})) =>
-    (
-      [
-        ['To do', status === 'to_do', () => setStarted(false)],
-        ['In progress', status === 'in_progress', () => setStarted(true)],
-        ['Waiting for reply', status === 'waiting', askToWait],
-        ['Done', false, markDone],
-      ] as const
-    ).map(([name, ticked, choose]) => (
-      <M.Item
-        key={name}
-        role="menuitemradio"
-        aria-checked={ticked}
-        className={menuItemSplitClass}
-        {...(name === 'Done' ? keyed('D') : {})}
-        onSelect={() => {
-          if (!ticked) choose();
-        }}
-      >
-        <span>{name}</span>
-        {ticked && <span aria-hidden="true">✓</span>}
-      </M.Item>
-    ));
+    statusLines(stages.choices, true).map((line) => {
+      // The Panel a list of stages is from, where the Item's Panels have two (issue 1895).
+      if ('heading' in line) {
+        return (
+          <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+            {line.heading}
+          </div>
+        );
+      }
+      const { pick, name } = line;
+      const ticked = pick !== 'done' && pick === standsAt;
+      return (
+        <M.Item
+          key={pick}
+          role="menuitemradio"
+          aria-checked={ticked}
+          className={menuItemSplitClass}
+          {...(pick === 'done' ? keyed('D') : {})}
+          onSelect={() => {
+            if (ticked) return;
+            if (pick === 'done') markDone();
+            else if (pick === 'waiting') askToWait();
+            else if (pick === 'to_do') setStarted(false);
+            else setStarted(true, pick === 'in_progress' ? null : pick);
+          }}
+        >
+          <span>{name}</span>
+          {ticked && <span aria-hidden="true">✓</span>}
+        </M.Item>
+      );
+    });
 
   /**
    * What this row offers, drawn into whichever primitive opens it - the
@@ -1087,7 +1104,7 @@ export function ItemRow({
           <M.SubTrigger className={subTriggerClass}>
             <span>Status</span>{' '}
             <span className="text-xs text-ink-faint">
-              {STATUS_ON_THE_MENU[status]}
+              {pickName(standsAt, stages.choices, stages.named)}
               <span aria-hidden="true"> ▸</span>
             </span>
           </M.SubTrigger>
@@ -1584,7 +1601,10 @@ export function ItemRow({
                 since when", issue 568). */}
             {status === 'in_progress' && (
               <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
-                In progress
+                {/* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */}
+                {stages.named && item.stageId && item.startedAt
+                  ? `${stages.named} since ${momentDayMonthLabel(item.startedAt, new Date())}`
+                  : 'In progress'}
               </span>
             )}
             {/* The run on this Item, and the Agent that started it where one

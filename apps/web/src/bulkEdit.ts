@@ -1,4 +1,4 @@
-import { itemLabel, itemStatus, type Item, type ItemStatus, type Priority, type StatusState } from '@cockpit/shared';
+import { itemLabel, itemStatus, pickOf, type Item, type Priority, type StatusPick, type StatusState } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import type { CommandArgs } from './api/queries';
 import { fieldWrites } from './itemFieldCommands';
@@ -18,7 +18,8 @@ import { KeptOnTheWhiteboard, cardsTakenOffBy, putCardsBack } from './whiteboard
 
 /** The three fields the bar edits; the form's title and description are text. */
 export type BulkField = 'priority' | 'dueDate' | 'status';
-export type BulkValue = Priority | ItemStatus | string | null;
+/** A status is picked as a status or a stage's id (`StatusPick`). */
+export type BulkValue = Priority | StatusPick | string | null;
 
 /** What an Item holds for a field, in the form `fieldWrites` takes it. */
 export function valueOf(item: Item, field: BulkField): BulkValue {
@@ -28,13 +29,13 @@ export function valueOf(item: Item, field: BulkField): BulkValue {
     case 'dueDate':
       return item.dueDate ?? null;
     case 'status':
-      return itemStatus(item);
+      return pickOf(stateOf(item));
   }
 }
 
 /** Where an Item stands, which the status commands are chosen by. */
 export function stateOf(item: Item): StatusState {
-  return { status: itemStatus(item), started: item.startedAt != null, waiting: item.waitingSince != null };
+  return { status: itemStatus(item), started: item.startedAt != null, waiting: item.waitingSince != null, stage: item.stageId ?? null };
 }
 
 /**

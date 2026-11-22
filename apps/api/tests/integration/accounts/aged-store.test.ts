@@ -87,6 +87,7 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
     story_proposal: _storyProposal,
     story_proposed_at: _storyProposedAt,
     thumbnail_attachment_id: _thumbnailAttachmentId,
+    stage_id: _stageId,
     ...rest
   } = row;
   return rest;
@@ -3805,6 +3806,39 @@ describe('Triage', () => {
       expect(await itemsIn(name)).toEqual(after);
     });
   });
+
+  /**
+   * "Board view: an Item's step in a process can't be recorded" (issue 1895):
+   * an account from before it gains a column on its Items, and every Item it
+   * already had reads as in no stage, its status what it was.
+   */
+  describe('every Item an account already had is in no stage once an Item can be in one', () => {
+    const ITEM_STAGE = '0120-item-stage';
+    const itemsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
+
+    it('adds the column, leaves every Item as it was, and reads each in no stage with the status it had', async () => {
+      const name = 'aged-store-before-item-stage';
+      await agedTo(name, justBefore(ITEM_STAGE));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await itemsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await itemsIn(name);
+      expect(after.map((row) => row.stage_id)).toEqual(before.map(() => null));
+      expect(after.map(({ stage_id: _stage, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.items : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((item) => item.stageId)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await itemsIn(name)).toEqual(after);
+    });
+  });
 });
 
 /**
@@ -3828,7 +3862,8 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * the columns `0108-item-children` adds; nor the empty boards and the
  * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
- * `0119-stage-lists`' empty table and the Panels' null lists.
+ * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
+ * null stages `0120-item-stage` adds.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
   const rows = (table: string) => (kept[table] ?? []) as Record<string, unknown>[];
@@ -3839,7 +3874,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     ...(kept.dashboards ? { dashboards: rows('dashboards').map(({ layout_view: _view, split_share: _share, ...row }) => row) } : {}),
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
-      .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, ...row }) => row),
+      .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ...row }) => row),
     panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, ...row }) => row),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),

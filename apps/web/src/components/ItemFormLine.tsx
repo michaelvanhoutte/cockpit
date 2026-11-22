@@ -1,5 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { ItemStatus, Priority } from '@cockpit/shared';
+import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
+import { pickName, statusLines } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
 import { Suspense, lazy, useRef, useState } from 'react';
 import type { WaitChoice } from './WaitForReply';
@@ -8,13 +9,6 @@ import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoi
 
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */
 const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitChip })));
-
-const STATUSES: readonly [ItemStatus, string][] = [
-  ['to_do', 'To do'],
-  ['in_progress', 'In progress'],
-  ['waiting', 'Waiting for reply'],
-  ['done', 'Done'],
-];
 
 /**
  * The Item form's status, priority and due date on one line at a desk, docked
@@ -27,6 +21,8 @@ const STATUSES: readonly [ItemStatus, string][] = [
  */
 export function ItemFormLine({
   status,
+  stages = [],
+  stageName = null,
   priority,
   dueDate,
   disabled,
@@ -36,11 +32,15 @@ export function ItemFormLine({
   wait,
   onAttach,
 }: {
-  status: ItemStatus;
+  /** The status picked, a stage's id where it is In progress at one. */
+  status: StatusPick;
+  /** The stages of the Panels the Item is filed on (`stageChoicesOf`), and the name of the one it is at, offered and said as the row's Status does (issue 1895). */
+  stages?: readonly StageGroup[];
+  stageName?: string | null;
   priority: Priority | null;
   dueDate: string | null;
   disabled: boolean;
-  onStatus: (status: ItemStatus) => void;
+  onStatus: (status: StatusPick) => void;
   onPriority: (priority: Priority | null) => void;
   onDueDate: (dueDate: string | null) => void;
   /** *Wait for reply…* or *Wait again…*; absent where the Item cannot wait. */
@@ -52,7 +52,7 @@ export function ItemFormLine({
   const [waitOpen, setWaitOpen] = useState(false);
   /** That the Status menu is closing to open the wait's question, which takes the focus itself. */
   const askingToWait = useRef(false);
-  const statusName = STATUSES.find(([value]) => value === status)![1];
+  const statusName = pickName(status, stages, stageName);
   return (
     <div role="group" aria-label="Fields" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <DropdownMenu.Root>
@@ -72,23 +72,29 @@ export function ItemFormLine({
             event.preventDefault();
           }}
         >
-          {STATUSES.filter(([value]) => value !== 'waiting' || (wait && !waitFailed)).map(([value, name]) => (
+          {statusLines(stages, Boolean(wait && !waitFailed)).map((line) =>
+            'heading' in line ? (
+              <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+                {line.heading}
+              </div>
+            ) : (
             <DropdownMenu.Item
-              key={value}
+              key={line.pick}
               role="menuitemradio"
-              aria-checked={value === status}
+              aria-checked={line.pick === status}
               className={menuItemSplitClass}
               onSelect={() => {
-                if (value !== 'waiting') return onStatus(value);
-                if (value === status) return;
+                if (line.pick !== 'waiting') return onStatus(line.pick);
+                if (line.pick === status) return;
                 askingToWait.current = true;
                 setWaitOpen(true);
               }}
             >
-              <span>{name}</span>
-              {value === status && <span aria-hidden="true">✓</span>}
+              <span>{line.name}</span>
+              {line.pick === status && <span aria-hidden="true">✓</span>}
             </DropdownMenu.Item>
-          ))}
+            ),
+          )}
         </MenuContent>
       </DropdownMenu.Root>
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />

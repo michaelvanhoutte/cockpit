@@ -140,6 +140,7 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     completedAt: null,
     startedAt: null,
     waitingSince: null,
+    stageId: null,
     priority: cmd.priority ?? null,
     // A capture that carried a priority is the person's own choice, which the
     // note's reading never replaces ("Read a priority you say when you
@@ -220,12 +221,19 @@ export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
  *
  * **Either way it ends a wait for a reply** ("Set an Item Waiting for reply",
  * issue 1463): To do and In progress are both a status the Item is in instead.
+ *
+ * **A stage rides on a start** ("Board view: an Item's step in a process can't
+ * be recorded", issue 1895): choosing one starts the Item, keeping when it first
+ * started; plain In progress clears it, To do clears it, and Done leaves it, so
+ * undoing Done puts it back.
  */
 export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
   return {
     ...item,
     startedAt: cmd.started ? (item.startedAt ?? cmd.issuedAt) : null,
+    // A stage named is the stage, null is plain In progress, and none named keeps it; To do clears it.
+    stageId: cmd.started ? (cmd.stageId === undefined ? (item.stageId ?? null) : cmd.stageId) : null,
     waitingSince: null,
     updatedAt: cmd.issuedAt,
   };

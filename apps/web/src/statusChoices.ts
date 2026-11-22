@@ -1,0 +1,42 @@
+import { isStatus, type ItemStatus, type StageGroup, type StatusPick } from '@cockpit/shared';
+
+/**
+ * What every Status menu offers, one list for the row's menu, its ✓'s
+ * right-click, the form's line and chips and the selection bar ("Board view:
+ * an Item's step in a process can't be recorded", issue 1895): To do, the
+ * stages of the Panels the Item is filed on - or plain In progress where it has
+ * none - then Done. With two lists, each sits under its Panel's name.
+ */
+
+export const STATUS_NAMES: Record<ItemStatus, string> = {
+  to_do: 'To do',
+  in_progress: 'In progress',
+  waiting: 'Waiting for reply',
+  done: 'Done',
+};
+
+/** One line of a Status menu: a choice, or the name of the Panel whose stages follow. */
+export type StatusLine = { heading: string } | { pick: StatusPick; name: string };
+
+/** The lines in order; `waiting` offers Waiting for reply before Done. */
+export function statusLines(groups: readonly StageGroup[], waiting: boolean): StatusLine[] {
+  const line = (pick: ItemStatus): StatusLine => ({ pick, name: STATUS_NAMES[pick] });
+  return [
+    line('to_do'),
+    ...(groups.length === 0
+      ? [line('in_progress')]
+      : groups.flatMap((group) => [
+          ...(group.panel ? [{ heading: group.panel }] : []),
+          ...group.stages.map((stage) => ({ pick: stage.id, name: stage.name })),
+        ])),
+    ...(waiting ? [line('waiting')] : []),
+    line('done'),
+  ];
+}
+
+/** What a Status control says a pick is: a stage by its name, which `stageName` gives where the choices no longer hold it. */
+export function pickName(pick: StatusPick, groups: readonly StageGroup[], stageName?: string | null): string {
+  if (isStatus(pick)) return STATUS_NAMES[pick];
+  for (const group of groups) for (const stage of group.stages) if (stage.id === pick) return stage.name;
+  return stageName ?? STATUS_NAMES.in_progress;
+}

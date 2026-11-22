@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { type Locator, type Page, type Response } from '@playwright/test';
 import { MIN_ROW_HEIGHT } from '@cockpit/shared';
 import type { CommandName } from '@cockpit/shared';
@@ -2210,6 +2211,49 @@ test.describe('Panels', () => {
       await expect(reopened.getByRole('radio', { name: 'Same as' })).toBeChecked();
       await expect(reopened.getByText(/Also used by/)).toHaveText(`Also used by ${recruiters} · editing here changes both.`);
       await expectNoSidewaysScroll(page);
+    });
+  });
+
+  /**
+   * "Board view: an Item's step in a process can't be recorded" (issue 1895).
+   * Which choices Status offers is L1 (stage-choices.test.ts) and F1
+   * (ItemRow.test.tsx, ItemList.test.tsx), and what the store keeps is L2
+   * (item-stages.test.ts); this is that a stage picked from a row's menu
+   * reaches the store and comes back on the row's pill.
+   */
+  test.describe('an Item filed on a Panel with stages is put in one from its row’s Status, and its pill names it', () => {
+    test('picks Interview, the pill says Interview since its start through a reload, and To do takes it off', async ({ page, isMobile }) => {
+      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
+      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [title]);
+      });
+      const row = itemRow(page, title);
+      /** Status ▸ the choice, from the row's menu: a mouse chooses with the keyboard, which keeps the submenu open; a phone taps. */
+      const chooseStatus = async (choice: string) => {
+        await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
+        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+        const entry = page.getByRole('menuitemradio', { name: choice });
+        if (isMobile) return press(entry, isMobile);
+        await entry.focus();
+        await page.keyboard.press('Enter');
+      };
+
+      const started = answerTo(page, 'set_started');
+      await chooseStatus('Interview');
+      expect((await started).status()).toBe(200);
+      await expect(row.getByText(/^Interview since /)).toBeVisible();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(row.getByText(/^Interview since /)).toBeVisible();
+
+      const back = answerTo(page, 'set_started');
+      await chooseStatus('To do');
+      expect((await back).status()).toBe(200);
+      await expect(row.getByText(/since/)).toHaveCount(0);
     });
   });
 });

@@ -126,12 +126,18 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
       const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
       return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);
     }
-    case 'set_started':
-      return withItem(snapshot, change.payload.itemId, {
-        startedAt: change.payload.started ? change.payload.issuedAt : null,
+    case 'set_started': {
+      const { itemId, started, stageId, issuedAt } = change.payload;
+      const held = snapshot.items.find((item) => item.id === itemId);
+      return withItem(snapshot, itemId, {
+        // Kept from when it first started, as the server keeps it.
+        startedAt: started ? (held?.startedAt ?? issuedAt) : null,
+        // A stage named is drawn at once, none named keeps it, To do drops it (issue 1895).
+        stageId: started ? (stageId === undefined ? (held?.stageId ?? null) : stageId) : null,
         // To do and In progress both end a wait for a reply ("Set an Item Waiting for reply", issue 1463).
         waitingSince: null,
       });
+    }
     case 'wait_for_reply':
       return waitDrawn(snapshot, change.payload);
     case 'set_priority':

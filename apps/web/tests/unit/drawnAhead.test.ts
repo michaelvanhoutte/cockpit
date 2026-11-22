@@ -16,6 +16,9 @@ import { itemsThatMayBeDuplicates } from '../../src/duplicates';
 
 const AT = '2026-10-20T09:00:00.000Z';
 const BART = '11111111-1111-7111-8111-000000000001';
+/** Two stages of a list, as `set_started` names them (issue 1895). */
+const SCREENING = '11111111-1111-7111-8111-0000000000a1';
+const INTERVIEW = '11111111-1111-7111-8111-0000000000a2';
 const LISA = '11111111-1111-7111-8111-000000000002';
 
 function anItem(id: string, over: Partial<Item> = {}): Item {
@@ -96,6 +99,35 @@ describe('Item editing', () => {
         from: { waitingSince: '2026-10-19T09:00:00.000Z' },
         shown: (item: Item) => itemStatus(item),
         expected: 'in_progress',
+      },
+      // "Board view: an Item's step in a process can't be recorded" (issue 1895).
+      {
+        situation: 'a stage picked',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: true, stageId: INTERVIEW } } as CommandArgs,
+        from: {},
+        shown: (item: Item) => [itemStatus(item), item.stageId],
+        expected: ['in_progress', INTERVIEW],
+      },
+      {
+        situation: 'another stage picked, keeping when it first started',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: true, stageId: INTERVIEW } } as CommandArgs,
+        from: { startedAt: '2026-10-19T09:00:00.000Z', stageId: SCREENING },
+        shown: (item: Item) => [item.startedAt, item.stageId],
+        expected: ['2026-10-19T09:00:00.000Z', INTERVIEW],
+      },
+      {
+        situation: 'plain In progress picked on an Item in a stage',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: true, stageId: null } } as CommandArgs,
+        from: { startedAt: '2026-10-19T09:00:00.000Z', stageId: INTERVIEW },
+        shown: (item: Item) => [itemStatus(item), item.stageId],
+        expected: ['in_progress', null],
+      },
+      {
+        situation: 'To do on an Item in a stage',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: false } } as CommandArgs,
+        from: { startedAt: '2026-10-19T09:00:00.000Z', stageId: INTERVIEW },
+        shown: (item: Item) => [itemStatus(item), item.stageId],
+        expected: ['to_do', null],
       },
       {
         situation: 'a priority',

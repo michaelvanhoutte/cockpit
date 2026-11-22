@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Item, ItemStatus, Priority } from '@cockpit/shared';
+import type { Item, Priority, StageGroup } from '@cockpit/shared';
 import { sharedValue, type BulkField, type BulkValue } from '../bulkEdit';
+import { pickName, statusLines } from '../statusChoices';
 import { dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_LABELS } from '../priority';
@@ -11,17 +12,11 @@ import { menuItemSplitClass } from './Menu';
 /** A submenu's width, which on a phone it also steps back from the menu's edge by. */
 const SUBMENU_WIDTH_PX = 176;
 
-export const STATUS_NAMES: Record<ItemStatus, string> = {
-  to_do: 'To do',
-  in_progress: 'In progress',
-  waiting: 'Waiting for reply',
-  done: 'Done',
-};
-
-/** One choice in a field's submenu: what it is called, and the value it sets. */
+/** One choice in a field's submenu: what it is called, and the value it sets; or, with `heading`, the Panel whose stages follow. */
 interface Choice {
   name: string;
   value: BulkValue;
+  heading?: true;
 }
 
 /**
@@ -52,7 +47,10 @@ export function EditSeveralMenu({
   onEndRuns,
   onAddAsChildOf,
   onCombine,
+  stages = [],
 }: {
+  /** The stage choices every picked Item shares, offered in Status; none where any two differ (issue 1895, the parent's decision 7). */
+  stages?: readonly StageGroup[];
   /** *Combine…* ("Brainstorming: related loose notes can't be brought together", issue 1826): merges the picked Items or puts them under a parent. Absent, it is not offered: with fewer than two picked there is nothing to combine. */
   onCombine?: ((ids: readonly string[]) => void) | undefined;
   /** *Add as child of…* ("Brainstorming: an Item can't hold other Items", issue 1825): asks which Item the picked ones go inside. Absent, it is not offered. */
@@ -105,10 +103,9 @@ export function EditSeveralMenu({
     {
       field: 'status',
       name: 'Status',
-      choices: (['to_do', 'in_progress', 'done'] as const).map((status) => ({
-        name: STATUS_NAMES[status],
-        value: status,
-      })),
+      choices: statusLines(stages, false).map((line) =>
+        'heading' in line ? { name: line.heading, value: null, heading: true as const } : { name: line.name, value: line.pick },
+      ),
     },
   ];
 
@@ -116,10 +113,10 @@ export function EditSeveralMenu({
   const reading = (field: BulkField, choices: readonly Choice[]): string => {
     const shared = sharedValue(picked, field);
     if (shared.mixed) return 'Mixed';
-    const named = choices.find((choice) => choice.value === shared.value)?.name;
+    const named = choices.find((choice) => !choice.heading && choice.value === shared.value)?.name;
     if (named) return named;
-    // A status shared but not offered here - Waiting for reply, which needs its days.
-    if (field === 'status') return STATUS_NAMES[shared.value as ItemStatus];
+    // A status shared but not offered here - Waiting for reply, which needs its days, or a stage of other Panels.
+    if (field === 'status') return pickName(shared.value as string, stages);
     if (shared.value === null) return 'None';
     // A due date that is not one of the shortcuts' days.
     return dueDateLabel(shared.value) ?? 'None';
@@ -174,10 +171,17 @@ export function EditSeveralMenu({
                     className="z-floating max-h-[60vh] overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
                   >
                     {choices.map((choice) => {
+                      if (choice.heading) {
+                        return (
+                          <div key={`heading-${choice.name}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+                            {choice.name}
+                          </div>
+                        );
+                      }
                       const ticked = !shared.mixed && shared.value === choice.value;
                       return (
                         <DropdownMenu.Item
-                          key={choice.name}
+                          key={`${choice.name}-${String(choice.value)}`}
                           role="menuitemradio"
                           aria-checked={ticked}
                           className={menuItemSplitClass}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { uuidv7, type Item } from '@cockpit/shared';
+import { sharedStageChoices, stageChoicesOf, uuidv7, type Item } from '@cockpit/shared';
 import { useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import {
@@ -250,6 +250,9 @@ export function useEditingSeveral({
     menu: (
       <EditSeveralMenu
         picked={picked}
+        stages={sharedStageChoices(
+          picked.map((item) => stageChoicesOf(item.id, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? [])),
+        )}
         disabled={saving !== null || filing}
         onSet={(field, value, name) => void set(field, value, name)}
         onPickDate={() => setPickingDate(true)}

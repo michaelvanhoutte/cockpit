@@ -1069,6 +1069,7 @@ describe('Item editing', () => {
       claudeProposals: null,
       seriesId: null,
       waitingSince: null,
+      stageId: null,
       sourceResolvedAt: null,
       title: 'Part 11',
       description: null,

@@ -20,6 +20,8 @@ import {
   childIdsOf,
   parentIdsOf,
   PANEL_COLUMN_WIDTHS,
+  stageChoicesOf,
+  stageNamed,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
 import {
@@ -1212,6 +1214,11 @@ export function ItemList({
       // decides whether to offer it at all.
       onMoveHere={() => move(item, null, 0, workspaceId)}
       alsoIn={alsoShownOn(item.id, alsoInByItem, data?.panels ?? [], panelId, alsoNotIn)}
+      // From the Panels it is filed on, wherever it is drawn (issue 1895).
+      stages={{
+        choices: stageChoicesOf(item.id, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        named: stageNamed(item.stageId, data?.stageLists),
+      }}
       mayBeADuplicate={flagged.has(item.id)}
       duplicateOf={flagged.has(item.id) ? duplicateNamesOf(item) : undefined}
       onSettleNotADuplicate={flagged.has(item.id)

@@ -54,6 +54,7 @@ vi.mock('../../../src/api/queries', () => ({
         panels: [{ id: 'p-calls', dashboardId: 'd-work', name: 'Calls', kind: 'items' }],
         filings: [{ itemId: 'filed', panelId: 'p-calls', position: 0 }],
         attachments: [],
+        stageLists: [{ id: 'list-calls', stages: [{ id: 'stage-interview', name: 'Interview', deleted: false }] }],
       } as unknown as WorkspaceSnapshot),
   }),
 }));
@@ -187,6 +188,12 @@ describe('Inbox', () => {
       expect(within(finished).getByText('Done')).toBeVisible();
       expect(within(finished).getByText('Inbox')).toBeVisible();
       expect(finished).toHaveClass('text-ink-faint');
+    });
+
+    it('names the stage of an Item In progress at one (issue 1895)', async () => {
+      theTable([anItem('staged', { startedAt: '2026-09-11T09:00:00.000Z', stageId: 'stage-interview' })]);
+
+      expect(await within(await screen.findByRole('row', { name: /staged/ })).findByText('Interview')).toBeVisible();
     });
   });
 

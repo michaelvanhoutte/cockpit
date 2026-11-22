@@ -4413,6 +4413,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "thumbnailAttachmentId"
+            },
+            {
+              "name": "stage_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "stageId"
             }
           ],
           "indexes": [

@@ -7,7 +7,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
-import { isStageCommand, runStageCommand } from './stages.js';
+import { isStageCommand, refuseUnlessLiveStage, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
   everyItemHolding,
@@ -3475,6 +3475,8 @@ export function runCommand<N extends CommandName>(
       // and see since when", issue 568).
       const existing = getItem(db, tenantId, cmd.itemId);
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
+      // A stage only of the Item's own Workspace, live ("Board view: an Item's step in a process can't be recorded", issue 1895).
+      if (cmd.stageId) refuseUnlessLiveStage(db, tenantId, existing.workspaceId, cmd.stageId);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
 
       const updated = applySetStarted(existing, cmd);

@@ -74,6 +74,7 @@ function anItem(
     claudeProposals: null,
     seriesId: null,
     waitingSince: holding.waitingSince ?? null,
+    stageId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: holding.completedAt ?? null,
