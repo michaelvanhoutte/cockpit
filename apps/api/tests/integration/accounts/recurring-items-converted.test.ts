@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
 import { abortAllDurableObjects, applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:test';
 import type { CommandName, Item, Series } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
 import {
   ACCOUNT_NAME,
   DASHBOARD_ID,
@@ -350,7 +351,7 @@ describe('Item editing', () => {
 
       const again = accountChanges(ACCOUNT_NAME).find((one) => one.name === CHANGE_OVER)!;
       await inTheStore((sql) => {
-        for (const statement of again.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+        for (const statement of again.statements) runStep(sql, statement);
       });
 
       expect(await mastersAsTheyAre()).toEqual(converted);

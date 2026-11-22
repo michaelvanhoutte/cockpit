@@ -1,4 +1,4 @@
-import { panelTakesItems, type PanelKind } from '@cockpit/shared';
+import { panelTakesItems, type StoredPanelKind } from '@cockpit/shared';
 import { foldName } from './names.js';
 
 /**
@@ -15,7 +15,7 @@ import { foldName } from './names.js';
 export interface NamedTarget {
   id: string;
   name: string;
-  kind: PanelKind;
+  kind: StoredPanelKind;
   dashboardId: string;
   dashboardName: string;
 }

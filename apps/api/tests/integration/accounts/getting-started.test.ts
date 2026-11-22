@@ -3,6 +3,7 @@ import { SELF, abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare
 import type { SqlStorage } from '@cloudflare/workers-types';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
 import {
   GETTING_STARTED_PANEL_NAME,
   GETTING_STARTED_TASKS,
@@ -89,7 +90,7 @@ async function usedBefore(
        ) STRICT`,
     );
     for (const change of changes.slice(0, upTo)) {
-      for (const statement of change.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+      for (const statement of change.statements) runStep(sql, statement);
       sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
     }
     arrange(sql);
