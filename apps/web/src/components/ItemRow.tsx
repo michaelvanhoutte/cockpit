@@ -432,7 +432,7 @@ export function ItemRow({
    */
   const setStarted = (started: boolean, stageId: string | null = null) => {
     // Not a per-call `onError`, which dies with this row: on a board the card is in another column, and so another row, before the answer comes.
-    Promise.resolve(command.mutateAsync({ name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } })).catch((failure: unknown) =>
+    command.mutateAsync({ name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } }).catch((failure: unknown) =>
       // Drawn back by the queue; the bar says why, as a card moved by a drop says it.
       offerToUndo({ what: `“${itemLabel(item)}” was not moved. ${whyNotDone(failure)}` }),
     );
@@ -1432,6 +1432,8 @@ export function ItemRow({
         if (selecting?.held && !selecting.revealed && !selecting.picked) selecting.onPickAlone();
       }}
       onDragStart={(event) => {
+        // A card is dragged by the board's frame alone, and a drag that starts on a link inside it reaches here first.
+        if (card) return;
         event.dataTransfer.setData(ITEM_BEING_DRAGGED, item.id);
         // Its own type *and* text, because Firefox starts no drag at all
         // without something it recognises on the transfer.
@@ -1451,7 +1453,7 @@ export function ItemRow({
         if (selecting?.held && !selecting.picked) setTimeout(selecting.onEndSelection, 0);
         if (carrying) underThePointer(event.dataTransfer, carrying.ids.length);
       }}
-      onDragEnd={dragEnded}
+      onDragEnd={card ? undefined : dragEnded}
       // `touch-action: pan-y` leaves vertical scrolling to the browser and
       // gives this the horizontal component. `select-none` stops a long press
       // turning the row into selected text mid-swipe, and is

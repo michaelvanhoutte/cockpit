@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NO_DASHBOARD_FILTER, type AgentRun, type ChildRow, type Filing, type Item, type Panel, type PanelContents, type WorkspaceSnapshot } from '@cockpit/shared';
 import StageBoard from '../../../src/components/StageBoard';
 import { foldEveryParent } from '../../../src/unfoldedParents';
+import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { dashboardScope, endSelection } from '../../../src/selection';
 
@@ -30,7 +31,6 @@ const held = vi.hoisted(() => ({
   refuses: null as Error | null,
   /** What the row's next change waits for before it is answered, where a test holds the answer back. */
   answer: null as Promise<unknown> | null,
-  /** A Filter's own board: its Items are filed on Panels with no stages. */
   /** What the measured width of the board is, where a test has one to say. */
   width: null as number | null,
 }));
@@ -302,6 +302,8 @@ describe('Panels', () => {
       const carried = dataTransfer();
 
       fireEvent.dragStart(link, { dataTransfer: carried });
+      // The card's frame alone owns the drag: the row's own type, which a list or a child list would take, is not on it.
+      expect(carried.setData.mock.calls.map(([type]) => type)).not.toContain(ITEM_BEING_DRAGGED);
       fireEvent.dragOver(column('Applied'), { dataTransfer: carried, clientY: 1 });
       fireEvent.drop(column('Applied'), { dataTransfer: carried, clientY: 1 });
       await act(async () => {});
@@ -628,6 +630,7 @@ describe('Panels', () => {
       );
       await screen.findByRole('region', { name: 'Applied' });
 
+      // A Filter's own board: its Item is filed on a Panel with no stages, yet Status offers the Filter's.
       await chooseStatus('Northwind', 'Interview');
 
       expect(asked().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);

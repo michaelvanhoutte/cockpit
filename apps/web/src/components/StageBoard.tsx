@@ -119,8 +119,8 @@ export default function StageBoard({
     now,
   });
 
-  /** What Status on a card offers: the board's own columns, which are the tabs (Unsupported is a place a card is, never one to choose). */
-  const sheetGroups: StageGroup[] = columns.some((one) => one.kind === 'stage')
+  /** What Status in every card's menu offers, at a desk and on a phone: the board's own columns, which are the tabs (Unsupported is a place a card is, never one to choose). */
+  const columnStages: StageGroup[] = columns.some((one) => one.kind === 'stage')
     ? [{ panel: null, stages: columns.filter((one) => one.kind === 'stage').map((one) => ({ id: one.stageId!, name: one.name })) }]
     : [];
   /** The cards a click can pick, in the order the board shows them: every column's but Done, whose Items are finished. */
@@ -340,7 +340,7 @@ export default function StageBoard({
       <ItemList
         workspaceId={workspaceId}
         items={pickable}
-        boardStages={sheetGroups}
+        boardStages={columnStages}
         openDashboardId={panel.dashboardId}
         panelId={panel.id}
         gathered={gathered}
