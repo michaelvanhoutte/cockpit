@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { SELF, applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:test';
 import type { Conversation, WorkspaceSnapshot } from '@cockpit/shared';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
@@ -569,10 +569,10 @@ describe('Triage', () => {
       held = held.filter((job) => job.kind !== 'rewrite-story');
     }
 
-    const storiesAskedOf = async (itemId: string) => {
-      // What a change queues behind its answer lands a moment later.
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      return held.filter((job) => job.kind === 'rewrite-story' && job.itemId === itemId).length;
+    /** Waits for the rewrites of an Item's story a change queues behind its answer, then says how many were asked. */
+    const untilStoriesAskedOf = async (itemId: string, count: number) => {
+      const asked = () => held.filter((job) => job.kind === 'rewrite-story' && job.itemId === itemId).length;
+      await vi.waitFor(() => expect(asked()).toBe(count), { timeout: 15_000, interval: 25 });
     };
 
     it('makes one child titled as the Item, In progress and Draft started, in its Workspace on no Panel, and leaves the Item as it was', async () => {
@@ -733,13 +733,13 @@ describe('Triage', () => {
       await keepingItsStory(parentId);
 
       expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
-      expect(await storiesAskedOf(parentId)).toBe(1);
+      await untilStoriesAskedOf(parentId, 1);
 
       mailbox.deletes(gmailDrafts[0]!.id);
       await nextCheckRuns();
 
       expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: expect.any(String) });
-      expect(await storiesAskedOf(parentId)).toBe(2);
+      await untilStoriesAskedOf(parentId, 2);
     });
 
     it('asks for the story again when Gmail will not make the draft and the child goes at once', async () => {
@@ -751,7 +751,7 @@ describe('Triage', () => {
 
       expect((await emailedInANewChild(parentId, connection)).status).toBe(502);
 
-      expect(await storiesAskedOf(parentId)).toBe(2);
+      await untilStoriesAskedOf(parentId, 2);
     });
 
     it('never dismisses a child already sent: a later draft in it deleted unsent puts its status back and it stays', async () => {
@@ -945,6 +945,31 @@ describe('Triage', () => {
       expect(claudeAsked[0]!.message).toContain('Item description: "Somewhere quiet, not on a Thursday"');
       const [child] = await inTheStore((sql) => sql.exec('SELECT description FROM items WHERE title = ? AND id != ?', 'Plan a dinner with Steven Noels', parentId).toArray() as { description: string | null }[]);
       expect(child!.description).toBeNull();
+    });
+
+    it('goes on telling Claude the parent’s description in a later draft in the child, which has none of its own', async () => {
+      const connection = await connected();
+      const parentId = await captured('Plan a dinner with Steven Noels');
+      const described = await asUser('http://cockpit.test/v1/commands/set_description', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId: parentId, description: 'Somewhere quiet, not on a Thursday' }),
+      });
+      expect(described.status).toBe(200);
+      const made = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/items/${parentId}/draft`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ newChildClickId: crypto.randomUUID(), sourceAccountId: connection }),
+      });
+      expect(made.status).toBe(200);
+      const [child] = await inTheStore((sql) => sql.exec('SELECT id FROM items WHERE id != ? AND title = ?', parentId, 'Plan a dinner with Steven Noels').toArray() as { id: string }[]);
+      mailbox.deletes(gmailDrafts[0]!.id);
+      claudeWrites('Hi Steven,\n\nShall we have dinner?\n\nAnna');
+
+      const res = await emailed(child!.id, connection, crypto.randomUUID(), undefined, { withClaude: true, points: 'ask about the 12th' });
+
+      expect(res.status).toBe(200);
+      expect(claudeAsked[0]!.message).toContain('Item description: "Somewhere quiet, not on a Thursday"');
     });
 
     it('reads no conversation for an Item following nothing, and makes a new draft titled with the Item, with nobody to send it to', async () => {

@@ -338,7 +338,8 @@ function pulledHost(
         await derivedUuid(`pulled-draft-gone:${named}`),
       );
       // An Item made for the draft was dismissed with it: the parent that held it keeps its story up to date.
-      for (const itemId of gone.rewriteStoryOf) await rewriteStory(itemId);
+      // An older store answers a bare string, and no story to rewrite.
+      for (const itemId of (typeof gone === 'string' ? undefined : gone?.rewriteStoryOf) ?? []) await rewriteStory(itemId);
     },
 
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

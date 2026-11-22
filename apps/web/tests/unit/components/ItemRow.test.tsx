@@ -3410,6 +3410,21 @@ describe('Triage', () => {
       expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' }) !== null).toBe(shown);
     });
 
+    it('says no new child was made, not that the Item is back as it was, where the mailbox will not make the draft', async () => {
+      const user = userEvent.setup();
+      mockMakeADraft.mockRejectedValue(
+        new DraftRefused("Couldn't make the draft: Google no longer accepts the sign-in. Connect again.", 502, true),
+      );
+      aRow({ extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Email in a new child…' }));
+
+      expect(await screen.findByText(/no new child was made\. Couldn't make the draft: Google no longer accepts the sign-in/)).toBeInTheDocument();
+      expect(screen.queryByText(/is back as it was/)).toBeNull();
+      expect(opened.close).toHaveBeenCalled();
+    });
+
     it('offers no Email in a new child… on an Item no Workspace holds yet, which has none to make a child in', async () => {
       const user = userEvent.setup();
       aRow({ item: anItem({ workspaceDecided: false }), extra: { mailboxes: [WORK] } });

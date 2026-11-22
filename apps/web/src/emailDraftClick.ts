@@ -86,6 +86,8 @@ export async function makeTheDraft(
     // and anything else may have stopped after the click was logged, leaving it
     // In progress (issue 1720).
     const putBack = failure instanceof DraftRefused && failure.putBack;
+    // A refused new child is no Item put back: it was never made, or went with the draft that was not.
+    if (inNewChild && failure instanceof DraftRefused) return `“${label}”: no new child was made. ${why}`;
     return putBack ? `“${label}” is back as it was. ${why}` : `“${label}”: ${why}`;
   }
 }

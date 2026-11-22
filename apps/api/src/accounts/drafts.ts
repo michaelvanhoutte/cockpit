@@ -3,6 +3,7 @@ import { DRAFT_STARTING_PREFIX, isDraftStarting, isLinkedInConversation, workspa
 import type { DraftMade, DraftWaiting } from '@cockpit/connector-sdk';
 import type { AccountDb } from './client.js';
 import { DraftRefusedError, ItemNotFoundError, SourceAccountNotFoundError, runCommand } from './command-service.js';
+import { itemParentsHolding } from './item-children.js';
 import { getItem, getSourceAccount } from './repo.js';
 import { commands, connectorAccounts, itemConversations, pulledConnections } from './schema.js';
 import { statusBeforeDraftIn } from '../domain/conversations.js';
@@ -103,7 +104,12 @@ export function wantDraft(
   if (!connection || connection.workspaceId !== ask.workspaceId || connection.externalAccountKey === null) {
     throw new SourceAccountNotFoundError(ask.sourceAccountId);
   }
-  // A click made for a new child (issue 1925) is told what it did before anything else: its child is dismissed where the
+  // A new child (issue 1925) is made inside an open Item of this Workspace, which is said first: the child is not yet one to name.
+  const parent = ask.childOf === undefined ? null : getItem(db, accountName, ask.childOf);
+  if (ask.childOf !== undefined && (!parent || !couldStillBeActedOn(parent) || !parent.workspaceDecided || parent.workspaceId !== ask.workspaceId)) {
+    throw new ItemNotFoundError(ask.childOf);
+  }
+  // A click made for a new child is told what it did before anything else: its child is dismissed where the
   // draft was dropped, and `ask.itemId` is that child, which a first click has not made yet and whose subject is the parent's.
   const recorded = loggedPayload(db, accountName, ask.recordedId) as { draft?: { link?: unknown } } | null;
   const dropped = loggedPayload(db, accountName, ask.droppedId);
@@ -111,16 +117,15 @@ export function wantDraft(
     if (recorded) return typeof recorded.draft?.link === 'string' ? { status: 'recorded', link: recorded.draft.link } : { status: 'failed' };
     if (dropped) return { status: 'failed' };
   }
-  const parent = ask.childOf === undefined ? null : getItem(db, accountName, ask.childOf);
   const item = parent ? (getItem(db, accountName, ask.itemId) ?? { ...parent, id: ask.itemId, description: null }) : getItem(db, accountName, ask.itemId);
   if (!item || !couldStillBeActedOn(item) || (workspaceIsDecided(item) && item.workspaceId !== ask.workspaceId)) {
     throw new ItemNotFoundError(ask.itemId);
   }
-  if (ask.childOf !== undefined && (!parent || !couldStillBeActedOn(parent) || !parent.workspaceDecided || parent.workspaceId !== ask.workspaceId)) {
-    throw new ItemNotFoundError(ask.childOf);
-  }
-  // What Claude is told of the Item: a child's own description is none, so it is told its parent's (issue 1925).
-  const briefDescription = parent ? parent.description : item.description;
+  // What Claude is told of the Item: where it has none of its own, as a child made by *Email in a new child…* has not, its parent's (issue 1925).
+  const briefDescription =
+    item.description ??
+    (parent ?? itemParentsHolding(db, accountName, [item.id]).map((id) => getItem(db, accountName, id)).find((one) => one))?.description ??
+    null;
   if (ask.childOf === undefined) {
     if (recorded) return typeof recorded.draft?.link === 'string' ? { status: 'recorded', link: recorded.draft.link } : { status: 'failed' };
     if (dropped) return { status: 'failed' };

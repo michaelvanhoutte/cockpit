@@ -51,6 +51,8 @@ export interface StatusBeforeDraft {
   madeForThisDraft: boolean;
   /** The title it was made with, kept for the sent email's subject to replace it unless renamed (issue 1926); null where not made for the draft. */
   madeWithTitle: string | null;
+  /** The Item's `updatedAt` as the click left it, so a later one is a change someone made since; null where not made for the draft. */
+  madeAt: string | null;
 }
 
 /** `status_before_draft` as stored, read - or null where no draft is waited on, or the text is not one this wrote. */
@@ -65,19 +67,20 @@ export function statusBeforeDraftIn(stored: string | null): StatusBeforeDraft | 
       opened: held.opened === true,
       madeForThisDraft: held.madeForThisDraft === true,
       madeWithTitle: time(held.madeWithTitle),
+      madeAt: time(held.madeAt),
     };
   } catch {
     return null;
   }
 }
 
-/** The Item's status as a draft's row keeps it; `madeWith` is the title of an Item made for the draft (issue 1925). */
-export function statusBeforeDraftOf(item: Item, opened: boolean, madeWith?: { title: string }): string {
+/** The Item's status as a draft's row keeps it; `madeWith` is the title and time of an Item made for the draft (issue 1925). */
+export function statusBeforeDraftOf(item: Item, opened: boolean, madeWith?: { title: string; at: string }): string {
   return JSON.stringify({
     startedAt: item.startedAt,
     waitingSince: item.waitingSince,
     opened,
-    ...(madeWith ? { madeForThisDraft: true, madeWithTitle: madeWith.title } : {}),
+    ...(madeWith ? { madeForThisDraft: true, madeWithTitle: madeWith.title, madeAt: madeWith.at } : {}),
   });
 }
 
@@ -116,14 +119,15 @@ export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string
 /**
  * What a draft never made, or deleted unsent, does to the Item: put its status
  * back (`applyDropDraft`), or - where the Item was made for this draft
- * ("Email in a new child…", issue 1925) and is still as it was made - dismiss
- * it.
+ * ("Email in a new child…", issue 1925) and nobody has touched it since -
+ * dismiss it, with the status it had before put back too, so restoring it
+ * brings back nothing in progress.
  *
- * **Still as it was made** is what lets a child go with its draft: its title is
- * the one it was made with, it is filed on no Panel and it holds no Items. A
- * child the person has worked on since is theirs, and has its status put back
- * as an Item after *Email…* has. A dismissed child is in no list, so a
- * dismissal is only for an Item with nothing in it worth keeping.
+ * **Untouched** is what lets a child go with its draft: its `updatedAt` is still
+ * the click's, so no one changed any field or its status since; none of the
+ * fields a person writes is set; its title is the one it was made with; and it
+ * is filed on no Panel or whiteboard, holds no Items and carries no
+ * attachment. Anything else is the person's, and has its status put back.
  *
  * Null where nothing changes: the Item finished, dismissed, or moved on.
  */
@@ -131,15 +135,26 @@ export function decideDropDraft(
   item: Item,
   before: StatusBeforeDraft,
   at: string,
-  worked: { onAPanel: boolean; holdsItems: boolean },
+  worked: { onAPanel: boolean; onAWhiteboard: boolean; holdsItems: boolean; hasAttachments: boolean },
 ): { kind: 'dismiss' | 'put back'; item: Item } | null {
-  const asMade = before.madeForThisDraft && item.title === before.madeWithTitle && !worked.onAPanel && !worked.holdsItems;
-  if (!asMade) {
+  const untouched =
+    before.madeForThisDraft &&
+    item.updatedAt === before.madeAt &&
+    item.title === before.madeWithTitle &&
+    !item.description &&
+    !item.nextAction &&
+    item.priority === null &&
+    item.dueDate === null &&
+    !Object.values(worked).some(Boolean);
+  if (!untouched) {
     const putBack = applyDropDraft(item, before, at);
     return putBack && { kind: 'put back', item: putBack };
   }
   if (item.completedAt !== null || item.deletedAt !== null) return null;
-  return { kind: 'dismiss', item: { ...item, deletedAt: at, updatedAt: at < item.updatedAt ? item.updatedAt : at } };
+  return {
+    kind: 'dismiss',
+    item: { ...item, startedAt: before.startedAt, waitingSince: before.waitingSince, deletedAt: at, updatedAt: at < item.updatedAt ? item.updatedAt : at },
+  };
 }
 
 /**

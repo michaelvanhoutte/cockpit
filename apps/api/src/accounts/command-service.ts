@@ -28,6 +28,7 @@ import {
   agentRuns,
   associations,
   attachments,
+  boardCards,
   commands,
   connectionFailures,
   connectorAccounts,
@@ -3795,7 +3796,7 @@ export function runCommand<N extends CommandName>(
               .get()
           : undefined;
       const keptBefore = replyingIn?.statusBeforeDraft ?? standingIn?.statusBeforeDraft ?? null;
-      const before = keptBefore ?? statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title } : undefined);
+      const before = keptBefore ?? statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt } : undefined);
       const updated = applyStartDraft(existing, cmd.issuedAt);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
@@ -3871,7 +3872,9 @@ export function runCommand<N extends CommandName>(
       // A new draft started in the same Item (`keepItem`) is the person going on with it, so it is kept.
       const decided = decideDropDraft(existing, cmd.keepItem ? { ...before, madeForThisDraft: false } : before, cmd.issuedAt, {
         onAPanel: panelsHeldBy(db, tenantId, [cmd.itemId]).length > 0,
+        onAWhiteboard: db.select({ id: boardCards.id }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.itemId, cmd.itemId), isNull(boardCards.deletedAt))).get() !== undefined,
         holdsItems: itemChildrenHeldBy(db, tenantId, [cmd.itemId]).length > 0,
+        hasAttachments: db.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, cmd.itemId))).get() !== undefined,
       });
       const updated = decided?.item ?? null;
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
