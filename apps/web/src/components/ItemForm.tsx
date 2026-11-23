@@ -1588,6 +1588,13 @@ function TheForm({
    */
   const [readWaitOpen, setReadWaitOpen] = useState(false);
   const [readWaitFailed, setReadWaitFailed] = useState(false);
+  const stillWaiting = waitChoice?.waitingSince != null;
+  // The pill gone, what it said went with it.
+  useEffect(() => {
+    if (stillWaiting) return;
+    setReadWaitFailed(false);
+    setReadWaitOpen(false);
+  }, [stillWaiting]);
   const readPill = useRef<HTMLButtonElement>(null);
   const waitAtOnce = (days: number) => {
     send({ name: 'wait_for_reply', payload: { ...envelope(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).then(

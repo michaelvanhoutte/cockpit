@@ -17,14 +17,17 @@ export const WaitingPill = forwardRef<
     /** The pill's look, which differs between a row, the form's line and a phone's chips. */
     className: string;
     disabled?: boolean;
+    /** Held by a caller that has to close the menu from outside; left to the pill otherwise. */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
     onWaitAgain: () => void;
     onStopWaiting: () => void;
   }
->(function WaitingPill({ waitingSince, className, disabled = false, onWaitAgain, onStopWaiting }, ref) {
+>(function WaitingPill({ waitingSince, className, disabled = false, open, onOpenChange, onWaitAgain, onStopWaiting }, ref) {
   /** That the menu is closing to open the question, which takes the focus itself. */
   const asking = useRef(false);
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root {...(open === undefined ? {} : { open })} {...(onOpenChange ? { onOpenChange } : {})}>
       <DropdownMenu.Trigger ref={ref} disabled={disabled} className={className}>
         Waiting since {momentWeekdayDayLabel(waitingSince)}
       </DropdownMenu.Trigger>

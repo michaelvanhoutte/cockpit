@@ -3,7 +3,7 @@ import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
 import { WaitingPill } from './WaitingPill';
 import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
-import { Suspense, lazy, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { WaitChoice } from './WaitForReply';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
@@ -72,6 +72,12 @@ export function ItemFormLine({
   const [waitOpen, setWaitOpen] = useState(false);
   /** The pill the question opens beside, once the Item waits. */
   const pill = useRef<HTMLButtonElement>(null);
+  // A failure belongs to the control that met it: the chip or the pill, so it goes when the wait flips between them.
+  const waits = Boolean(wait?.waitingSince);
+  useEffect(() => {
+    setWaitFailed(false);
+    setWaitOpen(false);
+  }, [waits]);
   const statusName = pickName(status, stages, stageName);
   return (
     <div role="group" aria-label="Fields" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
