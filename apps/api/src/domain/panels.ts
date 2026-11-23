@@ -73,6 +73,8 @@ export function firstPanelFor(
     stageListId: null,
     // A list until somebody switches it to a board.
     view: null,
+    // The bottom until somebody sets it in the Panel's settings.
+    newSectionsAt: null,
     createdAt: dashboard.createdAt,
     deletedAt: null,
   };
@@ -161,6 +163,8 @@ export interface PanelRow {
   stageListId: string | null;
   /** `board`, or null for the list it always was. */
   view: string | null;
+  /** `top`, or null for the bottom. */
+  newSectionsAt: string | null;
   createdAt: string;
   deletedAt: string | null;
 }
@@ -190,6 +194,7 @@ export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelR
     colour: null,
     stageListId: null,
     view: null,
+    newSectionsAt: null,
     // Proposed like any other until somebody says otherwise from its menu.
     neverPropose: false,
     createdAt: cmd.issuedAt,

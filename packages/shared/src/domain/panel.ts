@@ -579,6 +579,15 @@ export const PANEL_COLUMN_GAP = 24;
 export const panelViewSchema = z.enum(['list', 'board']);
 export type PanelView = z.infer<typeof panelViewSchema>;
 
+/**
+ * Where *New section* puts the heading in the description of an Item whose
+ * first Panel this is ("Description notebook: today's notes need a heading
+ * typed by hand", issue 1959): `top` or `bottom`. Stored as `top` or null, null
+ * being the bottom every Panel had.
+ */
+export const panelNewSectionsAtSchema = z.enum(['top', 'bottom']);
+export type PanelNewSectionsAt = z.infer<typeof panelNewSectionsAtSchema>;
+
 /** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never one of a kind this release cannot draw. */
 export function panelIsBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
   return panel.view === 'board' && panelHoldsRows(panel);
@@ -661,6 +670,12 @@ export const panelSchema = z.object({
    * a value this release has never heard of, reads as the list.
    */
   view: panelViewSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
+  /**
+   * Where *New section* goes in the description of an Item on this Panel, `top`,
+   * or null for the bottom ("Description notebook: today's notes need a heading
+   * typed by hand", issue 1959). Permissive and optional like `view`.
+   */
+  newSectionsAt: panelNewSectionsAtSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
 });
 export type Panel = z.infer<typeof panelSchema>;
 

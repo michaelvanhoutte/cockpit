@@ -22,6 +22,7 @@ import { $prose, callCommand } from '@milkdown/utils';
 import { keymap } from '@milkdown/prose/keymap';
 import { Plugin, PluginKey } from '@milkdown/prose/state';
 import type { EditorView } from '@milkdown/prose/view';
+import { insertNewSection, type NewSectionPlace } from './newSection';
 import { SHOWN, imagesFromTheDevice, putImages, type UploadImage } from './images';
 import { safeHref } from './safeHref';
 import { descriptionSyntax } from './syntax';
@@ -101,6 +102,13 @@ export interface RichDescriptionProps {
   reading?: boolean;
   /** Puts the cursor in the text as soon as the editor is built, for a tap that asked to write there. */
   focusWhenReady?: boolean;
+  /**
+   * What offers *New section* ("Description notebook: today's notes need a
+   * heading typed by hand", issue 1959): where the heading goes, and the words
+   * it carries, asked for when the button is pressed so a form left open past
+   * midnight dates it by the day it is pressed.
+   */
+  newSection?: { place: NewSectionPlace; heading: () => string } | undefined;
 }
 
 /**
@@ -127,6 +135,7 @@ export default function RichDescription({
   endOfToolbar,
   reading = false,
   focusWhenReady = false,
+  newSection,
 }: RichDescriptionProps) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
@@ -376,7 +385,7 @@ export default function RichDescription({
           // apart from.
           aria-label="Formatting"
           className={`flex gap-1 border-b border-shade/10 px-2 py-1.5 ${
-            endOfToolbar ? 'items-center overflow-x-auto whitespace-nowrap' : 'flex-wrap'
+            endOfToolbar ? 'items-center overflow-x-auto whitespace-nowrap' : 'flex-wrap items-center'
           }`}
         >
           {(Object.keys(KEY_FOR) as Formatting[]).map((command) => (
@@ -417,6 +426,26 @@ export default function RichDescription({
                   });
                 }}
               />
+            </>
+          )}
+          {newSection && (
+            <>
+              <span aria-hidden="true" className="flex-1" />
+              <button
+                type="button"
+                disabled={!editable || !ready}
+                onClick={() => {
+                  editor.current?.action((ctx) =>
+                    insertNewSection(ctx.get(editorViewCtx), newSection.place, newSection.heading()),
+                  );
+                }}
+                className="shrink-0 rounded-md bg-accent px-2.5 py-0.5 text-xs font-semibold normal-case tracking-normal text-on-accent hover:bg-accent-hover disabled:opacity-50"
+              >
+                + New section
+              </button>
+              <span className="shrink-0 text-xs font-normal normal-case tracking-normal text-ink-faint">
+                at the {newSection.place}
+              </span>
             </>
           )}
           {endOfToolbar}

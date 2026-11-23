@@ -2199,7 +2199,7 @@ test.describe('Panels', () => {
       const cancel = form.getByRole('button', { name: 'Cancel' });
       const save = form.getByRole('button', { name: 'Save' });
       const [cancelAt, saveAt] = [(await cancel.boundingBox())!, (await save.boundingBox())!];
-      for (const tab of ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox']) {
+      for (const tab of ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox', 'Notes']) {
         await press(form.getByRole('tab', { name: tab }), isMobile);
         await expect(form.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
         expect(await cancel.boundingBox()).toEqual(cancelAt);

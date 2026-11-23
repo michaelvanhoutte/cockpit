@@ -54,6 +54,7 @@ import {
   panelSortSchema,
   panelColumnsSchema,
   panelViewSchema,
+  panelNewSectionsAtSchema,
   panelKindSchema,
   panelNameSchema,
   rowInputSchema,
@@ -225,13 +226,16 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     columns: panelColumnsSchema.nullable().optional(),
     /** A Panel of items or a Filter; null is the list ("Board view: a Panel can only be a list", issue 1896). */
     view: panelViewSchema.nullable().optional(),
+    /** A Panel of items only. Where *New section* goes in an Item's description; null is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959). */
+    newSectionsAt: panelNewSectionsAtSchema.nullable().optional(),
   })
   .refine(
     (cmd) =>
       cmd.name !== undefined ||
       cmd.neverPropose !== undefined ||
       cmd.columns !== undefined ||
-      cmd.view !== undefined,
+      cmd.view !== undefined ||
+      cmd.newSectionsAt !== undefined,
     { message: 'a save with nothing changed is not a command', path: ['name'] },
   );
 export type SetPanelSettingsCommand = z.infer<typeof setPanelSettingsSchema>;

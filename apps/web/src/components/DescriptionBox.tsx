@@ -58,6 +58,8 @@ export interface DescriptionBoxProps {
   onReadingTap?: () => void;
   /** Puts the cursor in the editor as soon as it is built. */
   focusWhenReady?: boolean;
+  /** Offers *New section* on the toolbar, and where it goes (`RichDescription`). */
+  newSection?: { place: 'top' | 'bottom'; heading: () => string } | undefined;
 }
 
 export function DescriptionBox({
@@ -70,6 +72,7 @@ export function DescriptionBox({
   reading = false,
   onReadingTap,
   focusWhenReady = false,
+  newSection,
 }: DescriptionBoxProps) {
   const [view, setView] = useState<View>('formatted');
   const [failed, setFailed] = useState(false);
@@ -194,6 +197,7 @@ export function DescriptionBox({
                 uploadImage={uploadImage}
                 endOfToolbar={onAPage ? toggle : undefined}
                 focusWhenReady={focusWhenReady}
+                newSection={newSection}
                 reading={reading}
                 fill
               />

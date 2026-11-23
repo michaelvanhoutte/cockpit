@@ -3870,7 +3870,7 @@ describe('Triage', () => {
       // The Panels it already had: its whiteboard's content gets a Panel of its own on the same open (`0123-whiteboards-belong-to-panels`).
       const after = (await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id));
       expect(after.map((row) => row.view)).toEqual(before.map(() => null));
-      expect(after.map(({ view: _view, ...row }) => kindAsBefore(row))).toEqual(before);
+      expect(after.map(({ view: _view, new_sections_at: _at, ...row }) => kindAsBefore(row))).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3880,6 +3880,39 @@ describe('Triage', () => {
       await abortAllDurableObjects();
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect((await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id))).toEqual(after);
+    });
+  });
+
+  /**
+   * "Description notebook: today's notes need a heading typed by hand" (issue
+   * 1959): an account from before it gains a column on its Panels, and every
+   * Panel it already had puts a new section at the bottom, as it always did.
+   */
+  describe('every Panel an account already had adds a new section at the bottom once a Panel can say otherwise', () => {
+    const PANEL_NEW_SECTIONS_AT = '0126-panel-new-sections-at';
+    const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
+
+    it('adds the column, leaves every Panel as it was, and reads each as the bottom', async () => {
+      const name = 'aged-store-before-panel-new-sections-at';
+      await agedTo(name, justBefore(PANEL_NEW_SECTIONS_AT));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await panelsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await panelsIn(name);
+      expect(after.map((row) => row.new_sections_at)).toEqual(before.map(() => null));
+      expect(after.map(({ new_sections_at: _at, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((panel) => panel.newSectionsAt)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await panelsIn(name)).toEqual(after);
     });
   });
 });
@@ -3908,7 +3941,7 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
- * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds,
+ * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0126-panel-new-sections-at` adds,
  * nor the kind `0122-panels-without-kind-rules` stores a Filter as.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
@@ -3921,7 +3954,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
       .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ...row }) => row),
-    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, ...row }) => kindAsBefore(row)),
+    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, ...row }) => kindAsBefore(row)),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
     ...(kept.attachments ? { attachments: rows('attachments').map(({ moved_from_item_id: _from, ...row }) => row) } : {}),
@@ -5217,8 +5250,8 @@ describe('Panels', () => {
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
       const after = await shapeOfPanels(name);
-      // With the columns `0119-stage-lists` and `0121-panel-view`, applied on the same open, add.
-      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view']);
+      // With the columns `0119-stage-lists`, `0121-panel-view` and `0126-panel-new-sections-at`, applied on the same open, add.
+      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at']);
       expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
     });
 
