@@ -2,7 +2,7 @@ import { splitBlocksOf, type SplitProposal } from '@cockpit/shared';
 import { NotFoundInAccountError, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
 import { aiFor } from '../ai/index.js';
-import { mayCallTheModel } from '../jobs/guest-model-calls.js';
+import { admitCall } from '../jobs/guest-model-calls.js';
 
 /**
  * The cards Claude proposes for Split ("Brainstorming: a note holding several
@@ -24,9 +24,10 @@ export async function proposeASplit(env: Env, account: Account, accountName: str
   const blocks = splitBlocksOf(sources, sources.additions, sources.attachments);
   const ai = blocks.length < 2 ? null : aiFor(env);
   // The guest's call is one of its day's, asked for before it is made; spent, it is as no key (issue 1971).
-  if (!ai || !(await mayCallTheModel(env, accountName, account))) return { cards: null };
+  const admission = ai ? await admitCall(env, accountName, account) : null;
+  if (!ai || !admission?.admitted) return { cards: null };
   try {
-    const proposed = await ai.proposeASplit({ title: sources.title, blocks }, { accountName, itemId, triggeredBy: 'split-in-app' });
+    const proposed = await admission.run(() => ai.proposeASplit({ title: sources.title, blocks }, { accountName, itemId, triggeredBy: 'split-in-app' }));
     if ('discarded' in proposed) {
       console.log(JSON.stringify({ level: 'warn', message: 'Claude proposed no split', data: proposed.discarded }));
       return { cards: null };

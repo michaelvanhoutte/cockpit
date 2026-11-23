@@ -342,6 +342,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   textedCodeAsked(connectorId: string, limit: number, at: string): Awaitable<'admitted' | 'too-many'>;
   /** The guest account about to call the model: admitted, or refused once the UTC day's calls are spent (issue 1971). */
   guestModelCallArrived(at: string): Awaitable<'admitted' | 'refused'>;
+  /** An admitted guest call that failed, given back to the day's count (issue 1971). */
+  guestModelCallFailed(at: string): Awaitable<'refunded' | 'nothing to give back'>;
   /** One connection's history, newest line first (issue 1140). */
   connectionHistory(
     accountName: string,

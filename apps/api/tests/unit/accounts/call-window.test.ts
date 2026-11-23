@@ -8,6 +8,7 @@ import {
   admittedCalls,
   admittedFind,
   admittedGuestCall,
+  givenBackGuestCall,
   countedCalls,
   type FindCalls,
 } from '../../../src/accounts/call-window.js';
@@ -145,6 +146,20 @@ describe('Capture', () => {
       expect(GUEST_MODEL_CALLS_PER_DAY).toBe(300);
       expect(answer.admitted).toBe(admitted);
       expect(answer.calls.count).toBe(kept);
+    });
+  });
+
+  describe('a guest call that failed is given back only to the day it was counted on, and never below none', () => {
+    const NOON = Date.parse('2026-11-23T12:00:00.000Z');
+
+    it.each([
+      { situation: 'a call spent today', earlier: { day: '2026-11-23', count: 5 }, expected: { day: '2026-11-23', count: 4 } },
+      { situation: 'the only call of the day', earlier: { day: '2026-11-23', count: 1 }, expected: { day: '2026-11-23', count: 0 } },
+      { situation: 'a day with none spent', earlier: { day: '2026-11-23', count: 0 }, expected: null },
+      { situation: 'a count of the day before, which a new day has already dropped', earlier: { day: '2026-11-22', count: 300 }, expected: null },
+      { situation: 'no count kept', earlier: undefined, expected: null },
+    ])('$situation', ({ earlier, expected }) => {
+      expect(givenBackGuestCall(earlier, NOON)).toEqual(expected);
     });
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AiService, PageRead } from '../../../src/ai/index.js';
 import type { Env } from '../../../src/env.js';
+import { NOT_COUNTED, type Admission } from '../../../src/jobs/guest-model-calls.js';
 import { hostOf, readTheWebPages, textsOfThePage, webLinksIn } from '../../../src/jobs/web-page.js';
 
 /**
@@ -31,6 +32,7 @@ const answering = (read: PageRead | Error | ((link: string) => PageRead | Error)
     },
   }) as unknown as AiService;
 
+const anyone = async (): Promise<Admission> => NOT_COUNTED;
 const pageTitled = (title: string) => ({ ...PAGE, title });
 const under = (title: string) => `**${title}**\n\n${SUMMARY}`;
 const A = 'https://a.example.com/x';
@@ -83,7 +85,7 @@ describe('Capture', () => {
     });
 
     it('is Web, with the link as its source link and the typed note left as it was', async () => {
-      const read = await readTheWebPages(answering({ page: PAGE }), { capturedMessage: 'read https://www.example.com/a today' }, ['https://www.example.com/a'], CALL, false);
+      const read = await readTheWebPages(answering({ page: PAGE }), { capturedMessage: 'read https://www.example.com/a today' }, ['https://www.example.com/a'], CALL, false, anyone);
 
       expect(read).toMatchObject({
         capturedFrom: { source: 'web', sourceLink: 'https://www.example.com/a', sender: 'example.com' },
@@ -97,15 +99,15 @@ describe('Capture', () => {
     const typed = { capturedMessage: 'https://example.com/a' };
 
     it.each([false, true])('an answer that says it is not readable, on the last try %s: nothing is read', async (last) => {
-      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), typed, [typed.capturedMessage], CALL, last)).toBeNull();
+      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), typed, [typed.capturedMessage], CALL, last, anyone)).toBeNull();
     });
 
     it('a call that fails on the last try: nothing is read', async () => {
-      expect(await readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, true)).toBeNull();
+      expect(await readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, true, anyone)).toBeNull();
     });
 
     it('a call that fails before the last try: the job fails, so the queue tries it again', async () => {
-      await expect(readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, false)).rejects.toThrow('down');
+      await expect(readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, false, anyone)).rejects.toThrow('down');
     });
   });
 
@@ -161,7 +163,7 @@ describe('Capture', () => {
     it('the second of three not readable: the first and third are read, in order', async () => {
       const ai = answering((link) => (link === B ? { notReadable: 'a login wall' } : { page: pageTitled(link) }));
 
-      const read = await readTheWebPages(ai, captured, links, CALL, false);
+      const read = await readTheWebPages(ai, captured, links, CALL, false, anyone);
 
       expect(read?.pages.map((one) => one.link)).toEqual([A, C]);
       expect(read?.wordsBeside).toBe(B);
@@ -171,13 +173,13 @@ describe('Capture', () => {
     it('the first not readable: the source link and sender are the second’s', async () => {
       const ai = answering((link) => (link === A ? { notReadable: 'a login wall' } : { page: PAGE }));
 
-      const read = await readTheWebPages(ai, captured, links, CALL, false);
+      const read = await readTheWebPages(ai, captured, links, CALL, false, anyone);
 
       expect(read?.capturedFrom).toMatchObject({ source: 'web', sourceLink: B, sender: 'b.example.org' });
     });
 
     it('none readable: nothing is read', async () => {
-      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), captured, links, CALL, false)).toBeNull();
+      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), captured, links, CALL, false, anyone)).toBeNull();
     });
   });
 
@@ -186,11 +188,11 @@ describe('Capture', () => {
     const oneDown = answering((link) => (link === B ? new Error('down') : { page: PAGE }));
 
     it('before the last try: the job throws', async () => {
-      await expect(readTheWebPages(oneDown, captured, [A, B], CALL, false)).rejects.toThrow('down');
+      await expect(readTheWebPages(oneDown, captured, [A, B], CALL, false, anyone)).rejects.toThrow('down');
     });
 
     it('on the last try: the others are read, and that link stays plain', async () => {
-      const read = await readTheWebPages(oneDown, captured, [A, B], CALL, true);
+      const read = await readTheWebPages(oneDown, captured, [A, B], CALL, true, anyone);
 
       expect(read?.pages.map((one) => one.link)).toEqual([A]);
       expect(read?.wordsBeside).toBe(B);
@@ -208,7 +210,7 @@ describe('Capture', () => {
         return { page: PAGE };
       });
 
-      const read = await readTheWebPages(ai, captured, [A, B, C], CALL, false, async () => left-- > 0);
+      const read = await readTheWebPages(ai, captured, [A, B, C], CALL, false, async (): Promise<Admission> => (left-- > 0 ? NOT_COUNTED : { admitted: false, why: 'spent' }));
 
       expect(read?.pages.map((one) => one.link)).toEqual([A, B]);
       expect(read?.wordsBeside).toBe(C);
@@ -222,7 +224,7 @@ describe('Capture', () => {
         return { page: PAGE };
       });
 
-      expect(await readTheWebPages(ai, captured, [A, B, C], CALL, false, async () => false)).toBeNull();
+      expect(await readTheWebPages(ai, captured, [A, B, C], CALL, false, async (): Promise<Admission> => ({ admitted: false, why: 'spent' }))).toBeNull();
       expect(asked).toEqual([]);
     });
   });

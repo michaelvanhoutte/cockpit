@@ -3,6 +3,7 @@ import type { AiService, CallFor, PageSummary } from '../ai/index.js';
 import type { Env } from '../env.js';
 import { messageLinks } from '../connectors/registry.js';
 import { WEB } from '../domain/named-sources.js';
+import type { Admission } from './guest-model-calls.js';
 
 /**
  * Reading the web page or PDF a pasted link names, as a step of the clean-up
@@ -69,7 +70,7 @@ export async function readTheWebPages(
   links: readonly string[],
   callFor: CallFor,
   lastAttempt: boolean,
-  mayCall: () => Promise<boolean> = async () => true,
+  mayCall: () => Promise<Admission>,
 ): Promise<WebRead | null> {
   const captured = item.capturedMessage ?? links[0] ?? '';
   const words = wordsBesideTheLinks(captured, links);
@@ -102,13 +103,14 @@ async function readOne(
   words: string,
   callFor: CallFor,
   lastAttempt: boolean,
-  mayCall: () => Promise<boolean>,
+  mayCall: () => Promise<Admission>,
 ): Promise<PageOfTheNote | null> {
   // Each link asks for its own call, so a day with two left reads two of three and leaves the third bare (issue 1971).
-  if (!(await mayCall())) return null;
+  const admission = await mayCall();
+  if (!admission.admitted) return null;
   let read;
   try {
-    read = await ai.summarisePage(link, words, callFor);
+    read = await admission.run(() => ai.summarisePage(link, words, callFor));
   } catch (error) {
     if (!lastAttempt) throw error;
     console.log(

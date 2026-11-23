@@ -132,3 +132,13 @@ export function admittedGuestCall(
   if (spent >= GUEST_MODEL_CALLS_PER_DAY) return { admitted: false, calls: { day, count: spent } };
   return { admitted: true, calls: { day, count: spent + 1 } };
 }
+
+/**
+ * The count to keep once an admitted call has failed, or null where there is
+ * nothing to give back: the count is of another UTC day, or is already none.
+ */
+export function givenBackGuestCall(earlier: GuestModelCalls | undefined, now: number): GuestModelCalls | null {
+  const day = new Date(now).toISOString().slice(0, 10);
+  if (!earlier || earlier.day !== day || earlier.count <= 0) return null;
+  return { day, count: earlier.count - 1 };
+}

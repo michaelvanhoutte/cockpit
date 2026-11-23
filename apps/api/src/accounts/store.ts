@@ -56,6 +56,7 @@ import {
   admittedCalls,
   admittedFind,
   admittedGuestCall,
+  givenBackGuestCall,
   type GuestModelCalls,
   countedCalls,
   type FindCalls,
@@ -1142,6 +1143,18 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
+   * A call admitted by `guestModelCallArrived` that then failed, given back to
+   * the day's count (issue 1971): only on the day the count is of, and never
+   * below none, so a failed call that the queue delivers again is spent once.
+   */
+  guestModelCallFailed(at: string): 'refunded' | 'nothing to give back' {
+    const calls = givenBackGuestCall(this.ctx.storage.kv.get<GuestModelCalls>(GUEST_MODEL_CALLS) ?? undefined, Date.parse(at));
+    if (!calls) return 'nothing to give back';
+    this.ctx.storage.kv.put(GUEST_MODEL_CALLS, calls);
+    return 'refunded';
+  }
+
+  /**
    * A code being asked for a source to text ("Connect a phone in Settings by
    * confirming a code texted to it", issue 1335): admitted, or refused as one
    * more than `limit` in the last hour from this account, whatever Workspace it
@@ -2053,6 +2066,10 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       : [];
 
     this.ctx.storage.transactionSync(() => {
+      // The asks the guest's captures left, one key per Item that nothing else deletes; the day's call count is not among them.
+      for (const key of [...this.ctx.storage.kv.list({ prefix: `refresh-ask:${GUEST_ACCOUNT_NAME}:` })].map(([key]) => key)) {
+        this.ctx.storage.kv.delete(key);
+      }
       dropAccountTables(sql, tablesParentsFirst(sql, accountTables(sql)));
       sql.exec(`DROP TABLE IF EXISTS ${CHANGE_LEDGER}`);
       this.#createLedger();
@@ -2319,10 +2336,10 @@ const CHECKS_ACCOUNT = 'gmail-check-account';
 /** The time the alarm was last set for, which is what its checks are due by when it fires. */
 const ALARM_SET_FOR = 'alarm-set-for';
 
-/** Where the time one refresh last ran is kept - named for the account for the same reason. */
 /** Where the guest's model calls of the day are kept in the object's key-value storage. */
 const GUEST_MODEL_CALLS = 'guest-model-calls';
 
+/** Where the time one refresh last ran is kept - named for the account for the same reason. */
 function refreshRanKey(accountName: string, refresh: string): string {
   return `refresh-ran:${accountName}:${refresh}`;
 }

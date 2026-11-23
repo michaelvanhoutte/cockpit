@@ -5,7 +5,7 @@ import { handleQueue, handleScheduled } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { GUEST_MODEL_CALLS_PER_DAY } from '../../../src/accounts/call-window.js';
-import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
 import { A_READING, asked, isACleanUp, offering, proposing, splitting, theModelIs, writing } from './note-cleanup.support.js';
 
 /**
@@ -43,6 +43,8 @@ let pageCalls: string[] = [];
 let reachedTheModel = 0;
 /** What the next requests to the model answer with before it answers properly, as a model that is overloaded does. */
 let overloaded = 0;
+/** How many readings reached the Workers AI binding, which no request to Claude shows. */
+let reachedWorkersAi = 0;
 
 const LINKS = ['https://www.example.com/one', 'https://www.example.com/two', 'https://www.example.com/three'];
 const PAGE = {
@@ -194,6 +196,7 @@ beforeEach(async () => {
   pageCalls = [];
   reachedTheModel = 0;
   overloaded = 0;
+  reachedWorkersAi = 0;
   for (const kept of [asked, proposing.asked, writing.asked, splitting.asked, offering.asked]) kept.length = 0;
   proposing.answer = { proposals: [{ destination: 'nothing', label: '', folder: '', prompt: '', why: 'Nothing to do.' }] };
   splitting.answer = { language: 'English', items: [] };
@@ -210,6 +213,7 @@ afterEach(() => {
   env.ENRICHMENT = realQueue;
   env.ANTHROPIC_API_KEY = '';
   env.EMBEDDINGS_STAND_IN = '';
+  Reflect.deleteProperty(env as unknown as Record<string, unknown>, 'AI');
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -244,8 +248,19 @@ describe('Capture', () => {
       expect(await spentToday()).toBe(2);
     });
 
-    it('counts the Workers AI reading of what a note means as a call of its own, beside Claude’s', async () => {
-      env.EMBEDDINGS_STAND_IN = 'true';
+    it.each([
+      { situation: 'a Workers AI reading is a call of its own, beside Claude’s', standIn: false, spent: 3, reachedWorkersAi: 2 },
+      { situation: 'the stand-in reading, which costs nothing, is not counted', standIn: true, spent: 1, reachedWorkersAi: 0 },
+    ])('$situation', async ({ standIn, spent, reachedWorkersAi: reached }) => {
+      if (standIn) env.EMBEDDINGS_STAND_IN = 'true';
+      else {
+        (env as { AI?: unknown }).AI = {
+          run: async () => {
+            reachedWorkersAi += 1;
+            return { data: [[1, 0]] };
+          },
+        };
+      }
       const itemId = await capture('call jan about the invoice');
       await theCleanUpOf(itemId).then((job) => deliver(job));
       held = held.filter((job) => job.kind === 'read-what-a-note-means');
@@ -255,7 +270,8 @@ describe('Capture', () => {
 
       // The clean-up, and the two readings: the one queued at capture and the one its new words queued.
       expect(asked.filter(isACleanUp)).toHaveLength(1);
-      expect(await spentToday()).toBe(3);
+      expect(reachedWorkersAi).toBe(reached);
+      expect(await spentToday()).toBe(spent);
     });
 
     it('proposes how to split an Item that holds two blocks', async () => {
@@ -336,31 +352,55 @@ describe('Capture', () => {
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
 
-    it('refuses a Split, a story and the Workers AI reading alike, and asks nothing', async () => {
-      const itemId = await capture('Pay the rent before Friday.\n\nBook the ferry to Texel.');
-      held = [];
-      await spend(GUEST_MODEL_CALLS_PER_DAY);
+    it('refuses a Split, a story, a proposal and the Workers AI reading alike, each asked after every other reason to decline has passed', async () => {
       env.EMBEDDINGS_STAND_IN = 'true';
+      const itemId = await capture('Pay the rent before Friday.\n\nBook the ferry to Texel.');
+      const parentId = await capture('The trip to Texel');
+      await postChange('set_keeps_story', { workspaceId: WORKSPACE, itemId: parentId, keepsStory: true });
+      await postChange('add_children', { workspaceId: WORKSPACE, parentId, childIds: [itemId] });
+      await vi.waitFor(
+        () => {
+          for (const kind of ['rewrite-story', 'propose-for-claude', 'read-what-a-note-means']) expect(held.some((job) => job.kind === kind), kind).toBe(true);
+        },
+        { timeout: 15_000, interval: 20 },
+      );
+      // The stand-in reading costs nothing, so the one that is refused is the one a real binding would pay for.
+      env.EMBEDDINGS_STAND_IN = '';
+      (env as { AI?: unknown }).AI = {
+        run: async () => {
+          reachedWorkersAi += 1;
+          return { data: [[1, 0]] };
+        },
+      };
+      await spend(GUEST_MODEL_CALLS_PER_DAY);
 
       const split = await SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE}/items/${itemId}/split-proposal`, { method: 'POST', headers: { cookie } });
-      await deliver({ kind: 'read-what-a-note-means', accountName: GUEST_ACCOUNT_NAME, itemId });
-      await deliver({ kind: 'rewrite-story', accountName: GUEST_ACCOUNT_NAME, itemId, ask: { at: 1, id: crypto.randomUUID() }, anyway: true });
-      await deliver({ kind: 'propose-for-claude', accountName: GUEST_ACCOUNT_NAME, itemId, ask: { at: 1, id: crypto.randomUUID() } });
+      for (const job of held.splice(0)) {
+        if (['rewrite-story', 'propose-for-claude', 'read-what-a-note-means'].includes(job.kind)) await deliver(job);
+      }
 
       expect(await split.json()).toEqual({ cards: null });
       expect(modelWasAskedFor()).toBe(0);
+      expect(reachedWorkersAi).toBe(0);
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
 
-    it('reads two of a note’s three links when two calls remain, and leaves the third bare', async () => {
-      await spend(GUEST_MODEL_CALLS_PER_DAY - 2);
-      const itemId = await capture(LINKS.join(' '));
+    it('gives a call back when the model fails it, so a delivery that follows spends the day once', async () => {
+      const itemId = await capture('call jan about the invoice');
+      const job = await theCleanUpOf(itemId);
+      // Both the call and the gateway's one retry fail, so the job throws for the queue to deliver again.
+      overloaded = 2;
 
-      await deliver(await theCleanUpOf(itemId));
+      const first = await deliver(job);
 
-      expect(pageCalls).toEqual([LINKS[0], LINKS[1]]);
-      expect((await itemOf(itemId)).description).toContain(LINKS[2]);
-      expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
+      expect(first.retried).toBe(true);
+      expect(reachedTheModel).toBe(2);
+      expect(await spentToday()).toBe(0);
+
+      await deliver(job);
+
+      expect(asked.filter(isACleanUp)).toHaveLength(1);
+      expect(await spentToday()).toBe(1);
     });
 
     it('counts a call once however often the gateway tries it again', async () => {
@@ -389,15 +429,66 @@ describe('Capture', () => {
   });
 
   describe('the guest’s count is kept across the nightly reset and an evicted store', () => {
-    it('keeps 250 spent through the 03:00 UTC reset and through the store being evicted and woken', async () => {
+    /** The keys the guest's asks left in its store's key-value storage. */
+    const asksKept = () => runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), (_store, state) => [...state.storage.kv.list({ prefix: 'refresh-ask:' })].length);
+
+    it('keeps 250 spent through the 03:00 UTC reset, which does put the demonstration back and drops the asks, and through the store being evicted and woken', async () => {
       vi.setSystemTime(new Date('2026-11-23T03:00:00.000Z'));
+      const itemId = await capture('a note a guest added today');
+      await vi.waitFor(async () => expect(await asksKept()).toBeGreaterThan(0), { timeout: 15_000, interval: 20 });
       await spend(250);
 
       await handleScheduled({} as never, env);
+
+      expect((await snapshot()).items.some((one) => one.id === itemId)).toBe(false);
+      expect(await asksKept()).toBe(0);
       expect(await spentToday()).toBe(250);
 
       await abortAllDurableObjects();
       expect(await spentToday()).toBe(250);
+    });
+  });
+
+  describe('a guest filing does not refresh the rest of the Inbox, which the guest’s calls are not spent on', () => {
+    /** Files an Item the guest has not filed yet onto a Panel that already holds some. */
+    async function fileAnItem(): Promise<void> {
+      const { items, filings } = await snapshot();
+      const filed = new Set(filings.map((one) => one.itemId));
+      const itemId = items.find((one) => !filed.has(one.id))!.id;
+      const panelId = filings[0]!.panelId;
+      const order = [...filings.filter((one) => one.panelId === panelId).map((one) => one.itemId), itemId];
+      await postChange('add_item_to_panel', { workspaceId: WORKSPACE, itemId, panelId, order });
+    }
+
+    it('queues no refresh for a guest’s filing, where a signed-in account’s filing queues one', async () => {
+      await fileAnItem();
+      const send = async (name: string, payload: Record<string, unknown>) => {
+        const response = await asUser(`http://cockpit.test/v1/commands/${name}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ commandId: nextId(), issuedAt: AT, workspaceId: WORKSPACE_ID, ...payload }),
+        });
+        expect(response.status).toBe(200);
+      };
+      const [panelId, signedInItem] = [nextId(), nextId()];
+      await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name: 'Somewhere else', kind: 'items' });
+      await send('capture_item', { itemId: signedInItem, message: 'call the plumber about the leak' });
+      await send('move_item_to_panel', { itemId: signedInItem, panelId, order: [signedInItem] });
+
+      await vi.waitFor(() => expect(held.some((job) => job.kind === 're-propose-panels' && job.accountName === ACCOUNT_NAME)).toBe(true), { timeout: 15_000, interval: 20 });
+      expect(held.filter((job) => job.kind === 're-propose-panels' && job.accountName === GUEST_ACCOUNT_NAME)).toEqual([]);
+    });
+
+    it('reaches no model for a refresh already queued for the guest, and leaves its count as it was', async () => {
+      // An unfiled note with words, which is what a refresh would ask the model about.
+      await capture('call jan about the invoice');
+      held = [];
+      await spend(10);
+
+      await deliver({ kind: 're-propose-panels', accountName: GUEST_ACCOUNT_NAME, workspaceId: WORKSPACE });
+
+      expect(reachedTheModel).toBe(0);
+      expect(await spentToday()).toBe(10);
     });
   });
 

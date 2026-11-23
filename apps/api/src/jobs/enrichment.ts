@@ -13,7 +13,7 @@ import { noteAsRead } from '../ai/note-texts.js';
 import type { Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey, noClaudeKeyBecause } from '../gateway/environment.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
-import { GUEST_CALLS_SPENT, mayCallTheModel } from './guest-model-calls.js';
+import { admitCall, NOT_COUNTED, type Admission } from './guest-model-calls.js';
 import type { NoteTexts, PanelRead, RoutingCandidate } from '../ai/index.js';
 import { aStatedFieldIsOpen, type FieldsSet } from '../domain/items.js';
 import { captureDay, type CaptureDay } from '../domain/capture-day.js';
@@ -494,7 +494,7 @@ export async function cleanUpACapturedNote(
   }
 
   /** Asks for one paid call: always for a signed-in account, and for the guest while the day's calls are not spent (issue 1971). */
-  const mayCall = () => mayCallTheModel(env, job.accountName, account);
+  const mayCall = () => admitCall(env, job.accountName, account);
   const found = await account.item(job.itemId);
   // First, for an Own note holding a link a connector declared: the message it
   // names, read from its source ("Read pasted Teams links", issue 1755). A
@@ -661,18 +661,21 @@ export async function cleanUpACapturedNote(
   // reason to decline has passed, so a call is never spent to be refused. Where
   // the day's calls are spent the capture keeps its raw words, as for an
   // environment with no key (issue 1971).
-  if (!(await mayCall())) {
+  const admission = await mayCall();
+  if (!admission.admitted) {
     await readAlone();
     await recordHistory(() =>
-      account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: `nothing was enriched: ${GUEST_CALLS_SPENT}` }),
+      account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: `nothing was enriched: ${admission.why}` }),
     );
-    return say(job.itemId, `nothing was enriched: ${GUEST_CALLS_SPENT}`);
+    return say(job.itemId, `nothing was enriched: ${admission.why}`);
   }
 
+  // Built before the call, where `item` is known to hold a note.
+  const noteRead = noteAsRead(item, item.capturedMessage, sourcesTitledBySubject(env));
   let read;
   try {
-    read = await ai.cleanUpNote(
-      noteAsRead(item, item.capturedMessage, sourcesTitledBySubject(env)),
+    read = await admission.run(() => ai.cleanUpNote(
+      noteRead,
       panels,
       history,
       recentlyCaptured,
@@ -680,7 +683,7 @@ export async function cleanUpACapturedNote(
       promptStood,
       day,
       { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
-    );
+    ));
   } catch (error) {
     // The read is kept rather than paid for again: the retry finds the Item
     // already the source's save, and reads it as one.
@@ -937,7 +940,7 @@ export async function cleanUpACapturedNote(
  * all the same.
  */
 async function panelInTheNewWorkspace(
-  mayCall: () => Promise<boolean>,
+  mayCall: () => Promise<Admission>,
   account: Account,
   ai: NonNullable<ReturnType<typeof aiFor>>,
   workspaceId: string,
@@ -947,9 +950,10 @@ async function panelInTheNewWorkspace(
   const panels = await panelsOrEmpty(account, workspaceId);
   if (panels.length === 0) return null;
   // A call the guest's day cannot pay for proposes no Panel, as one that failed does.
-  if (!(await mayCall())) return null;
+  const admission = await mayCall();
+  if (!admission.admitted) return null;
   const { history, recentlyCaptured } = await account.routingContext(workspaceId, item.id);
-  const read = await ai.choosePanel(item, panels, history, recentlyCaptured, callFor);
+  const read = await admission.run(() => ai.choosePanel(item, panels, history, recentlyCaptured, callFor));
   return 'panel' in read ? read.panel : null;
 }
 
@@ -1064,7 +1068,7 @@ async function applyStatedFields(
 async function whereTheNoteSays(
   account: Account,
   ai: NonNullable<ReturnType<typeof aiFor>>,
-  mayCall: () => Promise<boolean>,
+  mayCall: () => Promise<Admission>,
   item: { id: string; workspaceId: string; workspaceDecided: boolean },
   words: string,
   callFor: Parameters<typeof ai.resolvePlace>[2],
@@ -1073,8 +1077,9 @@ async function whereTheNoteSays(
     const tree = await account.placeTree(item.workspaceDecided ? item.workspaceId : null);
     if (tree.length === 0) return null;
     // A call the guest's day cannot pay for settles nothing, as one that failed does.
-    if (!(await mayCall())) return null;
-    const read = await ai.resolvePlace(words, tree, callFor);
+    const admission = await mayCall();
+    if (!admission.admitted) return null;
+    const read = await admission.run(() => ai.resolvePlace(words, tree, callFor));
     if (!('named' in read)) {
       say(item.id, `no place was read: ${read.discarded}`);
       return null;
@@ -1545,8 +1550,9 @@ export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Prom
   // The past sends closest to it are found by what it means, as read for duplicates.
   const context = await account.claudeProposalContext(item.id, EMBEDDING_MODEL);
   // Asked for once the Item is known to be worth a call, and before it (issue 1971).
-  if (!(await mayCallTheModel(env, job.accountName, account))) return say(job.itemId, `nothing was proposed: ${GUEST_CALLS_SPENT}`);
-  const read = await ai.proposeForClaude(
+  const admission = await admitCall(env, job.accountName, account);
+  if (!admission.admitted) return say(job.itemId, `nothing was proposed: ${admission.why}`);
+  const read = await admission.run(() => ai.proposeForClaude(
     {
       title: item.title,
       description: item.description,
@@ -1560,7 +1566,7 @@ export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Prom
     context.pastSends,
     context.remembered,
     { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
-  );
+  ));
   if (!('proposals' in read)) return say(job.itemId, `nothing was proposed: ${read.discarded}`);
   // Asked again once the answer is in, because `madeFrom` cannot tell: the
   // clean-up's rewrite and a filing leave `updatedAt` alone, so a later ask
@@ -1690,13 +1696,21 @@ export async function readWhatANoteMeans(env: Env, job: ReadWhatItMeansJob): Pro
     return say(job.itemId, 'nothing was read: the item is finished with or dismissed');
   }
 
-  // The guest's reading is one of its day's calls, asked for before it is made (issue 1971).
-  if (!(await mayCallTheModel(env, job.accountName, account))) return say(job.itemId, `nothing was read: ${GUEST_CALLS_SPENT}`);
-  const reading = await embeddings.readMeaning(asFarAsItReads(said), {
-    accountName: job.accountName,
-    itemId: job.itemId,
-    triggeredBy: job.triggeredBy ?? null,
-  });
+  // The guest's reading is one of its day's calls, asked for before it is made
+  // (issue 1971); the stand-in is no paid call. A reading refused leaves no mark
+  // standing over words that have changed, as an empty Item does.
+  const admission = env.EMBEDDINGS_STAND_IN === 'true' ? NOT_COUNTED : await admitCall(env, job.accountName, account);
+  if (!admission.admitted) {
+    await account.forgetWhatAnItemMeans(job.itemId);
+    return say(job.itemId, `nothing was read: ${admission.why}`);
+  }
+  const reading = await admission.run(() =>
+    embeddings.readMeaning(asFarAsItReads(said), {
+      accountName: job.accountName,
+      itemId: job.itemId,
+      triggeredBy: job.triggeredBy ?? null,
+    }),
+  );
   const remembered = await account.rememberWhatAnItemMeans(job.itemId, EMBEDDING_MODEL, reading);
   say(
     job.itemId,
@@ -1727,7 +1741,7 @@ function sayForWorkspace(workspaceId: string, what: string): void {
  * changed it wait ("Keep its story up to date", issue 1827): a child joined or
  * left, a Merge or Combine made it, or *Rewrite from its children* was pressed.
  * Debounced per parent by `askForRefresh`, which also queues nothing without a
- * key or for the guest.
+ * key.
  */
 export async function enqueueStoryRewrite(
   env: Env,
@@ -1784,10 +1798,13 @@ export async function rewriteStory(env: Env, job: RewriteStoryJob): Promise<void
   // Nothing held, so nothing to say, asked by name or not: the story waits for what comes next rather than being replaced by "empty for now".
   if (sources.children.length === 0) return say(job.itemId, 'no story was written: it holds nothing now');
   const { read } = childrenForStory(sources.children);
-  if (!(await mayCallTheModel(env, job.accountName, account))) return say(job.itemId, `no story was written: ${GUEST_CALLS_SPENT}`);
-  const written = await ai.writeAStory(
-    { title: sources.title, description: sources.description, children: read, held: sources.held },
-    { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null },
+  const admission = await admitCall(env, job.accountName, account);
+  if (!admission.admitted) return say(job.itemId, `no story was written: ${admission.why}`);
+  const written = await admission.run(() =>
+    ai.writeAStory(
+      { title: sources.title, description: sources.description, children: read, held: sources.held },
+      { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null },
+    ),
   );
   if (!('story' in written)) return say(job.itemId, `no story was written: ${written.discarded}`);
   // Asked again once the answer is in, as a proposal is: a later ask that ran while this waited on the model has read more.
