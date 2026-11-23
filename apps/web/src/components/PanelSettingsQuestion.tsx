@@ -338,7 +338,7 @@ function PanelSettingsQuestion({
               fullest (a list at its own height, with *Also used by*), since it grows and
               shrinks as the list does and Save must not move with it.
             */}
-            <div className={`grid ${tabs.includes('stages') ? 'min-h-[26.5rem]' : ''}`}>
+            <div className={`grid ${tabs.includes('stages') ? 'min-h-[25rem]' : ''}`}>
               {tabs.map((tab) => {
                 const selected = tab === shown || tabs.length < 2;
                 return (

@@ -321,7 +321,7 @@ function StageListEditor({
   return (
     <div className="ml-6 flex flex-col gap-1.5 pb-1" data-stage-list={listId}>
       <LockedRow name="To do" title={TODO_TITLE} />
-      <ol aria-label="Stages in order" className="flex max-h-[10.875rem] flex-col gap-1.5 overflow-y-auto">
+      <ol aria-label="Stages in order" className="flex max-h-[8.625rem] flex-col gap-1.5 overflow-y-auto">
         {stages.map((stage, at) => (
           <li
             key={stage.id}
