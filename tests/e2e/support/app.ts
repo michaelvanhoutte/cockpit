@@ -1280,13 +1280,14 @@ export async function fileOnto(
   isMobile: boolean,
   { on }: { on?: string } = {},
 ): Promise<void> {
+  if (on && typeof target !== 'string') throw new Error(`fileOnto names a panel on ${on} by its exact title, not by a pattern`);
   await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
   const picker = page.getByRole('dialog');
   await expect(picker).toBeVisible();
   await press(
-    on && typeof target === 'string'
-      ? panelInPicker(picker, on, target)
+    on
+      ? panelInPicker(picker, on, target as string)
       : picker.getByRole('button', { name: target, ...(typeof target === 'string' ? { exact: true } : {}) }),
     isMobile,
   );
