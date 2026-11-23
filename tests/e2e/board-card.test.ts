@@ -4,7 +4,7 @@ import { ADA, expect, openDashboard, signIn, test, uniqueTitle } from './support
 /**
  * F3: a card on a Panel's board always shows its title ("Guest demo: a board
  * card can show no title, and a whiteboard's still picture draws no links",
- * issue 1970). That the title is cut short and the badges give way first is
+ * issue 1970). That the title is cut short and the deadline pill gives way first is
  * F1 (apps/web/tests/unit/components/ItemRow.test.tsx); **only a browser lays
  * out a narrow column**, so this walk measures the title in one.
  */
@@ -18,7 +18,7 @@ test.describe('Panels', () => {
       const [itemId] = board.panels[0]!.itemIds;
       await arrange(page, 'set_priority', { itemId, priority: 'high' });
       // Two days ago, so the pill reads as it did the day it was written: the app reads the real clock.
-      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10); // clock-ok: the pill is read against the real clock
+      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toLocaleDateString('en-CA'); // clock-ok: the pill is read against the real clock, on the local day
       await arrange(page, 'set_due_date', { itemId, dueDate: twoDaysAgo });
       await arrange(page, 'set_panel_settings', { panelId: board.panels[0]!.id, view: 'board' });
       await page.reload();

@@ -3835,8 +3835,9 @@ describe('Whiteboard', () => {
 describe('Panels', () => {
   /**
    * jsdom lays nothing out, so what is proved here is the rule the browser
-   * applies: the title may be cut short but not squeezed away, and the pills
-   * beside it give way before it does. That a narrow column then draws it
+   * applies: on a board card the title may be cut short but not squeezed away,
+   * and the deadline pill beside it gives way first; a list row keeps its pill
+   * whole. That a narrow column then draws it
    * (tests/e2e/board-card.test.ts) is the browser walk's.
    */
   describe('a board card shows its title whatever the column’s width', () => {
@@ -3861,6 +3862,13 @@ describe('Panels', () => {
       expect(drawn.className).toContain('min-w-12');
       // The pill beside it is the one that gives way first.
       if (pill) expect(screen.getByText(pill).className).toContain('shrink-[99]');
+    });
+  });
+
+  describe('a list row keeps its deadline pill whole', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
     });
 
     it('keeps the deadline pill of a list row whole, never shrunk', () => {
