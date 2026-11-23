@@ -120,8 +120,18 @@ export function ItemFormLine({
             onWaitAgain={() => setWaitOpen(true)}
             onStopWaiting={onStopWaiting}
           />
+          {waitFailed && (
+            <span role="alert" className="text-sm text-over-ink">
+              Wait for reply could not load. Reload Cockpit to try again.
+            </span>
+          )}
           {waitOpen && (
-            <WhateverTheQuestionDoes onFailure={() => setWaitOpen(false)}>
+            <WhateverTheQuestionDoes
+              onFailure={() => {
+                setWaitOpen(false);
+                setWaitFailed(true);
+              }}
+            >
               <Suspense fallback={null}>
                 <WaitPopover anchor={pill} onClose={() => setWaitOpen(false)} {...wait} />
               </Suspense>

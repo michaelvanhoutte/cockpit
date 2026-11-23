@@ -1587,6 +1587,7 @@ function TheForm({
    * is held for Save: written at once, as a row's is (issue 1953).
    */
   const [readWaitOpen, setReadWaitOpen] = useState(false);
+  const [readWaitFailed, setReadWaitFailed] = useState(false);
   const readPill = useRef<HTMLButtonElement>(null);
   const waitAtOnce = (days: number) => {
     send({ name: 'wait_for_reply', payload: { ...envelope(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).then(
@@ -2399,8 +2400,18 @@ function TheForm({
                             onWaitAgain={() => setReadWaitOpen(true)}
                             onStopWaiting={stopWaiting}
                           />
+                          {readWaitFailed && (
+                            <span role="alert" className="ml-2 self-center text-sm text-over-ink">
+                              Wait for reply could not load. Reload Cockpit to try again.
+                            </span>
+                          )}
                           {readWaitOpen && (
-                            <WhateverTheQuestionDoes onFailure={() => setReadWaitOpen(false)}>
+                            <WhateverTheQuestionDoes
+                              onFailure={() => {
+                                setReadWaitOpen(false);
+                                setReadWaitFailed(true);
+                              }}
+                            >
                               <Suspense fallback={null}>
                                 <WaitPopover
                                   anchor={readPill}

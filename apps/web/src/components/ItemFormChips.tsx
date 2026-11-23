@@ -46,7 +46,7 @@ export interface ItemFormChipsProps {
   onDueDate: (dueDate: string | null) => void;
   /** Opens the file picker. */
   onAttach: () => void;
-  /** *Wait for reply…* or *Wait again…*, one more chip, and what Waiting for reply on Status asks ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
+  /** *Wait for reply…* or *Wait again…*, one more chip, and the question of how long ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
   wait?: WaitChoice | undefined;
   /** *Stop waiting*, offered where the Item waits; absent otherwise (issue 1893). */
   onStopWaiting?: (() => void) | undefined;

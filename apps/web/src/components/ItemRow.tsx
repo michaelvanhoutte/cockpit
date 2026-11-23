@@ -34,7 +34,7 @@ import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { momentDayMonthLabel, momentWeekdayDayLabel } from '../dateFormat';
+import { momentDayMonthLabel } from '../dateFormat';
 import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { fieldWrites } from '../itemFieldCommands';
 import { runChipFor, sessionHrefFor } from '../agentRunChip';
@@ -457,6 +457,9 @@ export function ItemRow({
 
   /** Whether the *Wait for reply…* question is open, beside the row's ⋯ ("Set an Item Waiting for reply", issue 1463). */
   const [waitAsked, setWaitAsked] = useState(false);
+  /** That the question was asked from the *Waiting since* pill, beside which it opens and to which the focus returns. */
+  const [waitFromPill, setWaitFromPill] = useState(false);
+  const pill = useRef<HTMLButtonElement>(null);
   /**
    * Waiting for a reply, or waiting again: drawn at once, with no undo bar, as
    * starting work is. A refusal takes the pill and the due date back, and the
@@ -683,9 +686,15 @@ export function ItemRow({
   const waitingPill = waiting && item.waitingSince && (
     // The wait's control: *Wait again…* and *Stop waiting* open from it ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
     <WaitingPill
+      ref={pill}
+      disabled={selecting?.revealed === true}
       waitingSince={item.waitingSince}
-      className="shrink-0 rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft"
-      onWaitAgain={askToWait}
+      className="min-w-0 truncate rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft"
+      onWaitAgain={() => {
+        // The pill's menu takes the focus back itself, so no row menu has to be told to let it go.
+        setWaitFromPill(true);
+        setWaitAsked(true);
+      }}
       onStopWaiting={stopWaiting}
     />
   );
@@ -1106,10 +1115,11 @@ export function ItemRow({
           </M.Item>
         ),
       ),
-      // Status: one row showing where the item stands, a submenu offering all
-      // four, and the wait for a reply asked for or asked again ("Set an Item
-      // Waiting for reply", issue 1463). Choosing the state it is already in
-      // changes nothing; Waiting for reply asks how long, as the entry does.
+      // The wait for a reply asked for or asked again, then *Stop waiting*
+      // ("Set an Item Waiting for reply", issue 1463), and Status: one row
+      // showing where the item stands, a submenu of its statuses alone (the
+      // wait is no status, issue 1953). Choosing the state it is already in
+      // changes nothing.
       [
         // Email… or Reply… (issue 1708): one mailbox is used as it is; several
         // are asked between, the last used first. The draft opens in a tab the
@@ -1544,7 +1554,7 @@ export function ItemRow({
               </Suspense>
             )}
             <span
-              className="truncate"
+              className="min-w-[5rem] truncate"
               onPointerEnter={(event) =>
                 setLabelCutOff(
                   isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth),
@@ -1906,10 +1916,13 @@ export function ItemRow({
           >
             <Suspense fallback={null}>
               <WaitPopover
-                anchor={trigger}
+                anchor={waitFromPill ? pill : trigger}
                 workspaceId={workspaceId}
                 waitingSince={waiting ? item.waitingSince : null}
-                onClose={() => setWaitAsked(false)}
+                onClose={() => {
+                  setWaitAsked(false);
+                  setWaitFromPill(false);
+                }}
                 onWait={waitForReply}
               />
             </Suspense>

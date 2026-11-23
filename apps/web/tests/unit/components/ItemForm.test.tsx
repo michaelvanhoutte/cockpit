@@ -1245,7 +1245,7 @@ describe('Item editing', () => {
 
     /**
      * "Set an Item Waiting for reply, and wait again after chasing" (issue
-     * 1463): the form asks how long from its chip and its Status, shows the
+     * 1463): the form asks how long from its chip, ends the wait from its pill, shows the
      * status and the due date the wait gives, and writes them as one change by
      * its usual rule. The day arithmetic is the server's (`waiting-for-reply.test.ts`).
      */
@@ -1295,6 +1295,7 @@ describe('Item editing', () => {
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
         expect(sent().map((change) => change.name)).toEqual(['wait_for_reply', 'set_due_date']);
         expect(sent()[0]).toMatchObject({ payload: { days: 14 } });
+        expect(sent()[1]).toMatchObject({ payload: { dueDate: dueIn(1) } });
       });
 
       it('a status chosen beside a wait is sent beside it: the status leaves the wait alone', async () => {

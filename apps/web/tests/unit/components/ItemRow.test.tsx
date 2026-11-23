@@ -1923,6 +1923,30 @@ describe('Triage', () => {
       });
     });
 
+    it('the pill is unavailable while a selection is held', () => {
+      aRow({
+        item: waitingItem(),
+        selecting: { picked: false, revealed: true, held: true, onPickAlone: vi.fn(), onPick: vi.fn(), onEndSelection: vi.fn() },
+      });
+
+      expect(screen.getByRole('button', { name: /^Waiting since/ })).toBeDisabled();
+    });
+
+    it('Wait again… from the pill leaves the row’s menus returning the focus to their own control', async () => {
+      const user = userEvent.setup();
+      aRow({ item: waitingItem() });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Wait again…' }));
+      await screen.findByLabelText('Days to wait');
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await screen.findByRole('menuitem', { name: 'Wait again…' });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Item actions' })).toHaveFocus());
+    });
+
     it('Wait again… asks the existing question, and a choice waits again', async () => {
       const user = userEvent.setup();
       const { send } = aRow({ item: waitingItem() });
