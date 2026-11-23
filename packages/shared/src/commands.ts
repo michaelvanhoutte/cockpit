@@ -225,7 +225,7 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     columns: panelColumnsSchema.nullable().optional(),
     /** A Panel of items or a Filter; null is the list ("Board view: a Panel can only be a list", issue 1896). */
     view: panelViewSchema.nullable().optional(),
-    /** Where *New section* goes in an Item's description; null is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959). */
+    /** A Panel of items only. Where *New section* goes in an Item's description; null is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959). */
     newSectionsAt: panelNewSectionsAtSchema.nullable().optional(),
   })
   .refine(

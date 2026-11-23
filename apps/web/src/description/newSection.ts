@@ -20,8 +20,13 @@ export function insertNewSection(view: EditorView, place: NewSectionPlace, headi
   const lineUnder = schema.nodes.paragraph!.create();
   const holdsNothing = doc.childCount === 1 && doc.firstChild!.isTextblock && doc.firstChild!.content.size === 0;
 
-  const from = holdsNothing || place === 'top' ? 0 : doc.content.size;
-  const to = holdsNothing ? doc.content.size : from;
+  const isEmptyLine = (node: typeof doc.firstChild) => !!node && node.isTextblock && node.type === lineUnder.type && node.content.size === 0;
+  // An empty line already at the edge becomes the line under the heading, so no
+  // stray `<br />` is written between the heading and the text.
+  const reuseFirst = place === 'top' && !holdsNothing && isEmptyLine(doc.firstChild);
+  const reuseLast = place === 'bottom' && !holdsNothing && isEmptyLine(doc.lastChild);
+  const from = holdsNothing || place === 'top' ? 0 : reuseLast ? doc.content.size - doc.lastChild!.nodeSize : doc.content.size;
+  const to = holdsNothing ? doc.content.size : reuseLast ? doc.content.size : reuseFirst ? doc.firstChild!.nodeSize : from;
   const tr = state.tr.replaceWith(from, to, [headingNode, lineUnder]);
   // Inside the empty line: past the heading's opening and closing and the line's own opening.
   tr.setSelection(TextSelection.create(tr.doc, from + headingNode.nodeSize + 1));
