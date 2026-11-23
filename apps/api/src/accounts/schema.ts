@@ -404,16 +404,6 @@ export const dashboards = sqliteTable(
      * had to spend two migrations on.
      */
     deletedAt: text('deleted_at'),
-    /**
-     * How the Dashboard was laid out by the four icons in its bar, and where
-     * its divider was let go ("Brainstorming: give every Dashboard a whiteboard
-     * of its own", issue 1829). **Unused**: read and written by nothing since a
-     * whiteboard is a Panel ("Whiteboard Panels: the whiteboard is a pane every
-     * Dashboard carries…", issue 1917), kept one release for a release rolled
-     * back to, then dropped. No CHECK, which no unused column needs.
-     */
-    layoutView: text('layout_view'),
-    splitShare: real('split_share'),
   },
   (t) => [
     /**
@@ -1324,8 +1314,6 @@ export const itemChildren = sqliteTable(
  *
  * - **Belongs to its Panel** (`panel_id`), so moving the Panel to another
  *   Dashboard rewrites none of its rows, and deleting it hides them.
- * - **`dashboard_id` is unused**: optional with no rule, written and read by
- *   nothing, kept one release for a release rolled back to, then dropped.
  * - **Tombstoned**: *Delete box…* stamps it, the boxes inside it and their
  *   cards with one `deleted_at`, which is how its Undo finds them again.
  * - **`parent_box_id` points at no table**: a box moved into one drawn after it
@@ -1343,7 +1331,6 @@ export const boardBoxes = sqliteTable(
     panelId: text('panel_id')
       .notNull()
       .references(() => panels.id, { onDelete: 'restrict' }),
-    dashboardId: text('dashboard_id'),
     parentBoxId: text('parent_box_id'),
     label: text('label').notNull(),
     colour: text('colour'),
@@ -1374,7 +1361,7 @@ export const boardBoxes = sqliteTable(
  * is never on a whiteboard, so a card exists only for an Item filed on a live
  * Panel or inside a live Item, and the changes that would take that away take
  * its cards off in the same transaction (`board.ts`). `x` and `y` are relative
- * to its box, else to the board. `dashboard_id` is unused, as on a box.
+ * to its box, else to the board.
  *
  * Tombstoned: taking a card off, dismissing its Item or deleting its box stamps
  * `deleted_at`, and each Undo clears it again where the Item may still be placed.
@@ -1387,7 +1374,6 @@ export const boardCards = sqliteTable(
     panelId: text('panel_id')
       .notNull()
       .references(() => panels.id, { onDelete: 'restrict' }),
-    dashboardId: text('dashboard_id'),
     itemId: text('item_id')
       .notNull()
       .references(() => items.id, { onDelete: 'restrict' }),
@@ -1542,9 +1528,8 @@ export const itemLinks = sqliteTable(
  * A free line on one whiteboard Panel (*Draw line*, "Brainstorming: the
  * whiteboard can't show how Items connect", issue 1831): two points on the
  * board itself and an optional label, empty for none. It belongs to that
- * Panel's board alone (`panel_id`, issue 1917) and joins nothing; `dashboard_id`
- * is unused, as on a box. Tombstoned: *Remove line* stamps
- * `deleted_at`, and its Undo clears it.
+ * Panel's board alone (`panel_id`, issue 1917) and joins nothing. Tombstoned:
+ * *Remove line* stamps `deleted_at`, and its Undo clears it.
  */
 export const boardLines = sqliteTable(
   'board_lines',
@@ -1554,7 +1539,6 @@ export const boardLines = sqliteTable(
     panelId: text('panel_id')
       .notNull()
       .references(() => panels.id, { onDelete: 'restrict' }),
-    dashboardId: text('dashboard_id'),
     x1: real('x1').notNull(),
     y1: real('y1').notNull(),
     x2: real('x2').notNull(),

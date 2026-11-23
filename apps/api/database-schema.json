@@ -1874,15 +1874,6 @@
               "queriedAs": "panelId"
             },
             {
-              "name": "dashboard_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "dashboardId"
-            },
-            {
               "name": "parent_box_id",
               "type": "TEXT",
               "required": false,
@@ -2022,15 +2013,6 @@
               "queriedAs": "panelId"
             },
             {
-              "name": "dashboard_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "dashboardId"
-            },
-            {
               "name": "item_id",
               "type": "TEXT",
               "required": true,
@@ -2158,15 +2140,6 @@
                 "onDelete": "RESTRICT"
               },
               "queriedAs": "panelId"
-            },
-            {
-              "name": "dashboard_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "dashboardId"
             },
             {
               "name": "x1",
@@ -2949,24 +2922,6 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "position"
-            },
-            {
-              "name": "layout_view",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "layoutView"
-            },
-            {
-              "name": "split_share",
-              "type": "REAL",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "splitShare"
             }
           ],
           "indexes": [

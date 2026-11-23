@@ -210,6 +210,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANELS_WITHOUT_KIND_RULES,
     WHITEBOARDS_BELONG_TO_PANELS,
     TEXT_PANELS_DELETED,
+    WHITEBOARD_DASHBOARD_COLUMNS_DROPPED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2820,6 +2821,47 @@ function textPanelsDeleted(): Statement[] {
     { sql: `UPDATE panels SET deleted_at = ${NOW} WHERE kind = 'text' AND deleted_at IS NULL` },
   ];
 }
+
+/**
+ * The contract half of `0123-whiteboards-belong-to-panels` ("Whiteboard
+ * Panels: five columns stay behind once boards belong to Panels", issue 1919):
+ * `dashboard_id` on `board_cards`, `board_boxes` and `board_lines`, and
+ * `layout_view` and `split_share` on `dashboards`, read and written by nothing
+ * since "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…"
+ * (issue 1917).
+ *
+ * **A plain `DROP COLUMN` each, not a table rebuild.** SQLite refuses to drop a
+ * column carried by an index, a key, a foreign key or a CHECK, and none of the
+ * five is: `0123-whiteboards-belong-to-panels` rebuilt the three board tables
+ * with `dashboard_id` under no rule and moved their indexes onto `panel_id`,
+ * and `0114-whiteboards` added the two `dashboards` columns bare.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored** but the five columns'
+ *   values, which nothing reads; every row stays.
+ * - **If it stops halfway:** the five drops and the record that they ran commit
+ *   in one transaction (store.ts), so an interruption leaves all five columns,
+ *   and the next open runs it whole.
+ * - **Runs twice:** it cannot. Only an unrecorded change runs again, and an
+ *   unrecorded one left all five columns; SQLite has no `DROP COLUMN IF
+ *   EXISTS`, so that transaction is what makes a retry safe.
+ * - **Rows already breaking the rule:** none possible; no rule is added.
+ * - **Rolled back after it has run:** a release from issue 1917 on names none
+ *   of the five. One before it reads boards by Dashboard and fails, which is the
+ *   rollback floor `0123-whiteboards-belong-to-panels` already set.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so the columns come back with its rows and this drop runs again
+ *   the next time the account is opened.
+ */
+const WHITEBOARD_DASHBOARD_COLUMNS_DROPPED: Change = {
+  name: '0125-whiteboard-dashboard-columns-dropped',
+  statements: [
+    { sql: 'ALTER TABLE `board_cards` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `board_boxes` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `board_lines` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `dashboards` DROP COLUMN `layout_view`' },
+    { sql: 'ALTER TABLE `dashboards` DROP COLUMN `split_share`' },
+  ],
+};
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */
 export const GMAIL_RECONNECT_REASON = 'Gmail connects a new way now. Reconnect it to carry on.';
