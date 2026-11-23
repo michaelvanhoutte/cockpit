@@ -191,6 +191,10 @@ test.describe('Capture', () => {
       await expect(capturedLine(page, thought)).toBeVisible();
 
       const addToThis = page.getByRole('button', { name: 'Add to this' });
+      // The window scrolls its own contents once they outgrow a short screen, and
+      // they do where earlier walks left a second Workspace (its *Where* row
+      // adds a line): reached by that scroll is reached, so scroll to the foot first.
+      await addToThis.scrollIntoViewIfNeeded();
       await expect(addToThis).toBeInViewport();
       await expect(capturedLine(page, thought).getByRole('button', { name: 'Undo' })).toBeInViewport();
       await expectNoSidewaysScroll(page);

@@ -46,7 +46,7 @@ function stagesReadable(stored: string): Stage[] | null {
   }
 }
 
-/** The JSON `stage_lists.stages` holds: each stage's id and name, and `deleted` only where it is. */
+/** The JSON `stage_lists.stages` and `stage_lists.endings` hold: each one's id and name, and `deleted` only where it is. */
 export function stagesAsStored(stages: readonly Stage[]): string {
   return JSON.stringify(stages.map(({ id, name, deleted }) => (deleted ? { id, name, deleted: true } : { id, name })));
 }
@@ -60,7 +60,7 @@ export function stagesAsStored(stages: readonly Stage[]): string {
 export function listStageLists(db: Db, tenantId: string, workspaceId: string): StageList[] {
   return stageListsOf(db, tenantId, workspaceId)
     .all()
-    .map((row) => ({ id: row.id, stages: stagesFrom(row.stages) }));
+    .map((row) => ({ id: row.id, stages: stagesFrom(row.stages), endings: stagesFrom(row.endings) }));
 }
 
 /** A stage's name as a connected app is told it: a deleted stage keeps its name, marked, since its Items still sit in it; null where no list holds it. */
@@ -75,7 +75,7 @@ export function stageNameForApp(stageId: string, lists: readonly StageList[]): s
 /** The query `listStageLists` runs, on its own so a test can read its plan. */
 export function stageListsOf(db: Db, tenantId: string, workspaceId: string) {
   return db
-    .select({ id: stageLists.id, stages: stageLists.stages })
+    .select({ id: stageLists.id, stages: stageLists.stages, endings: stageLists.endings })
     .from(stageLists)
     .where(and(eq(stageLists.tenantId, tenantId), eq(stageLists.workspaceId, workspaceId)))
     .orderBy(asc(stageLists.createdAt), asc(stageLists.id));
@@ -153,7 +153,7 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
     }
     case 'own': {
       const held = db
-        .select({ workspaceId: stageLists.workspaceId, stages: stageLists.stages })
+        .select({ workspaceId: stageLists.workspaceId, stages: stageLists.stages, endings: stageLists.endings })
         .from(stageLists)
         .where(and(eq(stageLists.tenantId, tenantId), eq(stageLists.id, stages.listId)))
         .get();
@@ -164,16 +164,22 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
       // A list stored in a shape this release cannot read is left as it is, rather than written over without its stages' ids.
       if (before === null) throw new StagesRefusedError('Those stages were saved by a newer version of Cockpit, so this one can’t change them');
       const written = stagesAsStored(stagesAfterSave(before, stages.stages));
+      // Endings are saved as the steps are, but only when sent: a save without them leaves the column as it is.
+      const endingsBefore = held ? stagesReadable(held.endings) : [];
+      if (stages.endings !== undefined && endingsBefore === null) {
+        throw new StagesRefusedError('Those endings were saved by a newer version of Cockpit, so this one can’t change them');
+      }
+      const endingsWritten = stages.endings === undefined ? undefined : stagesAsStored(stagesAfterSave(endingsBefore ?? [], stages.endings));
       db.transaction((tx) => {
         // The whole list, over whatever is there: the later save stands, as a Panel's sort does.
         if (held) {
           tx.update(stageLists)
-            .set({ stages: written, updatedAt: cmd.issuedAt })
+            .set({ stages: written, ...(endingsWritten === undefined ? {} : { endings: endingsWritten }), updatedAt: cmd.issuedAt })
             .where(and(eq(stageLists.tenantId, tenantId), eq(stageLists.id, stages.listId)))
             .run();
         } else {
           tx.insert(stageLists)
-            .values({ id: stages.listId, tenantId, workspaceId: cmd.workspaceId, stages: written, createdAt: cmd.issuedAt, updatedAt: cmd.issuedAt })
+            .values({ id: stages.listId, tenantId, workspaceId: cmd.workspaceId, stages: written, endings: endingsWritten ?? '[]', createdAt: cmd.issuedAt, updatedAt: cmd.issuedAt })
             .run();
         }
         pointAt(tx, stages.listId);

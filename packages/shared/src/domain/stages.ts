@@ -32,16 +32,35 @@ export const stageSchema = z.object({
 });
 export type Stage = z.infer<typeof stageSchema>;
 
-/** A Workspace's stage list, its stages in board order. */
+/**
+ * A Workspace's stage list, its stages in board order and its endings (kinds of
+ * Done, "Endings: a Panel's stages have no endings to choose from", issue
+ * 1955) in the order they were given. An ending is a stage in shape and keeps
+ * its id as one does. `endings` is absent only from a copy of the Workspace
+ * saved before endings existed; read it through `liveEndings`.
+ */
 export const stageListSchema = z.object({
   id: z.string(),
   stages: z.array(stageSchema),
+  endings: z.array(stageSchema).optional(),
 });
 export type StageList = z.infer<typeof stageListSchema>;
 
 /** A stage as *Its own stages* sends it: a live one, in the order the list now has. */
 export const stageSentSchema = z.object({ id: z.uuid(), name: stageNameSchema });
 export type StageSent = z.infer<typeof stageSentSchema>;
+
+/**
+ * The endings *Its own stages* sends: live ones, in order, up to the same
+ * number and under the same rules as the stages, but possibly none.
+ */
+export const endingsSentSchema = z
+  .array(stageSentSchema)
+  .max(STAGES_AT_MOST)
+  .refine((endings) => new Set(endings.map((ending) => ending.id)).size === endings.length, {
+    message: 'an ending can only be in one place in the list',
+  })
+  .refine((endings) => clashingStageName(endings) === null, { message: 'two endings have the same name' });
 
 /**
  * What *Stages* in Panel settings says for one Panel: none (one In progress
@@ -67,6 +86,8 @@ export const panelStagesSchema = z.discriminatedUnion('use', [
         message: 'a stage can only be in one place in the list',
       })
       .refine((stages) => clashingStageName(stages) === null, { message: 'two stages have the same name' }),
+    /** Left out, the list's endings stay as they are, so a tab that knows none cannot mark them deleted. */
+    endings: endingsSentSchema.optional(),
   }),
   z.object({ use: z.literal('same'), panelId: z.uuid() }),
 ]);
@@ -86,4 +107,9 @@ export function clashingStageName(stages: readonly { name: string }[]): string |
 /** The stages a list holds live, in order. */
 export function liveStages(list: StageList): Stage[] {
   return list.stages.filter((stage) => !stage.deleted);
+}
+
+/** The endings a list holds live, in order. */
+export function liveEndings(list: StageList): Stage[] {
+  return (list.endings ?? []).filter((ending) => !ending.deleted);
 }

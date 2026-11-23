@@ -41,6 +41,29 @@ const listOf = (snapshot: WorkspaceSnapshot, panelId: string) => {
 
 describe('Panels', () => {
   describe('a Panel’s stages show the moment its settings are saved', () => {
+    it('draws the endings sent, keeping one left out marked deleted, and leaves the endings alone when none are sent', () => {
+      const withEndings = (): WorkspaceSnapshot => {
+        const snapshot = held();
+        snapshot.stageLists = [{ ...snapshot.stageLists![0]!, endings: [{ id: 'en-rejected', name: 'Rejected', deleted: false }] }];
+        return snapshot;
+      };
+      const send = (stages: PanelStages) =>
+        drawnAhead(withEndings(), {
+          name: 'set_panel_stages',
+          payload: { commandId: 'c-1', issuedAt: '2026-11-21T10:00:00.000Z', workspaceId: 'ws-work', panelId: 'jobs', stages },
+        });
+      const steps = [{ id: 'st-applied', name: 'Applied' }];
+
+      const added = send({ use: 'own', listId: 'list-jobs', stages: steps, endings: [{ id: 'en-withdrew', name: ' Withdrew ' }] });
+      const untouched = send({ use: 'own', listId: 'list-jobs', stages: steps });
+
+      expect(listOf(added, 'jobs')?.endings).toEqual([
+        { id: 'en-withdrew', name: 'Withdrew', deleted: false },
+        { id: 'en-rejected', name: 'Rejected', deleted: true },
+      ]);
+      expect(listOf(untouched, 'jobs')?.endings).toEqual([{ id: 'en-rejected', name: 'Rejected', deleted: false }]);
+    });
+
     it('shows a list of its own on the Panel, in the order saved', () => {
       const drawn = set('recruiters', { use: 'own', listId: 'list-new', stages: [{ id: 'st-a', name: 'Pitched' }, { id: 'st-b', name: 'Won' }] });
 

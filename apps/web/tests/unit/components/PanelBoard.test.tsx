@@ -1887,7 +1887,7 @@ describe('Panels', () => {
       await user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
       await user.click(screen.getByRole('tab', { name: 'Stages' }));
       await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
-      await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+      await user.click(screen.getByRole('button', { name: '+ Add step' }));
       await user.keyboard('Applied');
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -1938,7 +1938,7 @@ describe('Panels', () => {
           await user.click(screen.getByRole('radio', { name: 'Teal' }));
           await user.click(within(form).getByRole('tab', { name: 'Stages' }));
           await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
-          await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+          await user.click(screen.getByRole('button', { name: '+ Add step' }));
           await user.keyboard('Applied');
           await user.click(within(form).getByRole('tab', { name: 'Sort' }));
           await sortByTitle(user);
@@ -1999,7 +1999,7 @@ describe('Panels', () => {
       const { user } = showBoard();
       const form = await openSettings(user, 'Project Falcon', 'Stages');
       await user.click(within(form).getByRole('radio', { name: 'Its own stages' }));
-      await user.click(within(form).getByRole('button', { name: '+ Add a stage' }));
+      await user.click(within(form).getByRole('button', { name: '+ Add step' }));
 
       await user.click(within(form).getByRole('tab', { name: 'Inbox' }));
 

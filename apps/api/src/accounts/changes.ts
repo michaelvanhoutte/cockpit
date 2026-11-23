@@ -212,6 +212,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     TEXT_PANELS_DELETED,
     ACCOUNT_REPLY_DAYS,
     PANEL_NEW_SECTIONS_AT,
+    STAGE_LIST_ENDINGS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2833,6 +2834,27 @@ const ACCOUNT_REPLY_DAYS: Change = {
       sql: 'ALTER TABLE `account_follow_ups` ADD COLUMN `reply_days` integer CONSTRAINT "account_follow_ups_reply_days_is_in_range" CHECK(reply_days IS NULL OR reply_days BETWEEN 0 AND 365)',
     },
   ],
+};
+
+/**
+ * The endings a stage list holds beside its steps ("Endings: a Panel's stages
+ * have no endings to choose from", issue 1955): `stage_lists.endings`;
+ * `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   not null with the default `'[]'`, and no statement that reads or writes a
+ *   row. Every list reads as having no endings, which is what each had.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so endings are neither shown nor changed, and a list that release saves
+ *   keeps them for when the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const STAGE_LIST_ENDINGS: Change = {
+  name: '0127-stage-list-endings',
+  statements: [{ sql: "ALTER TABLE `stage_lists` ADD COLUMN `endings` text DEFAULT '[]' NOT NULL" }],
 };
 
 /** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
