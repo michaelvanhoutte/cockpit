@@ -501,6 +501,21 @@ describe('Item editing', () => {
       expect(changes.at(-1)).toBe(written);
     });
 
+    it.each([
+      { situation: 'first', place: 'top' as const, initial: '<br />\n\nFirst note\n', written: `## ${TODAY}\n\nCall\n\nFirst note\n` },
+      { situation: 'last', place: 'bottom' as const, initial: 'First note\n\n<br />\n', written: `First note\n\n## ${TODAY}\n\nCall\n` },
+    ])('puts the line under the heading where an empty line already is, $situation', async ({ place, initial, written }) => {
+      const changes: string[] = [];
+      render(aBox(initial, place, changes));
+      await screen.findByLabelText('Description');
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByRole('button', { name: '+ New section' }));
+      await user.keyboard('Call');
+
+      expect(changes.at(-1)).toBe(written);
+    });
+
     it('says where it will go', async () => {
       render(aBox('', 'top', []));
 

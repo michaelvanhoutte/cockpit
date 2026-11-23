@@ -21,8 +21,8 @@ export function insertNewSection(view: EditorView, place: NewSectionPlace, headi
   const holdsNothing = doc.childCount === 1 && doc.firstChild!.isTextblock && doc.firstChild!.content.size === 0;
 
   const isEmptyLine = (node: typeof doc.firstChild) => !!node && node.isTextblock && node.type === lineUnder.type && node.content.size === 0;
-  // An empty line already at the edge becomes the line under the heading, so no
-  // stray `<br />` is written between the heading and the text.
+  // An empty line already at the edge becomes the line under the heading, so a
+  // second one is not stacked beside it.
   const reuseFirst = place === 'top' && !holdsNothing && isEmptyLine(doc.firstChild);
   const reuseLast = place === 'bottom' && !holdsNothing && isEmptyLine(doc.lastChild);
   const from = holdsNothing || place === 'top' ? 0 : reuseLast ? doc.content.size - doc.lastChild!.nodeSize : doc.content.size;
