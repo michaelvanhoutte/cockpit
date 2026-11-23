@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { sharedStageChoices, stageChoicesOf, uuidv7, type Item } from '@cockpit/shared';
+import { REPLY_DAYS, sharedStageChoices, stageChoicesOf, uuidv7, type Item } from '@cockpit/shared';
 import { useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import {
@@ -20,6 +20,7 @@ import { barEntryFor, endSeveral, reopenSeveral, targetsOf, whatWasEnded } from 
 import { dueDateLabel } from '../dueDate';
 import { dropFromSelection, inShownOrder, keepWhileUnanswered, stopKeeping, useSelection } from '../selection';
 import { useUndo } from '../undo';
+import { deviceTimeZone } from '../deviceTimeZone';
 import { DeleteQuestion } from './DeleteQuestion';
 import { EditSeveralMenu } from './EditSeveralMenu';
 
@@ -154,6 +155,8 @@ export function useEditingSeveral({
     try {
       const { refused } = await stopWaitingSeveral(sending, {
         items: inShownOrder(scope, picked),
+        replyDays: data?.replyDays ?? REPLY_DAYS,
+        timeZone: deviceTimeZone() ?? 'UTC',
         onProgress: (at, of) => setSaving({ at, of }),
       });
       refuse(refused, saysWhatWasNot('changed', refused));

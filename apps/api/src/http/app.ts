@@ -2206,6 +2206,9 @@ const routes = app
   .openapi(commandRoute('set_follow_up_days'), async (c) =>
     c.json(await change(c, 'set_follow_up_days', c.req.valid('json')), 200),
   )
+  .openapi(commandRoute('set_reply_days'), async (c) =>
+    c.json(await change(c, 'set_reply_days', c.req.valid('json')), 200),
+  )
   /**
    * The account's Email to Cockpit address ("Get an Email to Cockpit address,
    * and receive mail at it", issue 1466): the register's row for a new random

@@ -426,9 +426,14 @@ describe('Selection', () => {
       const waiting = { waitingSince: '2026-10-01T09:00:00.000Z' };
       const items = [anItem('a', waiting), anItem('b'), anItem('c', { ...waiting, startedAt: '2026-10-02T09:00:00.000Z' })];
 
-      const { changed, refused } = await stopWaitingSeveral(sending, { items, onProgress: () => {} });
+      const { changed, refused } = await stopWaitingSeveral(sending, { items, replyDays: 2, timeZone: 'Europe/Brussels', onProgress: () => {} });
 
       expect(summary(sent)).toEqual(['stop_waiting:a', 'stop_waiting:c']);
+      // Each due the reply delay from today, counted on the device's calendar (issue 1952).
+      expect(sent.map(({ payload }) => [(payload as { replyDays?: number }).replyDays, (payload as { timeZone?: string }).timeZone])).toEqual([
+        [2, 'Europe/Brussels'],
+        [2, 'Europe/Brussels'],
+      ]);
       expect(changed.map((c) => c.item.id)).toEqual(['a', 'c']);
       expect(refused).toEqual([]);
     });
@@ -439,6 +444,8 @@ describe('Selection', () => {
 
       const { changed, refused } = await stopWaitingSeveral(sending, {
         items: [anItem('a', waiting), anItem('b', waiting)],
+        replyDays: 1,
+        timeZone: 'UTC',
         onProgress: () => {},
       });
 

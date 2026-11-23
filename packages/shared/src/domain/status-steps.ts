@@ -23,7 +23,7 @@ export type StatusStep =
   | { name: 'set_done'; done: boolean }
   | { name: 'set_started'; started: boolean; stage?: string | null }
   | { name: 'wait_for_reply'; days: number }
-  | { name: 'stop_waiting' };
+  | { name: 'stop_waiting'; replyDays?: number };
 
 /**
  * What a step leaves the Item as. `set_done` never touches the start time,
@@ -73,9 +73,14 @@ export function statusSteps(from: StatusState, to: ItemStatus, stage?: string | 
   ];
 }
 
-/** *Stop waiting*: the wait ended and nothing else touched; nothing for an Item not waiting. A finished Item has nothing to stop, its wait being out of sight. */
-export function stopWaitingSteps(from: StatusState): StatusStep[] {
-  return from.waiting && from.status !== 'done' ? [{ name: 'stop_waiting' }] : [];
+/**
+ * *Stop waiting*: the wait ended and the status untouched, the Item due `replyDays` after today where given ("Waiting for
+ * reply: ending a wait… leaves the wrong due date", issue 1952); nothing for an Item not waiting. A finished Item has
+ * nothing to stop, its wait being out of sight.
+ */
+export function stopWaitingSteps(from: StatusState, replyDays?: number): StatusStep[] {
+  if (!from.waiting || from.status === 'done') return [];
+  return [replyDays === undefined ? { name: 'stop_waiting' } : { name: 'stop_waiting', replyDays }];
 }
 
 /** *Wait for reply…* or *Wait again…*: a finished Item reopened first, then one wait of `days`. */

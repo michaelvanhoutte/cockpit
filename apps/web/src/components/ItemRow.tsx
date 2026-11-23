@@ -34,6 +34,7 @@ import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
+import { replyDaysHeld } from '../replyDays';
 import { momentDayMonthLabel } from '../dateFormat';
 import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { fieldWrites } from '../itemFieldCommands';
@@ -485,10 +486,13 @@ export function ItemRow({
       (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” ${notDone}. ${whyNotDone(failure)}` }),
     );
   };
-  /** *Stop waiting*: drawn at once, with no undo bar, as *Wait for reply…* is; a refusal takes the pill back and the bar says why. */
+  /**
+   * *Stop waiting*: drawn at once, due the reply delay from today (issue 1952), with no undo bar, as *Wait for reply…*
+   * is; a refusal takes the pill and the old due date back and the bar says why.
+   */
   const stopWaiting = () => {
-    send({ name: 'stop_waiting', payload: envelope() }).catch((failure: unknown) =>
-      offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
+    send({ name: 'stop_waiting', payload: { ...envelope(), replyDays: replyDaysHeld(queryClient, workspaceId), timeZone: deviceTimeZone() ?? 'UTC' } }).catch(
+      (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
     );
   };
   const askToWait = () => {

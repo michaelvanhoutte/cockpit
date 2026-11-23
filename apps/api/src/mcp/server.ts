@@ -450,10 +450,12 @@ async function update(
     removals = found.remove;
   }
 
-  // A wait counts its days on the calendar of the account's latest capture, so
-  // the zones are read only where a wait is asked for.
-  const timeZone =
-    read.fields.wait !== undefined ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
+  // A wait, and the end of one, count their days on the calendar of the
+  // account's latest capture, so the zones are read only where either is asked
+  // for; ending one reads the account's reply delay too (issue 1952).
+  const countsDays = read.fields.wait !== undefined || read.fields.stopWaiting === true;
+  const timeZone = countsDays ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
+  const replyDays = read.fields.stopWaiting ? await account.replyDays() : undefined;
   // Every check is behind us: the bytes go into R2 now, and are recorded in the store call below. `now` is taken after, so the commands are stamped when they are sent and not before an upload that takes seconds.
   const stored = await putFiles(env, accountName, item.id, read.fields.files?.add ?? []);
   const now = new Date();
@@ -468,6 +470,7 @@ async function update(
       add: stored,
     },
     stage,
+    replyDays,
   );
 
   const title = item.title.trim() || UNTITLED;

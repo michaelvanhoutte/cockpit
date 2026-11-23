@@ -135,6 +135,7 @@ function snapshotOf(now: World): WorkspaceSnapshot {
     attachments: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: now.filings,
     agentRuns: [],

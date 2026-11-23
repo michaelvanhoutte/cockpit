@@ -78,6 +78,8 @@ const READING = aPanel('reading', 'To read');
 interface World {
   items: Item[];
   filings: Filing[];
+  /** The days to answer a reply the account chose (issue 1952); 1 where absent. */
+  replyDays?: number;
   inbox?: Item[];
   runs?: AgentRun[];
   /** Each Panel's stage list, by Panel id, and the lists themselves (issue 1895). */
@@ -105,6 +107,7 @@ function snapshotOf(now: World): WorkspaceSnapshot {
     attachments: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: now.replyDays ?? 1,
     duplicates: [],
     filings: now.filings,
     agentRuns: now.runs ?? [],
@@ -281,9 +284,9 @@ describe('Selection', () => {
   });
 
   describe('Stop waiting ends the wait on the picked Items that have one, and only those', () => {
-    it('sends one stop for each waiting Item, keeps the selection, and leaves the status alone', async () => {
+    it('sends one stop for each waiting Item, with the reply delay and the device’s zone, keeps the selection, and leaves the status alone', async () => {
       const waiting = { waitingSince: '2026-08-31T08:00:00.000Z' };
-      const user = show({ ...TWO_PANELS, items: [{ ...BART, ...waiting }, RENEW, { ...CHASE, ...waiting, startedAt: '2026-08-30T08:00:00.000Z' }] });
+      const user = show({ ...TWO_PANELS, replyDays: 2, items: [{ ...BART, ...waiting }, RENEW, { ...CHASE, ...waiting, startedAt: '2026-08-30T08:00:00.000Z' }] });
       await tick(user, BART.title);
       await tick(user, RENEW.title);
       await tick(user, CHASE.title);
@@ -295,6 +298,10 @@ describe('Selection', () => {
       expect(sent.map((c) => [c.name, (c.payload as { itemId: string }).itemId])).toEqual([
         ['stop_waiting', BART.id],
         ['stop_waiting', CHASE.id],
+      ]);
+      expect(sent.map((c) => c.payload)).toEqual([
+        expect.objectContaining({ replyDays: 2, timeZone: expect.any(String) }),
+        expect.objectContaining({ replyDays: 2, timeZone: expect.any(String) }),
       ]);
     });
   });

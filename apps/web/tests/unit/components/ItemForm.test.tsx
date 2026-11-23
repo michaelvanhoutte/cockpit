@@ -97,6 +97,7 @@ const held = vi.hoisted(() => ({
   agentRuns: [] as { id: string; itemId: string }[],
   itemFormPresentation: 'centered' as 'centered' | 'docked',
   followUpDays: 3,
+  replyDays: 1,
   send: vi.fn(() => Promise.resolve({ ok: true as const, applied: true })),
   close: vi.fn(),
   open: vi.fn(),
@@ -282,6 +283,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         agentRuns: held.agentRuns,
         itemFormPresentation: held.itemFormPresentation,
         followUpDays: held.followUpDays,
+        replyDays: held.replyDays,
         stageLists: held.stageLists,
         // What the Workspace calls each source (issue 927).
         sourceNames: { teams: 'Microsoft Teams', gmail: 'Gmail', twilio: 'Text message', ...held.alsoNamed },
@@ -483,6 +485,7 @@ beforeEach(() => {
   held.children = [];
   held.whiteboards = undefined;
   held.stageLists = [];
+  held.replyDays = 1;
   held.navigate.mockClear();
   held.duplicates = [];
   held.attachments = [];
@@ -1313,19 +1316,32 @@ describe('Item editing', () => {
       it.each([
         { situation: 'centred, not docked', presentation: 'centered' },
         { situation: 'docked', presentation: 'docked' },
-      ] as const)('Stop waiting from the pill ends the wait at once and nothing else, $situation', async ({ presentation }) => {
+      ] as const)('Stop waiting from the pill ends the wait at once, due the reply delay from today, its status kept, $situation', async ({ presentation }) => {
         held.itemFormPresentation = presentation;
+        held.replyDays = 2;
         const user = await theForm(anItem({ startedAt: '2026-09-01T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
         expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
 
         await fromThePill(user, 'Stop waiting');
 
         await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
-        expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id } });
+        expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id, replyDays: 2, timeZone: expect.any(String) } });
+        expect(screen.getByLabelText('Due date')).toHaveValue(dueIn(2));
         expect(statusChip()).toHaveTextContent('In progress');
         expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
         // The chip is back where the pill was.
         expect(within(theLine()).getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+      });
+
+      it('puts the wait and the old due date back when Stop waiting is refused', async () => {
+        held.send.mockImplementation(() => Promise.reject(new Error('That item is locked.')));
+        const user = await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
+
+        await fromThePill(user, 'Stop waiting');
+
+        expect(await screen.findByText('That item is locked.')).toBeVisible();
+        expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
+        expect(screen.getByLabelText('Due date')).toHaveValue('2026-09-04');
       });
 
       it('shows the pill and no Wait for reply… chip while the Item waits, and the chip and no pill otherwise', async () => {
@@ -1442,13 +1458,15 @@ describe('Item editing', () => {
         });
       });
 
-      it('the read-only page, with no Edit tapped, ends the wait from the pill, written at once', async () => {
+      it('the read-only page, with no Edit tapped, ends the wait from the pill, written at once with the reply delay and the device’s zone', async () => {
+        held.replyDays = 4;
         await atWidth(390, async () => {
           const user = await thePhonePage(anItem(waiting));
 
           await fromThePill(user, 'Stop waiting');
 
           await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
+          expect(sent()[0]).toMatchObject({ payload: { replyDays: 4, timeZone: expect.any(String) } });
           expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
         });
       });

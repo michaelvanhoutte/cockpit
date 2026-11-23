@@ -18,6 +18,12 @@ const held = vi.hoisted(() => ({
   read: null as unknown as ReturnType<typeof vi.fn>,
   /** What the undo bar is asked to say. */
   offer: null as unknown as ReturnType<typeof vi.fn>,
+  /** The numbers this tab has chosen and the server not yet read back, drawn over the held copy. */
+  drawn: {} as { followUpDays?: number; replyDays?: number },
+}));
+
+vi.mock('../../../src/api/changes', () => ({
+  changes: { drawnOver: (snapshot: object) => ({ ...snapshot, ...held.drawn }) },
 }));
 
 vi.mock('../../../src/api/queries', () => ({
@@ -38,10 +44,10 @@ let closeSettings: () => void;
  * `followUpDays` where it says: with `copyHeld` false the tab holds none, and
  * with `pageHoldsIt` false Settings was opened where no Workspace is open.
  */
-function open(followUpDays: number | undefined, { copyHeld = true, pageHoldsIt = true } = {}) {
+function open(followUpDays: number | undefined, { copyHeld = true, pageHoldsIt = true, replyDays = undefined as number | undefined } = {}) {
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Saved on the device a day ago, as a copy restored on opening the app is.
-  if (copyHeld) queries.setQueryData(['snapshot', 'ws-1'], { followUpDays }, { updatedAt: TODAY.getTime() - 86_400_000 });
+  if (copyHeld) queries.setQueryData(['snapshot', 'ws-1'], { followUpDays, replyDays }, { updatedAt: TODAY.getTime() - 86_400_000 });
   const { unmount } = render(
     <QueryClientProvider client={queries}>
       <ManageFollowUps workspaceId="ws-1" pageHoldsIt={pageHoldsIt} />
@@ -61,6 +67,7 @@ beforeEach(() => {
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
   held.read = vi.fn(() => new Promise<never>(() => {}));
   held.offer = vi.fn();
+  held.drawn = {};
 });
 
 afterEach(() => {
@@ -198,6 +205,72 @@ describe('Settings', () => {
       await waitFor(() =>
         expect(held.offer).toHaveBeenCalledWith({ what: 'Waiting 5 days for a reply was not saved. You are offline.' }),
       );
+    });
+  });
+
+  // "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+  describe('Follow-ups shows the days to answer a reply under the wait, and saves a whole number from 0 to 365 as the wait is saved', () => {
+    const replyBox = () => screen.getByRole('spinbutton', { name: 'Days to answer a reply' });
+    const sentReplies = () =>
+      held.send.mock.calls
+        .map(([change]) => change as { name: string; payload: { days: number } })
+        .filter((change) => change.name === 'set_reply_days')
+        .map((change) => change.payload.days);
+
+    it.each([
+      { situation: 'the days the account chose', replyDays: 2, shown: 2 },
+      { situation: '1, where the account has not chosen', replyDays: undefined, shown: 1 },
+    ])('shows $situation, after the wait’s line', ({ replyDays, shown }) => {
+      const panel = open(3, { replyDays });
+
+      expect(replyBox()).toHaveValue(shown);
+      expect(panel.getByText('Answer a reply within')).toBeVisible();
+      expect(box().compareDocumentPosition(replyBox()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows the number just chosen when Settings is opened again before it is read back', () => {
+      held.drawn = { replyDays: 5, followUpDays: 9 };
+      open(3, { replyDays: 1 });
+
+      expect(replyBox()).toHaveValue(5);
+      expect(box()).toHaveValue(9);
+    });
+
+    it('saves 0, today, on Enter, for the whole account', async () => {
+      const user = userEvent.setup();
+      open(3, { replyDays: 1 });
+
+      await user.clear(replyBox());
+      await user.type(replyBox(), '0{Enter}');
+
+      expect(held.send).toHaveBeenCalledWith({
+        name: 'set_reply_days',
+        payload: expect.objectContaining({ workspaceId: ACCOUNT_WIDE, days: 0 }),
+      });
+    });
+
+    it.each(['400', '-1', '1.5', ''])('refuses “%s” beside the box on leaving it, and saves nothing', async (typed) => {
+      const user = userEvent.setup();
+      const panel = open(3, { replyDays: 1 });
+
+      await user.clear(replyBox());
+      if (typed) await user.type(replyBox(), typed);
+      await user.tab();
+
+      expect(panel.getByRole('alert')).toHaveTextContent('Use a whole number from 0 to 365.');
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('saves what the box holds when Settings closes before the box is left', async () => {
+      const user = userEvent.setup();
+      open(3, { replyDays: 1 });
+
+      await user.clear(replyBox());
+      await user.type(replyBox(), '3');
+      closeSettings();
+
+      expect(sentReplies()).toEqual([3]);
+      expect(sentDays()).toEqual([3]);
     });
   });
 });

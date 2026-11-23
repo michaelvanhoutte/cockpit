@@ -26,6 +26,7 @@ import {
   type StopWaitingCommand,
   type WaitForReplyCommand,
 } from '@cockpit/shared';
+import { captureDay } from './capture-day.js';
 import { dueDateIsTheConnections } from './due-in-days.js';
 
 /**
@@ -243,8 +244,13 @@ export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null
 
 /**
  * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
- * progress", issue 1893): the wait ends and nothing else changes - not the
- * status, the start or the due date.
+ * progress", issue 1893): the wait ends, and the status and the start stay.
+ *
+ * **Due `replyDays` after `today` where the change carries them** ("Waiting for
+ * reply: ending a wait… leaves the wrong due date", issue 1952), today being
+ * the day it was issued on, on the calendar of its time zone; the old due date is replaced
+ * and stamped as the person's own, as `applyWaitForReply` stamps it. **Without
+ * them the due date stays**: the undo of a wait puts its own back after this.
  *
  * **Null, nothing to write, for an Item that is not waiting**, which is also
  * what makes the command sent twice one change: the second finds no wait. Stale
@@ -253,7 +259,18 @@ export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null
 export function applyStopWaiting(item: Item, cmd: StopWaitingCommand): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
   if (item.waitingSince === null) return null;
-  return { ...item, waitingSince: null, updatedAt: cmd.issuedAt };
+  const ended = { ...item, waitingSince: null, updatedAt: cmd.issuedAt };
+  // A zone this runtime cannot read counts from the UTC day, so ending a wait never fails over the date it gives.
+  // (A connected app's wait, `waitTimeZone`, tries the account's recent capture zones first; this has only the one sent.)
+  const today =
+    cmd.timeZone === undefined ? null : (captureDay(cmd.issuedAt, cmd.timeZone) ?? captureDay(cmd.issuedAt, 'UTC'))?.date ?? null;
+  if (cmd.replyDays === undefined || today === null) return ended;
+  return {
+    ...ended,
+    dueDate: daysOnFrom(today, cmd.replyDays),
+    dueDateSetAt: cmd.issuedAt,
+    dueDateChosenAt: item.dueDateChosenAt ?? cmd.issuedAt,
+  };
 }
 
 /**

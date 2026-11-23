@@ -1,3 +1,4 @@
+import { ACCOUNT_WIDE } from '@cockpit/shared';
 import type { CommandPayload, CommandResult, WorkspaceList, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { DRAWN_AHEAD, WORKSPACE_LIST_CHANGES, drawnOver, listDrawnOver, type Drawn, type Requested } from './drawnAhead';
@@ -111,8 +112,10 @@ export interface ChangeQueue {
    * read holds (`workspaceSnapshotSchema`): one begun before an answer still
    * holds the change when its stamp is no later, so the change stops being drawn
    * then too, instead of waiting for a read that need not be made.
+   * `ofAWorkspace` says the read is a Workspace's own snapshot, which alone
+   * also covers an account-wide change, since every Workspace carries it.
    */
-  readLanded(scope: string | null, startedAt: number, upTo?: string): void;
+  readLanded(scope: string | null, startedAt: number, upTo?: string, ofAWorkspace?: boolean): void;
   /**
    * The captures the outbox holds and the Inbox is to draw, oldest first: any
    * new one is drawn, and any not yet landed that is no longer here (refused,
@@ -395,13 +398,17 @@ export function createChangeQueue(options: {
     beingAdded,
     afterAdding: (workspaceId) => until(() => !adding(workspaceId)),
     readStarted: () => ++tick,
-    readLanded(scope, startedAt, upTo) {
+    readLanded(scope, startedAt, upTo, ofAWorkspace = false) {
       const scopeOf = (entry: Entry) =>
         entry.scope ?? (WORKSPACE_LIST_CHANGES.has(entry.change.name) ? null : (entry.change.payload as { workspaceId: string }).workspaceId);
       const covered = entries.filter(
         (entry) =>
           entry.state === 'answered' &&
-          (scopeOf(entry) === scope || (scope !== null && entry.alsoDrawnOn?.includes(scope) === true)) &&
+          (scopeOf(entry) === scope ||
+            (scope !== null && entry.alsoDrawnOn?.includes(scope) === true) ||
+            // An account-wide change is in every Workspace's read, so a read of any of them covers it - and no
+            // other read, such as a window's own list, does.
+            (ofAWorkspace && scopeOf(entry) === ACCOUNT_WIDE)) &&
           (entry.answeredAt < startedAt || (entry.stamp !== undefined && upTo !== undefined && upTo >= entry.stamp)),
       );
       const ended = covered.filter((entry) => {

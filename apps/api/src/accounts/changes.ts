@@ -210,6 +210,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANELS_WITHOUT_KIND_RULES,
     WHITEBOARDS_BELONG_TO_PANELS,
     TEXT_PANELS_DELETED,
+    ACCOUNT_REPLY_DAYS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2801,6 +2802,36 @@ const WHITEBOARDS_BELONG_TO_PANELS: Change = {
 const TEXT_PANELS_DELETED: Change = {
   name: '0124-text-panels-deleted',
   statements: textPanelsDeleted(),
+};
+
+/**
+ * How many days after today a reply makes an Item due ("Waiting for reply:
+ * ending a wait, or their reply in a followed conversation, leaves the wrong
+ * due date", issue 1952): `account_follow_ups.reply_days`; `schema.ts` says
+ * what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ * - **If it stops halfway:** it cannot; one statement, committed with its
+ *   record in one transaction, so the account has the column or answers as
+ *   before.
+ * - **Runs twice:** once recorded it never runs again; one that failed is not
+ *   recorded, finds no column on the next open and adds it.
+ * - **Rows that break the new rule:** none can; every existing row gets null,
+ *   which the rule allows and which reads as 1.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a reply is due today again there, and a number chosen is unread until
+ *   the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ACCOUNT_REPLY_DAYS: Change = {
+  name: '0125-account-reply-days',
+  statements: [
+    {
+      sql: 'ALTER TABLE `account_follow_ups` ADD COLUMN `reply_days` integer CONSTRAINT "account_follow_ups_reply_days_is_in_range" CHECK(reply_days IS NULL OR reply_days BETWEEN 0 AND 365)',
+    },
+  ],
 };
 
 /** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
