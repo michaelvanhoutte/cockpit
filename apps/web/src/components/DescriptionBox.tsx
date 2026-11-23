@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   LazyRichDescription,
   NewerVersionIfStale,
@@ -26,6 +26,8 @@ import { safeHref } from '../description/safeHref';
 
 /** Which of the two views is being shown, and why. */
 type View = 'formatted' | 'source';
+
+const ExpandedNotebook = lazy(() => import('./ExpandedNotebook'));
 
 export interface DescriptionBoxProps {
   value: string;
@@ -58,6 +60,16 @@ export interface DescriptionBoxProps {
   onReadingTap?: () => void;
   /** Puts the cursor in the editor as soon as it is built. */
   focusWhenReady?: boolean;
+  /** Offers *New section* on the toolbar, and where it goes (`RichDescription`). */
+  newSection?: { place: 'top' | 'bottom'; heading: () => string } | undefined;
+  /**
+   * What the expanded view draws above the text, which is also what offers
+   * *Expand* at all: the Item's title and status, as a form at a desk shows
+   * them. A phone is never offered it.
+   */
+  expandable?: { title: string; status: string } | undefined;
+  /** A narrow form (docked): the Sections outline is a menu above the text, as on a phone, not a column beside it. */
+  compact?: boolean;
 }
 
 export function DescriptionBox({
@@ -70,6 +82,9 @@ export function DescriptionBox({
   reading = false,
   onReadingTap,
   focusWhenReady = false,
+  newSection,
+  expandable,
+  compact = false,
 }: DescriptionBoxProps) {
   const [view, setView] = useState<View>('formatted');
   const [failed, setFailed] = useState(false);
@@ -93,6 +108,24 @@ export function DescriptionBox({
     setGeneration((was) => was + 1);
   }, [resetKey]);
 
+  /**
+   * The description drawn as the whole window (issue 1960). The form's own
+   * editor is taken down meanwhile and rebuilt from the text on the way back,
+   * which is `onChange`'s latest word, so what was typed there is the form's
+   * own unsaved edit.
+   */
+  const [expanded, setExpanded] = useState(false);
+  const canExpand = !!expandable && !onAPage && !reading;
+  const goBack = () => {
+    setExpanded(false);
+    setGeneration((was) => was + 1);
+  };
+  // A window narrowed to a phone, or a form docked, takes the full-window view down for good.
+  useEffect(() => {
+    if (expanded && !canExpand) setExpanded(false);
+  }, [expanded, canExpand]);
+  const isExpanded = expanded && canExpand && view === 'formatted' && !failed;
+
   const showing: View = failed && !reading ? 'source' : view;
 
   /** A tap in the read view: a link opens in a new tab, anything else is the way into editing. */
@@ -100,6 +133,8 @@ export function DescriptionBox({
     const target = event.target as HTMLElement;
     // The note about formatting has its own button, which is not a tap on the text.
     if (target.closest('[role=alert]')) return;
+    // So has the Sections menu, which only moves around the text.
+    if (target.closest('[data-outline]')) return;
     const link = target.closest('a[href]');
     event.preventDefault();
     event.stopPropagation();
@@ -145,6 +180,31 @@ export function DescriptionBox({
 
       {reading && failed ? (
         plain
+      ) : isExpanded ? (
+        <>
+          <p className="mt-1 text-xs font-normal normal-case tracking-normal text-ink-faint">
+            The description is open in the full window.
+          </p>
+          <Suspense fallback={null}>
+            <ExpandedNotebook onBack={goBack}>
+              <WhateverTheEditorDoes onFailure={() => setFailed(true)}>
+                <Suspense fallback={<Arriving value={value} />}>
+                  <LazyRichDescription
+                    initial={value}
+                    onChange={onChange}
+                    editable={editable}
+                    uploadImage={uploadImage}
+                    focusWhenReady
+                    newSection={newSection}
+                    outline="column"
+                    expandedAs={{ ...expandable!, onBack: goBack }}
+                    fill
+                  />
+                </Suspense>
+              </WhateverTheEditorDoes>
+            </ExpandedNotebook>
+          </Suspense>
+        </>
       ) : showing === 'source' ? (
         <textarea
           aria-label="Description"
@@ -194,6 +254,9 @@ export function DescriptionBox({
                 uploadImage={uploadImage}
                 endOfToolbar={onAPage ? toggle : undefined}
                 focusWhenReady={focusWhenReady}
+                newSection={newSection}
+                outline={onAPage || compact ? 'menu' : 'column'}
+                onExpand={canExpand ? () => setExpanded(true) : undefined}
                 reading={reading}
                 fill
               />

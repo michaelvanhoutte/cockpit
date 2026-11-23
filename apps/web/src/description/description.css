@@ -146,3 +146,13 @@
   font-size: 0.9em;
   color: var(--color-ink-soft);
 }
+
+/* A heading the outline scrolls to stops short of the edge, so it is not read from under it. */
+.description-prose h1,
+.description-prose h2,
+.description-prose h3,
+.description-prose h4,
+.description-prose h5,
+.description-prose h6 {
+  scroll-margin-top: 0.5rem;
+}

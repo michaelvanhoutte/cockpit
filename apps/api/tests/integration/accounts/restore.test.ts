@@ -503,13 +503,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0126-stage-list-endings` adds `stage_lists.endings`; the guest's demonstration adds rows only, and only to the guest.
+    // `0127-stage-list-endings` adds `stage_lists.endings`; the guest's demonstration adds rows only, and only to the guest.
     stage_lists: ['endings'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0126-stage-list-endings` drops none; the guest's demonstration adds rows only.
+    // `0127-stage-list-endings` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -670,8 +670,9 @@ describe('Backup', () => {
       expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS),
-        tables: { ...taken.tables, panels: taken.tables.panels!.map(kindAsBefore) },
+        // `0126-panel-new-sections-at` came after the rebuild, so a backup from before it has neither the record nor the column.
+        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS && name !== '0126-panel-new-sections-at'),
+        tables: { ...taken.tables, panels: taken.tables.panels!.map(({ new_sections_at: _at, ...row }) => kindAsBefore(row)) },
       };
 
       // Over the account as it stands, which the restore drops whole first.

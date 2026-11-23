@@ -22,6 +22,8 @@ import { $prose, callCommand } from '@milkdown/utils';
 import { keymap } from '@milkdown/prose/keymap';
 import { Plugin, PluginKey } from '@milkdown/prose/state';
 import type { EditorView } from '@milkdown/prose/view';
+import { insertNewSection, type NewSectionPlace } from './newSection';
+import { currentSection, outlineOf, type OutlineEntry } from './outline';
 import { SHOWN, imagesFromTheDevice, putImages, type UploadImage } from './images';
 import { safeHref } from './safeHref';
 import { descriptionSyntax } from './syntax';
@@ -101,6 +103,27 @@ export interface RichDescriptionProps {
   reading?: boolean;
   /** Puts the cursor in the text as soon as the editor is built, for a tap that asked to write there. */
   focusWhenReady?: boolean;
+  /**
+   * What offers *New section* ("Description notebook: today's notes need a
+   * heading typed by hand", issue 1959): where the heading goes, and the words
+   * it carries, asked for when the button is pressed so a form left open past
+   * midnight dates it by the day it is pressed.
+   */
+  newSection?: { place: NewSectionPlace; heading: () => string } | undefined;
+  /**
+   * Lists the description's headings once there are two ("Description
+   * notebook: a long description has no room to write and no way to jump
+   * between sections", issue 1960): `column` beside the text, `menu` above it.
+   */
+  outline?: 'column' | 'menu' | undefined;
+  /** Offers *Expand* at the end of the toolbar, which the caller answers by drawing `expandedAs` in the window. */
+  onExpand?: (() => void) | undefined;
+  /**
+   * Drawn as the whole window rather than in a form: the Item's title and
+   * status ahead of the toolbar, *Back to form* at its end, and the text a
+   * centred column with the outline beside it.
+   */
+  expandedAs?: { title: string; status: string; onBack: () => void } | undefined;
 }
 
 /**
@@ -127,6 +150,10 @@ export default function RichDescription({
   endOfToolbar,
   reading = false,
   focusWhenReady = false,
+  newSection,
+  outline,
+  onExpand,
+  expandedAs,
 }: RichDescriptionProps) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
@@ -138,6 +165,21 @@ export default function RichDescription({
   // controls that quietly do nothing for as long as the build takes.
   const [ready, setReady] = useState(false);
   const [asking, setAsking] = useState<Asking | null>(null);
+  /** The headings the outline lists, kept as the document changes. */
+  const [headings, setHeadings] = useState<OutlineEntry[]>([]);
+  /** Which of them is in view, and the one a click chose while the page is still moving to it. */
+  const [current, setCurrent] = useState(0);
+  const chosen = useRef<number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const headingsRead = useRef((_doc: Parameters<typeof outlineOf>[0]) => {});
+  headingsRead.current = (doc) => {
+    const next = outlineOf(doc);
+    setHeadings((was) =>
+      was.length === next.length && was.every((e, i) => e.text === next[i]!.text && e.level === next[i]!.level && e.depth === next[i]!.depth && e.pos === next[i]!.pos)
+        ? was
+        : next,
+    );
+  };
 
   /**
    * The current handlers, reached from an editor that is built once. Rebuilding
@@ -202,10 +244,12 @@ export default function RichDescription({
               // touching nothing, pressing Save, and rewriting the description.
               view: (view) => {
                 let last = view.state.doc;
+                headingsRead.current(last);
                 return {
                   update: (updated) => {
                     if (last.eq(updated.state.doc)) return;
                     last = updated.state.doc;
+                    headingsRead.current(last);
                     changed.current(ctx.get(serializerCtx)(updated.state.doc));
                   },
                 };
@@ -330,6 +374,58 @@ export default function RichDescription({
     return () => window.removeEventListener('keydown', giveUpTheAddress, true);
   }, [asking]);
 
+  const shown = outline && headings.length >= 2 ? headings : null;
+
+  /** The heading in view, worked out from where each is drawn whenever anything scrolls. */
+  useEffect(() => {
+    if (!shown || !ready) return;
+    const measure = () => {
+      editor.current?.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const scroller = scrollerOf(host.current);
+        const line = (scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top) + READING_LINE_PX;
+        const tops = shown.map(({ pos }) => {
+          const drawn = view.nodeDOM(pos);
+          return drawn instanceof HTMLElement ? drawn.getBoundingClientRect().top : Infinity;
+        });
+        setCurrent(currentSection(tops, line));
+      });
+    };
+    const onScroll = (event: Event) => {
+      // Only the page or an ancestor of the text moves what is in view.
+      const from = event.target;
+      if (from !== document && !(from instanceof Node && host.current && from.contains(host.current))) return;
+      if (chosen.current === null) measure();
+    };
+    // Whoever scrolls by hand takes the page back from the heading a click chose.
+    const takeBack = () => {
+      chosen.current = null;
+    };
+    measure();
+    window.addEventListener('scroll', onScroll, true);
+    for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
+      window.addEventListener(type, takeBack, { capture: true, passive: true });
+    }
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
+        window.removeEventListener(type, takeBack, true);
+      }
+    };
+  }, [shown, ready]);
+
+  const goTo = (index: number) => {
+    const entry = shown?.[index];
+    if (!entry) return;
+    editor.current?.action((ctx) => {
+      const drawn = ctx.get(editorViewCtx).nodeDOM(entry.pos);
+      if (drawn instanceof HTMLElement) drawn.scrollIntoView({ block: 'start' });
+    });
+    chosen.current = index;
+    setCurrent(index);
+    setMenuOpen(false);
+  };
+
   const apply = (command: Formatting) => {
     if (command === 'link') {
       askForAnAddress.current();
@@ -375,10 +471,21 @@ export default function RichDescription({
           // panel - so there is never a second one on the screen to tell it
           // apart from.
           aria-label="Formatting"
-          className={`flex gap-1 border-b border-shade/10 px-2 py-1.5 ${
-            endOfToolbar ? 'items-center overflow-x-auto whitespace-nowrap' : 'flex-wrap'
-          }`}
+          className={`flex gap-1 border-b border-shade/10 ${
+            expandedAs ? 'bg-shade/5 px-6 py-2.5' : 'px-2 py-1.5'
+          } ${endOfToolbar ? 'items-center overflow-x-auto whitespace-nowrap' : 'flex-wrap items-center'}`}
         >
+          {expandedAs && (
+            <>
+              <span className="min-w-0 max-w-[24ch] truncate text-[15px] font-semibold normal-case tracking-normal text-ink">
+                {expandedAs.title}
+              </span>
+              <span className="shrink-0 rounded-full bg-accent-tint px-2 py-0.5 text-xs font-normal normal-case tracking-normal text-accent-deep">
+                {expandedAs.status}
+              </span>
+              <span aria-hidden="true" className="mx-1.5 h-[18px] w-px shrink-0 bg-shade/15" />
+            </>
+          )}
           {(Object.keys(KEY_FOR) as Formatting[]).map((command) => (
             <button
               key={command}
@@ -417,6 +524,61 @@ export default function RichDescription({
                   });
                 }}
               />
+            </>
+          )}
+          {newSection && (
+            <>
+              <span aria-hidden="true" className="flex-1" />
+              <button
+                type="button"
+                disabled={!editable || !ready}
+                onClick={() => {
+                  editor.current?.action((ctx) =>
+                    insertNewSection(ctx.get(editorViewCtx), newSection.place, newSection.heading()),
+                  );
+                }}
+                className="shrink-0 rounded-md bg-accent px-2.5 py-0.5 text-xs font-semibold normal-case tracking-normal text-on-accent hover:bg-accent-hover disabled:opacity-50"
+              >
+                + New section
+              </button>
+              {!expandedAs && (
+                <span className="shrink-0 text-xs font-normal normal-case tracking-normal text-ink-faint">
+                  at the {newSection.place}
+                </span>
+              )}
+            </>
+          )}
+          {onExpand && !expandedAs && (
+            <>
+              {!newSection && <span aria-hidden="true" className="flex-1" />}
+              <button
+                type="button"
+                disabled={!ready}
+                aria-label="Expand description"
+                title="Expand description"
+                onClick={onExpand}
+                className="shrink-0 rounded border border-shade/20 px-1.5 py-0.5 text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+                </svg>
+              </button>
+            </>
+          )}
+          {expandedAs && (
+            <>
+              {!newSection && <span aria-hidden="true" className="flex-1" />}
+              <button
+                type="button"
+                onClick={expandedAs.onBack}
+                className="ml-1 flex shrink-0 items-center gap-1.5 rounded-md border border-shade/20 bg-field px-3 py-1 text-[13px] font-normal normal-case tracking-normal text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+                </svg>
+                Back to form
+                <span aria-hidden="true" className="text-ink-faint">· Esc</span>
+              </button>
             </>
           )}
           {endOfToolbar}
@@ -466,18 +628,90 @@ export default function RichDescription({
         </div>
       )}
 
-      <div
-        ref={host}
-        className={
-          reading
-            ? 'min-h-0 flex-1'
-            : fill
-            ? 'min-h-0 flex-1 overflow-y-auto px-4 py-3'
-            : 'max-h-96 overflow-y-auto px-3 py-2'
-        }
-      />
+      {shown && outline === 'menu' && (
+        <div data-outline className="relative shrink-0 border-b border-shade/10 px-2 py-1">
+          <button
+            type="button"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(!menuOpen)}
+            className="rounded px-2 py-0.5 text-xs font-medium normal-case tracking-normal text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
+          >
+            Sections {menuOpen ? '▴' : '▾'}
+          </button>
+          {menuOpen && (
+            <ul className="mt-1 flex max-h-48 flex-col gap-0.5 overflow-y-auto pb-1">
+              {shown.map((entry, index) => (
+                <li key={entry.pos}>
+                  <OutlineLink entry={entry} current={index === current} onGo={() => goTo(index)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        {expandedAs ? (
+          <div className="flex min-w-0 flex-1 justify-center overflow-y-auto">
+            <div ref={host} className="w-[760px] max-w-full px-4 py-9 text-base leading-relaxed" />
+          </div>
+        ) : (
+          <div
+            ref={host}
+            className={
+              reading
+                ? 'min-h-0 min-w-0 flex-1'
+                : fill
+                ? 'min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3'
+                : 'max-h-96 min-w-0 flex-1 overflow-y-auto px-3 py-2'
+            }
+          />
+        )}
+        {shown && outline === 'column' && (
+          <nav
+            aria-label="Outline"
+            className={`flex shrink-0 flex-col gap-1 overflow-y-auto border-l border-shade/10 bg-shade/5 px-4 ${
+              expandedAs ? 'w-60 py-9' : 'w-56 py-5'
+            }`}
+          >
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-soft">Sections</div>
+            {shown.map((entry, index) => (
+              <OutlineLink key={entry.pos} entry={entry} current={index === current} onGo={() => goTo(index)} />
+            ))}
+          </nav>
+        )}
+      </div>
     </div>
   );
+}
+
+/** One line of the outline: its heading, indented by level, bold and tinted while it is the one in view. */
+function OutlineLink({ entry, current, onGo }: { entry: OutlineEntry; current: boolean; onGo: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-current={current ? 'location' : undefined}
+      onClick={onGo}
+      style={{ paddingLeft: entry.depth > 0 ? `${0.5 + entry.depth * 0.75}rem` : undefined }}
+      className={`rounded px-2 py-[5px] text-left font-normal normal-case tracking-normal hover:bg-accent-tint ${
+        entry.depth > 0 ? 'text-xs' : 'text-[13px]'
+      } ${current ? 'bg-accent-tint font-semibold text-accent-deep' : 'text-ink-soft'}`}
+    >
+      {entry.text}
+    </button>
+  );
+}
+
+/** How far down the scroller's top a heading may have gone and still count as the one being read. */
+const READING_LINE_PX = 24;
+
+/** The nearest ancestor that scrolls, or the page itself: where the text is read against. */
+function scrollerOf(from: HTMLElement | null): Element {
+  for (let at = from; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === 'auto' || overflowY === 'scroll') return at;
+  }
+  return document.scrollingElement ?? document.documentElement;
 }
 
 /** What the platform calls the modifier, so a tooltip names the key that works. */

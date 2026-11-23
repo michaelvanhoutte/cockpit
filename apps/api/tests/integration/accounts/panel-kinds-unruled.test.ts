@@ -60,6 +60,9 @@ const PANELS_BEFORE = `
 /** `panels` without the rule on kind, which every row the store holds now meets. */
 const PANELS_UNRULED = PANELS_BEFORE.replace("CHECK (kind IN ('items', 'text'))", '');
 
+/** `PANELS_UNRULED` with the column `0126-panel-new-sections-at` adds, for a rebuild over a store that has run it. */
+const PANELS_UNRULED_NOW = PANELS_UNRULED.replace('\t`view` text,\n', '\t`view` text,\n\t`new_sections_at` text,\n');
+
 /** Every table that names a Panel, and the order its rows are compared in. */
 const NAMING_A_PANEL: Record<string, string> = {
   panels: 'id',
@@ -172,6 +175,9 @@ async function asBeforeTheChange(): Promise<void> {
   await inTheStore((sql) => {
     whiteboardsBeforeTheirPanels(sql);
     sql.exec(`UPDATE panels SET kind = 'items' WHERE kind = 'filter'`);
+    // `0126-panel-new-sections-at` came after this one, so no store from before this one has its column.
+    sql.exec('ALTER TABLE panels DROP COLUMN new_sections_at');
+    sql.exec(`DELETE FROM account_changes WHERE name = '0126-panel-new-sections-at'`);
     rebuildTable(sql, { table: 'panels', definition: PANELS_BEFORE });
     sql.exec('DELETE FROM account_changes WHERE name = ?', CHANGE);
   });
@@ -226,7 +232,9 @@ describe('Panels', () => {
 
       // Rowids too, which the Panels' order made falls back on.
       expect(await rowids()).toEqual(rowidsBefore);
-      const after = await rowsNamingAPanel();
+      // Without the place for a new section, which the same opening adds as null on every Panel (`0126-panel-new-sections-at`).
+      const opened = await rowsNamingAPanel();
+      const after: typeof opened = { ...opened, panels: opened.panels!.map(({ new_sections_at: _at, ...row }) => row) };
       // The Filter is the one row that changes, and only in its kind.
       const expected = {
         ...before,
@@ -282,7 +290,7 @@ describe('Panels', () => {
         runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
           try {
             state.storage.transactionSync(() =>
-              rebuildTable(state.storage.sql, { table: 'panels', definition: PANELS_UNRULED, keep: `id <> 'p-gone'` }),
+              rebuildTable(state.storage.sql, { table: 'panels', definition: PANELS_UNRULED_NOW, keep: `id <> 'p-gone'` }),
             );
             return null;
           } catch (error) {
@@ -309,7 +317,7 @@ describe('Panels', () => {
         filled(sql);
       });
       const before = await rowsNamingAPanel();
-      const withoutView = PANELS_UNRULED.replace('\t`view` text,\n', '');
+      const withoutView = PANELS_UNRULED_NOW.replace('\t`view` text,\n', '');
       const attempt = (drops?: string[]) =>
         runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
           try {
@@ -326,7 +334,7 @@ describe('Panels', () => {
       expect(await rowsNamingAPanel()).toEqual(before);
 
       // One an index names is refused before anything is copied, naming the index.
-      const withoutFoldedName = PANELS_UNRULED.replace('\t`folded_name` text NOT NULL,\n', '');
+      const withoutFoldedName = PANELS_UNRULED_NOW.replace('\t`folded_name` text NOT NULL,\n', '');
       expect(
         await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
           try {

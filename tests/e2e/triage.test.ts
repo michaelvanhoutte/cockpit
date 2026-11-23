@@ -1,6 +1,6 @@
 import type { Page, Response } from '@playwright/test';
 import { ACCOUNT_WIDE } from '@cockpit/shared';
-import { arrange, giveToTheInbox } from './support/arrange';
+import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToTheInbox } from './support/arrange';
 import {
   capture,
   captureBox,
@@ -64,7 +64,17 @@ test.describe('Triage', () => {
 test.describe('Triage', () => {
   test.describe('starting work on an item shows a pill on its row, and taking that back removes it', () => {
     test('wears a pill once started, and none once back to To do', async ({ page, isMobile }) => {
-      await openInbox(page, isMobile);
+      // A Workspace of the walk's own, put back when it ends: a Panel filed onto
+      // in the starting workspace would be a most-used Panel under Capture's
+      // File on in every later walk, a row that pushes the Captured line down.
+      await openFirstWorkspace(page, isMobile);
+      const workspace = await giveAWorkspace(page, uniqueTitle('Pill walk'));
+      await page.reload();
+      await switchTo(page, workspace.name, isMobile);
+      const board = await giveAnEmptyDashboard(page, uniqueTitle('Proposals'), ['Drafts']);
+      await page.reload();
+      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      await expect(inbox(page)).toBeVisible();
       const thought = uniqueTitle('Draft the proposal');
       await capture(page, thought, isMobile);
 
@@ -90,8 +100,8 @@ test.describe('Triage', () => {
         await expect(itemRow(page, thought).getByRole('button', { name: 'Mark done' })).toHaveCount(0);
       }
 
-      await fileOnto(page, thought, 'Panel 1', isMobile, { on: 'Dashboard 1' });
-      if (isMobile) await openDashboard(page, 'Dashboard 1', isMobile);
+      await fileOnto(page, thought, 'Drafts', isMobile, { on: board.name });
+      await openDashboard(page, board.name, isMobile);
       await expect(itemRow(page, thought)).toBeVisible();
       const mark = itemRow(page, thought).getByRole('button', { name: 'Mark done' });
       // Drawn but unseen, asked of the DOM because the role query skips what is

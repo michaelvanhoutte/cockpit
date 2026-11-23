@@ -61,6 +61,7 @@ describe('Panels', () => {
         colour: null,
         stageListId: null,
         view: null,
+        newSectionsAt: null,
         createdAt: AT,
         deletedAt: null,
       });

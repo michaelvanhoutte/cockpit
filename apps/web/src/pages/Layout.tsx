@@ -13,6 +13,8 @@ import { useServerEvents } from '../api/useServerEvents';
 // Out of the initial bundle - the same boundary `ManageConnections` draws
 // around itself in WorkspaceTabs.tsx - the Panel list column; its published
 // store (panelList.ts) stays in the bundle, since the board feeds it.
+// The Item's form, fetched once the page has drawn rather than with it, so the initial bundle does not carry it.
+const ItemForm = lazy(() => import('../components/ItemForm').then((loaded) => ({ default: loaded.ItemForm })));
 const PanelList = lazy(() => import('../components/PanelList'));
 // Out of the initial bundle too: Settings and Platform settings, and what they
 // hold, are fetched when first opened, and each section when it is first shown
@@ -38,7 +40,6 @@ import { InboxChip, InboxHeading, InboxPanel } from '../components/InboxPanel';
 import { discardKeptCapture, peekKeptCapture } from '../keptCapture';
 import { tabMemory } from '../updating';
 import { CaptureWindow } from '../components/CaptureWindow';
-import { ItemForm } from '../components/ItemForm';
 import { LoadFailure } from '../components/LoadFailure';
 import { MenuContent, menuItemClass, menuItemSplitClass, type MenuEntry } from '../components/Menu';
 import { KEY_CAP } from '../components/keyCap';
@@ -1303,7 +1304,9 @@ function TheShell() {
       {/* The Item's form, drawn over whatever the address below resolves to and
           opened by that same address (`itemForm.tsx`). Here rather than in the
           lists, because there is one form open at a time. */}
-      <ItemForm />
+      <Suspense fallback={null}>
+        <ItemForm />
+      </Suspense>
       {shortcutTip.tip && (
         <Suspense fallback={null}>
           <ShortcutTip control={shortcutTip.tip} onDismiss={shortcutTip.dismiss} />

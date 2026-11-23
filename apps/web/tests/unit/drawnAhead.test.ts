@@ -706,6 +706,13 @@ describe('Panels', () => {
       expect(panelOf(board, PANEL_B)?.view).toBeUndefined();
     });
 
+    it('draws where New section goes the moment it is set ("Description notebook: today\u2019s notes need a heading typed by hand", issue 1959)', () => {
+      const drawn = drawnAhead(withPanels(), { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, newSectionsAt: 'top' } });
+
+      expect(panelOf(drawn, PANEL_A)).toMatchObject({ newSectionsAt: 'top' });
+      expect(panelOf(drawn, PANEL_B)?.newSectionsAt).toBeUndefined();
+    });
+
     it('shows the conditions and the grouping a Filter was given', () => {
       const sets = [[[{ field: 'priority', values: ['high'] }]]];
 

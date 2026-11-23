@@ -17,6 +17,7 @@ import {
   itemsOn,
   openDashboard,
   openFirstWorkspace,
+  openPanelSettings,
   panelInPicker,
   press,
   saveTheItem,
@@ -578,6 +579,142 @@ test.describe('Item editing', () => {
       const readings = [...new Set([before, after].map((at) => inBrussels.format(at)))];
       const created = form(page).getByRole('tabpanel').locator('div', { hasText: /^Created/ }).locator('dd');
       await expect(created).toHaveText(new RegExp(`^(?:${readings.map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`));
+    });
+  });
+
+  /**
+   * F3, because the pure choice of place and the editor's insertion are proved
+   * in apps/web/tests/unit/itemPanels.test.ts and
+   * apps/web/tests/unit/description/RichDescription.test.tsx, and what the
+   * Panel keeps in apps/api/tests/integration/http/panel-settings.test.ts. None
+   * of them can say that the Notes tab, the form's button and the saved
+   * description meet in a real browser ("Description notebook: today's notes
+   * need a heading typed by hand", issue 1959).
+   */
+  test.describe('New section adds today’s dated heading where the Item’s first Panel says', () => {
+    test.use({ timezoneId: 'Europe/Brussels', locale: 'nl-BE' });
+
+    test('Interviews set to top on its Notes tab: New section, type, Save and reopen shows the dated section first, with the text', async ({
+      page,
+      isMobile,
+    }) => {
+      const dashboardName = uniqueTitle('Hiring');
+      const northwind = uniqueTitle('Northwind Labs');
+      await signIn(page, ADA, isMobile);
+      const board = await giveAnEmptyDashboard(page, dashboardName, ['Interviews']);
+      await giveToAPanel(page, board.panels[0]!, [northwind]);
+      await page.reload();
+      await openDashboard(page, dashboardName, isMobile);
+
+      const settings = await openPanelSettings(page, 'Interviews', isMobile, 'Notes');
+      await press(settings.getByRole('radio', { name: 'At the top' }), isMobile);
+      await press(settings.getByRole('button', { name: 'Save' }), isMobile);
+      await expect(page.getByRole('dialog', { name: 'Panel settings' })).toHaveCount(0);
+
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await descriptionBox(page).fill('Earlier notes');
+      await expect(form(page).getByText('at the top')).toBeVisible();
+      await press(form(page).getByRole('button', { name: '+ New section' }), isMobile);
+      await page.keyboard.type('Call with Dana');
+      await saveTheItem(page, isMobile);
+
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      const today = new Intl.DateTimeFormat('en-BE', { dateStyle: 'medium', timeZone: 'Europe/Brussels' }).format(new Date()); // clock-ok: the heading is dated by the device's own day
+      await expect(descriptionBox(page).getByRole('heading', { level: 2 })).toHaveText(today);
+      await expect(descriptionBox(page)).toHaveText(`${today}Call with DanaEarlier notes`);
+    });
+  });
+
+  /**
+   * F3, because which heading is current and where a click scrolls to are
+   * drawn positions, which jsdom has none of, and the outline's own choices are
+   * in apps/web/tests/unit/description/outline.test.ts and the state of Expand
+   * in apps/web/tests/unit/components/DescriptionBoxExpand.test.tsx ("Description
+   * notebook: a long description has no room to write and no way to jump
+   * between sections", issue 1960). Its own signed-in user and Dashboard, so no
+   * Item lands on a Panel of the starting workspace.
+   */
+  test.describe('a long description is jumped around by its Sections outline, and Expand gives it the window', () => {
+    const FILLER = Array.from({ length: 30 }, (_, line) => `Notes line ${line}`).join('\n\n');
+    const LONG = [
+      '## 23 Nov 2026',
+      FILLER,
+      '## 21 Nov 2026 · Second interview',
+      FILLER,
+      '## 12 Nov 2026 · Intro call',
+      FILLER,
+      '### Recorded notes (pasted)',
+      FILLER,
+    ].join('\n\n');
+
+    async function aLongDescription(page: Page, isMobile: boolean): Promise<string> {
+      const dashboardName = uniqueTitle('Hiring');
+      const northwind = uniqueTitle('Northwind Labs');
+      await signIn(page, ADA, isMobile);
+      const board = await giveAnEmptyDashboard(page, dashboardName, ['Interviews']);
+      await giveToAPanel(page, board.panels[0]!, [northwind]);
+      await page.reload();
+      await openDashboard(page, dashboardName, isMobile);
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await show(page, 'Source', isMobile);
+      await form(page).getByRole('textbox', { name: 'Description' }).fill(LONG);
+      await show(page, 'Formatted', isMobile);
+      return northwind;
+    }
+    const heading = (page: Page, name: string) => descriptionBox(page).getByRole('heading', { name });
+
+    test('desk: the outline lists the headings, a click scrolls to one and marks it, Expand takes the window and Back to form keeps what was typed for Save', async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'a phone has a Sections menu and no Expand');
+      const northwind = await aLongDescription(page, isMobile);
+
+      const outline = form(page).getByRole('navigation', { name: 'Outline' });
+      await expect(outline.getByRole('button')).toHaveText([
+        '23 Nov 2026',
+        '21 Nov 2026 · Second interview',
+        '12 Nov 2026 · Intro call',
+        'Recorded notes (pasted)',
+      ]);
+      await expect(outline.getByRole('button', { name: '23 Nov 2026' })).toHaveAttribute('aria-current', 'location');
+      await expect(heading(page, '12 Nov 2026 · Intro call')).not.toBeInViewport();
+
+      await outline.getByRole('button', { name: '12 Nov 2026 · Intro call' }).click();
+      await expect(heading(page, '12 Nov 2026 · Intro call')).toBeInViewport();
+      await expect(outline.getByRole('button', { name: '12 Nov 2026 · Intro call' })).toHaveAttribute('aria-current', 'location');
+
+      await form(page).getByRole('button', { name: 'Expand description' }).click();
+      const window = page.getByRole('dialog', { name: 'Notebook' });
+      await expect(window).toBeVisible();
+      await expect(window.getByText(northwind)).toBeVisible();
+      await expect(window.getByRole('navigation', { name: 'Outline' }).getByRole('button')).toHaveCount(4);
+      await expect(window.getByRole('button', { name: '+ New section' })).toBeVisible();
+      await window.getByRole('button', { name: '+ New section' }).click();
+      await page.keyboard.type('Typed while expanded');
+      await window.getByRole('button', { name: /Back to form/ }).click();
+      await expect(window).toHaveCount(0);
+
+      await expect(descriptionBox(page)).toContainText('Typed while expanded');
+      await saveTheItem(page, isMobile);
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await expect(descriptionBox(page)).toContainText('Typed while expanded');
+    });
+
+    test('phone: the Sections menu above the text scrolls to the heading chosen, and there is no Expand', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk has the outline column');
+      await aLongDescription(page, isMobile);
+
+      await expect(form(page).getByRole('button', { name: 'Expand description' })).toHaveCount(0);
+      await expect(heading(page, '12 Nov 2026 · Intro call')).not.toBeInViewport();
+      await press(form(page).getByRole('button', { name: /^Sections/ }), isMobile);
+      await press(form(page).getByRole('button', { name: '12 Nov 2026 · Intro call' }), isMobile);
+
+      await expect(heading(page, '12 Nov 2026 · Intro call')).toBeInViewport();
     });
   });
 

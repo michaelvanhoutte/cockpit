@@ -455,6 +455,9 @@ describe('Panels', () => {
       { situation: 'one list, said as null', changes: { columns: null }, accepted: true },
       { situation: 'a column width nothing offers', changes: { columns: 'huge' }, accepted: false },
       { situation: 'a column width in pixels', changes: { columns: 420 }, accepted: false },
+      { situation: 'New sections going to the top, alone', changes: { newSectionsAt: 'top' }, accepted: true },
+      { situation: 'New sections going to the bottom, said as null', changes: { newSectionsAt: null }, accepted: true },
+      { situation: 'New sections going somewhere nothing offers', changes: { newSectionsAt: 'middle' }, accepted: false },
       { situation: 'nothing at all', changes: {}, accepted: false },
     ])('$situation', ({ changes, accepted }) => {
       expect(setPanelSettingsSchema.safeParse({ ...base, ...changes }).success).toBe(accepted);

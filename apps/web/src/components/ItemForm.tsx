@@ -46,7 +46,8 @@ import { readAfterOwnChange } from '../api/snapshotReads';
 import { refuseWhileOffline } from '../offline';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { replyDaysHeld } from '../replyDays';
-import { addedLabel, dateTimeLabel } from '../dateFormat';
+import { addedLabel, dateTimeLabel, momentDateLabel } from '../dateFormat';
+import { newSectionPlace } from '../itemPanels';
 import { useSendCommand, whyNotDone } from '../api/queries';
 import { useWorkspaces } from '../api/useWorkspaces';
 import { useSnapshotWithFinishedItems } from '../api/finishedItems';
@@ -784,6 +785,10 @@ function TheForm({
   /** A file pasted into the form or dropped on it, outside the description text, is attached. */
   const inTheDescriptionText = (target: EventTarget | null) =>
     target instanceof Element && target.closest(`.${DESCRIPTION_TEXT_CLASS}`) !== null;
+
+  /** The expanded description is a portal child of the form: React bubbles its events here, but what is dropped on that window is not the form's to attach. */
+  const inThisForm = (event: { currentTarget: Element; target: EventTarget | null }) =>
+    event.target instanceof Node && event.currentTarget.contains(event.target);
 
   // A callback ref rather than an object one: Radix's `Content` mounts behind
   // its own exit-animation machinery (`Presence`), so the node an object ref
@@ -1805,7 +1810,7 @@ function TheForm({
           onDragOver={(event) => {
             if (!takesFiles(event)) return;
             event.preventDefault();
-            setFilesOver(!saving && !inTheDescriptionText(event.target));
+            setFilesOver(!saving && !inTheDescriptionText(event.target) && inThisForm(event));
           }}
           onDragLeave={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFilesOver(false);
@@ -1814,14 +1819,14 @@ function TheForm({
             if (!takesFiles(event)) return;
             event.preventDefault();
             setFilesOver(false);
-            if (saving || !item || inTheDescriptionText(event.target)) return;
+            if (saving || !item || inTheDescriptionText(event.target) || !inThisForm(event)) return;
             if (event.dataTransfer.files.length > 0) void attachFiles(Array.from(event.dataTransfer.files));
           }}
           // Pasted with the cursor in no text box, a file is attached; in one,
           // the paste is that box's.
           onPaste={(event) => {
             const files = Array.from(event.clipboardData.files);
-            if (files.length === 0 || saving || !item || isATextBox(event.target)) return;
+            if (files.length === 0 || saving || !item || isATextBox(event.target) || !inThisForm(event)) return;
             event.preventDefault();
             void attachFiles(files);
           }}
@@ -2513,6 +2518,19 @@ function TheForm({
                           uploadImage={uploadImage}
                           editable={!saving}
                           onAPage={onAPage}
+                          compact={docked}
+                          expandable={
+                            onAPage || docked
+                              ? undefined
+                              : {
+                                  title: draft.title,
+                                  status:
+                                    draft.status === 'in_progress' && draft.stage
+                                      ? (stageNamed(draft.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
+                                      : STATUS_LABELS[draft.status],
+                                }
+                          }
+                          newSection={{ place: newSectionPlace(onPanels.shown, data?.panels ?? []), heading: () => momentDateLabel(new Date()) }}
                         />
                       </div>
 

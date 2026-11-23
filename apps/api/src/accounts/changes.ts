@@ -211,6 +211,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     WHITEBOARDS_BELONG_TO_PANELS,
     TEXT_PANELS_DELETED,
     ACCOUNT_REPLY_DAYS,
+    PANEL_NEW_SECTIONS_AT,
     STAGE_LIST_ENDINGS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -2852,7 +2853,7 @@ const ACCOUNT_REPLY_DAYS: Change = {
  *   changes, so this one applies the next time the account is opened.
  */
 const STAGE_LIST_ENDINGS: Change = {
-  name: '0126-stage-list-endings',
+  name: '0127-stage-list-endings',
   statements: [{ sql: "ALTER TABLE `stage_lists` ADD COLUMN `endings` text DEFAULT '[]' NOT NULL" }],
 };
 
@@ -2873,6 +2874,26 @@ function textPanelsDeleted(): Statement[] {
     { sql: `UPDATE panels SET deleted_at = ${NOW} WHERE kind = 'text' AND deleted_at IS NULL` },
   ];
 }
+
+/**
+ * Where *New section* goes in an Item's description ("Description notebook:
+ * today's notes need a heading typed by hand", issue 1959): `panels.new_sections_at`;
+ * `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Panel reads as the bottom, which is where nothing was ever placed.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so the setting is ignored there and holds again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANEL_NEW_SECTIONS_AT: Change = {
+  name: '0126-panel-new-sections-at',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `new_sections_at` text' }],
+};
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */
 export const GMAIL_RECONNECT_REASON = 'Gmail connects a new way now. Reconnect it to carry on.';

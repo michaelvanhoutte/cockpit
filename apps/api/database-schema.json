@@ -5095,6 +5095,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "view"
+            },
+            {
+              "name": "new_sections_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "newSectionsAt"
             }
           ],
           "indexes": [
