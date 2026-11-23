@@ -3,9 +3,12 @@ import {
   APP_CAPTURES_PER_MINUTE,
   FINDS_PER_DAY,
   FINDS_PER_MINUTE,
+  GUEST_MODEL_CALLS_PER_DAY,
   TRANSCRIPTIONS_PER_MINUTE,
   admittedCalls,
   admittedFind,
+  admittedGuestCall,
+  givenBackGuestCall,
   countedCalls,
   type FindCalls,
 } from '../../../src/accounts/call-window.js';
@@ -122,6 +125,64 @@ describe('Connector management', () => {
 
       expect(admittedCalls(captures, NOW, APP_CAPTURES_PER_MINUTE)).toBeNull();
       expect(admittedFind(undefined, NOW).answer).toBe('admitted');
+    });
+  });
+});
+
+describe('Capture', () => {
+  describe('the guest account may make 300 calls to the model a UTC day, across every guest', () => {
+    const NOON = Date.parse('2026-11-23T12:00:00.000Z');
+    const DAY = '2026-11-23';
+
+    it.each([
+      { situation: 'the first call of the day', earlier: undefined, now: NOON, admitted: true, kept: 1 },
+      { situation: 'the 300th call', earlier: { day: DAY, count: 299 }, now: NOON, admitted: true, kept: 300 },
+      { situation: 'the 301st call', earlier: { day: DAY, count: 300 }, now: NOON, admitted: false, kept: 300 },
+      { situation: 'the first call after UTC midnight, with the day before spent', earlier: { day: DAY, count: 300 }, now: Date.parse('2026-11-24T00:00:00.000Z'), admitted: true, kept: 1 },
+      { situation: 'the last second before UTC midnight, with the day spent', earlier: { day: DAY, count: 300 }, now: Date.parse('2026-11-23T23:59:59.000Z'), admitted: false, kept: 300 },
+    ])('$situation', ({ earlier, now, admitted, kept }) => {
+      const answer = admittedGuestCall(earlier, now);
+
+      expect(GUEST_MODEL_CALLS_PER_DAY).toBe(300);
+      expect(answer.admitted).toBe(admitted);
+      expect(answer.calls.count).toBe(kept);
+    });
+  });
+
+  describe('a guest call that failed is given back only to the day it was counted on, and never below none', () => {
+    const NOON = Date.parse('2026-11-23T12:00:00.000Z');
+
+    it.each([
+      { situation: 'a call spent today', earlier: { day: '2026-11-23', count: 5 }, expected: { day: '2026-11-23', count: 4 } },
+      { situation: 'the only call of the day', earlier: { day: '2026-11-23', count: 1 }, expected: { day: '2026-11-23', count: 0 } },
+      { situation: 'a day with none spent', earlier: { day: '2026-11-23', count: 0 }, expected: null },
+      { situation: 'a count of the day before, which a new day has already dropped', earlier: { day: '2026-11-22', count: 300 }, expected: null },
+      { situation: 'no count kept', earlier: undefined, expected: null },
+    ])('$situation', ({ earlier, expected }) => {
+      expect(givenBackGuestCall(earlier, NOON)).toEqual(expected);
+    });
+
+    it('does not lower the new day’s count for a call admitted the evening before', () => {
+      const evening = Date.parse('2026-11-23T23:59:59.000Z');
+
+      expect(givenBackGuestCall({ day: '2026-11-24', count: 7 }, evening)).toBeNull();
+    });
+  });
+
+  describe('the guest’s stored day never moves backwards, so the cap stays exact', () => {
+    const NOON = Date.parse('2026-11-23T12:00:00.000Z');
+
+    it('counts a call stamped before the stored day against the stored day', () => {
+      const answer = admittedGuestCall({ day: '2026-11-24', count: 7 }, NOON);
+
+      expect(answer).toEqual({ admitted: true, calls: { day: '2026-11-24', count: 8 } });
+    });
+
+    it('refuses a call stamped before the stored day once that day is spent', () => {
+      const answer = admittedGuestCall({ day: '2026-11-24', count: GUEST_MODEL_CALLS_PER_DAY }, NOON);
+
+      expect(answer.admitted).toBe(false);
+      expect(answer.calls).toEqual({ day: '2026-11-24', count: GUEST_MODEL_CALLS_PER_DAY });
     });
   });
 });

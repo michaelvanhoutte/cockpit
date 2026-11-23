@@ -318,8 +318,8 @@ describe('Accounts', () => {
   });
 
   /**
-   * The guest never calls the model, so what *Send to Claude…* opens on is
-   * seeded ("Propose what to do with each item before you look", issue 1161).
+   * What *Send to Claude…* opens on is seeded for the guest, so it opens on
+   * a proposal before any model call is spent ("Propose what to do with each item before you look", issue 1161).
    */
   describe('a seeded item carries the proposal for Claude it was given, and one given none carries none', () => {
     it('writes each as the app reads it back', () => {

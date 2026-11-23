@@ -13,6 +13,7 @@ import { noteAsRead } from '../ai/note-texts.js';
 import type { Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey, noClaudeKeyBecause } from '../gateway/environment.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
+import { admitCall, NEVER_GIVEN_BACK, NOT_COUNTED, type Admission } from './guest-model-calls.js';
 import type { NoteTexts, PanelRead, RoutingCandidate } from '../ai/index.js';
 import { aStatedFieldIsOpen, type FieldsSet } from '../domain/items.js';
 import { captureDay, type CaptureDay } from '../domain/capture-day.js';
@@ -25,16 +26,13 @@ import {
 } from '../embeddings/index.js';
 import { couldStillBeActedOn, whatAnItemSays } from '../domain/duplicates.js';
 import { sourceNames, sourcesTitledBySubject } from '../connectors/registry.js';
-import { pastedLinkIn, readThePastedLink, type PastedLinkRead } from '../connectors/pasted-link.js';
+import { pastedLinkIn, readsPastedLinks, readThePastedLink, type PastedLinkRead } from '../connectors/pasted-link.js';
 import { readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
 import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
 import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
 import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
 import { childrenForStory, STORY_CHILDREN_READ } from '../domain/story.js';
-
-/** What What Cockpit changed says of a guest's capture, which is never cleaned up (issue 887). */
-const GUEST_NEVER_CALLS_THE_MODEL = 'nothing was enriched: the guest account never calls the model';
 
 /**
  * Three jobs on the account's own classification: reading a captured note and
@@ -398,7 +396,7 @@ export async function enqueueCleanUp(
   // A note holding a link a connector can read is queued without a key too:
   // the read makes it what the source's own save makes, which needs no model
   // ("Read pasted Teams links", issue 1755).
-  const readsALink = pastedLinkIn(env, item) !== null;
+  const readsALink = readsPastedLinks(accountName) && pastedLinkIn(env, item) !== null;
 
   const attemptId = crypto.randomUUID();
   const attempt: QueuedRewriteAttempt = {
@@ -430,17 +428,6 @@ export async function enqueueCleanUp(
     );
     return;
   }
-  // The shared guest demo spends the same key for anyone who opens it, so it is
-  // treated as an environment with no key: a guest's capture keeps the title it
-  // was typed with, and its row says why ("Cut what cleaning up a captured
-  // note costs", issue 887).
-  if (accountName === GUEST_ACCOUNT_NAME) {
-    await recordHistory(() =>
-      account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: GUEST_NEVER_CALLS_THE_MODEL }),
-    );
-    return;
-  }
-
   const job: EnrichmentJob = { kind: 'clean-up-a-note', accountName, itemId, attemptId, triggeredBy };
   try {
     await env.ENRICHMENT.send(job);
@@ -506,21 +493,14 @@ export async function cleanUpACapturedNote(
     throw error;
   }
 
-  // Refused again for a message queued for the guest before it stopped being
-  // queued, settling the row that capture left waiting.
-  if (job.accountName === GUEST_ACCOUNT_NAME) {
-    await recordHistory(() =>
-      account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: GUEST_NEVER_CALLS_THE_MODEL }),
-    );
-    return say(job.itemId, GUEST_NEVER_CALLS_THE_MODEL);
-  }
-
+  /** Asks for one paid call: always for a signed-in account, and for the guest while the day's calls are not spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  const mayCall = () => admitCall(env, job.accountName, account);
   const found = await account.item(job.itemId);
   // First, for an Own note holding a link a connector declared: the message it
   // names, read from its source ("Read pasted Teams links", issue 1755). A
   // source not answering throws here, before anything is written, so the
   // retry starts over; on the last try the note is read as typed.
-  const fromLink = found ? await readThePastedLink(env, account, found, delivery.lastAttempt) : null;
+  const fromLink = found && readsPastedLinks(job.accountName) ? await readThePastedLink(env, account, found, delivery.lastAttempt) : null;
   if (fromLink) say(job.itemId, `read the message its pasted link names from ${fromLink.capturedFrom.source}`);
   // From here the note is the read one: her message, then your words as its note.
   const item = found && fromLink ? { ...found, capturedMessage: fromLink.capturedMessage } : found;
@@ -582,7 +562,7 @@ export async function cleanUpACapturedNote(
   // Where the Teams step read nothing, the first 3 web pages or PDFs the note links.
   const links = fromLink ? [] : webLinksIn(env, item);
   if (links.length > 0) {
-    webPage = readTheWebPages(ai, item, links, { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null }, delivery.lastAttempt);
+    webPage = readTheWebPages(ai, item, links, { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null }, delivery.lastAttempt, mayCall);
     webPage.catch(() => {});
   }
   // Nothing to read. Only capture writes this column, and it writes what was
@@ -677,10 +657,25 @@ export async function cleanUpACapturedNote(
   // account").
   const { promptCorrections, promptStood } = await account.textLearningContext();
 
+  // The guest's own call is asked for once the note has been looked at and every
+  // reason to decline has passed, so a call is never spent to be refused. Where
+  // the day's calls are spent the capture keeps its raw words, as for an
+  // environment with no key (the guest's model calls, `jobs/guest-model-calls.ts`).
+  const admission = await mayCall();
+  if (!admission.admitted) {
+    await readAlone();
+    await recordHistory(() =>
+      account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: `nothing was enriched: ${admission.why}` }),
+    );
+    return say(job.itemId, `nothing was enriched: ${admission.why}`);
+  }
+
+  // Built before the call, where `item` is known to hold a note.
+  const noteRead = noteAsRead(item, item.capturedMessage, sourcesTitledBySubject(env));
   let read;
   try {
-    read = await ai.cleanUpNote(
-      noteAsRead(item, item.capturedMessage, sourcesTitledBySubject(env)),
+    read = await admission.run(() => ai.cleanUpNote(
+      noteRead,
       panels,
       history,
       recentlyCaptured,
@@ -688,7 +683,7 @@ export async function cleanUpACapturedNote(
       promptStood,
       day,
       { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
-    );
+    ));
   } catch (error) {
     // The read is kept rather than paid for again: the retry finds the Item
     // already the source's save, and reads it as one.
@@ -782,7 +777,7 @@ export async function cleanUpACapturedNote(
   const whereSaid =
     read.proposal.place === null
       ? null
-      : await whereTheNoteSays(account, ai, item, read.proposal.place, {
+      : await whereTheNoteSays(account, ai, mayCall, item, read.proposal.place, {
           accountName: job.accountName,
           itemId: item.id,
           triggeredBy: job.triggeredBy ?? null,
@@ -903,6 +898,7 @@ export async function cleanUpACapturedNote(
   if (itemNow.workspaceId !== item.workspaceId) {
     try {
       proposedPanel = await panelInTheNewWorkspace(
+        mayCall,
         account,
         ai,
         itemNow.workspaceId,
@@ -944,6 +940,7 @@ export async function cleanUpACapturedNote(
  * all the same.
  */
 async function panelInTheNewWorkspace(
+  mayCall: () => Promise<Admission>,
   account: Account,
   ai: NonNullable<ReturnType<typeof aiFor>>,
   workspaceId: string,
@@ -952,8 +949,12 @@ async function panelInTheNewWorkspace(
 ): Promise<RoutingCandidate | null> {
   const panels = await panelsOrEmpty(account, workspaceId);
   if (panels.length === 0) return null;
+  // A call the guest's day cannot pay for proposes no Panel, as one that failed does.
+  // Read before the call is asked for, so a read that throws spends nothing.
   const { history, recentlyCaptured } = await account.routingContext(workspaceId, item.id);
-  const read = await ai.choosePanel(item, panels, history, recentlyCaptured, callFor);
+  const admission = await mayCall();
+  if (!admission.admitted) return null;
+  const read = await admission.run(() => ai.choosePanel(item, panels, history, recentlyCaptured, callFor));
   return 'panel' in read ? read.panel : null;
 }
 
@@ -1068,6 +1069,7 @@ async function applyStatedFields(
 async function whereTheNoteSays(
   account: Account,
   ai: NonNullable<ReturnType<typeof aiFor>>,
+  mayCall: () => Promise<Admission>,
   item: { id: string; workspaceId: string; workspaceDecided: boolean },
   words: string,
   callFor: Parameters<typeof ai.resolvePlace>[2],
@@ -1075,7 +1077,10 @@ async function whereTheNoteSays(
   try {
     const tree = await account.placeTree(item.workspaceDecided ? item.workspaceId : null);
     if (tree.length === 0) return null;
-    const read = await ai.resolvePlace(words, tree, callFor);
+    // A call the guest's day cannot pay for settles nothing, as one that failed does.
+    const admission = await mayCall();
+    if (!admission.admitted) return null;
+    const read = await admission.run(() => ai.resolvePlace(words, tree, callFor));
     if (!('named' in read)) {
       say(item.id, `no place was read: ${read.discarded}`);
       return null;
@@ -1202,6 +1207,8 @@ async function applyProposedPanelIfAny(
  * queues nothing its consumer would only discard.
  */
 export async function enqueueRepropose(env: Env, accountName: string, workspaceId: string): Promise<void> {
+  // The guest's Inbox is not refreshed after a filing: its calls go to the notes it captures (the guest's model calls, `jobs/guest-model-calls.ts`).
+  if (accountName === GUEST_ACCOUNT_NAME) return;
   await askForRefresh(
     env,
     accountName,
@@ -1232,9 +1239,6 @@ async function askForRefresh(
   whatWasAsked: string,
 ): Promise<void> {
   if (!hasClaudeKey(env)) return;
-  // The guest never calls the model (see `enqueueCleanUp`).
-  if (accountName === GUEST_ACCOUNT_NAME) return;
-
   const ask: RefreshAsk = { at: Date.now(), id: crypto.randomUUID() };
   try {
     await env.ENRICHMENT.send(jobFor(ask), {
@@ -1310,7 +1314,7 @@ async function aLaterAskTookItsPlace(account: Account, refresh: string, ask: Ref
  */
 export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promise<void> {
   if (job.accountName === GUEST_ACCOUNT_NAME) {
-    return sayForWorkspace(job.workspaceId, 'nothing was refreshed: the guest account never calls the model');
+    return sayForWorkspace(job.workspaceId, 'nothing was refreshed: the guest account is not refreshed after a filing');
   }
   const ai = aiFor(env);
   if (!ai) return sayForWorkspace(job.workspaceId, `nothing was refreshed: ${noClaudeKeyBecause(env)}`);
@@ -1470,7 +1474,7 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
  * whatever changed it wait ("Propose what to do with each item before you
  * look", issue 1161): on capture, when its words are rewritten - by the person
  * or by the clean-up - and when it is filed. Debounced per Item by
- * `askForRefresh`, which also queues nothing without a key or for the guest.
+ * `askForRefresh`, which also queues nothing without a key.
  */
 export async function enqueueProposalForClaude(
   env: Env,
@@ -1518,12 +1522,11 @@ function claudeProposalRefresh(itemId: string): string {
  * it carried ("Propose what to do with each item before you look", issue 1161).
  *
  * **A decision is a return and a failure is a throw**, as `cleanUpACapturedNote`
- * splits them: the guest, no key, a later ask, an Item gone, finished with or
+ * splits them: the guest's day spent, no key, a later ask, an Item gone, finished with or
  * dismissed, and an answer that will not validate all end quietly with the Item
  * keeping what it had; only the call itself is left to throw and be retried.
  */
 export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Promise<void> {
-  if (job.accountName === GUEST_ACCOUNT_NAME) return say(job.itemId, `nothing was proposed: ${GUEST_NEVER_CALLS_THE_MODEL}`);
   const ai = aiFor(env);
   if (!ai) return say(job.itemId, `nothing was proposed: ${noClaudeKeyBecause(env)}`);
 
@@ -1547,7 +1550,10 @@ export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Prom
 
   // The past sends closest to it are found by what it means, as read for duplicates.
   const context = await account.claudeProposalContext(item.id, EMBEDDING_MODEL);
-  const read = await ai.proposeForClaude(
+  // Asked for once the Item is known to be worth a call, and before it (the guest's model calls, `jobs/guest-model-calls.ts`).
+  const admission = await admitCall(env, job.accountName, account);
+  if (!admission.admitted) return say(job.itemId, `nothing was proposed: ${admission.why}`);
+  const read = await admission.run(() => ai.proposeForClaude(
     {
       title: item.title,
       description: item.description,
@@ -1561,7 +1567,7 @@ export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Prom
     context.pastSends,
     context.remembered,
     { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
-  );
+  ));
   if (!('proposals' in read)) return say(job.itemId, `nothing was proposed: ${read.discarded}`);
   // Asked again once the answer is in, because `madeFrom` cannot tell: the
   // clean-up's rewrite and a filing leave `updatedAt` alone, so a later ask
@@ -1691,11 +1697,23 @@ export async function readWhatANoteMeans(env: Env, job: ReadWhatItMeansJob): Pro
     return say(job.itemId, 'nothing was read: the item is finished with or dismissed');
   }
 
-  const reading = await embeddings.readMeaning(asFarAsItReads(said), {
-    accountName: job.accountName,
-    itemId: job.itemId,
-    triggeredBy: job.triggeredBy ?? null,
-  });
+  // The guest's reading is one of its day's calls, asked for before it is made
+  // (the guest's model calls, `jobs/guest-model-calls.ts`); the stand-in is no paid call. A reading refused leaves no mark
+  // standing over words that have changed, as an empty Item does.
+  const admission = env.EMBEDDINGS_STAND_IN === 'true' ? NOT_COUNTED : await admitCall(env, job.accountName, account);
+  if (!admission.admitted) {
+    await account.forgetWhatAnItemMeans(job.itemId);
+    return say(job.itemId, `nothing was read: ${admission.why}`);
+  }
+  const reading = await admission.run(() =>
+    embeddings.readMeaning(asFarAsItReads(said), {
+      accountName: job.accountName,
+      itemId: job.itemId,
+      triggeredBy: job.triggeredBy ?? null,
+    }),
+    // Workers AI's failures say nothing of whether a reading was billed.
+    NEVER_GIVEN_BACK,
+  );
   const remembered = await account.rememberWhatAnItemMeans(job.itemId, EMBEDDING_MODEL, reading);
   say(
     job.itemId,
@@ -1726,7 +1744,7 @@ function sayForWorkspace(workspaceId: string, what: string): void {
  * changed it wait ("Keep its story up to date", issue 1827): a child joined or
  * left, a Merge or Combine made it, or *Rewrite from its children* was pressed.
  * Debounced per parent by `askForRefresh`, which also queues nothing without a
- * key or for the guest.
+ * key.
  */
 export async function enqueueStoryRewrite(
   env: Env,
@@ -1754,13 +1772,12 @@ function storyRefresh(itemId: string): string {
  * Review where it is the person's (`applyProposedStory`).
  *
  * **A decision is a return and a failure is a throw**, as `proposeForClaude`
- * splits them: the guest, no key, a later ask, a parent gone or no longer keeping
+ * splits them: the guest's day spent, no key, a later ask, a parent gone or no longer keeping
  * its story, and an answer that will not validate all end quietly with the
  * description as it was; only the call itself is left to throw and be retried,
  * which changes nothing meanwhile.
  */
 export async function rewriteStory(env: Env, job: RewriteStoryJob): Promise<void> {
-  if (job.accountName === GUEST_ACCOUNT_NAME) return say(job.itemId, `no story was written: ${GUEST_NEVER_CALLS_THE_MODEL}`);
   const ai = aiFor(env);
   if (!ai) return say(job.itemId, `no story was written: ${noClaudeKeyBecause(env)}`);
 
@@ -1784,9 +1801,13 @@ export async function rewriteStory(env: Env, job: RewriteStoryJob): Promise<void
   // Nothing held, so nothing to say, asked by name or not: the story waits for what comes next rather than being replaced by "empty for now".
   if (sources.children.length === 0) return say(job.itemId, 'no story was written: it holds nothing now');
   const { read } = childrenForStory(sources.children);
-  const written = await ai.writeAStory(
-    { title: sources.title, description: sources.description, children: read, held: sources.held },
-    { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null },
+  const admission = await admitCall(env, job.accountName, account);
+  if (!admission.admitted) return say(job.itemId, `no story was written: ${admission.why}`);
+  const written = await admission.run(() =>
+    ai.writeAStory(
+      { title: sources.title, description: sources.description, children: read, held: sources.held },
+      { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null },
+    ),
   );
   if (!('story' in written)) return say(job.itemId, `no story was written: ${written.discarded}`);
   // Asked again once the answer is in, as a proposal is: a later ask that ran while this waited on the model has read more.

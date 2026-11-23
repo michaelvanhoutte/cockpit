@@ -3,6 +3,7 @@ import type { AiService, CallFor, PageSummary } from '../ai/index.js';
 import type { Env } from '../env.js';
 import { messageLinks } from '../connectors/registry.js';
 import { WEB } from '../domain/named-sources.js';
+import type { Admission } from './guest-model-calls.js';
 
 /**
  * Reading the web page or PDF a pasted link names, as a step of the clean-up
@@ -60,7 +61,8 @@ export interface WebRead extends Pick<ReadPastedLinkCommand, 'capturedFrom' | 'c
  * the note as typed. **A call that fails throws, so the queue tries the job
  * again, unless this is its last try**: then that page counts as not readable,
  * as a Teams read does, and the others are still written. The calls run
- * together.
+ * together; **`mayCall` is asked once per link, before its call**, and a link it
+ * refuses stays plain.
  */
 export async function readTheWebPages(
   ai: AiService,
@@ -68,10 +70,11 @@ export async function readTheWebPages(
   links: readonly string[],
   callFor: CallFor,
   lastAttempt: boolean,
+  mayCall: () => Promise<Admission>,
 ): Promise<WebRead | null> {
   const captured = item.capturedMessage ?? links[0] ?? '';
   const words = wordsBesideTheLinks(captured, links);
-  const read = await Promise.all(links.map((link) => readOne(ai, link, words, callFor, lastAttempt)));
+  const read = await Promise.all(links.map((link) => readOne(ai, link, words, callFor, lastAttempt, mayCall)));
   const pages = read.filter((one): one is PageOfTheNote => one !== null);
   const first = pages[0];
   if (!first) return null;
@@ -94,10 +97,20 @@ export async function readTheWebPages(
 }
 
 /** One link's page, or null where it is not readable; a call that fails throws unless this is the last try. */
-async function readOne(ai: AiService, link: string, words: string, callFor: CallFor, lastAttempt: boolean): Promise<PageOfTheNote | null> {
+async function readOne(
+  ai: AiService,
+  link: string,
+  words: string,
+  callFor: CallFor,
+  lastAttempt: boolean,
+  mayCall: () => Promise<Admission>,
+): Promise<PageOfTheNote | null> {
+  // Each link asks for its own call, so a day with two left reads two of three and leaves the third bare (the guest's model calls, `jobs/guest-model-calls.ts`).
+  const admission = await mayCall();
+  if (!admission.admitted) return null;
   let read;
   try {
-    read = await ai.summarisePage(link, words, callFor);
+    read = await admission.run(() => ai.summarisePage(link, words, callFor));
   } catch (error) {
     if (!lastAttempt) throw error;
     console.log(

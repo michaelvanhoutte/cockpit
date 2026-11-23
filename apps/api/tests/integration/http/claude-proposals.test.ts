@@ -321,7 +321,7 @@ describe('Agents', () => {
       expect(proposing.asked).toEqual([]);
     });
 
-    it('queues nothing for the guest account, whose items carry seeded proposals instead', async () => {
+    it('queues a proposal for a note the guest captures, as for any account, while its seeded items keep theirs', async () => {
       const back = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
       const cookie = back.headers
         .getSetCookie()
@@ -329,26 +329,39 @@ describe('Agents', () => {
         .find((one) => one.startsWith('cockpit_session='))!;
       const listed = await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } });
       const [first] = ((await listed.json()) as { workspaces: { id: string }[] }).workspaces;
+      const itemId = nextId();
       const sent = vi.spyOn(env.ENRICHMENT, 'send');
 
-      const captured = await SELF.fetch('http://cockpit.test/v1/commands/capture_item', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', cookie },
-        body: JSON.stringify({
-          commandId: nextId(),
-          issuedAt: '2026-09-09T10:00:00.000Z',
-          workspaceId: first!.id,
-          itemId: nextId(),
-          message: 'Book the car in for its service',
-        }),
-      });
-      expect(captured.status).toBe(200);
-      sent.mockRestore();
+      try {
+        const captured = await SELF.fetch('http://cockpit.test/v1/commands/capture_item', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie },
+          body: JSON.stringify({
+            commandId: nextId(),
+            issuedAt: '2026-09-09T10:00:00.000Z',
+            workspaceId: first!.id,
+            itemId,
+            message: 'Book the car in for its service',
+          }),
+        });
+        expect(captured.status).toBe(200);
+        // Queued after the response, so waited for, and read before the spy is taken off.
+        await vi.waitFor(
+          () =>
+            expect(
+              sent.mock.calls.some(([job]) => {
+                const queued = job as { kind: string; accountName: string; itemId?: string };
+                return queued.kind === 'propose-for-claude' && queued.accountName === GUEST_ACCOUNT_NAME && queued.itemId === itemId;
+              }),
+            ).toBe(true),
+          { timeout: 15_000, interval: 25 },
+        );
+      } finally {
+        sent.mockRestore();
+      }
       const someSeeded = await inStoreAsItIs(GUEST_ACCOUNT_NAME, (sql) =>
         sql.exec('SELECT 1 FROM items WHERE claude_proposals IS NOT NULL').toArray(),
       );
-
-      expect(sent.mock.calls.filter(([job]) => (job as { kind: string }).kind === 'propose-for-claude')).toEqual([]);
       expect(someSeeded.length).toBeGreaterThan(0);
     });
   });

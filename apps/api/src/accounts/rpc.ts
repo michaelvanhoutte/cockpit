@@ -340,6 +340,10 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   sentenceCallArrived(kind: 'offer' | 'remember', at: string): Awaitable<'admitted' | 'too-many'>;
   /** A code asked for a source to text, counted against the account's hour (issue 1335). */
   textedCodeAsked(connectorId: string, limit: number, at: string): Awaitable<'admitted' | 'too-many'>;
+  /** The guest account about to call the model: admitted, or refused once the UTC day's calls are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallArrived(at: string): Awaitable<'admitted' | 'refused'>;
+  /** An admitted guest call that failed, given back to the day's count (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallFailed(at: string): Awaitable<'refunded' | 'nothing to give back'>;
   /** One connection's history, newest line first (issue 1140). */
   connectionHistory(
     accountName: string,

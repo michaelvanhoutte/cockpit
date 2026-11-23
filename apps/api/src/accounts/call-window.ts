@@ -103,3 +103,46 @@ export function admittedCalls(
   const recent = earlier.filter((at) => now - at < windowMs);
   return recent.length >= limit ? null : [...recent, now];
 }
+
+/**
+ * How many calls to the model the guest account may spend in a UTC day, shared
+ * by everybody who opens it ("Guest demo: the guest never calls the model, so
+ * capture looks like a plain list: let it, capped at 300 calls a day across all
+ * guests", issue 1971). Claude's calls and the Workers AI reading count alike.
+ */
+export const GUEST_MODEL_CALLS_PER_DAY = 300;
+
+/** What is kept of the guest's day: the UTC day `count` counts, as `2026-10-19`, and the calls admitted in it. */
+export interface GuestModelCalls {
+  day: string;
+  count: number;
+}
+
+/**
+ * Whether the guest may make one more call to the model now, and the count to
+ * keep. **Only an admitted call is counted**, so a refused one leaves the day
+ * as it was. The first call of a new UTC day starts the count again at 1.
+ */
+export function admittedGuestCall(
+  earlier: GuestModelCalls | undefined,
+  now: number,
+): { admitted: boolean; calls: GuestModelCalls } {
+  const asked = new Date(now).toISOString().slice(0, 10);
+  // **The stored day never moves backwards**: a call stamped before it (arriving out of order) counts against the stored day, so the day's cap stays exact.
+  const day = earlier && earlier.day > asked ? earlier.day : asked;
+  const spent = earlier && earlier.day === day ? earlier.count : 0;
+  if (spent >= GUEST_MODEL_CALLS_PER_DAY) return { admitted: false, calls: { day, count: spent } };
+  return { admitted: true, calls: { day, count: spent + 1 } };
+}
+
+/**
+ * The count to keep once an admitted call has failed, or null where there is
+ * nothing to give back: `now` is the time the call was *admitted*, and the
+ * count is of another UTC day than that one (the day moved on, or the call
+ * counted against a later stored day), or is already none.
+ */
+export function givenBackGuestCall(earlier: GuestModelCalls | undefined, now: number): GuestModelCalls | null {
+  const day = new Date(now).toISOString().slice(0, 10);
+  if (!earlier || earlier.day !== day || earlier.count <= 0) return null;
+  return { day, count: earlier.count - 1 };
+}

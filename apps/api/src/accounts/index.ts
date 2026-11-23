@@ -380,6 +380,10 @@ export interface Account {
   sentenceCallArrived(kind: 'offer' | 'remember', at: string): Promise<'admitted' | 'too-many'>;
   /** A code asked for a source to text, counted against the account's hour (issue 1335). */
   textedCodeAsked(connectorId: string, limit: number, at: string): Promise<'admitted' | 'too-many'>;
+  /** The guest account about to call the model: admitted, or refused once the UTC day's 300 are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallArrived(at: string): Promise<'admitted' | 'refused'>;
+  /** An admitted guest call that failed, given back to the day's count (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallFailed(at: string): Promise<'refunded' | 'nothing to give back'>;
   /** One connection of this Workspace's history, newest line first (issue 1140). */
   connectionHistory(workspaceId: string, sourceAccountId: string): Promise<ConnectionHistory>;
   /** A delivery a source pushed to one of this account's connections, filed with its history line (issue 1144). */
@@ -581,6 +585,8 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     transcriptionArrived: async (at) => store.transcriptionArrived(at),
     sentenceCallArrived: async (kind, at) => store.sentenceCallArrived(kind, at),
     textedCodeAsked: async (connectorId, limit, at) => store.textedCodeAsked(connectorId, limit, at),
+    guestModelCallArrived: async (at) => store.guestModelCallArrived(at),
+    guestModelCallFailed: async (at) => store.guestModelCallFailed(at),
     connectionHistory: async (workspaceId, sourceAccountId) =>
       unwrap(await store.connectionHistory(accountName, workspaceId, sourceAccountId)),
     capturePushed: async (sourceAccountId, capture) =>

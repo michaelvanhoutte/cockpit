@@ -7675,7 +7675,7 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
         suggestion?.why ?? null,
         suggestion?.panelId ?? null,
         accountId,
-        // Seeded, since the guest never calls the model (issue 1161).
+        // Seeded, so the demo opens with proposals before any of the guest's day's calls is spent (issue 1161).
         item.forClaude ? JSON.stringify(item.forClaude) : null,
         madeAt,
         madeAt,

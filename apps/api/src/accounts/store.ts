@@ -55,6 +55,9 @@ import {
   CODE_WINDOW_MS,
   admittedCalls,
   admittedFind,
+  admittedGuestCall,
+  givenBackGuestCall,
+  type GuestModelCalls,
   countedCalls,
   type FindCalls,
 } from './call-window.js';
@@ -1123,6 +1126,37 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
+   * The guest account being about to call the model ("Guest demo: the guest
+   * never calls the model…", issue 1971): admitted, or refused once the UTC
+   * day's 300 are spent across every guest. Asked once per call, before it is
+   * made, and never inside the gateway's own retries.
+   *
+   * **In the object's key-value storage, so the nightly reset does not drop it**
+   * (`resetGuest` drops the tables only) and an evicted object wakes holding the
+   * same count. Synchronous, so two calls arriving together are admitted one at
+   * a time and the last one left is given to exactly one of them.
+   */
+  guestModelCallArrived(at: string): 'admitted' | 'refused' {
+    const { admitted, calls } = admittedGuestCall(this.ctx.storage.kv.get<GuestModelCalls>(GUEST_MODEL_CALLS) ?? undefined, Date.parse(at));
+    if (admitted) this.ctx.storage.kv.put(GUEST_MODEL_CALLS, calls);
+    return admitted ? 'admitted' : 'refused';
+  }
+
+  /**
+   * A call admitted by `guestModelCallArrived` that then failed, given back to
+   * the day's count (the guest's model calls, `jobs/guest-model-calls.ts`): only
+   * on the day `at` - the time the call was admitted - falls in, when that is the
+   * day the count is of, and never below none. Which failures are given back is
+   * `answeredBeforeWork`'s to say, not this method's.
+   */
+  guestModelCallFailed(at: string): 'refunded' | 'nothing to give back' {
+    const calls = givenBackGuestCall(this.ctx.storage.kv.get<GuestModelCalls>(GUEST_MODEL_CALLS) ?? undefined, Date.parse(at));
+    if (!calls) return 'nothing to give back';
+    this.ctx.storage.kv.put(GUEST_MODEL_CALLS, calls);
+    return 'refunded';
+  }
+
+  /**
    * A code being asked for a source to text ("Connect a phone in Settings by
    * confirming a code texted to it", issue 1335): admitted, or refused as one
    * more than `limit` in the last hour from this account, whatever Workspace it
@@ -2049,6 +2083,10 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     const changes = accountChanges(GUEST_ACCOUNT_NAME);
 
     this.ctx.storage.transactionSync(() => {
+      // The asks the guest's captures left, one key per Item that nothing else deletes; the day's call count is not among them.
+      for (const key of [...this.ctx.storage.kv.list({ prefix: `refresh-ask:${GUEST_ACCOUNT_NAME}:` })].map(([key]) => key)) {
+        this.ctx.storage.kv.delete(key);
+      }
       dropAccountTables(sql, tablesParentsFirst(sql, accountTables(sql)));
       sql.exec(`DROP TABLE IF EXISTS ${CHANGE_LEDGER}`);
       this.#createLedger();
@@ -2351,6 +2389,9 @@ const CHECKS_ACCOUNT = 'gmail-check-account';
 
 /** The time the alarm was last set for, which is what its checks are due by when it fires. */
 const ALARM_SET_FOR = 'alarm-set-for';
+
+/** Where the guest's model calls of the day are kept in the object's key-value storage. */
+const GUEST_MODEL_CALLS = 'guest-model-calls';
 
 /** Where the time one refresh last ran is kept - named for the account for the same reason. */
 function refreshRanKey(accountName: string, refresh: string): string {
