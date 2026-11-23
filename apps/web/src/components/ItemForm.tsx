@@ -52,6 +52,7 @@ import { useWorkspaces } from '../api/useWorkspaces';
 import { useSnapshotWithFinishedItems } from '../api/finishedItems';
 import { checkAttachmentFiles, formatFileSize, takesFiles } from '../attachmentQueue';
 import { ItemFormLine } from './ItemFormLine';
+import { WaitingPill } from './WaitingPill';
 import { RecurringOriginLine } from './RecurringMark';
 import { useItemPanels } from '../useItemPanels';
 import { STATUS_LABELS } from '../allItems';
@@ -114,6 +115,8 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
+/** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
+const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 /** *Split…* with its window (issue 1828), on the fields line or the chips, or under the description of a read-only phone page: fetched with the form, not in the initial bundle. */
 const ItemFormSplit = lazy(() => import('./ItemFormSplit'));
 /** *Email…* or *Reply…* among the fields' buttons (issue 1935): fetched with the form, not in the initial bundle. */
@@ -1581,6 +1584,28 @@ function TheForm({
       }
     : undefined;
   /**
+   * The wait asked again from the pill on a phone's read-only page, where nothing
+   * is held for Save: written at once, as a row's is (issue 1953).
+   */
+  const [readWaitOpen, setReadWaitOpen] = useState(false);
+  const [readWaitFailed, setReadWaitFailed] = useState(false);
+  const stillWaiting = waitChoice?.waitingSince != null;
+  // The pill gone, what it said went with it.
+  useEffect(() => {
+    if (stillWaiting) return;
+    setReadWaitFailed(false);
+    setReadWaitOpen(false);
+  }, [stillWaiting]);
+  const readPill = useRef<HTMLButtonElement>(null);
+  const waitAtOnce = (days: number) => {
+    send({ name: 'wait_for_reply', payload: { ...envelope(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).then(
+      (answer) => {
+        if (!answer.applied) setRefusal(CHANGED_ELSEWHERE);
+      },
+      (failure: unknown) => setRefusal(failure instanceof Error ? failure.message : 'The wait for a reply was not moved.'),
+    );
+  };
+  /**
    * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
    * progress", issue 1893): written at once, docked or not, as the row's is -
    * the wait ends, the status stays, and the Item is due the reply delay from
@@ -2380,6 +2405,41 @@ function TheForm({
                             .filter((part) => part !== null)
                             .join(' · ')}
                         </p>
+                      )}
+                      {readView && waitChoice?.waitingSince && stopWaiting && (
+                        // The wait's own control, with no Edit tapped: both entries write at once (issue 1953).
+                        <div className="flex">
+                          <WaitingPill
+                            ref={readPill}
+                            waitingSince={waitChoice.waitingSince}
+                            className="inline-flex h-9 items-center rounded-full border border-transparent bg-shade/5 px-3 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent-soft/60"
+                            onWaitAgain={() => setReadWaitOpen(true)}
+                            onStopWaiting={stopWaiting}
+                          />
+                          {readWaitFailed && (
+                            <span role="alert" className="ml-2 self-center text-sm text-over-ink">
+                              Wait for reply could not load. Reload Cockpit to try again.
+                            </span>
+                          )}
+                          {readWaitOpen && (
+                            <WhateverTheQuestionDoes
+                              onFailure={() => {
+                                setReadWaitOpen(false);
+                                setReadWaitFailed(true);
+                              }}
+                            >
+                              <Suspense fallback={null}>
+                                <WaitPopover
+                                  anchor={readPill}
+                                  onClose={() => setReadWaitOpen(false)}
+                                  workspaceId={workspaceId}
+                                  waitingSince={waitChoice.waitingSince}
+                                  onWait={waitAtOnce}
+                                />
+                              </Suspense>
+                            </WhateverTheQuestionDoes>
+                          )}
+                        </div>
                       )}
                       {onAPage && !readView && chipsFailed && (
                         <p role="alert" className="text-sm text-over-ink">

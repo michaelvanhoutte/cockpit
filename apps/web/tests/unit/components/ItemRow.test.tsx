@@ -1649,7 +1649,7 @@ describe('Triage', () => {
       expect(screen.getByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
     });
 
-    it('a waiting Item in a stage wears the stage and the wait together, and its Status offers Stop waiting below the stages', async () => {
+    it('a waiting Item in a stage wears the stage and the wait together, and its Status offers the stages and no wait entry', async () => {
       const user = userEvent.setup();
       aRow({ item: { ...inInterview, waitingSince: '2026-11-10T10:00:00.000Z' }, extra: { stages: { ...JOBS, named: 'Interview' } } });
 
@@ -1659,7 +1659,7 @@ describe('Triage', () => {
       (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
       await user.keyboard('{ArrowRight}');
       expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
-      expect(screen.getByRole('menuitem', { name: 'Stop waiting' })).toBeInTheDocument();
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
     });
 
     it('choosing a stage starts the Item at it', async () => {
@@ -1900,6 +1900,69 @@ describe('Triage', () => {
   });
 
   /**
+   * "Waiting for reply: the wait is set and ended from the Status menu though it
+   * is not a status" (issue 1953): the pill is the wait's control, on the title
+   * line at a desk and under the title on a phone.
+   */
+  describe('the Waiting since pill opens Wait again… and Stop waiting', () => {
+    const waitingItem = () => anItem({ waitingSince: '2026-09-14T09:00:00.000Z', dueDate: '2026-09-19' });
+
+    it.each([
+      { situation: 'on the title line at a desk', width: A_DESK },
+      { situation: 'under the title on a phone', width: A_PHONE },
+    ])('$situation, Stop waiting ends the wait, sending the reply delay and the device’s zone', async ({ width }) => {
+      const user = userEvent.setup();
+      onAScreen(width);
+      const { send } = aRow({ item: waitingItem(), replyDays: 3 });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual(['Wait again…', 'Stop waiting']);
+      await user.click(screen.getByRole('menuitem', { name: 'Stop waiting' }));
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({
+        name: 'stop_waiting',
+        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', replyDays: 3, timeZone: expect.any(String) }),
+      });
+    });
+
+    it('the pill is unavailable while a selection is held', () => {
+      aRow({
+        item: waitingItem(),
+        selecting: { picked: false, revealed: true, held: true, onPickAlone: vi.fn(), onPick: vi.fn(), onEndSelection: vi.fn() },
+      });
+
+      expect(screen.getByRole('button', { name: /^Waiting since/ })).toBeDisabled();
+    });
+
+    it('Wait again… from the pill leaves the row’s menus returning the focus to their own control', async () => {
+      const user = userEvent.setup();
+      aRow({ item: waitingItem() });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Wait again…' }));
+      await screen.findByLabelText('Days to wait');
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await screen.findByRole('menuitem', { name: 'Wait again…' });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Item actions' })).toHaveFocus());
+    });
+
+    it('Wait again… asks the existing question, and a choice waits again', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ item: waitingItem() });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Wait again…' }));
+      await user.click(await screen.findByRole('button', { name: '7 days' }));
+
+      expect(send).toHaveBeenCalledWith({ name: 'wait_for_reply', payload: expect.objectContaining({ itemId: 'item-1', days: 7 }) });
+    });
+  });
+
+  /**
    * "Set an Item Waiting for reply, and wait again after chasing" (issue 1463):
    * which line carries *Waiting since* is the same branch on the screen's width
    * as the deadline pill's, and the pill is worn only while the Item waits.
@@ -2084,21 +2147,30 @@ describe('Triage', () => {
       expect(readTheWorkspace).not.toHaveBeenCalled();
     });
 
-    it('Wait for reply… in the Status submenu opens the same question', async () => {
+    it.each([
+      { situation: 'a waiting Item', over: { startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' } },
+      { situation: 'an Item that is not waiting', over: {} },
+    ])('the Status submenu of $situation lists the statuses and nothing about the wait', async ({ over }) => {
       const user = userEvent.setup();
-      const { send } = aRow();
+      aRow({ item: anItem(over) });
 
       await user.click(screen.getByLabelText('Item actions'));
       (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
       await user.keyboard('{ArrowRight}');
-      await user.click((await screen.findAllByRole('menuitem', { name: 'Wait for reply…' })).at(-1)!);
-      await screen.findByLabelText('Days to wait');
-      await user.keyboard('{Enter}');
 
-      expect(send).toHaveBeenCalledWith({ name: 'wait_for_reply', payload: expect.objectContaining({ days: 3 }) });
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'In progress',
+        'Done',
+      ]);
+      // Only the Status submenu's own trigger and the row menu's entries stay: none of them is about a wait but the top level's.
+      expect(screen.queryAllByRole('menuitem', { name: /wait/i }).map((entry) => entry.textContent)).toEqual(
+        'waitingSince' in over ? ['Wait again…', 'Stop waiting'] : ['Wait for reply…'],
+      );
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
     });
 
-    it('lists To do, In progress, Done, Wait again… and Stop waiting under Status of a waiting Item, and Stop waiting alone ends the wait, sending the reply delay and the device’s zone', async () => {
+    it('offers Wait again… then Stop waiting at the top of the row menu while the Item waits, and Stop waiting alone ends the wait, sending the reply delay and the device’s zone', async () => {
       const user = userEvent.setup();
       const { send, mutate } = aRow({
         item: anItem({ startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' }),
@@ -2106,15 +2178,9 @@ describe('Triage', () => {
       });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      const status = await screen.findByRole('menuitem', { name: /^Status/ });
-      expect(status).toHaveTextContent('In progress');
-      status.focus();
-      await user.keyboard('{ArrowRight}');
-      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
-        'To do',
-        'In progress',
-        'Done',
-      ]);
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent('In progress');
+      const waitEntries = screen.getAllByRole('menuitem').map((entry) => entry.textContent).filter((text) => /wait/i.test(text ?? ''));
+      expect(waitEntries).toEqual(['Wait again…', 'Stop waiting']);
       await user.click(screen.getByRole('menuitem', { name: 'Stop waiting' }));
 
       expect(mutate).not.toHaveBeenCalled();
@@ -2123,6 +2189,17 @@ describe('Triage', () => {
         name: 'stop_waiting',
         payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', replyDays: 2, timeZone: expect.any(String) }),
       });
+    });
+
+    it('a right-click on the row opens the same wait entries as the three dots', async () => {
+      aRow({ item: anItem({ waitingSince: '2026-08-12T10:00:00.000Z' }) });
+
+      fireEvent.contextMenu(screen.getByText('Make appointment with Novy'));
+
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent).filter((text) => /wait/i.test(text ?? ''))).toEqual([
+        'Wait again…',
+        'Stop waiting',
+      ]);
     });
 
     it('offers no Stop waiting on an Item that is not waiting', async () => {
@@ -2704,19 +2781,18 @@ describe('Selection', () => {
       expect(screen.queryByRole('button', { name: 'Mark done' }) !== null).toBe(shown);
     });
 
-    describe('a right-click on the row’s ✓ opens the statuses and the wait alone', () => {
+    describe('a right-click on the row’s ✓ opens the statuses alone', () => {
       const STATUS_ENTRIES = ['To do', 'In progress', 'Done'];
 
       it.each([
-        { situation: 'a To do item', over: {}, ticked: 'To do', wait: ['Wait for reply…'] },
-        { situation: 'an In progress item', over: { startedAt: '2026-08-12T11:00:00.000Z' }, ticked: 'In progress', wait: ['Wait for reply…'] },
+        { situation: 'a To do item', over: {}, ticked: 'To do' },
+        { situation: 'an In progress item', over: { startedAt: '2026-08-12T11:00:00.000Z' }, ticked: 'In progress' },
         {
           situation: 'a waiting In progress item, which stays In progress',
           over: { startedAt: '2026-08-12T11:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' },
           ticked: 'In progress',
-          wait: ['Wait again…', 'Stop waiting'],
         },
-      ])('lists To do, In progress and Done, then the wait, for $situation, ticking $ticked', async ({ over, ticked, wait }) => {
+      ])('lists To do, In progress and Done, and nothing about the wait, for $situation, ticking $ticked', async ({ over, ticked }) => {
         aRow({ item: anItem(over) });
 
         fireEvent.contextMenu(screen.getByRole('button', { name: 'Mark done' }));
@@ -2724,7 +2800,7 @@ describe('Selection', () => {
         const entries = await screen.findAllByRole('menuitemradio');
         expect(entries.map((entry) => entry.textContent?.replace('✓', ''))).toEqual(STATUS_ENTRIES);
         expect(entries.filter((entry) => entry.getAttribute('aria-checked') === 'true').map((entry) => entry.textContent?.replace('✓', ''))).toEqual([ticked]);
-        expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(wait);
+        expect(screen.queryAllByRole('menuitem')).toEqual([]);
       });
 
       it('sends the start-work command and reads In progress at once when In progress is picked', async () => {

@@ -359,8 +359,8 @@ test.describe('Triage', () => {
         await page.keyboard.press('Escape');
         // Stopped at once, whether or not the Workspace has been read back yet: the number just chosen is drawn over the tab's copy.
 
+        // The row menu's own Stop waiting, beside Status ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
         await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
-        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
         await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
 
         await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
