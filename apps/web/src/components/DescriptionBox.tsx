@@ -67,6 +67,8 @@ export interface DescriptionBoxProps {
    * them. A phone is never offered it.
    */
   expandable?: { title: string; status: string } | undefined;
+  /** A narrow form (docked): the Sections outline is a menu above the text, as on a phone, not a column beside it. */
+  compact?: boolean;
 }
 
 export function DescriptionBox({
@@ -81,6 +83,7 @@ export function DescriptionBox({
   focusWhenReady = false,
   newSection,
   expandable,
+  compact = false,
 }: DescriptionBoxProps) {
   const [view, setView] = useState<View>('formatted');
   const [failed, setFailed] = useState(false);
@@ -116,6 +119,10 @@ export function DescriptionBox({
     setExpanded(false);
     setGeneration((was) => was + 1);
   };
+  // A window narrowed to a phone, or a form docked, takes the full-window view down for good.
+  useEffect(() => {
+    if (expanded && !canExpand) setExpanded(false);
+  }, [expanded, canExpand]);
   const isExpanded = expanded && canExpand && view === 'formatted' && !failed;
 
   const showing: View = failed && !reading ? 'source' : view;
@@ -253,7 +260,7 @@ export function DescriptionBox({
                 endOfToolbar={onAPage ? toggle : undefined}
                 focusWhenReady={focusWhenReady}
                 newSection={newSection}
-                outline={onAPage ? 'menu' : 'column'}
+                outline={onAPage || compact ? 'menu' : 'column'}
                 onExpand={canExpand ? () => setExpanded(true) : undefined}
                 reading={reading}
                 fill

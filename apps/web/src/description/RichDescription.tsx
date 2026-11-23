@@ -174,7 +174,11 @@ export default function RichDescription({
   const headingsRead = useRef((_doc: Parameters<typeof outlineOf>[0]) => {});
   headingsRead.current = (doc) => {
     const next = outlineOf(doc);
-    setHeadings((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    setHeadings((was) =>
+      was.length === next.length && was.every((e, i) => e.text === next[i]!.text && e.level === next[i]!.level && e.pos === next[i]!.pos)
+        ? was
+        : next,
+    );
   };
 
   /**
@@ -387,7 +391,10 @@ export default function RichDescription({
         setCurrent(currentSection(tops, line));
       });
     };
-    const onScroll = () => {
+    const onScroll = (event: Event) => {
+      // Only the page or an ancestor of the text moves what is in view.
+      const from = event.target;
+      if (from !== document && !(from instanceof Node && host.current && from.contains(host.current))) return;
       if (chosen.current === null) measure();
     };
     // Whoever scrolls by hand takes the page back from the heading a click chose.
