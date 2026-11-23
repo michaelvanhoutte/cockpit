@@ -1692,7 +1692,8 @@ test.describe('Item editing', () => {
         await press(form(page).getByRole('textbox', { name: 'Find a Panel to file on' }), isMobile);
         await page.getByRole('searchbox', { name: 'Find a Panel to file on' }).fill('Panel 1');
         await press(
-          form(page).getByRole('list', { name: 'Panels to file on' }).getByRole('button', { name: /^Panel 1/ }),
+          // Named with its Dashboard, as every Dashboard has a Panel 1 (and `Panel 10` begins the same).
+          form(page).getByRole('list', { name: 'Panels to file on' }).getByRole('button', { name: /^Panel 1\s*(?:.+ ▸ )?Dashboard 1$/ }),
           isMobile,
         );
         await expect(form(page).getByRole('group', { name: 'On panels' }).getByText('Panel 1')).toBeVisible();
