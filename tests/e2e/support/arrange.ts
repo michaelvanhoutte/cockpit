@@ -48,7 +48,7 @@ export async function arrange(page: Page, command: string, data: Record<string, 
 
 /**
  * Deletes the signed-in person's workspace named `name` through the commands
- * API, from a page in any of their workspaces. A walk that made a workspace
+ * API, from wherever the page is. A walk that made a workspace
  * puts it back with this, because every walk after it on the stack draws that
  * workspace too: in the strip, and as a choice under Capture's Where, where
  * enough of them push the note's own line below the screen.
@@ -57,7 +57,10 @@ export async function putBackWorkspace(page: Page, name: string): Promise<void> 
   const { workspaces } = (await (await page.request.get('/v1/workspaces')).json()) as { workspaces: { id: string; name: string }[] };
   const made = workspaces.find((one) => one.name === name);
   expect(made, `no workspace named ${name} to put back`).toBeDefined();
-  await arrange(page, 'delete_workspace', { workspaceId: made!.id });
+  // Sent here rather than through `arrange`, which takes its workspace from the page's address, and a walk can end outside one (Capture's page).
+  const issuedAt = new Date().toISOString(); // clock-ok: a command's own stamp, which the server reads as sent
+  const sent = await page.request.post('/v1/commands/delete_workspace', { data: { commandId: randomUUID(), issuedAt, workspaceId: made!.id } });
+  expect(sent.ok(), `delete_workspace from outside failed: ${sent.status()} ${await sent.text()}`).toBe(true);
 }
 
 /** A minimal, valid 1x1 PNG - small enough to embed, real enough to decode. */
