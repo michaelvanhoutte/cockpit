@@ -685,6 +685,59 @@ describe('Backup', () => {
     });
 
     /**
+     * The guest's backup from before an Item could have a thumbnail picked
+     * ("Item form: there is no way to mark which image stands for an Item",
+     * issue 1863): the replay runs the shipped demonstration over a shape with no
+     * `thumbnail_attachment_id`, and the seed's `UPDATE` of it cannot be
+     * prepared. The restore comes back whole only because the seed's statements
+     * are flagged and the replay skips what fails (`replayTolerant`, `runStep`).
+     *
+     * The older shape is not written down here: it is what the changes before
+     * that one build in a scratch store, read back column by column, and the
+     * backup taken now is cut down to it.
+     */
+    it('puts back the guest’s backup from before a thumbnail could be picked, though the seed writes one', async () => {
+      const signedIn = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
+      const cookie = signedIn.headers.getSetCookie().map((one) => one.split(';')[0]!).find((one) => one.startsWith('cockpit_session'))!;
+      expect((await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } })).status).toBe(200);
+      const taken = await backUp(GUEST_ACCOUNT_NAME);
+      expect(taken.tables.items!.some((row) => row.thumbnail_attachment_id)).toBe(true);
+
+      const changes = accountChanges(GUEST_ACCOUNT_NAME);
+      const cut = changes.findIndex((change) => change.name === '0113-item-thumbnail');
+      const recorded = [...changes.slice(0, cut).map((change) => change.name), changes.at(-1)!.name];
+      const shape = await inStoreAsItIs('tenant-scratch-older-shape', (sql) => {
+        for (const change of changes.slice(0, cut)) for (const step of change.statements) runStep(sql, step);
+        const names = sql
+          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")
+          .toArray()
+          .map((row) => row.name);
+        return Object.fromEntries(names.map((name) => [name, sql.exec<{ name: string }>(`PRAGMA table_info("${name}")`).toArray().map((column) => column.name)]));
+      });
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => recorded.includes(name)),
+        tables: Object.fromEntries(
+          Object.entries(taken.tables)
+            .filter(([table]) => table in shape)
+            .map(([table, rows]) => [
+              table,
+              rows.map((row) => kindAsBefore(Object.fromEntries(Object.entries(row).filter(([column]) => shape[table]!.includes(column))))),
+            ]),
+        ),
+      };
+
+      const res = await restore(GUEST_ACCOUNT_NAME, older, { force: true });
+
+      const said = await res.text();
+      expect(res.status, said).toBe(200);
+      expect(JSON.parse(said)).not.toHaveProperty('notUpToDate');
+      const now = await backUp(GUEST_ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0113-item-thumbnail');
+      expect(now.tables.items!.length).toBe(taken.tables.items!.length);
+    });
+
+    /**
      * A backup taken while Gmail's old tables still held rows ("Drop Gmail's
      * old core tables and the follows column", issue 967): taken now and then
      * made to say it predates the drop, the way a real older file does.

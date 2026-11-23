@@ -32,7 +32,7 @@ import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './ans
 import { inGroupsOf, thumbnailR2Key } from '../domain/attachments.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { AccountStoreRpc, RestoreReport } from './rpc.js';
-import { accountChanges } from './changes.js';
+import { GUEST_DEMO_SEED, accountChanges, guestDemoFiles } from './changes.js';
 import { runStep } from './rebuild.js';
 import { allowanceSpent } from './allowance.js';
 import { laterOf, type RefreshAsk } from './debounce.js';
@@ -1853,7 +1853,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
         for (const change of changes.filter((one) => backup.changesApplied.includes(one.name))) {
           for (const statement of change.statements) {
-            runStep(sql, statement);
+            runStep(sql, statement, { replaying: true });
           }
         }
 
@@ -2011,6 +2011,13 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * swallowed, the same as any other orphaned object; the DB-side failure a
    * caller can act on is still thrown, because nothing a caller sent can
    * cause one and the callers log it.
+   *
+   * **The demo's pictures are copied in after those deletes**, each file and
+   * its thumbnail under the keys the seeded attachment rows name
+   * (`guestDemoFiles`), for the same reasons and with the same best-effort: a
+   * copy that fails is logged, the rows stand, and the Item shows its file
+   * missing until the next night's reset. The seed is checked before anything
+   * is dropped, so a demonstration the checks refuse changes nothing.
    */
   async resetGuest(): Promise<Answer<null>> {
     const sql = this.ctx.storage.sql;
@@ -2025,6 +2032,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     // Each stored file once, however many rows name it: occurrences brought
     // back before a copy was made from its series each carry a row naming the
     // same file ("Bring a repeating Item back on its day", issue 1407).
+    // The demo's own keys go with the rest, so a copy that fails leaves the
+    // picture missing rather than whatever a guest put under a predictable key.
+    const files = guestDemoFiles();
     const orphanedKeys = accountTables(sql).includes('attachments')
       ? sql
           .exec<{ r2_key: string }>('SELECT DISTINCT r2_key FROM attachments')
@@ -2033,15 +2043,18 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
           .flatMap((row) => [row.r2_key, thumbnailR2Key(row.r2_key)])
       : [];
 
+    // Built before anything is dropped: a demonstration the checks refuse
+    // ("Guest demo: the seed can't hold whiteboards, stages, nesting…", issue
+    // 1972) throws here, with every row still where it was.
+    const changes = accountChanges(GUEST_ACCOUNT_NAME);
+
     this.ctx.storage.transactionSync(() => {
       dropAccountTables(sql, tablesParentsFirst(sql, accountTables(sql)));
       sql.exec(`DROP TABLE IF EXISTS ${CHANGE_LEDGER}`);
       this.#createLedger();
       // `#apply` straight, not `#bringUpToDate`'s one transaction per change:
       // this whole reset is the one transaction.
-      bringUpToDate(GUEST_ACCOUNT_NAME, accountChanges(GUEST_ACCOUNT_NAME), [], (change) =>
-        this.#apply(change),
-      );
+      bringUpToDate(GUEST_ACCOUNT_NAME, changes, [], (change) => this.#apply(change));
     });
     // Every change there is has just been applied, so there is nothing left
     // for the next call to bring up to date.
@@ -2065,7 +2078,37 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         );
       }
     }
+
+    // The demo's own pictures, last: the rows that name them have committed.
+    await this.#copyDemoPictures(files);
+    // A seeded series is brought back by the account's alarm, which a dropped
+    // store no longer has armed.
+    await this.#arm(GUEST_ACCOUNT_NAME);
     return { status: 'ok', value: null };
+  }
+
+  /**
+   * Copies the demo's pictures into attachment storage, each file and its
+   * thumbnail in a `try` of its own, so one that fails leaves that Item showing
+   * its file missing until the next night's reset rather than failing a reset
+   * (or an account opening) whose rows stand.
+   */
+  async #copyDemoPictures(files: ReturnType<typeof guestDemoFiles>): Promise<void> {
+    for (const file of files) {
+      try {
+        await this.env.ATTACHMENTS.put(file.key, file.bytes, { httpMetadata: { contentType: file.contentType } });
+        await this.env.ATTACHMENTS.put(file.thumbnailKey, file.thumbnail, { httpMetadata: { contentType: file.contentType } });
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            message: 'could not copy a demo picture into the guest account’s storage',
+            cause: error instanceof Error ? error.message : String(error),
+            keys: [file.key, file.thumbnailKey],
+          }),
+        );
+      }
+    }
   }
 
   /**
@@ -2220,11 +2263,20 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       .toArray()
       .map((row) => row.name);
 
-    bringUpToDate(accountName, accountChanges(accountName), applied, (change) => {
+    const justApplied = bringUpToDate(accountName, accountChanges(accountName), applied, (change) => {
       this.ctx.storage.transactionSync(() => this.#apply(change));
     });
 
     this.#upToDate = true;
+
+    // The guest's first opening writes the seeded attachment rows, and the
+    // files they name are copied in as a reset copies them: nothing waits on it
+    // (this is a synchronous path), and one that fails shows its file missing
+    // until the next reset.
+    if (accountName === GUEST_ACCOUNT_NAME && justApplied.includes(GUEST_DEMO_SEED)) {
+      this.ctx.waitUntil(this.#copyDemoPictures(guestDemoFiles()));
+      this.ctx.waitUntil(this.#arm(accountName));
+    }
   }
 
   /** The record of which changes have run, which nothing but this store can create. */

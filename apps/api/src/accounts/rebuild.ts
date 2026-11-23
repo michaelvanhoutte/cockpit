@@ -157,9 +157,17 @@ export function rebuildTable(sql: SqlStorage, rebuild: TableRebuild): void {
 }
 
 /** Runs one step of a change against a store: a statement as it is, a rebuild through `rebuildTable`. */
-export function runStep(sql: SqlStorage, step: Step): void {
-  if ('rebuild' in step) rebuildTable(sql, step.rebuild);
-  else sql.exec(step.sql, ...(step.params ?? []));
+export function runStep(sql: SqlStorage, step: Step, { replaying = false }: { replaying?: boolean } = {}): void {
+  if ('rebuild' in step) {
+    rebuildTable(sql, step.rebuild);
+    return;
+  }
+  try {
+    sql.exec(step.sql, ...(step.params ?? []));
+  } catch (error) {
+    // Only a restore's replay over an older shape, and only a statement that says it may fail there.
+    if (!(replaying && step.replayTolerant)) throw error;
+  }
 }
 
 /** A rebuild that would have lost or broken a row, named; thrown inside the change's transaction, so nothing of it stays. */

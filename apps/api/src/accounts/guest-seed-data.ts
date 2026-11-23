@@ -3,8 +3,10 @@ import {
   type ClaudeProposal,
   type PanelFilter,
   type Priority,
+  type RepeatFrequency,
   type WorkspaceTint,
 } from '@cockpit/shared';
+import type { GuestDemoImageName } from './guest-demo-images.js';
 
 /**
  * What the shared guest account holds when a visitor opens it: a contractor's
@@ -82,7 +84,46 @@ export interface SeedItem {
    * an Item with none opens on the plain prompt, as one not yet proposed does.
    */
   readonly forClaude?: readonly ClaudeProposal[];
+  /**
+   * A description in sections ("Description notebook: today's notes need a
+   * heading typed by hand", issue 1959): each is a level-two heading and the
+   * lines under it, written after `description` where it has one.
+   */
+  readonly sections?: readonly { readonly heading: string; readonly body: string }[];
+  /**
+   * That this Item is Waiting for reply, and open: it started waiting the day
+   * before the day it is written, and is due `days` after the day it started
+   * (`applyWaitForReply`'s own reckoning), so `days: 3` is due two days after the
+   * day it is written.
+   */
+  readonly waiting?: { readonly days: number };
+  /** Days before the day it is written that it was finished, at noon of that day, which makes it Done. At least 1: the reset runs after the day began. Not with `sent`: a Done Item has no open run. */
+  readonly finished?: number;
+  /**
+   * That this Item is the one occurrence of a repeating Item that exists: it
+   * names a series made from its own title, description and priority, filed on
+   * the Panel it is, which comes back `next` days after the day it is written (1 or more: the account's alarm brings back a series due the day it is written, a second copy straight after the reset).
+   */
+  readonly repeats?: { readonly frequency: RepeatFrequency; readonly next: number; readonly dueAfter?: number };
+  /**
+   * The name of the stage of its Panel this started Item is in. Only an Item
+   * with `started` has one, and only on a Panel with `stages` that holds the name.
+   */
+  readonly stage?: string;
+  /** The Items inside this one, in order, which are not filed on any Panel of their own. */
+  readonly inside?: readonly SeedChildItem[];
+  /**
+   * The parent's story ("Keep its story up to date", issue 1827): what it says
+   * in its description, kept up to date by Claude as Items join or leave it. Only
+   * a parent has one, and it replaces `description`.
+   */
+  readonly story?: string;
+  /** A picture attached to this Item, which also stands for it (its thumbnail). */
+  readonly image?: { readonly file: GuestDemoImageName; readonly filename: string };
 }
+
+/** An Item inside another: one level, so it holds nothing, repeats nothing and is in no stage of its own. */
+export type SeedChildItem = Omit<SeedItem, 'inside' | 'story' | 'stage' | 'repeats'>;
 
 /**
  * The connections every demo Workspace shows as connected, under Settings ›
@@ -119,6 +160,47 @@ export interface SeedInboxItem extends SeedItem {
 export interface SeedItemsPanel {
   readonly name: string;
   readonly items: readonly SeedItem[];
+  /**
+   * The names of its stages, in board order, which make it a Panel shown as a
+   * board ("Board view: a Panel has no stages of its own", issue 1894): a list
+   * of its own, in its Workspace. None leaves the Panel a list.
+   */
+  readonly stages?: readonly string[];
+}
+
+/** A box on a whiteboard, by the label its cards name it with; `x` and `y` are on the board. No colour, and none inside another. */
+export interface SeedBox {
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** An Item placed on a whiteboard, by title, `x` and `y` relative to its box where it has one. The Item is filed on some Panel of the Workspace. */
+export interface SeedCard {
+  readonly item: string;
+  readonly box?: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A link between two Items of one Workspace, by title, of *Leads to* or *Related* (the kinds every Workspace has). */
+export interface SeedLink {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: 'leads_to' | 'related';
+  readonly label?: string;
+}
+
+/** A whiteboard Panel: boxes, cards and the links between its cards' Items. */
+export interface SeedWhiteboardPanel {
+  readonly name: string;
+  readonly whiteboard: {
+    readonly boxes: readonly SeedBox[];
+    readonly cards: readonly SeedCard[];
+    readonly links?: readonly SeedLink[];
+  };
 }
 
 /** A Filter: a Panel showing every filed Item of its Workspace that meets its conditions. */
@@ -127,7 +209,7 @@ export interface SeedFilterPanel {
   readonly filter: PanelFilter;
 }
 
-export type SeedPanel = SeedItemsPanel | SeedFilterPanel;
+export type SeedPanel = SeedItemsPanel | SeedFilterPanel | SeedWhiteboardPanel;
 
 /**
  * One row of a Dashboard's layout. The Panels of a row divide it in proportion
@@ -167,6 +249,15 @@ export interface SeedWorkspace {
 
 export function isFilter(panel: SeedPanel): panel is SeedFilterPanel {
   return 'filter' in panel;
+}
+
+export function isWhiteboard(panel: SeedPanel): panel is SeedWhiteboardPanel {
+  return 'whiteboard' in panel;
+}
+
+/** The Items filed on a Panel: none for a Filter, which gathers them, and for a whiteboard, which places them. */
+export function itemsFiledOn(panel: SeedPanel): readonly SeedItem[] {
+  return isFilter(panel) || isWhiteboard(panel) ? [] : panel.items;
 }
 
 /**
@@ -244,6 +335,8 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
                     description: 'Closes at six, and they only hold it for a week.',
                     due: -1,
                     via: { source: 'gmail', sender: 'ParcelPoint' },
+                    // The one picture the demo ships so far, so a reset has a file to copy.
+                    image: { file: 'parcel-slip', filename: 'parcel-slip.png' },
                   },
                   { title: 'Ask the dentist about a night guard', note: true },
                 ],
