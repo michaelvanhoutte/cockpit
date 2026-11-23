@@ -204,7 +204,7 @@ export function PanelStagesSection({
         {state.use === 'none' && (
           <div className="ml-6 flex flex-col gap-1.5 pb-1">
             <LockedRow name="To do" title={TODO_TITLE} />
-            <LockedRow name="In progress" title="Stages go between To do and Done" />
+            <LockedRow name="In progress" title="The one column between To do and Done while this panel has no stages" />
             <LockedRow name="Done" title={DONE_TITLE} />
           </div>
         )}
@@ -271,7 +271,7 @@ export function PanelStagesSection({
   );
 }
 
-/** A column every board has: drawn in a stage's box with a lock where its handle is, never part of the list edited, so it takes no drop. */
+/** A column the board always has for the choice made (To do, Done, and In progress under *None*): drawn in a stage's box with a lock where its handle is, never part of the list edited, so it takes no drop. */
 function LockedRow({ name, title }: { name: string; title?: string }) {
   return (
     <div title={title} className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1">

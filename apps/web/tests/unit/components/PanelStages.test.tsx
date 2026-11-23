@@ -100,8 +100,6 @@ describe('Panels', () => {
 
       expect(stageNames()).toEqual(['Applied', 'Offer']);
       expect(columns(stagesSection())).toEqual(['To do', 'Applied', 'Offer', 'Done']);
-      expect(within(stagesSection()).getByText('To do')).toBeVisible();
-      expect(within(stagesSection()).getByText('Done')).toBeVisible();
       const sent = (await save())?.stages;
       expect(sent).toEqual({ use: 'own', listId: expect.any(String), stages: [{ id: expect.any(String), name: 'Applied' }, { id: expect.any(String), name: 'Offer' }] });
     });
@@ -363,6 +361,12 @@ describe('Panels', () => {
       const { stagesSection } = ask(plain, [plain, jobs]);
       expect(columns(stagesSection())).toEqual(['To do', 'In progress', 'Done']);
       expect(within(stagesSection()).queryByRole('list', { name: 'Stages in order' })).toBeNull();
+      const titles = ['To do', 'In progress', 'Done'].map((name) => within(stagesSection()).getByText(name).closest('div')!.title);
+      expect(titles).toEqual([
+        'Every board starts with To do',
+        'The one column between To do and Done while this panel has no stages',
+        'Every board ends with Done',
+      ]);
     });
 
     it('its own stages on a Panel with none yet draws To do, + Add a stage, Done', async () => {
