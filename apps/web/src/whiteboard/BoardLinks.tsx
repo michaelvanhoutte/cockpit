@@ -1,4 +1,4 @@
-import { BaseEdge, EdgeLabelRenderer, Handle, Position, getStraightPath, useInternalNode, useStore, type Edge, type EdgeProps, type InternalNode } from '@xyflow/react';
+import { BaseEdge, ConnectionMode, EdgeLabelRenderer, Handle, MarkerType, Position, getStraightPath, useInternalNode, useStore, type Edge, type EdgeProps, type InternalNode } from '@xyflow/react';
 import type { BoardLine } from '@cockpit/shared/board';
 import { DASHES, lineInk, nearestSides, type DrawnLink, type End, type Rect } from './links';
 
@@ -100,6 +100,24 @@ export function LinkEdgeView({ id, source, target, data, markerEnd }: EdgeProps<
 }
 
 export const edgeTypes = { link: LinkEdgeView };
+
+/**
+ * Every dot is a source, so a link joins two cards only in Loose mode: the opened board and the Dashboard's still
+ * picture both draw with it, and a picture without it draws no link (issue 1970).
+ */
+export const LINK_CONNECTION_MODE = ConnectionMode.Loose;
+
+/** One drawn link as the board's flow takes it: an arrowhead for a kind that has one, in the board's units so it is one size whatever the stroke. */
+export function linkEdgeOf(drawn: DrawnLink, state: { hovered: boolean; showLabels: boolean }): LinkEdge {
+  return {
+    id: drawn.link.id,
+    source: drawn.from.cardId,
+    target: drawn.to.cardId,
+    type: 'link',
+    ...(drawn.kind.arrow ? { markerEnd: { type: MarkerType.ArrowClosed, color: lineInk(drawn.kind), width: 28, height: 28, markerUnits: 'userSpaceOnUse' } } : {}),
+    data: { drawn, ...state },
+  };
+}
 
 /** A board's free lines, in the board's own units, each pressed to change its label or remove it. */
 export function FreeLines({ lines, readOnly, onPress }: { lines: readonly BoardLine[]; readOnly: boolean; onPress: (line: BoardLine, at: { x: number; y: number }) => void }) {
