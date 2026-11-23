@@ -1874,6 +1874,16 @@
               "queriedAs": "panelId"
             },
             {
+              "name": "dashboard_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": null,
+              "noLongerUsed": "A board belonged to a Dashboard before it belonged to a whiteboard Panel; nothing writes or reads it since issue 1917."
+            },
+            {
               "name": "parent_box_id",
               "type": "TEXT",
               "required": false,
@@ -2013,6 +2023,16 @@
               "queriedAs": "panelId"
             },
             {
+              "name": "dashboard_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": null,
+              "noLongerUsed": "A board belonged to a Dashboard before it belonged to a whiteboard Panel; nothing writes or reads it since issue 1917."
+            },
+            {
               "name": "item_id",
               "type": "TEXT",
               "required": true,
@@ -2140,6 +2160,16 @@
                 "onDelete": "RESTRICT"
               },
               "queriedAs": "panelId"
+            },
+            {
+              "name": "dashboard_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": null,
+              "noLongerUsed": "A board belonged to a Dashboard before it belonged to a whiteboard Panel; nothing writes or reads it since issue 1917."
             },
             {
               "name": "x1",
@@ -2922,6 +2952,26 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "position"
+            },
+            {
+              "name": "layout_view",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": null,
+              "noLongerUsed": "Said which of four layouts the Dashboard bar drew; nothing writes or reads it since a whiteboard is a Panel (issue 1917)."
+            },
+            {
+              "name": "split_share",
+              "type": "REAL",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": null,
+              "noLongerUsed": "Said where the divider between the Panels and the whiteboard was let go; nothing writes or reads it since issue 1917."
             }
           ],
           "indexes": [

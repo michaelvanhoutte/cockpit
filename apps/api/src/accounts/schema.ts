@@ -96,9 +96,11 @@ export const DEAD_STATUS_VALUE = 'to_process';
  * reason, or a whole table's reason. The architecture page draws each struck
  * through, beside anything no code outside these schema files names (the
  * "Databases" section, tools/architecture); this list is for what code still
- * names, such as `status`, written on every insert. A name here the store no
- * longer has fails apps/api/tests/integration/db/schema-file.test.ts, so a
- * contract change dropping one takes it off.
+ * names, such as `status`, written on every insert, and for a column no code
+ * names that the store keeps one release so the release before can still be
+ * rolled back to. A name here the store no longer has fails
+ * apps/api/tests/integration/db/schema-file.test.ts, so a contract change
+ * dropping one takes it off.
  */
 export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<string, string>>>> = {
   items: {
@@ -110,6 +112,19 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
     body: 'Held the words of a Panel of text: every one was deleted with its text kept in the tombstoned row, and any an older release made since is hidden from every read.',
     format: 'Said whether a Panel of text was drawn formatted, and no live Panel of text is read.',
     read_only: 'Said whether a Panel of text was written in, and no live Panel of text is read.',
+  },
+  dashboards: {
+    layout_view: 'Said which of four layouts the Dashboard bar drew; nothing writes or reads it since a whiteboard is a Panel (issue 1917).',
+    split_share: 'Said where the divider between the Panels and the whiteboard was let go; nothing writes or reads it since issue 1917.',
+  },
+  board_cards: {
+    dashboard_id: 'A board belonged to a Dashboard before it belonged to a whiteboard Panel; nothing writes or reads it since issue 1917.',
+  },
+  board_boxes: {
+    dashboard_id: 'A board belonged to a Dashboard before it belonged to a whiteboard Panel; nothing writes or reads it since issue 1917.',
+  },
+  board_lines: {
+    dashboard_id: 'A board belonged to a Dashboard before it belonged to a whiteboard Panel; nothing writes or reads it since issue 1917.',
   },
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',

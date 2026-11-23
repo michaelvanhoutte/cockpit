@@ -3902,8 +3902,8 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
 /**
  * An account as it was before `0109-panels-become-items` gave each of its
  * Panels an Item on the same open: without those Items, what they hold, and
- * the columns `0108-item-children` adds; nor the empty boards
- * `0114-whiteboards` adds, nor `0115-item-links`'
+ * the columns `0108-item-children` adds; nor the empty boards and the
+ * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
  * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds,
@@ -3915,6 +3915,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
   const { item_children: _held, board_boxes: _boxes, board_cards: _cards, line_kinds: _kinds, item_links: _links, board_lines: _lines, stage_lists: _stages, ...rest } = kept;
   return {
     ...rest,
+    ...(kept.dashboards ? { dashboards: rows('dashboards').map(({ layout_view: _view, split_share: _share, ...row }) => row) } : {}),
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
       .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ...row }) => row),

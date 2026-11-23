@@ -360,6 +360,9 @@ describe('Whiteboard', () => {
       expect(((await res.json()) as { error: string }).error).toBe(UPDATED);
       expect([await rowsIn('board_cards'), await rowsIn('board_boxes'), await rowsIn('board_lines')]).toEqual([0, 0, 0]);
       expect(await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM commands').one().n)).toBe(commands);
+      expect(
+        await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM dashboards WHERE layout_view IS NOT NULL OR split_share IS NOT NULL').one().n),
+      ).toBe(0);
     });
   });
 
