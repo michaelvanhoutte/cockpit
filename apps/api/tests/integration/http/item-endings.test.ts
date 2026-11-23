@@ -83,7 +83,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Endings', () => {
+describe('Panels', () => {
   describe('a done Item has the ending it was closed with, or none, and only while it is done', () => {
     it('Done with Rejected is done with that ending, and keeps the stage it left from', async () => {
       const { panelId, stageIds, endingIds } = await aPanelWithEndings(['Applied', 'Interviewing'], ['Rejected', 'Withdrew']);
