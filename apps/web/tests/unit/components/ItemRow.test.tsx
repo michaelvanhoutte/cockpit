@@ -1866,7 +1866,7 @@ describe('Triage', () => {
       expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: WITHDREW }) }));
     });
 
-    it('plain Done on a closed Item that holds an ending does nothing, rather than asking again and moving its finish', async () => {
+    it('plain Done on a closed Item that holds an ending takes the ending off, sending it alone and not asking again', async () => {
       const user = userEvent.setup();
       const { mutate, send } = aRow({
         item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
@@ -1880,7 +1880,8 @@ describe('Triage', () => {
 
       expect(screen.queryByText('How did it end?')).toBeNull();
       expect(mutate).not.toHaveBeenCalled();
-      expect(send).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: null }) }));
     });
   });
 

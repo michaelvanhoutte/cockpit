@@ -120,7 +120,7 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
-/** *How did it end?*, asked by the form's Status (issue 1956). */
+/** *How did it end?*, asked by the form's Status ("Endings: closing an Item records nothing about how it ended", issue 1956). */
 const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 /** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));

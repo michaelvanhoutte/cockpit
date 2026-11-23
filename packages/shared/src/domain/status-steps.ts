@@ -20,9 +20,9 @@ export interface StatusState {
   ending?: string | null;
 }
 
-/** The commands a row sends, as the steps a status change is made of. `stage` on a start is the stage chosen, null for plain In progress, and absent to keep the one it has. `ending` on a Done is the ending chosen, absent for plain Done. */
+/** The commands a row sends, as the steps a status change is made of. `stage` on a start is the stage chosen, null for plain In progress, and absent to keep the one it has. `ending` on a Done is the ending chosen, absent for plain Done, and null to take one off a finished Item. */
 export type StatusStep =
-  | { name: 'set_done'; done: boolean; ending?: string }
+  | { name: 'set_done'; done: boolean; ending?: string | null }
   | { name: 'set_started'; started: boolean; stage?: string | null }
   | { name: 'wait_for_reply'; days: number }
   | { name: 'stop_waiting'; replyDays?: number };
@@ -38,7 +38,7 @@ export type StatusStep =
 export function afterStep(state: StatusState, step: StatusStep): StatusState {
   if (step.name === 'set_done') {
     // A Done kept by a Done: an ending is changed only by naming one.
-    if (step.done) return { ...state, status: 'done', ending: step.ending ?? (state.status === 'done' ? (state.ending ?? null) : null) };
+    if (step.done) return { ...state, status: 'done', ending: step.ending !== undefined ? step.ending : state.status === 'done' ? (state.ending ?? null) : null };
     return { ...state, status: state.started ? 'in_progress' : 'to_do', ending: null };
   }
   if (step.name === 'wait_for_reply') return { ...state, waiting: true };
@@ -121,13 +121,13 @@ export function endingOfPick(pick: StatusPick): string | null {
   return pick.startsWith(ENDING_PICK) ? pick.slice(ENDING_PICK.length) : null;
 }
 
-/** The commands a pick takes: plain In progress clears a stage, and a stage is In progress at it. */
+/** The commands a pick takes: plain In progress clears a stage, a stage is In progress at it, an ending is Done with it, and plain Done on an Item closed with an ending takes the ending off, keeping the finish. */
 export function pickSteps(from: StatusState, pick: StatusPick): StatusStep[] {
   // An ending is Done with it: closed with it from an open Item, and only the ending changed on a finished one.
   const ending = endingOfPick(pick);
   if (ending !== null) return from.status === 'done' && (from.ending ?? null) === ending ? [] : [{ name: 'set_done', done: true, ending }];
   if (!isStatus(pick)) return statusSteps(from, 'in_progress', pick);
-  // Plain Done on an Item closed with an ending takes the ending off: only reopening clears it, so it is reopened and closed again.
-  if (pick === 'done' && from.status === 'done' && from.ending) return [{ name: 'set_done', done: false }, { name: 'set_done', done: true }];
+  // Plain Done on an Item closed with an ending takes the ending off and keeps when it finished.
+  if (pick === 'done' && from.status === 'done' && from.ending) return [{ name: 'set_done', done: true, ending: null }];
   return statusSteps(from, pick, pick === 'in_progress' ? null : undefined);
 }

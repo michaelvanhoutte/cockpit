@@ -77,7 +77,7 @@ import {
 
 /** The expander of a row holding Items ("Brainstorming: an Item can't hold other Items", issue 1825). */
 const Unfolder = lazy(() => import('./HeldRows').then((loaded) => ({ default: loaded.Unfolder })));
-/** *How did it end?*, fetched the first time a row closes (issue 1956). */
+/** *How did it end?*, fetched the first time a row closes ("Endings: closing an Item records nothing about how it ended", issue 1956). */
 const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 /** The *Wait for reply…* question, fetched the first time a row asks it (WaitForReply.tsx; "Set an Item Waiting for reply", issue 1463). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
@@ -576,8 +576,8 @@ export function ItemRow({
     if (closeQuestion('done', endings.choices)) setEndingAsked(true);
     else markDone();
   };
-  /** A finished Item given another ending: only the ending changes, and when it finished stays (`applySetDone`). */
-  const reendWith = (endingId: string) => {
+  /** A finished Item given another ending, or none: only the ending changes, and when it finished stays (`applySetDone`). */
+  const reendWith = (endingId: string | null) => {
     send({ name: 'set_done', payload: { ...envelope(), done: true, endingId } }).catch((failure: unknown) =>
       offerToUndo({ what: `“${itemLabel(item)}” kept how it ended. ${whyNotDone(failure)}` }),
     );
@@ -942,9 +942,10 @@ export function ItemRow({
           className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
           {...(pick === 'done' ? keyed('D') : {})}
           onSelect={() => {
-            // A finished Item's plain Done line is unticked only where it holds an ending, which closing again would not take off.
-            if (ticked || (finished && pick === 'done')) return;
-            if (ending !== null) {
+            if (ticked) return;
+            // A finished Item's plain Done line is unticked only where it holds an ending, which it takes off and keeps the finish.
+            if (finished && pick === 'done') reendWith(null);
+            else if (ending !== null) {
               // *Done › Rejected* closes with it and asks nothing; on a finished Item it changes only the ending.
               if (item.completedAt !== null) reendWith(ending);
               else markDone(ending);

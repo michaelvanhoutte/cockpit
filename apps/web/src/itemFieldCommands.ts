@@ -58,7 +58,7 @@ export interface WaitPutBack {
   started: boolean;
   waiting: boolean;
   dueDate: string | null;
-  /** How it ended, which a wait's reopening cleared (issue 1956); absent reads as none. */
+  /** How it ended, which a wait's reopening cleared ("Endings: closing an Item records nothing about how it ended", issue 1956); absent reads as none. */
   ending?: string | null;
 }
 
@@ -138,7 +138,7 @@ export function fieldWrites(
       const e = envelope();
       const command: CommandArgs =
         step.name === 'set_done'
-          ? { name: 'set_done', payload: { ...e, done: step.done, ...(step.ending && { endingId: step.ending }) } }
+          ? { name: 'set_done', payload: { ...e, done: step.done, ...(step.ending !== undefined && { endingId: step.ending }) } }
           : step.name === 'set_started'
             ? {
                 name: 'set_started',

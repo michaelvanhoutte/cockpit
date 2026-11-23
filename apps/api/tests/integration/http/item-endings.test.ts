@@ -131,6 +131,17 @@ describe('Endings', () => {
       expect(await stored(itemId)).toEqual({ ...closed, ending_id: endingIds[1] });
     });
 
+    it('a done Item given a null ending loses it, and when it finished stays', async () => {
+      const { panelId, endingIds } = await aPanelWithEndings(['Applied'], ['Rejected']);
+      const itemId = await anItemOn([panelId]);
+      await send('set_done', { itemId, done: true, endingId: endingIds[0] });
+      const closed = await stored(itemId);
+
+      expect((await send('set_done', { itemId, done: true, endingId: null })).status).toBe(200);
+
+      expect(await stored(itemId)).toEqual({ ...closed, ending_id: null });
+    });
+
     it('the same set_done sent twice is one change', async () => {
       const { panelId, endingIds } = await aPanelWithEndings(['Applied'], ['Rejected']);
       const itemId = await anItemOn([panelId]);

@@ -201,7 +201,8 @@ export function decideWorkspace(item: Item, workspaceId: string, issuedAt: strin
  * **How it ended rides on the finish** ("Endings: closing an Item records
  * nothing about how it ended", issue 1956): `endingId` is written with it,
  * cleared by reopening, and changed alone, keeping the finished time, by a
- * `set_done` that names one on an Item already done. Which endings are
+ * `set_done` that names one on an Item already done, or takes it off by naming
+ * null. Which endings are
  * acceptable is the command service's to refuse, as for a stage.
  */
 export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
@@ -212,7 +213,7 @@ export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
     ...item,
     completedAt: !cmd.done ? null : onlyTheEnding ? item.completedAt : cmd.issuedAt,
     // Reopening clears it; a plain Done on a finished Item (a source's, say) leaves the one a person chose.
-    endingId: !cmd.done ? null : (cmd.endingId ?? (item.completedAt !== null ? item.endingId : null)),
+    endingId: !cmd.done ? null : cmd.endingId !== undefined ? cmd.endingId : item.completedAt !== null ? item.endingId : null,
     updatedAt: cmd.issuedAt,
   };
 }

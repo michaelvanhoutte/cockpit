@@ -1318,6 +1318,22 @@ describe('Item editing', () => {
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
         expect(sent()[0]).toMatchObject({ payload: { done: true, endingId: WITHDREW } });
       });
+
+      it('undoing a close with an ending names the run it ended, as plain Done does', async () => {
+        const RUN = '018f0000-0000-7000-8000-000000000071';
+        held.agentRuns = [{ id: RUN, itemId: 'item-1' }];
+        filedOnInterviews();
+        held.itemFormPresentation = 'docked';
+        const user = await theForm(anItem(), [], true);
+
+        await pickStatus(user, 'Withdrew');
+        await waitFor(() => expect(sent()[0]).toMatchObject({ payload: { done: true, endingId: WITHDREW } }));
+        const undo = await screen.findByText('Undo');
+        held.send.mockClear();
+        fireEvent.click(undo);
+
+        await waitFor(() => expect(sent()[0]).toMatchObject({ name: 'set_done', payload: { done: false, reopensRunId: RUN } }));
+      });
     });
 
     /**

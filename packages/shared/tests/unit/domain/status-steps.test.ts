@@ -158,11 +158,10 @@ describe('Triage', () => {
       expect(pickOf(afterStep(after, { name: 'set_done', done: false }))).toBe('to_do');
     });
 
-    it('plain Done picked on an Item closed with an ending reopens and closes it again, which is what takes the ending off', () => {
-      expect(pickSteps(closed('rejected'), 'done')).toEqual([
-        { name: 'set_done', done: false },
-        { name: 'set_done', done: true },
-      ]);
+    it('plain Done picked on an Item closed with an ending takes the ending off, keeping the finish', () => {
+      const steps = pickSteps(closed('rejected'), 'done');
+      expect(steps).toEqual([{ name: 'set_done', done: true, ending: null }]);
+      expect(steps.reduce(afterStep, closed('rejected'))).toMatchObject({ status: 'done', ending: null });
       expect(pickSteps(closed(null), 'done')).toEqual([]);
     });
 
