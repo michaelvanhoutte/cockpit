@@ -145,8 +145,8 @@ test.describe('Capture', () => {
       // **Named, not the second tab along.** Every spec in a run shares one
       // database and several of them make workspaces, so an index into the
       // strip is a different workspace depending on what else is running. The
-      // one an account starts with and the one this file makes are the two
-      // names it can count on, and no walk deletes either.
+      // one an account starts with and the one this walk made before it are
+      // the two names it can count on until it ends.
       await openTheInboxOf(page, ELSEWHERE, isMobile);
       await expect(inbox(page).getByText(note)).toBeVisible();
 

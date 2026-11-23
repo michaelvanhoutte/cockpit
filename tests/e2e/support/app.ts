@@ -14,7 +14,7 @@ import {
 // before the row is picked out. Read rather than repeated, so a change to the
 // gesture cannot leave the walk holding for the old length and passing anyway.
 import { HOLD_MS } from '../../../apps/web/src/hold';
-import { putBackWorkspaces, recordWorkspace } from './arrange';
+import { holdWorkspacesToPutBack, putBackWorkspaces, recordWorkspace } from './arrange';
 import { signInProjectOf } from './projects';
 
 /**
@@ -100,14 +100,22 @@ const noteIn = (info: TestInfo) => join(info.project.outputDir, NOTE);
  * ordering is what makes a green run impossible here: nothing is skipped until
  * something has already failed.
  */
-export const test = base.extend<{ againstALiveStack: void }>({
+export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: void }>({
   // Puts back every workspace the walk made (`recordWorkspace`), passed or
-  // failed, while its pages are still open: a shard runs both projects' walks
-  // on one stack, and a workspace left behind changes what every later walk
-  // sees.
+  // failed: a shard runs both projects' walks on one stack, and a workspace
+  // left behind changes what every later walk sees. Auto, so it is set up
+  // before `page` and torn down after it closes, leaving the failure's
+  // evidence as the walk left it; `page` hands over each sign-in first.
+  workspacesPutBack: [
+    async ({ baseURL }, use) => {
+      await use();
+      await putBackWorkspaces(baseURL!);
+    },
+    { auto: true },
+  ],
   page: async ({ page }, use) => {
     await use(page);
-    await putBackWorkspaces();
+    await holdWorkspacesToPutBack();
   },
   againstALiveStack: [
     async ({ request }, use, testInfo) => {
@@ -699,8 +707,12 @@ export async function makeWorkspace(page: Page, name: string, isMobile: boolean)
   await press(page.getByRole('button', { name: 'Add a workspace' }), isMobile);
   await page.getByLabel('Name of the new workspace').fill(name);
   await page.getByLabel('Name of the new workspace').press('Enter');
-  recordWorkspace(page, name);
   await expect(workspaceTab(page, name)).toBeVisible();
+  // By id, read off the tab's address, so a rename is still put back and another workspace of the same name is not.
+  const href = await workspaceTab(page, name).first().getAttribute('href');
+  const id = href?.match(/^\/w\/([^/?#]+)/)?.[1];
+  expect(id, `the tab for ${name} has no workspace address`).toBeTruthy();
+  recordWorkspace(page, id!);
 }
 
 /**
