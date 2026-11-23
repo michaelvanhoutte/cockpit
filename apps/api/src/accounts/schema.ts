@@ -1473,6 +1473,11 @@ export const lineKinds = sqliteTable(
  * - **`stages` is text read defensively, with no CHECK**, for the reasons
  *   `panels.filter_conditions` gives: a shape this release cannot parse reads
  *   as a list with no stages, and `set_panel_stages`' schema is the one writer.
+ * - **`endings` is the list's kinds of Done** ("Endings: a Panel's stages have
+ *   no endings to choose from", issue 1955): the same JSON as `stages`, read
+ *   the same way, `'[]'` for a list that never had any. A save that sends no
+ *   endings leaves the column alone, so an older tab saving steps cannot mark
+ *   them deleted.
  */
 export const stageLists = sqliteTable(
   'stage_lists',
@@ -1483,6 +1488,7 @@ export const stageLists = sqliteTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: 'restrict' }),
     stages: text('stages').notNull(),
+    endings: text('endings').notNull().default('[]'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },

@@ -4,6 +4,7 @@ import {
   STAGE_NAME_MAX_LENGTH,
   STAGES_AT_MOST,
   clashingStageName,
+  liveEndings,
   liveStages,
   type PanelStages,
   type StageList,
@@ -20,7 +21,7 @@ type Use = PanelStages['use'];
 /** The transfer type a stage's handle carries, so a drop moves a stage only when one is in the air. */
 const STAGE_BEING_DRAGGED = 'application/x-cockpit-stage';
 
-/** Which stage's handle or name to focus once it is drawn: one just moved, or just added. */
+/** Which row's handle or name to focus once it is drawn: one just moved, or just added. */
 interface FocusOn {
   id: string;
   part: 'grip' | 'name' | 'add';
@@ -34,6 +35,8 @@ export interface StagesState {
   /** The Panel *Same as* names. */
   sameAs: string | null;
   edits: Readonly<Record<string, readonly EditedStage[]>>;
+  /** Each list's endings as edited so far, by list id ("Endings: a Panel's stages have no endings to choose from", issue 1955). */
+  endingEdits: Readonly<Record<string, readonly EditedStage[]>>;
 }
 
 /** The other Panels of the Workspace naming this list, oldest first. */
@@ -48,11 +51,11 @@ function sharing(listId: string | null, panel: Panel, panels: readonly Panel[]):
  */
 export function stagesAtOpen(panel: Panel, panels: readonly Panel[], lists: readonly StageList[]): StagesState {
   const list = lists.find((one) => one.id === panel.stageListId) ?? null;
-  if (list === null) return { use: 'none', ownListId: null, sameAs: null, edits: {} };
+  if (list === null) return { use: 'none', ownListId: null, sameAs: null, edits: {}, endingEdits: {} };
   const others = sharing(list.id, panel, panels);
   return others.length > 0
-    ? { use: 'same', ownListId: null, sameAs: others[0]!.id, edits: {} }
-    : { use: 'own', ownListId: list.id, sameAs: null, edits: {} };
+    ? { use: 'same', ownListId: null, sameAs: others[0]!.id, edits: {}, endingEdits: {} }
+    : { use: 'own', ownListId: list.id, sameAs: null, edits: {}, endingEdits: {} };
 }
 
 /** The Panels *Same as* offers: the Workspace's others whose list holds stages, never this one. */
@@ -67,7 +70,12 @@ function storedStages(listId: string | null, lists: readonly StageList[]): Edite
   return list ? liveStages(list).map(({ id, name }) => ({ id, name })) : [];
 }
 
-/** The list the section shows, and its stages as edited, or null under *None*. */
+function storedEndings(listId: string | null, lists: readonly StageList[]): EditedStage[] {
+  const list = lists.find((one) => one.id === listId);
+  return list ? liveEndings(list).map(({ id, name }) => ({ id, name })) : [];
+}
+
+/** The list the section shows, and its stages and endings as edited, or null under *None*. */
 function shown(state: StagesState, panels: readonly Panel[], lists: readonly StageList[]) {
   const listId =
     state.use === 'own'
@@ -76,7 +84,7 @@ function shown(state: StagesState, panels: readonly Panel[], lists: readonly Sta
         ? (panels.find((one) => one.id === state.sameAs)?.stageListId ?? null)
         : null;
   if (listId === null) return null;
-  return { listId, stages: state.edits[listId] ?? storedStages(listId, lists) };
+  return { listId, stages: state.edits[listId] ?? storedStages(listId, lists), endings: state.endingEdits[listId] ?? storedEndings(listId, lists) };
 }
 
 const sameStages = (a: readonly EditedStage[], b: readonly EditedStage[]) =>
@@ -91,7 +99,12 @@ export function stagesProblem(state: StagesState, panels: readonly Panel[], list
   // The server takes a name only on a single line, so a pasted tab is caught here rather than lost after Save.
   if (list.stages.some((stage) => !isSingleLine(stage.name.trim()))) return 'A stage name can’t hold tabs or line breaks.';
   const clash = clashingStageName(list.stages);
-  return clash === null ? null : `Two stages are called ${clash}.`;
+  if (clash !== null) return `Two stages are called ${clash}.`;
+  if (list.endings.length > STAGES_AT_MOST) return `A list can have at most ${STAGES_AT_MOST} endings.`;
+  if (list.endings.some((ending) => ending.name.trim() === '')) return 'Every ending needs a name.';
+  if (list.endings.some((ending) => !isSingleLine(ending.name.trim()))) return 'An ending name can’t hold tabs or line breaks.';
+  const endingClash = clashingStageName(list.endings);
+  return endingClash === null ? null : `Two endings are called ${endingClash}.`;
 }
 
 /**
@@ -105,9 +118,15 @@ export function stagesChange(state: StagesState, panel: Panel, panels: readonly 
   const list = shown(state, panels, lists);
   if (list === null) return before === null ? undefined : { use: 'none' };
   const stages = list.stages.map(({ id, name }) => ({ id, name: name.trim() }));
-  const edited = !sameStages(storedStages(list.listId, lists), stages);
+  const endings = list.endings.map(({ id, name }) => ({ id, name: name.trim() }));
+  const stagesEdited = !sameStages(storedStages(list.listId, lists), stages);
+  const endingsEdited = !sameStages(storedEndings(list.listId, lists), endings);
+  const edited = stagesEdited || endingsEdited;
   if (state.use === 'own' || edited) {
-    return list.listId === before && !edited ? undefined : { use: 'own', listId: list.listId, stages };
+    if (list.listId === before && !edited) return undefined;
+    // Endings go only where they changed or a new list starts with some, so a save of steps leaves another tab's endings alone.
+    const withEndings = endingsEdited || (!lists.some((one) => one.id === list.listId) && endings.length > 0);
+    return { use: 'own', listId: list.listId, stages, ...(withEndings ? { endings } : {}) };
   }
   return list.listId === before ? undefined : { use: 'same', panelId: state.sameAs! };
 }
@@ -142,23 +161,14 @@ export function PanelStagesSection({
   const offered = panelsWithStages(panel, panels, lists);
   const list = shown(state, panels, lists);
   const others = list === null ? [] : sharing(list.listId, panel, panels);
-  const dragging = useRef<string | null>(null);
-  const focusOn = useRef<FocusOn | null>(null);
 
   const setStages = (next: EditedStage[]) => {
     if (list === null) return;
     onChange({ ...state, edits: { ...state.edits, [list.listId]: next } });
   };
-  const move = (stageId: string, to: number) => {
+  const setEndings = (next: EditedStage[]) => {
     if (list === null) return;
-    const from = list.stages.findIndex((stage) => stage.id === stageId);
-    if (from < 0 || to < 0 || to >= list.stages.length || from === to) return;
-    const next = [...list.stages];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved!);
-    // Kept on its handle, so the arrow keys can carry on moving it.
-    focusOn.current = { id: stageId, part: 'grip' };
-    setStages(next);
+    onChange({ ...state, endingEdits: { ...state.endingEdits, [list.listId]: next } });
   };
 
   const chooseOwn = () => {
@@ -170,24 +180,17 @@ export function PanelStagesSection({
     const linked = panel.stageListId ?? null;
     const from = list?.stages ?? (linked === null ? [] : (state.edits[linked] ?? storedStages(linked, lists)));
     const copied = from.map(({ name }) => ({ id: uuidv7(), name }));
-    onChange({ ...state, use: 'own', ownListId, edits: { ...state.edits, [ownListId]: copied } });
+    const endingsFrom = list?.endings ?? (linked === null ? [] : (state.endingEdits[linked] ?? storedEndings(linked, lists)));
+    const endingsCopied = endingsFrom.map(({ name }) => ({ id: uuidv7(), name }));
+    onChange({
+      ...state,
+      use: 'own',
+      ownListId,
+      edits: { ...state.edits, [ownListId]: copied },
+      endingEdits: { ...state.endingEdits, [ownListId]: endingsCopied },
+    });
   };
   const chooseSame = (panelId: string | null) => onChange({ ...state, use: 'same', sameAs: panelId ?? state.sameAs ?? offered[0]?.id ?? null });
-
-  const onGripKey = (event: KeyboardEvent, stageId: string, at: number) => {
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      move(stageId, event.key === 'ArrowUp' ? at - 1 : at + 1);
-    }
-  };
-  const onDrop = (event: DragEvent, at: number) => {
-    // Only a stage's own handle moves a stage: text dragged out of a name box does not.
-    if (!event.dataTransfer.types.includes(STAGE_BEING_DRAGGED)) return;
-    event.preventDefault();
-    if (dragging.current !== null) move(dragging.current, at);
-    dragging.current = null;
-  };
-  const onDragEnd = () => (dragging.current = null);
 
   return (
     <section aria-label="Stages" className="flex flex-col gap-2">
@@ -206,13 +209,10 @@ export function PanelStagesSection({
           <StageListEditor
             listId={list.listId}
             stages={list.stages}
+            endings={list.endings}
             others={others}
-            focusOn={focusOn}
             onStages={setStages}
-            onGripKey={onGripKey}
-            onDragStart={(stageId) => (dragging.current = stageId)}
-            onDragEnd={onDragEnd}
-            onDrop={onDrop}
+            onEndings={setEndings}
           />
         )}
         <div className="flex flex-wrap items-center gap-2 py-0.5">
@@ -247,13 +247,10 @@ export function PanelStagesSection({
           <StageListEditor
             listId={list.listId}
             stages={list.stages}
+            endings={list.endings}
             others={others}
-            focusOn={focusOn}
             onStages={setStages}
-            onGripKey={onGripKey}
-            onDragStart={(stageId) => (dragging.current = stageId)}
-            onDragEnd={onDragEnd}
-            onDrop={onDrop}
+            onEndings={setEndings}
           />
         )}
       </fieldset>
@@ -261,32 +258,102 @@ export function PanelStagesSection({
   );
 }
 
-/** A list of stages between fixed To do and Done: renamed in place, deleted, added to and dragged into order. */
+/** What one column of rows says in words, so Steps and Endings share the rows' behaviour. */
+interface RowsKind {
+  heading: string;
+  hint: string;
+  /** One row's accessible name, with its place: "Stage 2". */
+  rowLabel: string;
+  /** What a row is called in a sentence: "stage". */
+  noun: string;
+  add: string;
+}
+
+const STEPS: RowsKind = {
+  heading: 'Steps',
+  hint: 'In progress, between To do and Done',
+  rowLabel: 'Stage',
+  noun: 'stage',
+  add: '+ Add step',
+};
+const ENDINGS: RowsKind = {
+  heading: 'Endings',
+  hint: 'Kinds of Done. Marking an Item done asks which.',
+  rowLabel: 'Ending',
+  noun: 'ending',
+  add: '+ Add ending',
+};
+
+/**
+ * A list's Steps and Endings side by side ("Endings: a Panel's stages have no
+ * endings to choose from", issue 1955), one above the other on a phone, each
+ * with its own *+ Add*, as the design canvas's *Panel settings · Stages*.
+ */
 function StageListEditor({
   listId,
   stages,
+  endings,
   others: sharedWith,
-  focusOn,
   onStages,
-  onGripKey: gripKey,
-  onDragStart,
-  onDragEnd,
-  onDrop: drop,
+  onEndings,
 }: {
   listId: string;
   stages: readonly EditedStage[];
+  endings: readonly EditedStage[];
   others: readonly Panel[];
-  focusOn: { current: FocusOn | null };
   onStages: (next: EditedStage[]) => void;
-  onGripKey: (event: KeyboardEvent, stageId: string, at: number) => void;
-  onDragStart: (stageId: string) => void;
-  onDragEnd: () => void;
-  onDrop: (event: DragEvent, at: number) => void;
+  onEndings: (next: EditedStage[]) => void;
 }) {
   return (
-    <div className="ml-6 flex flex-col gap-1.5 pb-1" data-stage-list={listId}>
-      <div className="px-2 py-0.5 text-xs text-ink-faint">To do</div>
-      <ol aria-label="Stages in order" className="flex max-h-[10.875rem] flex-col gap-1.5 overflow-y-auto">
+    <div className="ml-6 flex flex-col gap-2 pb-1" data-stage-list={listId}>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <StageRows kind={STEPS} rows={stages} onRows={onStages} />
+        <StageRows kind={ENDINGS} rows={endings} onRows={onEndings} />
+      </div>
+      {sharedWith.length > 0 && (
+        <p className="text-xs text-ink-faint">
+          Also used by <b className="font-semibold text-ink-soft">{namesTogether(sharedWith.map((one) => one.name))}</b> · editing here
+          changes {sharedWith.length === 1 ? 'both' : 'all of them'}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One column of a list: renamed in place, deleted, added to and dragged into order. */
+function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; rows: readonly EditedStage[]; onRows: (next: EditedStage[]) => void }) {
+  const dragging = useRef<string | null>(null);
+  const focusOn = useRef<FocusOn | null>(null);
+
+  const move = (stageId: string, to: number) => {
+    const from = stages.findIndex((stage) => stage.id === stageId);
+    if (from < 0 || to < 0 || to >= stages.length || from === to) return;
+    const next = [...stages];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved!);
+    // Kept on its handle, so the arrow keys can carry on moving it.
+    focusOn.current = { id: stageId, part: 'grip' };
+    onStages(next);
+  };
+  const gripKey = (event: KeyboardEvent, stageId: string, at: number) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      move(stageId, event.key === 'ArrowUp' ? at - 1 : at + 1);
+    }
+  };
+  const drop = (event: DragEvent, at: number) => {
+    // Only a row's own handle moves it: text dragged out of a name box does not.
+    if (!event.dataTransfer.types.includes(STAGE_BEING_DRAGGED)) return;
+    event.preventDefault();
+    if (dragging.current !== null) move(dragging.current, at);
+    dragging.current = null;
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5" role="group" aria-label={kind.heading}>
+      <div className="text-xs font-semibold uppercase tracking-[0.08em] text-accent-deep">{kind.heading}</div>
+      <div className="text-xs text-ink-faint">{kind.hint}</div>
+      <ol aria-label={`${kind.heading} in order`} className="flex max-h-[10.875rem] flex-col gap-1.5 overflow-y-auto">
         {stages.map((stage, at) => (
           <li
             key={stage.id}
@@ -310,11 +377,11 @@ function StageListEditor({
                 // Text as well, because Firefox starts no drag without something it recognises.
                 event.dataTransfer.setData('text/plain', stage.name);
                 event.dataTransfer.effectAllowed = 'move';
-                onDragStart(stage.id);
+                dragging.current = stage.id;
               }}
-              onDragEnd={onDragEnd}
+              onDragEnd={() => (dragging.current = null)}
               onKeyDown={(event) => gripKey(event, stage.id, at)}
-              aria-label={`Move ${stage.name.trim() || 'this stage'}`}
+              aria-label={`Move ${stage.name.trim() || `this ${kind.noun}`}`}
               title="Drag, or use the arrow keys, to move it"
               className="cursor-grab px-0.5 text-sm tracking-[-2px] text-ink-faint"
             >
@@ -323,7 +390,7 @@ function StageListEditor({
             <input
               value={stage.name}
               onKeyDown={(event) => {
-                // Enter goes on to the next stage, adding one after the last, rather than saving the whole form mid-list.
+                // Enter goes on to the next row, adding one after the last, rather than saving the whole form mid-list.
                 // Not while an input method is still composing a word: that Enter confirms it.
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                 event.preventDefault();
@@ -335,7 +402,7 @@ function StageListEditor({
                   onStages([...stages, added]);
                 }
               }}
-              aria-label={`Stage ${at + 1}`}
+              aria-label={`${kind.rowLabel} ${at + 1}`}
               maxLength={STAGE_NAME_MAX_LENGTH}
               ref={(box) => {
                 if (box && focusOn.current?.id === stage.id && focusOn.current.part === 'name') {
@@ -348,9 +415,9 @@ function StageListEditor({
             />
             <button
               type="button"
-              aria-label={`Delete ${stage.name.trim() || 'this stage'}`}
+              aria-label={`Delete ${stage.name.trim() || `this ${kind.noun}`}`}
               onClick={() => {
-                // Focus goes to the stage that takes its place, so the keyboard keeps its place in the list.
+                // Focus goes to the row that takes its place, so the keyboard keeps its place in the list.
                 const after = stages[at + 1] ?? stages[at - 1];
                 focusOn.current = after ? { id: after.id, part: 'name' } : { id: '', part: 'add' };
                 onStages(stages.filter((one) => one.id !== stage.id));
@@ -378,15 +445,8 @@ function StageListEditor({
           }}
           className="self-start rounded px-2 py-1 text-[13px] font-medium text-accent hover:bg-accent-tint"
         >
-          + Add a stage
+          {kind.add}
         </button>
-      )}
-      <div className="px-2 py-0.5 text-xs text-ink-faint">Done</div>
-      {sharedWith.length > 0 && (
-        <p className="text-xs text-ink-faint">
-          Also used by <b className="font-semibold text-ink-soft">{namesTogether(sharedWith.map((one) => one.name))}</b> · editing here
-          changes {sharedWith.length === 1 ? 'both' : 'all of them'}.
-        </p>
       )}
     </div>
   );

@@ -160,6 +160,86 @@ describe('Panels', () => {
     });
   });
 
+  describe('a list’s endings are what was last saved for it, and every Panel sharing the list shows the same ones', () => {
+    const endingsOf = (list: StageList | null) => (list?.endings ?? []).map(({ id, name, deleted }) => ({ id, name, deleted }));
+    const saveWithEndings = (panelId: string, listId: string, stages: { id: string; name: string }[], endings?: { id: string; name: string }[]) =>
+      send('set_panel_stages', { panelId, stages: { use: 'own', listId, stages, ...(endings === undefined ? {} : { endings }) } });
+
+    it('carries three endings in the order sent, beside the steps', async () => {
+      const jobs = await aPanel('Job search');
+      const [listId, stages, endings] = [nextId(), stagesNamed('Applied', 'Interview'), stagesNamed('Rejected', 'Withdrew', 'Not a fit')];
+
+      expect((await saveWithEndings(jobs, listId, stages, endings)).status).toBe(200);
+
+      const list = listOf(await read(), jobs);
+      expect(namesOf(list)).toEqual(['Applied', 'Interview']);
+      expect(endingsOf(list)).toEqual(endings.map((ending) => ({ ...ending, deleted: false })));
+    });
+
+    it('keeps an ending’s id when it is renamed, and keeps one left out of a save marked deleted', async () => {
+      const jobs = await aPanel('Job search');
+      const listId = nextId();
+      const stages = stagesNamed('Applied');
+      const [rejected, withdrew] = stagesNamed('Rejected', 'Withdrew');
+      await saveWithEndings(jobs, listId, stages, [rejected!, withdrew!]);
+
+      expect((await saveWithEndings(jobs, listId, stages, [{ ...rejected!, name: 'Turned down' }])).status).toBe(200);
+
+      expect(endingsOf(listOf(await read(), jobs))).toEqual([
+        { id: rejected!.id, name: 'Turned down', deleted: false },
+        { id: withdrew!.id, name: 'Withdrew', deleted: true },
+      ]);
+    });
+
+    it('shows an ending added from one Panel on every Panel set to the same list', async () => {
+      const jobs = await aPanel('Job search');
+      const recruiters = await aPanel('Recruiters');
+      const listId = nextId();
+      const stages = stagesNamed('Applied');
+      await saveWithEndings(jobs, listId, stages, []);
+      await send('set_panel_stages', { panelId: recruiters, stages: { use: 'same', panelId: jobs } });
+
+      expect((await saveWithEndings(recruiters, listId, stages, stagesNamed('Rejected'))).status).toBe(200);
+
+      const snapshot = await read();
+      for (const panel of [jobs, recruiters]) expect(endingsOf(listOf(snapshot, panel)).map((ending) => ending.name)).toEqual(['Rejected']);
+    });
+
+    it('leaves the endings as they were when a save sends none, as a tab on the old release does', async () => {
+      const jobs = await aPanel('Job search');
+      const listId = nextId();
+      const [applied, offer] = stagesNamed('Applied', 'Offer');
+      const endings = stagesNamed('Rejected');
+      await saveWithEndings(jobs, listId, [applied!], endings);
+
+      expect((await saveWithEndings(jobs, listId, [applied!, offer!])).status).toBe(200);
+
+      const list = listOf(await read(), jobs);
+      expect(namesOf(list)).toEqual(['Applied', 'Offer']);
+      expect(endingsOf(list)).toEqual(endings.map((ending) => ({ ...ending, deleted: false })));
+    });
+
+    it('reads an empty list of endings for a list that never had any', async () => {
+      const jobs = await aPanel('Job search');
+      await ownStages(jobs, nextId(), stagesNamed('Applied'));
+
+      expect(listOf(await read(), jobs)?.endings).toEqual([]);
+    });
+
+    it('refuses a valid list of endings sent to another workspace’s Panel, and writes nothing', async () => {
+      await alsoWorkspaces();
+      const elsewhere = await aPanel('Elsewhere', 'items', 'ws-atlas', 'ws-atlas-dashboard-1');
+      const jobs = await aPanel('Job search');
+      const before = await storedLists();
+
+      const res = await send('set_panel_stages', { panelId: elsewhere, stages: { use: 'own', listId: nextId(), stages: stagesNamed('Applied'), endings: stagesNamed('Rejected') } });
+
+      expect(res.status).toBe(404);
+      expect(await storedLists()).toEqual(before);
+      expect(await pointedAt(jobs)).toBeNull();
+    });
+  });
+
   describe('a change to a Panel’s stages is refused when it cannot hold', () => {
     it('refuses stages on a Panel of a kind this release cannot draw, in every form, and writes nothing', async () => {
       const notes = await aPanel('Notes');
@@ -293,7 +373,7 @@ describe('Panels', () => {
       await ownStages(jobs, listId, stagesNamed('Applied'));
       await inTheStore((sql) => sql.exec('UPDATE stage_lists SET stages = ? WHERE id = ?', '{"not":"a list"}', listId));
 
-      expect(listOf(await read(), jobs)).toEqual({ id: listId, stages: [] });
+      expect(listOf(await read(), jobs)).toEqual({ id: listId, stages: [], endings: [] });
     });
 
     it('finds the Workspace’s lists through their index', async () => {

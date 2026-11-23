@@ -1,5 +1,5 @@
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import type { StageList } from '@cockpit/shared/stages';
+import type { Stage, StageList } from '@cockpit/shared/stages';
 import { drawInChunkWith, type Drawn } from './drawnAhead';
 
 /**
@@ -22,12 +22,18 @@ export function stagesDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wo
     stageListId = stages.listId;
     const held = lists.find((list) => list.id === stages.listId);
     const kept = new Set(stages.stages.map((stage) => stage.id));
+    const drawn = (sent: readonly { id: string; name: string }[], held: readonly Stage[]): Stage[] => {
+      const left = new Set(sent.map((one) => one.id));
+      return [
+        ...sent.map(({ id, name }) => ({ id, name: name.trim(), deleted: false })),
+        ...held.filter((one) => !left.has(one.id)).map((one) => ({ ...one, deleted: true })),
+      ];
+    };
     const list: StageList = {
       id: stages.listId,
-      stages: [
-        ...stages.stages.map(({ id, name }) => ({ id, name: name.trim(), deleted: false })),
-        ...(held?.stages ?? []).filter((stage) => !kept.has(stage.id)).map((stage) => ({ ...stage, deleted: true })),
-      ],
+      stages: drawn(stages.stages, held?.stages ?? []),
+      // Sent without endings, a list's endings stay as they are.
+      endings: stages.endings === undefined ? (held?.endings ?? []) : drawn(stages.endings, held?.endings ?? []),
     };
     stageLists = held ? lists.map((one) => (one === held ? list : one)) : [...lists, list];
   }

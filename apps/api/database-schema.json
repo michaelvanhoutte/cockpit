@@ -5987,6 +5987,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "updatedAt"
+            },
+            {
+              "name": "endings",
+              "type": "TEXT",
+              "required": true,
+              "default": "'[]'",
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "endings"
             }
           ],
           "indexes": [

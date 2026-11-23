@@ -53,7 +53,7 @@ function ask(panel: Panel, panels: Panel[], lists: StageList[] = [JOBS_LIST, LEA
   fireEvent.click(screen.getByRole('tab', { name: 'Stages' }));
   const stagesSection = () => screen.getByRole('region', { name: 'Stages' });
   const stageNames = () =>
-    within(within(stagesSection()).getByRole('list', { name: 'Stages in order' }))
+    within(within(stagesSection()).getByRole('list', { name: 'Steps in order' }))
       .getAllByRole('textbox')
       .map((box) => (box as HTMLInputElement).value);
   const save = async () => {
@@ -86,16 +86,94 @@ describe('Panels', () => {
       const { save, stagesSection, stageNames, user } = ask(plain, [plain]);
 
       await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
-      await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+      await user.click(screen.getByRole('button', { name: '+ Add step' }));
       await user.keyboard('Applied');
-      await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+      await user.click(screen.getByRole('button', { name: '+ Add step' }));
       await user.keyboard('Offer');
 
       expect(stageNames()).toEqual(['Applied', 'Offer']);
-      expect(within(stagesSection()).getByText('To do')).toBeVisible();
-      expect(within(stagesSection()).getByText('Done')).toBeVisible();
+      expect(within(stagesSection()).getByText('In progress, between To do and Done')).toBeVisible();
       const sent = (await save())?.stages;
       expect(sent).toEqual({ use: 'own', listId: expect.any(String), stages: [{ id: expect.any(String), name: 'Applied' }, { id: expect.any(String), name: 'Offer' }] });
+    });
+
+    it('shows Steps and Endings side by side, each with its own add button, and sends endings added with Save', async () => {
+      const { save, stagesSection, user } = ask(plain, [plain]);
+      await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
+      await user.click(within(stagesSection()).getByRole('button', { name: '+ Add step' }));
+      await user.keyboard('Applied');
+
+      const endings = within(screen.getByRole('group', { name: 'Endings' }));
+      expect(endings.getByText('Kinds of Done. Marking an Item done asks which.')).toBeVisible();
+      await user.click(endings.getByRole('button', { name: '+ Add ending' }));
+      await user.keyboard('Rejected');
+      await user.click(endings.getByRole('button', { name: '+ Add ending' }));
+      await user.keyboard('Withdrew');
+
+      expect(endings.getAllByRole('textbox').map((box) => (box as HTMLInputElement).value)).toEqual(['Rejected', 'Withdrew']);
+      expect((await save())?.stages).toEqual({
+        use: 'own',
+        listId: expect.any(String),
+        stages: [{ id: expect.any(String), name: 'Applied' }],
+        endings: [
+          { id: expect.any(String), name: 'Rejected' },
+          { id: expect.any(String), name: 'Withdrew' },
+        ],
+      });
+    });
+
+    it('opens on the endings a list has, leaves its deleted ones out, and sends no endings when only a step changed', async () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const withEndings: StageList = {
+        ...JOBS_LIST,
+        endings: [
+          { id: 'en-rejected', name: 'Rejected', deleted: false },
+          { id: 'en-old', name: 'Ghosted', deleted: true },
+        ],
+      };
+      const { save, user } = ask(own, [own], [withEndings, LEADS_LIST]);
+      const endings = within(screen.getByRole('group', { name: 'Endings' }));
+      expect(endings.getAllByRole('textbox').map((box) => (box as HTMLInputElement).value)).toEqual(['Rejected']);
+
+      await user.type(screen.getByRole('textbox', { name: 'Stage 1' }), '!');
+
+      const sent = (await save())?.stages as { endings?: unknown };
+      expect(sent).toEqual(expect.objectContaining({ use: 'own', listId: 'list-jobs' }));
+      expect(sent).not.toHaveProperty('endings');
+    });
+
+    it('renames and deletes an ending in place, sending the ending list whole under its own ids', async () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const withEndings: StageList = {
+        ...JOBS_LIST,
+        endings: [
+          { id: 'en-rejected', name: 'Rejected', deleted: false },
+          { id: 'en-withdrew', name: 'Withdrew', deleted: false },
+        ],
+      };
+      const { save, user } = ask(own, [own], [withEndings]);
+
+      const first = screen.getByRole('textbox', { name: 'Ending 1' });
+      await user.clear(first);
+      await user.type(first, 'Turned down');
+      await user.click(screen.getByRole('button', { name: 'Delete Withdrew' }));
+
+      expect(((await save())?.stages as { endings: unknown }).endings).toEqual([{ id: 'en-rejected', name: 'Turned down' }]);
+    });
+
+    it('stops Save on two endings of one name or an ending with no name', async () => {
+      const { user } = ask(plain, [plain]);
+      await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
+      await user.click(screen.getByRole('button', { name: '+ Add step' }));
+      await user.keyboard('Applied');
+      const add = screen.getByRole('button', { name: '+ Add ending' });
+      await user.click(add);
+      await user.keyboard('Rejected');
+      await user.click(add);
+      await user.keyboard('rejected');
+
+      expect(screen.getByText('Stages: Two endings are called rejected.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     });
 
     it('renames a stage in place, keeping its id, and leaves a deleted one out of what it sends', async () => {
@@ -190,7 +268,7 @@ describe('Panels', () => {
       expect(screen.getByRole('radio', { name: 'Same as' })).toBeChecked();
       expect(screen.getByRole('combobox', { name: 'Same stages as' })).toHaveValue('jobs');
       expect(screen.getByText(/Also used by/)).toHaveTextContent('Also used by Job search · editing here changes both.');
-      await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+      await user.click(screen.getByRole('button', { name: '+ Add step' }));
       await user.keyboard('Offer');
 
       expect((await save())?.stages).toEqual({
@@ -266,12 +344,12 @@ describe('Panels', () => {
       expect(screen.getByRole('textbox', { name: 'Stage 2' })).toHaveFocus();
     });
 
-    it('deleting the only stage puts the focus on + Add a stage', async () => {
+    it('deleting the only stage puts the focus on + Add step', async () => {
       const { user } = ask(leads, [leads]);
 
       await user.click(screen.getByRole('button', { name: 'Delete Met' }));
 
-      expect(screen.getByRole('button', { name: '+ Add a stage' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: '+ Add step' })).toHaveFocus();
     });
 
     it('None takes the Panel’s stages off it', async () => {
@@ -290,7 +368,7 @@ describe('Panels', () => {
       const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
       const { onSave, user } = ask(own, [own]);
 
-      await user.click(screen.getByRole('button', { name: '+ Add a stage' }));
+      await user.click(screen.getByRole('button', { name: '+ Add step' }));
       if (type) await user.keyboard(type);
 
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
