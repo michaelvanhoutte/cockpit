@@ -120,7 +120,7 @@ function namesTogether(names: readonly string[]): string {
 /**
  * *Stages* in Panel settings ("Board view: a Panel has no stages of its own",
  * issue 1894), laid out as the design canvas's *Panel settings · Stages*: none,
- * a list of its own between fixed To do and Done, or the same list as another
+ * a list of its own between locked To do and Done rows, or the same list as another
  * Panel of the Workspace, which is shown to edit for all of them. Held by the
  * form, which saves it with everything else.
  */
@@ -191,13 +191,20 @@ export function PanelStagesSection({
 
   return (
     <section aria-label="Stages" className="flex flex-col gap-2">
-      <p className="text-xs text-ink-faint">The columns between To do and Done when this panel is a board.</p>
+      <p className="text-xs text-ink-faint">The columns of this panel when it is a board.</p>
       <fieldset className="flex flex-col gap-1">
         <legend className="sr-only">Stages</legend>
         <label className="flex items-center gap-2 py-0.5">
           <input type="radio" name={`${ids}-use`} checked={state.use === 'none'} onChange={() => onChange({ ...state, use: 'none' })} />
           None — one In progress column
         </label>
+        {state.use === 'none' && (
+          <div className="ml-6 flex flex-col gap-1.5 pb-1">
+            <LockedRow name="To do" />
+            <LockedRow name="In progress" />
+            <LockedRow name="Done" />
+          </div>
+        )}
         <label className="flex items-center gap-2 py-0.5">
           <input type="radio" name={`${ids}-use`} checked={state.use === 'own'} onChange={chooseOwn} />
           Its own stages
@@ -261,6 +268,31 @@ export function PanelStagesSection({
   );
 }
 
+/** A column every board has: drawn in a stage's box with a lock where its handle is, never part of the list edited, so it takes no drop. */
+function LockedRow({ name, title }: { name: string; title?: string }) {
+  return (
+    <div title={title} className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1">
+      <svg
+        role="img"
+        aria-label="Fixed"
+        width="18"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="shrink-0 text-ink-faint"
+      >
+        <rect x="5" y="11" width="14" height="10" rx="2" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </svg>
+      <span className="grow">{name}</span>
+    </div>
+  );
+}
+
 /** A list of stages between fixed To do and Done: renamed in place, deleted, added to and dragged into order. */
 function StageListEditor({
   listId,
@@ -285,7 +317,7 @@ function StageListEditor({
 }) {
   return (
     <div className="ml-6 flex flex-col gap-1.5 pb-1" data-stage-list={listId}>
-      <div className="px-2 py-0.5 text-xs text-ink-faint">To do</div>
+      <LockedRow name="To do" title="Every board starts with To do" />
       <ol aria-label="Stages in order" className="flex max-h-[10.875rem] flex-col gap-1.5 overflow-y-auto">
         {stages.map((stage, at) => (
           <li
@@ -381,7 +413,7 @@ function StageListEditor({
           + Add a stage
         </button>
       )}
-      <div className="px-2 py-0.5 text-xs text-ink-faint">Done</div>
+      <LockedRow name="Done" title="Every board ends with Done" />
       {sharedWith.length > 0 && (
         <p className="text-xs text-ink-faint">
           Also used by <b className="font-semibold text-ink-soft">{namesTogether(sharedWith.map((one) => one.name))}</b> · editing here

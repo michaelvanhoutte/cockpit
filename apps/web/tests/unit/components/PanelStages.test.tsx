@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Panel } from '@cockpit/shared';
-import type { PanelStages, StageList } from '@cockpit/shared/stages';
+import { STAGES_AT_MOST, type PanelStages, type StageList } from '@cockpit/shared/stages';
 import PanelSettingsQuestion from '../../../src/components/PanelSettingsQuestion';
 
 /**
@@ -44,6 +44,13 @@ const recruiters = aPanel('recruiters', 'Recruiters', { stageListId: 'list-jobs'
 const leads = aPanel('leads', 'Leads', { stageListId: 'list-leads' });
 const plain = aPanel('plain', 'Reading');
 
+/** Every column the section draws, top to bottom: the locked rows by their words, the stages by their name boxes. */
+function columns(section: HTMLElement) {
+  return [...section.querySelectorAll<HTMLElement>('svg[aria-label="Fixed"], input[aria-label^="Stage "]')].map((node) =>
+    node instanceof HTMLInputElement ? node.value : node.parentElement!.textContent!,
+  );
+}
+
 function ask(panel: Panel, panels: Panel[], lists: StageList[] = [JOBS_LIST, LEADS_LIST]) {
   const onSave = vi.fn<(changes: { stages?: PanelStages }) => void>();
   render(
@@ -82,7 +89,7 @@ describe('Panels', () => {
       expect(await save()).not.toHaveProperty('stages');
     });
 
-    it('gives a Panel its own stages: added, named, and sent in order between To do and Done', async () => {
+    it('gives a Panel its own stages: added, named, and sent, with only the stages in it', async () => {
       const { save, stagesSection, stageNames, user } = ask(plain, [plain]);
 
       await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
@@ -92,8 +99,7 @@ describe('Panels', () => {
       await user.keyboard('Offer');
 
       expect(stageNames()).toEqual(['Applied', 'Offer']);
-      expect(within(stagesSection()).getByText('To do')).toBeVisible();
-      expect(within(stagesSection()).getByText('Done')).toBeVisible();
+      expect(columns(stagesSection())).toEqual(['To do', 'Applied', 'Offer', 'Done']);
       const sent = (await save())?.stages;
       expect(sent).toEqual({ use: 'own', listId: expect.any(String), stages: [{ id: expect.any(String), name: 'Applied' }, { id: expect.any(String), name: 'Offer' }] });
     });
@@ -338,6 +344,88 @@ describe('Panels', () => {
       await user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
 
       expect(await save()).toEqual({ name: 'Recruiters 2' });
+    });
+
+    it('draws every column of the board in order, To do first and Done last, for its own stages and Same as', () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { stagesSection } = ask(own, [own]);
+      expect(columns(stagesSection())).toEqual(['To do', 'Applied', 'Screening', 'Interview', 'Done']);
+    });
+
+    it('Same as draws the shared list between the same locked To do and Done', () => {
+      const { stagesSection } = ask(recruiters, [jobs, recruiters, leads]);
+      expect(columns(stagesSection())).toEqual(['To do', 'Applied', 'Screening', 'Interview', 'Done']);
+    });
+
+    it('None draws three locked rows: To do, In progress, Done', () => {
+      const { stagesSection } = ask(plain, [plain, jobs]);
+      expect(columns(stagesSection())).toEqual(['To do', 'In progress', 'Done']);
+      expect(within(stagesSection()).queryByRole('list', { name: 'Stages in order' })).toBeNull();
+    });
+
+    it('its own stages on a Panel with none yet draws To do, + Add a stage, Done', async () => {
+      const { stagesSection, user } = ask(plain, [plain]);
+      await user.click(screen.getByRole('radio', { name: 'Its own stages' }));
+      const section = stagesSection();
+      const add = within(section).getByRole('button', { name: '+ Add a stage' });
+      const [todo, done] = [...section.querySelectorAll('svg[aria-label="Fixed"]')];
+      expect(columns(section)).toEqual(['To do', 'Done']);
+      expect(todo!.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(add.compareDocumentPosition(done!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('at the most stages Done is still drawn after the last one, outside the scrolling list', () => {
+      const full: StageList = { id: 'list-full', stages: Array.from({ length: STAGES_AT_MOST }, (_, at) => ({ id: `st-${at}`, name: `Step ${at + 1}`, deleted: false })) };
+      const own = aPanel('full', 'Full', { stageListId: 'list-full' });
+      const { stagesSection } = ask(own, [own], [full]);
+      const scrolling = within(stagesSection()).getByRole('list', { name: 'Stages in order' });
+      const done = within(stagesSection()).getByText('Done');
+      expect(scrolling.contains(done)).toBe(false);
+      expect(scrolling.contains(within(stagesSection()).getByText('To do'))).toBe(false);
+      expect(columns(stagesSection()).at(-1)).toBe('Done');
+      expect(within(stagesSection()).queryByRole('button', { name: '+ Add a stage' })).toBeNull();
+    });
+
+    it('says the columns of the panel when it is a board', () => {
+      const { stagesSection } = ask(plain, [plain]);
+      expect(within(stagesSection()).getByText('The columns of this panel when it is a board.')).toBeVisible();
+    });
+
+    it('a locked row shows a lock and no name box, ×, or handle, and says why it is fixed', () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { stagesSection } = ask(own, [own]);
+      const row = within(stagesSection()).getByText('To do').closest('div')!;
+      expect(within(row).getByRole('img', { name: 'Fixed' })).toBeVisible();
+      expect(within(row).queryByRole('textbox')).toBeNull();
+      expect(within(row).queryByRole('button')).toBeNull();
+      expect(row).toHaveAttribute('title', 'Every board starts with To do');
+      expect(within(stagesSection()).getByText('Done').closest('div')).toHaveAttribute('title', 'Every board ends with Done');
+    });
+
+    it('a stage dropped on To do or Done moves nothing', () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { stagesSection, stageNames } = ask(own, [own]);
+      const held = new Map<string, string>();
+      const dataTransfer = { effectAllowed: '', setData: (type: string, value: string) => held.set(type, value), get types() { return [...held.keys()]; } };
+      const handle = screen.getByRole('button', { name: 'Move Interview' });
+      fireEvent(handle, Object.assign(createEvent.dragStart(handle), { dataTransfer }));
+      for (const name of ['To do', 'Done']) {
+        const row = within(stagesSection()).getByText(name).closest('div')!;
+        fireEvent.dragOver(row, { dataTransfer });
+        fireEvent.drop(row, { dataTransfer });
+      }
+      expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview']);
+    });
+
+    it('Arrow Up on the first stage’s handle and Arrow Down on the last’s move nothing', async () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const { stagesSection, stageNames, user } = ask(own, [own]);
+      screen.getByRole('button', { name: 'Move Applied' }).focus();
+      await user.keyboard('{ArrowUp}');
+      screen.getByRole('button', { name: 'Move Interview' }).focus();
+      await user.keyboard('{ArrowDown}');
+      expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview']);
+      expect(columns(stagesSection())).toEqual(['To do', 'Applied', 'Screening', 'Interview', 'Done']);
     });
   });
 });
