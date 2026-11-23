@@ -97,7 +97,7 @@ export interface SeedItem {
    * day it is written.
    */
   readonly waiting?: { readonly days: number };
-  /** Days before the day it is written that it was finished, which makes it Done. At least 1: the reset runs after the day began. */
+  /** Days before the day it is written that it was finished, at noon of that day, which makes it Done. At least 1: the reset runs after the day began. Not with `sent`: a Done Item has no open run. */
   readonly finished?: number;
   /**
    * That this Item is the one occurrence of a repeating Item that exists: it

@@ -709,6 +709,35 @@ describe('Accounts', () => {
         says: 'repeats on a day that is not 1 to 366 days',
       },
       {
+        why: 'an Item is finished and sent to Claude, which would leave a run open on a Done Item',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Archive last year')!, { sent: { to: 'cowork', stage: 'sent' } });
+        },
+        says: 'would leave a run open on a Done Item',
+      },
+      {
+        why: 'a second link joins the same two Items by the same kind, the other way round',
+        edit: (demo) => board(demo).links!.push({ from: 'Check the copy', to: 'Wire the form', kind: 'leads_to' }),
+        says: 'are linked twice by one kind',
+      },
+      {
+        why: 'a link label has spaces around it',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Plan the launch', kind: 'related', label: ' Soon ' }),
+        says: 'or would store differently',
+      },
+      {
+        why: 'a link label is only spaces',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Plan the launch', kind: 'related', label: '  ' }),
+        says: 'or would store differently',
+      },
+      {
+        why: 'a picture’s file name is one the app would change on the way in',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Collect the parcel')!, { image: { file: 'parcel-slip', filename: ' slip.png ' } });
+        },
+        says: 'whose file name the app would not keep as it is',
+      },
+      {
         why: 'a repeating Item comes back on the day it is written, which would add a second copy straight after the reset',
         edit: (demo) => {
           Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly', next: 0 } });
@@ -845,20 +874,19 @@ describe('Accounts', () => {
 
       expect(rows.map((one) => one.params![3])).toEqual([0, 1]);
       const putInside = rows.map((one) => Date.parse(String(one.params![4])));
+      const children = ['Book the venue', 'Send the invitations'].map((title) => itemsWritten(plan.statements).find((one) => one.title === title)!);
       expect(putInside[0]!).toBeGreaterThan(Date.parse(parent.createdAt));
+      // And after each child's own making, however much later than the parent that was.
+      children.forEach((child, index) => expect(putInside[index]!).toBeGreaterThan(Date.parse(child.createdAt)));
       expect(putInside[1]!).toBeGreaterThan(putInside[0]!);
     });
 
-    it('flags what it writes into newer tables and columns, so a restore’s replay over an older shape can skip it', () => {
-      const flagged = guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, CAPABILITIES).statements.filter((one) => one.replayTolerant);
-      const tables = ['stage_lists', 'board_boxes', 'board_cards', 'line_kinds', 'item_links', 'item_children', 'series ', 'series_panels', 'attachments'];
-
-      for (const table of tables) expect(flagged.some((one) => one.sql.includes(`INTO ${table}`)), table).toBe(true);
-      expect(flagged.some((one) => one.sql.includes('SET stage_list_id'))).toBe(true);
-      expect(flagged.some((one) => one.sql.includes("SET kind = 'whiteboard'"))).toBe(true);
-      expect(flagged.some((one) => one.sql.startsWith('UPDATE items SET'))).toBe(true);
-      // And not what an older shape reads: the Workspaces, Panels and Items themselves.
-      expect(flagged.some((one) => /INSERT INTO (workspaces|panels|items) /u.test(one.sql))).toBe(false);
+    it('flags every statement, so a restore’s replay over an older shape can skip what that shape cannot take', () => {
+      for (const day of [DAY, CAPABILITIES_DAY]) {
+        const { statements } = guestDemoPlan(GUEST_ACCOUNT_NAME, day, day === DAY ? undefined : CAPABILITIES);
+        expect(statements.length).toBeGreaterThan(0);
+        expect(statements.filter((one) => !one.replayTolerant)).toEqual([]);
+      }
     });
 
     it('ships a picture with the demonstration a guest opens on, so a reset has a file to copy', () => {

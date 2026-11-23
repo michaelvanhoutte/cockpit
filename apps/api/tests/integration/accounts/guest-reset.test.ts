@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, inject, it, vi } from 'vitest';
-import { SELF, applyD1Migrations, env } from 'cloudflare:test';
+import { SELF, applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import type { Workspace, WorkspaceSnapshot } from '@cockpit/shared';
 import { guestDemoFiles } from '../../../src/accounts/changes.js';
 import { GUEST_ACCOUNT_NAME, GUEST_USER_ID } from '../../../src/accounts/new-user.js';
@@ -326,7 +326,7 @@ describe('Accounts', () => {
       expect(await statusOf(after.thumbnail, after.cookie)).toBe(404);
     });
 
-    it.each(WAYS)('leaves yesterday’s identical file standing when the copy fails after it was there, when $situation', async ({ reset }) => {
+    it.each(WAYS)('shows the picture as missing when the copy fails even though yesterday’s file was there, when $situation', async ({ reset }) => {
       await openAsGuest();
       await reset();
       const before = await theSeededPicture();
@@ -334,9 +334,20 @@ describe('Accounts', () => {
 
       await resetWhileTheBucketRefuses(reset);
 
+      // Not yesterday's, which the reset deleted with the rest: a guest can write to those keys.
       const after = await theSeededPicture();
-      expect(await statusOf(after.file, after.cookie)).toBe(200);
-      expect(await statusOf(after.thumbnail, after.cookie)).toBe(200);
+      expect(await statusOf(after.file, after.cookie)).toBe(404);
+      expect(await statusOf(after.thumbnail, after.cookie)).toBe(404);
+    });
+
+    it.each(WAYS)('arms the account’s alarm for what it seeded, clearing one the guests left behind, when $situation', async ({ reset }) => {
+      await openAsGuest();
+      // An alarm no seeded series or pulled check explains: the shipped demo holds neither.
+      await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), (_instance, state) => state.storage.setAlarm(Date.parse('2099-01-01T00:00:00.000Z')));
+
+      await reset();
+
+      expect(await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), (_instance, state) => state.storage.getAlarm())).toBeNull();
     });
 
     it('leaves the same pictures once each after two resets in a row', async () => {

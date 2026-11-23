@@ -2032,18 +2032,16 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     // Each stored file once, however many rows name it: occurrences brought
     // back before a copy was made from its series each carry a row naming the
     // same file ("Bring a repeating Item back on its day", issue 1407).
-    // The demo's own pictures keep their objects through the deletes: a copy
-    // that then fails leaves yesterday's identical ones standing.
+    // The demo's own keys go with the rest, so a copy that fails leaves the
+    // picture missing rather than whatever a guest put under a predictable key.
     const files = guestDemoFiles();
-    const theDemosOwn = new Set(files.flatMap((file) => [file.key, file.thumbnailKey]));
-    const orphanedKeys = (accountTables(sql).includes('attachments')
+    const orphanedKeys = accountTables(sql).includes('attachments')
       ? sql
           .exec<{ r2_key: string }>('SELECT DISTINCT r2_key FROM attachments')
           .toArray()
           // A picked thumbnail's small copy sits beside its file (`thumbnailR2Key`).
           .flatMap((row) => [row.r2_key, thumbnailR2Key(row.r2_key)])
-      : []
-    ).filter((key) => !theDemosOwn.has(key));
+      : [];
 
     // Built before anything is dropped: a demonstration the checks refuse
     // ("Guest demo: the seed can't hold whiteboards, stages, nesting…", issue
@@ -2083,6 +2081,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
     // The demo's own pictures, last: the rows that name them have committed.
     await this.#copyDemoPictures(files);
+    // A seeded series is brought back by the account's alarm, which a dropped
+    // store no longer has armed.
+    await this.#arm(GUEST_ACCOUNT_NAME);
     return { status: 'ok', value: null };
   }
 
@@ -2274,6 +2275,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     // until the next reset.
     if (accountName === GUEST_ACCOUNT_NAME && justApplied.includes(GUEST_DEMO_SEED)) {
       this.ctx.waitUntil(this.#copyDemoPictures(guestDemoFiles()));
+      this.ctx.waitUntil(this.#arm(accountName));
     }
   }
 

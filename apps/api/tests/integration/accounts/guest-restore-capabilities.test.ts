@@ -22,14 +22,14 @@ import { CAPABILITIES, CAPABILITIES_DAY } from '../../guest-capabilities.js';
  * The restore end to end, over the shipped demo, is restore.test.ts's.
  */
 
-/** The changes from the one that moved whiteboards onto Panels, which a backup from before it records none of. */
-const FROM_WHITEBOARDS_ON_PANELS = [
-  '0123-whiteboards-belong-to-panels',
-  '0124-text-panels-deleted',
-  '0125-account-reply-days',
-  '0126-panel-new-sections-at',
-  '0127-stage-list-endings',
-];
+/** What a backup from before whiteboards belonged to Panels records: every change before that one, and the seed, which is always last. */
+const recordedBefore = (stop: string) => {
+  const changes = accountChanges(GUEST_ACCOUNT_NAME);
+  const cut = changes.findIndex((change) => change.name === stop);
+  expect(cut, `${stop} is not in the list`).toBeGreaterThan(0);
+  const before = new Set(changes.slice(0, cut).map((change) => change.name));
+  return (name: string) => before.has(name) || name === GUEST_DEMO_SEED;
+};
 
 beforeEach(async () => {
   await applyD1Migrations(env.DB, inject('migrations'));
@@ -53,14 +53,14 @@ async function replay(recorded: (name: string) => boolean, replaying: boolean): 
 describe('Accounts', () => {
   describe('a guest backup from before whiteboards belonged to Panels still restores, whatever the demo seed holds', () => {
     it('skips what the seed writes into newer tables and columns, and still writes what an older shape reads', async () => {
-      const workspaces = await replay((name) => !FROM_WHITEBOARDS_ON_PANELS.includes(name), true);
+      const workspaces = await replay(recordedBefore('0123-whiteboards-belong-to-panels'), true);
 
       // The Workspaces, Panels and Items went in; the boxes and stage lists, which that shape cannot hold, were skipped.
       expect(workspaces).toBeGreaterThan(1);
     });
 
     it('would have failed the whole restore had the seed not flagged them', async () => {
-      await expect(replay((name) => !FROM_WHITEBOARDS_ON_PANELS.includes(name), false)).rejects.toThrow();
+      await expect(replay(recordedBefore('0123-whiteboards-belong-to-panels'), false)).rejects.toThrow();
     });
   });
 });

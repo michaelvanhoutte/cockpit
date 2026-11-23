@@ -6,6 +6,7 @@ import {
   MOST_ACROSS,
   NAME_MAX_LENGTH,
   UNTITLED,
+  attachmentFilenameSchema,
   claudeProposalsSchema,
   demoAddress,
   filterGroupingSchema,
@@ -6872,6 +6873,8 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
   const dashboardIds = new Set<string>();
   for (const workspace of demo) {
     const slug = demoSlug(workspace.name);
+    /** The links drawn so far in this Workspace, by the two Items and the kind, whichever way round. */
+    const linked = new Set<string>();
     // Two names folding to one slug would be two Workspaces racing for one id:
     // the second insert is guarded on the id, so it would silently not happen.
     if (!slug) wrong(`the workspace "${workspace.name}" leaves no id behind`);
@@ -6934,7 +6937,7 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
           }
           panelNames.add(folded);
           if (!isFilter(panel) && !isWhiteboard(panel)) checkTheStages(panel, wrong);
-          if (isWhiteboard(panel)) checkTheWhiteboard(panel, workspace, demo, wrong);
+          if (isWhiteboard(panel)) checkTheWhiteboard(panel, workspace, demo, linked, wrong);
           // A Filter the app cannot read draws as one with nothing chosen
           // (`panelFilterFrom`), one with no sets - or an empty set or row -
           // demonstrates nothing, a field twice in a row is read as its first,
@@ -6985,6 +6988,7 @@ function checkTheItem(item: SeedItem | SeedChildItem, wrong: Wrong): void {
   if (item.waiting && !whole(item.waiting.days, 1, 365)) wrong(`"${item.title}" waits ${item.waiting.days} days, and a wait is 1 to 365 whole days`);
   if (item.waiting && item.due !== undefined) wrong(`"${item.title}" is waiting, and the wait gives its due date`);
   if (item.finished !== undefined && !whole(item.finished, 1, 365)) wrong(`"${item.title}" was finished ${item.finished} days ago, and that is 1 to 365 whole days`);
+  if (item.finished !== undefined && item.sent) wrong(`"${item.title}" is finished and sent to Claude, which would leave a run open on a Done Item`);
   if (item.finished !== undefined && item.waiting) wrong(`"${item.title}" is finished, and a finished Item is not waiting`);
   if (item.finished !== undefined && item.started !== undefined && item.finished > item.started) {
     wrong(`"${item.title}" was finished before it was started`);
@@ -7002,7 +7006,10 @@ function checkTheItem(item: SeedItem | SeedChildItem, wrong: Wrong): void {
     if (!section.heading.trim() || /[\r\n]/u.test(section.heading)) wrong(`"${item.title}" has a section with no one-line heading`);
   }
   if (item.image && !GUEST_DEMO_IMAGE_NAMES.includes(item.image.file)) wrong(`"${item.title}" has the picture "${item.image.file}", which does not ship`);
-  if (item.image && !item.image.filename.trim()) wrong(`"${item.title}" has a picture with no file name`);
+  if (item.image) {
+    const name = attachmentFilenameSchema.safeParse(item.image.filename);
+    if (!name.success || name.data !== item.image.filename) wrong(`"${item.title}" has a picture whose file name the app would not keep as it is`);
+  }
 }
 
 /** A Panel's stages, and every started Item that names one: a name its Panel does not have is a typo here, not a stage nobody can see. */
@@ -7030,7 +7037,7 @@ function checkTheStages(panel: { name: string; items: readonly SeedItem[]; stage
  * of the Inbox is never on a whiteboard) and placed once, in a box that is
  * there, and every link between two different Items of one Workspace.
  */
-function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace, demo: readonly SeedWorkspace[], wrong: Wrong): void {
+function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace, demo: readonly SeedWorkspace[], linked: Set<string>, wrong: Wrong): void {
   const { boxes, cards, links = [] } = panel.whiteboard;
   const labels = new Set<string>();
   for (const box of boxes) {
@@ -7057,6 +7064,9 @@ function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace
   for (const link of links) {
     if (!LINE_KIND_ROLES.includes(link.kind)) wrong(`the link from "${link.from}" to "${link.to}" is of a kind no Workspace has`);
     if (link.from === link.to) wrong(`"${link.from}" is linked to itself`);
+    const pair = `${[link.from, link.to].sort().join('\u0000')}\u0000${link.kind}`;
+    if (linked.has(pair)) wrong(`"${link.from}" and "${link.to}" are linked twice by one kind in "${workspace.name}"`);
+    linked.add(pair);
     for (const end of [link.from, link.to]) {
       const held = holding(workspace, end);
       if (held === 1) continue;
@@ -7065,7 +7075,10 @@ function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace
       if (held === 0) wrong(`the link from "${link.from}" to "${link.to}" names "${end}", which is not on any Panel of "${workspace.name}"`);
       wrong(`the link from "${link.from}" to "${link.to}" names "${end}", a title two Items of "${workspace.name}" share`);
     }
-    if (!lineLabelSchema.safeParse(link.label ?? '').success) wrong(`the link from "${link.from}" to "${link.to}" has a label the app cannot read`);
+    if (link.label !== undefined) {
+      const label = lineLabelSchema.safeParse(link.label);
+      if (!label.success || !label.data || label.data !== link.label) wrong(`the link from "${link.from}" to "${link.to}" has a label the app cannot read, or would store differently`);
+    }
     // A board draws a link between its own cards, so one with an end that has none here shows nothing.
     for (const end of [link.from, link.to]) {
       if (!placed.has(end)) wrong(`the link from "${link.from}" to "${link.to}" is on "${panel.name}", which has no card for "${end}"`);
@@ -7092,109 +7105,19 @@ function demoAssociations(
 }
 
 /**
- * Flags what the seed writes into tables and columns added after it was first
- * written, so a restore replaying the seed over a backup from before them
- * (`restoreFrom`, store.ts) skips each where it cannot run instead of failing
- * the whole restore: SQLite refuses an unknown column or table when it prepares
- * a statement, which `OR IGNORE` cannot help. Nothing is lost by it - the replay's
- * rows are emptied straight after, and the backup's own written - and an account
- * brought up to date any other way applies every statement or fails.
+ * Flags every statement of the seed `replayTolerant`, so a restore replaying the
+ * seed over a backup from before a column or table it writes (`restoreFrom`,
+ * store.ts) skips each where it cannot run instead of failing the whole
+ * restore: SQLite refuses an unknown column or table when it prepares a
+ * statement, which `OR IGNORE` cannot help. A backup records every change it had
+ * applied, this one included, and the restore replays the current statements of
+ * each, so any column the seed writes that the backup's shape lacks is reached.
+ * Nothing is lost: the replay's rows are emptied straight after (`restoreFrom`
+ * runs `deleteAllRows` before writing the backup's own), and an account brought
+ * up to date any other way applies every statement or fails.
  */
-const WRITES_NEWER_SHAPE =
-  /^\s*(INSERT INTO (stage_lists|board_boxes|board_cards|line_kinds|item_links|item_children|series|series_panels|attachments) |UPDATE (OR IGNORE )?panels SET (stage_list_id|kind = 'whiteboard')|UPDATE items SET )/u;
+const replayTolerant = (statement: Statement): Statement => ({ ...statement, replayTolerant: true });
 
-function replayTolerantWhereItWritesNewerShape(statement: Statement): Statement {
-  return WRITES_NEWER_SHAPE.test(statement.sql) ? { ...statement, replayTolerant: true } : statement;
-}
-
-/**
- * What the shared guest account holds when somebody opens it: three Workspaces
- * of a contractor's week, their Dashboards arranged in rows, the Items filed on
- * their Panels, the Filters gathering them and what is still in each Inbox
- * ("Seed the guest account with a full demo dataset", issue 355). The content
- * itself is in guest-seed-data.ts; this turns it into rows.
- *
- * **Dated from the day it is written.** guest-seed-data.ts says when an Item is
- * due or was started in days from that day, so the guest account - rebuilt
- * every night - always has something overdue, something due today and a week
- * ahead to fill a Filter with. When it was made is spread back over the weeks
- * before, so how long each has waited reads like a real list rather than one
- * moment, and always before the day it is written, so nothing waits a negative
- * time.
- *
- * **No Item carries a captured message.** Filing one re-asks the model about
- * every Inbox Item that has one (`reproposePanels`) - including a filed one a
- * visitor has moved back - which on a shared account anybody can drive all day
- * would be a model call per Item per filing. The Inbox's suggestions are
- * written here instead, so the chip still shows; the only other reader is the
- * form's Details tab, where it would repeat the title.
- *
- * **A no-op for every other account**, decided on the account's own name rather
- * than on a flag: there is exactly one guest account and it is named in one
- * place (auth/register.ts). Everybody else applies a change with no statements,
- * which still records itself and so never runs again.
- *
- * **Generated from a structure, unlike every change above it.** That file's
- * header rule - the SQL is written out, not generated - is about *schema*:
- * there is no migration tool that can emit a Durable Object's DDL, and a
- * generated `CREATE TABLE` would be hand-edited anyway. This is bootstrap data,
- * the same kind `itemTypes` already builds from a parameter, and three hundred
- * rows written out by hand would be three hundred rows nobody re-reads.
- *
- * **Every insert is guarded twice: on the row it would write, and on the row it
- * hangs off.** The second guard is the one that matters, and it is what stops a
- * name collision breaking guest sign-in for everybody. The guest account is
- * shared and already live, so by the time this runs a visitor may have made a
- * Workspace called `Personal` of their own - and `workspaces` is unique on the
- * live folded name. That Workspace is then skipped, and because its Dashboards,
- * Panels and Items are all guarded on it existing, its whole subtree is skipped
- * with it rather than failing a foreign key and taking the transaction - and
- * the rest of the demonstration still lands. A Layout is guarded on its
- * Dashboard having none yet as well, since a Dashboard holds at most one.
- *
- * **Nothing already in the account is touched.** The `Workspace 1` that
- * `0015-first-workspace` hands every account keeps its row and its position
- * untouched - additive, with nothing to overwrite. These three simply take
- * positions below it, so a guest lands on the demonstration rather than on the
- * empty starter; the note beside that number says why it is negative.
- *
- * Its failure modes, per the scoping skill:
- *
- * - **Nothing is deleted, re-seeded, wiped or restored** (CLAUDE.md, "Deployed
- *   data is real"). Inserts into one account's tables, and `UPDATE`s of the
- *   rows it has just written (an Item's finish, wait, stage or counts, a Panel's
- *   board view, kind and stage list), each by the id it made; none touches a row
- *   it did not insert. The tables it writes are the Workspaces, Dashboards,
- *   Layouts, Panels, Items, Associations and Runs above, and stage lists, boxes,
- *   cards, line kinds, links, Items inside Items, series and attachments. The
- *   pictures' files go to R2 after, outside the change (`resetGuest`; the first
- *   apply copies them too, store.ts).
- * - **If it stops halfway:** it cannot. A change's statements and the record
- *   that they ran commit in one `transactionSync` (store.ts), so a failure
- *   leaves none of these rows and the whole thing is retried next time the
- *   guest account is opened.
- * - **The second time it runs:** it does not, having been recorded. Idempotent
- *   regardless - every insert is guarded on the row it would duplicate.
- * - **Rows that already break the new rule:** there is no new rule. A guest's
- *   own Workspace wearing one of these names keeps it, and is never renamed or
- *   tombstoned to make room.
- * - **What is in each environment:** the guest account is offered in
- *   development and in production and refused in staging (`GUEST_SIGN_IN`,
- *   wrangler.jsonc), so this writes rows only where somebody can reach them;
- *   every other account applies an empty change everywhere.
- * - **The windows it can be interrupted in.** *Before it runs*: the guest
- *   account holds its ordinary starter and the previous release draws it.
- *   *After it runs, with the previous release promoted back*: every row here is
- *   an ordinary Workspace, Dashboard, Panel, Layout, Item or Association in
- *   columns that release already reads, so it draws the demonstration exactly
- *   as this one does. Nothing is lost either way.
- * - **Replayed by a restore over a backup from before some of those tables and
- *   columns:** each statement into one is flagged `replayTolerant`, so the
- *   replay skips it where it cannot run, and the rows it would have written are
- *   emptied straight after anyway (`restoreFrom`, store.ts).
- * - **A night the reset fails:** the account keeps what it held, its dates a
- *   day older, and the next night's reset writes them afresh.
- */
 /** The change that writes the guest demonstration, by the name the ledger keeps it under. */
 export const GUEST_DEMO_SEED = '0026-guest-demo-seed';
 
@@ -7555,9 +7478,9 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
                         WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
                           AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
                           AND NOT EXISTS (SELECT 1 FROM item_children WHERE parent_id = ? AND child_id = ?)`,
-                // Put inside a minute after the parent was made, a minute later for each place down, so the
+                // Put inside a minute after the later of the two was made, a minute later for each place down, so the
                 // order by when each went in (`itemChildrenHeldBy`) is the order seeded.
-                params: [accountId, itemId, inside.itemId, position, new Date(Date.parse(madeAt) + (position + 1) * 60_000).toISOString(), itemId, accountId, inside.itemId, accountId, itemId, inside.itemId],
+                params: [accountId, itemId, inside.itemId, position, new Date(Math.max(Date.parse(madeAt), Date.parse(inside.madeAt)) + (position + 1) * 60_000).toISOString(), itemId, accountId, inside.itemId, accountId, itemId, inside.itemId],
               });
             });
           });
@@ -7577,7 +7500,7 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
     }
   });
 
-  return { statements: statements.map(replayTolerantWhereItWritesNewerShape), files };
+  return { statements: statements.map(replayTolerant), files };
 
   /**
    * The boxes, cards and links of a Workspace's whiteboards, after every Item
@@ -7696,7 +7619,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
     // day, and a start later than it would be a start in the future.
     // `internal`, naming the connector it came from where it came from one (`asStored`).
     const stored = { source: 'internal', sourceConnector: item.via?.source ?? null };
-    const startedAt = item.started === undefined ? null : hoursBefore(item.started * 24 + 2);
+    // Noon of the day it was started, except on the day before, where noon of the day itself would be later than the reset.
+    const startedAt = item.started === undefined ? null : item.started === 0 ? hoursBefore(2) : hoursBefore(item.started * 24 - 12);
     statements.push({
       sql: `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, captured_message, source, source_connector,
                                source_link, sender, source_timestamp, title,
@@ -7840,7 +7764,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
       change('thumbnail_attachment_id', attachmentId);
     }
 
-    if (item.finished !== undefined) change('completed_at', hoursBefore(item.finished * 24 + 1));
+    // Noon of the day it was finished, `finished` days before the day it is written.
+    if (item.finished !== undefined) change('completed_at', hoursBefore(item.finished * 24 - 12));
     if (item.waiting) {
       // Waiting since the day before at noon, and the due date the wait gave is the person's own.
       const since = hoursBefore(WAITING_FOR_DAYS * 24 - 12);

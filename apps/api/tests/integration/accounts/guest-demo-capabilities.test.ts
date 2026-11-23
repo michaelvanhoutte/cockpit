@@ -132,14 +132,15 @@ describe('Accounts', () => {
       const finished = items.find((item) => item.title === 'Archive last year')!;
 
       expect(finished.completedAt).not.toBeNull();
-      expect(finished.completedAt!.slice(0, 10) <= CAPABILITIES_DAY).toBe(true);
+      // `finished: 2`, so the second day before the one it was written on.
+      expect(finished.completedAt!.slice(0, 10)).toBe('2026-10-05');
       expect(Date.parse(finished.completedAt!)).toBeGreaterThan(Date.parse(finished.createdAt));
       expect(isWaiting(finished)).toBe(false);
       // Finished, so it is not in the read that leaves out what was finished days ago.
       expect((await snapshotOfTheFixture()).items.map((item) => item.title)).not.toContain('Archive last year');
     });
 
-    it('holds a repeating Item that comes back on its day', async () => {
+    it('holds a repeating Item, its series due next on the day the seed says', async () => {
       const snapshot = await snapshotOfTheFixture();
       const plants = itemTitled(snapshot, 'Water the plants');
       const series = snapshot.series.find((one) => one.id === plants.seriesId)!;
