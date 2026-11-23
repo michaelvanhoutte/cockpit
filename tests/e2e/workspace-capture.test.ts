@@ -18,7 +18,7 @@ import {
   uniqueTitle,
 } from './support/app';
 import type { Page } from '@playwright/test';
-import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel, putBackWorkspace } from './support/arrange';
+import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
 
 /**
  * F3, because the whole of this rule is one item being in two workspaces at
@@ -42,14 +42,10 @@ import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel, putBackWorkspace } 
  */
 const CAPTURED_FROM = STARTING_WORKSPACE;
 /**
- * The second workspace these walks need, made by the file rather than found: an
- * account starts with one now.
- *
- * **A fixed name, not a unique one.** Every spec in a run shares one database
- * and both projects run against it, so a name with a random suffix would make
- * one workspace per project and leave the strip two entries longer than the
- * other specs expect. Fixed, the guard below makes the second run a no-op. No
- * other spec uses this name, and none deletes it.
+ * The second workspace these walks need, made by each walk rather than found:
+ * an account starts with one now. Like any workspace a walk makes, it is put
+ * back when the walk ends (`recordWorkspace`), so no other walk sees it. No
+ * other spec uses this name.
  */
 const ELSEWHERE = 'Elsewhere';
 
@@ -114,7 +110,7 @@ async function openTheInboxOf(page: Page, name: string, isMobile: boolean): Prom
 }
 
 /**
- * The second workspace, made once for the file. Every walk below needs an
+ * The second workspace, made for each walk. Every walk below needs an
  * Inbox that is not the one a note was captured from, and an account starts
  * with a single workspace - so this is arrangement rather than something to
  * find.
@@ -408,8 +404,6 @@ test.describe('Capture', () => {
       expect(Math.max(...withDots.map((one) => one.width)) - Math.min(...withDots.map((one) => one.width))).toBeLessThanOrEqual(1);
       expect(withDots.map((one) => [one.dotBeforeName, one.sameLine, one.inside])).toEqual(withDots.map(() => [true, true, true]));
       await expectNoSidewaysScroll(page);
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace.name);
     });
   });
 });

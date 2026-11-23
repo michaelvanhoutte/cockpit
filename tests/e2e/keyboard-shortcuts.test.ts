@@ -1,4 +1,4 @@
-import { giveAWorkspace, giveToTheInbox, putBackWorkspace } from './support/arrange';
+import { giveAWorkspace, giveToTheInbox } from './support/arrange';
 import {
   captureBox,
   closeCapture,
@@ -78,8 +78,6 @@ test.describe('Shortcuts', () => {
       await expect(keys).toHaveCount(0);
       await expect(captureBox(page)).toHaveCount(0);
       await expect(page.getByRole('complementary', { name: 'Go to panel' })).toHaveCount(0);
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace.name);
     });
   });
 });

@@ -25,7 +25,7 @@ import {
   uniqueTitle,
   workspaceTab,
 } from './support/app';
-import { arrange, giveAWorkspace, giveAnEmptyDashboard, putBackWorkspace } from './support/arrange';
+import { arrange, giveAWorkspace, giveAnEmptyDashboard } from './support/arrange';
 
 /**
  * What is drawn on top at a point. A hit test cannot say: while a menu or a
@@ -124,8 +124,6 @@ test.describe('Dashboards', () => {
       // you can link to and come back to.
       await page.goto(address);
       await expect(page.getByRole('heading', { name })).toBeVisible();
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace);
     });
   });
 
@@ -185,8 +183,6 @@ test.describe('Dashboards', () => {
       await page.reload();
       await expect.poll(async () => placesApart(await dashboardTabs(page), mover)).toBe(-1);
       await expectNoSidewaysScroll(page);
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace);
     });
 
     /** Where the moved tab sits relative to the one the workspace arrived with. */
@@ -346,8 +342,6 @@ test.describe('Dashboards', () => {
       await expect(rows).toHaveCount(51);
       await press(page.getByRole('button', { name: 'Show more' }), isMobile);
       await expect.poll(() => rows.count()).toBe(62);
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace);
     });
 
     /**
@@ -388,8 +382,6 @@ test.describe('Dashboards', () => {
       const row = page.getByRole('row').filter({ hasText: paid });
       await expect(row).toContainText('Done');
       await expect(row).toContainText(panel.name);
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace.name);
     });
   });
 
@@ -658,8 +650,6 @@ test.describe('Dashboards', () => {
       await expect.poll(scrollTop, 'opening the bar goes to the top').toBe(0);
       await scrollDown('bottom');
       await expectPinned();
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace);
     });
   });
   test.describe('a Dashboard’s Panels are found by name at its right, and G goes to one', () => {
@@ -880,8 +870,6 @@ test.describe('Dashboards', () => {
       await page.keyboard.type(word);
       await expect(find.getByText('No Item matches.')).toBeVisible();
       await expect(find.getByRole('checkbox', { name: 'Include done' })).toHaveCount(0);
-      // Put back for every walk after this one on the stack.
-      await putBackWorkspace(page, workspace);
     });
   });
 });

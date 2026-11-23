@@ -14,6 +14,7 @@ import {
 // before the row is picked out. Read rather than repeated, so a change to the
 // gesture cannot leave the walk holding for the old length and passing anyway.
 import { HOLD_MS } from '../../../apps/web/src/hold';
+import { putBackWorkspaces, recordWorkspace } from './arrange';
 import { signInProjectOf } from './projects';
 
 /**
@@ -100,6 +101,14 @@ const noteIn = (info: TestInfo) => join(info.project.outputDir, NOTE);
  * something has already failed.
  */
 export const test = base.extend<{ againstALiveStack: void }>({
+  // Puts back every workspace the walk made (`recordWorkspace`), passed or
+  // failed, while its pages are still open: a shard runs both projects' walks
+  // on one stack, and a workspace left behind changes what every later walk
+  // sees.
+  page: async ({ page }, use) => {
+    await use(page);
+    await putBackWorkspaces();
+  },
   againstALiveStack: [
     async ({ request }, use, testInfo) => {
       const note = noteIn(testInfo);
@@ -690,6 +699,7 @@ export async function makeWorkspace(page: Page, name: string, isMobile: boolean)
   await press(page.getByRole('button', { name: 'Add a workspace' }), isMobile);
   await page.getByLabel('Name of the new workspace').fill(name);
   await page.getByLabel('Name of the new workspace').press('Enter');
+  recordWorkspace(page, name);
   await expect(workspaceTab(page, name)).toBeVisible();
 }
 

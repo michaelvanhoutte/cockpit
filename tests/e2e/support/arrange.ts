@@ -47,20 +47,43 @@ export async function arrange(page: Page, command: string, data: Record<string, 
 }
 
 /**
- * Deletes the signed-in person's workspace named `name` through the commands
- * API, from wherever the page is. A walk that made a workspace
- * puts it back with this, because every walk after it on the stack draws that
- * workspace too: in the strip, and as a choice under Capture's Where, where
- * enough of them push the note's own line below the screen.
+ * The workspaces this walk made, by the page that made each one, for the `page`
+ * fixture (tests/e2e/support/app.ts) to delete once the walk ends, passed or
+ * failed. Every walk after it on the stack would otherwise draw them too: in
+ * the strip, and as a choice under Capture's Where, where enough of them push
+ * the note's own line below the screen.
  */
-export async function putBackWorkspace(page: Page, name: string): Promise<void> {
-  const { workspaces } = (await (await page.request.get('/v1/workspaces')).json()) as { workspaces: { id: string; name: string }[] };
-  const made = workspaces.find((one) => one.name === name);
-  expect(made, `no workspace named ${name} to put back`).toBeDefined();
-  // Sent here rather than through `arrange`, which takes its workspace from the page's address, and a walk can end outside one (Capture's page).
-  const issuedAt = new Date().toISOString(); // clock-ok: a command's own stamp, which the server reads as sent
-  const sent = await page.request.post('/v1/commands/delete_workspace', { data: { commandId: randomUUID(), issuedAt, workspaceId: made!.id } });
-  expect(sent.ok(), `delete_workspace from outside failed: ${sent.status()} ${await sent.text()}`).toBe(true);
+const madeThisWalk = new Map<Page, Set<string>>();
+
+/** Notes that `page` made the workspace `name`, so it is put back when the walk ends. */
+export function recordWorkspace(page: Page, name: string): void {
+  const names = madeThisWalk.get(page) ?? new Set<string>();
+  madeThisWalk.set(page, names.add(name));
+}
+
+/**
+ * Deletes every workspace this walk recorded, through the commands API as the
+ * person each page is signed in as, and forgets them. One already gone (the
+ * walk deleted it) or not in the list the page can read (it was made in an
+ * account the page has since signed away from) is skipped, as is a page
+ * already closed; a delete the API refuses fails the walk.
+ */
+export async function putBackWorkspaces(): Promise<void> {
+  const made = [...madeThisWalk];
+  madeThisWalk.clear();
+  for (const [page, names] of made) {
+    if (page.isClosed()) continue;
+    // A stack that has gone away is the live-stack fixture's to report, not this one's.
+    const listed = await page.request.get('/v1/workspaces').catch(() => null);
+    if (!listed?.ok()) continue;
+    const { workspaces } = (await listed.json()) as { workspaces: { id: string; name: string }[] };
+    for (const workspace of workspaces.filter((one) => names.has(one.name))) {
+      // Sent here rather than through `arrange`, which takes its workspace from the page's address, and a walk can end outside one (Capture's page).
+      const issuedAt = new Date().toISOString(); // clock-ok: a command's own stamp, which the server reads as sent
+      const sent = await page.request.post('/v1/commands/delete_workspace', { data: { commandId: randomUUID(), issuedAt, workspaceId: workspace.id } });
+      expect(sent.ok(), `putting back ${workspace.name} failed: ${sent.status()} ${await sent.text()}`).toBe(true);
+    }
+  }
 }
 
 /** A minimal, valid 1x1 PNG - small enough to embed, real enough to decode. */
@@ -98,6 +121,7 @@ export type ArrangedWorkspace = { id: string; name: string };
 export async function giveAWorkspace(page: Page, name: string): Promise<ArrangedWorkspace> {
   const workspace: ArrangedWorkspace = { id: randomUUID(), name };
   await arrange(page, 'create_workspace', { workspaceId: workspace.id, panelId: randomUUID(), name });
+  recordWorkspace(page, name);
   return workspace;
 }
 
