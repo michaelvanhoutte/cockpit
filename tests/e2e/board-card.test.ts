@@ -17,7 +17,9 @@ test.describe('Panels', () => {
       await giveToAPanel(page, board.panels[0]!, [title]);
       const [itemId] = board.panels[0]!.itemIds;
       await arrange(page, 'set_priority', { itemId, priority: 'high' });
-      await arrange(page, 'set_due_date', { itemId, dueDate: '2026-01-01' });
+      // Two days ago, so the pill reads as it did the day it was written: the app reads the real clock.
+      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10); // clock-ok: the pill is read against the real clock
+      await arrange(page, 'set_due_date', { itemId, dueDate: twoDaysAgo });
       await arrange(page, 'set_panel_settings', { panelId: board.panels[0]!.id, view: 'board' });
       await page.reload();
       await openDashboard(page, board.name, isMobile);

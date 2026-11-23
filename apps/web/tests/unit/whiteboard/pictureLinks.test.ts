@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fixedLineKindId, type BoardCard, type ItemLink, type LineKind } from '@cockpit/shared/board';
-import { LINK_CONNECTION_MODE, linkEdgeOf } from '../../../src/whiteboard/BoardLinks';
+import { linkEdgeOf } from '../../../src/whiteboard/BoardLinks';
 import { linksDrawn } from '../../../src/whiteboard/links';
 
 /**
@@ -49,10 +49,6 @@ describe('Whiteboard', () => {
     ])('draws no link to $situation', ({ cards, unfolded }) => {
       const drawn = linksDrawn([aLink('storm', 'ferry')], KINDS, { cards: cards.map(aCard) }, live('storm', 'chapter'), (parent) => (parent === 'chapter' ? unfolded : []));
       expect(drawn).toEqual([]);
-    });
-
-    it('joins a card’s dots in the mode the opened board does, where a dot is only ever a source', () => {
-      expect(LINK_CONNECTION_MODE).toBe('loose');
     });
   });
 });

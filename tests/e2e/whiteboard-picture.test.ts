@@ -36,7 +36,8 @@ test.describe('Whiteboard', () => {
       await expect(picture.locator(`[data-card="${storm}"]`)).toBeVisible();
       await expect(picture.locator('.react-flow__edge')).toHaveCount(2);
       await expect(picture.locator('[data-link-label="Echoes"]')).toBeVisible();
-      await expect(picture.locator('marker, .react-flow__edge-path').first()).toBeAttached();
+      // The Leads to link wears an arrowhead; the labelled Related one does not.
+      await expect(picture.locator('.react-flow__edge-path[marker-end]')).toHaveCount(1);
 
       // The arrow ends where the opened board's does: at the Storm card's left side, to its own side of the picture's scale.
       const endsAt = async (frame: typeof picture) => {

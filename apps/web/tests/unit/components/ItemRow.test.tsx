@@ -3862,5 +3862,14 @@ describe('Panels', () => {
       // The pill beside it is the one that gives way first.
       if (pill) expect(screen.getByText(pill).className).toContain('shrink-[99]');
     });
+
+    it('keeps the deadline pill of a list row whole, never shrunk', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-09-17T12:00:00'));
+      onAScreen(A_DESK);
+      aRow({ item: anItem({ dueDate: '2026-09-15' }) });
+
+      expect(screen.getByText('Overdue 2d').className).toContain('shrink-0');
+    });
   });
 });

@@ -103,7 +103,7 @@ export const edgeTypes = { link: LinkEdgeView };
 
 /**
  * Every dot is a source, so a link joins two cards only in Loose mode: the opened board and the Dashboard's still
- * picture both draw with it, and a picture without it draws no link (issue 1970).
+ * picture both draw with it, and a picture without it draws no link ("Guest demo: a board card can show no title, and a whiteboard's still picture draws no links", issue 1970).
  */
 export const LINK_CONNECTION_MODE = ConnectionMode.Loose;
 
