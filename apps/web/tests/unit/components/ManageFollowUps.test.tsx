@@ -18,6 +18,12 @@ const held = vi.hoisted(() => ({
   read: null as unknown as ReturnType<typeof vi.fn>,
   /** What the undo bar is asked to say. */
   offer: null as unknown as ReturnType<typeof vi.fn>,
+  /** The numbers this tab has chosen and the server not yet read back, drawn over the held copy. */
+  drawn: {} as { followUpDays?: number; replyDays?: number },
+}));
+
+vi.mock('../../../src/api/changes', () => ({
+  changes: { drawnOver: (snapshot: object) => ({ ...snapshot, ...held.drawn }) },
 }));
 
 vi.mock('../../../src/api/queries', () => ({
@@ -61,6 +67,7 @@ beforeEach(() => {
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
   held.read = vi.fn(() => new Promise<never>(() => {}));
   held.offer = vi.fn();
+  held.drawn = {};
 });
 
 afterEach(() => {
@@ -219,6 +226,14 @@ describe('Settings', () => {
       expect(replyBox()).toHaveValue(shown);
       expect(panel.getByText('Answer a reply within')).toBeVisible();
       expect(box().compareDocumentPosition(replyBox()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows the number just chosen when Settings is opened again before it is read back', () => {
+      held.drawn = { replyDays: 5, followUpDays: 9 };
+      open(3, { replyDays: 1 });
+
+      expect(replyBox()).toHaveValue(5);
+      expect(box()).toHaveValue(9);
     });
 
     it('saves 0, today, on Enter, for the whole account', async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ACCOUNT_WIDE, FOLLOW_UP_DAYS, MOST_FOLLOW_UP_DAYS, REPLY_DAYS, dayOf, daysOnFrom, uuidv7 } from '@cockpit/shared';
+import { changes } from '../api/changes';
 import { snapshotQuery, useSendCommand, whyNotDone } from '../api/queries';
 import { weekdayDayLabel } from '../dateFormat';
 import { DEADLINE_PILLS } from '../dueDate';
@@ -30,7 +31,11 @@ export default function ManageFollowUps({
     enabled: workspaceId !== undefined,
     // Read only where the tab holds no copy, or one marked out of date.
     ...(pageHoldsIt ? { staleTime: Infinity } : {}),
-    select: (snapshot) => ({ followUpDays: snapshot.followUpDays, replyDays: snapshot.replyDays }),
+    // With this tab's changes drawn over it, so Settings reopened before a number is read back shows the one chosen.
+    select: (snapshot) => {
+      const drawn = changes.drawnOver(snapshot);
+      return { followUpDays: drawn.followUpDays, replyDays: drawn.replyDays };
+    },
   });
   const wait = useDaysKept({
     saved: held?.followUpDays ?? FOLLOW_UP_DAYS,

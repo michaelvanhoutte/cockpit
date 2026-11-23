@@ -42,7 +42,8 @@ export function daysTyped(typed: string): number | null {
  * offline. 3 where neither says.
  */
 function useFollowUpDays(workspaceId: string): number {
-  // With this tab's changes drawn over it, so a number just chosen in Settings counts before it is read back (issue 1952).
+  // With this tab's changes drawn over it, so a number just chosen in Settings counts before it is read back
+  // ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
   const { data } = useQuery({ ...snapshotQuery(workspaceId), enabled: false, select: (held) => changes.drawnOver(held).followUpDays });
   return data ?? FOLLOW_UP_DAYS;
 }

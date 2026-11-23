@@ -661,7 +661,8 @@ export type WaitForReplyCommand = z.infer<typeof waitForReplySchema>;
  * calendar of `timeZone`, the device's ("Waiting for reply: ending a wait…
  * leaves the wrong due date", issue 1952). Both or neither: **without them the
  * due date stays**, which is what the undo of a wait sends before putting back
- * the date it replaced, and what a tab on the previous release sends.
+ * the date it replaced, and what a tab on the previous release sends. A time
+ * zone the server cannot read counts from the UTC day rather than refusing.
  */
 export const stopWaitingSchema = commandEnvelopeSchema
   .extend({

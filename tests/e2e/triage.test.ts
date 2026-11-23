@@ -357,7 +357,7 @@ test.describe('Triage', () => {
         await days.press('Tab');
         expect((await saved).ok()).toBe(true);
         await page.keyboard.press('Escape');
-        // Stopped at once, before the Workspace is read back: the number just chosen is drawn over the tab's copy.
+        // Stopped at once, whether or not the Workspace has been read back yet: the number just chosen is drawn over the tab's copy.
 
         await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
         await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);

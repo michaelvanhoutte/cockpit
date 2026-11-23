@@ -156,10 +156,14 @@ describe('Item editing', () => {
       server.arrived[0]!.answer();
       await settle();
 
-      queue.readLanded('ws-personal', before);
+      queue.readLanded('ws-personal', before, undefined, true);
+      expect(queue.drawnOver(copy(1)).replyDays).toBe(4);
+      // A window's own list read after the answer is no Workspace read, so the number stays drawn.
+      queue.readLanded('connections:ws-personal', queue.readStarted());
+      queue.readLanded(null, queue.readStarted());
       expect(queue.drawnOver(copy(1)).replyDays).toBe(4);
 
-      queue.readLanded('ws-personal', queue.readStarted());
+      queue.readLanded('ws-personal', queue.readStarted(), undefined, true);
       expect(queue.drawnOver(copy(6)).replyDays).toBe(6);
     });
 
