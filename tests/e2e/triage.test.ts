@@ -90,7 +90,7 @@ test.describe('Triage', () => {
         await expect(itemRow(page, thought).getByRole('button', { name: 'Mark done' })).toHaveCount(0);
       }
 
-      await fileOnto(page, thought, 'Panel 1', isMobile);
+      await fileOnto(page, thought, 'Panel 1', isMobile, { on: 'Dashboard 1' });
       if (isMobile) await openDashboard(page, 'Dashboard 1', isMobile);
       await expect(itemRow(page, thought)).toBeVisible();
       const mark = itemRow(page, thought).getByRole('button', { name: 'Mark done' });
@@ -294,7 +294,7 @@ test.describe('Triage', () => {
  * account keeps, and that it moves no due date given, is follow-ups.test.ts.
  */
 test.describe('Triage', () => {
-  test.describe('Wait for reply… starts on the days chosen in Settings › Follow-ups', () => {
+  test.describe('Wait for reply… starts on the days chosen in Settings, under Follow-ups', () => {
     test('starts on 7 once Follow-ups is set to 7, after a reload', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone holds Appearance alone');
       const thought = uniqueTitle('Reply from Jan about the invoice');

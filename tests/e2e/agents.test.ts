@@ -40,7 +40,7 @@ async function chooseStatus(page: Page, state: string, isMobile: boolean): Promi
 async function anItemOnPanel1(page: Page, title: string, isMobile: boolean): Promise<void> {
   if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
   await capture(page, title, isMobile);
-  await fileOnto(page, title, 'Panel 1', isMobile);
+  await fileOnto(page, title, 'Panel 1', isMobile, { on: 'Dashboard 1' });
   if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Dashboard 1' }), isMobile);
 }
 

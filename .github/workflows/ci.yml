@@ -288,8 +288,8 @@ jobs:
   # **Four shards, and a fan-in that is the required check** ("Run the E2E (F3)
   # job as four shards under one required check, starting alongside Checks",
   # issue 1279). This job is the matrix: each shard is a runner with its own
-  # stack, and Playwright deals the walks across them one by one
-  # (scripts/ci-e2e.mjs, E2E_SHARD). Their names, `E2E (F3) (1)` to `(4)`, are
+  # stack, and each is dealt every fourth walk, so each runs the same mix of
+  # desktop and phone (scripts/ci-e2e.mjs, E2E_SHARD). Their names, `E2E (F3) (1)` to `(4)`, are
   # what the cycle-time and stability reports read as one family with the
   # fan-in below, which is named for the family and is what branch protection
   # requires, so neither it nor the deployment runbook names a shard.

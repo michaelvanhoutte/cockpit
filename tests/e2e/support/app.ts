@@ -14,6 +14,7 @@ import {
 // before the row is picked out. Read rather than repeated, so a change to the
 // gesture cannot leave the walk holding for the old length and passing anyway.
 import { HOLD_MS } from '../../../apps/web/src/hold';
+import { holdWorkspacesToPutBack, putBackWorkspaces, recordWorkspace } from './arrange';
 import { signInProjectOf } from './projects';
 
 /**
@@ -99,7 +100,23 @@ const noteIn = (info: TestInfo) => join(info.project.outputDir, NOTE);
  * ordering is what makes a green run impossible here: nothing is skipped until
  * something has already failed.
  */
-export const test = base.extend<{ againstALiveStack: void }>({
+export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: void }>({
+  // Puts back every workspace the walk made (`recordWorkspace`), passed or
+  // failed: a shard runs both projects' walks on one stack, and a workspace
+  // left behind changes what every later walk sees. Auto, so it is set up
+  // before `page` and torn down after it closes, leaving the failure's
+  // evidence as the walk left it; `page` hands over each sign-in first.
+  workspacesPutBack: [
+    async ({ baseURL }, use) => {
+      await use();
+      await putBackWorkspaces(baseURL!);
+    },
+    { auto: true },
+  ],
+  page: async ({ page }, use) => {
+    await use(page);
+    await holdWorkspacesToPutBack();
+  },
   againstALiveStack: [
     async ({ request }, use, testInfo) => {
       const note = noteIn(testInfo);
@@ -691,6 +708,11 @@ export async function makeWorkspace(page: Page, name: string, isMobile: boolean)
   await page.getByLabel('Name of the new workspace').fill(name);
   await page.getByLabel('Name of the new workspace').press('Enter');
   await expect(workspaceTab(page, name)).toBeVisible();
+  // By id, read off the tab's address, so a rename is still put back and another workspace of the same name is not.
+  const href = await workspaceTab(page, name).first().getAttribute('href');
+  const id = href?.match(/^\/w\/([^/?#]+)/)?.[1];
+  expect(id, `the tab for ${name} has no workspace address`).toBeTruthy();
+  recordWorkspace(page, id!);
 }
 
 /**
@@ -1242,25 +1264,43 @@ export async function dragItemOnto(
 }
 
 /**
+ * A panel's button in the Move to picker, under the heading of the dashboard
+ * it is on. Scoped because every dashboard arrives with a `Panel 1`, so another
+ * walk's dashboard on the same stack makes the bare name match twice.
+ */
+export function panelInPicker(picker: Locator, dashboard: string, panel: string): Locator {
+  const named = new RegExp(`^${dashboard.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(?:this dashboard)?$`);
+  return picker
+    .locator('section')
+    .filter({ has: picker.page().getByRole('heading', { name: named }) })
+    .getByRole('button', { name: panel, exact: true });
+}
+
+/**
  * Files a captured item onto a panel, or back to the Inbox, through the
  * item's own menu - the one way there is on a phone, and used by every walk
  * that needs an item somewhere without meaning to prove the drag itself.
  *
  * The Inbox target says what it holds beside its name, so it is reached by a
- * pattern where a panel is reached by its exact title.
+ * pattern where a panel is reached by its exact title. `on` names the panel's
+ * dashboard, which a name every dashboard has (`Panel 1`) needs.
  */
 export async function fileOnto(
   page: Page,
   title: string,
   target: string | RegExp,
   isMobile: boolean,
+  { on }: { on?: string } = {},
 ): Promise<void> {
+  if (on && typeof target !== 'string') throw new Error(`fileOnto names a panel on ${on} by its exact title, not by a pattern`);
   await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
   const picker = page.getByRole('dialog');
   await expect(picker).toBeVisible();
   await press(
-    picker.getByRole('button', { name: target, ...(typeof target === 'string' ? { exact: true } : {}) }),
+    on
+      ? panelInPicker(picker, on, target as string)
+      : picker.getByRole('button', { name: target, ...(typeof target === 'string' ? { exact: true } : {}) }),
     isMobile,
   );
   await expect(picker).toHaveCount(0);

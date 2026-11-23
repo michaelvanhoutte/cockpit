@@ -42,14 +42,10 @@ import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/ar
  */
 const CAPTURED_FROM = STARTING_WORKSPACE;
 /**
- * The second workspace these walks need, made by the file rather than found: an
- * account starts with one now.
- *
- * **A fixed name, not a unique one.** Every spec in a run shares one database
- * and both projects run against it, so a name with a random suffix would make
- * one workspace per project and leave the strip two entries longer than the
- * other specs expect. Fixed, the guard below makes the second run a no-op. No
- * other spec uses this name, and none deletes it.
+ * The second workspace these walks need, made by each walk rather than found:
+ * an account starts with one now. Like any workspace a walk makes, it is put
+ * back when the walk ends (`recordWorkspace`), so no other walk sees it. No
+ * other spec uses this name.
  */
 const ELSEWHERE = 'Elsewhere';
 
@@ -114,7 +110,7 @@ async function openTheInboxOf(page: Page, name: string, isMobile: boolean): Prom
 }
 
 /**
- * The second workspace, made once for the file. Every walk below needs an
+ * The second workspace, made for each walk. Every walk below needs an
  * Inbox that is not the one a note was captured from, and an account starts
  * with a single workspace - so this is arrangement rather than something to
  * find.
@@ -149,8 +145,8 @@ test.describe('Capture', () => {
       // **Named, not the second tab along.** Every spec in a run shares one
       // database and several of them make workspaces, so an index into the
       // strip is a different workspace depending on what else is running. The
-      // one an account starts with and the one this file makes are the two
-      // names it can count on, and no walk deletes either.
+      // one an account starts with and the one this walk made before it are
+      // the two names it can count on until it ends.
       await openTheInboxOf(page, ELSEWHERE, isMobile);
       await expect(inbox(page).getByText(note)).toBeVisible();
 
