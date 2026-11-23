@@ -17,6 +17,9 @@ interface EditedStage {
 
 type Use = PanelStages['use'];
 
+const TODO_TITLE = 'Every board starts with To do';
+const DONE_TITLE = 'Every board ends with Done';
+
 /** The transfer type a stage's handle carries, so a drop moves a stage only when one is in the air. */
 const STAGE_BEING_DRAGGED = 'application/x-cockpit-stage';
 
@@ -200,9 +203,9 @@ export function PanelStagesSection({
         </label>
         {state.use === 'none' && (
           <div className="ml-6 flex flex-col gap-1.5 pb-1">
-            <LockedRow name="To do" />
-            <LockedRow name="In progress" />
-            <LockedRow name="Done" />
+            <LockedRow name="To do" title={TODO_TITLE} />
+            <LockedRow name="In progress" title="Stages go between To do and Done" />
+            <LockedRow name="Done" title={DONE_TITLE} />
           </div>
         )}
         <label className="flex items-center gap-2 py-0.5">
@@ -317,7 +320,7 @@ function StageListEditor({
 }) {
   return (
     <div className="ml-6 flex flex-col gap-1.5 pb-1" data-stage-list={listId}>
-      <LockedRow name="To do" title="Every board starts with To do" />
+      <LockedRow name="To do" title={TODO_TITLE} />
       <ol aria-label="Stages in order" className="flex max-h-[10.875rem] flex-col gap-1.5 overflow-y-auto">
         {stages.map((stage, at) => (
           <li
@@ -413,7 +416,7 @@ function StageListEditor({
           + Add a stage
         </button>
       )}
-      <LockedRow name="Done" title="Every board ends with Done" />
+      <LockedRow name="Done" title={DONE_TITLE} />
       {sharedWith.length > 0 && (
         <p className="text-xs text-ink-faint">
           Also used by <b className="font-semibold text-ink-soft">{namesTogether(sharedWith.map((one) => one.name))}</b> · editing here

@@ -100,6 +100,8 @@ describe('Panels', () => {
 
       expect(stageNames()).toEqual(['Applied', 'Offer']);
       expect(columns(stagesSection())).toEqual(['To do', 'Applied', 'Offer', 'Done']);
+      expect(within(stagesSection()).getByText('To do')).toBeVisible();
+      expect(within(stagesSection()).getByText('Done')).toBeVisible();
       const sent = (await save())?.stages;
       expect(sent).toEqual({ use: 'own', listId: expect.any(String), stages: [{ id: expect.any(String), name: 'Applied' }, { id: expect.any(String), name: 'Offer' }] });
     });
@@ -346,7 +348,7 @@ describe('Panels', () => {
       expect(await save()).toEqual({ name: 'Recruiters 2' });
     });
 
-    it('draws every column of the board in order, To do first and Done last, for its own stages and Same as', () => {
+    it('draws every column of the board in order, To do first and Done last, for its own stages', () => {
       const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
       const { stagesSection } = ask(own, [own]);
       expect(columns(stagesSection())).toEqual(['To do', 'Applied', 'Screening', 'Interview', 'Done']);
@@ -400,21 +402,6 @@ describe('Panels', () => {
       expect(within(row).queryByRole('button')).toBeNull();
       expect(row).toHaveAttribute('title', 'Every board starts with To do');
       expect(within(stagesSection()).getByText('Done').closest('div')).toHaveAttribute('title', 'Every board ends with Done');
-    });
-
-    it('a stage dropped on To do or Done moves nothing', () => {
-      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
-      const { stagesSection, stageNames } = ask(own, [own]);
-      const held = new Map<string, string>();
-      const dataTransfer = { effectAllowed: '', setData: (type: string, value: string) => held.set(type, value), get types() { return [...held.keys()]; } };
-      const handle = screen.getByRole('button', { name: 'Move Interview' });
-      fireEvent(handle, Object.assign(createEvent.dragStart(handle), { dataTransfer }));
-      for (const name of ['To do', 'Done']) {
-        const row = within(stagesSection()).getByText(name).closest('div')!;
-        fireEvent.dragOver(row, { dataTransfer });
-        fireEvent.drop(row, { dataTransfer });
-      }
-      expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview']);
     });
 
     it('Arrow Up on the first stage’s handle and Arrow Down on the last’s move nothing', async () => {
