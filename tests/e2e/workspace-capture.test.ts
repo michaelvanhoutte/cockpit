@@ -301,19 +301,24 @@ test.describe('Capture', () => {
       // beats the Workspace remembered from the last visit, and that the note
       // kept from it is a row at the top of the Panel on the Dashboard Capture
       // closes to.
-      await openInbox(page, isMobile);
+      //
+      // The Panel is on Elsewhere, which is put back when the walk ends: filed
+      // onto in the starting workspace, it would be a most-used Panel under
+      // File on in every later walk's Capture, a row that pushes the Captured
+      // line below a desk's window.
+      await switchTo(page, ELSEWHERE, isMobile);
       const workspaceId = new URL(page.url()).pathname.match(/^\/w\/([^/]+)/)![1]!;
       const board = await giveAnEmptyDashboard(page, uniqueTitle('Widget'), ['Falcon']);
       const falcon = board.panels[0]!;
       const already = uniqueTitle('Already on it');
       await giveToAPanel(page, falcon, [already]);
-      await switchTo(page, ELSEWHERE, isMobile);
+      await switchTo(page, CAPTURED_FROM, isMobile);
 
       await page.goto(`/capture?workspace=${workspaceId}&panel=${falcon.id}`);
 
       await expect(captureBox(page)).toBeVisible();
       await expect(
-        page.getByRole('group', { name: 'Where' }).getByRole('button', { name: CAPTURED_FROM }),
+        page.getByRole('group', { name: 'Where' }).getByRole('button', { name: ELSEWHERE }),
       ).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('button', { name: 'Do not file on Falcon' })).toBeVisible();
       await expectNoSidewaysScroll(page);

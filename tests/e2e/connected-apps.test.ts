@@ -11,12 +11,13 @@ import {
   openInbox,
   press,
   STARTING_WORKSPACE,
+  switchTo,
   test,
   uniqueTitle,
   closeSettings,
   openSettings,
 } from './support/app';
-import { arrange, giveADashboard, giveAPanel, giveToAPanel, giveToTheInbox } from './support/arrange';
+import { arrange, giveADashboard, giveAPanel, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 
 /**
  * F3, the walks this capability gets: an app connecting to Cockpit and
@@ -201,7 +202,13 @@ test.describe('MCP connections', () => {
   test.describe('an Item Claude creates on a Panel of the open Dashboard shows on top of that Panel', () => {
     test('shows the new row above the one already there, with no reload', async ({ page, context, isMobile }) => {
       const { token } = await connectClaude(page, context, isMobile);
+      // A Workspace of the walk's own, put back when it ends: a Panel filed onto
+      // in the starting workspace would be a most-used Panel under Capture's
+      // File on in every later walk, a row that pushes the Captured line down.
       await openFirstWorkspace(page, isMobile);
+      const workspace = await giveAWorkspace(page, uniqueTitle('Claude files'));
+      await page.reload();
+      await switchTo(page, workspace.name, isMobile);
       const board = await giveADashboard(page, uniqueTitle('Claude files'), []);
       const panelName = uniqueTitle('Admin');
       const panel = await giveAPanel(page, board, panelName);
@@ -213,7 +220,7 @@ test.describe('MCP connections', () => {
       const created = uniqueTitle('Send Bart the quote');
       await callTool(page, token, 'create_item', {
         message: created,
-        workspace: STARTING_WORKSPACE,
+        workspace: workspace.name,
         panels: [`${board.name} ▸ ${panelName}`],
         priority: 'high',
       });
