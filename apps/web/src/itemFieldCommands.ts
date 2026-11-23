@@ -141,7 +141,7 @@ export function fieldWrites(
                 payload: { ...e, started: step.started, ...(step.stage !== undefined && { stageId: step.stage }) },
               }
             : step.name === 'stop_waiting'
-              ? { name: 'stop_waiting', payload: e }
+              ? { name: 'stop_waiting', payload: step.replyDays === undefined ? e : { ...e, replyDays: step.replyDays, timeZone } }
               : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } };
       return { command, held: state };
     });
@@ -164,7 +164,7 @@ export function fieldWrites(
       return stepped(pickSteps(from, value as StatusPick));
     case 'wait': {
       if (typeof value === 'number') return stepped(waitSteps(from, value));
-      // No value: *Stop waiting*, the wait ended and nothing else touched (issue 1893).
+      // No value: the wait ended and nothing else touched (issue 1893), the due date included, as no reply delay is sent.
       if (value === null) return stepped(stopWaitingSteps(standing));
       const back = value as WaitPutBack;
       // The due date first, while the Item is still open to take it the way it was.

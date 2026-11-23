@@ -124,6 +124,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         series: [],
         itemFormPresentation: 'centered',
         followUpDays: 3,
+        replyDays: 1,
         duplicates: held.duplicates,
         filings: [],
         agentRuns: [],

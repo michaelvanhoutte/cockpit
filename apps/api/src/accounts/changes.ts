@@ -210,6 +210,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANELS_WITHOUT_KIND_RULES,
     WHITEBOARDS_BELONG_TO_PANELS,
     TEXT_PANELS_DELETED,
+    ACCOUNT_REPLY_DAYS,
     PANEL_NEW_SECTIONS_AT,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -2274,8 +2275,8 @@ const ITEM_LINKS: Change = {
  *
  * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
  *   nullable with no default, so no row is written and every Panel reads *None*.
- *   No CHECK, for the reason `dashboards.layout_view` has none: which colours
- *   exist is the product's, and `set_panel_colour`'s schema is the one writer.
+ *   No CHECK: which colours exist is the product's, and `set_panel_colour`'s
+ *   schema is the one writer.
  * - **If it stops halfway, or runs twice:** it commits with its record in one
  *   transaction, and once recorded never runs again.
  * - **Rolled back after it has run:** an older release names no such column;
@@ -2804,6 +2805,36 @@ const TEXT_PANELS_DELETED: Change = {
   statements: textPanelsDeleted(),
 };
 
+/**
+ * How many days after today a reply makes an Item due ("Waiting for reply:
+ * ending a wait, or their reply in a followed conversation, leaves the wrong
+ * due date", issue 1952): `account_follow_ups.reply_days`; `schema.ts` says
+ * what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ * - **If it stops halfway:** it cannot; one statement, committed with its
+ *   record in one transaction, so the account has the column or answers as
+ *   before.
+ * - **Runs twice:** once recorded it never runs again; one that failed is not
+ *   recorded, finds no column on the next open and adds it.
+ * - **Rows that break the new rule:** none can; every existing row gets null,
+ *   which the rule allows and which reads as 1.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a reply is due today again there, and a number chosen is unread until
+ *   the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ACCOUNT_REPLY_DAYS: Change = {
+  name: '0125-account-reply-days',
+  statements: [
+    {
+      sql: 'ALTER TABLE `account_follow_ups` ADD COLUMN `reply_days` integer CONSTRAINT "account_follow_ups_reply_days_is_in_range" CHECK(reply_days IS NULL OR reply_days BETWEEN 0 AND 365)',
+    },
+  ],
+};
+
 /** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
 function textPanelsDeleted(): Statement[] {
   const textPanels = `SELECT id FROM panels WHERE kind = 'text' AND deleted_at IS NULL`;
@@ -2838,7 +2869,7 @@ function textPanelsDeleted(): Statement[] {
  *   changes, so this one applies the next time the account is opened.
  */
 const PANEL_NEW_SECTIONS_AT: Change = {
-  name: '0125-panel-new-sections-at',
+  name: '0126-panel-new-sections-at',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `new_sections_at` text' }],
 };
 

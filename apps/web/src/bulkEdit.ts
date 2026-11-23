@@ -247,20 +247,30 @@ export function saysWhatWasNot(verb: 'changed' | 'dismissed', refused: readonly 
 /**
  * *Stop waiting* on the picked Items ("Board view: setting an Item waiting
  * takes it out of In progress", issue 1893): one `stop_waiting` for each that
- * waits, the others left alone. Handed over and answered as `editSeveral` does.
+ * waits, each due `replyDays` from today on the device's calendar ("Waiting for
+ * reply: ending a wait… leaves the wrong due date", issue 1952), the others left
+ * alone. Handed over and answered as `editSeveral` does.
  * **No undo**: a wait taken back would need its days, which the bar never asked.
  */
 export function stopWaitingSeveral(
   sending: Sending,
   options: {
     items: readonly Item[];
+    /** The reply delay the Workspace's copy holds, and the device's time zone. */
+    replyDays: number;
+    timeZone: string;
     onProgress: (at: number, of: number) => void;
     onStarted?: (stopping: { item: Item }[], answer: Promise<{ changed: { item: Item }[]; refused: Refused[] }>) => void;
   },
 ): Promise<{ changed: { item: Item }[]; refused: Refused[] }> {
   const runs = options.items.filter(isWaiting).map((item) => ({
     changing: { item },
-    sends: [sending.send({ name: 'stop_waiting', payload: sending.envelope(item.id)() })],
+    sends: [
+      sending.send({
+        name: 'stop_waiting',
+        payload: { ...sending.envelope(item.id)(), replyDays: options.replyDays, timeZone: options.timeZone },
+      }),
+    ],
   }));
   return handedOver(runs, options.onProgress, options.onStarted);
 }

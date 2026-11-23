@@ -8,10 +8,12 @@ import { phoneLinkSchema } from '../domain/phone-link.js';
 import { emailToCockpitSchema } from '../domain/email-address.js';
 import {
   FOLLOW_UP_DAYS,
+  REPLY_DAYS,
   associationSchema,
   dashboardSchema,
   followUpDaysSchema,
   itemSchema,
+  replyDaysSchema,
   workspaceSchema,
 } from '../domain/item.js';
 import {
@@ -127,6 +129,14 @@ export const workspaceSnapshotSchema = z.object({
    * is: a stored copy taken before this field existed starts on 3.
    */
   followUpDays: followUpDaysSchema.default(FOLLOW_UP_DAYS),
+  /**
+   * How many days after today *Stop waiting* makes an Item due, from Settings ›
+   * Follow-ups ("Waiting for reply: ending a wait… leaves the wrong due date",
+   * issue 1952). Account-wide, carried as `followUpDays` is so *Stop waiting*
+   * draws the date offline; defaulted for the same reason, a copy taken before
+   * this field existed reading 1.
+   */
+  replyDays: replyDaysSchema.default(REPLY_DAYS),
   /**
    * The account's Email to Cockpit address, and where this environment
    * receives mail ("Get an Email to Cockpit address, and receive mail at it",

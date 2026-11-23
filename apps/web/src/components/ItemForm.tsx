@@ -45,6 +45,7 @@ import { changes } from '../api/changes';
 import { readAfterOwnChange } from '../api/snapshotReads';
 import { refuseWhileOffline } from '../offline';
 import { deviceTimeZone } from '../deviceTimeZone';
+import { replyDaysHeld } from '../replyDays';
 import { addedLabel, dateTimeLabel, momentDateLabel } from '../dateFormat';
 import { newSectionPlace } from '../itemPanels';
 import { useSendCommand, whyNotDone } from '../api/queries';
@@ -1608,27 +1609,35 @@ function TheForm({
   /**
    * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
    * progress", issue 1893): written at once, docked or not, as the row's is -
-   * the wait ends and nothing else moves - and taken back in the boxes if it is
+   * the wait ends, the status stays, and the Item is due the reply delay from
+   * today ("Waiting for reply: ending a wait… leaves the wrong due date", issue
+   * 1952) - and taken back in the boxes, old due date and all, if it is
    * refused. Offered only where the Item carries a wait: a finished Item keeps
    * its wait unseen, and the server refuses it.
    */
   const stopWaiting = editing?.was.waiting && editing.was.status !== 'done'
     ? () => {
-        const settle = (waiting: boolean) =>
+        const e = envelope();
+        const replyDays = replyDaysHeld(queryClient, workspaceId);
+        const dueDate = daysOnFrom(dayOf(new Date(e.issuedAt)), replyDays);
+        const before = { now: editing.now.dueDate, was: editing.was.dueDate };
+        const settle = (waiting: boolean, due: { now: string | null; was: string | null }) =>
           // The wait chosen before is spent, so choosing the same one again is a change.
           changeEditing((held) =>
-            held ? { now: { ...held.now, waiting, wait: null }, was: { ...held.was, waiting, wait: null } } : held,
+            held
+              ? { now: { ...held.now, waiting, wait: null, dueDate: due.now }, was: { ...held.was, waiting, wait: null, dueDate: due.was } }
+              : held,
           );
-        settle(false);
-        send({ name: 'stop_waiting', payload: envelope() }).then(
+        settle(false, { now: dueDate, was: dueDate });
+        send({ name: 'stop_waiting', payload: { ...e, replyDays, timeZone: deviceTimeZone() ?? 'UTC' } }).then(
           (answer) => {
             if (!answer.applied) {
-              settle(true);
+              settle(true, before);
               setRefusal(CHANGED_ELSEWHERE);
             }
           },
           (failure: unknown) => {
-            settle(true);
+            settle(true, before);
             setRefusal(failure instanceof Error ? failure.message : 'The wait for a reply was not stopped.');
           },
         );

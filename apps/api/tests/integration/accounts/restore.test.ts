@@ -503,14 +503,14 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0125-panel-new-sections-at` adds each Panel's place for a new section ("Description notebook: today's notes need a heading typed by hand", issue 1959);
+    // `0126-panel-new-sections-at` adds each Panel's place for a new section ("Description notebook: today's notes need a heading typed by hand", issue 1959);
     // the guest's demonstration adds rows only, and only to the guest.
     panels: ['new_sections_at'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0125-panel-new-sections-at` drops none; the guest's demonstration adds rows only.
+    // `0126-panel-new-sections-at` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -671,8 +671,8 @@ describe('Backup', () => {
       expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
       const older: AccountFile = {
         ...taken,
-        // `0125-panel-new-sections-at` came after the rebuild, so a backup from before it has neither the record nor the column.
-        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS && name !== '0125-panel-new-sections-at'),
+        // `0126-panel-new-sections-at` came after the rebuild, so a backup from before it has neither the record nor the column.
+        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS && name !== '0126-panel-new-sections-at'),
         tables: { ...taken.tables, panels: taken.tables.panels!.map(({ new_sections_at: _at, ...row }) => kindAsBefore(row)) },
       };
 

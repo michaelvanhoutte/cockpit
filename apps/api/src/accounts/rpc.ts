@@ -144,6 +144,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * issue 1077). Read by the enrichment job and by nothing else.
    */
   recentCapturedTimeZones(accountName: string): Awaitable<Answer<string[]>>;
+  /** How many days after today ending a wait makes an Item due (issue 1952). Read by a connected app's `update_item` and by nothing else. */
+  replyDays(accountName: string): Awaitable<Answer<number>>;
   /**
    * Whether the Item is on a live Panel already - what the proposal job reads so
    * a note filed at capture is not asked a Panel ("File a note on Panels from

@@ -6,6 +6,7 @@ import { swatchSchema } from '@cockpit/shared/board';
 import {
   DEFAULT_ITEM_FORM_PRESENTATION,
   FOLLOW_UP_DAYS,
+  REPLY_DAYS,
   NO_CONDITIONS,
   REWRITE_HISTORY_LIMIT,
   panelFilterFrom,
@@ -2450,6 +2451,20 @@ export function getFollowUpDays(db: AccountDb, tenantId: string): number {
     .where(eq(accountFollowUps.tenantId, tenantId))
     .get();
   return row?.days ?? FOLLOW_UP_DAYS;
+}
+
+/**
+ * How many days after today *Stop waiting* and their reply in a followed
+ * conversation make an Item due ("Waiting for reply: ending a wait… leaves the
+ * wrong due date", issue 1952): `REPLY_DAYS`, 1, where the account has not chosen.
+ */
+export function getReplyDays(db: AccountDb, tenantId: string): number {
+  const row = db
+    .select({ replyDays: accountFollowUps.replyDays })
+    .from(accountFollowUps)
+    .where(eq(accountFollowUps.tenantId, tenantId))
+    .get();
+  return row?.replyDays ?? REPLY_DAYS;
 }
 
 /**

@@ -159,6 +159,7 @@ import {
   mergedIntoTitle,
   getItemFormPresentation,
   getFollowUpDays,
+  getReplyDays,
   getEmailLocalPart,
   getWorkspace,
   isItemFiled,
@@ -348,6 +349,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         series: listSeriesInWorkspace(db, accountName, workspaceId),
         itemFormPresentation: getItemFormPresentation(db, accountName),
         followUpDays: getFollowUpDays(db, accountName),
+        replyDays: getReplyDays(db, accountName),
         // Where this environment receives no mail, none: no panel is drawn.
         emailToCockpit: this.env.EMAIL_DOMAIN
           ? { domain: this.env.EMAIL_DOMAIN, localPart: getEmailLocalPart(db, accountName) }
@@ -706,6 +708,11 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    */
   recentCapturedTimeZones(accountName: string): Answer<string[]> {
     return this.#answer(accountName, (db) => recentCapturedTimeZones(db, accountName));
+  }
+
+  /** How many days after today ending a wait makes an Item due, from Settings › Follow-ups (issue 1952). */
+  replyDays(accountName: string): Answer<number> {
+    return this.#answer(accountName, (db) => getReplyDays(db, accountName));
   }
 
   /** What a rewrite of a parent's story is made from ("Keep its story up to date", issue 1827). */

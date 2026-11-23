@@ -359,11 +359,32 @@ describe('MCP connections', () => {
       ]);
     });
 
-    it('ends a wait with stop_waiting and nothing else, and writes nothing for an item that is not waiting', () => {
-      expect(writes(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), { stop_waiting: true })).toEqual(['stop_waiting {}']);
+    it('ends a wait with stop_waiting, due the reply delay counted in the wait’s zone, and writes nothing for an item that is not waiting', () => {
+      expect(writes(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), { stop_waiting: true })).toEqual([
+        'stop_waiting {"replyDays":1,"timeZone":"UTC"}',
+      ]);
       const plan = planUpdate(anItem(), fieldsOf({ stop_waiting: true }), NOON_UTC, 'UTC');
       expect(plan.steps).toEqual([]);
       expect(plan.alreadySo).toEqual(['wait']);
+    });
+
+    // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952): the date given wins over the one the end of a wait gives.
+    it.each([
+      { situation: 'the Item’s own due date', item: { waitingSince: '2026-10-12T09:00:00.000Z', dueDate: '2026-11-30' }, dueDate: '2026-11-30' },
+      { situation: 'no due date, on a waiting Item with none', item: { waitingSince: '2026-10-12T09:00:00.000Z', dueDate: null }, dueDate: null },
+    ])('keeps a due date given beside stop_waiting, $situation, by writing it after the wait ends', ({ item, dueDate }) => {
+      const plan = planUpdate(anItem(item), fieldsOf({ stop_waiting: true, due_date: dueDate }), NOON_UTC, 'UTC');
+
+      expect(plan.steps.map(({ change }) => change.name)).toEqual(['stop_waiting', 'set_due_date']);
+      expect(plan.steps[1]!.change.payload).toMatchObject({ dueDate });
+      expect(plan.alreadySo).toEqual([]);
+    });
+
+    it('writes no due date given beside stop_waiting where it is the one the end of the wait gives', () => {
+      const plan = planUpdate(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), fieldsOf({ stop_waiting: true, due_date: '2026-10-20' }), NOON_UTC, 'UTC');
+
+      expect(plan.steps.map(({ change }) => change.name)).toEqual(['stop_waiting']);
+      expect(plan.alreadySo).toEqual(['dueDate']);
     });
 
     it('keeps a wait through a change of stage or status', () => {
@@ -375,7 +396,7 @@ describe('MCP connections', () => {
 
     it('ends the wait before it finishes the item, and puts a wait after a stage', () => {
       expect(writes(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), { stop_waiting: true, status: 'done' })).toEqual([
-        'stop_waiting {}',
+        'stop_waiting {"replyDays":1,"timeZone":"UTC"}',
         'set_done {"done":true}',
       ]);
       expect(withStage(anItem(), { stage: 'Interview', wait: 3 })).toEqual([
@@ -387,14 +408,14 @@ describe('MCP connections', () => {
     it('ends the kept wait of a finished item it reopens, after the reopen, since a finished item has none in sight to stop', () => {
       const finished = anItem({ startedAt: started, completedAt: '2026-10-12T09:00:00.000Z', waitingSince: '2026-10-11T09:00:00.000Z' });
 
-      expect(writes(finished, { status: 'in_progress', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {}']);
+      expect(writes(finished, { status: 'in_progress', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {"replyDays":1,"timeZone":"UTC"}']);
       expect(withStage(finished, { stage: 'Interview', stop_waiting: true })).toEqual([
         'set_done {"done":false}',
         'set_started {"started":true,"stageId":"stage-interview"}',
-        'stop_waiting {}',
+        'stop_waiting {"replyDays":1,"timeZone":"UTC"}',
       ]);
       expect(writes(finished, { status: 'done', stop_waiting: true })).toEqual([]);
-      expect(writes({ ...finished, startedAt: null }, { status: 'to_do', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {}']);
+      expect(writes({ ...finished, startedAt: null }, { status: 'to_do', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {"replyDays":1,"timeZone":"UTC"}']);
       expect(withStage({ ...finished, waitingSince: null }, { stage: 'Interview', stop_waiting: true })).toEqual([
         'set_done {"done":false}',
         'set_started {"started":true,"stageId":"stage-interview"}',
@@ -419,7 +440,7 @@ describe('MCP connections', () => {
       });
       const stop = planUpdate(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), fieldsOf({ stop_waiting: true }), NOON_UTC, 'UTC');
       expect(describeUpdate('Send the quote', fieldsOf({ stop_waiting: true }), stop, { results: [{ ok: true, applied: true }] }, 'https://x/')).toEqual({
-        reply: 'Changed wait for a reply ended on "Send the quote". Open it: https://x/',
+        reply: 'Changed wait for a reply ended, due 2026-10-20 on "Send the quote". Open it: https://x/',
       });
     });
   });

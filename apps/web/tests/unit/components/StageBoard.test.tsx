@@ -56,6 +56,7 @@ vi.mock('../../../src/api/queries', async () => {
       series: [],
       itemFormPresentation: 'centered',
       followUpDays: 3,
+      replyDays: 1,
       duplicates: [],
       filings: held.filings,
       children: held.children,

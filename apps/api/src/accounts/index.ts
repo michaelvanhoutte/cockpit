@@ -209,6 +209,8 @@ export interface Account {
    * capture, on your own calendar", issue 1077).
    */
   recentCapturedTimeZones(): Promise<string[]>;
+  /** How many days after today ending a wait makes an Item due, from Settings › Follow-ups: 1 until chosen (issue 1952). */
+  replyDays(): Promise<number>;
   /** Whether the Item is on a live Panel already, so the proposal job leaves it alone (issue 1101). */
   itemIsFiled(itemId: string): Promise<boolean>;
   /** The due date a pulled connection gave the Item, or null where it gave none (issue 1409). */
@@ -533,6 +535,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       unwrap(await store.routingContext(accountName, workspaceId, excludeItemId)),
     textLearningContext: async () => unwrap(await store.textLearningContext(accountName)),
     recentCapturedTimeZones: async () => unwrap(await store.recentCapturedTimeZones(accountName)),
+    replyDays: async () => unwrap(await store.replyDays(accountName)),
     itemIsFiled: async (itemId) => unwrap(await store.itemIsFiled(accountName, itemId)),
     givenDueDateOf: async (itemId) => unwrap(await store.givenDueDateOf(accountName, itemId)),
     storySources: async (itemId, limit) => unwrap(await store.storySources(accountName, itemId, limit)),

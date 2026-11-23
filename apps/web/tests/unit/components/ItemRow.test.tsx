@@ -102,9 +102,12 @@ function aRow({
   dock,
   extra,
   followUpDays,
+  replyDays,
 }: {
   /** The days the account chose in Settings › Follow-ups, in the Workspace the tab holds; nothing held where absent. */
   followUpDays?: number;
+  /** The days to answer a reply the account chose there, held the same way (issue 1952). */
+  replyDays?: number;
   refused?: boolean;
   unanswered?: boolean;
   onMoveTo?: (from: HTMLElement | null) => void;
@@ -160,7 +163,7 @@ function aRow({
   // The query client is what the row's own suggestions window reads through.
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The Workspace as the tab holds it, where a case says what the account chose in Follow-ups.
-  if (followUpDays !== undefined) queries.setQueryData(['snapshot', 'ws-work'], { followUpDays });
+  if (followUpDays !== undefined || replyDays !== undefined) queries.setQueryData(['snapshot', 'ws-work'], { followUpDays, replyDays });
   const withDock = (node: React.ReactNode) => (
     <QueryClientProvider client={queries}>
       <DockedItemContext.Provider value={dock ?? { openId: null, show: () => {} }}>
@@ -1907,10 +1910,10 @@ describe('Triage', () => {
     it.each([
       { situation: 'on the title line at a desk', width: A_DESK },
       { situation: 'under the title on a phone', width: A_PHONE },
-    ])('$situation, Stop waiting ends the wait', async ({ width }) => {
+    ])('$situation, Stop waiting ends the wait, sending the reply delay and the device’s zone', async ({ width }) => {
       const user = userEvent.setup();
       onAScreen(width);
-      const { send } = aRow({ item: waitingItem() });
+      const { send } = aRow({ item: waitingItem(), replyDays: 3 });
 
       await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
       expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual(['Wait again…', 'Stop waiting']);
@@ -1919,7 +1922,7 @@ describe('Triage', () => {
       expect(send).toHaveBeenCalledTimes(1);
       expect(send).toHaveBeenCalledWith({
         name: 'stop_waiting',
-        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work' }),
+        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', replyDays: 3, timeZone: expect.any(String) }),
       });
     });
 
@@ -2167,10 +2170,11 @@ describe('Triage', () => {
       expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
     });
 
-    it('offers Wait again… then Stop waiting at the top of the row menu while the Item waits, and Stop waiting alone ends the wait', async () => {
+    it('offers Wait again… then Stop waiting at the top of the row menu while the Item waits, and Stop waiting alone ends the wait, sending the reply delay and the device’s zone', async () => {
       const user = userEvent.setup();
       const { send, mutate } = aRow({
         item: anItem({ startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' }),
+        replyDays: 2,
       });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
@@ -2183,7 +2187,7 @@ describe('Triage', () => {
       expect(send).toHaveBeenCalledTimes(1);
       expect(send).toHaveBeenCalledWith({
         name: 'stop_waiting',
-        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work' }),
+        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', replyDays: 2, timeZone: expect.any(String) }),
       });
     });
 

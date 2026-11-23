@@ -113,6 +113,7 @@ function theWorkspace(): WorkspaceSnapshot {
     attachments: stored,
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: [],
     agentRuns: [],

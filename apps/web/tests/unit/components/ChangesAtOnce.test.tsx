@@ -183,6 +183,7 @@ function theWorkspace(presentation: 'centered' | 'docked' = 'centered'): Workspa
     attachments: [],
     itemFormPresentation: presentation,
     followUpDays: 3,
+    replyDays: 1,
     duplicates: pairs,
     filings: [],
     agentRuns: [],

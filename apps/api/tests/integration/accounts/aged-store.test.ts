@@ -3889,7 +3889,7 @@ describe('Triage', () => {
    * Panel it already had puts a new section at the bottom, as it always did.
    */
   describe('every Panel an account already had adds a new section at the bottom once a Panel can say otherwise', () => {
-    const PANEL_NEW_SECTIONS_AT = '0125-panel-new-sections-at';
+    const PANEL_NEW_SECTIONS_AT = '0126-panel-new-sections-at';
     const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
 
     it('adds the column, leaves every Panel as it was, and reads each as the bottom', async () => {
@@ -3930,6 +3930,8 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
   ...withFilingsUnstamped(kept),
   connector_accounts: (kept.connector_accounts ?? []).map((row) => ({ ...(row as object), granted: null, own_alias: null })),
   connection_history: (kept.connection_history ?? []).map((row) => ({ ...(row as object), started_at: null })),
+  // `0125-account-reply-days`'s column, null on the Follow-ups row an account already had.
+  ...(kept.account_follow_ups ? { account_follow_ups: kept.account_follow_ups.map((row) => ({ ...(row as object), reply_days: null })) } : {}),
 });
 
 /**
@@ -3939,7 +3941,7 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
- * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0125-panel-new-sections-at` adds,
+ * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0126-panel-new-sections-at` adds,
  * nor the kind `0122-panels-without-kind-rules` stores a Filter as.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
@@ -4020,6 +4022,44 @@ describe('Triage', () => {
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect(await timesApplied(name)).toBe(1);
       expect(await everyRowIn(name)).toEqual(after);
+    });
+  });
+});
+
+/**
+ * "Waiting for reply: ending a wait, or their reply in a followed
+ * conversation, leaves the wrong due date" (issue 1952): an account from
+ * before it gains a column on its Follow-ups row, its wait kept and its reply
+ * delay read as 1.
+ */
+describe('Settings', () => {
+  describe('an account’s store gains the days to answer a reply without losing a row', () => {
+    const REPLY_DAYS_CHANGE = '0125-account-reply-days';
+    const followUpsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM account_follow_ups ORDER BY tenant_id').toArray());
+    const timesApplied = (name: string) =>
+      inStoreAsItIs(name, (sql) => sql.exec('SELECT COUNT(*) AS n FROM account_changes WHERE name = ?', REPLY_DAYS_CHANGE).one().n);
+
+    it.each([
+      { situation: 'a store with a Follow-ups row at 5', filled: true, row: [{ days: 5, reply_days: null }], read: { followUpDays: 5, replyDays: 1 } },
+      { situation: 'a store with no row', filled: false, row: [], read: { followUpDays: 3, replyDays: 1 } },
+    ])('$situation reads its wait as before and its reply delay as 1, and changes nothing the second time it is opened', async ({ filled, row, read }) => {
+      const name = `aged-store-before-reply-days-${filled ? 'row' : 'none'}`;
+      await agedTo(name, justBefore(REPLY_DAYS_CHANGE));
+      if (filled) await fillWithWhatIsAlreadyThere(name);
+
+      const listed = await storeNamed(name).workspaces(name);
+      expect(listed).toMatchObject({ status: 'ok' });
+
+      const after = await followUpsIn(name);
+      expect(after.map(({ days, reply_days }) => ({ days, reply_days }))).toEqual(row);
+      const workspaceId = listed.status === 'ok' ? listed.value[0]!.id : '';
+      expect(await storeNamed(name).snapshot(name, workspaceId)).toMatchObject({ status: 'ok', value: read });
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await timesApplied(name)).toBe(1);
+      expect(await followUpsIn(name)).toEqual(after);
     });
   });
 });
@@ -4176,6 +4216,7 @@ describe('Triage', () => {
         ...withFilingsUnstamped(keptBefore),
         item_conversations: keptBefore.item_conversations!.map((row) => ({ ...(row as object), claude_draft_digest: null })),
         connector_accounts: keptBefore.connector_accounts!.map((row) => ({ ...(row as object), granted: null, own_alias: null })),
+        account_follow_ups: keptBefore.account_follow_ups!.map((row) => ({ ...(row as object), reply_days: null })),
       });
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
@@ -5209,7 +5250,7 @@ describe('Panels', () => {
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
       const after = await shapeOfPanels(name);
-      // With the columns `0119-stage-lists`, `0121-panel-view` and `0125-panel-new-sections-at`, applied on the same open, add.
+      // With the columns `0119-stage-lists`, `0121-panel-view` and `0126-panel-new-sections-at`, applied on the same open, add.
       expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at']);
       expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
     });

@@ -335,6 +335,55 @@ test.describe('Triage', () => {
 });
 
 /**
+ * F3, because it joins Settings to a row through the account ("Waiting for
+ * reply: ending a wait, or their reply in a followed conversation, leaves the
+ * wrong due date", issue 1952): the days typed under *Answer a reply within*
+ * reach the Workspace a row draws from, and *Stop waiting* on that row makes it
+ * due that many days on. At a desk only, since a phone's Settings holds
+ * Appearance alone. What the section saves and refuses is
+ * ManageFollowUps.test.tsx, what each Stop waiting sends and draws is
+ * ItemRow.test.tsx and drawnAhead.test.ts, and the date the account keeps is
+ * waiting-for-reply.test.ts.
+ */
+test.describe('Triage', () => {
+  test.describe('Stop waiting makes the Item due the days to answer a reply chosen in Settings, under Follow-ups', () => {
+    test('is due in 2d once Answer a reply within is set to 2', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone holds Appearance alone');
+      const thought = uniqueTitle('Reply from Patricia about the lease');
+      await openFirstWorkspace(page, isMobile);
+      const [itemId] = await giveToTheInbox(page, [thought]);
+      // Counted on the browser's own calendar, the one the row's Due in 7d is read on.
+      const timeZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      await arrange(page, 'wait_for_reply', { itemId, days: 7, timeZone });
+      try {
+        await page.reload();
+        await expect(itemRow(page, thought).getByText('Due in 7d', { exact: true })).toBeVisible();
+        await press(page.getByRole('button', { name: 'Profile' }), isMobile);
+        await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
+        await press(page.getByRole('button', { name: 'Follow-ups', exact: true }), isMobile);
+        const days = page.getByRole('spinbutton', { name: 'Days to answer a reply' });
+        await days.fill('2');
+        const saved = answerTo(page, 'set_reply_days');
+        await days.press('Tab');
+        expect((await saved).ok()).toBe(true);
+        await page.keyboard.press('Escape');
+        // Stopped at once, whether or not the Workspace has been read back yet: the number just chosen is drawn over the tab's copy.
+
+        // The row menu's own Stop waiting, beside Status ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
+        await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+        await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
+
+        await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
+        await expect(itemRow(page, thought).getByText('Due in 2d', { exact: true })).toBeVisible();
+      } finally {
+        // The account is shared by every walk in the run: put it back on 1.
+        await arrange(page, 'set_reply_days', { workspaceId: ACCOUNT_WIDE, days: 1 }).catch(() => {});
+      }
+    });
+  });
+});
+
+/**
  * "Draw the Inbox's other rows under an Other heading" (issue 1769). In the
  * guest's account, the one that arrives with proposals (no model is reached in
  * this tier): Oakline Retail's Inbox holds two rows proposed for one Panel and

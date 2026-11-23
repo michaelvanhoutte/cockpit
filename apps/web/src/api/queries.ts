@@ -270,7 +270,7 @@ const snapshotsReadAfter = (args: CommandArgs): string => (everyWorkspaceCanSee(
 /**
  * The changes `afterChanging` answers itself, and that leave their Workspace's
  * snapshot as it was or are read for in their own way: a deleted Workspace's is
- * dropped, and the Item form's presentation, the Follow-ups number and the Email
+ * dropped, and the Item form's presentation, the Follow-ups numbers and the Email
  * to Cockpit address read every snapshot. A connection change is sent from its window's own chunk
  * (`api/sourceAccounts.ts`), never here.
  */
@@ -278,6 +278,7 @@ const NOT_READ_BACK_WITH_THE_SNAPSHOT = new Set<ClientCommandName>([
   'delete_workspace',
   'set_item_form_presentation',
   'set_follow_up_days',
+  'set_reply_days',
   'set_email_address',
 ]);
 
@@ -296,6 +297,7 @@ function afterChanging(queryClient: QueryClient, args: CommandArgs): Promise<unk
   if (
     args.name === 'set_item_form_presentation' ||
     args.name === 'set_follow_up_days' ||
+    args.name === 'set_reply_days' ||
     args.name === 'set_email_address'
   ) {
     // Every workspace, reading `['snapshot']` unprefixed rather than by the

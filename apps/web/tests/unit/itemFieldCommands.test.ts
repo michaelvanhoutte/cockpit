@@ -12,7 +12,8 @@ describe('Triage', () => {
       fieldWrites('wait', envelope, back, from).map(({ command }) => {
         if (command.name === 'set_due_date') return `due ${command.payload.dueDate ?? 'none'}`;
         if (command.name === 'set_started') return command.payload.started ? 'a start' : 'a back to To do';
-        if (command.name === 'stop_waiting') return 'stop waiting';
+        // Without a reply delay, so the due date put back first stays ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+        if (command.name === 'stop_waiting') return command.payload.replyDays === undefined ? 'stop waiting' : 'stop waiting, due anew';
         if (command.name === 'set_done') return command.payload.done ? 'finish' : 'reopen';
         return command.name;
       });
@@ -27,6 +28,11 @@ describe('Triage', () => {
         situation: 'a wait set on an In progress Item',
         back: { status: 'in_progress', started: true, waiting: false, dueDate: '2026-11-02' },
         sends: ['due 2026-11-02', 'stop waiting'],
+      },
+      {
+        situation: 'a wait set on an Item due 30 Nov, its date put back and not a reply’s',
+        back: { status: 'to_do', started: false, waiting: false, dueDate: '2026-11-30' },
+        sends: ['due 2026-11-30', 'stop waiting'],
       },
       {
         situation: 'a wait set again on a waiting Item',
