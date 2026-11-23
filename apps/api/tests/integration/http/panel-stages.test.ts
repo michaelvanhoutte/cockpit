@@ -226,6 +226,21 @@ describe('Panels', () => {
       expect(listOf(await read(), jobs)?.endings).toEqual([]);
     });
 
+    it('refuses endings over a list whose endings this release cannot read, and a save of steps alone still goes through', async () => {
+      const jobs = await aPanel('Job search');
+      const listId = nextId();
+      await saveWithEndings(jobs, listId, stagesNamed('Applied'));
+      const newer = '{"endings":[{"key":"e-1"}]}';
+      await inTheStore((sql) => sql.exec('UPDATE stage_lists SET endings = ? WHERE id = ?', newer, listId));
+      const endingsStored = () => inTheStore((sql) => sql.exec<{ endings: string }>('SELECT endings FROM stage_lists WHERE id = ?', listId).one().endings);
+
+      expect((await saveWithEndings(jobs, listId, stagesNamed('Applied'), stagesNamed('Rejected'))).status).toBe(400);
+      expect(await endingsStored()).toBe(newer);
+
+      expect((await saveWithEndings(jobs, listId, stagesNamed('Offer'))).status).toBe(200);
+      expect(await endingsStored()).toBe(newer);
+    });
+
     it('refuses a valid list of endings sent to another workspace’s Panel, and writes nothing', async () => {
       await alsoWorkspaces();
       const elsewhere = await aPanel('Elsewhere', 'items', 'ws-atlas', 'ws-atlas-dashboard-1');

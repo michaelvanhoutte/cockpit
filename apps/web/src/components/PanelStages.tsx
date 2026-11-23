@@ -18,7 +18,7 @@ interface EditedStage {
 
 type Use = PanelStages['use'];
 
-/** The transfer type a stage's handle carries, so a drop moves a stage only when one is in the air. */
+/** The transfer type a row's handle carries, one per column, so a drop moves a row only when one of its own column is in the air. */
 const STAGE_BEING_DRAGGED = 'application/x-cockpit-stage';
 
 /** Which row's handle or name to focus once it is drawn: one just moved, or just added. */
@@ -278,7 +278,7 @@ const STEPS: RowsKind = {
 };
 const ENDINGS: RowsKind = {
   heading: 'Endings',
-  hint: 'Kinds of Done. Marking an Item done asks which.',
+  hint: 'Kinds of Done',
   rowLabel: 'Ending',
   noun: 'ending',
   add: '+ Add ending',
@@ -323,6 +323,7 @@ function StageListEditor({
 /** One column of a list: renamed in place, deleted, added to and dragged into order. */
 function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; rows: readonly EditedStage[]; onRows: (next: EditedStage[]) => void }) {
   const dragging = useRef<string | null>(null);
+  const dragType = `${STAGE_BEING_DRAGGED}-${kind.noun}`;
   const focusOn = useRef<FocusOn | null>(null);
 
   const move = (stageId: string, to: number) => {
@@ -343,7 +344,7 @@ function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; r
   };
   const drop = (event: DragEvent, at: number) => {
     // Only a row's own handle moves it: text dragged out of a name box does not.
-    if (!event.dataTransfer.types.includes(STAGE_BEING_DRAGGED)) return;
+    if (!event.dataTransfer.types.includes(dragType)) return;
     event.preventDefault();
     if (dragging.current !== null) move(dragging.current, at);
     dragging.current = null;
@@ -373,7 +374,7 @@ function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; r
               }}
               draggable
               onDragStart={(event) => {
-                event.dataTransfer.setData(STAGE_BEING_DRAGGED, stage.id);
+                event.dataTransfer.setData(dragType, stage.id);
                 // Text as well, because Firefox starts no drag without something it recognises.
                 event.dataTransfer.setData('text/plain', stage.name);
                 event.dataTransfer.effectAllowed = 'move';

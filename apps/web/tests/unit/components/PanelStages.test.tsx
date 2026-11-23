@@ -104,7 +104,7 @@ describe('Panels', () => {
       await user.keyboard('Applied');
 
       const endings = within(screen.getByRole('group', { name: 'Endings' }));
-      expect(endings.getByText('Kinds of Done. Marking an Item done asks which.')).toBeVisible();
+      expect(endings.getByText('Kinds of Done')).toBeVisible();
       await user.click(endings.getByRole('button', { name: '+ Add ending' }));
       await user.keyboard('Rejected');
       await user.click(endings.getByRole('button', { name: '+ Add ending' }));

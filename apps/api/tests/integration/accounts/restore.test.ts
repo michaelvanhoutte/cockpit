@@ -503,13 +503,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0124-text-panels-deleted` adds none and writes only to Panels of text, which this backup holds none of;
-    // the guest's demonstration adds rows only, and only to the guest.
+    // `0125-stage-list-endings` adds `stage_lists.endings`; the guest's demonstration adds rows only, and only to the guest.
+    stage_lists: ['endings'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0124-text-panels-deleted` drops none; the guest's demonstration adds rows only.
+    // `0125-stage-list-endings` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */

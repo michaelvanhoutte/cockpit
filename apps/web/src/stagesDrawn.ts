@@ -21,12 +21,11 @@ export function stagesDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wo
   } else if (stages.use === 'own') {
     stageListId = stages.listId;
     const held = lists.find((list) => list.id === stages.listId);
-    const kept = new Set(stages.stages.map((stage) => stage.id));
-    const drawn = (sent: readonly { id: string; name: string }[], held: readonly Stage[]): Stage[] => {
+    const drawn = (sent: readonly { id: string; name: string }[], heldRows: readonly Stage[]): Stage[] => {
       const left = new Set(sent.map((one) => one.id));
       return [
         ...sent.map(({ id, name }) => ({ id, name: name.trim(), deleted: false })),
-        ...held.filter((one) => !left.has(one.id)).map((one) => ({ ...one, deleted: true })),
+        ...heldRows.filter((one) => !left.has(one.id)).map((one) => ({ ...one, deleted: true })),
       ];
     };
     const list: StageList = {
