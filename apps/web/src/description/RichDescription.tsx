@@ -175,7 +175,7 @@ export default function RichDescription({
   headingsRead.current = (doc) => {
     const next = outlineOf(doc);
     setHeadings((was) =>
-      was.length === next.length && was.every((e, i) => e.text === next[i]!.text && e.level === next[i]!.level && e.pos === next[i]!.pos)
+      was.length === next.length && was.every((e, i) => e.text === next[i]!.text && e.level === next[i]!.level && e.depth === next[i]!.depth && e.pos === next[i]!.pos)
         ? was
         : next,
     );
@@ -639,7 +639,7 @@ export default function RichDescription({
             Sections {menuOpen ? '▴' : '▾'}
           </button>
           {menuOpen && (
-            <ul className="mt-1 flex flex-col gap-0.5 pb-1">
+            <ul className="mt-1 flex max-h-48 flex-col gap-0.5 overflow-y-auto pb-1">
               {shown.map((entry, index) => (
                 <li key={entry.pos}>
                   <OutlineLink entry={entry} current={index === current} onGo={() => goTo(index)} />

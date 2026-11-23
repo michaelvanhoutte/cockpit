@@ -62,6 +62,18 @@ describe('Expand', () => {
     expect(await screen.findByRole('button', { name: 'Expand description' })).toBeInTheDocument();
   });
 
+  it('closes the full window for good when the form can no longer expand', async () => {
+    const { rerender } = render(<AForm saved={[]} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Expand description' }));
+    await screen.findByRole('dialog', { name: 'Notebook' });
+
+    rerender(<AForm onAPage saved={[]} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    rerender(<AForm saved={[]} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('is not offered on a phone', async () => {
     render(<AForm onAPage saved={[]} />);
 
