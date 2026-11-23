@@ -554,4 +554,58 @@ describe('Item editing', () => {
       expect(screen.queryByRole('button', { name: '+ New section' })).toBeNull();
     });
   });
+  /**
+   * The Sections outline ("Description notebook: a long description has no room
+   * to write and no way to jump between sections", issue 1960). Which headings
+   * are listed is outline.test.ts; this is that the editor lists them, follows
+   * what is typed, and offers the menu on a phone. Where it scrolls to is a walk.
+   */
+  describe('the Sections outline', () => {
+    const TWO = '## 21 Nov 2026\n\nText\n\n### Recorded\n\n## 12 Nov 2026\n';
+
+    it('lists the headings beside the text, indented by level', async () => {
+      render(<RichDescription initial={TWO} onChange={() => {}} editable outline="column" />);
+
+      const outline = await screen.findByRole('navigation', { name: 'Outline' });
+      expect(within(outline).getAllByRole('button').map((button) => button.textContent)).toEqual([
+        '21 Nov 2026',
+        'Recorded',
+        '12 Nov 2026',
+      ]);
+    });
+
+    it('is not drawn for one heading, and appears when a second is added', async () => {
+      render(
+        <RichDescription
+          initial={'## Only\n'}
+          onChange={() => {}}
+          editable
+          outline="column"
+          newSection={{ place: 'bottom', heading: () => 'Second' }}
+        />,
+      );
+      const box = await screen.findByLabelText('Description');
+      await waitFor(() => expect(box).toHaveTextContent('Only'));
+      expect(screen.queryByRole('navigation', { name: 'Outline' })).toBeNull();
+
+      await userEvent.setup().click(await screen.findByRole('button', { name: '+ New section' }));
+
+      const outline = await screen.findByRole('navigation', { name: 'Outline' });
+      expect(within(outline).getAllByRole('button').map((button) => button.textContent)).toEqual(['Only', 'Second']);
+    });
+
+    it('is a Sections menu above the text on a phone', async () => {
+      // jsdom draws nothing, so has nothing to scroll.
+      Element.prototype.scrollIntoView = () => {};
+      render(<RichDescription initial={TWO} onChange={() => {}} editable outline="menu" />);
+      const user = userEvent.setup();
+
+      expect(screen.queryByRole('navigation', { name: 'Outline' })).toBeNull();
+      await user.click(await screen.findByRole('button', { name: /^Sections/ }));
+      expect(screen.getByRole('button', { name: '12 Nov 2026' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: '12 Nov 2026' }));
+      expect(screen.queryByRole('button', { name: '12 Nov 2026' })).toBeNull();
+    });
+  });
 });
