@@ -7,8 +7,8 @@ import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
 import { MenuContent, menuItemSplitClass } from './Menu';
-import { momentWeekdayDayLabel } from '../dateFormat';
-import { WaitChip, type WaitChoice } from './WaitForReply';
+import { WaitChip, WaitPopover, type WaitChoice } from './WaitForReply';
+import { WaitingPill } from './WaitingPill';
 
 /**
  * The Item's fields on a phone's page, as a wrapping row of chips ("Edit an
@@ -46,7 +46,7 @@ export interface ItemFormChipsProps {
   onDueDate: (dueDate: string | null) => void;
   /** Opens the file picker. */
   onAttach: () => void;
-  /** *Wait for reply…* or *Wait again…*, one more chip, and what Waiting for reply on Status asks ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
+  /** *Wait for reply…* or *Wait again…*, one more chip, and the question of how long ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
   wait?: WaitChoice | undefined;
   /** *Stop waiting*, offered where the Item waits; absent otherwise (issue 1893). */
   onStopWaiting?: (() => void) | undefined;
@@ -71,25 +71,16 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
     setDueOpen(false);
   };
   const [waitOpen, setWaitOpen] = useState(false);
-  /** That the Status menu is closing to open the wait's question, which takes the focus itself. */
-  const askingToWait = useRef(false);
+  /** The pill the question opens beside, once the Item waits. */
+  const pill = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Fields">
       <DropdownMenu.Root>
         <DropdownMenu.Trigger disabled={disabled} className={`${CHIP} ${SET} bg-shade/5 text-ink`}>
           {statusName}
-          {props.wait?.waitingSince && <span className="font-normal text-ink-soft">· waiting since {momentWeekdayDayLabel(props.wait.waitingSince)}</span>}
         </DropdownMenu.Trigger>
-        <MenuContent
-          align="start"
-          long
-          onCloseAutoFocus={(event) => {
-            if (!askingToWait.current) return;
-            askingToWait.current = false;
-            event.preventDefault();
-          }}
-        >
+        <MenuContent align="start" long>
           {statusLines(stages).map((line, _, lines) =>
             'heading' in line ? (
               <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
@@ -109,22 +100,6 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
                 <Ticked on={line.pick === tickedPick(status, lines)} />
               </DropdownMenu.Item>
             ),
-          )}
-          {props.wait && (
-            <DropdownMenu.Item
-              className={menuItemSplitClass}
-              onSelect={() => {
-                askingToWait.current = true;
-                setWaitOpen(true);
-              }}
-            >
-              {props.wait.waitingSince ? 'Wait again…' : 'Wait for reply…'}
-            </DropdownMenu.Item>
-          )}
-          {props.wait?.waitingSince && props.onStopWaiting && (
-            <DropdownMenu.Item className={menuItemSplitClass} onSelect={props.onStopWaiting}>
-              Stop waiting
-            </DropdownMenu.Item>
           )}
         </MenuContent>
       </DropdownMenu.Root>
@@ -229,7 +204,21 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </Popover.Portal>
       </Popover.Root>
 
-      {props.wait && (
+      {props.wait?.waitingSince && props.onStopWaiting ? (
+        // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).
+        <>
+          <WaitingPill
+            ref={pill}
+            waitingSince={props.wait.waitingSince}
+            disabled={disabled}
+            className={`${CHIP} ${SET} bg-shade/5 text-ink`}
+            onWaitAgain={() => setWaitOpen(true)}
+            onStopWaiting={props.onStopWaiting}
+          />
+          {waitOpen && <WaitPopover anchor={pill} onClose={() => setWaitOpen(false)} {...props.wait} />}
+        </>
+      ) : (
+        props.wait && (
         <WaitChip
           open={waitOpen}
           onOpenChange={setWaitOpen}
@@ -237,6 +226,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
           className={`${CHIP} ${UNSET} hover:border-accent hover:text-ink`}
           {...props.wait}
         />
+        )
       )}
 
       {props.email?.(OUTLINE_CHIP)}

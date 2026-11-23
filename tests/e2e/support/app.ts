@@ -220,16 +220,11 @@ export async function setFormStatus(
   await press(page.getByRole('menuitemradio', { name, exact: true }), isMobile);
 }
 
-/** An open Item form's *Wait for reply…* (or *Wait again…*), from its Status menu, which opens the question of how long. */
+/** An open Item form's *Wait for reply…* chip on its fields line, which opens the question of how long (waiting is no status, issue 1953). */
 export async function askFormToWait(page: Page, isMobile: boolean): Promise<void> {
   const form = page.getByRole('dialog');
-  if (!isMobile) {
-    await form.getByTitle('Status').click();
-  } else {
-    await startEditingTheItem(page, isMobile);
-    await press(form.getByRole('group', { name: 'Fields' }).getByRole('button').nth(0), isMobile);
-  }
-  await press(page.getByRole('menuitem', { name: /^Wait (for reply|again)…$/ }), isMobile);
+  await startEditingTheItem(page, isMobile);
+  await press(form.getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Wait for reply…' }), isMobile);
 }
 
 /** An open Item form's due date (`YYYY-MM-DD`), through the box at a desk and the Due chip's date picker on a phone. */

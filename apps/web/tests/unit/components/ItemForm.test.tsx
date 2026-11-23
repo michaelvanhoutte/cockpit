@@ -507,11 +507,23 @@ const pickStatus = async (user: ReturnType<typeof userEvent.setup>, name: string
   await user.click(statusChip());
   await user.click(await screen.findByRole('menuitemradio', { name }));
 };
-/** *Wait for reply…* or *Wait again…* on the Status menu, which asks how long. */
-const pickWait = async (user: ReturnType<typeof userEvent.setup>, name = 'Wait for reply…') => {
-  await user.click(statusChip());
+/** *Wait for reply…* on the fields line, which asks how long. */
+const pickWait = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: 'Wait for reply…' }));
+};
+/** The *Waiting since* pill and the entry chosen from it: *Wait again…* or *Stop waiting*. */
+const fromThePill = async (user: ReturnType<typeof userEvent.setup>, name: 'Wait again…' | 'Stop waiting') => {
+  await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
   await user.click(await screen.findByRole('menuitem', { name }));
 };
+/** What the Status menu lists, once opened: statuses only, the wait being no status (issue 1953). */
+const theStatusMenuEntries = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(statusChip());
+  return entriesOf(await screen.findByRole('menu'));
+};
+/** Every entry of an open menu, whatever its kind, as written. */
+const entriesOf = (menu: HTMLElement) =>
+  [...menu.querySelectorAll('[role^="menuitem"]')].map((entry) => entry.textContent?.replace('✓', ''));
 
 describe('Item editing', () => {
   describe('saving asks only for what changed', () => {
@@ -1233,7 +1245,7 @@ describe('Item editing', () => {
 
     /**
      * "Set an Item Waiting for reply, and wait again after chasing" (issue
-     * 1463): the form asks how long from its chip and its Status, shows the
+     * 1463): the form asks how long from its chip, ends the wait from its pill, shows the
      * status and the due date the wait gives, and writes them as one change by
      * its usual rule. The day arithmetic is the server's (`waiting-for-reply.test.ts`).
      */
@@ -1241,7 +1253,7 @@ describe('Item editing', () => {
       const theLine = () => screen.getByRole('group', { name: 'Fields' });
       const dueIn = (days: number) => daysOnFrom(dayOf(new Date()), days);
 
-      it('Wait for reply… on Status asks how long, and Save sends that one wait alone', async () => {
+      it('Wait for reply… on the line asks how long, and Save sends that one wait alone', async () => {
         const user = await theForm(anItem({ dueDate: '2099-01-01' }));
 
         await pickWait(user);
@@ -1270,12 +1282,12 @@ describe('Item editing', () => {
         expect(sent()[1]).toMatchObject({ payload: { days: 3 } });
       });
 
-      it('a waiting Item offers Wait again…, and a date typed after the wait is sent after it', async () => {
+      it('a waiting Item offers Wait again… from its pill, and a date typed after the wait is sent after it', async () => {
         const user = await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
 
-        expect(statusChip()).toHaveTextContent('To do');
         expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
-        await user.click(within(theLine()).getByRole('button', { name: 'Wait again…' }));
+        expect(within(theLine()).queryByRole('button', { name: 'Wait for reply…' })).toBeNull();
+        await fromThePill(user, 'Wait again…');
         await user.click(await screen.findByRole('button', { name: '14 days' }));
         await user.click(within(theLine()).getByRole('button', { name: 'Tmrw' }));
         await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -1298,38 +1310,50 @@ describe('Item editing', () => {
         expect(sent().map((change) => change.name)).toEqual(['wait_for_reply', 'set_started']);
       });
 
-      it('Stop waiting on a waiting Item ends the wait at once and nothing else, and goes from the Status menu', async () => {
+      it.each([
+        { situation: 'centred, not docked', presentation: 'centered' },
+        { situation: 'docked', presentation: 'docked' },
+      ] as const)('Stop waiting from the pill ends the wait at once and nothing else, $situation', async ({ presentation }) => {
+        held.itemFormPresentation = presentation;
         const user = await theForm(anItem({ startedAt: '2026-09-01T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
         expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
 
-        await user.click(statusChip());
-        await user.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }));
+        await fromThePill(user, 'Stop waiting');
 
         await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
         expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id } });
         expect(statusChip()).toHaveTextContent('In progress');
         expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
-        await user.click(statusChip());
-        expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeVisible();
-        expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+        // The chip is back where the pill was.
+        expect(within(theLine()).getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
       });
 
-      it('offers no Stop waiting and shows no wait on a finished Item that kept its wait', async () => {
-        const user = await theForm(anItem({ completedAt: '2026-09-02T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z' }));
+      it('shows the pill and no Wait for reply… chip while the Item waits, and the chip and no pill otherwise', async () => {
+        await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z' }));
+        expect(within(theLine()).getByRole('button', { name: /^Waiting since/ })).toBeVisible();
+        expect(within(theLine()).queryByRole('button', { name: 'Wait for reply…' })).toBeNull();
+        cleanup();
+
+        await theForm();
+        expect(within(theLine()).getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+        expect(within(theLine()).queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+      });
+
+      it('offers no pill on a finished Item that kept its wait', async () => {
+        await theForm(anItem({ completedAt: '2026-09-02T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z' }));
 
         expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
-        await user.click(statusChip());
-        expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeVisible();
         expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
       });
 
-      it('offers no Stop waiting on an Item that is not waiting', async () => {
-        const user = await theForm();
+      it.each([
+        { situation: 'a waiting Item', over: { waitingSince: '2026-09-01T08:00:00.000Z' } },
+        { situation: 'an Item that is not waiting', over: {} },
+        { situation: 'a finished Item that kept its wait', over: { completedAt: '2026-09-02T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z' } },
+      ])('the Status menu of $situation lists statuses and nothing about the wait', async ({ over }) => {
+        const user = await theForm(anItem(over));
 
-        await user.click(statusChip());
-
-        expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeVisible();
-        expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+        expect(await theStatusMenuEntries(user)).toEqual(['To do', 'In progress', 'Done']);
       });
 
       it('is written at once when docked', async () => {
@@ -1377,6 +1401,76 @@ describe('Item editing', () => {
 
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
         expect(sent()).toEqual([]);
+      });
+    });
+
+    describe('the wait on a phone', () => {
+      const waiting = { waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' };
+
+      it('editing a waiting Item draws the pill among the chips and no Wait for reply… chip, and Stop waiting ends the wait at once', async () => {
+        await atWidth(390, async () => {
+          const user = await theEditingPhonePage(anItem(waiting));
+
+          expect(screen.getByRole('button', { name: /^Waiting since/ })).toBeVisible();
+          expect(screen.queryByRole('button', { name: 'Wait for reply…' })).toBeNull();
+          expect(screen.getByRole('button', { name: 'To do' })).not.toHaveTextContent(/waiting since/i);
+
+          await fromThePill(user, 'Stop waiting');
+
+          await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
+          expect(screen.queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+          expect(screen.getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+        });
+      });
+
+      it('editing an Item that is not waiting draws the Wait for reply… chip and no pill', async () => {
+        await atWidth(390, async () => {
+          await theEditingPhonePage();
+
+          expect(screen.getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+          expect(screen.queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+        });
+      });
+
+      it('the status menu lists statuses and nothing about the wait', async () => {
+        await atWidth(390, async () => {
+          const user = await theEditingPhonePage(anItem(waiting));
+
+          await user.click(screen.getByRole('button', { name: 'To do' }));
+          const menu = await screen.findByRole('menu');
+          expect(entriesOf(menu)).toEqual(['To do', 'In progress', 'Done']);
+        });
+      });
+
+      it('the read-only page, with no Edit tapped, ends the wait from the pill, written at once', async () => {
+        await atWidth(390, async () => {
+          const user = await thePhonePage(anItem(waiting));
+
+          await fromThePill(user, 'Stop waiting');
+
+          await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
+          expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+        });
+      });
+
+      it('the read-only page asks again from the pill, writing the new due date at once', async () => {
+        await atWidth(390, async () => {
+          const user = await thePhonePage(anItem(waiting));
+
+          await fromThePill(user, 'Wait again…');
+          await user.click(await screen.findByRole('button', { name: '7 days' }));
+
+          await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['wait_for_reply']));
+          expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id, days: 7 } });
+        });
+      });
+
+      it('the read-only page of a finished Item that kept its wait shows no pill', async () => {
+        await atWidth(390, async () => {
+          await thePhonePage(anItem({ ...waiting, completedAt: '2026-09-02T07:00:00.000Z' }));
+
+          expect(screen.queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+        });
       });
     });
 

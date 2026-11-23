@@ -63,7 +63,7 @@ export function EditSeveralMenu({
   /** *End Claude run*: on offer where a picked row has an open run, and saying so where none does. */
   endRuns: { available: boolean; why: string | null };
   onEndRuns: () => void;
-  /** *Stop waiting* on the Status submenu, ending the wait on the picked Items that have one (issue 1893). */
+  /** *Stop waiting*, an entry of its own beside Status, ending the wait on the picked Items that have one (issue 1893). */
   onStopWaiting: () => void;
   /** Unavailable while a run is going or a filing is. */
   disabled: boolean;
@@ -204,11 +204,6 @@ export function EditSeveralMenu({
                         </DropdownMenu.Item>
                       );
                     })}
-                    {field === 'status' && picked.some(isWaiting) && (
-                      <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>
-                        <span>Stop waiting</span>
-                      </DropdownMenu.Item>
-                    )}
                     {field === 'dueDate' && (
                       <DropdownMenu.Item
                         className={menuItemSplitClass}
@@ -225,6 +220,12 @@ export function EditSeveralMenu({
               </DropdownMenu.Sub>
             );
           })}
+          {/* The wait is no status: its own entry beside Status, while a picked Item waits. */}
+          {picked.some(isWaiting) && (
+            <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>
+              <span>Stop waiting</span>
+            </DropdownMenu.Item>
+          )}
           {/* Kept visible where no picked row has a run, saying why it is off, so the entry is never hunted for (issue 1770). */}
           <DropdownMenu.Separator className="my-1 h-px bg-shade/10" />
           <DropdownMenu.Item

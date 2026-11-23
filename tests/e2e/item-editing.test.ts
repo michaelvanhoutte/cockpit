@@ -417,14 +417,15 @@ test.describe('Item editing', () => {
    * F3, because this is the capability ("Set an Item Waiting for reply, and wait
    * again after chasing", issue 1463; "Board view: setting an Item waiting takes
    * it out of In progress", issue 1893): a person opens an Item, chooses *Wait
-   * for reply…* from its Status, says how long, saves, and finds the wait on its
+   * for reply…* from its fields line, says how long, saves, and finds the wait on its
    * row beside the status it has - which an In progress Item keeps - and ends it
-   * with *Stop waiting* from the row's menu. What the form sends on Save is
+   * with *Stop waiting* from the *Waiting since* pill, which a phone's
+   * read-only page carries too ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953). What the form sends on Save is
    * apps/web/tests/unit/components/ItemForm.test.tsx and what the server keeps
    * apps/api/tests/integration/http/waiting-for-reply.test.ts; neither can say
    * the question opens over a real form on either device.
    */
-  test.describe('waiting for a reply is asked from the form’s Status, saved with the form, and stopped from the row', () => {
+  test.describe('waiting for a reply is asked from the form’s fields line, saved with the form, and stopped from the Waiting since pill', () => {
     test('Wait for reply…, 7 days, then Save: the In progress row waits and is due in 7 days, until Stop waiting', async ({ page, isMobile }) => {
       const thought = uniqueTitle('Reply from Jan about the audit trail');
       await openInboxHolding(page, isMobile, [thought]);
@@ -441,13 +442,33 @@ test.describe('Item editing', () => {
       await expect(row.getByText('In progress', { exact: true })).toBeVisible();
       await expect(row.getByText('Due in 7d', { exact: true })).toBeVisible();
 
-      await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+      await press(row.getByRole('button', { name: /^Waiting since/ }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
 
       await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
       await expect(row.getByText('In progress', { exact: true })).toBeVisible();
       await expect(row.getByText('Due in 7d', { exact: true })).toBeVisible();
+    });
+
+    test('a phone ends the wait from the Waiting since pill on the Item’s page, without tapping Edit', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk’s form is always editing; this is the phone’s read-only page');
+      const thought = uniqueTitle('Reply from Jan about the audit trail');
+      await openFirstWorkspace(page, isMobile);
+      const [itemId] = await giveToTheInbox(page, [thought]);
+      await arrange(page, 'wait_for_reply', { itemId, days: 3, timeZone: 'UTC' });
+      await page.reload();
+      await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      await expect(itemRow(page, thought).getByText(/^Waiting since/)).toBeVisible();
+
+      await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+      await expect(form(page).getByRole('button', { name: 'Edit' })).toBeVisible();
+      await press(form(page).getByRole('button', { name: /^Waiting since/ }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
+
+      await expect(form(page).getByRole('button', { name: /^Waiting since/ })).toHaveCount(0);
+      await press(form(page).getByRole('button', { name: 'Cancel' }), isMobile);
+      await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
     });
   });
 

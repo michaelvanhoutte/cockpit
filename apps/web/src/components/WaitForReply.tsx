@@ -10,7 +10,7 @@ import { QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
  * *Wait for reply…* and *Wait again…* ("Set an Item Waiting for reply, and wait
  * again after chasing", issue 1463): the popover asking *Remind me in [N] days*,
  * drawn as the Repeats popover is, opened from a row's menu, the form's chip and
- * either's Status. What a choice does - written at once from a row, held until
+ * the *Waiting since* pill. What a choice does - written at once from a row, held until
  * Save or written at once docked in the form - is the caller's, so this only
  * reports the days.
  */
@@ -107,7 +107,7 @@ export function WaitChoices({ workspaceId, waitingSince, onWait }: WaitChoice) {
   );
 }
 
-/** The chip on the Item form's line, or one more chip on a phone, opening the question; `open` is held by the form, so its Status can open it too. */
+/** The chip on the Item form's line, or one more chip on a phone, opening the question; `open` is held by the form. */
 export function WaitChip({
   open,
   onOpenChange,
