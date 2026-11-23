@@ -252,6 +252,16 @@ describe('Dashboards', () => {
       expect(pressEnding(on, rejected!)).toEqual(['interviews-Withdrew']);
     });
 
+    it('reads a choice as pressed, and clears all of it, while only some of its endings are chosen', () => {
+      const [rejected] = endingFilterChoices([INTERVIEWS, withEndings('shared', 'Rejected')], []);
+      expect(endingChosen(['interviews-Rejected'], rejected!)).toBe(true);
+      expect(pressEnding(['interviews-Rejected'], rejected!)).toEqual([]);
+    });
+
+    it('still offers Done, no ending once chosen where no list has an ending left', () => {
+      expect(endingFilterChoices([JOBS], [], ['none'])).toEqual([{ value: 'none', label: 'Done, no ending', ids: ['none'] }]);
+    });
+
     it('keeps a deleted ending that is already chosen on offer, so the choice can be undone', () => {
       expect(endingFilterChoices([INTERVIEWS], [], ['interviews-Old']).map((choice) => choice.label)).toEqual([
         'Rejected',

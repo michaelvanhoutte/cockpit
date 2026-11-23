@@ -10,9 +10,11 @@ import {
   isFiltering,
   type DashboardFilter,
   isAPeriod,
+  endingChosen,
+  pressEnding,
+  type EndingChoice,
 } from '@cockpit/shared';
 import { WINDOW_LABELS } from '../filters';
-import { endingChosen, pressEnding, type EndingChoice } from '@cockpit/shared';
 import { ATTACHMENTS, PRIORITIES, STATUSES } from './DashboardFilterBar';
 
 // The phone's half of the filter, apart from the bar so a desk never fetches it.
@@ -354,24 +356,25 @@ function SheetControls({
         (v) => filter.statuses.includes(v),
         (v) => setFilter({ ...filter, statuses: without(filter.statuses, v) }),
       )}
-      {withDone && endings.length > 0 &&
-          row(
-            'Ending',
-            <fieldset className="flex flex-wrap items-center gap-1.5">
-              <legend className="sr-only">Ending</legend>
-              {endings.map((choice) => (
-                <button
-                  key={choice.value}
-                  type="button"
-                  aria-pressed={endingChosen(filter.endings, choice)}
-                  className={option(endingChosen(filter.endings, choice))}
-                  onClick={() => setFilter({ ...filter, endings: pressEnding(filter.endings, choice) })}
-                >
-                  {choice.label}
-                </button>
-              ))}
-            </fieldset>,
-          )}
+      {withDone &&
+        endings.length > 0 &&
+        row(
+          'Ending',
+          <fieldset className="flex flex-wrap items-center gap-1.5">
+            <legend className="sr-only">Ending</legend>
+            {endings.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                aria-pressed={endingChosen(filter.endings, choice)}
+                className={option(endingChosen(filter.endings, choice))}
+                onClick={() => setFilter({ ...filter, endings: pressEnding(filter.endings, choice) })}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </fieldset>,
+        )}
       {toggle(
         'Priority',
         PRIORITIES,

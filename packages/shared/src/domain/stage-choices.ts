@@ -155,12 +155,13 @@ export function endingFilterChoices(
       else if (!choice.ids.includes(ending.id)) choice.ids.push(ending.id);
     }
   }
-  return choices.size > 0 ? [...choices.values(), { value: NO_ENDING, label: 'Done, no ending', ids: [NO_ENDING] }] : [];
+  // A choice already made keeps its control, even where no list has an ending left, so it can always be undone.
+  return choices.size > 0 || chosen.length > 0 ? [...choices.values(), { value: NO_ENDING, label: 'Done, no ending', ids: [NO_ENDING] }] : [];
 }
 
-/** Whether a choice is pressed: every ending it stands for is in the filter's `endings`. */
+/** Whether a choice is pressed: any ending it stands for is in the filter's `endings`, as the filter itself keeps an Item closed with any. */
 export function endingChosen(chosen: readonly string[], choice: EndingChoice): boolean {
-  return choice.ids.every((id) => chosen.includes(id));
+  return choice.ids.some((id) => chosen.includes(id));
 }
 
 /** The filter's `endings` with a choice pressed or unpressed, all the endings it stands for together. */
