@@ -1,6 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
-import { momentWeekdayDayLabel } from '../dateFormat';
+import { WaitingPill } from './WaitingPill';
 import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
 import { Suspense, lazy, useRef, useState, type ReactNode } from 'react';
@@ -10,6 +10,9 @@ import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoi
 
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */
 const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitChip })));
+
+/** The same question opened from the *Waiting since* pill, fetched with it. */
+const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 
 /** + Attach's look, shared by *Email…* and *Split…* beside it. */
 const LINE_BUTTON = `${STRIP_BUTTON} ${QUIET_BUTTON} text-ink-soft`;
@@ -24,9 +27,9 @@ const LINE_BUTTON = `${STRIP_BUTTON} ${QUIET_BUTTON} text-ink-soft`;
  * and last *Split…* ("Move Split… and Email… onto the fields line of an Item's
  * form", issue 1935), the last two in + Attach's own style. **Waiting is no
  * status** ("Board view: setting an Item waiting takes it out of In progress",
- * issue 1893): *Wait for reply…* or *Wait again…* on Status asks how long, in the
- * same popover, and *Stop waiting* ends it; *Waiting since* stands beside the
- * chip.
+ * issue 1893): Status offers statuses only. *Wait for reply…* asks how long, and
+ * once the Item waits the *Waiting since* pill takes the chip's place and opens
+ * *Wait again…* and *Stop waiting* (issue 1953).
  */
 export function ItemFormLine({
   status,
@@ -67,8 +70,8 @@ export function ItemFormLine({
 }) {
   const [waitFailed, setWaitFailed] = useState(false);
   const [waitOpen, setWaitOpen] = useState(false);
-  /** That the Status menu is closing to open the wait's question, which takes the focus itself. */
-  const askingToWait = useRef(false);
+  /** The pill the question opens beside, once the Item waits. */
+  const pill = useRef<HTMLButtonElement>(null);
   const statusName = pickName(status, stages, stageName);
   return (
     <div role="group" aria-label="Fields" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -81,15 +84,7 @@ export function ItemFormLine({
           {statusName}
           <span aria-hidden="true">▾</span>
         </DropdownMenu.Trigger>
-        <MenuContent
-          align="start"
-          long
-          onCloseAutoFocus={(event) => {
-            if (!askingToWait.current) return;
-            askingToWait.current = false;
-            event.preventDefault();
-          }}
-        >
+        <MenuContent align="start" long>
           {statusLines(stages).map((line, _, lines) =>
             'heading' in line ? (
               <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
@@ -110,30 +105,31 @@ export function ItemFormLine({
             </DropdownMenu.Item>
             ),
           )}
-          {wait && !waitFailed && (
-            <DropdownMenu.Item
-              className={menuItemSplitClass}
-              onSelect={() => {
-                askingToWait.current = true;
-                setWaitOpen(true);
-              }}
-            >
-              {wait.waitingSince ? 'Wait again…' : 'Wait for reply…'}
-            </DropdownMenu.Item>
-          )}
-          {wait?.waitingSince && onStopWaiting && (
-            <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>
-              Stop waiting
-            </DropdownMenu.Item>
-          )}
         </MenuContent>
       </DropdownMenu.Root>
-      {wait?.waitingSince && (
-        <span className="text-sm text-ink-soft">Waiting since {momentWeekdayDayLabel(wait.waitingSince)}</span>
-      )}
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />
       <DueChips due={dueDate} onDue={onDueDate} disabled={disabled} />
-      {wait &&
+      {wait?.waitingSince && onStopWaiting ? (
+        // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).
+        <>
+          <WaitingPill
+            ref={pill}
+            waitingSince={wait.waitingSince}
+            disabled={disabled}
+            className={`${STRIP_BUTTON} ${QUIET_BUTTON} text-ink-soft`}
+            onWaitAgain={() => setWaitOpen(true)}
+            onStopWaiting={onStopWaiting}
+          />
+          {waitOpen && (
+            <WhateverTheQuestionDoes onFailure={() => setWaitOpen(false)}>
+              <Suspense fallback={null}>
+                <WaitPopover anchor={pill} onClose={() => setWaitOpen(false)} {...wait} />
+              </Suspense>
+            </WhateverTheQuestionDoes>
+          )}
+        </>
+      ) : (
+        wait &&
         (waitFailed ? (
           // A chunk that never arrives leaves the rest of the form as it was, and says so where the chip would be.
           <span role="alert" className="text-sm text-over-ink">
@@ -145,7 +141,8 @@ export function ItemFormLine({
               <WaitChip open={waitOpen} onOpenChange={setWaitOpen} disabled={disabled} {...wait} />
             </Suspense>
           </WhateverTheQuestionDoes>
-        ))}
+        ))
+      )}
       {email?.(LINE_BUTTON)}
       <button type="button" disabled={disabled} onClick={onAttach} className={LINE_BUTTON}>
         + Attach

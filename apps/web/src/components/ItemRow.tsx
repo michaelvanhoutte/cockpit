@@ -41,6 +41,7 @@ import { runChipFor, sessionHrefFor } from '../agentRunChip';
 import { CHANGED_ELSEWHERE } from '../bulkEdit';
 import { claudeEntriesFor, endCommand, reopenCommand, whatWasEnded } from '../claudeRunEnd';
 import { NeedsYouChip } from './NeedsYouChip';
+import { WaitingPill } from './WaitingPill';
 import { isCutOff } from '../cutOff';
 import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
@@ -680,9 +681,13 @@ export function ItemRow({
    * line at a desk, under the title on a phone, as that pill is.
    */
   const waitingPill = waiting && item.waitingSince && (
-    <span className="shrink-0 rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
-      Waiting since {momentWeekdayDayLabel(item.waitingSince)}
-    </span>
+    // The wait's control: *Wait again…* and *Stop waiting* open from it ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
+    <WaitingPill
+      waitingSince={item.waitingSince}
+      className="shrink-0 rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft"
+      onWaitAgain={askToWait}
+      onStopWaiting={stopWaiting}
+    />
   );
 
   /**
@@ -883,19 +888,7 @@ export function ItemRow({
           {ticked && <span aria-hidden="true">✓</span>}
         </M.Item>
       );
-    }) as React.ReactElement[]).concat([
-      // The wait beside the status, never one of its values: a wait asked for or ended, below the three.
-      <M.Item key="wait" className={menuItemSplitClass} onSelect={askToWait}>
-        <span>{waiting ? 'Wait again…' : 'Wait for reply…'}</span>
-      </M.Item>,
-      ...(waiting
-        ? [
-            <M.Item key="stop-waiting" className={menuItemSplitClass} onSelect={stopWaiting}>
-              <span>Stop waiting</span>
-            </M.Item>,
-          ]
-        : []),
-    ]);
+    }) as React.ReactElement[]);
 
   /**
    * What this row offers, drawn into whichever primitive opens it - the
@@ -1156,6 +1149,14 @@ export function ItemRow({
         <M.Item key="wait" className={menuItemClass} onSelect={askToWait}>
           {waiting ? 'Wait again…' : 'Wait for reply…'}
         </M.Item>,
+        // Beside Status, never in it: the wait is no status (issue 1953).
+        ...(waiting
+          ? [
+              <M.Item key="stop-waiting" className={menuItemClass} onSelect={stopWaiting}>
+                Stop waiting
+              </M.Item>,
+            ]
+          : []),
         <M.Sub key="status">
           <M.SubTrigger className={subTriggerClass}>
             <span>Status</span>{' '}
