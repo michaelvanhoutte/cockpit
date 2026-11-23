@@ -11,8 +11,16 @@ import {
   filterGroupingSchema,
   panelFilterSchema,
 } from '@cockpit/shared';
-import { FIXED_LINE_KINDS, LINE_KIND_ROLES, fixedLineKindId } from '@cockpit/shared/board';
-import { STAGES_AT_MOST, STAGE_NAME_MAX_LENGTH } from '@cockpit/shared/stages';
+import {
+  FIXED_LINE_KINDS,
+  LINE_KIND_ROLES,
+  boardCoordinateSchema,
+  boxLabelSchema,
+  boxSizeSchema,
+  fixedLineKindId,
+  lineLabelSchema,
+} from '@cockpit/shared/board';
+import { STAGES_AT_MOST, stageNameSchema } from '@cockpit/shared/stages';
 import type { AssociationKind } from '@cockpit/shared';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { foldName } from '../domain/names.js';
@@ -6889,11 +6897,15 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
     }
     for (const item of workspace.inbox) {
       if (item.stage !== undefined) wrong(`"${item.title}" is in the Inbox, which has no stages`);
+      // Items inside an Item, a story and a series are written for an Item filed on a Panel only.
+      if (item.inside !== undefined || item.story !== undefined || item.repeats !== undefined) {
+        wrong(`"${item.title}" is in the Inbox, which holds nothing inside an Item, no story and no repeat`);
+      }
       if (!item.suggest) continue;
       const named = workspace.dashboards
         .flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels))
         .filter((panel) => foldName(panel.name) === foldName(item.suggest!.panel));
-      if (named.length !== 1 || isFilter(named[0]!)) {
+      if (named.length !== 1 || isFilter(named[0]!) || isWhiteboard(named[0]!)) {
         wrong(
           `"${item.title}" suggests "${item.suggest.panel}", which is not one Panel of items in "${workspace.name}"`,
         );
@@ -6978,7 +6990,8 @@ function checkTheItem(item: SeedItem | SeedChildItem, wrong: Wrong): void {
     wrong(`"${item.title}" was finished before it was started`);
   }
   if (full.repeats) {
-    if (!whole(full.repeats.next, 0, 366)) wrong(`"${item.title}" repeats on a day that is not 0 to 366 days from the day it is written`);
+    // Not 0: the account's alarm brings back the day a series is due, so a series due on the day it is written would add a second copy straight after the reset.
+    if (!whole(full.repeats.next, 1, 366)) wrong(`"${item.title}" repeats on a day that is not 1 to 366 days from the day it is written`);
     if (full.repeats.dueAfter !== undefined && !whole(full.repeats.dueAfter, 0, 366)) {
       wrong(`"${item.title}" repeats with a due date that is not 0 to 366 days after it appears`);
     }
@@ -6999,8 +7012,8 @@ function checkTheStages(panel: { name: string; items: readonly SeedItem[]; stage
   if (panel.stages !== undefined && (stages.length === 0 || stages.length > STAGES_AT_MOST)) {
     wrong(`"${panel.name}" has ${stages.length} stages, and a board has 1 to ${STAGES_AT_MOST}`);
   }
-  if (stages.some((name) => !name.trim() || name.length > STAGE_NAME_MAX_LENGTH) || new Set(folded).size !== folded.length) {
-    wrong(`the stages of "${panel.name}" are not each a name of up to ${STAGE_NAME_MAX_LENGTH} characters, and different from the others`);
+  if (stages.some((name) => !stageNameSchema.safeParse(name).success || stageNameSchema.parse(name) !== name) || new Set(folded).size !== folded.length) {
+    wrong(`the stages of "${panel.name}" are not each a name the app reads (one line, trimmed, up to 40 characters), and different from the others`);
   }
   for (const item of panel.items) {
     if (item.stage === undefined) continue;
@@ -7019,12 +7032,16 @@ function checkTheStages(panel: { name: string; items: readonly SeedItem[]; stage
  */
 function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace, demo: readonly SeedWorkspace[], wrong: Wrong): void {
   const { boxes, cards, links = [] } = panel.whiteboard;
-  const finite = (...numbers: number[]) => numbers.every((one) => Number.isFinite(one));
   const labels = new Set<string>();
   for (const box of boxes) {
-    if (!box.label.trim() || labels.has(foldName(box.label))) wrong(`"${panel.name}" has a box with no label, or two called "${box.label}"`);
+    const label = boxLabelSchema.safeParse(box.label);
+    if (!label.success || !label.data || label.data !== box.label || labels.has(foldName(box.label))) {
+      wrong(`"${panel.name}" has a box whose label the app cannot read, or two called "${box.label}"`);
+    }
     labels.add(foldName(box.label));
-    if (!finite(box.x, box.y, box.w, box.h) || box.w <= 0 || box.h <= 0) wrong(`the box "${box.label}" of "${panel.name}" has no size or place`);
+    if (!boardCoordinateSchema.safeParse(box.x).success || !boardCoordinateSchema.safeParse(box.y).success || !boxSizeSchema.safeParse(box.w).success || !boxSizeSchema.safeParse(box.h).success) {
+      wrong(`the box "${box.label}" of "${panel.name}" has no size or place the app can draw`);
+    }
   }
   const holding = (of: SeedWorkspace, title: string) => itemsOnAPanel(of).filter((item) => item.title === title).length;
   const placed = new Set<string>();
@@ -7035,7 +7052,7 @@ function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace
     if (placed.has(card.item)) wrong(`"${card.item}" has two cards on "${panel.name}"`);
     placed.add(card.item);
     if (card.box !== undefined && !labels.has(foldName(card.box))) wrong(`the card for "${card.item}" is in the box "${card.box}", which "${panel.name}" does not have`);
-    if (!finite(card.x, card.y)) wrong(`the card for "${card.item}" on "${panel.name}" has no place`);
+    if (!boardCoordinateSchema.safeParse(card.x).success || !boardCoordinateSchema.safeParse(card.y).success) wrong(`the card for "${card.item}" on "${panel.name}" has no place the app can draw`);
   }
   for (const link of links) {
     if (!LINE_KIND_ROLES.includes(link.kind)) wrong(`the link from "${link.from}" to "${link.to}" is of a kind no Workspace has`);
@@ -7047,6 +7064,11 @@ function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace
       if (held === 0 && elsewhere) wrong(`the link from "${link.from}" to "${link.to}" joins Items of two Workspaces: "${end}" is not in "${workspace.name}"`);
       if (held === 0) wrong(`the link from "${link.from}" to "${link.to}" names "${end}", which is not on any Panel of "${workspace.name}"`);
       wrong(`the link from "${link.from}" to "${link.to}" names "${end}", a title two Items of "${workspace.name}" share`);
+    }
+    if (!lineLabelSchema.safeParse(link.label ?? '').success) wrong(`the link from "${link.from}" to "${link.to}" has a label the app cannot read`);
+    // A board draws a link between its own cards, so one with an end that has none here shows nothing.
+    for (const end of [link.from, link.to]) {
+      if (!placed.has(end)) wrong(`the link from "${link.from}" to "${link.to}" is on "${panel.name}", which has no card for "${end}"`);
     }
   }
 }
@@ -7067,6 +7089,22 @@ function demoAssociations(
     ...(item.people ?? []).map((label) => ({ kind: 'person' as const, label })),
     ...(item.topics ?? []).map((label) => ({ kind: 'topic' as const, label })),
   ];
+}
+
+/**
+ * Flags what the seed writes into tables and columns added after it was first
+ * written, so a restore replaying the seed over a backup from before them
+ * (`restoreFrom`, store.ts) skips each where it cannot run instead of failing
+ * the whole restore: SQLite refuses an unknown column or table when it prepares
+ * a statement, which `OR IGNORE` cannot help. Nothing is lost by it - the replay's
+ * rows are emptied straight after, and the backup's own written - and an account
+ * brought up to date any other way applies every statement or fails.
+ */
+const WRITES_NEWER_SHAPE =
+  /^\s*(INSERT INTO (stage_lists|board_boxes|board_cards|line_kinds|item_links|item_children|series|series_panels|attachments) |UPDATE (OR IGNORE )?panels SET (stage_list_id|kind = 'whiteboard')|UPDATE items SET )/u;
+
+function replayTolerantWhereItWritesNewerShape(statement: Statement): Statement {
+  return WRITES_NEWER_SHAPE.test(statement.sql) ? { ...statement, replayTolerant: true } : statement;
 }
 
 /**
@@ -7123,7 +7161,14 @@ function demoAssociations(
  * Its failure modes, per the scoping skill:
  *
  * - **Nothing is deleted, re-seeded, wiped or restored** (CLAUDE.md, "Deployed
- *   data is real"). Inserts only, and only into one account.
+ *   data is real"). Inserts into one account's tables, and `UPDATE`s of the
+ *   rows it has just written (an Item's finish, wait, stage or counts, a Panel's
+ *   board view, kind and stage list), each by the id it made; none touches a row
+ *   it did not insert. The tables it writes are the Workspaces, Dashboards,
+ *   Layouts, Panels, Items, Associations and Runs above, and stage lists, boxes,
+ *   cards, line kinds, links, Items inside Items, series and attachments. The
+ *   pictures' files go to R2 after, outside the change (`resetGuest`; the first
+ *   apply copies them too, store.ts).
  * - **If it stops halfway:** it cannot. A change's statements and the record
  *   that they ran commit in one `transactionSync` (store.ts), so a failure
  *   leaves none of these rows and the whole thing is retried next time the
@@ -7143,11 +7188,18 @@ function demoAssociations(
  *   an ordinary Workspace, Dashboard, Panel, Layout, Item or Association in
  *   columns that release already reads, so it draws the demonstration exactly
  *   as this one does. Nothing is lost either way.
+ * - **Replayed by a restore over a backup from before some of those tables and
+ *   columns:** each statement into one is flagged `replayTolerant`, so the
+ *   replay skips it where it cannot run, and the rows it would have written are
+ *   emptied straight after anyway (`restoreFrom`, store.ts).
  * - **A night the reset fails:** the account keeps what it held, its dates a
  *   day older, and the next night's reset writes them afresh.
  */
+/** The change that writes the guest demonstration, by the name the ledger keeps it under. */
+export const GUEST_DEMO_SEED = '0026-guest-demo-seed';
+
 function guestDemoSeed(accountId: string): Change {
-  const name = '0026-guest-demo-seed';
+  const name = GUEST_DEMO_SEED;
   if (accountId !== GUEST_ACCOUNT_NAME) return { name, statements: [] };
   return { name, statements: theDemoToday().statements };
 }
@@ -7200,8 +7252,8 @@ let seeded: { readonly day: string; readonly plan: GuestDemoPlan } | undefined;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** How long before the day it is written a seeded wait for a reply began, in whole days (it began 26 hours before). */
-const WAITING_FOR_DAYS = 2;
+/** How long before the day it is written a seeded wait for a reply began, in whole days: the day before, at noon. */
+const WAITING_FOR_DAYS = 1;
 
 /**
  * How long before the day it is written the nth seeded Item was made, in hours:
@@ -7434,7 +7486,7 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
               params: [panelId, accountId],
             });
           }
-          // A whiteboard is made the way a Filter is, and for the same reason.
+          // A whiteboard is made as an `items` Panel and given its kind straight after, as a Filter is: the Panel's own insert stays as an older shape reads it.
           if (isWhiteboard(panel)) {
             statements.push({
               sql: `UPDATE OR IGNORE panels SET kind = 'whiteboard' WHERE id = ? AND tenant_id = ?`,
@@ -7503,7 +7555,9 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
                         WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
                           AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
                           AND NOT EXISTS (SELECT 1 FROM item_children WHERE parent_id = ? AND child_id = ?)`,
-                params: [accountId, itemId, inside.itemId, position, inside.madeAt, itemId, accountId, inside.itemId, accountId, itemId, inside.itemId],
+                // Put inside a minute after the parent was made, a minute later for each place down, so the
+                // order by when each went in (`itemChildrenHeldBy`) is the order seeded.
+                params: [accountId, itemId, inside.itemId, position, new Date(Date.parse(madeAt) + (position + 1) * 60_000).toISOString(), itemId, accountId, inside.itemId, accountId, itemId, inside.itemId],
               });
             });
           });
@@ -7523,7 +7577,7 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
     }
   });
 
-  return { statements, files };
+  return { statements: statements.map(replayTolerantWhereItWritesNewerShape), files };
 
   /**
    * The boxes, cards and links of a Workspace's whiteboards, after every Item
@@ -7667,8 +7721,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
         descriptionOf(whole),
         item.note ? noteType : taskType,
         item.priority ?? null,
-        // A wait gives its due date, counted from the day it is written.
-        item.waiting ? dateIn(item.waiting.days) : item.due === undefined ? null : dateIn(item.due),
+        // A wait gives its due date, counted from the day it started (`applyWaitForReply`): the day before this one.
+        item.waiting ? dateIn(item.waiting.days - WAITING_FOR_DAYS) : item.due === undefined ? null : dateIn(item.due),
         startedAt,
         suggestion?.panelId ?? null,
         accountId,
@@ -7788,8 +7842,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
 
     if (item.finished !== undefined) change('completed_at', hoursBefore(item.finished * 24 + 1));
     if (item.waiting) {
-      // Waiting since the day before, and the due date the wait gave is the person's own.
-      const since = hoursBefore(WAITING_FOR_DAYS * 24 - 22);
+      // Waiting since the day before at noon, and the due date the wait gave is the person's own.
+      const since = hoursBefore(WAITING_FOR_DAYS * 24 - 12);
       change('waiting_since', since);
       change('due_date_set_at', since);
       change('due_date_chosen_at', since);

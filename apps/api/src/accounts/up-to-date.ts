@@ -21,6 +21,15 @@
 export interface Statement {
   readonly sql: string;
   readonly params?: readonly unknown[];
+  /**
+   * That a restore replaying this change over a backup's older shape skips the
+   * statement where it fails (`runStep`'s `replaying`), because a column or
+   * table it names may not exist yet at that shape. Only the guest demo seed
+   * sets it, on what it writes into tables and columns added after it was
+   * first written: a replay's rows are emptied straight after, so nothing is
+   * lost, and every other way a change is applied still fails loudly.
+   */
+  readonly replayTolerant?: true;
 }
 
 /**

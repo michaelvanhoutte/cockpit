@@ -114,11 +114,12 @@ describe('Accounts', () => {
       expect(filings).toEqual([]);
     });
 
-    it('holds an Item Waiting for reply, due the days the wait gives counted from the day it was written', async () => {
+    it('holds an Item Waiting for reply since the day before, due the days the wait gives counted from that day', async () => {
       const waiting = itemTitled(await snapshotOfTheFixture(), 'Ask Sam for the quote');
 
       expect(isWaiting(waiting)).toBe(true);
-      expect(waiting.dueDate).toBe('2026-10-10');
+      expect(waiting.waitingSince!.slice(0, 10)).toBe('2026-10-06');
+      expect(waiting.dueDate).toBe('2026-10-09');
       expect(waiting.completedAt).toBeNull();
       expect(Date.parse(waiting.waitingSince!)).toBeLessThan(Date.parse(`${CAPABILITIES_DAY}T00:00:00.000Z`));
       expect(Date.parse(waiting.waitingSince!)).toBeGreaterThan(Date.parse(waiting.createdAt));

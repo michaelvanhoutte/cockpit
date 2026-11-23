@@ -706,7 +706,81 @@ describe('Accounts', () => {
         edit: (demo) => {
           Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly', next: -1 } });
         },
-        says: 'repeats on a day that is not 0 to 366 days',
+        says: 'repeats on a day that is not 1 to 366 days',
+      },
+      {
+        why: 'a repeating Item comes back on the day it is written, which would add a second copy straight after the reset',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly', next: 0 } });
+        },
+        says: 'repeats on a day that is not 1 to 366 days',
+      },
+      {
+        why: 'an Inbox Item suggests a whiteboard, which nothing can be filed on',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { suggest: { panel: 'Ideas', why: 'x' } });
+        },
+        says: 'suggests "Ideas"',
+      },
+      {
+        why: 'an Inbox Item holds Items inside it',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { inside: [{ title: 'Inner' }] });
+        },
+        says: 'holds nothing inside an Item',
+      },
+      {
+        why: 'an Inbox Item has a story',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { story: 'x', inside: [{ title: 'Inner' }] });
+        },
+        says: 'no story',
+      },
+      {
+        why: 'an Inbox Item repeats',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { repeats: { frequency: 'daily', next: 1 } });
+        },
+        says: 'no repeat',
+      },
+      {
+        why: 'a stage name has spaces around it, which the app trims',
+        edit: (demo) => {
+          (panelsOfStudio(demo).find((one) => 'stages' in one) as { stages: string[] }).stages[0] = ' Building';
+        },
+        says: 'are not each a name the app reads',
+      },
+      {
+        why: 'a stage name runs past the longest the app takes',
+        edit: (demo) => {
+          (panelsOfStudio(demo).find((one) => 'stages' in one) as { stages: string[] }).stages.push('x'.repeat(41));
+        },
+        says: 'are not each a name the app reads',
+      },
+      {
+        why: 'a box label has spaces around it',
+        edit: (demo) => board(demo).boxes.push({ label: ' Soon ', x: 0, y: 0, w: 10, h: 10 }),
+        says: 'a box whose label the app cannot read',
+      },
+      {
+        why: 'a box is drawn off the board',
+        edit: (demo) => board(demo).boxes.push({ label: 'Far', x: 5_000_000, y: 0, w: 10, h: 10 }),
+        says: 'no size or place the app can draw',
+      },
+      {
+        why: 'a card is placed off the board',
+        edit: (demo) => board(demo).cards.push({ item: 'Write the brief', x: 0, y: -5_000_000 }),
+        says: 'no place the app can draw',
+      },
+      {
+        why: 'a link has a label longer than the app takes',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Plan the launch', kind: 'related', label: 'x'.repeat(201) }),
+        says: 'a label the app cannot read',
+      },
+      {
+        why: 'a link joins an Item that has no card on the board that draws it',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Write the brief', kind: 'related' }),
+        says: 'has no card for "Write the brief"',
       },
       {
         why: 'a section has no heading',
@@ -762,6 +836,29 @@ describe('Accounts', () => {
         expect([...file.bytes.slice(0, 4)]).toEqual([137, 80, 78, 71]);
         expect([...file.thumbnail.slice(0, 4)]).toEqual([137, 80, 78, 71]);
       }
+    });
+
+    it('puts the Items inside a parent in the order seeded, each after the parent was made', () => {
+      const plan = guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, CAPABILITIES);
+      const parent = itemsWritten(plan.statements).find((one) => one.title === 'Plan the launch')!;
+      const rows = plan.statements.filter((one) => one.sql.includes('INSERT INTO item_children '));
+
+      expect(rows.map((one) => one.params![3])).toEqual([0, 1]);
+      const putInside = rows.map((one) => Date.parse(String(one.params![4])));
+      expect(putInside[0]!).toBeGreaterThan(Date.parse(parent.createdAt));
+      expect(putInside[1]!).toBeGreaterThan(putInside[0]!);
+    });
+
+    it('flags what it writes into newer tables and columns, so a restore’s replay over an older shape can skip it', () => {
+      const flagged = guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, CAPABILITIES).statements.filter((one) => one.replayTolerant);
+      const tables = ['stage_lists', 'board_boxes', 'board_cards', 'line_kinds', 'item_links', 'item_children', 'series ', 'series_panels', 'attachments'];
+
+      for (const table of tables) expect(flagged.some((one) => one.sql.includes(`INTO ${table}`)), table).toBe(true);
+      expect(flagged.some((one) => one.sql.includes('SET stage_list_id'))).toBe(true);
+      expect(flagged.some((one) => one.sql.includes("SET kind = 'whiteboard'"))).toBe(true);
+      expect(flagged.some((one) => one.sql.startsWith('UPDATE items SET'))).toBe(true);
+      // And not what an older shape reads: the Workspaces, Panels and Items themselves.
+      expect(flagged.some((one) => /INSERT INTO (workspaces|panels|items) /u.test(one.sql))).toBe(false);
     });
 
     it('ships a picture with the demonstration a guest opens on, so a reset has a file to copy', () => {

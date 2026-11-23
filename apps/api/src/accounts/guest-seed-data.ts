@@ -91,9 +91,10 @@ export interface SeedItem {
    */
   readonly sections?: readonly { readonly heading: string; readonly body: string }[];
   /**
-   * That this Item is Waiting for reply, due this many days after the day it is
-   * written (`wait_for_reply`'s own reckoning): started waiting the day before,
-   * and open.
+   * That this Item is Waiting for reply, and open: it started waiting the day
+   * before the day it is written, and is due `days` after the day it started
+   * (`applyWaitForReply`'s own reckoning), so `days: 3` is due two days after the
+   * day it is written.
    */
   readonly waiting?: { readonly days: number };
   /** Days before the day it is written that it was finished, which makes it Done. At least 1: the reset runs after the day began. */
@@ -101,7 +102,7 @@ export interface SeedItem {
   /**
    * That this Item is the one occurrence of a repeating Item that exists: it
    * names a series made from its own title, description and priority, filed on
-   * the Panel it is, which comes back `next` days after the day it is written.
+   * the Panel it is, which comes back `next` days after the day it is written (1 or more: the account's alarm brings back a series due the day it is written, a second copy straight after the reset).
    */
   readonly repeats?: { readonly frequency: RepeatFrequency; readonly next: number; readonly dueAfter?: number };
   /**
