@@ -1242,25 +1242,42 @@ export async function dragItemOnto(
 }
 
 /**
+ * A panel's button in the Move to picker, under the heading of the dashboard
+ * it is on. Scoped because every dashboard arrives with a `Panel 1`, so another
+ * walk's dashboard on the same stack makes the bare name match twice.
+ */
+export function panelInPicker(picker: Locator, dashboard: string, panel: string): Locator {
+  const named = new RegExp(`^${dashboard.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(?:this dashboard)?$`);
+  return picker
+    .locator('section')
+    .filter({ has: picker.page().getByRole('heading', { name: named }) })
+    .getByRole('button', { name: panel, exact: true });
+}
+
+/**
  * Files a captured item onto a panel, or back to the Inbox, through the
  * item's own menu - the one way there is on a phone, and used by every walk
  * that needs an item somewhere without meaning to prove the drag itself.
  *
  * The Inbox target says what it holds beside its name, so it is reached by a
- * pattern where a panel is reached by its exact title.
+ * pattern where a panel is reached by its exact title. `on` names the panel's
+ * dashboard, which a name every dashboard has (`Panel 1`) needs.
  */
 export async function fileOnto(
   page: Page,
   title: string,
   target: string | RegExp,
   isMobile: boolean,
+  { on }: { on?: string } = {},
 ): Promise<void> {
   await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
   const picker = page.getByRole('dialog');
   await expect(picker).toBeVisible();
   await press(
-    picker.getByRole('button', { name: target, ...(typeof target === 'string' ? { exact: true } : {}) }),
+    on && typeof target === 'string'
+      ? panelInPicker(picker, on, target)
+      : picker.getByRole('button', { name: target, ...(typeof target === 'string' ? { exact: true } : {}) }),
     isMobile,
   );
   await expect(picker).toHaveCount(0);

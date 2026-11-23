@@ -17,6 +17,7 @@ import {
   itemsOn,
   openDashboard,
   openFirstWorkspace,
+  panelInPicker,
   press,
   saveTheItem,
   setFormDueDate,
@@ -1712,7 +1713,7 @@ test.describe('Item editing', () => {
         await expect(filing).toBeVisible();
         const filed = answeredTo('move_item_to_panel');
         await page.keyboard.press('m');
-        await page.getByRole('dialog', { name: /^Move / }).getByRole('button', { name: 'Panel 1', exact: true }).click();
+        await panelInPicker(page.getByRole('dialog', { name: /^Move / }), 'Dashboard 1', 'Panel 1').click();
         await filed;
         await expect(filing).toHaveCount(0);
         await expect(page.getByRole('region', { name: 'Panel 1' }).getByText(captured)).toBeVisible();

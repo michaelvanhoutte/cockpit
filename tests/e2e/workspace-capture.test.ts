@@ -18,7 +18,7 @@ import {
   uniqueTitle,
 } from './support/app';
 import type { Page } from '@playwright/test';
-import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
+import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel, putBackWorkspace } from './support/arrange';
 
 /**
  * F3, because the whole of this rule is one item being in two workspaces at
@@ -408,6 +408,8 @@ test.describe('Capture', () => {
       expect(Math.max(...withDots.map((one) => one.width)) - Math.min(...withDots.map((one) => one.width))).toBeLessThanOrEqual(1);
       expect(withDots.map((one) => [one.dotBeforeName, one.sameLine, one.inside])).toEqual(withDots.map(() => [true, true, true]));
       await expectNoSidewaysScroll(page);
+      // Put back for every walk after this one on the stack.
+      await putBackWorkspace(page, workspace.name);
     });
   });
 });

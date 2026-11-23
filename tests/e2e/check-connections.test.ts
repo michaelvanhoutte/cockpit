@@ -11,7 +11,7 @@ import {
   test,
   uniqueTitle,
 } from "./support/app";
-import { giveAWorkspace } from "./support/arrange";
+import { giveAWorkspace, putBackWorkspace } from "./support/arrange";
 
 const root = resolve(__dirname, "..", "..");
 /** The stub the stack runs, which stands in for Gmail's mailbox as well as for Google's sign-in. */
@@ -68,6 +68,8 @@ test.describe("Connector management", () => {
 
       await expect(itemRow(page, subject)).toBeVisible();
       await expect(page.getByText("Checked 1 connection · 1 new")).toBeVisible();
+      // Put back for every walk after this one on the stack.
+      await putBackWorkspace(page, workspace);
     });
   });
 });

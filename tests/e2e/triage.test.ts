@@ -90,7 +90,7 @@ test.describe('Triage', () => {
         await expect(itemRow(page, thought).getByRole('button', { name: 'Mark done' })).toHaveCount(0);
       }
 
-      await fileOnto(page, thought, 'Panel 1', isMobile);
+      await fileOnto(page, thought, 'Panel 1', isMobile, { on: 'Dashboard 1' });
       if (isMobile) await openDashboard(page, 'Dashboard 1', isMobile);
       await expect(itemRow(page, thought)).toBeVisible();
       const mark = itemRow(page, thought).getByRole('button', { name: 'Mark done' });
