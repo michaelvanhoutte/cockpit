@@ -1665,6 +1665,51 @@ describe('Panels', () => {
     });
   });
 
+  describe('the Notes tab says where New section goes in the description of an Item on a panel ("Description notebook: today\u2019s notes need a heading typed by hand", issue 1959)', () => {
+    it('opens on At the bottom for a Panel never set, and on At the top for one set to top', async () => {
+      const never = showBoard();
+      const bottom = await openSettings(never.user, 'Project Falcon', 'Notes');
+      expect(within(bottom).getByRole('radio', { name: 'At the bottom' })).toBeChecked();
+      never.unmount();
+
+      const { user } = showBoard({ panels: [{ ...aPanel('falcon', 'Project Falcon'), newSectionsAt: 'top' as const }] });
+      const top = await openSettings(user, 'Project Falcon', 'Notes');
+
+      expect(within(top).getByRole('radio', { name: 'At the top' })).toBeChecked();
+    });
+
+    it('sends top when it is chosen, and only that', async () => {
+      const { mutate, user } = showBoard();
+      const form = await openSettings(user, 'Project Falcon', 'Notes');
+
+      await user.click(within(form).getByRole('radio', { name: 'At the top' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      const [asked] = mutate.mock.calls[0]!;
+      expect(asked.name).toBe('set_panel_settings');
+      expect(asked.payload).toEqual(expect.objectContaining({ panelId: 'falcon', newSectionsAt: 'top' }));
+      expect(asked.payload).not.toHaveProperty('name');
+    });
+
+    it('sends null when a Panel set to top is set back to the bottom', async () => {
+      const { mutate, user } = showBoard({ panels: [{ ...aPanel('falcon', 'Project Falcon'), newSectionsAt: 'top' as const }] });
+      const form = await openSettings(user, 'Project Falcon', 'Notes');
+
+      await user.click(within(form).getByRole('radio', { name: 'At the bottom' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(mutate.mock.calls[0]![0].payload).toEqual(expect.objectContaining({ newSectionsAt: null }));
+    });
+
+    it('is not offered on a filter, which holds no Item to add notes to', async () => {
+      const { user } = showBoard({ panels: [aFilter('due', 'What matters')] });
+
+      await openSettings(user, 'What matters');
+
+      expect(screen.queryByRole('tab', { name: 'Notes' })).toBeNull();
+    });
+  });
+
   describe('the How it looks section offers one list or columns, opening on what the Panel holds', () => {
     /** The well of every Panel is 1532 wide, which jsdom would otherwise report as nothing. */
     let width: PropertyDescriptor | undefined;
@@ -1767,7 +1812,7 @@ describe('Panels', () => {
         situation: 'a panel of items',
         panel: aPanel('falcon', 'Project Falcon'),
         says: 'A panel of items: it holds what you file onto it.',
-        tabs: ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox'],
+        tabs: ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox', 'Notes'],
       },
       {
         situation: 'a filter',
@@ -1826,11 +1871,11 @@ describe('Panels', () => {
       expect(tab('Sort')).toHaveAttribute('aria-selected', 'true');
       expect(within(form).getByRole('tabpanel', { name: 'Sort' })).toBeVisible();
       await user.keyboard('{End}');
-      expect(tab('Inbox')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Notes')).toHaveAttribute('aria-selected', 'true');
       await user.keyboard('{ArrowRight}');
       expect(tab('How it looks')).toHaveAttribute('aria-selected', 'true');
       await user.keyboard('{ArrowLeft}');
-      expect(tab('Inbox')).toHaveFocus();
+      expect(tab('Notes')).toHaveFocus();
       await user.keyboard('{Home}');
       expect(tab('How it looks')).toHaveFocus();
     });

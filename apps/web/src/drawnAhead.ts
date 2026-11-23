@@ -209,8 +209,8 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     case 'add_panel':
       return panelAdded(snapshot, change.payload);
     case 'set_panel_settings': {
-      const { name, neverPropose, columns, view } = change.payload;
-      const set = { name, neverPropose, columns, view };
+      const { name, neverPropose, columns, view, newSectionsAt } = change.payload;
+      const set = { name, neverPropose, columns, view, newSectionsAt };
       return onPanel(snapshot, change.payload, Object.fromEntries(Object.entries(set).filter(([, value]) => value !== undefined)));
     }
     case 'set_panel_filter':

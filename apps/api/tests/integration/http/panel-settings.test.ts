@@ -222,6 +222,82 @@ describe('Panels', () => {
     });
   });
 
+  describe('a Panel keeps where New section goes in its Items’ descriptions, the same on every device ("Description notebook: today’s notes need a heading typed by hand", issue 1959)', () => {
+    it('reads back top once set, then the bottom once set back', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+
+      expect((await settings(panelId, { newSectionsAt: 'top' })).status).toBe(200);
+      expect((await panelNow(panelId)).newSectionsAt).toBe('top');
+
+      expect((await settings(panelId, { newSectionsAt: 'bottom' })).status).toBe(200);
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+    });
+
+    it('leaves it as it was when a save from an older tab does not carry it', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      expect((await settings(panelId, { newSectionsAt: 'top' })).status).toBe(200);
+
+      expect((await settings(panelId, { name: 'Interviews 2026' })).status).toBe(200);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Interviews 2026', newSectionsAt: 'top' });
+    });
+
+    it('refuses a place that is neither top nor bottom, and writes nothing', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+
+      expect((await settings(panelId, { newSectionsAt: 'middle' })).status).toBe(400);
+      expect((await settings(panelId, { name: 'Renamed', newSectionsAt: 'middle' })).status).toBe(400);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Interviews', newSectionsAt: null });
+    });
+
+    it('reads a stored place this release has never heard of as the bottom', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET new_sections_at = ? WHERE id = ?', 'sideways', panelId));
+
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+    });
+  });
+
+  describe('a Panel keeps where New section goes in its Items’ descriptions, the same on every device ("Description notebook: today’s notes need a heading typed by hand", issue 1959)', () => {
+    it('reads back top once set, then the bottom once set back', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+
+      expect((await settings(panelId, { newSectionsAt: 'top' })).status).toBe(200);
+      expect((await panelNow(panelId)).newSectionsAt).toBe('top');
+
+      expect((await settings(panelId, { newSectionsAt: 'bottom' })).status).toBe(200);
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+    });
+
+    it('leaves it as it was when a save from an older tab does not carry it', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      expect((await settings(panelId, { newSectionsAt: 'top' })).status).toBe(200);
+
+      expect((await settings(panelId, { name: 'Interviews 2026' })).status).toBe(200);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Interviews 2026', newSectionsAt: 'top' });
+    });
+
+    it('refuses a place that is neither top nor bottom, and writes nothing', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+
+      expect((await settings(panelId, { newSectionsAt: 'middle' })).status).toBe(400);
+      expect((await settings(panelId, { name: 'Renamed', newSectionsAt: 'middle' })).status).toBe(400);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Interviews', newSectionsAt: null });
+    });
+
+    it('reads a stored place this release has never heard of as the bottom', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET new_sections_at = ? WHERE id = ?', 'sideways', panelId));
+
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+    });
+  });
+
   describe('the column choice is written with the rest of the form, or not at all', () => {
     it('leaves the columns as they were when the name is already taken', async () => {
       const dashboardId = await aDashboard();

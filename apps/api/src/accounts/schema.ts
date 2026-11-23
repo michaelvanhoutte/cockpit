@@ -553,6 +553,15 @@ export const panels = sqliteTable(
      * Read with the Panel row and never filtered on, so no index.
      */
     view: text('view'),
+    /**
+     * Where *New section* puts its heading in the description of an Item whose
+     * first Panel this is, `top`, and NULL for the bottom ("Description
+     * notebook: today's notes need a heading typed by hand", issue 1959).
+     * **No CHECK**, for the reason `view` has none: `set_panel_settings`' schema
+     * is the one writer, and a value this release cannot read is the bottom.
+     * Read with the Panel row and never filtered on, so no index.
+     */
+    newSectionsAt: text('new_sections_at'),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
   },

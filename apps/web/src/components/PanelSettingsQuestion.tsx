@@ -30,6 +30,8 @@ export interface PanelSettingsChanges {
   sort?: PanelSort | null;
   /** Its colour, or null for None. Sent as a change of its own. */
   colour?: Swatch | null;
+  /** Where *New section* goes in the description of an Item on it: `top`, or null for the bottom. */
+  newSectionsAt?: 'top' | null;
 }
 
 /** The widths offered, each with the kind of title it suits. */
@@ -39,7 +41,7 @@ const COLUMN_CHOICES: readonly { value: PanelColumns; label: string; suits: stri
   { value: 'wide', label: 'Wide', suits: 'long titles' },
 ];
 
-type TabKey = 'look' | 'sort' | 'colour' | 'stages' | 'inbox';
+type TabKey = 'look' | 'sort' | 'colour' | 'stages' | 'inbox' | 'notes';
 
 const TAB_LABELS: Record<TabKey, string> = {
   look: 'How it looks',
@@ -47,13 +49,14 @@ const TAB_LABELS: Record<TabKey, string> = {
   colour: 'Colour',
   stages: 'Stages',
   inbox: 'Inbox',
+  notes: 'Notes',
 };
 
 /** The groups this kind of Panel has, in the order the tabs are drawn. */
 function tabsOf(panel: Panel): TabKey[] {
   // A whiteboard, or a kind a later release made, has nothing here but its colour.
   if (!panelHoldsRows(panel)) return ['colour'];
-  return ['look', 'sort', 'colour', 'stages', ...(panelTakesItems(panel) ? (['inbox'] as const) : [])];
+  return ['look', 'sort', 'colour', 'stages', ...(panelTakesItems(panel) ? (['inbox', 'notes'] as const) : [])];
 }
 
 /** Which kind of Panel this is, said in a line under the title. */
@@ -122,6 +125,8 @@ function PanelSettingsQuestion({
   const [sort, setSort] = useState(sortOpened);
   const [colourOpened] = useState<Swatch | null>(panel.colour ?? null);
   const [colour, setColour] = useState(colourOpened);
+  const [newSectionsAtOpened] = useState<'top' | 'bottom'>(panel.newSectionsAt === 'top' ? 'top' : 'bottom');
+  const [newSectionsAt, setNewSectionsAt] = useState(newSectionsAtOpened);
   const tabs = tabsOf(panel);
   const [shown, setShown] = useState<TabKey>(tabs[0]!);
   const tabButtons = useRef(new Map<TabKey, HTMLButtonElement>());
@@ -156,6 +161,7 @@ function PanelSettingsQuestion({
     if (stagesNow) changes.stages = stagesNow;
     if (sortEdited) changes.sort = sortOfState(sort);
     if (colour !== colourOpened) changes.colour = colour;
+    if (items && newSectionsAt !== newSectionsAtOpened) changes.newSectionsAt = newSectionsAt === 'top' ? 'top' : null;
     if (Object.keys(changes).length === 0) onCancel();
     else onSave(changes);
   };
@@ -258,6 +264,27 @@ function PanelSettingsQuestion({
         label={`Suggest ${trimmed || panel.name} for new items in the Inbox`}
         hint="Untick for a panel you file into alongside another, like a Next up, so it doesn't attract everything."
       />
+    ),
+    notes: (
+      <fieldset className="flex flex-col gap-2.5">
+        <legend className="pb-2.5 text-ink-soft">New sections go</legend>
+        <Choice
+          type="radio"
+          name={`${ids}-new-sections`}
+          checked={newSectionsAt === 'top'}
+          onChange={() => setNewSectionsAt('top')}
+          label="At the top"
+          hint="Newest first, as meeting notes are read"
+        />
+        <Choice
+          type="radio"
+          name={`${ids}-new-sections`}
+          checked={newSectionsAt === 'bottom'}
+          onChange={() => setNewSectionsAt('bottom')}
+          label="At the bottom"
+          hint="Oldest first, the way a page fills"
+        />
+      </fieldset>
     ),
   };
 

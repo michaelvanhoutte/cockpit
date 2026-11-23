@@ -11,6 +11,7 @@ import {
   panelFilterFrom,
   panelColumnsSchema,
   panelViewSchema,
+  panelNewSectionsAtSchema,
   panelGathers,
   panelTakesItems,
   panelSortFrom,
@@ -364,6 +365,8 @@ const panelColumns = {
   stageListId: panels.stageListId,
   // Whether it is drawn as a list or a board, or null for a list.
   view: panels.view,
+  // Where New section goes in an Item's description, or null for the bottom.
+  newSectionsAt: panels.newSectionsAt,
 };
 
 /**
@@ -377,7 +380,7 @@ const panelColumns = {
  * `text` never reaches here (`panelIsLive`).
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
+  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, ...rest } = row;
   // Only a Filter has conditions to read.
   const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   const sort = panelSortFrom(sortCriteria);
@@ -387,17 +390,20 @@ function panelAsRead(row: PanelRowRead): Panel {
   const colour = swatchSchema.safeParse(storedColour).data ?? null;
   // And a view it cannot read is the list ("Board view: a Panel can only be a list", issue 1896).
   const view = panelViewSchema.safeParse(storedView).data ?? null;
-  return { ...rest, filter, sort, columns, colour, view };
+  // And a place it cannot read is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959).
+  const newSectionsAt = panelNewSectionsAtSchema.safeParse(storedNewSectionsAt).data ?? null;
+  return { ...rest, filter, sort, columns, colour, view, newSectionsAt };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt'> & {
   kind: StoredPanelKind;
   filterConditions: string | null;
   sortCriteria: string | null;
   columns: string | null;
   colour: string | null;
   view: string | null;
+  newSectionsAt: string | null;
 };
 
 /**

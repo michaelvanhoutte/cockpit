@@ -45,7 +45,8 @@ import { changes } from '../api/changes';
 import { readAfterOwnChange } from '../api/snapshotReads';
 import { refuseWhileOffline } from '../offline';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { addedLabel, dateTimeLabel } from '../dateFormat';
+import { addedLabel, dateTimeLabel, momentDateLabel } from '../dateFormat';
+import { newSectionPlace } from '../itemPanels';
 import { useSendCommand, whyNotDone } from '../api/queries';
 import { useWorkspaces } from '../api/useWorkspaces';
 import { useSnapshotWithFinishedItems } from '../api/finishedItems';
@@ -2444,6 +2445,7 @@ function TheForm({
                           uploadImage={uploadImage}
                           editable={!saving}
                           onAPage={onAPage}
+                          newSection={{ place: newSectionPlace(onPanels.shown, data?.panels ?? []), heading: () => momentDateLabel(new Date()) }}
                         />
                       </div>
 

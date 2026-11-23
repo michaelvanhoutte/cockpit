@@ -17,6 +17,7 @@ import {
   itemsOn,
   openDashboard,
   openFirstWorkspace,
+  openPanelSettings,
   panelInPicker,
   press,
   saveTheItem,
@@ -553,6 +554,51 @@ test.describe('Item editing', () => {
       const readings = [...new Set([before, after].map((at) => inBrussels.format(at)))];
       const created = form(page).getByRole('tabpanel').locator('div', { hasText: /^Created/ }).locator('dd');
       await expect(created).toHaveText(new RegExp(`^(?:${readings.map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`));
+    });
+  });
+
+  /**
+   * F3, because the pure choice of place and the editor's insertion are proved
+   * in apps/web/tests/unit/itemPanels.test.ts and
+   * apps/web/tests/unit/description/RichDescription.test.tsx, and what the
+   * Panel keeps in apps/api/tests/integration/http/panel-settings.test.ts. None
+   * of them can say that the Notes tab, the form's button and the saved
+   * description meet in a real browser ("Description notebook: today's notes
+   * need a heading typed by hand", issue 1959).
+   */
+  test.describe('New section adds today’s dated heading where the Item’s first Panel says', () => {
+    test.use({ timezoneId: 'Europe/Brussels', locale: 'nl-BE' });
+
+    test('Interviews set to top on its Notes tab: New section, type, Save and reopen shows the dated section first, with the text', async ({
+      page,
+      isMobile,
+    }) => {
+      const dashboardName = uniqueTitle('Hiring');
+      const northwind = uniqueTitle('Northwind Labs');
+      await signIn(page, ADA, isMobile);
+      const board = await giveAnEmptyDashboard(page, dashboardName, ['Interviews']);
+      await giveToAPanel(page, board.panels[0]!, [northwind]);
+      await page.reload();
+      await openDashboard(page, dashboardName, isMobile);
+
+      const settings = await openPanelSettings(page, 'Interviews', isMobile, 'Notes');
+      await press(settings.getByRole('radio', { name: 'At the top' }), isMobile);
+      await press(settings.getByRole('button', { name: 'Save' }), isMobile);
+      await expect(page.getByRole('dialog', { name: 'Panel settings' })).toHaveCount(0);
+
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await descriptionBox(page).fill('Earlier notes');
+      await expect(form(page).getByText('at the top')).toBeVisible();
+      await press(form(page).getByRole('button', { name: '+ New section' }), isMobile);
+      await page.keyboard.type('Call with Dana');
+      await saveTheItem(page, isMobile);
+
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      const today = new Intl.DateTimeFormat('en-BE', { dateStyle: 'medium', timeZone: 'Europe/Brussels' }).format(new Date()); // clock-ok: the heading is dated by the device's own day
+      await expect(descriptionBox(page).getByRole('heading', { level: 2 })).toHaveText(today);
+      await expect(descriptionBox(page)).toHaveText(`${today}Call with DanaEarlier notes`);
     });
   });
 

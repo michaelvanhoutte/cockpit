@@ -1701,6 +1701,8 @@ export function runCommand<N extends CommandName>(
             ...(cmd.columns !== undefined ? { columns: cmd.columns } : {}),
             // Null is the list; stored as null rather than the word, so a Panel switched back is as it began.
             ...(cmd.view !== undefined ? { view: cmd.view === 'board' ? 'board' : null } : {}),
+            // Null is the bottom; stored as null rather than the word, like `view`.
+            ...(cmd.newSectionsAt !== undefined ? { newSectionsAt: cmd.newSectionsAt === 'top' ? 'top' : null } : {}),
           })
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
           .run();
