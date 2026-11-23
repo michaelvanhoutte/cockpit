@@ -397,6 +397,30 @@ describe('Panels', () => {
       expect(await save()).toEqual({ name: 'Job search 2' });
     });
 
+    it('a step dragged over an ending is not accepted there, and moves nothing in either column', () => {
+      const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
+      const withEndings: StageList = {
+        ...JOBS_LIST,
+        endings: [
+          { id: 'en-rejected', name: 'Rejected', deleted: false },
+          { id: 'en-withdrew', name: 'Withdrew', deleted: false },
+        ],
+      };
+      const { stageNames } = ask(own, [own], [withEndings]);
+      const held = new Map<string, string>();
+      const dataTransfer = { effectAllowed: '', setData: (type: string, value: string) => held.set(type, value), get types() { return [...held.keys()]; } };
+      const handle = screen.getByRole('button', { name: 'Move Interview' });
+      fireEvent(handle, Object.assign(createEvent.dragStart(handle), { dataTransfer }));
+      const ending = screen.getByRole('textbox', { name: 'Ending 1' }).closest('li')!;
+
+      const accepted = !fireEvent.dragOver(ending, { dataTransfer });
+      fireEvent.drop(ending, { dataTransfer });
+
+      expect(accepted).toBe(false);
+      expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview']);
+      expect(screen.getAllByRole('textbox', { name: /^Ending \d$/ }).map((box) => (box as HTMLInputElement).value)).toEqual(['Rejected', 'Withdrew']);
+    });
+
     it('a drop with no stage in the air, after a drag that was let go elsewhere, moves nothing', () => {
       const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
       const { stageNames } = ask(own, [own]);

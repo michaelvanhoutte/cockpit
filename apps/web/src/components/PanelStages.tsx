@@ -358,7 +358,7 @@ function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; r
         {stages.map((stage, at) => (
           <li
             key={stage.id}
-            onDragOver={(event) => event.preventDefault()}
+            onDragOver={(event) => event.dataTransfer.types.includes(dragType) && event.preventDefault()}
             onDrop={(event) => drop(event, at)}
             className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1"
           >
