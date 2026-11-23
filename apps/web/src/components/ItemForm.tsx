@@ -2514,6 +2514,17 @@ function TheForm({
                           uploadImage={uploadImage}
                           editable={!saving}
                           onAPage={onAPage}
+                          expandable={
+                            onAPage || docked
+                              ? undefined
+                              : {
+                                  title: draft.title,
+                                  status:
+                                    draft.status === 'in_progress' && draft.stage
+                                      ? (stageNamed(draft.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
+                                      : STATUS_LABELS[draft.status],
+                                }
+                          }
                           newSection={{ place: newSectionPlace(onPanels.shown, data?.panels ?? []), heading: () => momentDateLabel(new Date()) }}
                         />
                       </div>

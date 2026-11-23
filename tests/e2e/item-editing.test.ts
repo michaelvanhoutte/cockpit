@@ -628,6 +628,97 @@ test.describe('Item editing', () => {
   });
 
   /**
+   * F3, because which heading is current and where a click scrolls to are
+   * drawn positions, which jsdom has none of, and the outline's own choices are
+   * in apps/web/tests/unit/description/outline.test.ts and the state of Expand
+   * in apps/web/tests/unit/components/DescriptionBoxExpand.test.tsx ("Description
+   * notebook: a long description has no room to write and no way to jump
+   * between sections", issue 1960). Its own signed-in user and Dashboard, so no
+   * Item lands on a Panel of the starting workspace.
+   */
+  test.describe('a long description is jumped around by its Sections outline, and Expand gives it the window', () => {
+    const FILLER = Array.from({ length: 30 }, (_, line) => `Notes line ${line}`).join('\n\n');
+    const LONG = [
+      '## 23 Nov 2026',
+      FILLER,
+      '## 21 Nov 2026 · Second interview',
+      FILLER,
+      '## 12 Nov 2026 · Intro call',
+      FILLER,
+      '### Recorded notes (pasted)',
+      FILLER,
+    ].join('\n\n');
+
+    async function aLongDescription(page: Page, isMobile: boolean): Promise<string> {
+      const dashboardName = uniqueTitle('Hiring');
+      const northwind = uniqueTitle('Northwind Labs');
+      await signIn(page, ADA, isMobile);
+      const board = await giveAnEmptyDashboard(page, dashboardName, ['Interviews']);
+      await giveToAPanel(page, board.panels[0]!, [northwind]);
+      await page.reload();
+      await openDashboard(page, dashboardName, isMobile);
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await show(page, 'Source', isMobile);
+      await form(page).getByRole('textbox', { name: 'Description' }).fill(LONG);
+      await show(page, 'Formatted', isMobile);
+      return northwind;
+    }
+    const heading = (page: Page, name: string) => descriptionBox(page).getByRole('heading', { name });
+
+    test('desk: the outline lists the headings, a click scrolls to one and marks it, Expand takes the window and Back to form keeps what was typed for Save', async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'a phone has a Sections menu and no Expand');
+      const northwind = await aLongDescription(page, isMobile);
+
+      const outline = form(page).getByRole('navigation', { name: 'Outline' });
+      await expect(outline.getByRole('button')).toHaveText([
+        '23 Nov 2026',
+        '21 Nov 2026 · Second interview',
+        '12 Nov 2026 · Intro call',
+        'Recorded notes (pasted)',
+      ]);
+      await expect(outline.getByRole('button', { name: '23 Nov 2026' })).toHaveAttribute('aria-current', 'location');
+      await expect(heading(page, '12 Nov 2026 · Intro call')).not.toBeInViewport();
+
+      await outline.getByRole('button', { name: '12 Nov 2026 · Intro call' }).click();
+      await expect(heading(page, '12 Nov 2026 · Intro call')).toBeInViewport();
+      await expect(outline.getByRole('button', { name: '12 Nov 2026 · Intro call' })).toHaveAttribute('aria-current', 'location');
+
+      await form(page).getByRole('button', { name: 'Expand description' }).click();
+      const window = page.getByRole('dialog', { name: 'Notebook' });
+      await expect(window).toBeVisible();
+      await expect(window.getByText(northwind)).toBeVisible();
+      await expect(window.getByRole('navigation', { name: 'Outline' }).getByRole('button')).toHaveCount(4);
+      await expect(window.getByRole('button', { name: '+ New section' })).toBeVisible();
+      await window.getByRole('button', { name: '+ New section' }).click();
+      await page.keyboard.type('Typed while expanded');
+      await window.getByRole('button', { name: /Back to form/ }).click();
+      await expect(window).toHaveCount(0);
+
+      await expect(descriptionBox(page)).toContainText('Typed while expanded');
+      await saveTheItem(page, isMobile);
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await expect(descriptionBox(page)).toContainText('Typed while expanded');
+    });
+
+    test('phone: the Sections menu above the text scrolls to the heading chosen, and there is no Expand', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk has the outline column');
+      await aLongDescription(page, isMobile);
+
+      await expect(form(page).getByRole('button', { name: 'Expand description' })).toHaveCount(0);
+      await expect(heading(page, '12 Nov 2026 · Intro call')).not.toBeInViewport();
+      await press(form(page).getByRole('button', { name: /^Sections/ }), isMobile);
+      await press(form(page).getByRole('button', { name: '12 Nov 2026 · Intro call' }), isMobile);
+
+      await expect(heading(page, '12 Nov 2026 · Intro call')).toBeInViewport();
+    });
+  });
+
+  /**
    * F3, because storing a file, refusing an oversized or disallowed one, and
    * serving it back are proved against a real R2 bucket and a real database
    * in apps/api/tests/integration/http/attachments.test.ts, and what the
