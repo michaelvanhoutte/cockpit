@@ -7,6 +7,9 @@ import {
   type AttachmentsChoice,
   type PriorityChoice,
   isAPeriod,
+  endingChosen,
+  pressEnding,
+  type EndingChoice,
 } from '@cockpit/shared';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useDashboardFilter, closeEveryFilterBar, useFilterBarOpen } from '../dashboardFilter';
@@ -73,7 +76,7 @@ export function DashboardFilterBar(props: {
   /** Whether to offer *Done*: a dashboard does not, since a finished item is on no dashboard. */
   withDone?: boolean;
   /** The endings the *Ending* condition offers, with *Done, no ending*; none where there are no endings to choose from (`endingFilterChoices`). */
-  endings?: { value: string; label: string }[];
+  endings?: EndingChoice[];
 }) {
   const room = useRoomForTheInbox();
   const [, setOpen] = useFilterBarOpen(props.dashboardId);
@@ -144,7 +147,7 @@ function FilterBar({
   dashboardId: string;
   /** Whether to offer *Done*: a dashboard does not, since a finished item is on no dashboard. */
   withDone?: boolean;
-  endings?: { value: string; label: string }[];
+  endings?: EndingChoice[];
 }) {
   const [filter, setFilter] = useDashboardFilter(browserStore(), dashboardId);
   const [open, setOpen] = useFilterBarOpen(dashboardId);
@@ -210,6 +213,26 @@ function FilterBar({
           })}
         </fieldset>
 
+        {withDone && endings.length > 0 && (
+          <fieldset className={group}>
+            <legend className="sr-only">Ending</legend>
+            {endings.map((choice) => {
+              const on = endingChosen(filter.endings, choice);
+              return (
+                <button
+                  key={choice.value}
+                  type="button"
+                  aria-pressed={on}
+                  className={segment(on)}
+                  onClick={() => setFilter({ ...filter, endings: pressEnding(filter.endings, choice) })}
+                >
+                  {choice.label}
+                </button>
+              );
+            })}
+          </fieldset>
+        )}
+
         <fieldset className={group}>
           <legend className="sr-only">Priority</legend>
           {PRIORITIES.map(({ value, label }) => {
@@ -234,34 +257,6 @@ function FilterBar({
             );
           })}
         </fieldset>
-
-        {withDone && endings.length > 0 && (
-          <fieldset className="flex flex-wrap items-center gap-1.5">
-            <legend className="sr-only">Ending</legend>
-            <span className="text-ink-soft" aria-hidden="true">
-              Ending
-            </span>
-            {endings.map(({ value, label }) => {
-              const on = filter.endings.includes(value);
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={on}
-                  className={chip(on)}
-                  onClick={() =>
-                    setFilter({
-                      ...filter,
-                      endings: on ? filter.endings.filter((e) => e !== value) : [...filter.endings, value],
-                    })
-                  }
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </fieldset>
-        )}
 
         <div className="flex items-center gap-1.5">
           <label className="flex items-center gap-1.5">

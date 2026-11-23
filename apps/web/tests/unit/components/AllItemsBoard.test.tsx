@@ -350,6 +350,18 @@ describe('Inbox', () => {
       expect(screen.getByText('No item matches the filter.')).toBeVisible();
     });
 
+    it('keeps a chosen deleted ending on show once no Item holds it, so the filter can be turned off', async () => {
+      const OLD = { id: 'end-old', name: 'Old', deleted: true };
+      held.endings = [REJECTED, OLD];
+      writeDashboardFilter(browserStore(), allItemsFilterId('ws-work'), { ...NO_DASHBOARD_FILTER, endings: [OLD.id] });
+      const user = theTable(items(), { barOpen: true });
+      await screen.findByText('No item matches the filter.');
+
+      expect(endingChip('Old (deleted)')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(endingChip('Old (deleted)'));
+      expect(titleButtons().length).toBeGreaterThan(0);
+    });
+
     it('offers the endings on a phone’s sheet and names the one chosen on its summary line', async () => {
       onAScreen(A_PHONE);
       held.endings = [REJECTED, WITHDREW];

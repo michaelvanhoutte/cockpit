@@ -243,7 +243,7 @@ describe('Panels', () => {
     });
   });
 
-  describe('a connected app reads each finished Item’s ending (issue 1957)', () => {
+  describe('a connected app reads each finished Item’s ending', () => {
     const findAll = async (token: string) => {
       const answer = await mcp(token, 'tools/call', { name: 'find_items', arguments: { include_done: true } });
       expect(answer.status).toBe(200);

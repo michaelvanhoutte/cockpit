@@ -319,7 +319,7 @@ describe('MCP connections', () => {
       expect(said).toContain('Waiting for a reply: no');
     });
 
-    it('says how a finished item ended, none where it ended with none, and nothing for an open one (issue 1957)', () => {
+    it('says how a finished item ended, none where it ended with none, and nothing for an open one', () => {
       expect(told([found({ status: 'done', ending: 'Rejected' })])).toContain('Ending: Rejected\n');
       expect(told([found({ status: 'done', ending: 'Rejected (deleted)' })])).toContain('Ending: Rejected (deleted)');
       expect(told([found({ status: 'done' })])).toContain('Ending: none\n');

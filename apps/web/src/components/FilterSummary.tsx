@@ -12,6 +12,7 @@ import {
   isAPeriod,
 } from '@cockpit/shared';
 import { WINDOW_LABELS } from '../filters';
+import { endingChosen, pressEnding, type EndingChoice } from '@cockpit/shared';
 import { ATTACHMENTS, PRIORITIES, STATUSES } from './DashboardFilterBar';
 
 // The phone's half of the filter, apart from the bar so a desk never fetches it.
@@ -21,10 +22,10 @@ import { ATTACHMENTS, PRIORITIES, STATUSES } from './DashboardFilterBar';
  * Due, Containing, Attachments, Agent running. What the phone's summary line
  * says in place of the bar.
  */
-export function filterPills(filter: DashboardFilter, endings: { value: string; label: string }[] = []): string[] {
+export function filterPills(filter: DashboardFilter, endings: EndingChoice[] = []): string[] {
   const pills: string[] = [];
   for (const { value, label } of STATUSES) if (filter.statuses.includes(value)) pills.push(label);
-  for (const { value, label } of endings) if (filter.endings.includes(value)) pills.push(label);
+  for (const { ids, label } of endings) if (ids.some((id) => filter.endings.includes(id))) pills.push(label);
   for (const { value, label } of PRIORITIES) if (filter.priorities.includes(value)) pills.push(label);
   if (filter.due) {
     const { window, orOverdue } = filter.due;
@@ -75,7 +76,7 @@ export default function FilterSummary({
   panelsHidden?: number;
   dashboardId: string;
   withDone?: boolean;
-  endings?: { value: string; label: string }[];
+  endings?: EndingChoice[];
 }) {
   const [filter, setFilter] = useDashboardFilter(browserStore(), dashboardId);
   // The sheet is "the bar open": the funnel's press and the tab's own state
@@ -210,7 +211,7 @@ function FilterSheet({
   filter: DashboardFilter;
   setFilter: (next: DashboardFilter) => void;
   withDone: boolean;
-  endings: { value: string; label: string }[];
+  endings: EndingChoice[];
   panelsHidden: number;
   filtering: boolean;
   close: () => void;
@@ -301,7 +302,7 @@ function SheetControls({
   filter: DashboardFilter;
   setFilter: (next: DashboardFilter) => void;
   withDone: boolean;
-  endings: { value: string; label: string }[];
+  endings: EndingChoice[];
 }) {
   const row = (label: string, control: React.ReactNode) => (
     <div className="flex items-start gap-3">
@@ -353,14 +354,24 @@ function SheetControls({
         (v) => filter.statuses.includes(v),
         (v) => setFilter({ ...filter, statuses: without(filter.statuses, v) }),
       )}
-      {withDone &&
-        endings.length > 0 &&
-        toggle(
-          'Ending',
-          endings,
-          (v) => filter.endings.includes(v),
-          (v) => setFilter({ ...filter, endings: without(filter.endings, v) }),
-        )}
+      {withDone && endings.length > 0 &&
+          row(
+            'Ending',
+            <fieldset className="flex flex-wrap items-center gap-1.5">
+              <legend className="sr-only">Ending</legend>
+              {endings.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  aria-pressed={endingChosen(filter.endings, choice)}
+                  className={option(endingChosen(filter.endings, choice))}
+                  onClick={() => setFilter({ ...filter, endings: pressEnding(filter.endings, choice) })}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </fieldset>,
+          )}
       {toggle(
         'Priority',
         PRIORITIES,

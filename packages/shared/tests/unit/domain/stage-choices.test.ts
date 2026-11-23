@@ -4,7 +4,9 @@ import {
   closedPillText,
   endingChoicesOf,
   endingIsOffered,
+  endingChosen,
   endingFilterChoices,
+  pressEnding,
   endingNamed,
   sharedStageChoices,
   stageChoicesOf,
@@ -232,14 +234,30 @@ describe('Triage', () => {
 // "Endings: All items and connected apps can't see how an Item ended" (issue 1957).
 describe('Dashboards', () => {
   describe('All items’ Ending filter offers the Workspace’s endings and Done, no ending', () => {
-    it('lists each live ending once, in list order, then Done, no ending', () => {
+    it('lists each live ending in list order, one choice for the endings of one name, then Done, no ending', () => {
       const shared = withEndings('shared', 'Rejected');
       expect(endingFilterChoices([INTERVIEWS, OTHER, shared], [])).toEqual([
-        { value: 'interviews-Rejected', label: 'Rejected' },
-        { value: 'interviews-Withdrew', label: 'Withdrew' },
-        { value: 'other-Shipped', label: 'Shipped' },
-        { value: 'shared-Rejected', label: 'Rejected' },
-        { value: 'none', label: 'Done, no ending' },
+        { value: 'interviews-Rejected', label: 'Rejected', ids: ['interviews-Rejected', 'shared-Rejected'] },
+        { value: 'interviews-Withdrew', label: 'Withdrew', ids: ['interviews-Withdrew'] },
+        { value: 'other-Shipped', label: 'Shipped', ids: ['other-Shipped'] },
+        { value: 'none', label: 'Done, no ending', ids: ['none'] },
+      ]);
+    });
+
+    it('presses and unpresses every ending of one name together', () => {
+      const [rejected] = endingFilterChoices([INTERVIEWS, withEndings('shared', 'Rejected')], []);
+      const on = pressEnding(['interviews-Withdrew'], rejected!);
+      expect(on).toEqual(['interviews-Withdrew', 'interviews-Rejected', 'shared-Rejected']);
+      expect(endingChosen(on, rejected!)).toBe(true);
+      expect(pressEnding(on, rejected!)).toEqual(['interviews-Withdrew']);
+    });
+
+    it('keeps a deleted ending that is already chosen on offer, so the choice can be undone', () => {
+      expect(endingFilterChoices([INTERVIEWS], [], ['interviews-Old']).map((choice) => choice.label)).toEqual([
+        'Rejected',
+        'Withdrew',
+        'Old (deleted)',
+        'Done, no ending',
       ]);
     });
 

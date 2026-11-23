@@ -129,25 +129,42 @@ export function stageNamed(stageId: string | null | undefined, lists: readonly S
   return null;
 }
 
+/** One choice of *All items*' Ending filter: the ending ids it stands for, one when only one list has an ending of that name. */
+export type EndingChoice = { value: string; label: string; ids: string[] };
+
 /**
  * What *All items*' Ending filter offers ("Endings: All items and connected apps can't see how an Item ended", issue 1957):
- * every live ending of the Workspace's lists, a deleted one only while an Item closed with it is held (marked
- * *(deleted)*), and *Done, no ending* last. None at all where no list has an ending, so a Workspace without
+ * every live ending of the Workspace's lists, one choice for the endings of that name across lists, a deleted one only
+ * while an Item closed with it is held or it is already chosen (marked *(deleted)*, so the choice made stays on show
+ * and can be undone), and *Done, no ending* last. None at all where no list has an ending, so a Workspace without
  * endings keeps the filter it has today.
  */
 export function endingFilterChoices(
   lists: readonly StageList[] | undefined,
   items: readonly { endingId?: string | null }[],
-): { value: string; label: string }[] {
-  const held = new Set(items.flatMap((item) => (item.endingId ? [item.endingId] : [])));
-  const seen = new Set<string>();
-  const choices: { value: string; label: string }[] = [];
+  chosen: readonly string[] = [],
+): EndingChoice[] {
+  const kept = new Set([...items.flatMap((item) => (item.endingId ? [item.endingId] : [])), ...chosen]);
+  const choices = new Map<string, EndingChoice>();
   for (const list of lists ?? []) {
     for (const ending of list.endings ?? []) {
-      if (seen.has(ending.id) || (ending.deleted && !held.has(ending.id))) continue;
-      seen.add(ending.id);
-      choices.push({ value: ending.id, label: ending.deleted ? `${ending.name} (deleted)` : ending.name });
+      if (ending.deleted && !kept.has(ending.id)) continue;
+      const label = ending.deleted ? `${ending.name} (deleted)` : ending.name;
+      const choice = choices.get(label);
+      if (!choice) choices.set(label, { value: ending.id, label, ids: [ending.id] });
+      else if (!choice.ids.includes(ending.id)) choice.ids.push(ending.id);
     }
   }
-  return choices.length > 0 ? [...choices, { value: NO_ENDING, label: 'Done, no ending' }] : [];
+  return choices.size > 0 ? [...choices.values(), { value: NO_ENDING, label: 'Done, no ending', ids: [NO_ENDING] }] : [];
+}
+
+/** Whether a choice is pressed: every ending it stands for is in the filter's `endings`. */
+export function endingChosen(chosen: readonly string[], choice: EndingChoice): boolean {
+  return choice.ids.every((id) => chosen.includes(id));
+}
+
+/** The filter's `endings` with a choice pressed or unpressed, all the endings it stands for together. */
+export function pressEnding(chosen: readonly string[], choice: EndingChoice): string[] {
+  const rest = chosen.filter((id) => !choice.ids.includes(id));
+  return endingChosen(chosen, choice) ? rest : [...rest, ...choice.ids];
 }

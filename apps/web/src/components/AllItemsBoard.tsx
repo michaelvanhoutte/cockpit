@@ -51,7 +51,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
 
   const filtering = isFiltering(filter);
   // The Ending column and filter are there where the Workspace has endings: a Workspace without any is drawn as it was.
-  const endingChoices = endingFilterChoices(data?.stageLists, data?.items ?? []);
+  const endingChoices = endingFilterChoices(data?.stageLists, data?.items ?? [], filter.endings);
   const withEndings = endingChoices.length > 0;
   const withAttachments = itemIdsWithAttachments(data?.attachments ?? []);
   const withRun = itemIdsWithRun(data?.agentRuns ?? []);
@@ -122,7 +122,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                   ))}
                   {/* Not sortable: sorting by ending was not asked for. */}
                   {withEndings && (
-                    <th scope="col" className="hidden px-2 py-1.5 font-semibold sm:table-cell">
+                    <th scope="col" className="hidden px-2 py-1.5 font-semibold lg:table-cell">
                       Ending
                     </th>
                   )}
@@ -152,7 +152,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                       </button>
                       {/* On a phone the table scrolls sideways, so the ending is said under the title where it is seen. */}
                       {withEndings && row.status === 'done' && endingNamed(row.item.endingId, data.stageLists) && (
-                        <span className="block truncate text-xs sm:hidden">{endingNamed(row.item.endingId, data.stageLists)}</span>
+                        <span className="block truncate text-xs lg:hidden">{endingNamed(row.item.endingId, data.stageLists)}</span>
                       )}
                     </td>
                     {/* The stage an In progress Item is at, where it is at one ("Board view: an Item's step in a process can't be recorded", issue 1895). */}
@@ -167,7 +167,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                       {momentDateLabel(row.changedAt)}
                     </td>
                     {withEndings && (
-                      <td className="hidden max-w-[10rem] truncate px-2 py-1.5 sm:table-cell">
+                      <td className="hidden max-w-[10rem] truncate px-2 py-1.5 lg:table-cell">
                         {(row.status === 'done' && endingNamed(row.item.endingId, data.stageLists)) || ''}
                       </td>
                     )}
