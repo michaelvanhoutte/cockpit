@@ -2273,8 +2273,8 @@ const ITEM_LINKS: Change = {
  *
  * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
  *   nullable with no default, so no row is written and every Panel reads *None*.
- *   No CHECK, for the reason `dashboards.layout_view` has none: which colours
- *   exist is the product's, and `set_panel_colour`'s schema is the one writer.
+ *   No CHECK: which colours exist is the product's, and `set_panel_colour`'s
+ *   schema is the one writer.
  * - **If it stops halfway, or runs twice:** it commits with its record in one
  *   transaction, and once recorded never runs again.
  * - **Rolled back after it has run:** an older release names no such column;
