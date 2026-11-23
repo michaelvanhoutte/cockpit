@@ -439,7 +439,7 @@ export default function RichDescription({
                     insertNewSection(ctx.get(editorViewCtx), newSection.place, newSection.heading()),
                   );
                 }}
-                className="shrink-0 rounded-md bg-accent px-2.5 py-1 text-xs font-semibold normal-case tracking-normal text-on-accent hover:bg-accent-hover disabled:opacity-50"
+                className="shrink-0 rounded-md bg-accent px-2.5 py-0.5 text-xs font-semibold normal-case tracking-normal text-on-accent hover:bg-accent-hover disabled:opacity-50"
               >
                 + New section
               </button>
