@@ -3993,3 +3993,53 @@ describe('Whiteboard', () => {
     });
   });
 });
+
+describe('Panels', () => {
+  /**
+   * jsdom lays nothing out, so what is proved here is the rule the browser
+   * applies: on a board card the title may be cut short but not squeezed away,
+   * and the deadline pill beside it gives way first; a list row keeps its pill
+   * whole. That a narrow column then draws it
+   * (tests/e2e/board-card.test.ts) is the browser walk's.
+   */
+  describe('a board card shows its title whatever the column’s width', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it.each([
+      { situation: 'a long title, overdue, with a stage and a priority, on a desk', title: 'A very long card title that cannot possibly fit beside its badges in a narrow column', screen: A_DESK, pill: 'Overdue 2d' },
+      { situation: 'a short title, overdue, on a desk', title: 'Ring Anna', screen: A_DESK, pill: 'Overdue 2d' },
+      { situation: 'a title on a phone-width board', title: 'A very long card title that cannot possibly fit beside its badges in a narrow column', screen: A_PHONE, pill: null },
+    ])('draws $situation with its title cut short rather than away', ({ title, screen: shown, pill }) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-09-17T12:00:00'));
+      onAScreen(shown);
+      aRow({ item: anItem({ title, dueDate: '2026-09-15', priority: 'high', startedAt: '2026-09-10T09:00:00.000Z' }), extra: { card: true } });
+
+      const drawn = screen.getByText(title);
+      // Cut short with an ellipsis, and never below a few letters.
+      expect(drawn.className).toContain('truncate');
+      expect(drawn.className).toContain('min-w-12');
+      // The pill beside it is the one that gives way first.
+      if (pill) expect(screen.getByText(pill).className).toContain('shrink-[99]');
+    });
+  });
+
+  describe('a list row keeps its deadline pill whole', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps the deadline pill of a list row whole, never shrunk', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-09-17T12:00:00'));
+      onAScreen(A_DESK);
+      aRow({ item: anItem({ dueDate: '2026-09-15' }) });
+
+      expect(screen.getByText('Overdue 2d').className).toContain('shrink-0');
+    });
+  });
+});

@@ -2,8 +2,6 @@ import '@xyflow/react/dist/style.css';
 import {
   Background,
   BackgroundVariant,
-  ConnectionMode,
-  MarkerType,
   NodeResizer,
   ReactFlow,
   ReactFlowProvider,
@@ -35,9 +33,9 @@ import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTh
 import { dashboardScope, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
-import { Dots, FreeLines, LineBeingDrawn, edgeTypes, type LinkEdge } from './BoardLinks';
+import { Dots, FreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, edgeTypes, linkEdgeOf, type LinkEdge } from './BoardLinks';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
-import { DASHES, kindsOrFixed, lineInk, linksOnTheBoard } from './links';
+import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
 import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, whyNotPlaceable, type Board } from './layout';
@@ -637,17 +635,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   // ---- Links: every one with both Items drawn here, as a card or inside an unfolded card ----
   const edges = useMemo(
     () =>
-      linksOnTheBoard(allLinks ?? [], kinds, board, (itemId) => (unfolded.has(itemId) ? childIdsOf(data?.children ?? [], itemId).filter((id) => items.has(id)) : [])).map(
-        (drawn): LinkEdge => ({
-          id: drawn.link.id,
-          source: drawn.from.cardId,
-          target: drawn.to.cardId,
-          type: 'link',
-          // In the board's units, so an arrowhead is one size whatever the line's stroke.
-          ...(drawn.kind.arrow ? { markerEnd: { type: MarkerType.ArrowClosed, color: lineInk(drawn.kind), width: 28, height: 28, markerUnits: 'userSpaceOnUse' } } : {}),
-          // A link whose menu is open is drawn as one under the pointer is.
-          data: { drawn, hovered: hoveredLink === drawn.link.id || linkMenu?.linkId === drawn.link.id, showLabels },
-        }),
+      linksDrawn(allLinks ?? [], kinds, board, items, (itemId) => (unfolded.has(itemId) ? childIdsOf(data?.children ?? [], itemId) : [])).map((drawn) =>
+        // A link whose menu is open is drawn as one under the pointer is.
+        linkEdgeOf(drawn, { hovered: hoveredLink === drawn.link.id || linkMenu?.linkId === drawn.link.id, showLabels }),
       ),
     [allLinks, kinds, board, unfolded, data?.children, items, hoveredLink, linkMenu?.linkId, showLabels],
   );
@@ -1172,7 +1162,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
           onConnectEnd={onConnectEnd}
-          connectionMode={ConnectionMode.Loose}
+          connectionMode={LINK_CONNECTION_MODE}
           connectOnClick={false}
           connectionLineStyle={{ stroke: lineInk(kind), strokeWidth: 2, ...(DASHES[kind.style] ? { strokeDasharray: DASHES[kind.style] } : {}) }}
           onEdgeClick={(event, edge) => {
@@ -1479,18 +1469,8 @@ function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: 
     return [...boxes, ...cards];
   }, [board, items]);
   const edges = useMemo(
-    () =>
-      linksOnTheBoard(data?.whiteboards?.links ?? [], kinds, board, () => []).map(
-        (drawn): LinkEdge => ({
-          id: drawn.link.id,
-          source: drawn.from.cardId,
-          target: drawn.to.cardId,
-          type: 'link',
-          ...(drawn.kind.arrow ? { markerEnd: { type: MarkerType.ArrowClosed, color: lineInk(drawn.kind), width: 28, height: 28, markerUnits: 'userSpaceOnUse' } } : {}),
-          data: { drawn, hovered: false, showLabels: false },
-        }),
-      ),
-    [data?.whiteboards?.links, kinds, board],
+    () => linksDrawn(data?.whiteboards?.links ?? [], kinds, board, items, () => []).map((drawn) => linkEdgeOf(drawn, { hovered: false, showLabels: false })),
+    [data?.whiteboards?.links, kinds, board, items],
   );
   // Fitted to its cards, boxes and free lines together, again whenever what is on it, or the room it has, changes.
   const fit = useCallback(() => {
@@ -1545,6 +1525,7 @@ function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: 
           edges={edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
+          connectionMode={LINK_CONNECTION_MODE}
           minZoom={0.01}
           maxZoom={1}
           nodesDraggable={false}

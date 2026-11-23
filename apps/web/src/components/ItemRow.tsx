@@ -722,7 +722,7 @@ export function ItemRow({
    */
   const deadlinePill = deadline && (
     <span
-      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${DEADLINE_PILLS[deadline.level]}`}
+      className={`${card ? 'min-w-[2.75rem] shrink-[99] truncate' : 'shrink-0'} rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${DEADLINE_PILLS[deadline.level]}`}
     >
       {deadline.label}
     </span>
@@ -1620,8 +1620,9 @@ export function ItemRow({
                 <Unfolder itemId={item.id} label={label} />
               </Suspense>
             )}
+            {/* On a board card `min-w-12` keeps the title on the row whatever the column: the pill beside it gives way first (`shrink-[99]`), then the title is cut short with an ellipsis, never to nothing ("Guest demo: a board card can show no title, and a whiteboard's still picture draws no links", issue 1970). */}
             <span
-              className="truncate"
+              className={card ? 'min-w-12 truncate' : 'truncate'}
               onPointerEnter={(event) =>
                 setLabelCutOff(
                   isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth),

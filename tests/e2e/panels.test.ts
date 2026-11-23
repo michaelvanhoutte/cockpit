@@ -2190,7 +2190,7 @@ test.describe('Panels', () => {
     /** How far the form's own content runs past what it shows. */
     const hidden = (form: Locator) => form.evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight);
 
-    test('keeps Cancel and Save where they are across every tab, with no scrolling of the form on a desk', async ({ page, isMobile }) => {
+    test('keeps Cancel and Save where they are across every tab, with no scrolling of the form or its tab bar on a desk', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone may scroll the form, which the walk below proves');
       const panel = uniqueTitle('Falcon');
       await ownDashboard(page, isMobile, [panel]);
@@ -2198,6 +2198,7 @@ test.describe('Panels', () => {
       const form = await openPanelSettings(page, panel, isMobile);
       const cancel = form.getByRole('button', { name: 'Cancel' });
       const save = form.getByRole('button', { name: 'Save' });
+      const tabBar = form.getByRole('tablist', { name: 'Panel settings' });
       const [cancelAt, saveAt] = [(await cancel.boundingBox())!, (await save.boundingBox())!];
       for (const tab of ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox', 'Notes']) {
         await press(form.getByRole('tab', { name: tab }), isMobile);
@@ -2205,6 +2206,8 @@ test.describe('Panels', () => {
         expect(await cancel.boundingBox()).toEqual(cancelAt);
         expect(await save.boundingBox()).toEqual(saveAt);
         expect(await hidden(form)).toBeLessThanOrEqual(0);
+        // The selected tab's underline sits 1px over the bar's border; that must not make the bar scroll up and down.
+        expect(await tabBar.evaluate((bar) => getComputedStyle(bar).overflowY)).toBe('hidden');
       }
       // Sorted, with its rows, and a stage list of its own, still within the one height.
       await press(form.getByRole('tab', { name: 'Sort' }), isMobile);
