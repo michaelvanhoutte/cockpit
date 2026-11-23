@@ -1,5 +1,4 @@
-import * as Dialog from '@radix-ui/react-dialog';
-import { Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   LazyRichDescription,
   NewerVersionIfStale,
@@ -27,6 +26,8 @@ import { safeHref } from '../description/safeHref';
 
 /** Which of the two views is being shown, and why. */
 type View = 'formatted' | 'source';
+
+const ExpandedNotebook = lazy(() => import('./ExpandedNotebook'));
 
 export interface DescriptionBoxProps {
   value: string;
@@ -184,31 +185,25 @@ export function DescriptionBox({
           <p className="mt-1 text-xs font-normal normal-case tracking-normal text-ink-faint">
             The description is open in the full window.
           </p>
-          <Dialog.Root open onOpenChange={(open) => !open && goBack()}>
-            <Dialog.Portal>
-              <Dialog.Content
-                aria-describedby={undefined}
-                className="fixed inset-0 z-floating flex flex-col bg-surface"
-              >
-                <Dialog.Title className="sr-only">Notebook</Dialog.Title>
-                <WhateverTheEditorDoes onFailure={() => setFailed(true)}>
-                  <Suspense fallback={<Arriving value={value} />}>
-                    <LazyRichDescription
-                      initial={value}
-                      onChange={onChange}
-                      editable={editable}
-                      uploadImage={uploadImage}
-                      focusWhenReady
-                      newSection={newSection}
-                      outline="column"
-                      expandedAs={{ ...expandable!, onBack: goBack }}
-                      fill
-                    />
-                  </Suspense>
-                </WhateverTheEditorDoes>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
+          <Suspense fallback={null}>
+            <ExpandedNotebook onBack={goBack}>
+              <WhateverTheEditorDoes onFailure={() => setFailed(true)}>
+                <Suspense fallback={<Arriving value={value} />}>
+                  <LazyRichDescription
+                    initial={value}
+                    onChange={onChange}
+                    editable={editable}
+                    uploadImage={uploadImage}
+                    focusWhenReady
+                    newSection={newSection}
+                    outline="column"
+                    expandedAs={{ ...expandable!, onBack: goBack }}
+                    fill
+                  />
+                </Suspense>
+              </WhateverTheEditorDoes>
+            </ExpandedNotebook>
+          </Suspense>
         </>
       ) : showing === 'source' ? (
         <textarea
