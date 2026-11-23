@@ -325,7 +325,7 @@ function PanelSettingsQuestion({
                 role="tablist"
                 aria-label="Panel settings"
                 onKeyDown={onTabKey}
-                className="flex gap-4.5 overflow-x-auto border-b border-shade/10"
+                className="flex gap-4.5 overflow-x-auto overflow-y-hidden border-b border-shade/10"
               >
                 {tabs.map((tab) => {
                   const selected = tab === shown;
