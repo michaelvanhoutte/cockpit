@@ -61,7 +61,7 @@ export const CLAUDE_DID_NOT_DRAFT = 'Claude could not draft it.';
 /**
  * Whether Claude may write a draft for this account: the environment has a key
  * it may spend, and the account is not the guest's, which everybody shares and
- * which never calls the model (issue 1730).
+ * whose day's model calls are kept for capture (issue 1730, issue 1971).
  */
 export function claudeMayDraft(env: Env, accountName: string): boolean {
   return (env.DRAFT_STAND_IN === 'true' || hasClaudeKey(env)) && accountName !== GUEST_ACCOUNT_NAME;

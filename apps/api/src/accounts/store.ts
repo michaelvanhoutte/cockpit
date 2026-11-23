@@ -55,6 +55,8 @@ import {
   CODE_WINDOW_MS,
   admittedCalls,
   admittedFind,
+  admittedGuestCall,
+  type GuestModelCalls,
   countedCalls,
   type FindCalls,
 } from './call-window.js';
@@ -1120,6 +1122,23 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     const { admitted, calls } = countedCalls(this.#transcriptions, Date.parse(at), TRANSCRIPTIONS_PER_MINUTE);
     this.#transcriptions = calls;
     return admitted ? 'admitted' : 'too-many';
+  }
+
+  /**
+   * The guest account being about to call the model ("Guest demo: the guest
+   * never calls the model…", issue 1971): admitted, or refused once the UTC
+   * day's 300 are spent across every guest. Asked once per call, before it is
+   * made, and never inside the gateway's own retries.
+   *
+   * **In the object's key-value storage, so the nightly reset does not drop it**
+   * (`resetGuest` drops the tables only) and an evicted object wakes holding the
+   * same count. Synchronous, so two calls arriving together are admitted one at
+   * a time and the last one left is given to exactly one of them.
+   */
+  guestModelCallArrived(at: string): 'admitted' | 'refused' {
+    const { admitted, calls } = admittedGuestCall(this.ctx.storage.kv.get<GuestModelCalls>(GUEST_MODEL_CALLS) ?? undefined, Date.parse(at));
+    if (admitted) this.ctx.storage.kv.put(GUEST_MODEL_CALLS, calls);
+    return admitted ? 'admitted' : 'refused';
   }
 
   /**
@@ -2301,6 +2320,9 @@ const CHECKS_ACCOUNT = 'gmail-check-account';
 const ALARM_SET_FOR = 'alarm-set-for';
 
 /** Where the time one refresh last ran is kept - named for the account for the same reason. */
+/** Where the guest's model calls of the day are kept in the object's key-value storage. */
+const GUEST_MODEL_CALLS = 'guest-model-calls';
+
 function refreshRanKey(accountName: string, refresh: string): string {
   return `refresh-ran:${accountName}:${refresh}`;
 }

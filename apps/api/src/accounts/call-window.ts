@@ -103,3 +103,32 @@ export function admittedCalls(
   const recent = earlier.filter((at) => now - at < windowMs);
   return recent.length >= limit ? null : [...recent, now];
 }
+
+/**
+ * How many calls to the model the guest account may spend in a UTC day, shared
+ * by everybody who opens it ("Guest demo: the guest never calls the model, so
+ * capture looks like a plain list: let it, capped at 300 calls a day across all
+ * guests", issue 1971). Claude's calls and the Workers AI reading count alike.
+ */
+export const GUEST_MODEL_CALLS_PER_DAY = 300;
+
+/** What is kept of the guest's day: the UTC day `count` counts, as `2026-10-19`, and the calls admitted in it. */
+export interface GuestModelCalls {
+  day: string;
+  count: number;
+}
+
+/**
+ * Whether the guest may make one more call to the model now, and the count to
+ * keep. **Only an admitted call is counted**, so a refused one leaves the day
+ * as it was. The first call of a new UTC day starts the count again at 1.
+ */
+export function admittedGuestCall(
+  earlier: GuestModelCalls | undefined,
+  now: number,
+): { admitted: boolean; calls: GuestModelCalls } {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const spent = earlier && earlier.day === day ? earlier.count : 0;
+  if (spent >= GUEST_MODEL_CALLS_PER_DAY) return { admitted: false, calls: { day, count: spent } };
+  return { admitted: true, calls: { day, count: spent + 1 } };
+}

@@ -78,7 +78,7 @@ export interface SeedItem {
   /**
    * What Cockpit proposes doing with it - Cowork, Claude Code, or nothing - which
    * *Send to Claude…* opens on ("Propose what to do with each item before you
-   * look", issue 1161). Written here because the guest never calls the model;
+   * look", issue 1161). Written here so the demo opens with proposals before any of the day's calls is spent;
    * an Item with none opens on the plain prompt, as one not yet proposed does.
    */
   readonly forClaude?: readonly ClaudeProposal[];

@@ -196,4 +196,34 @@ describe('Capture', () => {
       expect(read?.wordsBeside).toBe(B);
     });
   });
+
+  describe('each link asks for its own call, and one that is refused stays plain', () => {
+    const captured = { capturedMessage: `${A} ${B} ${C}` };
+
+    it('three links with two calls left: the first two are read, the third is never asked about', async () => {
+      let left = 2;
+      const asked: string[] = [];
+      const ai = answering((link) => {
+        asked.push(link);
+        return { page: PAGE };
+      });
+
+      const read = await readTheWebPages(ai, captured, [A, B, C], CALL, false, async () => left-- > 0);
+
+      expect(read?.pages.map((one) => one.link)).toEqual([A, B]);
+      expect(read?.wordsBeside).toBe(C);
+      expect(asked).toEqual([A, B]);
+    });
+
+    it('no call left: nothing is read, and nothing is asked', async () => {
+      const asked: string[] = [];
+      const ai = answering((link) => {
+        asked.push(link);
+        return { page: PAGE };
+      });
+
+      expect(await readTheWebPages(ai, captured, [A, B, C], CALL, false, async () => false)).toBeNull();
+      expect(asked).toEqual([]);
+    });
+  });
 });
