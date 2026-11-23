@@ -1166,7 +1166,9 @@ export async function holdRow(
   nearTheTop = false,
 ): Promise<void> {
   const row = itemRow(page, title);
-  await row.scrollIntoViewIfNeeded();
+  // Centred, not merely scrolled into view: a row left at the screen's foot sits where the selection bar
+  // appears once the hold starts a selection, and the lift then lands on the bar's Move to….
+  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const box = await row.boundingBox();
   if (!box) throw new Error(`cannot hold ${title}: it is not on screen`);
   const at = [

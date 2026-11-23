@@ -91,6 +91,22 @@ export function linksOnTheBoard(
   });
 }
 
+/**
+ * The links a board draws, over only the Items that are live: a card whose Item is dismissed is not drawn, so
+ * neither is a link to it, and nor is one to a dismissed Item inside an unfolded parent. The opened board and
+ * the Dashboard's still picture both ask this ("Guest demo: …a whiteboard's still picture draws no links", issue 1970).
+ */
+export function linksDrawn(
+  links: readonly ItemLink[],
+  kinds: readonly LineKind[],
+  board: Pick<Board, 'cards'>,
+  liveItems: ReadonlyMap<string, unknown>,
+  unfoldedChildren: (parentItemId: string) => readonly string[],
+): DrawnLink[] {
+  const shown = { cards: board.cards.filter((card) => liveItems.has(card.itemId)) };
+  return linksOnTheBoard(links, kinds, shown, (parentItemId) => unfoldedChildren(parentItemId).filter((id) => liveItems.has(id)));
+}
+
 /** How each style is dashed; *double* is two strokes, drawn apart. */
 export const DASHES: Record<LineStyle, string | undefined> = { solid: undefined, dashed: '9 6', dotted: '1.5 5', double: undefined };
 
