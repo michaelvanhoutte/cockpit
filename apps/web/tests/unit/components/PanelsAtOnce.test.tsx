@@ -351,6 +351,7 @@ describe('Panels', () => {
       const box = await screen.findByRole('textbox', { name: 'Name' });
       await user.clear(box);
       await user.type(box, changed);
+      if (!reopened) await user.click(screen.getByRole('tab', { name: 'Inbox' }));
       await user.click(screen.getByRole('checkbox', { name: tick }));
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -359,6 +360,7 @@ describe('Panels', () => {
       expect(waitingFor()).toEqual(['set_panel_settings']);
       // The form opens on what was saved, not on what the server last sent.
       await choose(user, changed, 'Settings…');
+      if (!reopened) await user.click(await screen.findByRole('tab', { name: 'Inbox' }));
       const ticked = await screen.findByRole('checkbox', { name: tick });
       if (reopened) expect(ticked).toBeChecked();
       else expect(ticked).not.toBeChecked();
@@ -391,7 +393,8 @@ describe('Panels', () => {
       const titles = () => within(panel('Falcon')).getAllByText(/^(Alpha|Bravo|Charlie)$/).map((row) => row.textContent);
       expect(titles()).toEqual(['Charlie', 'Alpha', 'Bravo']);
 
-      await choose(user, 'Falcon', 'Sort…');
+      await choose(user, 'Falcon', 'Settings…');
+      await user.click(await screen.findByRole('tab', { name: 'Sort' }));
       await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
       await user.click(await screen.findByRole('button', { name: /^\+ Sort by…$/ }));
       await user.click(await screen.findByRole('menuitem', { name: 'Title' }));
