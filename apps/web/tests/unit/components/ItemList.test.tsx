@@ -192,6 +192,7 @@ function anItem(id: string, title: string): Item {
     seriesId: null,
     waitingSince: null,
     stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,

@@ -190,6 +190,10 @@ export const itemSchema = z.object({
    * puts it back. A default, so a saved read from before it still draws.
    */
   stageId: z.string().nullable().default(null),
+  /**
+   * How it ended, an id from one of its Workspace's stage lists' endings, and null for none ("Endings: closing an Item records nothing about how it ended", issue 1956). Set by closing it with one, kept while it is done and cleared by reopening it. A default, so a saved read from before it still draws.
+   */
+  endingId: z.string().nullable().default(null),
   priority: prioritySchema.nullable(),
   /** When the person first set or cleared `priority` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a priority you say when you capture", issue 1076). */
   prioritySetAt: z.iso.datetime().nullable(),

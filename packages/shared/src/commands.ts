@@ -612,7 +612,11 @@ export const setDoneSchema = commandEnvelopeSchema.extend({
   done: z.boolean(),
   /** An undo's way of naming the run the Done it undoes ended, so the server reopens exactly that one. */
   reopensRunId: z.uuid().optional(),
-});
+  /**
+   * How it ended: an ending of a Panel the Item is filed on ("Endings: closing an Item records nothing about how it ended", issue 1956). Absent closes it plain; on a finished Item it changes only the ending; reopening clears it, so it is refused on `done: false`. Null, on a finished Item, takes the ending off and keeps when it finished.
+   */
+  endingId: z.uuid().nullable().optional(),
+}).refine((cmd) => cmd.done || cmd.endingId === undefined, { message: 'A reopened Item has no ending', path: ['endingId'] });
 export type SetDoneCommand = z.infer<typeof setDoneSchema>;
 
 export const setDismissedSchema = commandEnvelopeSchema.extend({

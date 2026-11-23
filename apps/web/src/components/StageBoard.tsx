@@ -185,6 +185,7 @@ export default function StageBoard({
     started: item.startedAt !== null,
     waiting: item.waitingSince !== null,
     stage: item.stageId,
+    ending: item.endingId,
   });
 
   /** A card dropped on a column other than its own, or given a Status where there is no drag: the change that choice means. */

@@ -2378,6 +2378,78 @@ test.describe('Panels', () => {
   });
 
   /**
+   * "Endings: closing an Item records nothing about how it ended" (issue 1956).
+   * Whether closing asks, what it lists and what the pill says are L1
+   * (stage-choices.test.ts), the popup and its answers are F1 (ItemRow.test.tsx)
+   * and what the store keeps is L2 (item-endings.test.ts); this is that the
+   * question opens beside the row in a browser, an ending chosen is written,
+   * and the closed card says it. A phone has no ✓ and no swipe that marks
+   * done, so there it closes from the row's Status, which asks the same.
+   */
+  test.describe('an Item closed from a Filter panel is asked how it ended, and its card says how, from which step and when', () => {
+    test('asks beside the row, closes it as Rejected, and the Done card reads Rejected · from Interviewing', async ({ page, isMobile }) => {
+      const [gathering, interviews, title] = [uniqueTitle('Due soon'), uniqueTitle('Interviews'), uniqueTitle('Northwind Labs')];
+      const name = await ownDashboard(page, isMobile, [{ name: gathering, kind: 'filter' }, interviews], async (board) => {
+        const [filter, panel] = [board.panels[0]!, board.panels[1]!];
+        const [applied, interviewing] = [randomUUID(), randomUUID()];
+        await arrange(page, 'set_panel_stages', {
+          panelId: panel.id,
+          stages: {
+            use: 'own',
+            listId: randomUUID(),
+            stages: [{ id: applied, name: 'Applied' }, { id: interviewing, name: 'Interviewing' }],
+            endings: ['Not a fit', 'Withdrew', 'Rejected'].map((ending) => ({ id: randomUUID(), name: ending })),
+          },
+        });
+        await giveToAPanel(page, panel, [title]);
+        await arrange(page, 'set_started', { itemId: panel.itemIds[0], started: true, stageId: interviewing });
+        await arrange(page, 'set_due_date', { itemId: panel.itemIds[0], dueDate: today() });
+        await arrange(page, 'set_panel_filter', { panelId: filter.id, sets: [[[{ field: 'dueDate', window: 'today', orOverdue: true }]]] });
+        await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
+      });
+      const region = page.getByRole('region', { name: gathering });
+      const row = region.locator('[data-item-row]', { hasText: title });
+      await expect(row).toBeVisible();
+
+      if (isMobile) {
+        // No ✓ on a touch screen: Status ▸ Done in the row's menu asks the same question.
+        await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
+        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+        await press(page.getByRole('menuitemradio', { name: 'Done', exact: true }), isMobile);
+      } else {
+        await row.hover();
+        await row.getByRole('button', { name: 'Mark done' }).click();
+      }
+      const question = page.getByRole('dialog', { name: 'How did it end?' });
+      await expect(question).toBeVisible();
+      await expect(question).toContainText(`${title} · from Interviewing`);
+      expect(await question.getByRole('button').allTextContents()).toEqual(['Not a fit', 'Withdrew', 'Rejected', 'Just done']);
+      // Beside the row it was asked from, not at the edge of the page.
+      const [rowAt, questionAt] = [(await row.boundingBox())!, (await question.boundingBox())!];
+      expect(questionAt.y).toBeGreaterThanOrEqual(rowAt.y);
+      expect(questionAt.y).toBeLessThan(rowAt.y + rowAt.height + 40);
+      await expectNoSidewaysScroll(page);
+
+      const closed = answerTo(page, 'set_done');
+      await press(question.getByRole('button', { name: 'Rejected' }), isMobile);
+      expect((await closed).status()).toBe(200);
+      await expect(question).toHaveCount(0);
+
+      // The board's Done column keeps it for the day: its card wears the ending, the step it left from and the day.
+      // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
+      const done = page.getByRole('region', { name: interviews }).locator('[data-item-row]', { hasText: title });
+      const toDone = () => press(page.getByRole('region', { name: interviews }).getByRole('tab', { name: /^Done/ }), isMobile);
+      await toDone();
+      await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await toDone();
+      await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
+    });
+  });
+
+  /**
    * "Board view: a Panel can only be a list" (issue 1896). Which column each
    * card is in is L1 (panel-board.test.ts), what a drop sends is F1
    * (StageBoard.test.tsx) and what the store keeps is L2 (panel-settings.test.ts,

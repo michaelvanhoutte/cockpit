@@ -53,6 +53,14 @@ describe('Triage', () => {
       expect(sent(back, waiting())).toEqual(sends);
     });
 
+    it('finishes again with the ending a wait on a closed Item reopened it from', () => {
+      const back = { status: 'done', started: false, waiting: false, dueDate: null, ending: 'rejected' } as const;
+      const finish = fieldWrites('wait', envelope, back, waiting()).flatMap(({ command }) =>
+        command.name === 'set_done' && command.payload.done ? [command.payload.endingId ?? null] : [],
+      );
+      expect(finish).toEqual(['rejected']);
+    });
+
     it('sends the wait itself with the days and the device’s time zone', () => {
       const [write] = fieldWrites('wait', envelope, 7, unstarted('to_do'), 'Europe/Brussels');
       expect(write?.command).toMatchObject({ name: 'wait_for_reply', payload: { days: 7, timeZone: 'Europe/Brussels' } });

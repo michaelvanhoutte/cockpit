@@ -242,6 +242,39 @@ describe('Triage', () => {
     });
   });
 
+  describe('how it ended rides on the finish, is cleared by reopening, and changes alone on a finished Item', () => {
+    const doneWith = (item: Item, at: string, endingId?: string | null) =>
+      applySetDone(item, { ...request, issuedAt: at, itemId: 'x', done: true, ...(endingId !== undefined && { endingId }) });
+    const reopened = (item: Item, at: string) => applySetDone(item, { ...request, issuedAt: at, itemId: 'x', done: false });
+
+    it.each([
+      { situation: 'closed with an ending', act: (i: Item) => doneWith(i, LATER, 'rejected'), ending: 'rejected', finished: LATER },
+      { situation: 'closed with none', act: (i: Item) => doneWith(i, LATER), ending: null, finished: LATER },
+      { situation: 'reopened', act: (i: Item) => reopened(doneWith(i, LATER, 'rejected')!, LATEST), ending: null, finished: null },
+      {
+        situation: 'given another ending once finished, which keeps when it finished',
+        act: (i: Item) => doneWith(doneWith(i, LATER, 'rejected')!, LATEST, 'withdrew'),
+        ending: 'withdrew',
+        finished: LATER,
+      },
+      {
+        situation: 'finished plainly again, which leaves the ending a person chose',
+        act: (i: Item) => doneWith(doneWith(i, LATER, 'rejected')!, LATEST),
+        ending: 'rejected',
+        finished: LATEST,
+      },
+      {
+        situation: 'named null once finished, which takes the ending off and keeps when it finished',
+        act: (i: Item) => doneWith(doneWith(i, LATER, 'rejected')!, LATEST, null),
+        ending: null,
+        finished: LATER,
+      },
+    ])('$situation', ({ act, ending, finished }) => {
+      const result = act(anItem());
+      expect({ ending: result?.endingId, finished: result?.completedAt }).toEqual({ ending, finished });
+    });
+  });
+
   /**
    * "Mark an item In progress, and see since when" (issue 568). Which of To
    * do, In progress or Done an item reads as is a pure decision over these two

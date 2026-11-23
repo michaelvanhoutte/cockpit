@@ -58,6 +58,7 @@ function anItem(overrides: Partial<Item> = {}): Item {
     seriesId: null,
     waitingSince: null,
     stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -1720,6 +1721,167 @@ describe('Triage', () => {
       await user.click(inProgress);
 
       expect(mutate).not.toHaveBeenCalled();
+    });
+  });
+
+  /** "Endings: closing an Item records nothing about how it ended" (issue 1956). */
+  describe('marking an Item done asks how it ended where its Panels offer endings', () => {
+    const REJECTED = '018f0000-0000-7000-8000-0000000000e1';
+    const WITHDREW = '018f0000-0000-7000-8000-0000000000e2';
+    const OFFERED = {
+      choices: [{ panel: null, stages: [{ id: REJECTED, name: 'Rejected' }, { id: WITHDREW, name: 'Withdrew' }] }],
+      named: null,
+    };
+    const INTERVIEW_STAGE = { choices: [], named: 'Interviewing' };
+    const interviewing = anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: '018f0000-0000-7000-8000-0000000000a2' });
+
+    it('the ✓ asks, listing the endings and Just done, and sends nothing until one is chosen', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ item: interviewing, extra: { endings: OFFERED, stages: INTERVIEW_STAGE } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+
+      const question = await screen.findByRole('dialog', { name: 'How did it end?' });
+      expect(within(question).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rejected', 'Withdrew', 'Just done']);
+      expect(question).toHaveTextContent('Make appointment with Novy · from Interviewing');
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('choosing an ending closes it with that ending', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await user.click(await screen.findByRole('button', { name: 'Rejected' }));
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { itemId: 'item-1', done: true, endingId: REJECTED } });
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+    });
+
+    it('Just done, and Escape, close it with no ending', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await user.click(await screen.findByRole('button', { name: 'Just done' }));
+      expect(mutate.mock.calls[0]![0].payload).not.toHaveProperty('endingId');
+
+      mutate.mockClear();
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await screen.findByRole('dialog', { name: 'How did it end?' });
+      await user.keyboard('{Escape}');
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { done: true } });
+      expect(mutate.mock.calls[0]![0].payload).not.toHaveProperty('endingId');
+    });
+
+    it('pressing outside leaves the Item as it was', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await screen.findByRole('dialog', { name: 'How did it end?' });
+      await user.click(document.body);
+
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull());
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('a row on Panels without endings is Done at once, as before', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow();
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      expect(mutate).toHaveBeenCalledTimes(1);
+    });
+
+    it('Status › Done asks, and Status lists the endings under Done so that choosing one asks nothing', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'In progress',
+        'Done',
+        'Rejected',
+        'Withdrew',
+      ]);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Withdrew' }));
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { done: true, endingId: WITHDREW } });
+    });
+
+    it('Status › Done asks the same question', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Done' }));
+
+      expect(await screen.findByRole('dialog', { name: 'How did it end?' })).toBeInTheDocument();
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('a closed Item’s pill names the ending, the step it left from and the day', () => {
+      aRow({
+        item: anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: 'stage-1', completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        extra: { endings: { ...OFFERED, named: 'Rejected' }, stages: INTERVIEW_STAGE },
+      });
+
+      expect(screen.getByText(/^Rejected · from Interviewing · \S+ \S+( \S+)?$/)).toBeInTheDocument();
+    });
+
+    it('a closed Item with no ending wears no pill', () => {
+      aRow({ item: anItem({ completedAt: '2026-11-21T10:00:00.000Z' }), extra: { endings: OFFERED } });
+
+      expect(screen.queryByText(/ · /)).toBeNull();
+    });
+
+    it('Status on a closed Item ticks its ending, and another ending changes only that', async () => {
+      const user = userEvent.setup();
+      const { mutate, send } = aRow({
+        item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        extra: { endings: { ...OFFERED, named: 'Rejected' } },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(await screen.findByRole('menuitemradio', { name: 'Rejected' })).toBeChecked();
+      expect(screen.getByRole('menuitemradio', { name: 'Done' })).not.toBeChecked();
+      await user.click(screen.getByRole('menuitemradio', { name: 'Withdrew' }));
+
+      // Sent, not reopened first: the server changes only the ending of a finished Item.
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: WITHDREW }) }));
+    });
+
+    it('plain Done on a closed Item that holds an ending takes the ending off, sending it alone and not asking again', async () => {
+      const user = userEvent.setup();
+      const { mutate, send } = aRow({
+        item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        extra: { endings: { ...OFFERED, named: 'Rejected' } },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Done' }));
+
+      expect(screen.queryByText('How did it end?')).toBeNull();
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: null }) }));
     });
   });
 

@@ -7,7 +7,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
-import { isStageCommand, refuseUnlessLiveStage, runStageCommand } from './stages.js';
+import { isStageCommand, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
   everyItemHolding,
@@ -4135,7 +4135,7 @@ export function runCommand<N extends CommandName>(
           ? applySetDone(item, { ...cmd, done: true })
           : (() => {
               const toDo = applySetStarted(item, { ...cmd, started: false });
-              return toDo && { ...toDo, completedAt: null };
+              return toDo && { ...toDo, completedAt: null, endingId: null };
             })();
       db.transaction((tx) => {
         tx.update(agentRuns)
@@ -4186,6 +4186,11 @@ export function runCommand<N extends CommandName>(
                     ? applySetPriority(existing, cmd as CommandPayload<'set_priority'>)
                     : applySetDueDate(existing, cmd as CommandPayload<'set_due_date'>, fromTheSource);
 
+      // An ending only of a Panel the Item is filed on, live ("Endings: closing an Item records nothing about how it ended", issue 1956); a stale command changes nothing, so is logged rather than refused.
+      if (updated !== null && name === 'set_done') {
+        const ending = (cmd as CommandPayload<'set_done'>).endingId;
+        if (ending) refuseUnlessOfferedEnding(db, tenantId, existing.workspaceId, existing.id, ending);
+      }
       if (updated === null) {
         // Stale by last-write-wins: log the command, change nothing.
         db.insert(commands).values(commandRow).run();

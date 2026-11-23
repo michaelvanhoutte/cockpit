@@ -4,6 +4,10 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { RecurringMark } from './RecurringMark';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import {
+  closeQuestion,
+  closedPillText,
+  endingOfPick,
+  endingPick,
   itemHasOpenReadings,
   asNextAction,
   itemLabel,
@@ -71,9 +75,11 @@ import {
   menuItemSplitClass,
 } from './Menu';
 
-/** The *Wait for reply…* question, fetched the first time a row asks it (WaitForReply.tsx; "Set an Item Waiting for reply", issue 1463). */
 /** The expander of a row holding Items ("Brainstorming: an Item can't hold other Items", issue 1825). */
 const Unfolder = lazy(() => import('./HeldRows').then((loaded) => ({ default: loaded.Unfolder })));
+/** *How did it end?*, fetched the first time a row closes ("Endings: closing an Item records nothing about how it ended", issue 1956). */
+const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
+/** The *Wait for reply…* question, fetched the first time a row asks it (WaitForReply.tsx; "Set an Item Waiting for reply", issue 1463). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 
 /** What the item menu is drawn with: Radix's dropdown menu and context menu share these parts. */
@@ -87,6 +93,8 @@ const SUBMENU_WIDTH_PX = 192;
 
 /** No stages to offer: To do · In progress · Done, as a row filed on no Panel with stages has. */
 const NO_STAGES: { choices: readonly StageGroup[]; named: string | null } = { choices: [], named: null };
+/** No endings to offer: Done is plain, as a row filed on no Panel with endings has. */
+const NO_ENDINGS: { choices: readonly StageGroup[]; named: string | null } = { choices: [], named: null };
 
 /**
  * The flag's label at each level ("Show and edit an item's priority", issue
@@ -143,6 +151,7 @@ export function ItemRow({
   takeOutOf,
   onTakeOffTheWhiteboard,
   stages = NO_STAGES,
+  endings = NO_ENDINGS,
   card = false,
 }: {
   /**
@@ -156,6 +165,11 @@ export function ItemRow({
    * as `alsoIn` is.
    */
   stages?: { choices: readonly StageGroup[]; named: string | null } | undefined;
+  /**
+   * The endings closing it offers, from the Panels it is filed on wherever the row is drawn, and the name of the one it was
+   * closed with ("Endings: closing an Item records nothing about how it ended", issue 1956). Resolved by the list, as `stages` is.
+   */
+  endings?: { choices: readonly StageGroup[]; named: string | null } | undefined;
   /** *Take off the whiteboard*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
   /** *Split…* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828): opens the Item as blocks to take apart. */
@@ -450,7 +464,7 @@ export function ItemRow({
    * A finished Item given a status from its menu, which a board's Done column draws: reopened first, as `set_started` refuses a finished one (`fieldWrites`).
    */
   const reopenAs = (pick: StatusPick, name: string) => {
-    const from: StatusState = { status: itemStatus(item), started: item.startedAt !== null, waiting: item.waitingSince !== null, stage: item.stageId };
+    const from: StatusState = { status: itemStatus(item), started: item.startedAt !== null, waiting: item.waitingSince !== null, stage: item.stageId, ending: item.endingId };
     const writes = fieldWrites('status', envelope, pick, from, deviceTimeZone() ?? 'UTC');
     Promise.all(writes.map((write) => send(write.command))).catch((failure: unknown) =>
       offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${whyNotDone(failure)}` }),
@@ -527,10 +541,10 @@ export function ItemRow({
    * off the Inbox and off every panel it was filed on at once, and there is no
    * list left that it can be found in to be put back by hand.
    */
-  const markDone = () => {
+  const markDone = (endingId?: string) => {
     // Done ends the open run on the server; the Undo names it, to have it back.
     const endedRunId = run?.id;
-    const answer = command.mutateAsync({ name: 'set_done', payload: { ...envelope(), done: true } });
+    const answer = command.mutateAsync({ name: 'set_done', payload: { ...envelope(), done: true, ...(endingId && { endingId }) } });
     // Offered at the click rather than once the server has answered: the row is
     // already gone, and the Undo waits its turn behind the change it reverses.
     offerToUndo({
@@ -549,6 +563,24 @@ export function ItemRow({
           },
         }),
     });
+  };
+
+  /** Whether *How did it end?* is open beside the row, asked by every way of marking it done (issue 1956). */
+  const [endingAsked, setEndingAsked] = useState(false);
+  const rowElement = useRef<HTMLLIElement>(null);
+  /**
+   * Marking it done from the ✓, Status, or the Inbox's key: asks *How did it end?* where the Panels it is filed on offer endings, and is plain Done where none does
+   * (`closeQuestion`). Choosing an ending in Status skips the question, as `markDone` takes it.
+   */
+  const closeIt = () => {
+    if (closeQuestion('done', endings.choices)) setEndingAsked(true);
+    else markDone();
+  };
+  /** A finished Item given another ending, or none: only the ending changes, and when it finished stays (`applySetDone`). */
+  const reendWith = (endingId: string | null) => {
+    send({ name: 'set_done', payload: { ...envelope(), done: true, endingId } }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” kept how it ended. ${whyNotDone(failure)}` }),
+    );
   };
 
   /**
@@ -885,28 +917,43 @@ export function ItemRow({
    * changes nothing.
    */
   const statusEntries = (M: Pick<MenuPrimitive, 'Item'>, keyed: (key: string) => object = () => ({})) =>
-    (statusLines(stages.choices).map((line, _, lines) => {
-      // The Panel a list of stages is from, where the Item's Panels have two (issue 1895).
+    (statusLines(stages.choices, endings.choices).map((line, _, lines) => {
+      // The Panel a list of stages or endings is from, where the Item's Panels have two (issue 1895).
       if ('heading' in line) {
         return (
-          <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+          <div key={`${line.ending ? 'ending-' : ''}heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
             {line.heading}
           </div>
         );
       }
       const { pick, name } = line;
       const finished = item.completedAt !== null;
-      const ticked = finished ? pick === 'done' : pick !== 'done' && pick === tickedPick(standsAt, lines);
+      const endingOfRow = item.endingId ? endingPick(item.endingId) : null;
+      // A closed Item ticks the ending it has, or Done where the menu does not offer it (its Panel's was deleted, or it has none).
+      const ticked = finished
+        ? pick === (endingOfRow !== null && lines.some((one) => 'pick' in one && one.pick === endingOfRow) ? endingOfRow : 'done')
+        : pick !== 'done' && !line.ending && pick === tickedPick(standsAt, lines);
+      const ending = endingOfPick(pick);
       return (
         <M.Item
           key={pick}
           role="menuitemradio"
           aria-checked={ticked}
-          className={menuItemSplitClass}
+          className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
           {...(pick === 'done' ? keyed('D') : {})}
           onSelect={() => {
             if (ticked) return;
-            if (pick === 'done') markDone();
+            // A finished Item's plain Done line is unticked only where it holds an ending, which it takes off and keeps the finish.
+            if (finished && pick === 'done') reendWith(null);
+            else if (ending !== null) {
+              // *Done › Rejected* closes with it and asks nothing; on a finished Item it changes only the ending.
+              if (item.completedAt !== null) reendWith(ending);
+              else markDone(ending);
+            } else if (pick === 'done') {
+              // The question takes the focus itself, as the pickers do.
+              opening.current = closeQuestion('done', endings.choices) !== null;
+              closeIt();
+            }
             else if (item.completedAt !== null) reopenAs(pick, name);
             else if (pick === 'to_do') setStarted(false);
             else setStarted(true, pick === 'in_progress' ? null : pick);
@@ -1269,6 +1316,7 @@ export function ItemRow({
     >
       <ContextMenu.Trigger asChild disabled={selecting?.revealed === true}>
     <li
+      ref={rowElement}
       // What a list measures when it works out where a dragged row would land,
       // so the line drawn between rows is not counted as one of them.
       data-item-row=""
@@ -1427,7 +1475,7 @@ export function ItemRow({
               follow.triage(
                 press,
                 row,
-                { accept: onAcceptRouting, move: onMoveTo, done: markDone, dismiss, open: onOpen },
+                { accept: onAcceptRouting, move: onMoveTo, done: closeIt, dismiss, open: onOpen },
                 show,
                 () => setRowNotice('No Panel was proposed. M moves it.'),
               ),
@@ -1697,6 +1745,16 @@ export function ItemRow({
                   : 'In progress'}
               </span>
             )}
+            {/* How a closed Item ended, the step it left from and the day: *Rejected · from Interviewing · 21 Nov* (issue 1956). */}
+            {finished && item.endingId && endings.named && item.completedAt && (
+              <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
+                {closedPillText({
+                  ending: endings.named,
+                  from: item.stageId ? stages.named : null,
+                  day: momentDayMonthLabel(item.completedAt, new Date()),
+                })}
+              </span>
+            )}
             {/* The run on this Item, and the Agent that started it where one
                 did ("Drop an agent on an item to start a Claude Code session
                 on it", issue 571) - a link to the session where there is one,
@@ -1883,7 +1941,7 @@ export function ItemRow({
                 title="Mark done · right-click for other statuses"
                 onClick={(event) => {
                   event.stopPropagation();
-                  markDone();
+                  closeIt();
                 }}
                 className={menuButtonClassName(false, 'w-6! invisible pointer-coarse:hidden pointer-fine:group-hover:visible')}
               >
@@ -1925,6 +1983,28 @@ export function ItemRow({
             {menuEntries(DropdownMenu)}
           </MenuContent>
         </DropdownMenu.Root>
+        {endingAsked && (
+          // A chunk that never arrives marks it plainly done rather than leaving the ✓ doing nothing.
+          <WhateverTheQuestionDoes
+            onFailure={() => {
+              setEndingAsked(false);
+              markDone();
+            }}
+          >
+            <Suspense fallback={null}>
+              <EndingQuestion
+                anchor={rowElement}
+                subtitle={stages.named && item.startedAt ? `${label} · from ${stages.named}` : label}
+                groups={endings.choices}
+                onCancel={() => setEndingAsked(false)}
+                onChoose={(endingId) => {
+                  setEndingAsked(false);
+                  markDone(endingId ?? undefined);
+                }}
+              />
+            </Suspense>
+          </WhateverTheQuestionDoes>
+        )}
         {waitAsked && (
           // A chunk that never arrives closes the question and says so on the row, rather than taking the board down.
           <WhateverTheQuestionDoes

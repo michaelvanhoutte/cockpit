@@ -89,6 +89,7 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
     story_proposed_at: _storyProposedAt,
     thumbnail_attachment_id: _thumbnailAttachmentId,
     stage_id: _stageId,
+    ending_id: _endingId,
     ...rest
   } = row;
   return rest;
@@ -3836,11 +3837,44 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.stage_id)).toEqual(before.map(() => null));
-      expect(after.map(({ stage_id: _stage, ...row }) => row)).toEqual(before);
+      expect(after.map(({ stage_id: _stage, ending_id: _ending, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
       expect(read.map((item) => item.stageId)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await itemsIn(name)).toEqual(after);
+    });
+  });
+
+  /**
+   * "Endings: closing an Item records nothing about how it ended" (issue 1956):
+   * an account from before it gains a column on its Items, and every Item it
+   * already had reads as ended no particular way, finished or not as it was.
+   */
+  describe('every Item an account already had has no ending once an Item can have one', () => {
+    const ITEM_ENDING = '0128-item-ending';
+    const itemsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
+
+    it('adds the column, leaves every Item as it was, and reads each with no ending', async () => {
+      const name = 'aged-store-before-item-ending';
+      await agedTo(name, justBefore(ITEM_ENDING));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await itemsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await itemsIn(name);
+      expect(after.map((row) => row.ending_id)).toEqual(before.map(() => null));
+      expect(after.map(({ ending_id: _ending, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.items : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((item) => item.endingId)).toEqual(read.map(() => null));
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
@@ -3941,7 +3975,7 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
- * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0126-panel-new-sections-at` adds,
+ * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0126-panel-new-sections-at` adds, nor the Items' null endings `0128-item-ending` adds,
  * nor the kind `0122-panels-without-kind-rules` stores a Filter as.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
@@ -3953,7 +3987,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     ...(kept.dashboards ? { dashboards: rows('dashboards').map(({ layout_view: _view, split_share: _share, ...row }) => row) } : {}),
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
-      .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ...row }) => row),
+      .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ending_id: _ending, ...row }) => row),
     panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, ...row }) => kindAsBefore(row)),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),

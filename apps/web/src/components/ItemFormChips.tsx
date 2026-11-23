@@ -38,6 +38,8 @@ export interface ItemFormChipsProps {
   /** The stages Status offers and the name of the one it is at, as on the desk's line ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stages?: readonly StageGroup[];
   stageName?: string | null;
+  /** The endings Done offers beneath it, listed under it in Status (`endingChoicesOf`, issue 1956). */
+  endings?: readonly StageGroup[];
   priority: Priority | null;
   dueDate: string | null;
   disabled: boolean;
@@ -81,9 +83,9 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
           {statusName}
         </DropdownMenu.Trigger>
         <MenuContent align="start" long>
-          {statusLines(stages).map((line, _, lines) =>
+          {statusLines(stages, props.endings ?? []).map((line, _, lines) =>
             'heading' in line ? (
-              <div key={`heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+              <div key={`${line.ending ? 'ending-' : ''}heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
                 {line.heading}
               </div>
             ) : (
@@ -91,7 +93,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
                 key={line.pick}
                 role="menuitemradio"
                 aria-checked={line.pick === tickedPick(status, lines)}
-                className={menuItemSplitClass}
+                className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
                 onSelect={() => {
                   if (line.pick !== tickedPick(status, lines)) props.onStatus(line.pick);
                 }}

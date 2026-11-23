@@ -786,6 +786,7 @@ const itemColumns = {
   startedAt: items.startedAt,
   waitingSince: items.waitingSince,
   stageId: items.stageId,
+  endingId: items.endingId,
   priority: items.priority,
   prioritySetAt: items.prioritySetAt,
   dueDate: items.dueDate,

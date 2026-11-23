@@ -1,9 +1,9 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { panelHoldsRows, type CommandPayload } from '@cockpit/shared';
+import { endingChoicesOf, endingIsOffered, panelHoldsRows, type CommandPayload, type Panel } from '@cockpit/shared';
 import { stageSchema, type Stage, type StageList, type StageSent } from '@cockpit/shared/stages';
 import type { AccountDb } from './client.js';
-import { commands, panels, stageLists } from './schema.js';
+import { commands, panelItems, panels, stageLists } from './schema.js';
 import { panelTheChangeIsAbout } from './command-service.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
@@ -107,6 +107,30 @@ export function refuseUnlessLiveStage(db: Db, tenantId: string, workspaceId: str
     list.stages.some((stage) => stage.id === stageId && !stage.deleted),
   );
   if (!live) throw new StagesRefusedError('That stage is not one of this workspace’s stages any more');
+}
+
+/**
+ * Refuses an ending that no Panel the Item is filed on offers ("Endings:
+ * closing an Item records nothing about how it ended", issue 1956): another
+ * Workspace's, another Panel's, a deleted one, an Item filed on no Panel with
+ * endings, or an id no list holds. Decided by the choice the app asks with
+ * (`endingChoicesOf`), so the question and the refusal cannot disagree. Matched
+ * by id, so a renamed ending keeps its Items.
+ */
+export function refuseUnlessOfferedEnding(db: Db, tenantId: string, workspaceId: string, itemId: string, endingId: string): void {
+  const filedOn = db
+    .select({ id: panels.id, name: panels.name, kind: panels.kind, stageListId: panels.stageListId })
+    .from(panelItems)
+    .innerJoin(panels, and(eq(panels.tenantId, panelItems.tenantId), eq(panels.id, panelItems.panelId)))
+    .where(and(eq(panelItems.tenantId, tenantId), eq(panelItems.itemId, itemId), isNull(panels.deletedAt)))
+    .all() as Pick<Panel, 'id' | 'name' | 'kind' | 'stageListId'>[];
+  const choices = endingChoicesOf(
+    itemId,
+    filedOn.map((panel) => ({ itemId, panelId: panel.id })),
+    filedOn,
+    listStageLists(db, tenantId, workspaceId),
+  );
+  if (!endingIsOffered(endingId, choices)) throw new StagesRefusedError('That ending is not one of this item’s Panels’ endings any more');
 }
 
 export function isStageCommand(name: string): name is 'set_panel_stages' {

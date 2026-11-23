@@ -4463,6 +4463,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "stageId"
+            },
+            {
+              "name": "ending_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "endingId"
             }
           ],
           "indexes": [
