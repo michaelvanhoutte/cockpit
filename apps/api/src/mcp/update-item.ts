@@ -699,11 +699,13 @@ export function planUpdate(
   // the status where that finishes it, after it where that reopens a finished one, so the wait is not back in sight.
   const reopens = from.status === 'done' && (stage !== null || (fields.status !== undefined && fields.status.to !== 'done'));
   // Ending a wait makes the Item due the account's reply delay from today (issue 1952).
-  const stopDue = fields.stopWaiting ? daysOnFrom(captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10), replyDays) : null;
+  const replyDue = daysOnFrom(captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10), replyDays);
   if (fields.stopWaiting && !reopens) run('wait', stopWaitingSteps(state, replyDays));
   if (stage) run('stage', statusSteps(state, 'in_progress', stage.id));
   else if (fields.status !== undefined) run('status', statusSteps(state, fields.status.to));
   if (fields.stopWaiting && reopens) run('wait', stopWaitingSteps(state, replyDays));
+  // Only where a wait is actually ended does its date replace the Item's.
+  const stopDue = steps.some((step) => step.change.name === 'stop_waiting') ? replyDue : null;
   if (fields.wait !== undefined) {
     const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
     waitDue = daysOnFrom(today, fields.wait);
@@ -711,9 +713,9 @@ export function planUpdate(
   }
 
   if (fields.dueDate !== undefined) {
-    // Beside a wait the date given is written over the wait's own, so it is never "already so".
-    if (item.dueDate === fields.dueDate && waitDue === null) same('dueDate');
-    else if (waitDue !== null && fields.dueDate === waitDue) same('dueDate');
+    // Beside a wait, or the end of one, the date given is compared with the date that leaves, not the Item's own.
+    const dueAfter = waitDue ?? stopDue ?? item.dueDate;
+    if (fields.dueDate === dueAfter) same('dueDate');
     else write('dueDate', { name: 'set_due_date', payload: { ...envelope(), itemId: item.id, dueDate: fields.dueDate } });
   }
 

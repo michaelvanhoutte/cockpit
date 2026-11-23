@@ -144,6 +144,25 @@ describe('Item editing', () => {
       expect(priorityShown(queue.drawnOver(sent()))).toBe('low');
     });
 
+    // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952): the Follow-ups numbers are the account's.
+    it('keeps drawing a Follow-ups number until a read of any Workspace begun after its answer lands, then the server’s value wins', async () => {
+      const server = aServer();
+      const queue = createChangeQueue({ send: server.send });
+      const chosen = { name: 'set_reply_days', payload: { commandId: 'c-reply', issuedAt: AT, workspaceId: 'account', days: 4 } } as CommandArgs;
+      const copy = (replyDays: number) => ({ ...sent(), replyDays }) as WorkspaceSnapshot;
+      void queue.enqueue(chosen);
+      await settle();
+      const before = queue.readStarted();
+      server.arrived[0]!.answer();
+      await settle();
+
+      queue.readLanded('ws-personal', before);
+      expect(queue.drawnOver(copy(1)).replyDays).toBe(4);
+
+      queue.readLanded('ws-personal', queue.readStarted());
+      expect(queue.drawnOver(copy(6)).replyDays).toBe(6);
+    });
+
     it('lets a read of another Workspace leave a change alone', async () => {
       const server = aServer();
       const queue = createChangeQueue({ send: server.send });

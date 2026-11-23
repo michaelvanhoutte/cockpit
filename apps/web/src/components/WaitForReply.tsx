@@ -2,6 +2,7 @@ import { useState, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery } from '@tanstack/react-query';
 import { FOLLOW_UP_CHOICES, FOLLOW_UP_DAYS, MOST_FOLLOW_UP_DAYS, dayOf, daysOnFrom } from '@cockpit/shared';
+import { changes } from '../api/changes';
 import { snapshotQuery } from '../api/queries';
 import { momentWeekdayDayLabel, weekdayDayLabel } from '../dateFormat';
 import { QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
@@ -41,7 +42,8 @@ export function daysTyped(typed: string): number | null {
  * offline. 3 where neither says.
  */
 function useFollowUpDays(workspaceId: string): number {
-  const { data } = useQuery({ ...snapshotQuery(workspaceId), enabled: false, select: (held) => held.followUpDays });
+  // With this tab's changes drawn over it, so a number just chosen in Settings counts before it is read back (issue 1952).
+  const { data } = useQuery({ ...snapshotQuery(workspaceId), enabled: false, select: (held) => changes.drawnOver(held).followUpDays });
   return data ?? FOLLOW_UP_DAYS;
 }
 

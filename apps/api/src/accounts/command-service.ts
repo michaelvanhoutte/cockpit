@@ -3487,8 +3487,6 @@ export function runCommand<N extends CommandName>(
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
 
-      // A reply's delay counts on the device's calendar, as a wait's does (issue 1952).
-      if (cmd.timeZone !== undefined && captureDay(cmd.issuedAt, cmd.timeZone) === null) throw new WaitRefusedError(UNKNOWN_TIME_ZONE);
       const updated = applyStopWaiting(existing, cmd);
       if (updated === null) {
         // Stale, or nothing waiting - sent twice, or already stopped on another device: log the command, change nothing.

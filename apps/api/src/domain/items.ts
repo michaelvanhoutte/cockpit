@@ -260,8 +260,10 @@ export function applyStopWaiting(item: Item, cmd: StopWaitingCommand): Item | nu
   if (isStale(item, cmd.issuedAt)) return null;
   if (item.waitingSince === null) return null;
   const ended = { ...item, waitingSince: null, updatedAt: cmd.issuedAt };
-  // A zone this runtime cannot read is refused before this (`command-service.ts`).
-  const today = cmd.timeZone === undefined ? null : (captureDay(cmd.issuedAt, cmd.timeZone)?.date ?? null);
+  // A zone this runtime cannot read counts from the UTC day, as a connected app's wait does (`waitTimeZone`), so
+  // ending a wait never fails over the date it gives.
+  const today =
+    cmd.timeZone === undefined ? null : (captureDay(cmd.issuedAt, cmd.timeZone) ?? captureDay(cmd.issuedAt, 'UTC'))?.date ?? null;
   if (cmd.replyDays === undefined || today === null) return ended;
   return {
     ...ended,

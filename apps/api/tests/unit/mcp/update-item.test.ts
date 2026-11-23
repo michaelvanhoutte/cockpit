@@ -368,6 +368,25 @@ describe('MCP connections', () => {
       expect(plan.alreadySo).toEqual(['wait']);
     });
 
+    // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952): the date given wins over the one the end of a wait gives.
+    it.each([
+      { situation: 'the Item’s own due date', item: { waitingSince: '2026-10-12T09:00:00.000Z', dueDate: '2026-11-30' }, dueDate: '2026-11-30' },
+      { situation: 'no due date, on a waiting Item with none', item: { waitingSince: '2026-10-12T09:00:00.000Z', dueDate: null }, dueDate: null },
+    ])('keeps a due date given beside stop_waiting, $situation, by writing it after the wait ends', ({ item, dueDate }) => {
+      const plan = planUpdate(anItem(item), fieldsOf({ stop_waiting: true, due_date: dueDate }), NOON_UTC, 'UTC');
+
+      expect(plan.steps.map(({ change }) => change.name)).toEqual(['stop_waiting', 'set_due_date']);
+      expect(plan.steps[1]!.change.payload).toMatchObject({ dueDate });
+      expect(plan.alreadySo).toEqual([]);
+    });
+
+    it('writes no due date given beside stop_waiting where it is the one the end of the wait gives', () => {
+      const plan = planUpdate(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), fieldsOf({ stop_waiting: true, due_date: '2026-10-20' }), NOON_UTC, 'UTC');
+
+      expect(plan.steps.map(({ change }) => change.name)).toEqual(['stop_waiting']);
+      expect(plan.alreadySo).toEqual(['dueDate']);
+    });
+
     it('keeps a wait through a change of stage or status', () => {
       const waiting = anItem({ waitingSince: '2026-10-12T09:00:00.000Z' });
 

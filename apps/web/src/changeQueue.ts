@@ -1,3 +1,4 @@
+import { ACCOUNT_WIDE } from '@cockpit/shared';
 import type { CommandPayload, CommandResult, WorkspaceList, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { DRAWN_AHEAD, WORKSPACE_LIST_CHANGES, drawnOver, listDrawnOver, type Drawn, type Requested } from './drawnAhead';
@@ -401,7 +402,10 @@ export function createChangeQueue(options: {
       const covered = entries.filter(
         (entry) =>
           entry.state === 'answered' &&
-          (scopeOf(entry) === scope || (scope !== null && entry.alsoDrawnOn?.includes(scope) === true)) &&
+          (scopeOf(entry) === scope ||
+            (scope !== null && entry.alsoDrawnOn?.includes(scope) === true) ||
+            // An account-wide change is in every Workspace's read, so a read of any of them covers it.
+            (scope !== null && scopeOf(entry) === ACCOUNT_WIDE)) &&
           (entry.answeredAt < startedAt || (entry.stamp !== undefined && upTo !== undefined && upTo >= entry.stamp)),
       );
       const ended = covered.filter((entry) => {

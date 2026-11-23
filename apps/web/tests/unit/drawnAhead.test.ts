@@ -1484,3 +1484,18 @@ describe('Panels', () => {
     });
   });
 });
+
+// "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+describe('Settings', () => {
+  describe('a Follow-ups number chosen shows in every Workspace the moment it is chosen, before the server has answered', () => {
+    it.each([
+      { situation: 'the days to answer a reply', name: 'set_reply_days', field: 'replyDays' as const, days: 4 },
+      { situation: 'the days to wait for a reply', name: 'set_follow_up_days', field: 'followUpDays' as const, days: 9 },
+    ])('$situation, drawn over whichever Workspace is held', ({ name, field, days }) => {
+      const change = { name, payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'account', days } } as CommandArgs;
+      const held = { ...workspace([anItem(BART)]), followUpDays: 3, replyDays: 1 } as WorkspaceSnapshot;
+
+      expect(drawnAhead(held, change)[field]).toBe(days);
+    });
+  });
+});

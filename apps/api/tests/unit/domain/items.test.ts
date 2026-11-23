@@ -337,6 +337,14 @@ describe('Triage', () => {
       { situation: 'delay 0, due today', at: MONDAY, from: { dueDate: '2026-11-25' }, delay: 0, zone: 'Europe/Brussels', due: '2026-11-23' },
       { situation: 'a waiting Item with no due date, given one', at: MONDAY, from: { dueDate: null }, delay: 1, zone: 'Europe/Brussels', due: '2026-11-24' },
       {
+        situation: 'a time zone this runtime cannot read, counted from the UTC day rather than refused',
+        at: '2026-11-22T23:30:00.000Z',
+        from: { dueDate: '2026-11-25' },
+        delay: 1,
+        zone: 'Mars/Olympus_Mons',
+        due: '2026-11-23',
+      },
+      {
         situation: 'issued at 00:30 in Brussels, still the day before in UTC, counted from Brussels’s day',
         at: '2026-11-22T23:30:00.000Z',
         from: { dueDate: '2026-11-25' },

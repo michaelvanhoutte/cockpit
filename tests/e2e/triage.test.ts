@@ -342,7 +342,9 @@ test.describe('Triage', () => {
       const thought = uniqueTitle('Reply from Patricia about the lease');
       await openFirstWorkspace(page, isMobile);
       const [itemId] = await giveToTheInbox(page, [thought]);
-      await arrange(page, 'wait_for_reply', { itemId, days: 7, timeZone: 'UTC' });
+      // Counted on the browser's own calendar, the one the row's Due in 7d is read on.
+      const timeZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      await arrange(page, 'wait_for_reply', { itemId, days: 7, timeZone });
       try {
         await page.reload();
         await expect(itemRow(page, thought).getByText('Due in 7d', { exact: true })).toBeVisible();
@@ -355,6 +357,7 @@ test.describe('Triage', () => {
         await days.press('Tab');
         expect((await saved).ok()).toBe(true);
         await page.keyboard.press('Escape');
+        // Stopped at once, before the Workspace is read back: the number just chosen is drawn over the tab's copy.
 
         await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
         await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);

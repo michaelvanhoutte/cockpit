@@ -140,6 +140,12 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     }
     case 'wait_for_reply':
       return waitDrawn(snapshot, change.payload);
+    // The account's Follow-ups numbers, which every Workspace carries, so a Stop waiting or a wait made straight after
+    // sends the number just chosen ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+    case 'set_follow_up_days':
+      return { ...snapshot, followUpDays: change.payload.days };
+    case 'set_reply_days':
+      return { ...snapshot, replyDays: change.payload.days };
     case 'stop_waiting': {
       // Due the reply delay after the day it was made on, where the change carries one (issue 1952); else the date
       // stays. Nothing moves on an Item not waiting, as the server writes nothing for one.
@@ -673,6 +679,8 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_started',
   'wait_for_reply',
   'stop_waiting',
+  'set_follow_up_days',
+  'set_reply_days',
   'set_priority',
   'set_due_date',
   'write_recurring_item',
