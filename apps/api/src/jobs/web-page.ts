@@ -105,7 +105,7 @@ async function readOne(
   lastAttempt: boolean,
   mayCall: () => Promise<Admission>,
 ): Promise<PageOfTheNote | null> {
-  // Each link asks for its own call, so a day with two left reads two of three and leaves the third bare (issue 1971).
+  // Each link asks for its own call, so a day with two left reads two of three and leaves the third bare (the guest's model calls, `jobs/guest-model-calls.ts`).
   const admission = await mayCall();
   if (!admission.admitted) return null;
   let read;

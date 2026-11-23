@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import Anthropic from '@anthropic-ai/sdk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
-import { GUEST_CALLS_SPENT, GUEST_COUNT_UNREADABLE, admitCall } from '../../../src/jobs/guest-model-calls.js';
+import { GUEST_CALLS_SPENT, GUEST_COUNT_UNREADABLE, NEVER_GIVEN_BACK, admitCall } from '../../../src/jobs/guest-model-calls.js';
 import type { Env } from '../../../src/env.js';
 
 /**
@@ -11,7 +12,9 @@ import type { Env } from '../../../src/env.js';
  */
 
 const env = {} as Env;
-const store = (arrived: () => Promise<'admitted' | 'refused'>, failed = vi.fn(async () => 'refunded' as const)) => ({
+
+afterEach(() => vi.restoreAllMocks());
+const store = (arrived: () => Promise<'admitted' | 'refused'>, failed = vi.fn(async (_at: string) => 'refunded' as const)) => ({
   guestModelCallArrived: arrived,
   guestModelCallFailed: failed,
 });
@@ -47,12 +50,42 @@ describe('Capture', () => {
   });
 
   describe('a call that fails is given back to the guest’s day, and one that answers is not', () => {
-    it('gives it back when the call throws, and still throws', async () => {
+    it.each([
+      { situation: 'the model is overloaded (529)', error: Anthropic.APIError.generate(529, undefined, 'Overloaded', new Headers()), given: true },
+      { situation: 'the model rate-limits it (429)', error: Anthropic.APIError.generate(429, undefined, 'Slow down', new Headers()), given: true },
+      { situation: 'the model rejects the request (400)', error: Anthropic.APIError.generate(400, undefined, 'Bad request', new Headers()), given: true },
+      { situation: 'the call times out, when it may have been billed', error: new Anthropic.APIConnectionTimeoutError(), given: false },
+      { situation: 'the connection is lost', error: new Anthropic.APIConnectionError({ message: 'reset' }), given: false },
+      { situation: 'the call is aborted at its own cut-off', error: new DOMException('The operation was aborted.', 'AbortError'), given: false },
+      { situation: 'something else throws', error: new Error('boom'), given: false },
+    ])('is given back only where the API refused it before work: $situation', async ({ error, given }) => {
       const failed = vi.fn(async () => 'refunded' as const);
       const answer = await admitCall(env, GUEST_ACCOUNT_NAME, store(async () => 'admitted', failed));
 
-      await expect(answer.admitted && answer.run(async () => Promise.reject(new Error('overloaded')))).rejects.toThrow('overloaded');
-      expect(failed).toHaveBeenCalledTimes(1);
+      await expect(answer.admitted && answer.run(async () => Promise.reject(error))).rejects.toBe(error);
+      expect(failed).toHaveBeenCalledTimes(given ? 1 : 0);
+    });
+
+    it('is never given back where the caller says the failure says nothing of billing', async () => {
+      const failed = vi.fn(async () => 'refunded' as const);
+      const answer = await admitCall(env, GUEST_ACCOUNT_NAME, store(async () => 'admitted', failed));
+      const overloaded = Anthropic.APIError.generate(529, undefined, 'Overloaded', new Headers());
+
+      await expect(answer.admitted && answer.run(async () => Promise.reject(overloaded), NEVER_GIVEN_BACK)).rejects.toBe(overloaded);
+      expect(failed).not.toHaveBeenCalled();
+    });
+
+    it('gives it back for the day it was admitted on, whatever time the failure comes', async () => {
+      const failed = vi.fn(async (_at: string) => 'refunded' as const);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-23T23:59:59.000Z'));
+      const answer = await admitCall(env, GUEST_ACCOUNT_NAME, store(async () => 'admitted', failed));
+      vi.setSystemTime(new Date('2026-11-24T00:00:05.000Z'));
+
+      await expect(answer.admitted && answer.run(async () => Promise.reject(Anthropic.APIError.generate(529, undefined, 'x', new Headers())))).rejects.toThrow();
+      vi.useRealTimers();
+
+      expect(failed.mock.calls[0]![0].slice(0, 10)).toBe('2026-11-23');
     });
 
     it('keeps it spent when the call answers', async () => {

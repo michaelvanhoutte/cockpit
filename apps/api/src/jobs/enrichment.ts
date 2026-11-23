@@ -13,7 +13,7 @@ import { noteAsRead } from '../ai/note-texts.js';
 import type { Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey, noClaudeKeyBecause } from '../gateway/environment.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
-import { admitCall, NOT_COUNTED, type Admission } from './guest-model-calls.js';
+import { admitCall, NEVER_GIVEN_BACK, NOT_COUNTED, type Admission } from './guest-model-calls.js';
 import type { NoteTexts, PanelRead, RoutingCandidate } from '../ai/index.js';
 import { aStatedFieldIsOpen, type FieldsSet } from '../domain/items.js';
 import { captureDay, type CaptureDay } from '../domain/capture-day.js';
@@ -26,7 +26,7 @@ import {
 } from '../embeddings/index.js';
 import { couldStillBeActedOn, whatAnItemSays } from '../domain/duplicates.js';
 import { sourceNames, sourcesTitledBySubject } from '../connectors/registry.js';
-import { pastedLinkIn, readThePastedLink, type PastedLinkRead } from '../connectors/pasted-link.js';
+import { pastedLinkIn, readsPastedLinks, readThePastedLink, type PastedLinkRead } from '../connectors/pasted-link.js';
 import { readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
 import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
@@ -396,7 +396,7 @@ export async function enqueueCleanUp(
   // A note holding a link a connector can read is queued without a key too:
   // the read makes it what the source's own save makes, which needs no model
   // ("Read pasted Teams links", issue 1755).
-  const readsALink = pastedLinkIn(env, item) !== null;
+  const readsALink = readsPastedLinks(accountName) && pastedLinkIn(env, item) !== null;
 
   const attemptId = crypto.randomUUID();
   const attempt: QueuedRewriteAttempt = {
@@ -493,14 +493,14 @@ export async function cleanUpACapturedNote(
     throw error;
   }
 
-  /** Asks for one paid call: always for a signed-in account, and for the guest while the day's calls are not spent (issue 1971). */
+  /** Asks for one paid call: always for a signed-in account, and for the guest while the day's calls are not spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
   const mayCall = () => admitCall(env, job.accountName, account);
   const found = await account.item(job.itemId);
   // First, for an Own note holding a link a connector declared: the message it
   // names, read from its source ("Read pasted Teams links", issue 1755). A
   // source not answering throws here, before anything is written, so the
   // retry starts over; on the last try the note is read as typed.
-  const fromLink = found ? await readThePastedLink(env, account, found, delivery.lastAttempt) : null;
+  const fromLink = found && readsPastedLinks(job.accountName) ? await readThePastedLink(env, account, found, delivery.lastAttempt) : null;
   if (fromLink) say(job.itemId, `read the message its pasted link names from ${fromLink.capturedFrom.source}`);
   // From here the note is the read one: her message, then your words as its note.
   const item = found && fromLink ? { ...found, capturedMessage: fromLink.capturedMessage } : found;
@@ -660,7 +660,7 @@ export async function cleanUpACapturedNote(
   // The guest's own call is asked for once the note has been looked at and every
   // reason to decline has passed, so a call is never spent to be refused. Where
   // the day's calls are spent the capture keeps its raw words, as for an
-  // environment with no key (issue 1971).
+  // environment with no key (the guest's model calls, `jobs/guest-model-calls.ts`).
   const admission = await mayCall();
   if (!admission.admitted) {
     await readAlone();
@@ -950,9 +950,10 @@ async function panelInTheNewWorkspace(
   const panels = await panelsOrEmpty(account, workspaceId);
   if (panels.length === 0) return null;
   // A call the guest's day cannot pay for proposes no Panel, as one that failed does.
+  // Read before the call is asked for, so a read that throws spends nothing.
+  const { history, recentlyCaptured } = await account.routingContext(workspaceId, item.id);
   const admission = await mayCall();
   if (!admission.admitted) return null;
-  const { history, recentlyCaptured } = await account.routingContext(workspaceId, item.id);
   const read = await admission.run(() => ai.choosePanel(item, panels, history, recentlyCaptured, callFor));
   return 'panel' in read ? read.panel : null;
 }
@@ -1206,7 +1207,7 @@ async function applyProposedPanelIfAny(
  * queues nothing its consumer would only discard.
  */
 export async function enqueueRepropose(env: Env, accountName: string, workspaceId: string): Promise<void> {
-  // The guest's Inbox is not refreshed after a filing: its calls go to the notes it captures (issue 1971).
+  // The guest's Inbox is not refreshed after a filing: its calls go to the notes it captures (the guest's model calls, `jobs/guest-model-calls.ts`).
   if (accountName === GUEST_ACCOUNT_NAME) return;
   await askForRefresh(
     env,
@@ -1549,7 +1550,7 @@ export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Prom
 
   // The past sends closest to it are found by what it means, as read for duplicates.
   const context = await account.claudeProposalContext(item.id, EMBEDDING_MODEL);
-  // Asked for once the Item is known to be worth a call, and before it (issue 1971).
+  // Asked for once the Item is known to be worth a call, and before it (the guest's model calls, `jobs/guest-model-calls.ts`).
   const admission = await admitCall(env, job.accountName, account);
   if (!admission.admitted) return say(job.itemId, `nothing was proposed: ${admission.why}`);
   const read = await admission.run(() => ai.proposeForClaude(
@@ -1697,7 +1698,7 @@ export async function readWhatANoteMeans(env: Env, job: ReadWhatItMeansJob): Pro
   }
 
   // The guest's reading is one of its day's calls, asked for before it is made
-  // (issue 1971); the stand-in is no paid call. A reading refused leaves no mark
+  // (the guest's model calls, `jobs/guest-model-calls.ts`); the stand-in is no paid call. A reading refused leaves no mark
   // standing over words that have changed, as an empty Item does.
   const admission = env.EMBEDDINGS_STAND_IN === 'true' ? NOT_COUNTED : await admitCall(env, job.accountName, account);
   if (!admission.admitted) {
@@ -1710,6 +1711,8 @@ export async function readWhatANoteMeans(env: Env, job: ReadWhatItMeansJob): Pro
       itemId: job.itemId,
       triggeredBy: job.triggeredBy ?? null,
     }),
+    // Workers AI's failures say nothing of whether a reading was billed.
+    NEVER_GIVEN_BACK,
   );
   const remembered = await account.rememberWhatAnItemMeans(job.itemId, EMBEDDING_MODEL, reading);
   say(

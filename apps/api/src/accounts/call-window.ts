@@ -127,7 +127,9 @@ export function admittedGuestCall(
   earlier: GuestModelCalls | undefined,
   now: number,
 ): { admitted: boolean; calls: GuestModelCalls } {
-  const day = new Date(now).toISOString().slice(0, 10);
+  const asked = new Date(now).toISOString().slice(0, 10);
+  // **The stored day never moves backwards**: a call stamped before it (arriving out of order) counts against the stored day, so the day's cap stays exact.
+  const day = earlier && earlier.day > asked ? earlier.day : asked;
   const spent = earlier && earlier.day === day ? earlier.count : 0;
   if (spent >= GUEST_MODEL_CALLS_PER_DAY) return { admitted: false, calls: { day, count: spent } };
   return { admitted: true, calls: { day, count: spent + 1 } };
@@ -135,7 +137,9 @@ export function admittedGuestCall(
 
 /**
  * The count to keep once an admitted call has failed, or null where there is
- * nothing to give back: the count is of another UTC day, or is already none.
+ * nothing to give back: `now` is the time the call was *admitted*, and the
+ * count is of another UTC day than that one (the day moved on, or the call
+ * counted against a later stored day), or is already none.
  */
 export function givenBackGuestCall(earlier: GuestModelCalls | undefined, now: number): GuestModelCalls | null {
   const day = new Date(now).toISOString().slice(0, 10);

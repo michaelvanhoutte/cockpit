@@ -23,7 +23,7 @@ export async function proposeASplit(env: Env, account: Account, accountName: str
   if (!sources || (sources.workspaceDecided && sources.workspaceId !== workspaceId)) throw new NotFoundInAccountError(`item ${itemId} not found`);
   const blocks = splitBlocksOf(sources, sources.additions, sources.attachments);
   const ai = blocks.length < 2 ? null : aiFor(env);
-  // The guest's call is one of its day's, asked for before it is made; spent, it is as no key (issue 1971).
+  // The guest's call is one of its day's, asked for before it is made; spent, it is as no key (the guest's model calls, `jobs/guest-model-calls.ts`).
   const admission = ai ? await admitCall(env, accountName, account) : null;
   if (!ai || !admission?.admitted) return { cards: null };
   try {

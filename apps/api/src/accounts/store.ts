@@ -1144,8 +1144,10 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * A call admitted by `guestModelCallArrived` that then failed, given back to
-   * the day's count (issue 1971): only on the day the count is of, and never
-   * below none, so a failed call that the queue delivers again is spent once.
+   * the day's count (the guest's model calls, `jobs/guest-model-calls.ts`): only
+   * on the day `at` - the time the call was admitted - falls in, when that is the
+   * day the count is of, and never below none. Which failures are given back is
+   * `answeredBeforeWork`'s to say, not this method's.
    */
   guestModelCallFailed(at: string): 'refunded' | 'nothing to give back' {
     const calls = givenBackGuestCall(this.ctx.storage.kv.get<GuestModelCalls>(GUEST_MODEL_CALLS) ?? undefined, Date.parse(at));

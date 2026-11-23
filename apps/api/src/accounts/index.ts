@@ -380,9 +380,9 @@ export interface Account {
   sentenceCallArrived(kind: 'offer' | 'remember', at: string): Promise<'admitted' | 'too-many'>;
   /** A code asked for a source to text, counted against the account's hour (issue 1335). */
   textedCodeAsked(connectorId: string, limit: number, at: string): Promise<'admitted' | 'too-many'>;
-  /** The guest account about to call the model: admitted, or refused once the UTC day's 300 are spent (issue 1971). */
+  /** The guest account about to call the model: admitted, or refused once the UTC day's 300 are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
   guestModelCallArrived(at: string): Promise<'admitted' | 'refused'>;
-  /** An admitted guest call that failed, given back to the day's count (issue 1971). */
+  /** An admitted guest call that failed, given back to the day's count (the guest's model calls, `jobs/guest-model-calls.ts`). */
   guestModelCallFailed(at: string): Promise<'refunded' | 'nothing to give back'>;
   /** One connection of this Workspace's history, newest line first (issue 1140). */
   connectionHistory(workspaceId: string, sourceAccountId: string): Promise<ConnectionHistory>;

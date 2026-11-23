@@ -161,5 +161,28 @@ describe('Capture', () => {
     ])('$situation', ({ earlier, expected }) => {
       expect(givenBackGuestCall(earlier, NOON)).toEqual(expected);
     });
+
+    it('does not lower the new day’s count for a call admitted the evening before', () => {
+      const evening = Date.parse('2026-11-23T23:59:59.000Z');
+
+      expect(givenBackGuestCall({ day: '2026-11-24', count: 7 }, evening)).toBeNull();
+    });
+  });
+
+  describe('the guest’s stored day never moves backwards, so the cap stays exact', () => {
+    const NOON = Date.parse('2026-11-23T12:00:00.000Z');
+
+    it('counts a call stamped before the stored day against the stored day', () => {
+      const answer = admittedGuestCall({ day: '2026-11-24', count: 7 }, NOON);
+
+      expect(answer).toEqual({ admitted: true, calls: { day: '2026-11-24', count: 8 } });
+    });
+
+    it('refuses a call stamped before the stored day once that day is spent', () => {
+      const answer = admittedGuestCall({ day: '2026-11-24', count: GUEST_MODEL_CALLS_PER_DAY }, NOON);
+
+      expect(answer.admitted).toBe(false);
+      expect(answer.calls).toEqual({ day: '2026-11-24', count: GUEST_MODEL_CALLS_PER_DAY });
+    });
   });
 });
