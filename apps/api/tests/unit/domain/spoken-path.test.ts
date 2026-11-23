@@ -10,7 +10,7 @@ import { resolveSpokenPath, type PlaceNamed, type PlaceTreeWorkspace } from '../
  * apps/api/tests/integration/http/note-cleanup-path.test.ts.
  */
 
-const panel = (id: string, name: string, kind: 'items' | 'text' | 'filter' = 'items') => ({ id, name, kind });
+const panel = (id: string, name: string, kind: 'items' | 'filter' = 'items') => ({ id, name, kind });
 
 /** Home and Work, Home's Admin & money on Day to day alone, This week on both of Home's dashboards, and Inbox zero in both workspaces. */
 const TREE: PlaceTreeWorkspace[] = [
@@ -25,7 +25,6 @@ const TREE: PlaceTreeWorkspace[] = [
           panel('admin', 'Admin & money'),
           panel('week-day', 'This week'),
           panel('zero-home', 'Inbox zero'),
-          panel('notes', 'Notes', 'text'),
           panel('due', 'Due soon', 'filter'),
         ],
       },
@@ -58,7 +57,6 @@ describe('Capture', () => {
       { situation: 'a workspace named alone', named: said({ workspace: 'home' }), expected: { workspaceId: 'home', panelIds: [] } },
       { situation: 'names that match nothing', named: said({ workspace: 'Garden', dashboard: 'Someday', panels: ['Groceries'] }), expected: { workspaceId: null, panelIds: [] } },
       { situation: 'an unknown dashboard beside a unique panel', named: said({ dashboard: 'Someday', panels: ['Hiring'] }), expected: { workspaceId: 'work', panelIds: ['hiring'] } },
-      { situation: 'a panel of text named', named: said({ panels: ['Notes'] }), expected: { workspaceId: null, panelIds: [] } },
       { situation: 'a Filter named', named: said({ panels: ['Due soon'] }), expected: { workspaceId: null, panelIds: [] } },
       { situation: 'nothing named', named: said({}), expected: { workspaceId: null, panelIds: [] } },
     ])('for $situation', ({ named, expected }) => {

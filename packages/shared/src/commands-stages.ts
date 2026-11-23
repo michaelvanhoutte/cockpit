@@ -12,7 +12,7 @@ import { panelStagesSchema } from './domain/stages.js';
 /**
  * set_panel_stages — a Panel of items' or a Filter's stages: none, a list of
  * its own sent whole, or the same list as another Panel of the Workspace
- * (`panelStagesSchema`). Refused on a Panel of text. A later save replaces the
+ * (`panelStagesSchema`). A later save replaces the
  * list whole, the later write winning, as a Panel's sort does.
  */
 export const setPanelStagesSchema = commandEnvelopeSchema.extend({

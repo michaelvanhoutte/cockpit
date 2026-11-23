@@ -503,13 +503,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0123-whiteboards-belong-to-panels` adds `panel_id` to the three whiteboard tables, which hold no rows here;
+    // `0124-text-panels-deleted` adds none and writes only to Panels of text, which this backup holds none of;
     // the guest's demonstration adds rows only, and only to the guest.
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0123-whiteboards-belong-to-panels` drops none; the guest's demonstration adds rows only.
+    // `0124-text-panels-deleted` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -806,6 +806,37 @@ describe('Backup', () => {
       expect(now.tables.panels).toEqual(taken.tables.panels);
       expect(now.tables.panel_items).toContainEqual(filing);
       expect(messagesIn(now)).toContain('filed beside a Panel’s Item');
+    });
+
+    /**
+     * A backup taken while an account still had a Panel of text ("Dashboards:
+     * Panels of text go unused", issue 1932): taken now and made to predate
+     * their deletion, one live Panel made a Panel of text.
+     */
+    it('puts back a backup holding a Panel of text from before they were deleted, then deletes it again', async () => {
+      await useAccount(USER_ID);
+      const taken = await backUp(ACCOUNT_NAME);
+      const panel = taken.tables.panels!.find((row) => row.deleted_at === null)!;
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== '0124-text-panels-deleted'),
+        tables: {
+          ...taken.tables,
+          panels: taken.tables.panels!.map((row) => (row.id === panel.id ? { ...row, kind: 'text', body: 'Weekly agenda' } : row)),
+        },
+      };
+      await emptyTheStore(ACCOUNT_NAME);
+
+      const restored = await restore(ACCOUNT_NAME, older);
+      expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
+
+      const workspaceId = taken.tables.dashboards!.find((row) => row.id === panel.dashboard_id)!.workspace_id;
+      const read = await asUser(`http://cockpit.test/v1/workspaces/${String(workspaceId)}/snapshot`);
+      expect(read.status).toBe(200);
+      expect(((await read.json()) as { panels: { id: string }[] }).panels.map((one) => one.id)).not.toContain(panel.id);
+      const now = await backUp(ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0124-text-panels-deleted');
+      expect(now.tables.panels!.find((row) => row.id === panel.id)).toMatchObject({ kind: 'text', body: 'Weekly agenda', deleted_at: expect.any(String) });
     });
   });
 

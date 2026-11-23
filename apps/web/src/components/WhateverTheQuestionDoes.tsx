@@ -3,8 +3,7 @@ import { Component, type ReactNode } from 'react';
 /**
  * What happens when a dialog's chunk does not arrive - the Filter or Sort
  * question, or the picker Move to… opens. The
- * same boundary `PanelText.tsx`'s `WhateverTheChunkDoes` and
- * `DescriptionBox.tsx`'s `WhateverTheEditorDoes` already draw, and for the same
+ * same boundary `DescriptionBox.tsx`'s `WhateverTheEditorDoes` already draws, and for the same
  * reason: without it the whole board goes down with the one dialog that failed
  * to fetch. A Panel's board uses it with the list as `fallback`.
  */

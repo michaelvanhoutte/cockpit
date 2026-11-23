@@ -27,12 +27,10 @@ import { CaptureOpenerContext, type OpenCaptureOn } from '../../../src/captureOp
 import { readDashboardFilter, writeDashboardFilter } from '../../../src/dashboardFilter';
 import { askToShow } from '../../../src/showItem';
 import { askToLand, forgetLanding } from '../../../src/landOnItem';
-import { QUIET } from '../../../src/panels/PanelText';
 import {
   NOTHING_CHOSEN_TO_SHOW,
   NOTHING_FILED_HERE,
   NOTHING_MATCHES_YET,
-  NOTHING_WRITTEN_HERE,
 } from '../../../src/whatThingsAre';
 import { CommandRefused } from '../../../src/api/client';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -113,29 +111,10 @@ function aPanel(id: string, name: string): Panel {
     dashboardId: 'today',
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
     columns: null,
-  };
-}
-
-/** A panel made of text, empty and open to be written in unless a case says otherwise. */
-function aPanelOfText(
-  id: string,
-  name: string,
-  holding: { body?: string; readOnly?: boolean; format?: 'plain' | 'rich' } = {},
-): Panel {
-  return {
-    ...aPanel(id, name),
-    kind: 'text',
-    format: holding.format ?? 'plain',
-    body: holding.body ?? '',
-    readOnly: holding.readOnly ?? false,
-    neverPropose: false,
   };
 }
 
@@ -283,7 +262,6 @@ function showBoard({
   withUndoBar?: boolean;
 } = {}) {
   // The board never waits on the answer: a refusal comes back as a rejection, which it says in the undo bar.
-  // The text of a Panel of text still goes through a mutation of its own, with callbacks.
   const mutate = vi.fn(async (_args, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => {
     if (error) {
       options?.onError?.(error);
@@ -323,8 +301,7 @@ function showBoard({
     return withUndoBar ? <UndoWhatJustHappened>{drawn}</UndoWhatJustHappened> : drawn;
   };
   const { unmount, rerender } = render(board(panels));
-  // `unmount` because a panel of text sends what is unsent on the way out, and
-  // switching dashboard is what takes it off screen. `redrawnWith` is the next
+  // `redrawnWith` is the next
   // snapshot arriving under a board already on screen - a change made on
   // another device, which is not the same as this one being re-opened.
   return {
@@ -637,12 +614,6 @@ describe('Panels', () => {
         offers: ['Settings…', 'Filter…'],
         never: ['Rename', 'Sort…', 'Colour…'],
       },
-      {
-        situation: 'a panel of text',
-        panel: aPanelOfText('words', 'What matters'),
-        offers: ['Settings…'],
-        never: ['Rename', 'Colour…', 'Make read-only', 'Allow editing', 'Use rich text', 'Use plain text'],
-      },
     ])('offers Settings… in place of Rename and the toggles on $situation', async ({ panel, offers, never }) => {
       showBoard({ panels: [panel] });
 
@@ -750,14 +721,13 @@ describe('Panels', () => {
 
     it('keeps what is inside the header its own, named role rather than swallowing it', () => {
       // The header's role names the header; it must not also swallow the
-      // heading, the count and the read-only word into itself the way
-      // `role="button"`'s presentational children would have.
+      // heading and the count into itself the way `role="button"`'s
+      // presentational children would have.
       showBoard({
-        panels: [aPanelOfText('words', 'What matters', { readOnly: true })],
+        panels: [aPanel('falcon', 'What matters')],
       });
 
       expect(screen.getByRole('heading', { name: 'What matters' })).toBeVisible();
-      expect(screen.getByText('read-only')).toBeVisible();
     });
 
   });
@@ -860,22 +830,6 @@ describe('Panels', () => {
 
       expect(
         screen.getByText('Delete Plan? Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'),
-      ).toBeVisible();
-    });
-
-    it('names the text when the panel going is one of text', async () => {
-      const { user } = showBoard({
-        panels: [aPanelOfText('words', 'What matters', { body: 'Standing agenda' })],
-      });
-
-      await choose(user, 'What matters', 'Delete');
-
-      // The layouts are an arrangement anybody can make again; the words are
-      // not, so they are what the question has to name.
-      expect(
-        screen.getByText(
-          'Delete What matters? The text in it goes too, and it goes from every layout of this dashboard.',
-        ),
       ).toBeVisible();
     });
 
@@ -1612,151 +1566,6 @@ function panelOrderOnScreen(): string[] {
 }
 
 describe('Panels', () => {
-  describe('a panel holds either the items filed into it or the text written in it', () => {
-    /**
-     * What each kind draws. The kind itself is settled when the panel is made
-     * and proved in apps/api/tests/unit/domain/panels.test.ts; what is asked
-     * here is that the board draws two different things from it.
-     */
-    it('draws a list and a count for items, and a box to write in for text', async () => {
-      showBoard({
-        panels: [aPanel('falcon', 'Project Falcon'), aPanelOfText('words', 'What matters')],
-        items: [anItem('one', 'Answer Tom')],
-        filings: [{ panelId: 'falcon', itemId: 'one', position: 0 }],
-      });
-
-      expect(await screen.findByText('Answer Tom')).toBeInTheDocument();
-      // The count belongs to a panel that holds items; a panel of text has no
-      // answer to "how many", so it draws none.
-      const words = screen.getByRole('region', { name: 'What matters' });
-      expect(within(words).queryByText('0')).not.toBeInTheDocument();
-      expect(within(words).getByRole('textbox', { name: 'What matters' })).toBeInTheDocument();
-    });
-
-    it('shows a read-only panel’s text without a box, and says it is read-only', async () => {
-      showBoard({
-        panels: [aPanelOfText('words', 'What matters', { body: 'Standing agenda', readOnly: true })],
-      });
-
-      const words = await screen.findByRole('region', { name: 'What matters' });
-      expect(within(words).getByText('Standing agenda')).toBeInTheDocument();
-      expect(within(words).getByText('read-only')).toBeInTheDocument();
-      expect(within(words).queryByRole('textbox')).not.toBeInTheDocument();
-    });
-
-    /**
-     * The third way an item reaches a panel, after the picker and a direct
-     * request. There is nothing to drop on because the list is not drawn at
-     * all - which is the point: the target is the list, so a panel without one
-     * offers none.
-     *
-     * The picker's half is in tests/unit/components/ItemList.test.tsx and the
-     * store's refusal, whatever the app does, in
-     * apps/api/tests/integration/http/panel-items.test.ts.
-     */
-    it('takes no item dropped on it', async () => {
-      const { mutate } = showBoard({ panels: [aPanelOfText('words', 'What matters')] });
-      const words = await screen.findByRole('region', { name: 'What matters' });
-
-      expect(within(words).queryByRole('list')).not.toBeInTheDocument();
-      const carrying = { types: [ITEM_BEING_DRAGGED], getData: () => 'one', setData: vi.fn() };
-      fireEvent.dragOver(words, { dataTransfer: carrying });
-      fireEvent.drop(words, { dataTransfer: carrying });
-
-      expect(mutate).not.toHaveBeenCalled();
-    });
-
-    it('says so rather than showing an empty box when there is nothing to read', async () => {
-      showBoard({ panels: [aPanelOfText('words', 'What matters', { readOnly: true })] });
-
-      expect(await screen.findByText(NOTHING_WRITTEN_HERE)).toBeInTheDocument();
-    });
-  });
-
-  describe('a panel of text is read-only until somebody says otherwise', () => {
-    it('opens on what the panel holds now', async () => {
-      const { user } = showBoard({
-        panels: [aPanelOfText('words', 'What matters', { readOnly: true, format: 'rich' })],
-      });
-
-      await openSettings(user, 'What matters');
-
-      expect(screen.getByRole('checkbox', { name: 'Read-only' })).toBeChecked();
-      expect(screen.getByRole('checkbox', { name: 'Show formatting' })).toBeChecked();
-    });
-
-    it.each([
-      { situation: 'locking one that is open', readOnly: false, sends: true },
-      { situation: 'opening one that is locked', readOnly: true, sends: false },
-    ])('$situation, sending nothing but that', async ({ readOnly, sends }) => {
-      const { mutate, user } = showBoard({
-        panels: [aPanelOfText('words', 'What matters', { readOnly })],
-      });
-
-      await openSettings(user, 'What matters');
-      await user.click(screen.getByRole('checkbox', { name: 'Read-only' }));
-      await user.click(screen.getByRole('button', { name: 'Save' }));
-
-      const [asked] = mutate.mock.calls[0]!;
-      expect(asked.name).toBe('set_panel_settings');
-      expect(asked.payload).toEqual(expect.objectContaining({ panelId: 'words', readOnly: sends }));
-      expect(asked.payload).not.toHaveProperty('name');
-      expect(asked.payload).not.toHaveProperty('format');
-    });
-
-    it.each([
-      { situation: 'asking for formatting', format: 'plain' as const, sends: 'rich' },
-      { situation: 'asking for the characters back', format: 'rich' as const, sends: 'plain' },
-    ])('$situation', async ({ format, sends }) => {
-      const { mutate, user } = showBoard({
-        panels: [aPanelOfText('words', 'What matters', { format })],
-      });
-
-      await openSettings(user, 'What matters');
-      await user.click(screen.getByRole('checkbox', { name: 'Show formatting' }));
-      await user.click(screen.getByRole('button', { name: 'Save' }));
-
-      const [asked] = mutate.mock.calls[0]!;
-      expect(asked.name).toBe('set_panel_settings');
-      expect(asked.payload).toEqual(expect.objectContaining({ panelId: 'words', format: sends }));
-    });
-
-    it('carries the name and both text settings together when all three changed', async () => {
-      const { mutate, user } = showBoard({
-        panels: [aPanelOfText('words', 'What matters')],
-      });
-
-      await openSettings(user, 'What matters');
-      await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
-      await user.click(screen.getByRole('checkbox', { name: 'Read-only' }));
-      await user.click(screen.getByRole('checkbox', { name: 'Show formatting' }));
-      await user.click(screen.getByRole('button', { name: 'Save' }));
-
-      const [asked] = mutate.mock.calls[0]!;
-      expect(asked.payload).toEqual(
-        expect.objectContaining({ name: 'What matters!', readOnly: true, format: 'rich' }),
-      );
-    });
-
-    /**
-     * A panel of items has no text to lock and none to draw, so the form does
-     * not ask: the Text section is absent rather than disabled.
-     */
-    it('asks about text on a panel of text and on no other', async () => {
-      const { user } = showBoard({
-        panels: [aPanel('falcon', 'Project Falcon'), aPanelOfText('words', 'What matters')],
-      });
-
-      await openSettings(user, 'Project Falcon');
-      expect(screen.queryByRole('checkbox', { name: /Read-only|Show formatting/ })).toBeNull();
-      await user.click(screen.getByRole('button', { name: 'Cancel' }));
-
-      await openSettings(user, 'What matters');
-      expect(screen.getByRole('checkbox', { name: 'Read-only' })).toBeInTheDocument();
-      expect(screen.getByRole('checkbox', { name: 'Show formatting' })).toBeInTheDocument();
-    });
-  });
-
   /** "Keep a Panel out of proposals with Never propose" (issue 848). */
   describe('a panel of items adds an Item through Capture, from a + on its header', () => {
     it('opens Capture holding the Panel from the + on its header', async () => {
@@ -1782,7 +1591,6 @@ describe('Panels', () => {
     });
 
     it.each([
-      { situation: 'a panel of text', panel: aPanelOfText('words', 'What matters') },
       {
         situation: 'a filter',
         panel: {
@@ -1847,7 +1655,6 @@ describe('Panels', () => {
     });
 
     it.each([
-      { situation: 'a panel of text', panel: aPanelOfText('words', 'What matters') },
       { situation: 'a filter', panel: aFilter('due', 'What matters') },
     ])('is not offered on $situation', async ({ panel }) => {
       const { user } = showBoard({ panels: [panel] });
@@ -1952,15 +1759,6 @@ describe('Panels', () => {
 
       expect(within(form).getByRole('radio', { name: 'Keep one list' })).toBeChecked();
     });
-
-    it('offers a Panel of text no such section', async () => {
-      const { user } = showBoard({ panels: [aPanelOfText('words', 'What matters')] });
-
-      const form = await openSettings(user, 'What matters');
-
-      expect(within(form).queryByText('How it looks')).toBeNull();
-      expect(within(form).queryByRole('radio')).toBeNull();
-    });
   });
 
   describe('the Panel settings form says what kind of Panel it is, and shows the groups that kind has as tabs in a fixed order', () => {
@@ -1976,12 +1774,6 @@ describe('Panels', () => {
         panel: aFilter('due', 'Due soon'),
         says: 'A filter panel: it collects items from every panel in this workspace that match its rules.',
         tabs: ['How it looks', 'Sort', 'Colour', 'Stages'],
-      },
-      {
-        situation: 'a panel of text',
-        panel: aPanelOfText('words', 'What matters'),
-        says: 'A text panel: words written straight onto the dashboard.',
-        tabs: ['Text', 'Colour'],
       },
       {
         situation: 'a whiteboard, whose one group, Colour, has no tab bar',
@@ -2246,19 +2038,6 @@ describe('Panels', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('sends only the formatting when that is all that changed on a panel of text', async () => {
-      const { mutate, user } = showBoard({ panels: [aPanelOfText('words', 'What matters')] });
-
-      await openSettings(user, 'What matters');
-      await user.click(screen.getByRole('checkbox', { name: 'Show formatting' }));
-      await user.click(screen.getByRole('button', { name: 'Save' }));
-
-      const [asked] = mutate.mock.calls[0]!;
-      expect(asked.payload).not.toHaveProperty('readOnly');
-      expect(asked.payload).not.toHaveProperty('name');
-      expect(asked.payload).toEqual(expect.objectContaining({ panelId: 'words', format: 'rich' }));
-    });
-
     it('trims the name it sends', async () => {
       const { mutate, user } = showBoard();
 
@@ -2306,68 +2085,6 @@ describe('Panels', () => {
 
       expect(mutate).not.toHaveBeenCalled();
       expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Project Falcon');
-    });
-  });
-
-  describe('what is written in a panel of text is kept', () => {
-    /**
-     * A clock this describe owns, because both cases below are about *when* the
-     * change is sent rather than about what is in it.
-     *
-     * `shouldAdvanceTime`, so the queries that find the box still settle: a
-     * frozen clock stops `findBy*` polling and every case here would time out
-     * waiting for a board that is already drawn.
-     */
-    beforeEach(() => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    /**
-     * Not on a keystroke, and not lost either. The box reports every change as
-     * it happens; what is sent is one change once the typing stops, and again
-     * on the way out - so a panel left mid-sentence is saved rather than losing
-     * the sentence with the timer that never fired.
-     */
-    it('sends what was typed once the typing stops', async () => {
-      {
-        const { mutate } = showBoard({ panels: [aPanelOfText('words', 'What matters')] });
-        const box = await screen.findByRole('textbox', { name: 'What matters' });
-
-        fireEvent.change(box, { target: { value: 'Standing' } });
-        fireEvent.change(box, { target: { value: 'Standing agenda' } });
-        expect(mutate).not.toHaveBeenCalled();
-
-        vi.advanceTimersByTime(QUIET);
-
-        expect(mutate).toHaveBeenCalledTimes(1);
-        expect(mutate).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: 'set_panel_text',
-            payload: expect.objectContaining({ panelId: 'words', body: 'Standing agenda' }),
-          }),
-        );
-      }
-    });
-
-    it('sends what was typed but not yet sent when the panel goes off screen', async () => {
-      {
-        const { mutate, unmount } = showBoard({ panels: [aPanelOfText('words', 'What matters')] });
-        const box = await screen.findByRole('textbox', { name: 'What matters' });
-        fireEvent.change(box, { target: { value: 'Mid-sentence' } });
-
-        // Switching dashboard, before the pause was long enough to send.
-        unmount();
-
-        expect(mutate).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: 'set_panel_text',
-            payload: expect.objectContaining({ body: 'Mid-sentence' }),
-          }),
-        );
-      }
     });
   });
 
@@ -3297,12 +3014,12 @@ describe('Onboarding', () => {
 
     });
 
-    it('is not asked what a panel of items or a panel of text shows', async () => {
+    it('is not asked what a panel of items shows', async () => {
       const { user } = showBoard({
-        panels: [aPanel('falcon', 'Project Falcon'), aPanelOfText('words', 'What matters')],
+        panels: [aPanel('falcon', 'Project Falcon')],
       });
 
-      for (const panel of ['Project Falcon', 'What matters']) {
+      for (const panel of ['Project Falcon']) {
         openMenu(panel);
         expect(await screen.findByRole('menuitem', { name: 'Settings…' })).toBeVisible();
         expect(screen.queryByRole('menuitem', { name: 'Filter…' })).toBeNull();
@@ -3313,7 +3030,7 @@ describe('Onboarding', () => {
     it('takes no row dropped on it, so its rows cannot be put in an order', async () => {
       // The third way an item reaches a panel, after the picker and a direct
       // request - and the one a Filter has a list for, which is why it needs a
-      // case of its own where a panel of text's is the absence of a list.
+      // case of its own.
       //
       // Two rows, and the second one dragged: dropped at the top, that is a
       // reorder on any other panel, which is exactly what a gathered list must
@@ -3409,21 +3126,19 @@ describe('Onboarding', () => {
 
     it('sends a Panel condition’s chosen panels, offered only from the workspace’s items panels', async () => {
       const project = aPanel('project', 'Project Falcon');
-      const notes = aPanelOfText('notes', 'Notes');
       const due = aFilter('due', 'Due soon');
       const { mutate, user } = showBoard({
         panels: [due],
-        panelsInWorkspace: [due, project, notes],
+        panelsInWorkspace: [due, project],
       });
 
       await choose(user, 'Due soon', 'Filter…');
       await addCondition(user, 'Panel');
-      // Never a Filter - not itself, and not any other - and never a panel of
-      // text: nothing is ever filed onto either ("Filter a Filter panel by
-      // panel, and name the Filters a panel's deletion affects", issue 465).
+      // Never a Filter - not itself, and not any other: nothing is ever filed
+      // onto one ("Filter a Filter panel by panel, and name the Filters a
+      // panel's deletion affects", issue 465).
       await openList(user, 'Panel');
       expect(screen.queryByRole('checkbox', { name: 'Due soon' })).toBeNull();
-      expect(screen.queryByRole('checkbox', { name: 'Notes' })).toBeNull();
       await user.click(screen.getByRole('checkbox', { name: 'Project Falcon' }));
       await user.keyboard('{Escape}');
       await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -3647,20 +3362,19 @@ describe('Onboarding', () => {
         const FALCON = aPanel('falcon', 'Project Falcon');
         const PAPERS = { ...aPanel('papers', 'Papers'), dashboardId: 'research' };
         const MORE = ['Reading', 'Talks', 'Grants', 'Teaching'].map((name) => ({ ...aPanel(name, name), dashboardId: 'research' }));
-        const NOTES = aPanelOfText('notes', 'Notes');
         const DUE = aFilter('due', 'Due soon', [{ field: 'panel', values: [] }]);
         /** Today's board draws Anna before Project Falcon, which was made first. */
-        const LAYOUT = aLayout('layout-today', ['anna', 'falcon', 'due', 'notes']);
+        const LAYOUT = aLayout('layout-today', ['anna', 'falcon', 'due']);
         const board = () =>
           showBoard({
-            panels: [DUE, FALCON, ANNA, NOTES],
-            panelsInWorkspace: [DUE, FALCON, ANNA, NOTES, PAPERS, ...MORE],
+            panels: [DUE, FALCON, ANNA],
+            panelsInWorkspace: [DUE, FALCON, ANNA, PAPERS, ...MORE],
             dashboards: [DASHBOARD, RESEARCH],
             layouts: [LAYOUT],
           });
         const listed = () => screen.getAllByRole('checkbox').map((box) => box.parentElement?.textContent);
 
-        it('lists each Dashboard’s Panels under its name, Dashboards in tab order and Panels in board order, never a Filter or a panel of text', async () => {
+        it('lists each Dashboard’s Panels under its name, Dashboards in tab order and Panels in board order, never a Filter', async () => {
           const { user } = board();
 
           await choose(user, 'Due soon', 'Filter…');
@@ -3826,11 +3540,10 @@ describe('Dashboards', () => {
   ];
 
   const ITEMS = [vatHigh, vatLow, rentHigh];
-  /** A panel of items, a Filter panel, a panel of text and a panel nothing is filed on. */
+  /** A Panel of items holding all three Items, a Filter, and a Panel of items holding none. */
   const ALL_PANELS = [
     aPanel('falcon', 'Project Falcon'),
     aFilter('highs', 'The highs', [PRIORITY_HIGH]),
-    aPanelOfText('notes', 'Notes', { body: 'Remember the VAT deadline' }),
     aPanel('reading', 'To read'),
   ];
 
@@ -3862,7 +3575,6 @@ describe('Dashboards', () => {
     it.each([
       { situation: 'a panel of items with nothing matching', hidden: 'Elsewhere' },
       { situation: 'a panel of items that held nothing before the filter', hidden: 'To read' },
-      { situation: 'a panel of text, though its words match', hidden: 'Notes' },
     ])('does not draw $situation', async ({ hidden }) => {
       filterTheDashboard({ text: 'vat' });
       aFilteredBoard({
@@ -3927,7 +3639,6 @@ describe('Dashboards', () => {
       await screen.findByRole('region', { name: 'Project Falcon' });
       expect(rowsOf('Project Falcon')).toHaveLength(3);
       expect(rowsOf('The highs')).toHaveLength(2);
-      expect(screen.getByRole('region', { name: 'Notes' })).toBeVisible();
       expect(screen.getByRole('region', { name: 'To read' })).toBeVisible();
       expect(screen.queryByText(/hidden/)).toBeNull();
     });
@@ -4009,7 +3720,7 @@ describe('Dashboards', () => {
       filterTheDashboard({ text: 'refund' });
       const { redrawnWithItems } = aFilteredBoard();
       await screen.findByRole('region', { name: 'Project Falcon' });
-      expect(screen.getByText('3 panels hidden')).toBeVisible();
+      expect(screen.getByText('2 panels hidden')).toBeVisible();
 
       redrawnWithItems([vatHigh, { ...vatLow, title: 'VAT rebate' }, rentHigh]);
 
@@ -4021,12 +3732,12 @@ describe('Dashboards', () => {
       filterTheDashboard({ text: 'rebate' });
       const { redrawnWithItems } = aFilteredBoard();
       await screen.findByText('No panel has an item matching the filter.');
-      expect(screen.getByText('4 panels hidden')).toBeVisible();
+      expect(screen.getByText('3 panels hidden')).toBeVisible();
 
       redrawnWithItems([vatHigh, { ...vatLow, title: 'VAT rebate' }, rentHigh]);
 
       expect(rowsOf('Project Falcon')).toEqual([expect.stringContaining('VAT rebate')]);
-      expect(screen.getByText('3 panels hidden')).toBeVisible();
+      expect(screen.getByText('2 panels hidden')).toBeVisible();
     });
   });
 
@@ -4041,7 +3752,7 @@ describe('Dashboards', () => {
 
     it.each([
       { situation: 'one panel', panels: [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read')], said: '1 panel hidden' },
-      { situation: 'a panel of items and a panel of text', panels: ALL_PANELS.filter((p) => p.id !== 'highs'), said: '2 panels hidden' },
+      { situation: 'two panels', panels: [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read'), aPanel('elsewhere', 'Elsewhere')], said: '2 panels hidden' },
     ])('says $said where the filter hid $situation', async ({ panels, said }) => {
       filterTheDashboard({ text: 'vat' });
       aFilteredBoard({ panels });
@@ -4055,7 +3766,7 @@ describe('Dashboards', () => {
       aFilteredBoard();
 
       expect(await screen.findByText('No panel has an item matching the filter.')).toBeVisible();
-      expect(screen.getByText('4 panels hidden')).toBeVisible();
+      expect(screen.getByText('3 panels hidden')).toBeVisible();
     });
 
     it('keeps the invitation, and says no count, on a dashboard with no panels', async () => {
@@ -4091,7 +3802,7 @@ describe('Dashboards', () => {
           aPanel('falcon', 'Project Falcon'),
           aPanel('reading', 'To read'),
           aFilter('highs', 'The highs', [PRIORITY_HIGH]),
-          aPanelOfText('notes', 'Notes'),
+          aPanel('notes', 'Notes'),
         ],
         layouts: [SHARES_3_3_6],
         items: [vatHigh, rentHigh, vatLow],
@@ -4200,7 +3911,7 @@ describe('Panels', () => {
       showBoard({
         panels: [
           aPanel('falcon', 'Project Falcon'),
-          aPanelOfText('notes', 'Notes', { body: 'Some prose' }),
+          aPanel('notes', 'Notes'),
           aFilter('due', 'Due today', [DUE_TODAY]),
           aPanel('reading', 'To read'),
         ],
@@ -4253,7 +3964,6 @@ describe('Panels', () => {
       end();
 
       expect(within(screen.getByRole('region', { name: 'Project Falcon' })).getAllByRole('listitem')).toHaveLength(1);
-      expect(within(screen.getByRole('region', { name: 'Notes' })).getByText('Some prose')).toBeVisible();
       expect(rowStyles()[0]!.height).toBe('600px');
       expect(rowStyles()[1]!.minHeight).toBe(`${MIN_ROW_HEIGHT}px`);
     });
@@ -4292,7 +4002,6 @@ describe('Panels', () => {
         expect(screen.getByRole('region', { name })).toBeVisible();
       }
       expect(within(screen.getByRole('region', { name: 'Project Falcon' })).getAllByRole('listitem')).toHaveLength(1);
-      expect(within(screen.getByRole('region', { name: 'Notes' })).getByText('Some prose')).toBeVisible();
     });
   });
 });
@@ -4746,11 +4455,11 @@ describe('Dashboards', () => {
       ],
     };
 
-    it('lists the Panels row by row, left to right, and a Panel of text without a count', () => {
+    it('lists the Panels row by row, left to right, each with its count', () => {
       screenIs(1280);
       const result = listed();
       showBoard({
-        panels: [...four.slice(0, 2), aPanelOfText('c', 'Panel c'), ...four.slice(3)],
+        panels: four,
         layouts: [rowsOfOneTwoAndFour],
         items: [anItem(ID(1), 'One'), anItem(ID(2), 'Two')],
         filings: [
@@ -4761,7 +4470,7 @@ describe('Dashboards', () => {
 
       expect(namesIn(result)).toEqual([
         ['Panel a 0'],
-        ['Panel b 2', 'Panel c -'],
+        ['Panel b 2', 'Panel c 0'],
         ['Panel d 0', 'Panel e 0', 'Panel f 0', 'Panel g 0'],
       ]);
     });
@@ -4771,7 +4480,7 @@ describe('Dashboards', () => {
       const result = listed();
       filterTheDashboard({ text: 'vat' });
       showBoard({
-        panels: [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read'), aPanelOfText('notes', 'Notes')],
+        panels: [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read'), aPanel('notes', 'Notes')],
         items: [anItem(ID(1), 'VAT return'), anItem(ID(2), 'VAT refund'), anItem(ID(3), 'Pay the rent')],
         filings: [
           { panelId: 'falcon', itemId: ID(1), position: 0 },
@@ -4780,7 +4489,7 @@ describe('Dashboards', () => {
         ],
       });
 
-      expect(namesIn(result)).toEqual([['Project Falcon 2', 'To read 0', 'Notes -']]);
+      expect(namesIn(result)).toEqual([['Project Falcon 2', 'To read 0', 'Notes 0']]);
       expect(entriesIn(result.current?.rows ?? []).map((entry) => entry.hidden)).toEqual([false, true, true]);
     });
 
@@ -5459,11 +5168,6 @@ describe('Panels', () => {
       act(() => forgetLanding());
     });
 
-    it('sets nothing aside on a Panel of text', () => {
-      showBoard({ panels: [aPanelOfText('notes', 'Notes')] });
-
-      expect(within(screen.getByRole('region', { name: 'Notes' })).queryByText(/later/)).toBeNull();
-    });
   });
 });
 
@@ -5609,11 +5313,10 @@ describe('Panels', () => {
       expect(screen.getByRole('menuitem', { name: 'Select all: This panel has no items' })).toBeTruthy();
     });
 
-    it('is on a Filter and not on a Panel of text', () => {
-      showBoard({ panels: [{ ...aPanel('due', 'Due soon'), kind: 'filter', filter: { sets: [], groupBy: 'none' } }, aPanelOfText('notes', 'Notes')] });
+    it('is on a Filter too', () => {
+      showBoard({ panels: [{ ...aPanel('due', 'Due soon'), kind: 'filter', filter: { sets: [], groupBy: 'none' } }] });
 
       expect(within(region('Due soon')).getByRole('group', { name: 'View' })).toBeTruthy();
-      expect(within(region('Notes')).queryByRole('group', { name: 'View' })).toBeNull();
     });
   });
 });

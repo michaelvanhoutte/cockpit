@@ -100,7 +100,8 @@ export function usePanelListCollapsed(
 
 /**
  * One Panel as the list names it: its title, the count its header shows (none
- * on a Panel of text), and whether the Dashboard filter leaves it undrawn.
+ * on a Panel of a kind this release cannot draw), and whether the Dashboard
+ * filter leaves it undrawn.
  */
 export type PanelListEntry = { panelId: string; title: string; count: number | null; hidden: boolean };
 

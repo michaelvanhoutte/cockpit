@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import { splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { panelKindSchema, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
@@ -86,6 +86,7 @@ import {
   listLayoutRows,
   layoutOfDashboard,
   listPanels,
+  panelNamesTaken,
   listPlacements,
   listWorkspaces,
   settleDuplicate,
@@ -114,7 +115,6 @@ import {
   panelSortAsStored,
   panelGathers,
   panelHoldsRows,
-  panelHoldsText,
   panelTakesItems,
 } from '@cockpit/shared';
 import { foldName } from '../domain/names.js';
@@ -412,10 +412,10 @@ export class PanelNotFoundError extends Error {
 }
 
 /**
- * A panel of text asked to hold an item, or a panel of items asked to hold
- * text. Nothing is filed onto a panel of text and nothing is written into a
- * panel of items: what a panel is made of is settled when it is made
- * (`panelKindSchema`), and the two hold different things.
+ * A Filter asked to hold an item, or a panel asked for a setting its kind does
+ * not take. Nothing is filed onto a Filter, which gathers what is filed
+ * elsewhere: what a panel is made of is settled when it is made
+ * (`panelKindSchema`), and the kinds hold different things.
  *
  * **Refused here and not only hidden in the app**, because the app's scoping is
  * presentation rather than protection (architecture, "Security"). An item filed
@@ -553,8 +553,8 @@ function dashboardTheChangeIsAbout(
 }
 
 /**
- * Refuses a panel nothing is filed onto where an item is being filed - one of
- * text, or a Filter, which gathers what is filed elsewhere.
+ * Refuses a panel nothing is filed onto where an item is being filed - a
+ * Filter, which gathers what is filed elsewhere.
  *
  * One function rather than the check written twice, because filing an item and
  * adding it to one more panel are the same act with different answers about
@@ -574,28 +574,12 @@ function refuseAPanelNothingIsFiledOn(panel: { name: string; kind: StoredPanelKi
 }
 
 /**
- * Refuses a panel that holds items where its text is being changed.
- *
- * The mirror of the guard above, and one function for the same reason: three
- * commands are about a panel's text - what it says, whether it is written in,
- * and how it is drawn - and three copies of one rule are three chances for them
- * to answer differently about the same panel.
- */
-function refuseUnlessPanelOfText(panel: { name: string; kind: StoredPanelKind }) {
-  if (!panelHoldsText(panel)) {
-    throw new PanelHoldsSomethingElseError(
-      panelHoldsRows(panel) ? `${panel.name} holds items, not text` : `${panel.name} holds no text`,
-    );
-  }
-}
-
-/**
  * Refuses a panel that is not a Filter where its conditions are being set
  * ("Add a Filter panel that shows every filed item due in a window", issue 463).
  *
- * The third of the same family, for the reason the second exists: what a panel
- * is made of is settled when it is made, so a command about one kind reaching
- * another is a stale client rather than a state to accept quietly.
+ * The mirror of the guard above: what a panel is made of is settled when it is
+ * made, so a command about one kind reaching another is a stale client rather
+ * than a state to accept quietly.
  */
 function refuseUnlessAFilter(panel: { name: string; kind: StoredPanelKind }) {
   if (!panelGathers(panel)) {
@@ -604,11 +588,9 @@ function refuseUnlessAFilter(panel: { name: string; kind: StoredPanelKind }) {
 }
 
 /**
- * Refuses a sort for a panel with no rows to sort, and Manual for a Filter
- * ("Sort a panel of items by the fields you choose", issue 526; "Choose how a
- * Filter's rows are sorted", issue 527). A panel of text has no rows; a
- * Filter's rows are gathered rather than filed, so it has no order of its own
- * to go back to. The fourth of the same family, for the same reason.
+ * Refuses Manual for a Filter ("Choose how a Filter's rows are sorted", issue
+ * 527): a Filter's rows are gathered rather than filed, so it has no order of
+ * its own to go back to. Of the same family, for the same reason.
  */
 function refuseUnlessSortable(
   panel: { name: string; kind: StoredPanelKind },
@@ -616,9 +598,7 @@ function refuseUnlessSortable(
 ) {
   if (panelTakesItems(panel)) return;
   if (!panelGathers(panel)) {
-    throw new PanelHoldsSomethingElseError(
-      panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to sort` : `${panel.name} has no rows to sort`,
-    );
+    throw new PanelHoldsSomethingElseError(`${panel.name} has no rows to sort`);
   }
   if (sort === null) {
     throw new PanelHoldsSomethingElseError(`${panel.name} is a filter, which is never Manual`);
@@ -649,9 +629,10 @@ export function panelTheChangeIsAbout(
 /**
  * The Panel a routing proposal names, checked exactly as strictly as a
  * person's own filing is - the Workspace live, the Panel live, its dashboard
- * live and in that Workspace, and holding items rather than text - except
- * that failing any of it answers `null` rather than throwing, and that a Panel
- * flagged Never propose fails it too, though a person may still file there.
+ * live and in that Workspace, and a Panel of items rather than a Filter -
+ * except that failing any of it answers `null` rather than throwing, and that
+ * a Panel flagged Never propose fails it too, though a person may still file
+ * there.
  *
  * **Never trust a panel id back** ("Propose where a captured note belongs,
  * without filing it there", issue 298): the model chooses among the ids it
@@ -1572,11 +1553,17 @@ export function runCommand<N extends CommandName>(
     }
     case 'add_panel': {
       const cmd = payload as CommandPayload<'add_panel'>;
+      // Refused here as well as on the request, since a Worker still on an
+      // older release forwards a Panel of text unchecked, and no read would
+      // ever show it (`panelIsLive`, repo.ts).
+      if (!panelKindSchema.safeParse(cmd.kind).success) {
+        throw new PanelHoldsSomethingElseError(`a Panel of ${String(cmd.kind)} can no longer be made`);
+      }
       const dashboard = dashboardTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.dashboardId);
       // Scoped to this dashboard, which is one level further down than a
       // dashboard name: two dashboards of one workspace may each have a
       // Reading list.
-      const alreadyCalledThat = panelNamed(listPanels(db, tenantId, dashboard.id), cmd.name);
+      const alreadyCalledThat = panelNamed(panelNamesTaken(db, tenantId, dashboard.id), cmd.name);
       if (alreadyCalledThat) throw new PanelNameTakenError(alreadyCalledThat.name);
       // The dashboard's layout, where it has one, gets the new panel appended
       // in a row of its own, so it is drawn without anybody arranging it.
@@ -1589,47 +1576,6 @@ export function runCommand<N extends CommandName>(
         // swallow now that this table has a second unique index.
         tx.insert(panels).values(panelFromCommand(cmd, tenantId)).onConflictDoNothing({ target: panels.id }).run();
         insertAppended(tx, appended);
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
-    case 'set_panel_text': {
-      const cmd = payload as CommandPayload<'set_panel_text'>;
-      const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
-      // A panel of items has no text to hold, so writing to one is refused
-      // rather than quietly filling a column nothing draws.
-      refuseUnlessPanelOfText(panel);
-      // **A read-only panel is not refused, and that is deliberate.** Read-only
-      // says what the panel is for rather than who may write to it - there are
-      // no roles inside an account, and anybody looking at it can hand it back
-      // in one gesture. Refusing would mean that somebody typing when a second
-      // person locks the panel loses the sentence in flight, which is the one
-      // thing writing on a pause exists to prevent.
-      db.transaction((tx) => {
-        // The whole document, over whatever is there. Two people typing at once
-        // is the later write standing, which is the same answer this app gives
-        // everywhere else and the reason the command carries the text whole.
-        tx.update(panels)
-          .set({ body: cmd.body })
-          .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
-          .run();
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
-    case 'set_panel_format': {
-      const cmd = payload as CommandPayload<'set_panel_format'>;
-      const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
-      // A panel of items has no words to draw, either way.
-      refuseUnlessPanelOfText(panel);
-      db.transaction((tx) => {
-        // The `body` is deliberately untouched. What is stored is Markdown
-        // whichever way it is drawn, so switching is not a conversion and
-        // cannot lose a character somebody typed.
-        tx.update(panels)
-          .set({ format: cmd.format })
-          .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
-          .run();
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -1684,26 +1630,11 @@ export function runCommand<N extends CommandName>(
       });
       break;
     }
-    case 'set_panel_read_only': {
-      const cmd = payload as CommandPayload<'set_panel_read_only'>;
-      const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
-      // A panel of items has nothing to lock, and a flag nobody reads is a
-      // state to explain later.
-      refuseUnlessPanelOfText(panel);
-      db.transaction((tx) => {
-        tx.update(panels)
-          .set({ readOnly: cmd.readOnly })
-          .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
-          .run();
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
     case 'set_panel_never_propose': {
       const cmd = payload as CommandPayload<'set_panel_never_propose'>;
       const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
-      // Nothing is filed onto a panel of text or a Filter, so nothing proposes
-      // one, and a flag nobody reads is a state to explain later.
+      // Nothing is filed onto a Filter, so nothing proposes one, and a flag
+      // nobody reads is a state to explain later.
       refuseAPanelNothingIsFiledOn(panel);
       db.transaction((tx) => {
         // The flag alone. A proposal already naming this panel is left stored:
@@ -1722,7 +1653,7 @@ export function runCommand<N extends CommandName>(
       // The same question adding asks, minus this panel's own row: the title it
       // already has, in any capitalization, collides with nothing.
       const alreadyCalledThat = panelNamed(
-        listPanels(db, tenantId, panel.dashboardId),
+        panelNamesTaken(db, tenantId, panel.dashboardId),
         cmd.name,
         panel.id,
       );
@@ -1745,22 +1676,17 @@ export function runCommand<N extends CommandName>(
       // Every refusal is decided before the transaction opens, so a refused
       // field writes none of the others.
       if (cmd.neverPropose !== undefined) refuseAPanelNothingIsFiledOn(panel);
-      if (cmd.readOnly !== undefined || cmd.format !== undefined) refuseUnlessPanelOfText(panel);
-      // Only items and Filters draw rows to split; not text, nor a kind this release cannot draw.
+      // Only items and Filters draw rows to split; not a kind this release cannot draw.
       if (cmd.columns !== undefined && !panelHoldsRows(panel)) {
-        throw new PanelHoldsSomethingElseError(
-          panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to split into columns` : `${panel.name} has no rows to split into columns`,
-        );
+        throw new PanelHoldsSomethingElseError(`${panel.name} has no rows to split into columns`);
       }
       // Likewise a view ("Board view: a Panel can only be a list", issue 1896).
       if (cmd.view !== undefined && !panelHoldsRows(panel)) {
-        throw new PanelHoldsSomethingElseError(
-          panelHoldsText(panel) ? `${panel.name} holds text, so it has no rows to draw as a board` : `${panel.name} has no rows to draw as a board`,
-        );
+        throw new PanelHoldsSomethingElseError(`${panel.name} has no rows to draw as a board`);
       }
       if (cmd.name !== undefined) {
         const alreadyCalledThat = panelNamed(
-          listPanels(db, tenantId, panel.dashboardId),
+          panelNamesTaken(db, tenantId, panel.dashboardId),
           cmd.name,
           panel.id,
         );
@@ -1772,8 +1698,6 @@ export function runCommand<N extends CommandName>(
             // `foldedName` alongside `name`, as `rename_panel` writes them.
             ...(cmd.name !== undefined ? { name: cmd.name, foldedName: foldName(cmd.name) } : {}),
             ...(cmd.neverPropose !== undefined ? { neverPropose: cmd.neverPropose } : {}),
-            ...(cmd.readOnly !== undefined ? { readOnly: cmd.readOnly } : {}),
-            ...(cmd.format !== undefined ? { format: cmd.format } : {}),
             ...(cmd.columns !== undefined ? { columns: cmd.columns } : {}),
             // Null is the list; stored as null rather than the word, so a Panel switched back is as it began.
             ...(cmd.view !== undefined ? { view: cmd.view === 'board' ? 'board' : null } : {}),
@@ -1816,7 +1740,7 @@ export function runCommand<N extends CommandName>(
      * rather than refused: unlike adding or renaming a panel, the person
      * moving one is not the one who typed this name and has nothing to
      * retype it into. Everything else about the panel - its items and their
-     * order, its kind, text, format and read-only state - is untouched: this
+     * order, its kind and its settings - is untouched: this
      * changes `dashboardId` and, only where it collided, the name.
      */
     case 'move_panel_to_dashboard': {
@@ -1826,7 +1750,7 @@ export function runCommand<N extends CommandName>(
       if (target.id === panel.dashboardId) {
         throw new PanelAlreadyOnDashboardError(panel.name, target.name);
       }
-      const name = panelNameForMove(listPanels(db, tenantId, target.id), panel.name);
+      const name = panelNameForMove(panelNamesTaken(db, tenantId, target.id), panel.name);
       // The target's layout, where it has one, gets it appended - the same
       // reason `add_panel` does.
       const appended = appendedAcrossLayouts(db, tenantId, target.id, cmd.panelId);

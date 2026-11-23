@@ -89,7 +89,7 @@ export function buildResolveAPlace(
   };
 }
 
-/** The names of the places a capture may reach, nested as the account has them; Panels of text and Filters are left out, since nothing is filed on them. */
+/** The names of the places a capture may reach, nested as the account has them; Filters are left out, since nothing is filed on them. */
 export function renderPlaces(tree: readonly PlaceTreeWorkspace[]): string {
   if (tree.length === 0) return 'Places: (this account has none)';
   const lines = tree.flatMap((workspace) => [

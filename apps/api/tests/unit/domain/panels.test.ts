@@ -33,9 +33,6 @@ function aPanel(id: string): Panel {
     dashboardId: 'today',
     name: id,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -57,9 +54,6 @@ describe('Panels', () => {
         name: 'Panel 1',
         foldedName: 'panel 1',
         kind: 'items',
-        format: 'plain',
-        body: '',
-        readOnly: false,
         neverPropose: false,
         filterConditions: null,
         sortCriteria: null,
@@ -147,7 +141,7 @@ describe('Panels', () => {
     });
   });
 
-  describe('a panel holds either the items filed into it or the text written in it', () => {
+  describe('a panel holds the items filed into it, or gathers them by a rule', () => {
     /**
      * The kind is written once, from the command, and nothing updates it - so
      * this is the whole of "decided when it is made and never after". What each
@@ -155,9 +149,9 @@ describe('Panels', () => {
      * is proved against a real store in tests/integration/http/panels.test.ts.
      */
     it.each([
-      { situation: 'a panel of items', kind: 'items' as const },
-      { situation: 'a panel of text', kind: 'text' as const },
-    ])('$situation is made holding what it was asked to hold', ({ kind }) => {
+      { situation: 'a panel of items', kind: 'items' as const, gathers: false },
+      { situation: 'a Filter', kind: 'filter' as const, gathers: true },
+    ])('$situation is made holding what it was asked to hold', ({ kind, gathers }) => {
       const made = panelFromCommand(
         {
           commandId: 'c-1',
@@ -171,31 +165,7 @@ describe('Panels', () => {
         'tenant',
       );
 
-      expect(made).toMatchObject({ kind, body: '' });
-    });
-
-    /**
-     * Read-only is what a panel of text settles into, and the panel just made
-     * is the one that arrives open: an empty box refusing to be written in, one
-     * menu away from the gesture that made it, is nonsense.
-     */
-    it('arrives open to be written in, whichever it holds', () => {
-      for (const kind of ['items', 'text'] as const) {
-        expect(
-          panelFromCommand(
-            {
-              commandId: 'c-1',
-              issuedAt: AT,
-              workspaceId: 'ws-1',
-              dashboardId: 'today',
-              panelId: 'p-3',
-              name: 'What matters',
-              kind,
-            },
-            'tenant',
-          ).readOnly,
-        ).toBe(false);
-      }
+      expect({ kind: made.kind, gathers: made.filterConditions !== null }).toEqual({ kind, gathers });
     });
   });
 });

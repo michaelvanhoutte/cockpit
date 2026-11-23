@@ -20,9 +20,6 @@ function aPanel(id: string, kind: Panel['kind'] = 'items', filter: PanelFilter |
     dashboardId: 'today',
     name: id,
     kind,
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter,
     sort: null,
@@ -111,7 +108,7 @@ describe('Panels', () => {
       expect(panelRows(tasks, contents(tasks, [far], { hideLater: true }))).toMatchObject({ rows: [], later: 1 });
     });
 
-    it('leaves a Filter panel and a Panel of text unnarrowed', () => {
+    it('leaves a Filter panel unnarrowed', () => {
       const far = anItem('far', '2026-12-31');
       const filter = aPanel('gather', 'filter', {
         sets: [[[{ field: 'dueDate', window: 'quarter', orOverdue: true }]]],
@@ -121,8 +118,6 @@ describe('Panels', () => {
       const gathered = panelRows(filter, { ...everything, panelsInWorkspace: [tasks, filter] });
       expect(gathered.later).toBe(0);
       expect(ids(gathered.rows)).toEqual(['far']);
-      const text = aPanel('notes', 'text');
-      expect(panelRows(text, contents(text, [far], { hideLater: true }))).toMatchObject({ later: 0 });
     });
 
     it('hides a child due in 60 days under a parent due tomorrow, counting it, and hides a parent with its children', () => {

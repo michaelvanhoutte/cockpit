@@ -4,7 +4,7 @@
 
 **It signs in once, through Cockpit's own sign-in and consent**, as Claude's connection does, and every widget on the phone shares that sign-in. The consent page says the app will *read your Panels* and nothing else: it cannot change, finish or capture anything. It is listed in Settings under *Connected apps* as *Cockpit widget*, saying *Reads your Panels*, and **Disconnect** there signs every widget out (see Connected apps in `docs/product/accounts.md`). **Right after the first sign-in, one step explains that without it the list may be hours old** and opens Android's own dialog to let the app run in the background. It is asked once; declining leaves the widget working, refreshed when Android allows.
 
-**Placing a widget opens a picker**: every Panel of items and every Filter panel, grouped by Workspace and then Dashboard in tab order. A Workspace or Dashboard with none is not listed, and a Panel of text never is. Several widgets can each show a different Panel, from any Workspace. Choosing one draws it at once.
+**Placing a widget opens a picker**: every Panel of items and every Filter panel, grouped by Workspace and then Dashboard in tab order. A Workspace or Dashboard with none is not listed. Several widgets can each show a different Panel, from any Workspace. Choosing one draws it at once.
 
 **A widget is the Panel**, in the phone's light or dark theme:
 

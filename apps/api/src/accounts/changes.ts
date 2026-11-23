@@ -209,6 +209,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_VIEW,
     PANELS_WITHOUT_KIND_RULES,
     WHITEBOARDS_BELONG_TO_PANELS,
+    TEXT_PANELS_DELETED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2761,6 +2762,64 @@ const WHITEBOARDS_BELONG_TO_PANELS: Change = {
     { sql: 'DROP TABLE `_whiteboards_found`' },
   ],
 };
+
+/**
+ * Every Panel of text is deleted, as its menu's *Delete* would ("Dashboards:
+ * Panels of text go unused", issue 1932): its places in every Layout go, then
+ * any untitled row that leaves holding nothing, then the Panel is tombstoned.
+ * The same three steps `delete_panel` takes (`removedFromItsLayouts`,
+ * command-service.ts), over every live Panel of kind `text` at once. `body`,
+ * `format` and `read_only` stay, unused (`NO_LONGER_USED`, schema.ts).
+ *
+ * - **What is deleted, and why that is allowed**: the issue decided it. Only a
+ *   live text Panel's placements and the untitled rows they alone filled are
+ *   deleted, as `delete_panel` deletes them; a Section, and a row still holding
+ *   another Panel, stay. The Panel itself is tombstoned, its text kept in the
+ *   row. `pnpm backup:export` runs before the release, and production's count
+ *   of text Panels is read from it first (deployment, "Migrations and
+ *   rollback").
+ * - **No bound value lists**: each statement selects the Panels itself, so none
+ *   grows with how many there are (architecture, "No statement's parameter
+ *   count grows with the data"). Rows go before placements, since which rows
+ *   to delete is read off the placements.
+ * - **Rows that already break the rule:** a text Panel holding a filing, which
+ *   no release allowed, is tombstoned with its filing left in place, as
+ *   `delete_panel` leaves one.
+ * - **If it stops halfway:** it commits with its record in one transaction
+ *   (store.ts), so an interruption leaves the account as it was, text Panels
+ *   included, and the next request runs it whole.
+ * - **Running a second time:** it does not, once recorded; and over an account
+ *   already done it finds no live text Panel and changes nothing.
+ * - **Rolled back after it has run:** an older release skips tombstoned Panels,
+ *   so it draws each Dashboard without them, and nothing brings them back. A
+ *   Panel of text made on that release is never deleted, since this change is
+ *   recorded and does not run again: every read hides it (`panelIsLive`,
+ *   repo.ts), so it is drawn nowhere and nothing can be filed onto it.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const TEXT_PANELS_DELETED: Change = {
+  name: '0124-text-panels-deleted',
+  statements: textPanelsDeleted(),
+};
+
+/** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
+function textPanelsDeleted(): Statement[] {
+  const textPanels = `SELECT id FROM panels WHERE kind = 'text' AND deleted_at IS NULL`;
+  const inTheRow = `p.tenant_id = layout_rows.tenant_id AND p.layout_id = layout_rows.layout_id AND p.row_index = layout_rows.row_index`;
+  return [
+    {
+      // A Section holds no Panels and stays; a row is deleted only where a text
+      // Panel was in it and nothing else is.
+      sql: `DELETE FROM layout_rows
+             WHERE title IS NULL
+               AND EXISTS (SELECT 1 FROM panel_placements p WHERE ${inTheRow} AND p.panel_id IN (${textPanels}))
+               AND NOT EXISTS (SELECT 1 FROM panel_placements p WHERE ${inTheRow} AND p.panel_id NOT IN (${textPanels}))`,
+    },
+    { sql: `DELETE FROM panel_placements WHERE panel_id IN (${textPanels})` },
+    { sql: `UPDATE panels SET deleted_at = ${NOW} WHERE kind = 'text' AND deleted_at IS NULL` },
+  ];
+}
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */
 export const GMAIL_RECONNECT_REASON = 'Gmail connects a new way now. Reconnect it to carry on.';

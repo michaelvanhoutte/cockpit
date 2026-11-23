@@ -20,14 +20,14 @@ const workspace = (id: string, name: string): Workspace => ({
   header: '#2d2e35',
 });
 const dashboard = (workspaceId: string, id: string, name: string): Dashboard => ({ id, tenantId: 't', workspaceId, name });
-const panel = (dashboardId: string, id: string, name: string, kind: 'items' | 'filter' | 'text' = 'items'): Panel =>
+const panel = (dashboardId: string, id: string, name: string, kind: 'items' | 'filter' = 'items'): Panel =>
   panelSchema.parse({ id, tenantId: 't', dashboardId, name, kind });
 
 const HOME = workspace('ws-home', 'Home');
 const WORK = workspace('ws-work', 'Work');
 
 /**
- * Home: a Dashboard "Day to day" with Admin and Calls, a Filter "Today" and a text "Notes".
+ * Home: a Dashboard "Day to day" with Admin and Calls, and a Filter "Today".
  * Work: a Dashboard "Work" with Admin, and one "Sales" with Quotes and Admin again.
  */
 const CATALOGUE: ReadableWorkspace[] = [
@@ -38,7 +38,6 @@ const CATALOGUE: ReadableWorkspace[] = [
       panel('d-day', 'p-home-admin', 'Admin'),
       panel('d-day', 'p-calls', 'Calls'),
       panel('d-day', 'p-today', 'Today', 'filter'),
-      panel('d-day', 'p-notes', 'Notes', 'text'),
     ],
     layouts: [],
   },
@@ -126,12 +125,9 @@ describe('MCP connections', () => {
       expect(said).toContain('in the workspace "Home" that take items are "Admin", "Calls"');
     });
 
-    it.each([
-      { situation: 'a Filter panel', name: 'Today', says: 'a Filter panel, which gathers items' },
-      { situation: 'a text Panel', name: 'Notes', says: 'a text Panel, which holds none' },
-    ])('refuses $situation, which takes no items, and lists the ones that do', ({ name, says }) => {
-      const said = saidOf(findPanel(CATALOGUE, 'ws-home', name));
-      expect(said).toContain(says);
+    it('refuses a Filter panel, which takes no items, and lists the ones that do', () => {
+      const said = saidOf(findPanel(CATALOGUE, 'ws-home', 'Today'));
+      expect(said).toContain('a Filter panel, which gathers items');
       expect(said).toContain('"Admin", "Calls"');
     });
 
@@ -156,7 +152,7 @@ describe('MCP connections', () => {
   });
 
   describe('a tool lists every Workspace’s Panels that take items', () => {
-    it('names each Workspace’s Panels, the shared ones as Dashboard ▸ Panel, and leaves out a Filter and a text Panel', () => {
+    it('names each Workspace’s Panels, the shared ones as Dashboard ▸ Panel, and leaves out a Filter', () => {
       const said = describePanels(CATALOGUE);
       expect(said).toBe('Home: "Admin", "Calls"; Work: "Work ▸ Admin", "Quotes", "Sales ▸ Admin"');
     });

@@ -116,7 +116,7 @@ const anItem = (id: string, title: string, over: Partial<Item> = {}): Item =>
     ...over,
   }) as Item;
 
-const JOBS_PANEL = { id: 'jobs-panel', tenantId: 'tenant', dashboardId: 'd', name: 'Job search', kind: 'items', format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null, columns: null, stageListId: 'jobs', view: 'board' } as Panel;
+const JOBS_PANEL = { id: 'jobs-panel', tenantId: 'tenant', dashboardId: 'd', name: 'Job search', kind: 'items', neverPropose: false, filter: null, sort: null, columns: null, stageListId: 'jobs', view: 'board' } as Panel;
 
 const ACME = anItem('acme', 'Acme', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'applied', waitingSince: '2026-11-18T09:00:00.000Z' });
 const NORTHWIND = anItem('northwind', 'Northwind');

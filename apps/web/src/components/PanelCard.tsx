@@ -4,7 +4,6 @@ import {
   NO_CONDITIONS,
   panelGathers,
   panelHoldsRows,
-  panelHoldsText,
   panelIsAWhiteboard,
   panelIsBoard,
   panelTakesItems,
@@ -24,7 +23,6 @@ import { ItemList } from './ItemList';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { dashboardScope, pickAll } from '../selection';
 import { useOpenCaptureOn } from '../captureOpener';
-import { PanelText } from '../panels/PanelText';
 import { SurfaceMenu, SurfaceMenuButton, menuButtonClassName, opensOnKey, opensOnActivate } from './Menu';
 import { setLaterShown } from '../laterItems';
 import { useRoomForTheInbox } from '../roomForTheInbox';
@@ -47,9 +45,10 @@ const BoardPicture = lazy(() => import('../whiteboard/Whiteboard').then((chunk) 
  * One panel on a dashboard: a titled box you can move, resize and rename in
  * place ("Panels on a dashboard, with per-screen-size layouts", issue 33).
  *
- * **It holds either the items filed into it or the text written in it** ("Put a
- * panel of text on a dashboard, and write in it", issue 250), and which of the
- * two is settled when the panel is made. Items come in the order they were
+ * **It holds the items filed into it, gathers them by a rule** ("Add a
+ * Filter panel that shows every filed item due in a window", issue 463), **or
+ * is a whiteboard drawn as a picture** (issue 1917), and which is settled when
+ * the panel is made. Items come in the order they were
  * filed ("Panels hold the items filed into them, and the Inbox holds the rest",
  * issue 36) unless the panel is sorted by their fields ("Sort a panel of items
  * by the fields you choose", issue 526); a rule for what *arrives* in a panel
@@ -132,8 +131,7 @@ export interface PanelCardProps {
   onFilter: (openedFrom: HTMLElement | null) => void;
   /**
    * Asked to draw this Panel as a list or a board, saved on the Panel ("Board
-   * view: a Panel can only be a list", issue 1896). Never called for a Panel of
-   * text, which has no rows to draw either way.
+   * view: a Panel can only be a list", issue 1896).
    */
   onView?: (view: PanelView) => void;
   /** What a board's Done is worked out from, which the board itself reads (`finishedRows`); only a board uses it. */
@@ -193,9 +191,7 @@ export function PanelCard({
   onPickUp,
   onTap = null,
 }: PanelCardProps) {
-  // What this panel is made of, and so what its well holds, what its header
-  // says beside its name and what its menu offers.
-  const text = panelHoldsText(panel);
+  // What this panel is made of, and so what its menu offers.
   const filter = panelGathers(panel) ? (panel.filter ?? NO_CONDITIONS) : null;
   /**
    * Whether it has rows at all: a Panel of a kind this release cannot draw
@@ -205,7 +201,7 @@ export function PanelCard({
   const holdsRows = panelHoldsRows(panel);
   /**
    * Adding an Item here opens Capture holding this Panel. Only a Panel of
-   * Items has one: nothing is filed into a Filter or a text Panel.
+   * Items has one: nothing is filed into a Filter.
    */
   const openCaptureOn = useOpenCaptureOn();
   const addHere =
@@ -319,9 +315,8 @@ export function PanelCard({
             // Every row this Panel shows, added to what is picked on the
             // Dashboard ("Select across every panel of a dashboard",
             // issue 863). Always there on a Panel with rows to pick, and
-            // saying why when it has none; not on a panel of text, which
-            // has no rows. Its own group, so Settings keeps its place under
-            // a line.
+            // saying why when it has none. Its own group, so Settings keeps
+            // its place under a line.
             ...(holdsRows
               ? [
                   {
@@ -368,7 +363,7 @@ export function PanelCard({
           ]}
         >
           <header
-            // The header's faint text (its count, `· N later`, read-only) is
+            // The header's faint text (its count, `· N later`) is
             // drawn as soft over the tint, which the faint ink does not hold
             // 4.5:1 against in the dark appearance.
             style={colour ? ({ background: swatchTint(colour), '--color-ink-faint': 'var(--color-ink-soft)' } as React.CSSProperties) : undefined}
@@ -583,9 +578,9 @@ export function PanelCard({
                     the count another seventeen, so below this the name is being
                     truncated to make room for a number the list underneath
                     spells out. */}
-                  {/* How much is on it, which a panel of text has no answer to:
-                    it holds no items, and drawing a nought beside its name would
-                    be reporting on something it is not. */}
+                  {/* How much is on it, which a whiteboard or a Panel of a kind
+                    this release cannot draw has no answer to: drawing a nought
+                    beside its name would be reporting on something it is not. */}
                   {holdsRows && (
                     <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
                       {items.length}
@@ -600,21 +595,6 @@ export function PanelCard({
                     >
                       · {later} later
                     </button>
-                  )}
-                  {/* That the text is read rather than written in, said out loud
-                    because nothing else on the panel says it: a box with no
-                    cursor in it looks exactly like one nobody has clicked yet.
-
-                    **It stays at every width, where the count goes.** The count
-                    may go because the list underneath spells it out; nothing
-                    repeats this. A panel squeezed under two hundred pixels that
-                    dropped it would show prose, no cursor and no reason - and
-                    the name being truncated to keep it is the better trade,
-                    a truncated name still being recognisable. */}
-                  {text && panel.readOnly && (
-                    <span className="shrink-0 text-xs font-normal normal-case tracking-normal text-ink-faint">
-                      read-only
-                    </span>
                   )}
                 </div>
                 {/* The button `SurfaceMenu`'s own doc comment explains: a
@@ -735,19 +715,14 @@ export function PanelCard({
           whole of the treatment: the header sits up on the sheet and the list
           sits down in it, and a panel holding nothing is still a panel because
           the hollow is what draws it. */}
-      {/* A panel of text fills its well with one box and lets that box scroll,
-          rather than scrolling the well around it: a textarea that grew past
-          the panel would put a second scrollbar inside the first. */}
       {/* Hidden rather than unmounted, for what a panel keeps in its well: the
-          scroll position, the pages of rows loaded, a text being written. */}
+          scroll position and the pages of rows loaded. */}
       <div
         style={collapsed ? { display: 'none' } : undefined}
         data-drag-scroll={holdsRows ? 'panel' : undefined}
-        className={`well m-1 min-h-0 flex-1 ${text || open ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}
+        className={`well m-1 min-h-0 flex-1 ${open ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}
       >
-        {text ? (
-          <PanelText panel={panel} workspaceId={workspaceId} />
-        ) : open ? (
+        {open ? (
           // The picture answers no pointer of its own, so a wheel over it scrolls the Dashboard and the gesture that
           // opens it is the well's: a double-click at a desk, a tap on a phone.
           <div
@@ -763,27 +738,24 @@ export function PanelCard({
               </Suspense>
             </WhateverTheQuestionDoes>
           </div>
-        ) : !holdsRows ? null : (
-          board ? (
-            <WhateverTheQuestionDoes fallback={list}>
-              <Suspense fallback={list}>
-                <StageBoard
-                  panel={panel}
-                  workspaceId={workspaceId}
-                  rows={items}
-                  sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
-                  gathered={filter !== null}
-                  hidden={collapsed}
-                  contents={contents}
-                />
-              </Suspense>
-            </WhateverTheQuestionDoes>
-          ) : (
-            list
-          )
+        ) : !holdsRows ? null : board ? (
+          <WhateverTheQuestionDoes fallback={list}>
+            <Suspense fallback={list}>
+              <StageBoard
+                panel={panel}
+                workspaceId={workspaceId}
+                rows={items}
+                sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+                gathered={filter !== null}
+                hidden={collapsed}
+                contents={contents}
+              />
+            </Suspense>
+          </WhateverTheQuestionDoes>
+        ) : (
+          list
         )}
       </div>
     </section>
-
   );
 }

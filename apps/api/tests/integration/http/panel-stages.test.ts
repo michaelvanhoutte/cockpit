@@ -31,7 +31,7 @@ async function send(command: string, body: Record<string, unknown>, workspaceId:
   });
 }
 
-async function aPanel(name: string, kind: 'items' | 'text' | 'filter' = 'items', workspaceId = WORKSPACE_ID, dashboardId = DASHBOARD_ID): Promise<string> {
+async function aPanel(name: string, kind: 'items' | 'filter' = 'items', workspaceId = WORKSPACE_ID, dashboardId = DASHBOARD_ID): Promise<string> {
   const panelId = nextId();
   expect((await send('add_panel', { dashboardId, panelId, name, kind }, workspaceId)).status).toBe(200);
   return panelId;
@@ -161,12 +161,9 @@ describe('Panels', () => {
   });
 
   describe('a change to a Panel’s stages is refused when it cannot hold', () => {
-    it.each([
-      { situation: 'a Panel of text', stored: null },
-      { situation: 'a Panel of a kind this release cannot draw', stored: 'whiteboard' },
-    ])('refuses stages on $situation, in every form, and writes nothing', async ({ stored }) => {
-      const notes = await aPanel('Notes', stored ? 'items' : 'text');
-      if (stored) await inTheStore((sql) => sql.exec('UPDATE panels SET kind = ? WHERE id = ?', stored, notes));
+    it('refuses stages on a Panel of a kind this release cannot draw, in every form, and writes nothing', async () => {
+      const notes = await aPanel('Notes');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET kind = ? WHERE id = ?', 'timeline', notes));
       const jobs = await aPanel('Job search');
       await ownStages(jobs, nextId(), stagesNamed('Applied'));
       const before = await storedLists();

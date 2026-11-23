@@ -228,7 +228,8 @@ describe('Panels', () => {
       { situation: 'a Filter switched to a board', kind: 'filter', view: 'board', board: true },
       { situation: 'a Panel never switched', kind: 'items', view: null, board: false },
       { situation: 'a Panel switched back to a list', kind: 'items', view: 'list', board: false },
-      { situation: 'a Panel of text, whatever it says', kind: 'text', view: 'board', board: false },
+      { situation: 'a Panel of a kind this release cannot draw, whatever it says', kind: 'timeline', view: 'board', board: false },
+      { situation: 'a whiteboard, whatever it says', kind: 'whiteboard', view: 'board', board: false },
     ] as const)('$situation', ({ kind, view: v, board: expected }) => {
       expect(view(kind, v)).toBe(expected);
     });

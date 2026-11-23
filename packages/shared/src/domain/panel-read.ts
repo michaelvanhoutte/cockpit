@@ -41,7 +41,7 @@ import type { Day } from './filters.js';
  */
 export const PANEL_READ_LOCALE = 'en';
 
-/** The kinds of Panel a read can be made of: Panels of text hold no Items. */
+/** The kinds of Panel a read can be made of: those with rows (`panelHoldsRows`). */
 export type ReadablePanelKind = 'items' | 'filter';
 
 /** The Workspace's colour dot, as the widget draws it. */
@@ -51,7 +51,7 @@ interface WorkspaceDot {
   color: string;
 }
 
-/** Every Workspace with its Dashboards in tab order and their Panels in board order - no Panels of text, and no Items. */
+/** Every Workspace with its Dashboards in tab order and their Panels in board order - and no Items. */
 export interface PanelList {
   workspaces: (WorkspaceDot & {
     dashboards: { id: string; name: string; panels: { id: string; name: string; kind: ReadablePanelKind }[] }[];
@@ -118,7 +118,7 @@ export function panelsInBoardOrder(w: Pick<ReadableWorkspace, 'dashboards' | 'pa
 /**
  * Every Workspace with its Dashboards and their Panels, in the order Cockpit
  * shows them, for the picker. **Only Panels a read can be made of** (`panelHoldsRows`):
- * a Panel of text has no Items to read. A Dashboard holding none is still listed, and
+ * one of a kind this release cannot draw has no Items to read. A Dashboard holding none is still listed, and
  * left for the reader to leave out.
  */
 export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
@@ -150,8 +150,7 @@ export function panelList(workspaces: readonly ReadableWorkspace[]): PanelList {
  * phone, never one this Worker works out**, since *due today* and *this week*
  * are the week of whoever is looking.
  *
- * `null` for a Panel the Workspace does not hold, and for a Panel of text,
- * which nothing is read from: both are a Panel that cannot be read.
+ * `null` for a Panel the Workspace does not hold.
  *
  * **The Dashboard's filter is not applied**: it is a person's own narrowing of
  * what their browser draws, kept in that browser, and a widget shows the

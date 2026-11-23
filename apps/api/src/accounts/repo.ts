@@ -10,7 +10,6 @@ import {
   REWRITE_HISTORY_LIMIT,
   panelFilterFrom,
   panelColumnsSchema,
-  panelFormatSchema,
   panelViewSchema,
   panelGathers,
   panelTakesItems,
@@ -324,6 +323,20 @@ export function getDashboard(
 }
 
 /**
+ * Whether a Panel is there to be read: not tombstoned, and not a Panel of text.
+ * **Every read of a Panel asks this**, so none treats it as anything else.
+ *
+ * `0124-text-panels-deleted` tombstoned every Panel of text once, but an older
+ * release re-promoted after it ran can make another, which the change, being
+ * recorded, never meets. Hidden rather than deleted: a read cannot write, and
+ * such a Panel would otherwise read as an empty Panel of items that Items can
+ * be filed onto. `add_panel` refuses the kind itself (command-service.ts).
+ */
+function panelIsLive(panel: { deletedAt: Column | SQLWrapper; kind: Column | SQLWrapper } = panels) {
+  return sql`(${panel.deletedAt} IS NULL AND ${panel.kind} <> 'text')`;
+}
+
+/**
  * The columns a panel is read by, named one by one for the reason the workspace
  * and dashboard ones are: a bare `select()` names every column of the table,
  * which makes dropping one a two-release job. `folded_name` is deliberately not
@@ -334,13 +347,9 @@ const panelColumns = {
   tenantId: panels.tenantId,
   dashboardId: panels.dashboardId,
   name: panels.name,
-  // What the panel is made of, what it holds when that is text, how those
-  // words are drawn, and whether they are written in. Every screen that draws a
-  // panel reads all of them, so they travel in the snapshot like the name does.
+  // What the panel is made of. Every screen that draws a panel reads it, so it
+  // travels in the snapshot like the name does.
   kind: panels.kind,
-  format: panels.format,
-  body: panels.body,
-  readOnly: panels.readOnly,
   // Whether proposals leave a Panel of items out.
   neverPropose: panels.neverPropose,
   // What a Filter gathers.
@@ -364,28 +373,26 @@ const panelColumns = {
  *
  * **A kind this release cannot draw is read as it is** ("Whiteboard Panels:
  * Panel kinds are a database rule…", issue 1916), never refused: the Workspace
- * read carries it, and the Dashboard draws it as an empty Panel. A format it
- * cannot read is plain, as a sort it cannot read is Manual.
+ * read carries it, and the Dashboard draws it as an empty Panel. A stored
+ * `text` never reaches here (`panelIsLive`).
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, format: storedFormat, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
+  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, ...rest } = row;
   // Only a Filter has conditions to read.
   const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   const sort = panelSortFrom(sortCriteria);
-  const format = panelFormatSchema.safeParse(storedFormat).data ?? 'plain';
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
   const columns = panelColumnsSchema.safeParse(storedColumns).data ?? null;
   // Likewise a colour this release has no swatch for is None.
   const colour = swatchSchema.safeParse(storedColour).data ?? null;
   // And a view it cannot read is the list ("Board view: a Panel can only be a list", issue 1896).
   const view = panelViewSchema.safeParse(storedView).data ?? null;
-  return { ...rest, format, filter, sort, columns, colour, view };
+  return { ...rest, filter, sort, columns, colour, view };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'format' | 'filter' | 'sort' | 'columns' | 'colour' | 'view'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view'> & {
   kind: StoredPanelKind;
-  format: string;
   filterConditions: string | null;
   sortCriteria: string | null;
   columns: string | null;
@@ -406,12 +413,25 @@ export function listPanels(db: AccountDb, tenantId: string, dashboardId: string)
       and(
         eq(panels.tenantId, tenantId),
         eq(panels.dashboardId, dashboardId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
       ),
     )
     .orderBy(panels.createdAt, panelsInTheOrderMade)
     .all()
     .map(panelAsRead);
+}
+
+/**
+ * The names a dashboard's Panels hold in `panels_dashboard_live_folded_name`:
+ * every row not tombstoned, a Panel of text `panelIsLive` hides included, so a
+ * name one holds is refused as taken rather than failing at the index.
+ */
+export function panelNamesTaken(db: AccountDb, tenantId: string, dashboardId: string): { id: string; name: string }[] {
+  return db
+    .select({ id: panels.id, name: panels.name })
+    .from(panels)
+    .where(and(eq(panels.tenantId, tenantId), eq(panels.dashboardId, dashboardId), isNull(panels.deletedAt)))
+    .all();
 }
 
 /**
@@ -426,7 +446,7 @@ export function getPanel(db: AccountDb, tenantId: string, panelId: string): Pane
     db
       .select(panelColumns)
       .from(panels)
-      .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panelId), isNull(panels.deletedAt)))
+      .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panelId), panelIsLive()))
       .get() ?? null;
   return row === null ? null : panelAsRead(row);
 }
@@ -447,7 +467,7 @@ export function workspaceOfPanel(db: AccountDb, tenantId: string, panelId: strin
       and(
         eq(panels.tenantId, tenantId),
         eq(panels.id, panelId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
@@ -480,7 +500,7 @@ export function listPanelsInWorkspace(
       and(
         eq(panels.tenantId, tenantId),
         eq(dashboards.workspaceId, workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
@@ -627,12 +647,11 @@ export function listLayoutsInWorkspace(
   // workspace and nothing that grows.
   //
   // No filter on the panels being live, deliberately: deleting a panel takes
-  // its placements with it in the same transaction (command-service.ts), so a
-  // placement naming a deleted panel is not a state this store can be in. A
-  // second filter here would be a branch nothing can reach, and the screen
-  // drawing these already drops a placement whose panel is not in the snapshot
-  // it holds - which is the case that really happens, in a browser looking at a
-  // copy from before the delete.
+  // its placements with it in the same transaction (command-service.ts), so
+  // the one placement naming a Panel the snapshot leaves out is a Panel of text
+  // an older release made (`panelIsLive`), which keeps its place. The screen
+  // drawing these drops a placement whose panel is not in the snapshot it
+  // holds, as it does in a browser looking at a copy from before a delete.
   const arrangements = db
     .select({
       layoutId: panelPlacements.layoutId,
@@ -929,7 +948,7 @@ export function placesOfItems(
         eq(panelItems.tenantId, tenantId),
         inArray(panelItems.itemId, [...itemIds]),
         eq(items.workspaceId, dashboards.workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
@@ -1663,7 +1682,7 @@ export function filingsOfTheRead(db: AccountDb, tenantId: string, workspaceId: s
         eq(items.tenantId, tenantId),
         eq(items.workspaceId, workspaceId),
         eq(dashboards.workspaceId, workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
         itemsOfTheRead(of),
       ),
@@ -1817,7 +1836,7 @@ export function listMostUsedPanels(db: AccountDb, tenantId: string, now: Date): 
       .from(panels)
       .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
       .innerJoin(workspaces, eq(dashboards.workspaceId, workspaces.id))
-      .where(and(eq(panels.tenantId, tenantId), isNull(panels.deletedAt), isNull(dashboards.deletedAt), live(tenantId)))
+      .where(and(eq(panels.tenantId, tenantId), panelIsLive(), isNull(dashboards.deletedAt), live(tenantId)))
       .all()
       .map((panel) => [panel.panelId, panel]),
   );
@@ -1913,7 +1932,7 @@ export function decisionHistoryForWorkspace(
         eq(decisionHistory.tenantId, tenantId),
         eq(decisionHistory.workspaceId, workspaceId),
         isNull(items.deletedAt),
-        isNull(chosenPanels.deletedAt),
+        panelIsLive(chosenPanels),
         isNull(dashboards.deletedAt),
         // Filings onto a Panel flagged Never propose are not learned from,
         // read now so clearing the flag puts them back (issue 848).
@@ -2387,7 +2406,7 @@ function filedItemIds(db: AccountDb, tenantId: string): Set<string> {
     .from(panelItems)
     .innerJoin(panels, eq(panelItems.panelId, panels.id))
     .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
-    .where(and(eq(panelItems.tenantId, tenantId), isNull(panels.deletedAt), isNull(dashboards.deletedAt)))
+    .where(and(eq(panelItems.tenantId, tenantId), panelIsLive(), isNull(dashboards.deletedAt)))
     .all();
   const inside = db
     .selectDistinct({ itemId: itemChildren.childId })
@@ -2467,7 +2486,7 @@ function noLiveParent() {
 export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string, { finishedParentHolds = false } = {}) {
   return sql`NOT EXISTS (SELECT 1 FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
                           WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
-                            AND p.deleted_at IS NULL AND d.deleted_at IS NULL)
+                            AND ${panelIsLive({ deletedAt: sql.raw('p.deleted_at'), kind: sql.raw('p.kind') })} AND d.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id
                           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId}
                             AND c.deleted_at IS NULL AND p.deleted_at IS NULL
@@ -2643,7 +2662,7 @@ export function isItemFiled(db: AccountDb, tenantId: string, itemId: string): bo
         and(
           eq(panelItems.tenantId, tenantId),
           eq(panelItems.itemId, itemId),
-          isNull(panels.deletedAt),
+          panelIsLive(),
           isNull(dashboards.deletedAt),
         ),
       )
@@ -2709,7 +2728,7 @@ export function claudeProposalContext(
       and(
         eq(panelItems.tenantId, tenantId),
         eq(panelItems.itemId, itemId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )

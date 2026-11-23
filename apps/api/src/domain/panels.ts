@@ -9,7 +9,6 @@ import type {
   AddPanelCommand,
   LayoutRow,
   Panel,
-  PanelFormat,
   RowInput,
   SaveLayoutCommand,
   StoredPanelKind,
@@ -58,12 +57,8 @@ export function firstPanelFor(
     name: FIRST_PANEL_NAME,
     foldedName: foldName(FIRST_PANEL_NAME),
     // The panel a dashboard arrives with is the one an item is filed into, so
-    // it is a panel of items - and it holds no text and refuses none, being a
-    // panel that has no text to hold.
+    // it is a panel of items.
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     // Not a Filter: a dashboard arrives with somewhere to file into, and a
     // Filter is the one Panel nothing can be filed onto.
@@ -84,19 +79,21 @@ export function firstPanelFor(
 }
 
 /**
- * The live panel of *this dashboard* already going by this title, or undefined.
+ * The panel of *this dashboard* already going by this title, or undefined.
+ * `taken` is every name the dashboard's unique index holds (`panelNamesTaken`,
+ * repo.ts), a hidden Panel of text's included.
  *
  * The scope is the one thing this differs from dashboards in, and it is one
  * level further down: `live` is the panels of one dashboard, not of the
  * workspace, so two dashboards may each have a Reading list and neither knows
  * about the other's.
  */
-export function panelNamed(
-  live: readonly Panel[],
+export function panelNamed<T extends { id: string; name: string }>(
+  taken: readonly T[],
   name: string,
   except?: string,
-): Panel | undefined {
-  return namedTheSame(live, name, except);
+): T | undefined {
+  return namedTheSame(taken, name, except);
 }
 
 /**
@@ -126,7 +123,7 @@ export function panelNamed(
  * this function checks its length. Room is reserved for the suffix rather
  * than appended past the cap, found in review.
  */
-export function panelNameForMove(target: readonly Panel[], name: string): string {
+export function panelNameForMove(target: readonly { id: string; name: string }[], name: string): string {
   if (!panelNamed(target, name)) return name;
   const stripped = name.replace(/ \(\d+\)$/, '');
   const base = panelNamed(target, stripped) ? stripped : name;
@@ -151,9 +148,6 @@ export interface PanelRow {
   name: string;
   foldedName: string;
   kind: StoredPanelKind;
-  format: PanelFormat;
-  body: string;
-  readOnly: boolean;
   /** Whether proposals leave this Panel of items out. */
   neverPropose: boolean;
   filterConditions: string | null;
@@ -196,19 +190,6 @@ export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelR
     colour: null,
     stageListId: null,
     view: null,
-    // The characters as typed, until somebody asks for formatting: it is what
-    // costs nothing to draw, and a panel with nothing in it has nothing to
-    // format anyway.
-    format: 'plain',
-    body: '',
-    /**
-     * **Open, and it is the one panel of text that arrives so.** Read-only is
-     * what a panel of text settles into - it is a thing to read, and it is how
-     * the rest of them are found - but the panel somebody has just made is the
-     * one place that would be nonsense: an empty box refusing to be written in,
-     * one menu away from the gesture that made it.
-     */
-    readOnly: false,
     // Proposed like any other until somebody says otherwise from its menu.
     neverPropose: false,
     createdAt: cmd.issuedAt,

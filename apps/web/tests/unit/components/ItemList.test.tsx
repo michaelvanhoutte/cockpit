@@ -216,7 +216,7 @@ const RESEARCH: Dashboard = {
 };
 
 function aPanel(id: string, dashboardId: string, name: string): Panel {
-  return { id, tenantId: 'tenant', dashboardId, name, kind: 'items' as const, format: 'plain' as const, body: '', readOnly: false, neverPropose: false, filter: null, sort: null, columns: null };
+  return { id, tenantId: 'tenant', dashboardId, name, kind: 'items' as const, neverPropose: false, filter: null, sort: null, columns: null };
 }
 
 function aWorkspace(id: string, name: string): Workspace {
@@ -440,8 +440,8 @@ describe('Panels', () => {
     });
 
     /**
-     * Neither a panel of text nor one that gathers what it shows draws what is
-     * filed onto it, so an item filed onto either would leave the Inbox and be
+     * A panel that gathers what it shows draws nothing filed onto it, so an
+     * item filed onto one would leave the Inbox and be
      * on no screen at all. Offered nowhere here, including in the
      * recently-filed-into list above the tree - which is the same rule, and
      * would be a second place to forget it.
@@ -451,7 +451,6 @@ describe('Panels', () => {
      * scoping is presentation rather than protection.
      */
     it.each([
-      { situation: 'a panel of text', kind: 'text' as const },
       { situation: 'one that gathers what it shows', kind: 'filter' as const },
     ])('offers no $situation, in the tree or among the recent ones', async ({ kind }) => {
       held.panels = [
@@ -775,9 +774,6 @@ describe('Panels', () => {
           dashboardId: TODAY.id,
           name: 'Needs filing',
           kind: 'filter' as const,
-          format: 'plain' as const,
-          body: '',
-          readOnly: false,
           neverPropose: false,
           filter: { sets: [[[{ field: 'panel' as const, values: ['p-falcon'] }]]], groupBy: 'none' as const },
           sort: null,
@@ -798,9 +794,6 @@ describe('Panels', () => {
         dashboardId: TODAY.id,
         name: 'Needs filing',
         kind: 'filter' as const,
-        format: 'plain' as const,
-        body: '',
-        readOnly: false,
         neverPropose: false,
         filter: { sets: [[[{ field: 'panel' as const, values: ['p-falcon'] }]]], groupBy: 'none' as const },
         sort: null,

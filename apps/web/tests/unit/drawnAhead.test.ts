@@ -557,9 +557,6 @@ const withPanels = (id = WORK): WorkspaceSnapshot => {
     dashboardId,
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -572,7 +569,7 @@ const withPanels = (id = WORK): WorkspaceSnapshot => {
     dashboards: [TODAY, READING].map((dashboardId) => ({ id: dashboardId, tenantId: 'tenant', workspaceId: id, name: dashboardId.slice(2) })),
     panels: [
       panel(PANEL_A, TODAY, 'Falcon'),
-      panel(PANEL_B, TODAY, 'Notes', { kind: 'text' }),
+      panel(PANEL_B, TODAY, 'Notes'),
       panel('p-reading-falcon', READING, 'Falcon'),
     ],
     layouts: [
@@ -594,7 +591,7 @@ const panelEnvelope = (workspaceId = WORK) => ({ commandId: 'c1', issuedAt: AT, 
 const panelOf = (copy: WorkspaceSnapshot, id: string) => copy.panels.find((one) => one.id === id);
 const panelNames = (copy: WorkspaceSnapshot, dashboardId: string) =>
   copy.panels.filter((one) => one.dashboardId === dashboardId).map((one) => one.name);
-const panelAdded = (name: string, kind: 'items' | 'text' | 'filter' = 'items', workspaceId = WORK): CommandArgs => ({
+const panelAdded = (name: string, kind: 'items' | 'filter' = 'items', workspaceId = WORK): CommandArgs => ({
   name: 'add_panel',
   payload: { ...panelEnvelope(workspaceId), dashboardId: TODAY, panelId: 'p-new', name, kind },
 });
@@ -607,14 +604,13 @@ describe('Panels', () => {
       const drawn = drawnAhead(copy, panelAdded('Waiting on'));
 
       expect(panelNames(drawn, TODAY)).toEqual(['Falcon', 'Notes', 'Waiting on']);
-      expect(panelOf(drawn, 'p-new')).toMatchObject({ kind: 'items', filter: null, readOnly: false, format: 'plain' });
+      expect(panelOf(drawn, 'p-new')).toMatchObject({ kind: 'items', filter: null });
       // The Layout is as the server sent it: the board draws a Panel it has never heard of at the foot.
       expect(drawn.layouts).toBe(copy.layouts);
       expect(copy.panels).toHaveLength(3);
     });
 
     it.each([
-      { situation: 'text', kind: 'text' as const, filter: null },
       { situation: 'a Filter that has nothing chosen yet', kind: 'filter' as const, filter: { sets: [], groupBy: 'none' } },
     ])('draws an added Panel of $situation as the kind it was made as', ({ kind, filter }) => {
       const drawn = drawnAhead(withPanels(), panelAdded('Kept', kind));
@@ -658,11 +654,11 @@ describe('Panels', () => {
     it('shows the settings the form changed and no others', () => {
       const drawn = drawnAhead(withPanels(), {
         name: 'set_panel_settings',
-        payload: { ...panelEnvelope(), panelId: PANEL_B, name: 'Waiting on', readOnly: true, format: 'rich' },
+        payload: { ...panelEnvelope(), panelId: PANEL_B, name: 'Waiting on', columns: 'narrow' },
       });
 
-      expect(panelOf(drawn, PANEL_B)).toMatchObject({ name: 'Waiting on', readOnly: true, format: 'rich', neverPropose: false, columns: null });
-      expect(panelOf(drawn, PANEL_A)).toMatchObject({ name: 'Falcon', readOnly: false });
+      expect(panelOf(drawn, PANEL_B)).toMatchObject({ name: 'Waiting on', columns: 'narrow', neverPropose: false });
+      expect(panelOf(drawn, PANEL_A)).toMatchObject({ name: 'Falcon', columns: null });
     });
 
     it('shows Never propose and the columns a Panel of items was given, and one set back to a single list', () => {

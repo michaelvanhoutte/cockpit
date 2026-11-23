@@ -55,7 +55,7 @@ vi.mock('../../../src/components/DashboardSelection', () => ({ DashboardSelectio
  */
 
 const panel = (id: string, name: string, kind: Panel['kind'], dashboardId = 'd-job'): Panel =>
-  ({ id, tenantId: 't', dashboardId, name, kind, format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null }) as Panel;
+  ({ id, tenantId: 't', dashboardId, name, kind, neverPropose: false, filter: null, sort: null }) as Panel;
 const anItem = (id: string, title: string, dueDate: string | null = null) => ({ id, title, workspaceId: 'ws', completedAt: null, dueDate }) as unknown as Item;
 /** A due date further out than 30 days whatever today is, so the Item is *later*. */
 const MONTHS_OUT = '2999-01-01';
@@ -64,7 +64,7 @@ const JOB: Dashboard = { id: 'd-job', tenantId: 't', workspaceId: 'ws', name: 'J
 const PLAN = panel('p-plan', 'Plan', 'whiteboard');
 const APPLICATIONS = panel('p-apps', 'Applications', 'items');
 const CONTACTS = panel('p-contacts', 'Contacts', 'items');
-const NOTES = panel('p-notes', 'Notes', 'text');
+const NOTES = panel('p-notes', 'Notes', 'timeline');
 const IDEAS = panel('p-ideas', 'Ideas', 'whiteboard');
 
 function aSnapshot(panels: Panel[], layouts: Layout[] = []): WorkspaceSnapshot {
@@ -109,7 +109,7 @@ describe('Whiteboard', () => {
       expect(held.board).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: 'ws', dashboardId: 'd-job', panelId: 'p-plan', readOnly: false }));
     });
 
-    it('lists the Panels of items in the order the Layout draws them, with their rows, and leaves text and whiteboards out', async () => {
+    it('lists the Panels of items in the order the Layout draws them, with their rows, and leaves out whiteboards and a kind this release cannot draw', async () => {
       onAScreen(A_DESK);
       const layout = {
         id: 'l-job',

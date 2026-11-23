@@ -198,9 +198,9 @@ function MoveToPicker({
     'title' in moving
       ? `“${moving.title}”`
       : `${moving.several} ${moving.several === 1 ? 'item' : 'items'}`;
-  // **Only the panels that take items**, which is every panel except one made
-  // of text ("Put a panel of text on a dashboard, and write in it", issue 250):
-  // an item filed onto one of those would leave the Inbox and be drawn nowhere.
+  // **Only the panels that take items**, which is every panel except a
+  // Filter: nothing is filed onto a Filter, which gathers what is filed
+  // elsewhere.
   // Filtered once, here, so the tree below and the recent list above it cannot
   // come to disagree - and so the three call sites that hand this its panels
   // cannot each forget separately.

@@ -20,9 +20,6 @@ function aPanel(id: string, name: string, over: Partial<Panel> = {}): Panel {
     dashboardId: 'today',
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -46,15 +43,14 @@ const jobs = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
 const recruiters = aPanel('recruiters', 'Recruiters', { stageListId: 'list-jobs' });
 const leads = aPanel('leads', 'Leads', { stageListId: 'list-leads' });
 const plain = aPanel('plain', 'Reading');
-const notes = aPanel('notes', 'Notes', { kind: 'text' });
 
 function ask(panel: Panel, panels: Panel[], lists: StageList[] = [JOBS_LIST, LEADS_LIST]) {
   const onSave = vi.fn<(changes: { stages?: PanelStages }) => void>();
   render(
     <PanelSettingsQuestion panel={panel} open onSave={onSave} onCancel={vi.fn()} panelsInWorkspace={panels} stageLists={lists} />,
   );
-  // The form opens on its first tab, so Stages is switched to; a panel of text has none.
-  if (panel.kind !== 'text') fireEvent.click(screen.getByRole('tab', { name: 'Stages' }));
+  // The form opens on its first tab, so Stages is switched to.
+  fireEvent.click(screen.getByRole('tab', { name: 'Stages' }));
   const stagesSection = () => screen.getByRole('region', { name: 'Stages' });
   const stageNames = () =>
     within(within(stagesSection()).getByRole('list', { name: 'Stages in order' }))
@@ -72,7 +68,6 @@ describe('Panels', () => {
     it.each([
       { situation: 'a Panel of items', panel: plain, shows: true },
       { situation: 'a Filter panel', panel: aPanel('due', 'Due soon', { kind: 'filter' }), shows: true },
-      { situation: 'a Panel of text', panel: notes, shows: false },
     ])('the section shows on $situation: $shows', ({ panel, shows }) => {
       ask(panel, [panel]);
 
@@ -162,7 +157,7 @@ describe('Panels', () => {
     });
 
     it('Same as offers the Workspace’s other Panels with stages, never this one or one without', () => {
-      ask(leads, [leads, jobs, plain, notes]);
+      ask(leads, [leads, jobs, plain]);
 
       const offered = within(screen.getByRole('combobox', { name: 'Same stages as' }))
         .getAllByRole('option')

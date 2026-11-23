@@ -526,12 +526,9 @@ describe('Panels', () => {
     });
   });
 
-  describe('which kinds and formats a Panel may have is the product’s, not the store’s', () => {
-    it.each([
-      { situation: 'a kind no release makes yet', override: { kind: 'whiteboard', folded_name: 'kind' } },
-      { situation: 'a format no release draws yet', override: { kind: 'text', format: 'sketch', folded_name: 'format' } },
-    ])('stores $situation', async ({ override }) => {
-      await expect(putPanel(override)).resolves.toBeUndefined();
+  describe('which kinds a Panel may have is the product’s, not the store’s', () => {
+    it('stores a kind no release makes yet', async () => {
+      await expect(putPanel({ kind: 'timeline', folded_name: 'kind' })).resolves.toBeUndefined();
     });
 
     it.each([

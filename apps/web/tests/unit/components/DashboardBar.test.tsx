@@ -163,9 +163,6 @@ function aPanel(name: string, dashboardId: string): Panel {
     dashboardId,
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -1210,10 +1207,18 @@ describe('Panels', () => {
   });
 
   describe('adding a panel asks what it holds, because that is settled when it is made', () => {
+    it('offers Items, Filter, Whiteboard and Section, and nothing else', async () => {
+      const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+
+      expect(screen.getAllByRole('radio').map((choice) => (choice as HTMLInputElement).value)).toEqual(['items', 'filter', 'whiteboard', 'section']);
+    });
+
     it.each([
       { situation: 'left as it opens', choose: null, kind: 'items' },
       { situation: 'asked for a panel of items', choose: 'Items', kind: 'items' },
-      { situation: 'asked for a panel of text', choose: 'Text', kind: 'text' },
+      { situation: 'asked for a Filter', choose: 'Filter', kind: 'filter' },
       // "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917).
       { situation: 'asked for a whiteboard', choose: 'Whiteboard', kind: 'whiteboard' },
     ])('$situation', async ({ choose, kind }) => {
@@ -1237,7 +1242,7 @@ describe('Panels', () => {
     it('starts from Items again every time it is opened', async () => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));
-      await user.click(screen.getByRole('radio', { name: /Text/ }));
+      await user.click(screen.getByRole('radio', { name: /Filter/ }));
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));

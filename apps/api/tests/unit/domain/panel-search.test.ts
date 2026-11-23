@@ -90,15 +90,14 @@ describe('MCP connections', () => {
       expect(idsOn(b, '  ADMIN & Money ')).toEqual(['one']);
     });
 
-    it('finds nothing on a panel no one has, and nothing on a panel of text, which files nothing', () => {
+    it('finds nothing on a panel no one has', () => {
       const b = board({
         items: [anItem('one')],
-        panels: [aPanel('p1', 'Admin'), aPanel('notes', 'Notes', 'd1', { kind: 'text' })],
+        panels: [aPanel('p1', 'Admin')],
         filings: [filed('p1', 'one')],
       });
 
       expect(idsOn(b, 'Garden')).toEqual([]);
-      expect(idsOn(b, 'Notes')).toEqual([]);
     });
 
     it('does not find an item filed only on a Filter panel, which is the Inbox as the screen reads it', () => {

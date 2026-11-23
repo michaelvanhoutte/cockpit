@@ -299,7 +299,7 @@ describe('Triage', () => {
     });
 
     it('steps from a group\'s last row to the first row under Other, the heading being no row', async () => {
-      const panel = { id: 'p-falcon', tenantId: 'tenant', dashboardId: 'd-today', name: 'Falcon', kind: 'items', format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null, columns: null };
+      const panel = { id: 'p-falcon', tenantId: 'tenant', dashboardId: 'd-today', name: 'Falcon', kind: 'items', neverPropose: false, filter: null, sort: null, columns: null };
       held.dashboards = [{ id: 'd-today', tenantId: 'tenant', workspaceId: 'ws-work', name: 'Today' }];
       held.panels = [panel];
       const proposed = (title: string) => ({ ...anItem(title), proposedPanelId: 'p-falcon', proposedPanelReason: 'a reason', proposedPanelFit: 'clear' as const });

@@ -562,7 +562,7 @@ export async function isFiled(itemId: string, accountName = ACCOUNT_NAME): Promi
   return rows.length > 0;
 }
 
-export async function aPanel(name: string, kind: 'items' | 'text' = 'items'): Promise<string> {
+export async function aPanel(name: string, kind: 'items' | 'filter' = 'items'): Promise<string> {
   const panelId = nextId();
   const response = await postChange('add_panel', {
     commandId: nextId(),

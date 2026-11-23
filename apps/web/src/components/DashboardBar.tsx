@@ -972,7 +972,7 @@ function AddPanel({
  *
  * Radios rather than buttons, because that is what a choice between exclusive
  * answers is - and what gives a keyboard the arrow keys and a screen reader
- * "one of five". The circles are hidden and the whole card is the target,
+ * "one of four". The circles are hidden and the whole card is the target,
  * which is why the label carries the focus ring.
  */
 function WhatItHolds({

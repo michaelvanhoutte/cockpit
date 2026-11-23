@@ -64,8 +64,8 @@ const NO_PANELS_TO_CHOOSE = 'No panels to choose from yet.';
  * a cold open, so its own code - the four rows, the add menu, the checkboxes
  * - is fetched only then rather than spent out of the 201KB an open dashboard
  * already pays for (`docs/architecture.md`, "Performance budgets"; the same
- * boundary `DescriptionBox.tsx`'s own `RichDescription` and `PanelText.tsx`'s
- * `DrawnText` already draw for the same reason).
+ * boundary `DescriptionBox.tsx`'s own `RichDescription` already draws for the
+ * same reason).
  */
 function FilterQuestion({
   panelName,
@@ -87,8 +87,8 @@ function FilterQuestion({
   /**
    * The Workspace's own Panels, what a Panel condition offers to choose from -
    * filtered here to the ones an Item can be filed onto (`panelTakesItems`),
-   * so a Filter or a Panel of text never reaches the checkboxes: nothing is
-   * ever filed onto either, and a Filter naming itself or another Filter
+   * so a Filter never reaches the checkboxes: nothing is ever filed onto one,
+   * and a Filter naming itself or another Filter
    * could never match anything (`panel.ts`, `panelConditionSchema`).
    */
   panels: readonly Panel[];
@@ -479,7 +479,7 @@ function ConditionRow({
  *
  * **The order Group by *Panel* and Go to panel already use** (`orderedAsDrawn`),
  * not the order the Panels were made in, so the list reads as the board does.
- * A Filter or a Panel of text is left out (`panelTakesItems`), and so is a
+ * A Filter is left out (`panelTakesItems`), and so is a
  * Panel whose Dashboard is not among those handed in: it has no heading to sit
  * under.
  */
@@ -649,8 +649,8 @@ type ValueOption = { id: string; label: string; group?: string };
  * filter on To do as well as In progress", issue 908); a new card opens on
  * *is*. Status's options are To do, In progress and Waiting for reply. Priority's are the three
  * levels the schema carries; a Panel's
- * are the Workspace's own items Panels - never a Filter or a Panel of text,
- * nothing being filed onto either.
+ * are the Workspace's own items Panels - never a Filter, nothing being filed
+ * onto one.
  *
  * **Chips are drawn from the options, not from the stored values.** A value
  * naming a Panel since deleted is not among them, so it shows no

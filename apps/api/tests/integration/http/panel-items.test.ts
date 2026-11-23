@@ -92,11 +92,11 @@ async function aPanel(dashboardId: string, name: string, workspaceId = WORKSPACE
   return panelId;
 }
 
-/** A panel made of text, which is a panel nothing is filed onto. */
-async function aPanelOfText(dashboardId: string, name: string): Promise<string> {
+/** A Filter, which gathers what is filed elsewhere and is a panel nothing is filed onto. */
+async function aFilter(dashboardId: string, name: string): Promise<string> {
   const panelId = nextId();
   expect(
-    (await send('add_panel', { workspaceId: WORKSPACE_ID, dashboardId, panelId, name, kind: 'text' }))
+    (await send('add_panel', { workspaceId: WORKSPACE_ID, dashboardId, panelId, name, kind: 'filter' }))
       .status,
   ).toBe(200);
   return panelId;
@@ -289,14 +289,14 @@ describe('Panels', () => {
     });
   });
 
-  describe('nothing is filed onto a panel of text, or onto one that gathers what it shows', () => {
+  describe('nothing is filed onto a panel that gathers what it shows', () => {
     /**
      * The refusal itself is decided in the domain (tests/unit/domain/filings.test.ts);
      * what is proved here is that it reaches the person as a 400 and stores nothing.
      */
     it('reaches the person as a 400 naming the panel, and stores nothing', async () => {
       const dashboardId = await aDashboard();
-      const refusing = await aPanelOfText(dashboardId, 'What matters');
+      const refusing = await aFilter(dashboardId, 'What matters');
       const itemId = await anItem('still to deal with');
 
       const res = await move(itemId, refusing);
@@ -310,7 +310,7 @@ describe('Panels', () => {
     it('leaves an item where it already was', async () => {
       const dashboardId = await aDashboard();
       const falcon = await aPanel(dashboardId, 'Project Falcon');
-      const words = await aPanelOfText(dashboardId, 'Notes');
+      const words = await aFilter(dashboardId, 'Due soon');
       const itemId = await anItem('already filed');
       expect((await move(itemId, falcon)).status).toBe(200);
 

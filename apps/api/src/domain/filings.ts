@@ -1,4 +1,4 @@
-import { panelGathers, panelHoldsText, panelTakesItems } from '@cockpit/shared';
+import { panelGathers, panelTakesItems } from '@cockpit/shared';
 import type {
   AddItemToPanelCommand,
   Filing,
@@ -158,7 +158,6 @@ export function orderIsNotOfThePanel(
 export function whyNothingIsFiledOn(panel: { name: string; kind: StoredPanelKind }): string | null {
   if (panelTakesItems(panel)) return null;
   if (panelGathers(panel)) return `${panel.name} gathers what it shows, so nothing is filed on it`;
-  if (panelHoldsText(panel)) return `${panel.name} holds text, so nothing is filed on it`;
   // A kind a later release made, which this one draws as an empty Panel.
   return `${panel.name} is a kind of Panel nothing is filed on`;
 }
@@ -406,7 +405,7 @@ export interface FiledWhereSaid {
  *
  * **At the top of each Panel**, the rest of its order kept below. A Panel set
  * to Never propose is filed on all the same: that setting stops Cockpit
- * suggesting it, not the person choosing it. A Filter or a Panel of text never
+ * suggesting it, not the person choosing it. A Filter never
  * is, and with no Panel left nothing is filed.
  *
  * **One decision, with no proposal**: the routing settles once, on the first

@@ -28,7 +28,7 @@ async function send(command: string, body: Record<string, unknown>) {
   });
 }
 
-async function aPanel(name: string, kind: 'items' | 'text' | 'filter' = 'items'): Promise<string> {
+async function aPanel(name: string, kind: 'items' | 'filter' = 'items'): Promise<string> {
   const panelId = nextId();
   expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name, kind })).status).toBe(200);
   return panelId;
@@ -48,11 +48,10 @@ describe('Panels', () => {
   describe('a colour is one of the eight or none, and is stored on the Panel it was set on', () => {
     it('is kept on the Panel, whatever it holds, and read back with it', async () => {
       const holding = await aPanel('Falcon');
-      const text = await aPanel('Notes', 'text');
       const filter = await aPanel('Due soon', 'filter');
       const other = await aPanel('Untouched');
 
-      for (const panelId of [holding, text, filter]) {
+      for (const panelId of [holding, filter]) {
         expect((await send('set_panel_colour', { panelId, colour: 'teal' })).status).toBe(200);
         expect(await colourOf(panelId)).toBe('teal');
       }

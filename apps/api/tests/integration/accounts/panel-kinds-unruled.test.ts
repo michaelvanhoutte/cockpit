@@ -110,8 +110,8 @@ function aPanel(sql: SqlStorage, id: string, overrides: Record<string, unknown> 
 
 /**
  * A Panel of items with every column set and every kind of row naming it; a
- * Filter, a Panel of text and a tombstoned Panel with rows of its own; and an
- * Item, a decision and a rewrite naming no Panel at all.
+ * Filter and a tombstoned Panel with rows of its own; and an Item, a decision
+ * and a rewrite naming no Panel at all.
  */
 function filled(sql: SqlStorage): void {
   aPanel(sql, 'p-items', {
@@ -123,7 +123,6 @@ function filled(sql: SqlStorage): void {
     never_propose: 1,
   });
   aPanel(sql, 'p-filter', { kind: 'filter', filter_conditions: FILTER_CONDITIONS, colour: 'rose' });
-  aPanel(sql, 'p-text', { kind: 'text', format: 'rich', body: '# Notes', read_only: 1 });
   aPanel(sql, 'p-gone', { deleted_at: GONE });
 
   anItem(sql, 'i-filed');
@@ -376,7 +375,6 @@ describe('Panels', () => {
         view: 'board',
         neverPropose: true,
       });
-      expect(panels.find((panel) => panel.id === 'p-text')).toMatchObject({ kind: 'text', format: 'rich', body: '# Notes', readOnly: true, filter: null });
       expect(panels.map((panel) => panel.id)).not.toContain('p-gone');
     });
 
@@ -398,13 +396,13 @@ describe('Panels', () => {
     it('returns it with its kind, beside every other Panel', async () => {
       await inTheStore((sql) => {
         filled(sql);
-        aPanel(sql, 'p-board', { kind: 'timeline', format: 'sketch', colour: 'teal' });
+        aPanel(sql, 'p-board', { kind: 'timeline', colour: 'teal' });
       });
 
       const panels = await workspacePanels();
 
-      expect(panels.find((panel) => panel.id === 'p-board')).toMatchObject({ kind: 'timeline', name: 'Panel p-board', colour: 'teal', filter: null, format: 'plain' });
-      expect(panels.map((panel) => panel.id).sort()).toEqual(['p-board', 'p-filter', 'p-items', 'p-text', ...(await firstPanels())].sort());
+      expect(panels.find((panel) => panel.id === 'p-board')).toMatchObject({ kind: 'timeline', name: 'Panel p-board', colour: 'teal', filter: null });
+      expect(panels.map((panel) => panel.id).sort()).toEqual(['p-board', 'p-filter', 'p-items', ...(await firstPanels())].sort());
     });
   });
 });

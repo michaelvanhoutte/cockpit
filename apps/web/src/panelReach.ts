@@ -65,7 +65,7 @@ export type Reach = {
  * in the order the Layout draws them, counted by the same rule the board uses
  * (`itemsShownOn`) against the Dashboard's own stored filter - so a Panel the
  * filter leaves undrawn reads `hidden`, a Filter panel counts what it gathers
- * and a Panel of text counts nothing.
+ * and a Panel of a kind this release cannot draw counts nothing.
  */
 export function dashboardsOf(snapshot: WorkspaceSnapshot, store: Storage | undefined): ReachDashboard[] {
   const panelsInWorkspace = snapshot.panels;

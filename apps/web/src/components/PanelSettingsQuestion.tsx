@@ -4,7 +4,6 @@ import {
   PANEL_COLUMN_WIDTHS,
   panelGathers,
   panelHoldsRows,
-  panelHoldsText,
   panelIsAWhiteboard,
   panelTakesItems,
   type Panel,
@@ -23,8 +22,6 @@ import '../stagesDrawn';
 export interface PanelSettingsChanges {
   name?: string;
   neverPropose?: boolean;
-  readOnly?: boolean;
-  format?: 'plain' | 'rich';
   /** The narrowest a column may be, or null for one list. */
   columns?: PanelColumns | null;
   /** Its stages: none, its own list, or the same as another Panel's ("Board view: a Panel has no stages of its own", issue 1894). Sent as a change of its own. */
@@ -42,7 +39,7 @@ const COLUMN_CHOICES: readonly { value: PanelColumns; label: string; suits: stri
   { value: 'wide', label: 'Wide', suits: 'long titles' },
 ];
 
-type TabKey = 'look' | 'sort' | 'colour' | 'stages' | 'inbox' | 'text';
+type TabKey = 'look' | 'sort' | 'colour' | 'stages' | 'inbox';
 
 const TAB_LABELS: Record<TabKey, string> = {
   look: 'How it looks',
@@ -50,12 +47,10 @@ const TAB_LABELS: Record<TabKey, string> = {
   colour: 'Colour',
   stages: 'Stages',
   inbox: 'Inbox',
-  text: 'Text',
 };
 
 /** The groups this kind of Panel has, in the order the tabs are drawn. */
 function tabsOf(panel: Panel): TabKey[] {
-  if (panelHoldsText(panel)) return ['text', 'colour'];
   // A whiteboard, or a kind a later release made, has nothing here but its colour.
   if (!panelHoldsRows(panel)) return ['colour'];
   return ['look', 'sort', 'colour', 'stages', ...(panelTakesItems(panel) ? (['inbox'] as const) : [])];
@@ -66,7 +61,6 @@ function kindLine(panel: Panel): string {
   if (panelGathers(panel)) {
     return 'A filter panel: it collects items from every panel in this workspace that match its rules.';
   }
-  if (panelHoldsText(panel)) return 'A text panel: words written straight onto the dashboard.';
   if (panelTakesItems(panel)) return 'A panel of items: it holds what you file onto it.';
   if (panelIsAWhiteboard(panel)) return 'A whiteboard: cards, boxes and lines you draw, opened from the dashboard.';
   // A kind a later release made, which this one draws empty.
@@ -120,8 +114,6 @@ function PanelSettingsQuestion({
   const [opened] = useState(panel);
   const [name, setName] = useState(panel.name);
   const [suggest, setSuggest] = useState(!panel.neverPropose);
-  const [readOnly, setReadOnly] = useState(panel.readOnly);
-  const [rich, setRich] = useState(panel.format === 'rich');
   const [split, setSplit] = useState(panel.columns !== null);
   const [columnWidth, setColumnWidth] = useState<PanelColumns>(panel.columns ?? 'medium');
   const [stagesOpened] = useState(() => stagesAtOpen(panel, panelsInWorkspace, stageLists));
@@ -136,11 +128,10 @@ function PanelSettingsQuestion({
   const ids = useId();
 
   const items = panelTakesItems(panel);
-  const text = panelHoldsText(panel);
   const gathers = panelGathers(panel);
-  /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
-  /** Whether it has rows to lay out, sort and stage: not a Panel of text, nor one of a kind this release cannot draw. */
+  /** Whether it has rows to lay out, sort and stage: not a whiteboard, nor one of a kind this release cannot draw. */
   const rows = panelHoldsRows(panel);
+  /** Whether Stages was touched: one left alone sends nothing and stops no Save, whatever the list now reads as. */
   const stagesEdited = rows && stages !== stagesOpened;
   const sortEdited = rows && !sameSort(sort, sortOpened);
   const trimmed = name.trim();
@@ -159,8 +150,6 @@ function PanelSettingsQuestion({
     const changes: PanelSettingsChanges = {};
     if (trimmed !== opened.name) changes.name = trimmed;
     if (items && suggest === opened.neverPropose) changes.neverPropose = !suggest;
-    if (text && readOnly !== opened.readOnly) changes.readOnly = readOnly;
-    if (text && rich !== (opened.format === 'rich')) changes.format = rich ? 'rich' : 'plain';
     const columns = split ? columnWidth : null;
     if (rows && columns !== opened.columns) changes.columns = columns;
     const stagesNow = stagesEdited ? stagesChange(stages, opened, panelsInWorkspace, stageLists) : undefined;
@@ -269,24 +258,6 @@ function PanelSettingsQuestion({
         label={`Suggest ${trimmed || panel.name} for new items in the Inbox`}
         hint="Untick for a panel you file into alongside another, like a Next up, so it doesn't attract everything."
       />
-    ),
-    text: (
-      <div className="flex flex-col gap-2.5">
-        <Choice
-          type="checkbox"
-          checked={readOnly}
-          onChange={setReadOnly}
-          label="Read-only"
-          hint="The words can be read but not typed into, until you untick this."
-        />
-        <Choice
-          type="checkbox"
-          checked={rich}
-          onChange={setRich}
-          label="Show formatting"
-          hint="Draw the words as they are meant: headings, bold and lists. Unticked, you see the characters typed."
-        />
-      </div>
     ),
   };
 

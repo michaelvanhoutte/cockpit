@@ -40,15 +40,13 @@ export const DEFAULT_CELL_SPAN = 12;
 export const panelNameSchema = workspaceNameSchema;
 
 /**
- * What a Panel is made of: the Items filed into it, the text written in it
- * ("Put a panel of text on a dashboard, and write in it", issue 250), the
- * Items a rule gathers onto it ("Add a Filter panel that shows every filed item
- * due in a window", issue 463), or a whiteboard of cards, boxes and lines,
- * drawn as a picture and opened to draw ("Whiteboard Panels: the whiteboard is
- * a pane every Dashboard carries…", issue 1917). Decided when the Panel is made
- * and never after.
+ * What a Panel is made of: the Items filed into it, the Items a rule gathers
+ * onto it ("Add a Filter panel that shows every filed item due in a window",
+ * issue 463), or a whiteboard of cards, boxes and lines, drawn as a picture and
+ * opened to draw ("Whiteboard Panels: the whiteboard is a pane every Dashboard
+ * carries…", issue 1917). Decided when the Panel is made and never after.
  */
-export const PANEL_KINDS = ['items', 'text', 'filter', 'whiteboard'] as const;
+export const PANEL_KINDS = ['items', 'filter', 'whiteboard'] as const;
 export const panelKindSchema = z.enum(PANEL_KINDS);
 export type PanelKind = z.infer<typeof panelKindSchema>;
 
@@ -64,71 +62,50 @@ export type PanelKind = z.infer<typeof panelKindSchema>;
  * literal checked with `satisfies PanelKind`: any string compiles against this
  * type, so a mistyped kind compared at a call site would never match and never
  * fail to compile.
+ *
+ * **`text` is never read as a live Panel**: a Panel of text was the third wire
+ * kind until "Dashboards: Panels of text go unused" (issue 1932) deleted every
+ * one (`0124-text-panels-deleted`), and the store's reads hide any an older
+ * release makes after (`panelIsLive`, repo.ts).
  */
 export type StoredPanelKind = PanelKind | (string & {});
 
 /**
  * Whether a Panel takes Items filed onto it — a Panel of items alone. Nothing
- * is filed onto a Panel of text (issue 250) and nothing onto a Filter, which
- * gathers what is already filed elsewhere (issue 463).
+ * is filed onto a Filter, which gathers what is already filed elsewhere (issue
+ * 463).
  */
 export function panelTakesItems(panel: { kind: StoredPanelKind }): boolean {
   return panel.kind === ('items' satisfies PanelKind);
 }
 
 /**
- * Whether a Panel holds the text written in it (issue 250).
- *
- * Its own function beside `panelTakesItems`, for that one's own reason: the
- * three questions used to be two answers to one comparison, and adding the
- * Filter moved what `panelTakesItems` means out from under
- * `refuseUnlessPanelOfText`, which had been asking it. A named question cannot
- * drift that way.
- */
-export function panelHoldsText(panel: { kind: StoredPanelKind }): boolean {
-  return panel.kind === ('text' satisfies PanelKind);
-}
-
-/**
  * Whether a Panel gathers what is filed elsewhere rather than holding what is
  * filed onto it — a Filter ("Add a Filter panel that shows every filed item due
- * in a window", issue 463). The third of the three, for the reason above.
+ * in a window", issue 463). Its own question beside `panelTakesItems`, so
+ * adding a kind cannot move what either means out from under its callers.
  */
 export function panelGathers(panel: { kind: StoredPanelKind }): boolean {
   return panel.kind === ('filter' satisfies PanelKind);
 }
 
 /**
- * Whether a Panel is a whiteboard (issue 1917): it holds no rows and no text,
- * only the cards, boxes and free lines placed on it. The fourth of the
- * predicates, for the reason `panelHoldsText` gives.
+ * Whether a Panel is a whiteboard (issue 1917): it holds no rows, only the
+ * cards, boxes and free lines placed on it. Its own question beside the others,
+ * so adding a kind cannot move what any means out from under its callers.
  */
 export function panelIsAWhiteboard(panel: { kind: StoredPanelKind }): boolean {
   return panel.kind === ('whiteboard' satisfies PanelKind);
 }
 
 /**
- * Whether a Panel has rows: a Panel of items or a Filter. Not a Panel of text,
- * nor one of a kind this release cannot draw, which is drawn as an empty Panel
- * with its name, colour and menu.
+ * Whether a Panel has rows: a Panel of items or a Filter. Not a whiteboard, nor
+ * one of a kind this release cannot draw, which is drawn as an empty Panel with
+ * its name, colour and menu.
  */
 export function panelHoldsRows(panel: { kind: StoredPanelKind }): boolean {
   return panelTakesItems(panel) || panelGathers(panel);
 }
-
-/**
- * How a Panel of text's words are drawn: as the characters that were typed, or
- * as what they mean ("Format what a panel says, without making every
- * dashboard pay for an editor", issue 251); architecture.md §4.4 — not a
- * conversion either way, and `'plain'` is the default for performance.
- */
-export const PANEL_FORMATS = ['plain', 'rich'] as const;
-export const panelFormatSchema = z.enum(PANEL_FORMATS);
-export type PanelFormat = z.infer<typeof panelFormatSchema>;
-
-/** The most a Panel of text holds, matching a Description's own cap (architecture.md §4.4). Not trimmed, unlike a Description. */
-export const PANEL_TEXT_LIMIT = 60_000;
-export const panelTextSchema = z.string().max(PANEL_TEXT_LIMIT);
 
 /**
  * The windows a Due date condition can ask for ("Add a Filter panel that shows
@@ -213,8 +190,7 @@ export type PriorityCondition = z.infer<typeof priorityConditionSchema>;
  * the one thing a deleted choice must never silently become.
  *
  * **Only an items Panel is ever offered as a value** (`FilterQuestion.tsx`) —
- * never a Filter, which cannot look at itself or another Filter, and never a
- * Panel of text, which nothing is ever filed onto. Matching does not have to
+ * never a Filter, which cannot look at itself or another Filter. Matching does not have to
  * enforce that itself: a Panel's kind is decided when it is made and never
  * after (`panelKindSchema`), so an id once offered stays an items Panel until
  * it is deleted.
@@ -370,6 +346,15 @@ export const filterGroupingSchema = z.enum(FILTER_GROUPINGS);
 export type FilterGrouping = z.infer<typeof filterGroupingSchema>;
 
 /**
+ * What a field read with `.catch` is described as in the API's own document
+ * (`/v1/openapi.json`), whose generator has no description of its own for a
+ * catch and otherwise refuses to build the document at all.
+ */
+function described(type: string | string[]) {
+  return { type };
+}
+
+/**
  * What a Filter shows: its sets, an Item meeting every row of any one of them,
  * each row met by meeting any one of its conditions ("Let a Filter hold sets of
  * rows joined by or", issue 1737) - and what its Items are grouped under
@@ -386,7 +371,7 @@ export type FilterGrouping = z.infer<typeof filterGroupingSchema>;
  */
 export const panelFilterSchema = z.object({
   sets: z.array(z.array(z.array(filterConditionSchema))).default([]),
-  groupBy: filterGroupingSchema.catch('none'),
+  groupBy: filterGroupingSchema.catch('none').meta(described('string')),
 });
 export type PanelFilter = z.infer<typeof panelFilterSchema>;
 
@@ -594,7 +579,7 @@ export const PANEL_COLUMN_GAP = 24;
 export const panelViewSchema = z.enum(['list', 'board']);
 export type PanelView = z.infer<typeof panelViewSchema>;
 
-/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never a Panel of text or of a kind this release cannot draw. */
+/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never one of a kind this release cannot draw. */
 export function panelIsBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
   return panel.view === 'board' && panelHoldsRows(panel);
 }
@@ -614,14 +599,19 @@ export const panelSchema = z.object({
    * As stored, whatever it is: a kind a later release made reads as itself, and
    * is drawn as an empty Panel (`panelHoldsRows`). `.catch` covers the field
    * being absent (architecture.md, "packages/shared: schema and command rationale").
+   * `text` is the one kind refused, so `.catch` replaces it: the server never
+   * sends one ("Dashboards: Panels of text go unused", issue 1932), and a saved
+   * read holding one is not drawn offline but replaced by the next answer.
    */
-  kind: (z.string() as z.ZodType<StoredPanelKind, string>).catch('items'),
-  /** Whether that text is drawn as characters or as what they mean. Permissive like `kind`. */
-  format: panelFormatSchema.catch('plain'),
-  /** The Markdown of a Panel of text. Empty for a Panel of items. */
-  body: z.string().default(''),
-  /** Whether that text is read rather than written in — a property of the Panel, not of the viewer (architecture.md §4.4). */
-  readOnly: z.boolean().default(false),
+  kind: (z.string().refine((kind) => kind !== 'text') as z.ZodType<StoredPanelKind, string>).catch('items').meta(described('string')),
+  /**
+   * What every Panel carried while Panels of text existed (issue 1932), and the
+   * server no longer sends: accepted and never read, so a Workspace this device
+   * saved before then is still drawn offline.
+   */
+  body: z.string().optional(),
+  format: z.string().optional(),
+  readOnly: z.boolean().optional(),
   /**
    * Whether a Panel of items is kept out of routing proposals ("Keep a Panel
    * out of proposals with Never propose", issue 848). A copy from before this
@@ -633,21 +623,21 @@ export const panelSchema = z.object({
    * `kind`: a copy kept by a browser from before this existed reads as a
    * Panel that is not a Filter rather than as no Panel at all.
    */
-  filter: panelFilterSchema.nullable().catch(null).default(null),
+  filter: panelFilterSchema.nullable().catch(null).meta(described(['object', 'null'])).default(null),
   /**
    * How a Panel of items draws its rows, and null for Manual — the order the
    * filings carry ("Sort a panel of items by the fields you choose", issue
    * 526). Permissive like `filter`: a copy from before this existed, or one it
    * cannot read, is a Panel in the order you set.
    */
-  sort: panelSortSchema.nullable().catch(null).default(null),
+  sort: panelSortSchema.nullable().catch(null).meta(described(['object', 'null'])).default(null),
   /**
    * The narrowest a column of this Panel's rows may be, and null for one list
    * ("Split a wide Panel's rows into columns, at a minimum width set in its
    * settings", issue 1207). Permissive like `sort`: a copy from before this
    * existed, or a width this release has never heard of, reads as one list.
    */
-  columns: panelColumnsSchema.nullable().catch(null).default(null),
+  columns: panelColumnsSchema.nullable().catch(null).meta(described(['string', 'null'])).default(null),
   /**
    * The Panel's colour, drawn on its header and border in the lists, or null
    * for *None* ("Brainstorming: Panels can't be told apart at a glance", issue
@@ -655,7 +645,7 @@ export const panelSchema = z.object({
    * name this release has never heard of, reads as *None*; optional so that a
    * Panel built without one is one.
    */
-  colour: swatchSchema.nullable().catch(null).optional(),
+  colour: swatchSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
   /**
    * The Workspace's stage list this Panel's board draws between To do and Done,
    * or null for none - one In progress column ("Board view: a Panel has no
@@ -663,14 +653,14 @@ export const panelSchema = z.object({
    * same list. Optional and permissive like `colour`: a copy from before this
    * existed has none.
    */
-  stageListId: z.string().nullable().catch(null).optional(),
+  stageListId: z.string().nullable().catch(null).meta(described(['string', 'null'])).optional(),
   /**
    * Whether the Panel is drawn as a list or a board, a column per stage ("Board
    * view: a Panel can only be a list", issue 1896); null is the list every
    * Panel was. Permissive like `columns`: a copy from before this existed, or
    * a value this release has never heard of, reads as the list.
    */
-  view: panelViewSchema.nullable().catch(null).optional(),
+  view: panelViewSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
 });
 export type Panel = z.infer<typeof panelSchema>;
 

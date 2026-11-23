@@ -27,9 +27,6 @@ function aPanel(id: string, dashboardId: string, kind: Panel['kind'] = 'items', 
     dashboardId,
     name: id,
     kind,
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter,
     sort: null,
@@ -136,15 +133,6 @@ describe('Panels', () => {
         { id: 'made-first', name: 'made-first', kind: 'items' },
         { id: 'made-second', name: 'made-second', kind: 'filter' },
       ]);
-    });
-
-    it('leaves out a Panel of text, which holds no Items to read', () => {
-      const withText = { ...work, panels: [...work.panels, aPanel('notes', 'tab-one', 'text')] };
-
-      const ids = panelList([withText]).workspaces.flatMap((w) => w.dashboards.flatMap((d) => d.panels.map((p) => p.id)));
-
-      expect(ids).not.toContain('notes');
-      expect(ids).toHaveLength(4);
     });
 
     it('carries no Item at all', () => {

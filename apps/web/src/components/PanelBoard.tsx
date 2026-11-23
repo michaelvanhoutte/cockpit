@@ -8,7 +8,6 @@ import {
   NO_CONDITIONS,
   panelGathers,
   panelHoldsRows,
-  panelHoldsText,
   panelIsAWhiteboard,
   rowIsSection,
   uuidv7,
@@ -111,9 +110,8 @@ const isSectionKey = (id: string) => id.startsWith(SECTION_KEY);
 
 /**
  * A Filter's own question, fetched only once *Filter…* is chosen from a
- * Panel's menu - never on a cold open, the same boundary `PanelText.tsx`
- * draws around `RichDescription` and `DrawnText` (`FilterQuestion.tsx`'s own
- * doc comment).
+ * Panel's menu - never on a cold open, the same boundary `DescriptionBox.tsx`
+ * draws around `RichDescription` (`FilterQuestion.tsx`'s own doc comment).
  */
 // Drawn with the board but not needed to draw it: the hold on a row as the width changes, fetched once the board is up.
 const HoldingARow = lazy(() => import('../panels/useHoldingARow').then((module) => ({ default: module.HoldingARow })));
@@ -480,7 +478,7 @@ export function PanelBoard({
   const boardContents = { items, filings, panelsInWorkspace, dashboards, filter: dashboardFilter, withAttachments, withRun, today };
   /**
    * **While a Dashboard filter is on, a Panel with no matching Item is not
-   * drawn**, a Panel of text included, which has no Item to match. The cells
+   * drawn**. The cells
    * keep the layout's own spans, so the Panels left share a row in their
    * proportions; nothing is stored, so clearing the filter brings every Panel
    * back.
@@ -1691,8 +1689,7 @@ export function PanelBoard({
       {beingDeleted && (
         <DeleteQuestion
           open
-          // What goes with it, which for a panel of text is the text and for
-          // every panel is any live Filter that would be left showing less
+          // What goes with it: any live Filter that would be left showing less
           // (the Deleting rule - "naming what is going and what goes with
           // it"; "Filter a Filter panel by panel, and name the Filters a
           // panel's deletion affects", issue 465).
@@ -1727,12 +1724,11 @@ export function PanelBoard({
 }
 
 /**
- * What deleting this Panel takes with it, said before it happens - the text in
- * it, for a panel of text ("Ask before deleting in a dialog, from the row's
- * own menu", issue 116's own "naming what is going and what goes with it"
- * rule), and every live Filter of the Workspace that looks at it ("Filter a
- * Filter panel by panel, and name the Filters a panel's deletion affects",
- * issue 465).
+ * What deleting this Panel takes with it, said before it happens ("Ask before
+ * deleting in a dialog, from the row's own menu", issue 116's own "naming what
+ * is going and what goes with it" rule): every live Filter of the Workspace
+ * that looks at it ("Filter a Filter panel by panel, and name the Filters a
+ * panel's deletion affects", issue 465).
  *
  * **Named rather than counted**: a Filter is a handful at most, kept on a dashboard somebody
  * built, and "2 filters" gives nobody enough to decide whether deleting is
@@ -1741,11 +1737,9 @@ export function PanelBoard({
  * about to go quiet, which is the one distinction that matters here.
  */
 function deletePanelQuestion(panel: Panel, panelsInWorkspace: readonly Panel[]): string {
-  const goesWith = panelHoldsText(panel)
-    ? 'The text in it goes too, and it goes from every layout of this dashboard.'
-    : panelIsAWhiteboard(panel)
-      ? 'Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'
-      : 'It goes from every layout of this dashboard.';
+  const goesWith = panelIsAWhiteboard(panel)
+    ? 'Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'
+    : 'It goes from every layout of this dashboard.';
   const affected = filtersUsingPanel(panel.id, panelsInWorkspace);
   if (affected.length === 0) return `Delete ${panel.name}? ${goesWith}`;
   const uses = affected.length === 1 ? 'uses' : 'use';

@@ -31,7 +31,6 @@ import type {
   AssociationKind,
   ItemFormPresentation,
   ItemReading,
-  PanelFormat,
   PanelFit,
   Priority,
   RepeatFrequency,
@@ -106,6 +105,11 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
     status: 'Written on every insert to satisfy NOT NULL and its CHECK, and read nowhere: whether an Item is finished is completed_at now.',
     focus_horizon: 'Never written or read since an Item stopped having a status, a snooze or a focus horizon.',
     snoozed_until: 'Never written or read since an Item stopped having a status, a snooze or a focus horizon.',
+  },
+  panels: {
+    body: 'Held the words of a Panel of text: every one was deleted with its text kept in the tombstoned row, and any an older release made since is hidden from every read.',
+    format: 'Said whether a Panel of text was drawn formatted, and no live Panel of text is read.',
+    read_only: 'Said whether a Panel of text was written in, and no live Panel of text is read.',
   },
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',
@@ -457,10 +461,12 @@ export const panels = sqliteTable(
      */
     foldedName: text('folded_name').notNull(),
     /**
-     * What the panel is made of: the items filed into it, the text written in
-     * it, or the items a Filter gathers (`filter`). Written when the panel is
-     * made and never again, which is what `panelKindSchema` in the contract says
-     * and why no command updates it.
+     * What the panel is made of: the items filed into it, or the items a
+     * Filter gathers (`filter`). Written when the panel is made and never
+     * again, which is what `panelKindSchema` in the contract says and why no
+     * command updates it. `text` is on tombstoned rows
+     * (`0124-text-panels-deleted`), and on any an older release made since,
+     * which no read treats as live (`panelIsLive`, repo.ts).
      *
      * **No CHECK** ("Whiteboard Panels: Panel kinds are a database rule…",
      * issue 1916): which kinds exist is the product's, so the contract is the
@@ -468,20 +474,11 @@ export const panels = sqliteTable(
      * read as it is and drawn as an empty Panel (`StoredPanelKind`).
      */
     kind: text('kind').notNull().default('items').$type<StoredPanelKind>(),
-    /**
-     * Whether that text is drawn as the characters that were typed or as what
-     * they mean. Not a property of the text, which is Markdown either way. No
-     * CHECK, for the reason `kind` has none.
-     */
-    format: text('format').notNull().default('plain').$type<PanelFormat>(),
-    /**
-     * The Markdown of a panel of text, and the empty string for a panel of
-     * items. NOT NULL with a default rather than nullable: "no text" and "the
-     * empty string" are the same thing to everything that reads this, and one
-     * of the two would then be a state nobody meant.
-     */
+    /** Unused: see `NO_LONGER_USED`. Its default fills it on every insert. */
+    format: text('format').notNull().default('plain'),
+    /** Unused: see `NO_LONGER_USED`. Its default fills it on every insert. */
     body: text('body').notNull().default(''),
-    /** Whether that text is read rather than written in. */
+    /** Unused: see `NO_LONGER_USED`. Its default fills it on every insert. */
     readOnly: integer('read_only', { mode: 'boolean' }).notNull().default(false),
     /**
      * Whether a Panel of items is kept out of routing proposals ("Keep a Panel

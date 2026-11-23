@@ -1,5 +1,4 @@
 import type { Item, Priority } from './item.js';
-import { panelGathers, panelTakesItems } from './panel.js';
 import type { Panel, PanelSort, SortField } from './panel.js';
 
 /**
@@ -87,9 +86,8 @@ export function inSortOrder(items: readonly Item[], sort: PanelSort | null, loca
  * ask, so they cannot disagree about a Panel.
  *
  * For a Panel of items none is Manual; for a Filter none is the order nobody
- * has changed (`DEFAULT_FILTER_SORT`), which is why the mark stays off it. A
- * Panel of text is not sorted at all.
+ * has changed (`DEFAULT_FILTER_SORT`), which is why the mark stays off it.
  */
 export function sortOf(panel: Panel): PanelSort | null {
-  return panelTakesItems(panel) || panelGathers(panel) ? panel.sort : null;
+  return panel.sort;
 }

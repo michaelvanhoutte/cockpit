@@ -34,18 +34,6 @@ export const WHAT_A_PANEL_IS =
 export const NOTHING_FILED_HERE = 'Nothing filed here yet.';
 
 /**
- * What a panel of text says when nothing has been written in it and nobody may
- * ("Put a panel of text on a dashboard, and write in it", issue 250).
- *
- * Only when it is read-only: a panel somebody may write in says so in the box
- * itself, which is a placeholder rather than a sentence about emptiness.
- */
-export const NOTHING_WRITTEN_HERE = 'Nothing written here yet.';
-
-/** The invitation in an empty panel of text somebody may write in. */
-export const WRITE_HERE = 'Write here…';
-
-/**
  * What a panel is made of, asked when it is made because it is settled then and
  * never after (`panelKindSchema`).
  *
@@ -55,7 +43,6 @@ export const WRITE_HERE = 'Write here…';
  */
 export const WHAT_A_PANEL_HOLDS = [
   { kind: 'items' as const, label: 'Items', says: 'Holds whatever you file into it.' },
-  { kind: 'text' as const, label: 'Text', says: 'A box you write in.' },
   { kind: 'filter' as const, label: 'Filter', says: 'Gathers what matches a rule.' },
   // Cards, boxes and lines, drawn on the Dashboard as a picture and opened to draw ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
   { kind: 'whiteboard' as const, label: 'Whiteboard', says: 'Cards and boxes you open to draw.' },

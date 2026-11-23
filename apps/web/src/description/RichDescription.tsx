@@ -65,29 +65,26 @@ export interface RichDescriptionProps {
   onChange: (markdown: string) => void;
   editable: boolean;
   /**
-   * What this editor is called, for the box and the toolbar beside it. A panel
-   * of text passes the panel's own name, so a screen reader says which panel
-   * the cursor is in rather than "Description" once per panel on the screen.
+   * What this editor is called, for the box and the toolbar beside it, so a
+   * screen reader says which box the cursor is in.
    */
   label?: string;
   /**
    * Whether the toolbar is drawn at all. A description's is always there, being
-   * on a form somebody opened to edit; a panel's is drawn only while somebody
-   * is writing in that panel, a formatting bar standing over a dashboard the
-   * rest of the time being chrome for something nobody is doing.
+   * on a form somebody opened to edit.
    */
   toolbar?: boolean;
   /**
-   * Whether to fill what it is in rather than sit in a box of its own. A
-   * panel's well is already the box, and a second border inside it reads as an
-   * editor stuck to the top of a panel.
+   * Whether to fill what it is in rather than sit in a box of its own: the
+   * caller draws the box, as the Item's form and the capture note do, and a
+   * second border inside it reads as an editor stuck to the top of it.
    */
   fill?: boolean;
   /**
    * Where an image put into the text goes, which is what offers images at all:
    * the button, and a paste or drop of an image file. An Item's description
-   * passes one; a panel's text has no Item to attach to, and leaves pasted and
-   * dropped files to the editor, which does nothing with them.
+   * passes one; a capture note has no Item yet to attach to, and leaves pasted
+   * and dropped files to the editor, which does nothing with them.
    */
   uploadImage?: UploadImage | undefined;
   /**
@@ -113,13 +110,8 @@ export interface RichDescriptionProps {
  *
  * **This module is the lazy chunk.** It is the largest thing this app fetches -
  * 115KB compressed, against a 201KB budget the entry already spends most of -
- * so nothing on the cold-open path may import it. Two things may, and both only
- * through `React.lazy`: `DescriptionBox`, for an item's description, and
- * `panels/PanelText`, for a panel of text somebody is writing in formatted
- * ("Format what a panel says, without making every dashboard pay for an
- * editor", issue 251). **Reading formatted text does not come here** - that is
- * `panels/DrawnText`, a chunk a seventh of the size, and keeping the two apart
- * is the whole reason a panel has two answers rather than one.
+ * so nothing on the cold-open path may import it. One thing may, and only
+ * through `React.lazy`: `DescriptionBox`, for an item's description.
  *
  * What it may contain is `descriptionSyntax`, which is wider than this toolbar
  * on purpose - see that module.
