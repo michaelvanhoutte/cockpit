@@ -260,7 +260,7 @@
     {
       "key": "Panels",
       "label": "Panels",
-      "browserWalks": 43,
+      "browserWalks": 44,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/api/src/domain/panels.ts",
@@ -327,7 +327,7 @@
     {
       "key": "Whiteboard",
       "label": "Whiteboard",
-      "browserWalks": 6,
+      "browserWalks": 7,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/whiteboard/**",
