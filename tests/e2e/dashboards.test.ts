@@ -25,7 +25,7 @@ import {
   uniqueTitle,
   workspaceTab,
 } from './support/app';
-import { arrange, giveAWorkspace, giveAnEmptyDashboard } from './support/arrange';
+import { arrange, giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
 
 /**
  * What is drawn on top at a point. A hit test cannot say: while a menu or a
@@ -382,6 +382,75 @@ test.describe('Dashboards', () => {
       const row = page.getByRole('row').filter({ hasText: paid });
       await expect(row).toContainText('Done');
       await expect(row).toContainText(panel.name);
+    });
+
+    /**
+     * "Endings: All items and connected apps can't see how an Item ended" (issue
+     * 1957). Which Items the Ending filter keeps is L1 (dashboard-filter.test.ts)
+     * and the column and chips are F1 (AllItemsBoard.test.tsx); this is that a
+     * person reads each ending on its row and narrows to one, on a desk's column
+     * and a phone's line under the title.
+     */
+    test('shows how each finished Item ended on its row, narrows to one ending, and Done keeps every ending', async ({
+      page,
+      isMobile,
+    }) => {
+      await openFirstWorkspace(page, isMobile);
+      const workspace = await giveAWorkspace(page, uniqueTitle('Job search'));
+      await page.reload();
+      await switchTo(page, workspace.name, isMobile);
+      const board = await giveAnEmptyDashboard(page, uniqueTitle('Hunt'), [uniqueTitle('Interviews')]);
+      const panel = board.panels[0]!;
+      const [rejected, withdrew] = [randomUUID(), randomUUID()];
+      await arrange(page, 'set_panel_stages', {
+        panelId: panel.id,
+        stages: {
+          use: 'own',
+          listId: randomUUID(),
+          stages: [{ id: randomUUID(), name: 'Interviewing' }],
+          endings: [{ id: rejected, name: 'Rejected' }, { id: withdrew, name: 'Withdrew' }],
+        },
+      });
+      const [northwind, brightwave, tessellate, plain] = [
+        uniqueTitle('Northwind Labs'),
+        uniqueTitle('Brightwave'),
+        uniqueTitle('Tessellate'),
+        uniqueTitle('Plain Co'),
+      ];
+      await giveToAPanel(page, panel, [northwind, brightwave, tessellate, plain]);
+      await arrange(page, 'set_done', { itemId: panel.itemIds[0], done: true, endingId: rejected });
+      await arrange(page, 'set_done', { itemId: panel.itemIds[1], done: true, endingId: rejected });
+      await arrange(page, 'set_done', { itemId: panel.itemIds[2], done: true, endingId: withdrew });
+      await arrange(page, 'set_done', { itemId: panel.itemIds[3], done: true });
+      await page.reload();
+
+      await chooseTabAction(page, workspaceTab(page, workspace.name), 'Show All items tab', isMobile);
+      const tab = dashboardBar(page).getByRole('link', { name: 'All items' });
+      await press(tab, isMobile);
+      const rowOf = (title: string) => page.getByRole('row').filter({ hasText: title });
+      const reads = (title: string, ending: string) =>
+        expect(rowOf(title).getByText(ending, { exact: true }).locator('visible=true')).toBeVisible();
+      await reads(northwind, 'Rejected');
+      await reads(tessellate, 'Withdrew');
+      await expect(rowOf(plain).getByText(/Rejected|Withdrew/)).toHaveCount(0);
+      await expectNoSidewaysScroll(page);
+
+      // Narrowed to Rejected: the other endings and the plain close are gone.
+      await press(tab.getByRole('button', { name: 'Filter All items' }), isMobile);
+      await press(page.getByRole('group', { name: 'Ending' }).getByRole('button', { name: 'Rejected', exact: true }), isMobile);
+      if (isMobile) await closeTheFilterSheet(page);
+      await expect(rowOf(northwind)).toBeVisible();
+      await expect(rowOf(brightwave)).toBeVisible();
+      await expect(rowOf(tessellate)).toHaveCount(0);
+      await expect(rowOf(plain)).toHaveCount(0);
+
+      // Status Done with no ending chosen lists every finished Item, whatever its ending.
+      // The bar is still open on a desk; a phone's summary line opens the sheet again.
+      if (isMobile) await press(page.getByRole('group', { name: 'Dashboard filter summary' }).getByText('Edit'), isMobile);
+      await press(page.getByRole('group', { name: 'Ending' }).getByRole('button', { name: 'Rejected', exact: true }), isMobile);
+      await press(page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Done', exact: true }), isMobile);
+      if (isMobile) await closeTheFilterSheet(page);
+      for (const title of [northwind, brightwave, tessellate, plain]) await expect(rowOf(title)).toBeVisible();
     });
   });
 

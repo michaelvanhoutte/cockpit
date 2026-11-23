@@ -17,6 +17,7 @@ import type {
 } from '@cockpit/shared';
 import {
   ACCOUNT_WIDE,
+  endingNamed,
   itemIdsWithRun,
   itemLabel,
   panelTakesItems,
@@ -1082,13 +1083,13 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       const pageIds = page.items.map((item) => item.id);
       const where = placesOfItems(db, accountName, pageIds);
       const files = attachmentsOfItems(db, accountName, pageIds);
-      // Each stage is named from its own Workspace's lists, read only for the Workspaces whose Items on this page sit in one.
+      // Each stage is named from its own Workspace's lists, read only for the Workspaces whose Items on this page sit in one or were closed with an ending.
       const listsOf = new Map<string, StageList[]>();
-      const stageOf = (item: Item) => {
-        if (!item.stageId) return null;
-        if (!listsOf.has(item.workspaceId)) listsOf.set(item.workspaceId, listStageLists(db, accountName, item.workspaceId));
-        return stageNameForApp(item.stageId, listsOf.get(item.workspaceId)!);
+      const listsFor = (workspaceId: string) => {
+        if (!listsOf.has(workspaceId)) listsOf.set(workspaceId, listStageLists(db, accountName, workspaceId));
+        return listsOf.get(workspaceId)!;
       };
+      const stageOf = (item: Item) => (item.stageId ? stageNameForApp(item.stageId, listsFor(item.workspaceId)) : null);
       return {
         items: page.items.map((item) =>
           foundItem(
@@ -1100,6 +1101,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
             ],
             files.filter((file) => file.itemId === item.id).map(({ id, filename }) => ({ id, filename })),
             stageOf(item),
+            item.endingId ? endingNamed(item.endingId, listsFor(item.workspaceId)) : null,
           ),
         ),
         next: page.next,

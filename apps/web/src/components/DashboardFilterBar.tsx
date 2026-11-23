@@ -7,6 +7,9 @@ import {
   type AttachmentsChoice,
   type PriorityChoice,
   isAPeriod,
+  endingChosen,
+  pressEnding,
+  type EndingChoice,
 } from '@cockpit/shared';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useDashboardFilter, closeEveryFilterBar, useFilterBarOpen } from '../dashboardFilter';
@@ -72,6 +75,8 @@ export function DashboardFilterBar(props: {
   dashboardId: string;
   /** Whether to offer *Done*: a dashboard does not, since a finished item is on no dashboard. */
   withDone?: boolean;
+  /** The endings the *Ending* condition offers, with *Done, no ending*; none where there are no endings to choose from (`endingFilterChoices`). */
+  endings?: EndingChoice[];
 }) {
   const room = useRoomForTheInbox();
   const [, setOpen] = useFilterBarOpen(props.dashboardId);
@@ -134,6 +139,7 @@ function PlainSummary({ dashboardId }: { dashboardId: string }) {
 function FilterBar({
   dashboardId,
   withDone = false,
+  endings = [],
   panelsHidden = 0,
 }: {
   /** How many Panels the filter hid, said beside the clear control; nothing at 0. */
@@ -141,6 +147,7 @@ function FilterBar({
   dashboardId: string;
   /** Whether to offer *Done*: a dashboard does not, since a finished item is on no dashboard. */
   withDone?: boolean;
+  endings?: EndingChoice[];
 }) {
   const [filter, setFilter] = useDashboardFilter(browserStore(), dashboardId);
   const [open, setOpen] = useFilterBarOpen(dashboardId);
@@ -205,6 +212,26 @@ function FilterBar({
             );
           })}
         </fieldset>
+
+        {withDone && endings.length > 0 && (
+          <fieldset className={group}>
+            <legend className="sr-only">Ending</legend>
+            {endings.map((choice) => {
+              const on = endingChosen(filter.endings, choice);
+              return (
+                <button
+                  key={choice.value}
+                  type="button"
+                  aria-pressed={on}
+                  className={segment(on)}
+                  onClick={() => setFilter({ ...filter, endings: pressEnding(filter.endings, choice) })}
+                >
+                  {choice.label}
+                </button>
+              );
+            })}
+          </fieldset>
+        )}
 
         <fieldset className={group}>
           <legend className="sr-only">Priority</legend>

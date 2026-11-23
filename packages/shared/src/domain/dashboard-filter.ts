@@ -7,7 +7,7 @@ import { dueHolds } from './filters.js';
 import type { Day } from './filters.js';
 
 /**
- * A Dashboard filter: seven conditions, all of which must hold, narrowing what
+ * A Dashboard filter: eight conditions, all of which must hold, narrowing what
  * the Panels of items and Filter panels already on one Dashboard show
  * ("Filter a dashboard by priority, due date, text and attachments", issue 633).
  * What decides whether an Item meets one is here; where the browser keeps a
@@ -18,6 +18,9 @@ import type { Day } from './filters.js';
 export type PriorityChoice = Priority | 'none';
 
 export type AttachmentsChoice = 'any' | 'with' | 'without';
+
+/** The *Ending* condition's choice for a finished Item closed with no ending, beside the ids of the endings that closed the others. */
+export const NO_ENDING = 'none';
 
 export type DashboardFilter = {
   /** Any of these statuses, an empty list meaning every status. */
@@ -33,6 +36,12 @@ export type DashboardFilter = {
   agentRunning: boolean;
   /** Only Items waiting for a reply, whatever their status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
   waiting: boolean;
+  /**
+   * Only finished Items closed with one of these endings (an ending's id, or `NO_ENDING` for none), an empty list meaning
+   * every ending ("Endings: All items and connected apps can't see how an Item ended", issue 1957). Only *All items* offers
+   * it, and only a finished Item has an ending, so with any chosen an open Item never matches.
+   */
+  endings: string[];
 };
 
 export const NO_DASHBOARD_FILTER: DashboardFilter = {
@@ -43,9 +52,10 @@ export const NO_DASHBOARD_FILTER: DashboardFilter = {
   attachments: 'any',
   agentRunning: false,
   waiting: false,
+  endings: [],
 };
 
-/** Whether any of the seven conditions is set - which is all "filtered" means. */
+/** Whether any of the eight conditions is set - which is all "filtered" means. */
 export function isFiltering(filter: DashboardFilter): boolean {
   return (
     filter.statuses.length > 0 ||
@@ -54,7 +64,8 @@ export function isFiltering(filter: DashboardFilter): boolean {
     filter.text.trim() !== '' ||
     filter.attachments !== 'any' ||
     filter.agentRunning ||
-    filter.waiting
+    filter.waiting ||
+    filter.endings.length > 0
   );
 }
 
@@ -102,6 +113,7 @@ export function matchesDashboardFilter(
   if (filter.attachments === 'without' && withAttachments.has(item.id)) return false;
   if (filter.agentRunning && !withRun.has(item.id)) return false;
   if (filter.waiting && !isWaiting(item)) return false;
+  if (filter.endings.length > 0 && !(itemStatus(item) === 'done' && filter.endings.includes(item.endingId ?? NO_ENDING))) return false;
   return true;
 }
 

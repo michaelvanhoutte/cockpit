@@ -75,6 +75,8 @@ export interface FoundItem {
   status: ItemStatus;
   /** The stage it is at inside In progress, by name (a deleted one marked as such), or null for none. */
   stage: string | null;
+  /** How a finished Item ended, by name (a deleted one marked as such), or null for none; always null for an open Item ("Endings: All items and connected apps can't see how an Item ended", issue 1957). */
+  ending: string | null;
   /** When it began waiting for a reply, a flag beside the status; null where it is not waiting. */
   waitingSince: string | null;
   priority: Item['priority'];
@@ -152,7 +154,7 @@ export function pageOfMatches(candidates: readonly Item[], search: ItemSearch): 
 }
 
 /** An Item as a reply carries it, given the Panels it is filed on and its files. */
-export function foundItem(item: Item, places: string[], attachments: FoundAttachment[], stage: string | null = null): FoundItem {
+export function foundItem(item: Item, places: string[], attachments: FoundAttachment[], stage: string | null = null, ending: string | null = null): FoundItem {
   return {
     id: item.id,
     workspaceId: item.workspaceId,
@@ -162,6 +164,7 @@ export function foundItem(item: Item, places: string[], attachments: FoundAttach
     nextAction: item.nextAction,
     status: itemStatus(item),
     stage,
+    ending: itemStatus(item) === 'done' ? ending : null,
     waitingSince: isWaiting(item) ? item.waitingSince : null,
     priority: item.priority,
     dueDate: item.dueDate,

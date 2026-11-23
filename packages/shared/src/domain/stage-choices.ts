@@ -1,6 +1,7 @@
 import type { Filing, Panel } from './panel.js';
 import { panelGathers } from './panel.js';
 import type { Stage, StageList } from './stages.js';
+import { NO_ENDING } from './dashboard-filter.js';
 
 /**
  * An Item's stage choices ("Board view: an Item's step in a process can't be
@@ -126,4 +127,45 @@ export function stageNamed(stageId: string | null | undefined, lists: readonly S
     if (stage) return stage.name;
   }
   return null;
+}
+
+/** One choice of *All items*' Ending filter: the ending ids it stands for, one when only one list has an ending of that name. */
+export type EndingChoice = { value: string; label: string; ids: string[] };
+
+/**
+ * What *All items*' Ending filter offers ("Endings: All items and connected apps can't see how an Item ended", issue 1957):
+ * every live ending of the Workspace's lists, one choice for the endings of that name across lists, a deleted one only
+ * while an Item closed with it is held or it is already chosen (marked *(deleted)*, so the choice made stays on show
+ * and can be undone), and *Done, no ending* last. None at all where no list has an ending, so a Workspace without
+ * endings keeps the filter it has today.
+ */
+export function endingFilterChoices(
+  lists: readonly StageList[] | undefined,
+  items: readonly { endingId?: string | null }[],
+  chosen: readonly string[] = [],
+): EndingChoice[] {
+  const kept = new Set([...items.flatMap((item) => (item.endingId ? [item.endingId] : [])), ...chosen]);
+  const choices = new Map<string, EndingChoice>();
+  for (const list of lists ?? []) {
+    for (const ending of list.endings ?? []) {
+      if (ending.deleted && !kept.has(ending.id)) continue;
+      const label = ending.deleted ? `${ending.name} (deleted)` : ending.name;
+      const choice = choices.get(label);
+      if (!choice) choices.set(label, { value: ending.id, label, ids: [ending.id] });
+      else if (!choice.ids.includes(ending.id)) choice.ids.push(ending.id);
+    }
+  }
+  // A choice already made keeps its control, even where no list has an ending left, so it can always be undone.
+  return choices.size > 0 || chosen.length > 0 ? [...choices.values(), { value: NO_ENDING, label: 'Done, no ending', ids: [NO_ENDING] }] : [];
+}
+
+/** Whether a choice is pressed: any ending it stands for is in the filter's `endings`, as the filter itself keeps an Item closed with any. */
+export function endingChosen(chosen: readonly string[], choice: EndingChoice): boolean {
+  return choice.ids.some((id) => chosen.includes(id));
+}
+
+/** The filter's `endings` with a choice pressed or unpressed, all the endings it stands for together. */
+export function pressEnding(chosen: readonly string[], choice: EndingChoice): string[] {
+  const rest = chosen.filter((id) => !choice.ids.includes(id));
+  return endingChosen(chosen, choice) ? rest : [...rest, ...choice.ids];
 }
