@@ -127,5 +127,7 @@ export function pickSteps(from: StatusState, pick: StatusPick): StatusStep[] {
   const ending = endingOfPick(pick);
   if (ending !== null) return from.status === 'done' && (from.ending ?? null) === ending ? [] : [{ name: 'set_done', done: true, ending }];
   if (!isStatus(pick)) return statusSteps(from, 'in_progress', pick);
+  // Plain Done on an Item closed with an ending takes the ending off: only reopening clears it, so it is reopened and closed again.
+  if (pick === 'done' && from.status === 'done' && from.ending) return [{ name: 'set_done', done: false }, { name: 'set_done', done: true }];
   return statusSteps(from, pick, pick === 'in_progress' ? null : undefined);
 }

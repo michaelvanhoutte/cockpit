@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Item } from '@cockpit/shared';
+import { endingPick, type Item } from '@cockpit/shared';
 import { CommandRefused } from '../../src/api/client';
 import type { CommandArgs } from '../../src/api/queries';
 import {
@@ -286,6 +286,24 @@ describe('Selection', () => {
         items: [started],
         field: 'status',
         value: 'done',
+        runOf: () => '0198a000-0000-7000-8000-000000000001',
+        onProgress: () => {},
+      });
+      sent.length = 0;
+
+      await putBack(sending, 'status', changed);
+
+      expect(sent.map((c) => c.payload)).toMatchObject([
+        { done: false, reopensRunId: '0198a000-0000-7000-8000-000000000001' },
+      ]);
+    });
+
+    it('puts an Item closed with an ending back, naming the run that closing ended', async () => {
+      const { sent, sending } = aSender();
+      const { changed } = await editSeveral(sending, {
+        items: [anItem('a', { startedAt: '2026-09-30T09:00:00.000Z' })],
+        field: 'status',
+        value: endingPick('rejected'),
         runOf: () => '0198a000-0000-7000-8000-000000000001',
         onProgress: () => {},
       });

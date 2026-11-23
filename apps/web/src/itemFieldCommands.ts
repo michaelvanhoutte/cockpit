@@ -58,6 +58,8 @@ export interface WaitPutBack {
   started: boolean;
   waiting: boolean;
   dueDate: string | null;
+  /** How it ended, which a wait's reopening cleared (issue 1956); absent reads as none. */
+  ending?: string | null;
 }
 
 /** What the wait field writes: a wait of so many days, or the state a wait is undone back to. */
@@ -86,7 +88,9 @@ export function asStored(draft: Draft, field: Field): string | Priority | Status
  */
 export function waitUndoneSteps(from: StatusState, back: WaitPutBack): StatusStep[] {
   const ended: StatusStep[] = back.waiting || !from.waiting ? [] : [{ name: 'stop_waiting' }];
-  return back.status === 'done' ? [...ended, { name: 'set_done', done: true }] : ended;
+  return back.status === 'done'
+    ? [...ended, { name: 'set_done', done: true, ...(back.ending && { ending: back.ending }) }]
+    : ended;
 }
 
 type Envelope = {

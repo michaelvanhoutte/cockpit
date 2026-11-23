@@ -1,4 +1,4 @@
-import { isWaiting, itemLabel, itemStatus, pickOf, type Item, type Priority, type StatusPick, type StatusState } from '@cockpit/shared';
+import { isWaiting, itemLabel, itemStatus, endingOfPick, pickOf, type Item, type Priority, type StatusPick, type StatusState } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import type { CommandArgs } from './api/queries';
 import { fieldWrites } from './itemFieldCommands';
@@ -139,7 +139,7 @@ export function editSeveral(
   const runs = needingTheChange(options.items, field, value).map((item) => {
     const writes = fieldWrites(field, sending.envelope(item.id), valueFor(item, field, value), stateOf(item));
     const sends = writes.map((write) => sending.send(write.command));
-    const endedRunId = field === 'status' && value === 'done' ? options.runOf(item.id) : undefined;
+    const endedRunId = field === 'status' && (value === 'done' || endingOfPick(String(value)) !== null) ? options.runOf(item.id) : undefined;
     const changing: Changed = {
       item,
       before: valueOf(item, field),

@@ -120,8 +120,9 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
-/** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
+/** *How did it end?*, asked by the form's Status (issue 1956). */
 const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
+/** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 /** *Split…* with its window (issue 1828), on the fields line or the chips, or under the description of a read-only phone page: fetched with the form, not in the initial bundle. */
 const ItemFormSplit = lazy(() => import('./ItemFormSplit'));
@@ -190,6 +191,7 @@ const putBackFrom = (was: Draft): WaitPutBack => ({
   started: was.started,
   waiting: was.waiting,
   dueDate: was.dueDate,
+  ending: was.ending ?? null,
 });
 
 /** Whether a paste landing here is a text box's to handle rather than the form's. */
@@ -1425,7 +1427,7 @@ function TheForm({
       }
       // Done ends the Item's open run on the server; the undo names it, as the row's does.
       const endedRunId =
-        field === 'status' && value === 'done' ? data?.agentRuns?.find((run) => run.itemId === itemId)?.id : undefined;
+        field === 'status' && (value === 'done' || endingOfPick(String(value)) !== null) ? data?.agentRuns?.find((run) => run.itemId === itemId)?.id : undefined;
       const { reaches, settled } = startField(field, value, editingRef.current!.was);
       const after = landedAs(field, held.now[field], reaches);
       // A status goes back as the pick it was, its stage with it ("Board view: an Item's step in a process can't be recorded", issue 1895).

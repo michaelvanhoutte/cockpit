@@ -1865,6 +1865,23 @@ describe('Triage', () => {
       expect(send).toHaveBeenCalledTimes(1);
       expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: WITHDREW }) }));
     });
+
+    it('plain Done on a closed Item that holds an ending does nothing, rather than asking again and moving its finish', async () => {
+      const user = userEvent.setup();
+      const { mutate, send } = aRow({
+        item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        extra: { endings: { ...OFFERED, named: 'Rejected' } },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Done' }));
+
+      expect(screen.queryByText('How did it end?')).toBeNull();
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    });
   });
 
   /**

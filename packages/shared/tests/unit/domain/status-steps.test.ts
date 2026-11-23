@@ -158,6 +158,14 @@ describe('Triage', () => {
       expect(pickOf(afterStep(after, { name: 'set_done', done: false }))).toBe('to_do');
     });
 
+    it('plain Done picked on an Item closed with an ending reopens and closes it again, which is what takes the ending off', () => {
+      expect(pickSteps(closed('rejected'), 'done')).toEqual([
+        { name: 'set_done', done: false },
+        { name: 'set_done', done: true },
+      ]);
+      expect(pickSteps(closed(null), 'done')).toEqual([]);
+    });
+
     it('plain Done on a closed Item keeps its ending, and plain Done on an open one has none', () => {
       expect(afterStep(closed('rejected'), { name: 'set_done', done: true }).ending).toBe('rejected');
       expect(afterStep(started('in_progress'), { name: 'set_done', done: true }).ending).toBeNull();
