@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env } from 'cloudflare:test';
-import type { Workspace } from '@cockpit/shared';
+import type { Workspace, WorkspaceSnapshot } from '@cockpit/shared';
+import { GUEST_DEMO_IMAGES } from '../../../src/accounts/guest-demo-images.js';
 import { GUEST_ACCOUNT_NAME, GUEST_USER_ID } from '../../../src/accounts/new-user.js';
 import { handleScheduled } from '../../../src/jobs/index.js';
 import {
@@ -244,6 +245,82 @@ describe('Accounts', () => {
 
       expect(await env.ATTACHMENTS.get(key)).toBeNull();
       expect(asked.flat().filter((one) => one === key)).toEqual([key]);
+    });
+  });
+
+  /**
+   * "Guest demo: the seed can't hold whiteboards, stages, nesting, waits,
+   * finished or repeating Items, sections or attachments" (issue 1972): the
+   * pictures ship with the app and are copied in after the rows commit, so
+   * whatever the copy does the rows stand.
+   */
+  describe('putting the guest account back copies the demo’s pictures into storage, after its rows are written', () => {
+    const picture = GUEST_DEMO_IMAGES['parcel-slip'];
+
+    /** The seeded Item's attachment, as a guest finds it, and the address each of its two copies is read from. */
+    async function theSeededPicture(): Promise<{ id: string; file: string; thumbnail: string; cookie: string }> {
+      const cookie = await continueAsGuest();
+      const personal = (await workspacesOf(cookie)).find((one) => one.name === 'Personal')!;
+      const res = await SELF.fetch(`http://cockpit.test/v1/workspaces/${personal.id}/snapshot`, { headers: { cookie } });
+      const snapshot = (await res.json()) as WorkspaceSnapshot;
+      const attachment = snapshot.attachments.find((one) => one.filename === 'parcel-slip.png');
+      expect(attachment, 'the demo has no picture attached to any Item').toBeDefined();
+      const base = `http://cockpit.test/v1/attachments/${attachment!.id}`;
+      return { id: attachment!.id, file: base, thumbnail: `${base}/thumbnail`, cookie };
+    }
+
+    it.each(WAYS)('lets the picture and its thumbnail be downloaded, when $situation', async ({ reset }) => {
+      await openAsGuest();
+
+      await reset();
+
+      const seeded = await theSeededPicture();
+      const file = await SELF.fetch(seeded.file, { headers: { cookie: seeded.cookie } });
+      const thumbnail = await SELF.fetch(seeded.thumbnail, { headers: { cookie: seeded.cookie } });
+      expect(file.status).toBe(200);
+      expect(new Uint8Array(await file.arrayBuffer())).toEqual(picture.file);
+      expect(thumbnail.status).toBe(200);
+      expect(thumbnail.headers.get('content-type')).toBe('image/png');
+      expect(new Uint8Array(await thumbnail.arrayBuffer())).toEqual(picture.thumbnail);
+    });
+
+    it.each(WAYS)('answers done, keeps every row and shows the picture as missing when the copy fails, when $situation', async ({ reset }) => {
+      const { seeded } = await openAsGuest();
+      await reset();
+      const before = await theSeededPicture();
+      expect((await SELF.fetch(before.file, { headers: { cookie: before.cookie } })).status, 'arranged: copied once').toBe(200);
+      const putting = env.ATTACHMENTS.put.bind(env.ATTACHMENTS);
+      env.ATTACHMENTS.put = (async () => {
+        throw new Error('the bucket is not answering');
+      }) as typeof env.ATTACHMENTS.put;
+
+      try {
+        await reset();
+      } finally {
+        env.ATTACHMENTS.put = putting;
+      }
+
+      // `reset` itself asserts the answer was done (a 200, or a nightly run that threw nothing).
+      expect(await held(GUEST_ACCOUNT_NAME)).toEqual(seeded);
+      const after = await theSeededPicture();
+      expect((await SELF.fetch(after.file, { headers: { cookie: after.cookie } })).status).toBe(404);
+      expect((await SELF.fetch(after.thumbnail, { headers: { cookie: after.cookie } })).status).toBe(404);
+    });
+
+    it('leaves the same pictures once each after two resets in a row', async () => {
+      await openAsGuest();
+
+      await resetNightly();
+      const once = (await env.ATTACHMENTS.list({ prefix: `${GUEST_ACCOUNT_NAME}/` })).objects.map((one) => [one.key, one.size]);
+      await resetNightly();
+      const twice = (await env.ATTACHMENTS.list({ prefix: `${GUEST_ACCOUNT_NAME}/` })).objects.map((one) => [one.key, one.size]);
+
+      expect(twice).toEqual(once);
+      // One file and its thumbnail, not two of each.
+      const [file, thumbnail] = twice.map(([key]) => String(key)).sort();
+      expect(twice).toHaveLength(2);
+      expect(thumbnail).toBe(`${file}.thumbnail`);
+      expect(twice.map(([, size]) => size).sort()).toEqual([picture.file.byteLength, picture.thumbnail.byteLength].sort());
     });
   });
 

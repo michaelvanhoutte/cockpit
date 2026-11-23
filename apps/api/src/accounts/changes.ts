@@ -11,6 +11,8 @@ import {
   filterGroupingSchema,
   panelFilterSchema,
 } from '@cockpit/shared';
+import { FIXED_LINE_KINDS, LINE_KIND_ROLES, fixedLineKindId } from '@cockpit/shared/board';
+import { STAGES_AT_MOST, STAGE_NAME_MAX_LENGTH } from '@cockpit/shared/stages';
 import type { AssociationKind } from '@cockpit/shared';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { foldName } from '../domain/names.js';
@@ -19,11 +21,17 @@ import {
   GUEST_DEMO_CONNECTIONS,
   GUEST_DEMO_PLACEHOLDER_CREDENTIAL,
   isFilter,
+  isWhiteboard,
+  itemsFiledOn,
+  type SeedChildItem,
   type SeedDashboard,
   type SeedInboxItem,
   type SeedItem,
+  type SeedWhiteboardPanel,
   type SeedWorkspace,
 } from './guest-seed-data.js';
+import { GUEST_DEMO_IMAGES, GUEST_DEMO_IMAGE_NAMES } from './guest-demo-images.js';
+import { attachmentR2Key, thumbnailR2Key } from '../domain/attachments.js';
 import {
   GETTING_STARTED_PANEL_NAME,
   GETTING_STARTED_TASKS,
@@ -6818,6 +6826,13 @@ const DEMO_ASSOCIATION = '0c000000';
 const DEMO_LAYOUT = '0d000000';
 const DEMO_CONNECTION = '0e000000';
 const DEMO_RUN = '10000000';
+const DEMO_STAGE_LIST = '11000000';
+const DEMO_STAGE = '12000000';
+const DEMO_BOX = '13000000';
+const DEMO_CARD = '14000000';
+const DEMO_LINK = '15000000';
+const DEMO_SERIES = '16000000';
+const DEMO_ATTACHMENT = '17000000';
 
 /** A readable, stable id for the things whose ids are not uuids: `Day to day` -> `day-to-day`. */
 function demoSlug(name: string): string {
@@ -6859,18 +6874,21 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
     // exactly one, and one that takes Items.
     // A proposal the app would not read back is one the window never opens on,
     // so it is a typo here, not a demonstration (issue 1161).
-    const items = [
+    const filedItems = workspace.dashboards.flatMap((dashboard) =>
+      dashboard.rows.flatMap((row) => row.panels.flatMap(itemsFiledOn)),
+    );
+    const items: (SeedItem | SeedChildItem)[] = [
       ...workspace.inbox,
-      ...workspace.dashboards.flatMap((dashboard) =>
-        dashboard.rows.flatMap((row) => row.panels.flatMap((panel) => (isFilter(panel) ? [] : panel.items))),
-      ),
+      ...filedItems.flatMap((item) => [item, ...(item.inside ?? [])]),
     ];
     for (const item of items) {
+      checkTheItem(item, wrong);
       if (item.forClaude && !claudeProposalsSchema.safeParse(item.forClaude).success) {
         wrong(`"${item.title}" is proposed something the app cannot read`);
       }
     }
     for (const item of workspace.inbox) {
+      if (item.stage !== undefined) wrong(`"${item.title}" is in the Inbox, which has no stages`);
       if (!item.suggest) continue;
       const named = workspace.dashboards
         .flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels))
@@ -6903,6 +6921,8 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
             wrong(`"${dashboard.name}" has two panels called "${panel.name}"`);
           }
           panelNames.add(folded);
+          if (!isFilter(panel) && !isWhiteboard(panel)) checkTheStages(panel, wrong);
+          if (isWhiteboard(panel)) checkTheWhiteboard(panel, workspace, demo, wrong);
           // A Filter the app cannot read draws as one with nothing chosen
           // (`panelFilterFrom`), one with no sets - or an empty set or row -
           // demonstrates nothing, a field twice in a row is read as its first,
@@ -6932,9 +6952,114 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
   return demo;
 }
 
+type Wrong = (why: string) => never;
+
+/** The Items a whiteboard card or a link can name in a Workspace: those filed on one of its Panels of items, and those inside them. */
+function itemsOnAPanel(workspace: SeedWorkspace): (SeedItem | SeedChildItem)[] {
+  return workspace.dashboards
+    .flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels.flatMap(itemsFiledOn)))
+    .flatMap((item) => [item, ...(item.inside ?? [])]);
+}
+
+/**
+ * What one seeded Item says that the rows could not hold or the app could not
+ * read: a wait or a finish on the wrong side of when it was made, a story with
+ * nothing to tell, a heading with nothing to say, a picture that does not ship.
+ */
+function checkTheItem(item: SeedItem | SeedChildItem, wrong: Wrong): void {
+  const whole = (value: number, least: number, most: number) =>
+    Number.isInteger(value) && value >= least && value <= most;
+  const full = item as SeedItem;
+  if (item.waiting && !whole(item.waiting.days, 1, 365)) wrong(`"${item.title}" waits ${item.waiting.days} days, and a wait is 1 to 365 whole days`);
+  if (item.waiting && item.due !== undefined) wrong(`"${item.title}" is waiting, and the wait gives its due date`);
+  if (item.finished !== undefined && !whole(item.finished, 1, 365)) wrong(`"${item.title}" was finished ${item.finished} days ago, and that is 1 to 365 whole days`);
+  if (item.finished !== undefined && item.waiting) wrong(`"${item.title}" is finished, and a finished Item is not waiting`);
+  if (item.finished !== undefined && item.started !== undefined && item.finished > item.started) {
+    wrong(`"${item.title}" was finished before it was started`);
+  }
+  if (full.repeats) {
+    if (!whole(full.repeats.next, 0, 366)) wrong(`"${item.title}" repeats on a day that is not 0 to 366 days from the day it is written`);
+    if (full.repeats.dueAfter !== undefined && !whole(full.repeats.dueAfter, 0, 366)) {
+      wrong(`"${item.title}" repeats with a due date that is not 0 to 366 days after it appears`);
+    }
+  }
+  if (full.story !== undefined && (full.inside ?? []).length === 0) wrong(`"${item.title}" has a story and holds no Item to tell it of`);
+  if (full.story !== undefined && item.description !== undefined) wrong(`"${item.title}" has a story and a description, and the story is its description`);
+  for (const section of item.sections ?? []) {
+    if (!section.heading.trim() || /[\r\n]/u.test(section.heading)) wrong(`"${item.title}" has a section with no one-line heading`);
+  }
+  if (item.image && !GUEST_DEMO_IMAGE_NAMES.includes(item.image.file)) wrong(`"${item.title}" has the picture "${item.image.file}", which does not ship`);
+  if (item.image && !item.image.filename.trim()) wrong(`"${item.title}" has a picture with no file name`);
+}
+
+/** A Panel's stages, and every started Item that names one: a name its Panel does not have is a typo here, not a stage nobody can see. */
+function checkTheStages(panel: { name: string; items: readonly SeedItem[]; stages?: readonly string[] }, wrong: Wrong): void {
+  const stages = panel.stages ?? [];
+  const folded = stages.map((name) => foldName(name));
+  if (panel.stages !== undefined && (stages.length === 0 || stages.length > STAGES_AT_MOST)) {
+    wrong(`"${panel.name}" has ${stages.length} stages, and a board has 1 to ${STAGES_AT_MOST}`);
+  }
+  if (stages.some((name) => !name.trim() || name.length > STAGE_NAME_MAX_LENGTH) || new Set(folded).size !== folded.length) {
+    wrong(`the stages of "${panel.name}" are not each a name of up to ${STAGE_NAME_MAX_LENGTH} characters, and different from the others`);
+  }
+  for (const item of panel.items) {
+    if (item.stage === undefined) continue;
+    if (item.started === undefined) wrong(`"${item.title}" is in the stage "${item.stage}" and is not started`);
+    if (!stages.includes(item.stage)) {
+      wrong(`"${item.title}" is in the stage "${item.stage}", which "${panel.name}" does not have`);
+    }
+  }
+}
+
+/**
+ * A whiteboard's rows: every box a drawn one and named once, every card an Item
+ * that is on a Panel of its Workspace (a card exists only for one, and an Item
+ * of the Inbox is never on a whiteboard) and placed once, in a box that is
+ * there, and every link between two different Items of one Workspace.
+ */
+function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace, demo: readonly SeedWorkspace[], wrong: Wrong): void {
+  const { boxes, cards, links = [] } = panel.whiteboard;
+  const finite = (...numbers: number[]) => numbers.every((one) => Number.isFinite(one));
+  const labels = new Set<string>();
+  for (const box of boxes) {
+    if (!box.label.trim() || labels.has(foldName(box.label))) wrong(`"${panel.name}" has a box with no label, or two called "${box.label}"`);
+    labels.add(foldName(box.label));
+    if (!finite(box.x, box.y, box.w, box.h) || box.w <= 0 || box.h <= 0) wrong(`the box "${box.label}" of "${panel.name}" has no size or place`);
+  }
+  const holding = (of: SeedWorkspace, title: string) => itemsOnAPanel(of).filter((item) => item.title === title).length;
+  const placed = new Set<string>();
+  for (const card of cards) {
+    const held = holding(workspace, card.item);
+    if (held === 0) wrong(`the card for "${card.item}" on "${panel.name}" names an Item that is not on any Panel of "${workspace.name}"`);
+    if (held > 1) wrong(`the card for "${card.item}" on "${panel.name}" names a title that two Items of "${workspace.name}" share`);
+    if (placed.has(card.item)) wrong(`"${card.item}" has two cards on "${panel.name}"`);
+    placed.add(card.item);
+    if (card.box !== undefined && !labels.has(foldName(card.box))) wrong(`the card for "${card.item}" is in the box "${card.box}", which "${panel.name}" does not have`);
+    if (!finite(card.x, card.y)) wrong(`the card for "${card.item}" on "${panel.name}" has no place`);
+  }
+  for (const link of links) {
+    if (!LINE_KIND_ROLES.includes(link.kind)) wrong(`the link from "${link.from}" to "${link.to}" is of a kind no Workspace has`);
+    if (link.from === link.to) wrong(`"${link.from}" is linked to itself`);
+    for (const end of [link.from, link.to]) {
+      const held = holding(workspace, end);
+      if (held === 1) continue;
+      const elsewhere = demo.some((other) => other !== workspace && holding(other, end) > 0);
+      if (held === 0 && elsewhere) wrong(`the link from "${link.from}" to "${link.to}" joins Items of two Workspaces: "${end}" is not in "${workspace.name}"`);
+      if (held === 0) wrong(`the link from "${link.from}" to "${link.to}" names "${end}", which is not on any Panel of "${workspace.name}"`);
+      wrong(`the link from "${link.from}" to "${link.to}" names "${end}", a title two Items of "${workspace.name}" share`);
+    }
+  }
+}
+
+/** The description an Item is written with: its story where it has one, then each section as a level-two heading. */
+function descriptionOf(item: Pick<SeedItem, 'description' | 'story' | 'sections'>): string | null {
+  const parts = [item.story ?? item.description, ...(item.sections ?? []).map((one) => `## ${one.heading}\n\n${one.body}`)];
+  return parts.filter((part): part is string => part !== undefined).join('\n\n') || null;
+}
+
 /** Every Association one seeded Item carries, its Dashboard's Project included where it has one. */
 function demoAssociations(
-  item: SeedItem,
+  item: SeedItem | SeedChildItem,
   dashboard?: SeedDashboard,
 ): { kind: AssociationKind; label: string }[] {
   return [
@@ -7024,13 +7149,28 @@ function demoAssociations(
 function guestDemoSeed(accountId: string): Change {
   const name = '0026-guest-demo-seed';
   if (accountId !== GUEST_ACCOUNT_NAME) return { name, statements: [] };
-  const day = new Date().toISOString().slice(0, 10);
-  if (seeded?.day !== day) seeded = { day, statements: guestDemoStatements(GUEST_ACCOUNT_NAME, day) };
-  return { name, statements: seeded.statements };
+  return { name, statements: theDemoToday().statements };
+}
+
+/** One of the pictures the demo ships, as `resetGuest` copies it into storage once the rows are written. */
+export interface GuestDemoFile {
+  /** Where the file goes in the attachment bucket, as its row's `r2_key` says. */
+  readonly key: string;
+  readonly contentType: string;
+  readonly bytes: Uint8Array;
+  /** Where its small copy goes (`thumbnailR2Key`), and what that holds. */
+  readonly thumbnailKey: string;
+  readonly thumbnail: Uint8Array;
+}
+
+/** What the demonstration comes to for a day: the statements that write its rows, and the files those rows name. */
+export interface GuestDemoPlan {
+  readonly statements: readonly Statement[];
+  readonly files: readonly GuestDemoFile[];
 }
 
 /**
- * The statements themselves, built once per isolate per day.
+ * The plan for today, built once per isolate per day.
  *
  * `accountChanges` is called on every read an account serves, so without this
  * the demonstration's five hundred statements were rebuilt for every request
@@ -7039,9 +7179,29 @@ function guestDemoSeed(accountId: string): Change {
  * free enough to run always - and the day, not once, because an isolate that
  * lives past midnight would otherwise write yesterday's dates.
  */
-let seeded: { readonly day: string; readonly statements: readonly Statement[] } | undefined;
+function theDemoToday(): GuestDemoPlan {
+  const day = new Date().toISOString().slice(0, 10);
+  if (seeded?.day !== day) seeded = { day, plan: guestDemoPlan(GUEST_ACCOUNT_NAME, day) };
+  return seeded.plan;
+}
+
+/**
+ * The files the guest demo ships, which `resetGuest` copies into the guest's
+ * attachment storage after its transaction ("Guest demo: the seed can't hold
+ * whiteboards, stages, nesting, waits, finished or repeating Items, sections or
+ * attachments", issue 1972). Asked of the same plan the rows come from, so a
+ * key can only be one the rows name.
+ */
+export function guestDemoFiles(): readonly GuestDemoFile[] {
+  return theDemoToday().files;
+}
+
+let seeded: { readonly day: string; readonly plan: GuestDemoPlan } | undefined;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long before the day it is written a seeded wait for a reply began, in whole days (it began 26 hours before). */
+const WAITING_FOR_DAYS = 2;
 
 /**
  * How long before the day it is written the nth seeded Item was made, in hours:
@@ -7049,14 +7209,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * the Inbox, counted rather than random so the dataset comes out the same each
  * time. Never after it was started, nor after the date it is overdue for.
  */
-function demoAgeInHours(item: SeedItem, nth: number, inInbox: boolean): number {
+function demoAgeInHours(item: Pick<SeedItem, 'started' | 'due' | 'finished' | 'waiting'>, nth: number, inInbox: boolean): number {
   const days = inInbox ? (nth * 3) % 4 : 2 + ((nth * 7) % 38);
-  const floor = Math.max(item.started ?? -1, -(item.due ?? 0)) + 1;
+  // A finish or a wait, like a start, happens after the Item was made.
+  const floor =
+    Math.max(item.started ?? -1, -(item.due ?? 0), item.finished ?? -1, item.waiting ? WAITING_FOR_DAYS : -1) + 1;
   return Math.max(days, floor) * 24 + 1 + ((nth * 5) % 11);
 }
 
-export function guestDemoStatements(accountId: string, day: string): readonly Statement[] {
-  const demo = checkedGuestDemo(GUEST_DEMO);
+export function guestDemoStatements(accountId: string, day: string, demo?: readonly SeedWorkspace[]): readonly Statement[] {
+  return guestDemoPlan(accountId, day, demo).statements;
+}
+
+/**
+ * The statements and files for a demonstration written on `day`. `shipped` is
+ * the demonstration unless a test hands in another: the rows a capability needs
+ * are asked of a dataset that holds it, so asking never changes what a guest
+ * opens on.
+ */
+export function guestDemoPlan(accountId: string, day: string, shipped: readonly SeedWorkspace[] = GUEST_DEMO): GuestDemoPlan {
+  const demo = checkedGuestDemo(shipped);
   const midnight = Date.parse(`${day}T00:00:00.000Z`);
   const dateIn = (days: number) => new Date(midnight + days * DAY_MS).toISOString().slice(0, 10);
   const hoursBefore = (hours: number) => new Date(midnight - hours * 60 * 60 * 1000).toISOString();
@@ -7072,11 +7244,24 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
   let associationsSoFar = 0;
   let connectionsSoFar = 0;
   let runsSoFar = 0;
+  let stageListsSoFar = 0;
+  let stagesSoFar = 0;
+  let boxesSoFar = 0;
+  let cardsSoFar = 0;
+  let linksSoFar = 0;
+  let seriesSoFar = 0;
+  let attachmentsSoFar = 0;
+  const files: GuestDemoFile[] = [];
+  /** Every Item a whiteboard card or link can name - one on a Panel, or inside one - by its Workspace and title. */
+  const itemIds = new Map<string, string>();
+  const idOf = (workspaceId: string, title: string) => itemIds.get(`${workspaceId}\u0000${title}`)!;
 
   demo.forEach((workspace, index) => {
     const workspaceId = `guest-ws-${demoSlug(workspace.name)}`;
     /** Every Panel of items in this Workspace by folded name, for the Inbox's suggestions. */
     const panelIds = new Map<string, string>();
+    /** The whiteboards of this Workspace, written once every Item they name is. */
+    const whiteboards: { panelId: string; panel: SeedWhiteboardPanel }[] = [];
     statements.push({
       sql: `INSERT INTO workspaces (id, tenant_id, name, folded_name, color, position, created_at)
               SELECT ?, ?, ?, ?, ?, ?, ?
@@ -7190,7 +7375,35 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
         row.panels.forEach((panel, position) => {
           panelsSoFar += 1;
           const panelId = demoId(DEMO_PANEL, panelsSoFar);
-          if (!isFilter(panel)) panelIds.set(foldName(panel.name), panelId);
+          if (!isFilter(panel) && !isWhiteboard(panel)) panelIds.set(foldName(panel.name), panelId);
+          // A Panel shown as a board: a stage list of its own in this Workspace, which the Panel points at below.
+          const stages = new Map<string, string>();
+          let stageListId: string | null = null;
+          if (!isFilter(panel) && !isWhiteboard(panel) && panel.stages) {
+            stageListsSoFar += 1;
+            stageListId = demoId(DEMO_STAGE_LIST, stageListsSoFar);
+            for (const name of panel.stages) {
+              stagesSoFar += 1;
+              stages.set(name, demoId(DEMO_STAGE, stagesSoFar));
+            }
+            statements.push({
+              sql: `INSERT INTO stage_lists (id, tenant_id, workspace_id, stages, endings, created_at, updated_at)
+                      SELECT ?, ?, ?, ?, '[]', ?, ?
+                      WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND tenant_id = ?)
+                        AND NOT EXISTS (SELECT 1 FROM stage_lists WHERE id = ?)`,
+              params: [
+                stageListId,
+                accountId,
+                workspaceId,
+                JSON.stringify([...stages].map(([name, id]) => ({ id, name }))),
+                at,
+                at,
+                workspaceId,
+                accountId,
+                stageListId,
+              ],
+            });
+          }
           statements.push({
             // Written as `items`, and a Filter given its kind just below: a
             // restore replays this over a backup's own shape, which before
@@ -7221,6 +7434,20 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
               params: [panelId, accountId],
             });
           }
+          // A whiteboard is made the way a Filter is, and for the same reason.
+          if (isWhiteboard(panel)) {
+            statements.push({
+              sql: `UPDATE OR IGNORE panels SET kind = 'whiteboard' WHERE id = ? AND tenant_id = ?`,
+              params: [panelId, accountId],
+            });
+            whiteboards.push({ panelId, panel });
+          }
+          if (stageListId !== null) {
+            statements.push({
+              sql: `UPDATE panels SET stage_list_id = ?, view = 'board' WHERE id = ? AND tenant_id = ?`,
+              params: [stageListId, panelId, accountId],
+            });
+          }
           statements.push({
             sql: `INSERT INTO panel_placements (tenant_id, layout_id, panel_id, row_index, position, span)
                     SELECT ?, ?, ?, ?, ?, ?
@@ -7243,9 +7470,9 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
             ],
           });
 
-          if (isFilter(panel)) return;
+          if (isFilter(panel) || isWhiteboard(panel)) return;
           panel.items.forEach((item, filedAt) => {
-            const { itemId, madeAt } = writeItem(item, workspaceId, dashboard);
+            const { itemId, madeAt } = writeItem(item, workspaceId, dashboard, undefined, { panelId, stages });
             statements.push({
               sql: `INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at)
                       SELECT ?, ?, ?, ?, ?
@@ -7266,10 +7493,25 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
                 itemId,
               ],
             });
+            // The Items inside it, in order, each written like any other and
+            // filed on no Panel: what holds them is this row.
+            (item.inside ?? []).forEach((child, position) => {
+              const inside = writeItem(child, workspaceId, dashboard);
+              statements.push({
+                sql: `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
+                        SELECT ?, ?, ?, ?, ?
+                        WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                          AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                          AND NOT EXISTS (SELECT 1 FROM item_children WHERE parent_id = ? AND child_id = ?)`,
+                params: [accountId, itemId, inside.itemId, position, inside.madeAt, itemId, accountId, inside.itemId, accountId, itemId, inside.itemId],
+              });
+            });
           });
         });
       });
     }
+
+    writeTheWhiteboards(workspaceId, whiteboards);
 
     // After every Dashboard, because a suggestion is a foreign key to a Panel
     // on any of them; `checkedGuestDemo` has made sure the name finds one.
@@ -7281,7 +7523,94 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
     }
   });
 
-  return statements;
+  return { statements, files };
+
+  /**
+   * The boxes, cards and links of a Workspace's whiteboards, after every Item
+   * they name: a card is a foreign key to its Item, its box and its Panel, and a
+   * link to both Items and to its kind. Placed a little before midnight, after
+   * every Item was made. *Leads to* and *Related* are written for a Workspace
+   * with a link, as the first link a person makes there writes them
+   * (`writeFixedKinds`, links.ts), and each statement is guarded on what it
+   * hangs off, so a Panel skipped by its own guard takes its board with it.
+   */
+  function writeTheWhiteboards(
+    workspaceId: string,
+    boards: readonly { panelId: string; panel: SeedWhiteboardPanel }[],
+  ): void {
+    const placedAt = hoursBefore(2);
+    if (boards.some((board) => (board.panel.whiteboard.links ?? []).length > 0)) {
+      LINE_KIND_ROLES.forEach((role: (typeof LINE_KIND_ROLES)[number], position: number) => {
+        const kind = FIXED_LINE_KINDS[role];
+        const kindId = fixedLineKindId(workspaceId, role);
+        statements.push({
+          sql: `INSERT INTO line_kinds (id, tenant_id, workspace_id, name, folded_name, style, colour, arrow, role, position, created_at)
+                  SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                  WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND tenant_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM line_kinds WHERE id = ?)`,
+          params: [kindId, accountId, workspaceId, kind.name, foldName(kind.name), kind.style, kind.colour, kind.arrow ? 1 : 0, role, position, placedAt, workspaceId, accountId, kindId],
+        });
+      });
+    }
+    for (const { panelId, panel } of boards) {
+      const { boxes, cards, links = [] } = panel.whiteboard;
+      const boxIds = new Map<string, string>();
+      for (const box of boxes) {
+        boxesSoFar += 1;
+        const boxId = demoId(DEMO_BOX, boxesSoFar);
+        boxIds.set(foldName(box.label), boxId);
+        statements.push({
+          sql: `INSERT INTO board_boxes (id, tenant_id, panel_id, parent_box_id, label, colour, x, y, w, h, collapsed, created_at)
+                  SELECT ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, 0, ?
+                  WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM board_boxes WHERE id = ?)`,
+          params: [boxId, accountId, panelId, box.label, box.x, box.y, box.w, box.h, placedAt, panelId, accountId, boxId],
+        });
+      }
+      for (const card of cards) {
+        cardsSoFar += 1;
+        const cardId = demoId(DEMO_CARD, cardsSoFar);
+        const itemId = idOf(workspaceId, card.item);
+        statements.push({
+          sql: `INSERT INTO board_cards (id, tenant_id, panel_id, item_id, box_id, x, y, created_at)
+                  SELECT ?, ?, ?, ?, ?, ?, ?, ?
+                  WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
+                    AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM board_cards WHERE id = ?)`,
+          params: [
+            cardId,
+            accountId,
+            panelId,
+            itemId,
+            card.box === undefined ? null : boxIds.get(foldName(card.box))!,
+            card.x,
+            card.y,
+            placedAt,
+            panelId,
+            accountId,
+            itemId,
+            accountId,
+            cardId,
+          ],
+        });
+      }
+      for (const link of links) {
+        linksSoFar += 1;
+        const linkId = demoId(DEMO_LINK, linksSoFar);
+        const [from, to] = [idOf(workspaceId, link.from), idOf(workspaceId, link.to)];
+        const kindId = fixedLineKindId(workspaceId, link.kind);
+        statements.push({
+          sql: `INSERT INTO item_links (id, tenant_id, workspace_id, from_item_id, to_item_id, kind_id, label, created_at)
+                  SELECT ?, ?, ?, ?, ?, ?, ?, ?
+                  WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                    AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                    AND EXISTS (SELECT 1 FROM line_kinds WHERE id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM item_links WHERE id = ?)`,
+          params: [linkId, accountId, workspaceId, from, to, kindId, link.label ?? null, placedAt, from, accountId, to, accountId, kindId, linkId],
+        });
+      }
+    }
+  }
 
   /**
    * One Item and its Associations - filed or not is the caller's business.
@@ -7297,14 +7626,17 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
    * failing its foreign key. `inbox` is present for an Item filed on no Panel.
    */
   function writeItem(
-    item: SeedItem & Partial<SeedInboxItem>,
+    item: (SeedItem & Partial<SeedInboxItem>) | SeedChildItem,
     workspaceId: string,
     dashboard: SeedDashboard | undefined,
     inbox?: { suggestion: { panelId: string; why: string } | null },
+    filed?: { panelId: string; stages: ReadonlyMap<string, string> },
   ): { itemId: string; madeAt: string } {
     const suggestion = inbox?.suggestion ?? null;
+    const whole = item as SeedItem & Partial<SeedInboxItem>;
     itemsSoFar += 1;
     const itemId = demoId(DEMO_ITEM, itemsSoFar);
+    if (inbox === undefined) itemIds.set(`${workspaceId}\u0000${item.title}`, itemId);
     const madeAt = hoursBefore(demoAgeInHours(item, itemsSoFar, inbox !== undefined));
     // Before midnight, like `madeAt`: the nightly reset runs early in the
     // day, and a start later than it would be a start in the future.
@@ -7325,17 +7657,18 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
         itemId,
         accountId,
         workspaceId,
-        item.anyWorkspace ? 0 : 1,
+        whole.anyWorkspace ? 0 : 1,
         stored.source,
         stored.sourceConnector,
         item.via ? demoAddress(item.via.source) : null,
         item.via?.sender ?? null,
         item.via ? madeAt : null,
         item.title,
-        item.description ?? null,
+        descriptionOf(whole),
         item.note ? noteType : taskType,
         item.priority ?? null,
-        item.due === undefined ? null : dateIn(item.due),
+        // A wait gives its due date, counted from the day it is written.
+        item.waiting ? dateIn(item.waiting.days) : item.due === undefined ? null : dateIn(item.due),
         startedAt,
         suggestion?.panelId ?? null,
         accountId,
@@ -7385,6 +7718,92 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
           runId,
           itemId,
         ],
+      });
+    }
+
+    // What the Item has that its insert leaves to the columns' defaults: each
+    // `UPDATE` is guarded by the row it names, so an Item a guard skipped is
+    // not written to, and the insert's own parameters stay where they were.
+    const set: string[] = [];
+    const setTo: unknown[] = [];
+    const change = (column: string, value: unknown) => {
+      set.push(`${column} = ?`);
+      setTo.push(value);
+    };
+
+    if (whole.repeats && filed) {
+      seriesSoFar += 1;
+      const seriesId = demoId(DEMO_SERIES, seriesSoFar);
+      const next = dateIn(whole.repeats.next);
+      statements.push({
+        sql: `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
+                                  anchor_on, last_on, workspace_id, title, description, priority)
+                SELECT ?, ?, ?, ?, ?, 'UTC', NULL, ?, ?, ?, NULL, ?, ?, ?, ?
+                WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM series WHERE id = ?)`,
+        params: [
+          seriesId,
+          accountId,
+          whole.repeats.frequency,
+          next,
+          whole.repeats.dueAfter ?? null,
+          madeAt,
+          madeAt,
+          next,
+          workspaceId,
+          item.title,
+          descriptionOf(whole),
+          item.priority ?? null,
+          itemId,
+          accountId,
+          seriesId,
+        ],
+      });
+      statements.push({
+        sql: `INSERT INTO series_panels (tenant_id, series_id, panel_id, position, created_at)
+                SELECT ?, ?, ?, 0, ?
+                WHERE EXISTS (SELECT 1 FROM series WHERE id = ? AND tenant_id = ?)
+                  AND EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM series_panels WHERE series_id = ? AND panel_id = ?)`,
+        params: [accountId, seriesId, filed.panelId, madeAt, seriesId, accountId, filed.panelId, accountId, seriesId, filed.panelId],
+      });
+      change('series_id', seriesId);
+    }
+
+    if (item.image) {
+      attachmentsSoFar += 1;
+      const attachmentId = demoId(DEMO_ATTACHMENT, attachmentsSoFar);
+      const picture = GUEST_DEMO_IMAGES[item.image.file];
+      const key = attachmentR2Key(accountId, itemId, attachmentId);
+      files.push({ key, contentType: picture.contentType, bytes: picture.file, thumbnailKey: thumbnailR2Key(key), thumbnail: picture.thumbnail });
+      statements.push({
+        sql: `INSERT INTO attachments (id, tenant_id, item_id, r2_key, filename, size, content_type, created_at)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM attachments WHERE id = ?)`,
+        params: [attachmentId, accountId, itemId, key, item.image.filename, picture.file.byteLength, picture.contentType, madeAt, itemId, accountId, attachmentId],
+      });
+      change('thumbnail_attachment_id', attachmentId);
+    }
+
+    if (item.finished !== undefined) change('completed_at', hoursBefore(item.finished * 24 + 1));
+    if (item.waiting) {
+      // Waiting since the day before, and the due date the wait gave is the person's own.
+      const since = hoursBefore(WAITING_FOR_DAYS * 24 - 22);
+      change('waiting_since', since);
+      change('due_date_set_at', since);
+      change('due_date_chosen_at', since);
+    }
+    if (whole.stage !== undefined && filed) change('stage_id', filed.stages.get(whole.stage));
+    if (whole.story !== undefined) change('keeps_story', 1);
+    if (whole.inside?.length) {
+      change('children_count', whole.inside.length);
+      change('children_done', whole.inside.filter((child) => child.finished !== undefined).length);
+    }
+    if (set.length > 0) {
+      statements.push({
+        sql: `UPDATE items SET ${set.join(', ')} WHERE id = ? AND tenant_id = ?`,
+        params: [...setTo, itemId, accountId],
       });
     }
 
