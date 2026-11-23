@@ -1228,6 +1228,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "days"
+            },
+            {
+              "name": "reply_days",
+              "type": "INTEGER",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "replyDays"
             }
           ],
           "indexes": []

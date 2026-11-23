@@ -43,6 +43,8 @@ function anItem(overrides: Partial<Item> = {}): Item {
 }
 
 const WAITING = { waitingSince: '2026-10-05T09:00:00.000Z', updatedAt: '2026-10-05T09:00:00.000Z' };
+/** A wait of 3 days and a reply due the same day, so the cases about who wrote read their due dates off the day itself. */
+const SAME_DAY = { followUpDays: 3, replyDays: 0 };
 
 describe('Triage', () => {
   describe('who wrote last in a followed conversation sets the wait and replaces its due date, never the status', () => {
@@ -112,7 +114,7 @@ describe('Triage', () => {
         startedAt: null,
       },
     ])('$situation: $status, due $due', ({ item, by, status, due, waitingSince, startedAt }) => {
-      const dueDate = turnDueDate(by, RECORDED, BRUSSELS, 3);
+      const dueDate = turnDueDate(by, RECORDED, BRUSSELS, SAME_DAY);
 
       const after = applyConversationTurn(item, { by, recordedAt: RECORDED }, dueDate)!;
 
@@ -133,7 +135,7 @@ describe('Triage', () => {
       { situation: 'their message on a conversation nobody else is on', by: 'them' as const, othersOnIt: false, waiting: false, due: '2026-10-07' },
     ])('$situation: waiting $waiting, due $due', ({ by, othersOnIt, waiting, due }) => {
       const counted = turnCountsAs(by, othersOnIt);
-      const dueDate = turnDueDate(counted, RECORDED, BRUSSELS, 3);
+      const dueDate = turnDueDate(counted, RECORDED, BRUSSELS, SAME_DAY);
 
       const after = applyConversationTurn(anItem(), { by: counted, recordedAt: RECORDED }, dueDate)!;
 
@@ -177,8 +179,21 @@ describe('Triage', () => {
 
     it('counts the days from the day on the account’s own calendar, not the UTC one', () => {
       // 23:30 in Brussels on the 7th is already the 8th there.
-      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', BRUSSELS, 3)).toBe('2026-10-11');
-      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', [], 3)).toBe('2026-10-10');
+      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', BRUSSELS, SAME_DAY)).toBe('2026-10-11');
+      expect(turnDueDate('you', '2026-10-07T22:30:00.000Z', [], SAME_DAY)).toBe('2026-10-10');
+    });
+  });
+
+  // "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+  describe('their reply in a followed conversation makes the Item due today plus the reply delay; yours still waits the Follow-ups delay', () => {
+    it.each([
+      { situation: 'their reply, delay 1', by: 'them' as const, replyDays: 1, due: '2026-10-08' },
+      { situation: 'their reply, delay 0', by: 'them' as const, replyDays: 0, due: '2026-10-07' },
+      { situation: 'your message, the wait’s 3 days whatever the reply delay', by: 'you' as const, replyDays: 1, due: '2026-10-10' },
+    ])('$situation: due $due', ({ by, replyDays, due }) => {
+      const dueDate = turnDueDate(by, RECORDED, BRUSSELS, { followUpDays: 3, replyDays });
+
+      expect(applyConversationTurn(anItem(WAITING), { by, recordedAt: RECORDED }, dueDate)!.dueDate).toBe(due);
     });
   });
 

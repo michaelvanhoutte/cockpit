@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:test';
-import { LINKEDIN_CONVERSATION_PREFIX, isLinkedInConversation, type Conversation, type WorkspaceSnapshot } from '@cockpit/shared';
+import { ACCOUNT_WIDE, LINKEDIN_CONVERSATION_PREFIX, daysOnFrom, isLinkedInConversation, type Conversation, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import {
@@ -405,6 +405,25 @@ describe('Triage', () => {
       expect(after.conversation).toEqual(
         expect.objectContaining({ lastBy: 'them', lastFrom: 'Steven Noels', messageCount: 2, lastExcerpt: 'Thursday is tricky, how about Friday?' }),
       );
+    });
+
+    // "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+    it('their reply makes the Item due the account’s reply delay from today', async () => {
+      mailbox = await aFollowedConversation();
+      const item = await theItem('t-1');
+      await change('wait_for_reply', item.id, { days: 7, timeZone: 'Europe/Brussels' });
+      const chose = await asUser('http://cockpit.test/v1/commands/set_reply_days', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: ACCOUNT_WIDE, days: 2 }),
+      });
+      expect(chose.status).toBe(200);
+
+      mailbox.replies('t-1');
+      await nextCheckRuns();
+
+      // No capture of the account carries a time zone, so the day is UTC's.
+      expect((await theItem('t-1')).dueDate).toBe(daysOnFrom(now().toISOString().slice(0, 10), 2));
     });
 
     it('their reply on a waiting In progress Item ends the wait and leaves it In progress, its start kept', async () => {

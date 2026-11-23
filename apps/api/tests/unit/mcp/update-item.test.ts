@@ -359,8 +359,10 @@ describe('MCP connections', () => {
       ]);
     });
 
-    it('ends a wait with stop_waiting and nothing else, and writes nothing for an item that is not waiting', () => {
-      expect(writes(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), { stop_waiting: true })).toEqual(['stop_waiting {}']);
+    it('ends a wait with stop_waiting, due the reply delay counted in the wait’s zone, and writes nothing for an item that is not waiting', () => {
+      expect(writes(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), { stop_waiting: true })).toEqual([
+        'stop_waiting {"replyDays":1,"timeZone":"UTC"}',
+      ]);
       const plan = planUpdate(anItem(), fieldsOf({ stop_waiting: true }), NOON_UTC, 'UTC');
       expect(plan.steps).toEqual([]);
       expect(plan.alreadySo).toEqual(['wait']);
@@ -375,7 +377,7 @@ describe('MCP connections', () => {
 
     it('ends the wait before it finishes the item, and puts a wait after a stage', () => {
       expect(writes(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), { stop_waiting: true, status: 'done' })).toEqual([
-        'stop_waiting {}',
+        'stop_waiting {"replyDays":1,"timeZone":"UTC"}',
         'set_done {"done":true}',
       ]);
       expect(withStage(anItem(), { stage: 'Interview', wait: 3 })).toEqual([
@@ -387,14 +389,14 @@ describe('MCP connections', () => {
     it('ends the kept wait of a finished item it reopens, after the reopen, since a finished item has none in sight to stop', () => {
       const finished = anItem({ startedAt: started, completedAt: '2026-10-12T09:00:00.000Z', waitingSince: '2026-10-11T09:00:00.000Z' });
 
-      expect(writes(finished, { status: 'in_progress', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {}']);
+      expect(writes(finished, { status: 'in_progress', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {"replyDays":1,"timeZone":"UTC"}']);
       expect(withStage(finished, { stage: 'Interview', stop_waiting: true })).toEqual([
         'set_done {"done":false}',
         'set_started {"started":true,"stageId":"stage-interview"}',
-        'stop_waiting {}',
+        'stop_waiting {"replyDays":1,"timeZone":"UTC"}',
       ]);
       expect(writes(finished, { status: 'done', stop_waiting: true })).toEqual([]);
-      expect(writes({ ...finished, startedAt: null }, { status: 'to_do', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {}']);
+      expect(writes({ ...finished, startedAt: null }, { status: 'to_do', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {"replyDays":1,"timeZone":"UTC"}']);
       expect(withStage({ ...finished, waitingSince: null }, { stage: 'Interview', stop_waiting: true })).toEqual([
         'set_done {"done":false}',
         'set_started {"started":true,"stageId":"stage-interview"}',
@@ -419,7 +421,7 @@ describe('MCP connections', () => {
       });
       const stop = planUpdate(anItem({ waitingSince: '2026-10-12T09:00:00.000Z' }), fieldsOf({ stop_waiting: true }), NOON_UTC, 'UTC');
       expect(describeUpdate('Send the quote', fieldsOf({ stop_waiting: true }), stop, { results: [{ ok: true, applied: true }] }, 'https://x/')).toEqual({
-        reply: 'Changed wait for a reply ended on "Send the quote". Open it: https://x/',
+        reply: 'Changed wait for a reply ended, due 2026-10-20 on "Send the quote". Open it: https://x/',
       });
     });
   });

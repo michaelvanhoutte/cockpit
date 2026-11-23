@@ -107,6 +107,21 @@ describe('Item editing', () => {
         shown: (item: Item) => [itemStatus(item), item.waitingSince, item.dueDate],
         expected: ['in_progress', null, '2026-10-25'],
       },
+      // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952).
+      {
+        situation: 'stopping a wait with the reply delay, drawn due that many days on at once',
+        change: { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 1, timeZone: 'Europe/Brussels' } } as CommandArgs,
+        from: { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z', dueDate: '2026-10-25' },
+        shown: (item: Item) => [itemStatus(item), item.waitingSince, item.dueDate],
+        expected: ['in_progress', null, '2026-10-21'],
+      },
+      {
+        situation: 'stopping a wait with a reply delay of 0, drawn due today',
+        change: { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 0, timeZone: 'Europe/Brussels' } } as CommandArgs,
+        from: { waitingSince: '2026-10-19T09:00:00.000Z', dueDate: null },
+        shown: (item: Item) => [item.waitingSince, item.dueDate],
+        expected: [null, '2026-10-20'],
+      },
       // "Board view: an Item's step in a process can't be recorded" (issue 1895).
       {
         situation: 'a stage picked',
@@ -194,6 +209,13 @@ describe('Item editing', () => {
       // The other Item and the copy the server sent are as they were.
       expect(read(drawn, LISA)).toEqual(read(copy, LISA));
       expect(shown(read(copy, BART)!)).not.toEqual(expected);
+    });
+
+    it('moves no due date for a stop of a wait on an Item no longer waiting, as the server writes nothing', () => {
+      const copy = workspace([anItem(BART, { waitingSince: null, dueDate: '2026-10-25' }), anItem(LISA)]);
+      const change = { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 1, timeZone: 'Europe/Brussels' } } as CommandArgs;
+
+      expect(read(drawnAhead(copy, change), BART)?.dueDate).toBe('2026-10-25');
     });
 
     it.each([

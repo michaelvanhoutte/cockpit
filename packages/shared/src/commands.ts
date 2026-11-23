@@ -17,6 +17,7 @@ import {
   nextActionSchema,
   panelFitSchema,
   prioritySchema,
+  replyDaysSchema,
   TITLE_LENGTH,
   workspaceNameSchema,
 } from './domain/item.js';
@@ -652,12 +653,26 @@ export type WaitForReplyCommand = z.infer<typeof waitForReplySchema>;
 /**
  * stop_waiting - *Stop waiting* on the row menu, the form and the selection bar
  * ("Board view: setting an Item waiting takes it out of In progress", issue
- * 1893): the wait ends and nothing else changes, the status and due date as they
- * were. Nothing is written for an Item not waiting.
+ * 1893): the wait ends and the status stays as it was. Nothing is written for
+ * an Item not waiting.
+ *
+ * **With `replyDays` and `timeZone` the Item is due `replyDays` after today**,
+ * its due date replaced, today being the day the change was issued on, on the
+ * calendar of `timeZone`, the device's ("Waiting for reply: ending a wait…
+ * leaves the wrong due date", issue 1952). Both or neither: **without them the
+ * due date stays**, which is what the undo of a wait sends before putting back
+ * the date it replaced, and what a tab on the previous release sends.
  */
-export const stopWaitingSchema = commandEnvelopeSchema.extend({
-  itemId: z.uuid(),
-});
+export const stopWaitingSchema = commandEnvelopeSchema
+  .extend({
+    itemId: z.uuid(),
+    replyDays: replyDaysSchema.optional(),
+    timeZone: captureTimeZoneSchema.optional(),
+  })
+  .refine((cmd) => (cmd.replyDays === undefined) === (cmd.timeZone === undefined), {
+    message: 'Give the reply days and the time zone together, or neither',
+    path: ['replyDays'],
+  });
 export type StopWaitingCommand = z.infer<typeof stopWaitingSchema>;
 
 /**
@@ -964,7 +979,8 @@ export type DropDraftCommand = z.infer<typeof dropDraftSchema>;
  * Item** (`applyConversationTurn`, apps/api/src/domain/conversations.ts): yours
  * makes it Waiting for reply, due after the Follow-ups delay, where anyone else
  * is on the conversation (`othersOnIt`), and is a note otherwise; theirs ends the
- * wait and makes it due today, keeping its status and start
+ * wait and makes it due the account's reply delay after the day (issue 1952),
+ * keeping its status and start
  * (`connectionDays` is still sent and no longer read); on a finished or
  * dismissed Item, nothing. Its id derives from the message, so a turn read twice
  * is applied once. Self-sent, by the account's store on a pulled check.
@@ -1083,6 +1099,17 @@ export const setFollowUpDaysSchema = commandEnvelopeSchema.extend({
   days: followUpDaysSchema,
 });
 export type SetFollowUpDaysCommand = z.infer<typeof setFollowUpDaysSchema>;
+
+/**
+ * set_reply_days — how many days after today *Stop waiting* and their reply in
+ * a followed conversation make an Item due, from Settings › Follow-ups
+ * ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+ * Account-scoped as `set_follow_up_days` is. Moves no due date already given.
+ */
+export const setReplyDaysSchema = commandEnvelopeSchema.extend({
+  days: replyDaysSchema,
+});
+export type SetReplyDaysCommand = z.infer<typeof setReplyDaysSchema>;
 
 /**
  * set_email_address - the account's Email to Cockpit address ("Get an Email to
@@ -1484,6 +1511,7 @@ export const commandSchemas = {
   set_thumbnail: setThumbnailSchema,
   set_item_form_presentation: setItemFormPresentationSchema,
   set_follow_up_days: setFollowUpDaysSchema,
+  set_reply_days: setReplyDaysSchema,
   set_email_address: setEmailAddressSchema,
   propose_item_texts: proposeItemTextsSchema,
   read_pasted_link: readPastedLinkSchema,

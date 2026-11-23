@@ -20,15 +20,22 @@ export function turnCountsAs(by: ConversationTurnBy, othersOnIt: boolean | undef
   return by === 'you' && othersOnIt === false ? 'them' : by;
 }
 
+/** The account's two Follow-ups delays: how long a wait gives them, and how long a reply gives you. */
+export interface FollowUpDelays {
+  followUpDays: number;
+  replyDays: number;
+}
+
 /**
  * The due date a turn gives: **yours** waits the Follow-ups delay, as *Wait for
- * reply…* does; **theirs** is due today, the day they replied ("Board view:
- * setting an Item waiting takes it out of In progress", issue 1893). Counted
+ * reply…* does; **theirs** is due the reply delay after the day they replied,
+ * as *Stop waiting* makes it ("Waiting for reply: ending a wait, or their reply
+ * in a followed conversation, leaves the wrong due date", issue 1952). Counted
  * from the day the turn is recorded, on the calendar of the account's latest
  * capture zone, as a connection's date on arrival is (`dueDateOnArrival`).
  */
-export function turnDueDate(by: ConversationTurnBy, recordedAt: string, zones: readonly string[], followUpDays: number): string {
-  return dueDateOnArrival(recordedAt, zones, by === 'you' ? followUpDays : 0);
+export function turnDueDate(by: ConversationTurnBy, recordedAt: string, zones: readonly string[], delays: FollowUpDelays): string {
+  return dueDateOnArrival(recordedAt, zones, by === 'you' ? delays.followUpDays : delays.replyDays);
 }
 
 /**
@@ -177,9 +184,9 @@ export function decideDropDraft(
  * - **Yours**: waiting, as *Wait for reply…* makes it - since it first started
  *   waiting, so a second message of yours moves only the date. The status and
  *   the start are left alone.
- * - **Theirs**: the wait ended, due today, and the status, the start and the
- *   stage left alone ("Board view: setting an Item waiting takes it out of In
- *   progress", issue 1893).
+ * - **Theirs**: the wait ended, due by the reply delay (`turnDueDate`, issue
+ *   1952), and the status, the start and the stage left alone ("Board view:
+ *   setting an Item waiting takes it out of In progress", issue 1893).
  * - **Either replaces the due date**, one set by hand included. The date is the
  *   source's, not the person's choice, so the marker that a reading may not
  *   replace it is left as it was.

@@ -1932,8 +1932,19 @@ export const accountFollowUps = sqliteTable(
   {
     tenantId: text('tenant_id').primaryKey(),
     days: integer('days').notNull(),
+    /**
+     * How many days after today *Stop waiting* and their reply in a followed
+     * conversation make an Item due ("Waiting for reply: ending a wait… leaves
+     * the wrong due date", issue 1952), 0 to 365; null until chosen, which
+     * `getReplyDays` (`repo.ts`) reads as `REPLY_DAYS`, 1. A row made by setting
+     * only this is written with `days` at 3, what it would read as anyway.
+     */
+    replyDays: integer('reply_days'),
   },
-  (t) => [check('account_follow_ups_days_is_in_range', sql.raw('days BETWEEN 1 AND 365'))],
+  (t) => [
+    check('account_follow_ups_days_is_in_range', sql.raw('days BETWEEN 1 AND 365')),
+    check('account_follow_ups_reply_days_is_in_range', sql.raw('reply_days IS NULL OR reply_days BETWEEN 0 AND 365')),
+  ],
 );
 
 /**

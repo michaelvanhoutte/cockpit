@@ -418,13 +418,13 @@ test.describe('Item editing', () => {
    * it out of In progress", issue 1893): a person opens an Item, chooses *Wait
    * for reply…* from its Status, says how long, saves, and finds the wait on its
    * row beside the status it has - which an In progress Item keeps - and ends it
-   * with *Stop waiting* from the row's menu. What the form sends on Save is
+   * with *Stop waiting* from the row's menu, due tomorrow. What the form sends on Save is
    * apps/web/tests/unit/components/ItemForm.test.tsx and what the server keeps
    * apps/api/tests/integration/http/waiting-for-reply.test.ts; neither can say
    * the question opens over a real form on either device.
    */
   test.describe('waiting for a reply is asked from the form’s Status, saved with the form, and stopped from the row', () => {
-    test('Wait for reply…, 7 days, then Save: the In progress row waits and is due in 7 days, until Stop waiting', async ({ page, isMobile }) => {
+    test('Wait for reply…, 7 days, then Save: the In progress row waits and is due in 7 days, until Stop waiting makes it due tomorrow', async ({ page, isMobile }) => {
       const thought = uniqueTitle('Reply from Jan about the audit trail');
       await openInboxHolding(page, isMobile, [thought]);
       await openItem(page, thought, isMobile);
@@ -446,7 +446,8 @@ test.describe('Item editing', () => {
 
       await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
       await expect(row.getByText('In progress', { exact: true })).toBeVisible();
-      await expect(row.getByText('Due in 7d', { exact: true })).toBeVisible();
+      // Due the days to answer a reply, 1 until chosen (issue 1952).
+      await expect(row.getByText('Due tomorrow', { exact: true })).toBeVisible();
     });
   });
 

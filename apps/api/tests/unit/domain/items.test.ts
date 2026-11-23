@@ -319,6 +319,54 @@ describe('Triage', () => {
   });
 
   /**
+   * "Waiting for reply: ending a wait, or their reply in a followed
+   * conversation, leaves the wrong due date" (issue 1952): ending a wait by
+   * hand makes the Item due the reply delay from today, on the device's
+   * calendar; without a delay the due date stays, which the undo of a wait
+   * relies on.
+   */
+  describe('ending a wait by hand makes the Item due today plus the reply delay, on the device’s calendar', () => {
+    const WAITING_SINCE = '2026-11-20T09:00:00.000Z';
+    /** Monday 23 November, 10:00 in Brussels. */
+    const MONDAY = '2026-11-23T09:00:00.000Z';
+    const stoppedBy = (item: Item, at: string, replyDays: number, timeZone: string) =>
+      applyStopWaiting(item, { ...request, issuedAt: at, itemId: 'x', replyDays, timeZone });
+
+    it.each([
+      { situation: 'a waiting Item due 25 Nov, delay 1', at: MONDAY, from: { dueDate: '2026-11-25' }, delay: 1, zone: 'Europe/Brussels', due: '2026-11-24' },
+      { situation: 'delay 0, due today', at: MONDAY, from: { dueDate: '2026-11-25' }, delay: 0, zone: 'Europe/Brussels', due: '2026-11-23' },
+      { situation: 'a waiting Item with no due date, given one', at: MONDAY, from: { dueDate: null }, delay: 1, zone: 'Europe/Brussels', due: '2026-11-24' },
+      {
+        situation: 'issued at 00:30 in Brussels, still the day before in UTC, counted from Brussels’s day',
+        at: '2026-11-22T23:30:00.000Z',
+        from: { dueDate: '2026-11-25' },
+        delay: 1,
+        zone: 'Europe/Brussels',
+        due: '2026-11-24',
+      },
+    ])('$situation: not waiting, due $due', ({ at, from, delay, zone, due }) => {
+      const item = anItem({ waitingSince: WAITING_SINCE, startedAt: MADE, ...from });
+
+      const after = stoppedBy(item, at, delay, zone)!;
+
+      expect({ waiting: after.waitingSince, due: after.dueDate, started: after.startedAt, setAt: after.dueDateSetAt }).toEqual({
+        waiting: null,
+        due,
+        started: MADE,
+        setAt: at,
+      });
+    });
+
+    it('ends the wait and leaves the due date where no delay is given', () => {
+      const item = anItem({ waitingSince: WAITING_SINCE, dueDate: '2026-11-25' });
+
+      const after = stoppedWaiting(item, MONDAY)!;
+
+      expect({ waiting: after.waitingSince, due: after.dueDate }).toEqual({ waiting: null, due: '2026-11-25' });
+    });
+  });
+
+  /**
    * "Board view: an Item's step in a process can't be recorded" (issue 1895):
    * a stage rides on a start, and the parent's State and consistency table says
    * what each change does to it.

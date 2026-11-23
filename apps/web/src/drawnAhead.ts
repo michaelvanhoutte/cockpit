@@ -3,6 +3,7 @@ import {
   DEFAULT_ITEM_FORM_PRESENTATION,
   FIRST_DASHBOARD_NAME,
   FOLLOW_UP_DAYS,
+  REPLY_DAYS,
   FIRST_PANEL_NAME,
   NO_CONDITIONS,
   dayOf,
@@ -139,8 +140,16 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     }
     case 'wait_for_reply':
       return waitDrawn(snapshot, change.payload);
-    case 'stop_waiting':
-      return withItem(snapshot, change.payload.itemId, { waitingSince: null });
+    case 'stop_waiting': {
+      // Due the reply delay after the day it was made on, where the change carries one (issue 1952); else the date
+      // stays. Nothing moves on an Item not waiting, as the server writes nothing for one.
+      const { itemId, replyDays, issuedAt } = change.payload;
+      if (!snapshot.items.find((item) => item.id === itemId)?.waitingSince) return snapshot;
+      return withItem(snapshot, itemId, {
+        waitingSince: null,
+        ...(replyDays !== undefined && { dueDate: daysOnFrom(dayOf(new Date(issuedAt)), replyDays) }),
+      });
+    }
     case 'set_priority':
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
     case 'set_due_date':
@@ -289,6 +298,7 @@ function heldBlank(workspaceId: string): WorkspaceSnapshot {
     series: [],
     itemFormPresentation: DEFAULT_ITEM_FORM_PRESENTATION,
     followUpDays: FOLLOW_UP_DAYS,
+    replyDays: REPLY_DAYS,
     duplicates: [],
     agentRuns: [],
     generatedAt: new Date().toISOString(),

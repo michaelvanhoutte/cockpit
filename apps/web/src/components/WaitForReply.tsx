@@ -45,6 +45,12 @@ function useFollowUpDays(workspaceId: string): number {
   return data ?? FOLLOW_UP_DAYS;
 }
 
+/** Whether what is typed is a reply delay the server takes: a whole number of days from 0, today, to 365. */
+export function replyDaysTyped(typed: string): number | null {
+  const days = Number(typed);
+  return typed.trim() !== '' && Number.isInteger(days) && days >= 0 && days <= MOST_FOLLOW_UP_DAYS ? days : null;
+}
+
 /** The question itself: a number Enter accepts, and the usual waits in one press each. */
 export function WaitChoices({ workspaceId, waitingSince, onWait }: WaitChoice) {
   const startsOn = useFollowUpDays(workspaceId);

@@ -78,6 +78,7 @@ function snapshot(): WorkspaceSnapshot {
     series: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: held.filings,
     agentRuns: [],

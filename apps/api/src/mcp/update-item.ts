@@ -1,5 +1,6 @@
 import {
   MOST_FOLLOW_UP_DAYS,
+  REPLY_DAYS,
   NEXT_ACTION_LENGTH,
   TITLE_LENGTH,
   afterStep,
@@ -127,7 +128,7 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
       'Fields: title, next_action, description, priority (low, normal or high), due_date (YYYY-MM-DD) and, apart from each other, status (to_do, in_progress or done), stage, and the wait for a reply (wait, stop_waiting).',
       'Waiting for a reply is not a status but a flag beside it: an item can be To do, In progress or Done and waiting too, and changing its status or stage keeps the wait. find_items says each item\'s status, its stage and whether it is waiting.',
       'stage is the name of a step inside In progress, one of the stages the item\'s own Panels offer, which find_items shows on the items that have one: it makes the item In progress at that stage, keeping when it first started. A name that is not one of its stages is refused with the ones it has, and a name that two of its Panels\' different stage lists both use is refused naming those Panels. status in_progress alone keeps the stage the item has, to_do takes it out of every stage, and stage cannot go with to_do or done.',
-      'wait is how many days to wait for a reply (Wait for reply…, or Wait again… on one already waiting): the item is due that many days from today and its status is left as it is, except that a finished item is reopened first. stop_waiting ends the wait and changes nothing else.',
+      'wait is how many days to wait for a reply (Wait for reply…, or Wait again… on one already waiting): the item is due that many days from today and its status is left as it is, except that a finished item is reopened first. stop_waiting ends the wait and makes the item due the number of days from today the user chose in Settings › Follow-ups (1 unless changed), keeping its status and stage.',
       'Give a field empty or null to clear it, except status, stage, wait and stop_waiting, where null is the same as leaving it out.',
       'A title, next action or description you set becomes the user\'s own text, and Cockpit stops proposing one.',
       'Setting a pulled Gmail or Outlook item to done or to do puts its label or star back or takes it off at the source.',
@@ -185,7 +186,7 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
         },
         stop_waiting: {
           type: ['boolean', 'null'],
-          description: 'True ends the wait for a reply and changes nothing else. Not with wait.',
+          description: 'True ends the wait for a reply: the item is due the reply delay the user chose from today, and keeps its status and stage. Not with wait.',
         },
         add_panels: {
           type: ['array', 'null'],
@@ -559,6 +560,8 @@ export interface UpdatePlan {
   alreadySo: UpdateField[];
   /** The due date a wait gives, where one is asked for. */
   waitDue: string | null;
+  /** The due date ending a wait gives, where that is asked for. */
+  stopDue: string | null;
   /** The stage's own name, as the Item's Panels spell it, where the call sets one. */
   stageName: string | null;
   /** What was done about the Panels, in words, where the call asked about them. */
@@ -585,7 +588,7 @@ export function commandOfStep(step: StatusStep, envelope: { commandId: string; i
     : step.name === 'set_started'
       ? { name: 'set_started', payload: { ...envelope, started: step.started, ...(step.stage !== undefined && { stageId: step.stage }) } }
       : step.name === 'stop_waiting'
-        ? { name: 'stop_waiting', payload: envelope }
+        ? { name: 'stop_waiting', payload: step.replyDays === undefined ? envelope : { ...envelope, replyDays: step.replyDays, timeZone } }
         : { name: 'wait_for_reply', payload: { ...envelope, days: step.days, timeZone } };
 }
 
@@ -654,6 +657,7 @@ export function planUpdate(
   panels: PanelsResolved | null = null,
   files: FilesResolved | null = null,
   stage: { id: string; name: string } | null = null,
+  replyDays: number = REPLY_DAYS,
 ): UpdatePlan {
   const issuedAt = now.toISOString();
   const envelope = () => ({ commandId: uuidv7(), issuedAt, workspaceId: item.workspaceId });
@@ -694,10 +698,12 @@ export function planUpdate(
   // The wait is stopped from an open Item, since a finished Item's is out of sight and stopping it writes nothing: before
   // the status where that finishes it, after it where that reopens a finished one, so the wait is not back in sight.
   const reopens = from.status === 'done' && (stage !== null || (fields.status !== undefined && fields.status.to !== 'done'));
-  if (fields.stopWaiting && !reopens) run('wait', stopWaitingSteps(state));
+  // Ending a wait makes the Item due the account's reply delay from today (issue 1952).
+  const stopDue = fields.stopWaiting ? daysOnFrom(captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10), replyDays) : null;
+  if (fields.stopWaiting && !reopens) run('wait', stopWaitingSteps(state, replyDays));
   if (stage) run('stage', statusSteps(state, 'in_progress', stage.id));
   else if (fields.status !== undefined) run('status', statusSteps(state, fields.status.to));
-  if (fields.stopWaiting && reopens) run('wait', stopWaitingSteps(state));
+  if (fields.stopWaiting && reopens) run('wait', stopWaitingSteps(state, replyDays));
   if (fields.wait !== undefined) {
     const today = captureDay(issuedAt, timeZone)?.date ?? issuedAt.slice(0, 10);
     waitDue = daysOnFrom(today, fields.wait);
@@ -756,7 +762,7 @@ export function planUpdate(
     filesSaid = said.join('; ');
   }
 
-  return { steps, alreadySo, waitDue, stageName: stage?.name ?? null, panelsSaid, filesSaid };
+  return { steps, alreadySo, waitDue, stopDue, stageName: stage?.name ?? null, panelsSaid, filesSaid };
 }
 
 /** What the model is told a field now is. */
@@ -771,7 +777,7 @@ function said(field: UpdateField, fields: UpdateFields, plan: UpdatePlan): strin
     case 'stage':
       return `stage ${plan.stageName ?? fields.stage}, In progress`;
     case 'wait':
-      if (fields.stopWaiting) return 'wait for a reply ended';
+      if (fields.stopWaiting) return fields.dueDate === undefined && plan.stopDue ? `wait for a reply ended, due ${plan.stopDue}` : 'wait for a reply ended';
       return fields.dueDate === undefined ? `waiting for a reply, due ${plan.waitDue}` : 'waiting for a reply';
     case 'files':
       return plan.filesSaid ? `files: ${plan.filesSaid}` : FIELD_NAMES.files;

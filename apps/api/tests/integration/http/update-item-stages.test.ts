@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { env, applyD1Migrations } from 'cloudflare:test';
-import { isWaiting, itemStatus, type Item } from '@cockpit/shared';
+import { ACCOUNT_WIDE, isWaiting, itemStatus, type Item } from '@cockpit/shared';
 import {
   DASHBOARD_ID,
   OTHER_ACCOUNT_NAME,
@@ -320,19 +320,23 @@ describe('MCP connections', () => {
       expect(isWaiting(await read(itemId))).toBe(true);
     });
 
-    it('ends the wait with stop_waiting and changes nothing else, the due date included', async () => {
+    // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952): the delay is the account's stored one.
+    it('ends the wait with stop_waiting, due the account’s reply delay from today, keeping the stage and start', async () => {
       const { token } = await connected();
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-10-19T09:00:00.000Z') });
       const { panelId, stageIds } = await aPanelWithStages('Job search', ['Screening', 'Interview']);
       const itemId = await anItemOn('Acme', [panelId]);
       await updateItem(token, { id: itemId, stage: 'Interview', wait: 3 });
+      expect((await send('set_reply_days', { workspaceId: ACCOUNT_WIDE, days: 2 })).status).toBe(200);
       const waiting = await read(itemId);
 
       const stopped = await updateItem(token, { id: itemId, stop_waiting: true });
 
       expect(stopped.isError).toBeFalsy();
+      expect(textOf(stopped)).toContain('due 2026-10-21');
       const after = await read(itemId);
       expect(isWaiting(after)).toBe(false);
-      expect(after).toMatchObject({ stageId: stageIds[1], dueDate: waiting.dueDate, startedAt: waiting.startedAt });
+      expect(after).toMatchObject({ stageId: stageIds[1], dueDate: '2026-10-21', startedAt: waiting.startedAt });
     });
 
     it('says nothing was changed where stop_waiting is asked of an item that is not waiting', async () => {

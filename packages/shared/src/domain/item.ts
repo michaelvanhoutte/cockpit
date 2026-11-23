@@ -314,6 +314,16 @@ export const FOLLOW_UP_CHOICES = [1, 3, 7, 14] as const;
 export const MOST_FOLLOW_UP_DAYS = 365;
 export const followUpDaysSchema = z.number().int().min(1).max(MOST_FOLLOW_UP_DAYS);
 
+/**
+ * How many days after today a reply makes an Item due ("Waiting for reply:
+ * ending a wait, or their reply in a followed conversation, leaves the wrong
+ * due date", issue 1952): *Stop waiting*, and their reply in a followed
+ * conversation. 1 for an account that has not chosen in Settings › Follow-ups.
+ */
+export const REPLY_DAYS = 1;
+/** A reply's delay: a whole number of days from 0, today, to `MOST_FOLLOW_UP_DAYS`. */
+export const replyDaysSchema = z.number().int().min(0).max(MOST_FOLLOW_UP_DAYS);
+
 /** What an Association can point at (functional-definition.md §4.2). */
 export const associationKindSchema = z.enum(['person', 'project', 'topic']);
 export type AssociationKind = z.infer<typeof associationKindSchema>;

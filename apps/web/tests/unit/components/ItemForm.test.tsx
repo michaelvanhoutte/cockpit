@@ -97,6 +97,7 @@ const held = vi.hoisted(() => ({
   agentRuns: [] as { id: string; itemId: string }[],
   itemFormPresentation: 'centered' as 'centered' | 'docked',
   followUpDays: 3,
+  replyDays: 1,
   send: vi.fn(() => Promise.resolve({ ok: true as const, applied: true })),
   close: vi.fn(),
   open: vi.fn(),
@@ -282,6 +283,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         agentRuns: held.agentRuns,
         itemFormPresentation: held.itemFormPresentation,
         followUpDays: held.followUpDays,
+        replyDays: held.replyDays,
         stageLists: held.stageLists,
         // What the Workspace calls each source (issue 927).
         sourceNames: { teams: 'Microsoft Teams', gmail: 'Gmail', twilio: 'Text message', ...held.alsoNamed },
@@ -483,6 +485,7 @@ beforeEach(() => {
   held.children = [];
   held.whiteboards = undefined;
   held.stageLists = [];
+  held.replyDays = 1;
   held.navigate.mockClear();
   held.duplicates = [];
   held.attachments = [];
@@ -1298,7 +1301,8 @@ describe('Item editing', () => {
         expect(sent().map((change) => change.name)).toEqual(['wait_for_reply', 'set_started']);
       });
 
-      it('Stop waiting on a waiting Item ends the wait at once and nothing else, and goes from the Status menu', async () => {
+      it('Stop waiting on a waiting Item ends the wait at once, due the reply delay from today, its status kept, and goes from the Status menu', async () => {
+        held.replyDays = 2;
         const user = await theForm(anItem({ startedAt: '2026-09-01T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
         expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
 
@@ -1306,12 +1310,25 @@ describe('Item editing', () => {
         await user.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }));
 
         await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
-        expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id } });
+        expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id, replyDays: 2, timeZone: expect.any(String) } });
+        expect(screen.getByLabelText('Due date')).toHaveValue(dueIn(2));
         expect(statusChip()).toHaveTextContent('In progress');
         expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
         await user.click(statusChip());
         expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeVisible();
         expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+      });
+
+      it('puts the wait and the old due date back when Stop waiting is refused', async () => {
+        held.send.mockImplementation(() => Promise.reject(new Error('That item is locked.')));
+        const user = await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
+
+        await user.click(statusChip());
+        await user.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }));
+
+        expect(await screen.findByText('That item is locked.')).toBeVisible();
+        expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
+        expect(screen.getByLabelText('Due date')).toHaveValue('2026-09-04');
       });
 
       it('offers no Stop waiting and shows no wait on a finished Item that kept its wait', async () => {
