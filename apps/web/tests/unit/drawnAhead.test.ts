@@ -246,6 +246,25 @@ describe('Item editing', () => {
       expect(reopened.whiteboards!.cards.filter((card) => card.itemId === LISA)).toHaveLength(1);
     });
 
+    /** "Endings: closing an Item records nothing about how it ended" (issue 1956): drawn as the server writes it. */
+    it('draws the ending it was closed with at once, changes only the ending on a finished Item, and clears it on reopening', () => {
+      const REJECTED = '11111111-1111-7111-8111-0000000000e1';
+      const WITHDREW = '11111111-1111-7111-8111-0000000000e2';
+      const LATER = '2026-10-20T09:00:05.000Z';
+      const closeWith = (copy: WorkspaceSnapshot, endingId?: string, issuedAt = AT) =>
+        drawnAhead(copy, { name: 'set_done', payload: { ...envelope(BART), issuedAt, done: true, ...(endingId && { endingId }) } } as CommandArgs);
+
+      const closed = closeWith(workspace([anItem(BART, { stageId: INTERVIEW, startedAt: AT })]), REJECTED);
+      const changed = closeWith(closed, WITHDREW, LATER);
+      const plain = closeWith(closed, undefined, LATER);
+      const reopened = drawnAhead(closed, { name: 'set_done', payload: { ...envelope(BART), done: false } } as CommandArgs);
+
+      expect(read(closed, BART)).toMatchObject({ completedAt: AT, endingId: REJECTED, stageId: INTERVIEW });
+      expect(read(changed, BART)).toMatchObject({ completedAt: AT, endingId: WITHDREW });
+      expect(read(plain, BART)).toMatchObject({ endingId: REJECTED });
+      expect(read(reopened, BART)).toMatchObject({ completedAt: null, endingId: null, stageId: INTERVIEW });
+    });
+
     it('moves the done count of the Item holding it as it is finished and reopened', () => {
       const copy = {
         ...workspace([anItem(BART), anItem(LISA, { childrenCount: 1, childrenDone: 0 })]),

@@ -22,6 +22,10 @@ import {
   dayOf,
   daysOnFrom,
   conversationOf,
+  closeQuestion,
+  endingChoicesOf,
+  endingOfPick,
+  endingPick,
   itemHasOpenReadings,
   itemLabel,
   itemStatus,
@@ -117,6 +121,7 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
 /** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
+const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 /** *Split…* with its window (issue 1828), on the fields line or the chips, or under the description of a read-only phone page: fetched with the form, not in the initial bundle. */
 const ItemFormSplit = lazy(() => import('./ItemFormSplit'));
@@ -153,6 +158,7 @@ const draftOf = (from: Item): Draft => ({
   started: !!from.startedAt,
   waiting: !!from.waitingSince,
   stage: from.stageId ?? null,
+  ending: from.endingId ?? null,
   wait: null,
 });
 
@@ -1270,7 +1276,7 @@ function TheForm({
           return field === 'status' || field === 'wait'
             ? {
                 failure: `${said} ${failure}`,
-                held: held ?? { status: from.status, started: from.started, waiting: from.waiting, stage: from.stage ?? null },
+                held: held ?? { status: from.status, started: from.started, waiting: from.waiting, stage: from.stage ?? null, ending: from.ending ?? null },
               }
             : { failure, held: null };
         }
@@ -1652,13 +1658,32 @@ function TheForm({
    * sent one after the other. A stage is In progress at it; plain In progress
    * and To do have none (issue 1895).
    */
-  const chooseStatus = (pick: StatusPick) =>
+  const chooseStatus = (pick: StatusPick) => {
+    const ending = endingOfPick(pick);
     setDraft({
       ...draft!,
-      ...(isStatus(pick)
-        ? { status: pick, stage: pick === 'in_progress' || pick === 'to_do' ? null : (draft!.stage ?? null) }
-        : { status: 'in_progress', stage: pick }),
+      // Done keeps the stage it left from, and holds the ending chosen with it (issue 1956); every other status has none.
+      ...(ending !== null
+        ? { status: 'done' as const, ending }
+        : isStatus(pick)
+          ? { status: pick, stage: pick === 'in_progress' || pick === 'to_do' ? null : (draft!.stage ?? null), ending: null }
+          : { status: 'in_progress' as const, stage: pick, ending: null }),
     });
+  };
+  /** The endings closing it offers, from the Panels it is filed on (issue 1956). */
+  const endingChoices = endingChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
+  /** *How did it end?* while it is asked, and whether the answer is written at once (docked). */
+  const [askingEnding, setAskingEnding] = useState<{ commit: boolean } | null>(null);
+  const fieldsAnchor = useRef<HTMLDivElement>(null);
+  /** A status picked in the Status control: Done asks how it ended where its Panels offer endings, anything else is chosen. */
+  const pickStatus = (pick: StatusPick, commit: boolean) => {
+    if (closeQuestion(pick, endingChoices) && draft?.status !== 'done') {
+      setAskingEnding({ commit });
+      return;
+    }
+    chooseStatus(pick);
+    if (commit) void commitFields(['status']);
+  };
   /** The stages its Status offers, from the Panels it is filed on, and the name of the one it is at (issue 1895). */
   const stageChoices = stageChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
   const stageName = stageNamed(draft?.stage, data?.stageLists);
@@ -2368,7 +2393,26 @@ function TheForm({
                           : 'grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(10rem,1fr)_auto] gap-4'
                       }
                     >
-                      <div className="flex flex-col gap-3">
+                      <div ref={fieldsAnchor} className="flex flex-col gap-3">
+                      {askingEnding && item && (
+                        // A chunk that never arrives closes the question and leaves the status as it was.
+                        <WhateverTheQuestionDoes onFailure={() => setAskingEnding(null)}>
+                          <Suspense fallback={null}>
+                            <EndingQuestion
+                              anchor={fieldsAnchor}
+                              subtitle={stageNamed(draft.stage, data?.stageLists) && draft.started ? `${itemLabel(item)} · from ${stageNamed(draft.stage, data?.stageLists)}` : itemLabel(item)}
+                              groups={endingChoices}
+                              onCancel={() => setAskingEnding(null)}
+                              onChoose={(endingId) => {
+                                const { commit } = askingEnding;
+                                setAskingEnding(null);
+                                chooseStatus(endingId ? endingPick(endingId) : 'done');
+                                if (commit) void commitFields(['status']);
+                              }}
+                            />
+                          </Suspense>
+                        </WhateverTheQuestionDoes>
+                      )}
                       {!onAPage && (
                         // One line at a desk, docked and modal: a choice is written at once docked, held until Save otherwise (issue 1102).
                         <ItemFormLine
@@ -2378,10 +2422,8 @@ function TheForm({
                           priority={draft.priority}
                           dueDate={draft.dueDate}
                           disabled={saving}
-                          onStatus={(status) => {
-                            chooseStatus(status);
-                            if (docked) void commitFields(['status']);
-                          }}
+                          endings={endingChoices}
+                          onStatus={(status) => pickStatus(status, docked)}
                           onPriority={(priority) => {
                             setDraft({ ...draft, priority });
                             if (docked) void commitFields(['priority']);
@@ -2462,7 +2504,8 @@ function TheForm({
                             priority={draft.priority}
                             dueDate={draft.dueDate}
                             disabled={saving}
-                            onStatus={chooseStatus}
+                            endings={endingChoices}
+                            onStatus={(status) => pickStatus(status, false)}
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}

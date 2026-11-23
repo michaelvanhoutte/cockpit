@@ -1093,6 +1093,16 @@ export const items = sqliteTable(
      */
     stageId: text('stage_id'),
     /**
+     * How it ended, an id from the `endings` of one of its Workspace's
+     * `stage_lists`, and NULL for none ("Endings: closing an Item records
+     * nothing about how it ended", issue 1956). Written by `set_done` alone,
+     * only while the Item is done, and cleared by reopening it. Grouped and
+     * filtered on within one Panel's filings, never on its own, so no index;
+     * **no REFERENCES**, since an ending is an entry in a list's JSON, and
+     * `set_done` names only a live ending of a Panel the Item is filed on.
+     */
+    endingId: text('ending_id'),
+    /**
      * The one image attachment of this Item that stands for it ("Item form:
      * there is no way to mark which image stands for an Item", issue 1863),
      * and null while none does. Carries no index, no foreign key and no CHECK:

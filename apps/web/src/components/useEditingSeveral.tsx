@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { REPLY_DAYS, sharedStageChoices, stageChoicesOf, uuidv7, type Item } from '@cockpit/shared';
+import { REPLY_DAYS, endingChoicesOf, sharedStageChoices, stageChoicesOf, uuidv7, type Item } from '@cockpit/shared';
 import { useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import {
@@ -64,6 +64,14 @@ export function useEditingSeveral({
     const ids = new Set(picked.map((item) => item.id));
     const filings = (data?.filings ?? []).filter((filing) => ids.has(filing.itemId));
     return sharedStageChoices(picked.map((item) => stageChoicesOf(item.id, filings, data?.panels ?? [], lists)));
+  }, [picked, data?.filings, data?.panels, data?.stageLists]);
+  /** The endings every picked Item shares, which Done asks about; none where any two differ, so Done is plain (issue 1956). */
+  const sharedEndings = useMemo(() => {
+    const lists = data?.stageLists ?? [];
+    if (lists.length === 0) return [];
+    const ids = new Set(picked.map((item) => item.id));
+    const filings = (data?.filings ?? []).filter((filing) => ids.has(filing.itemId));
+    return sharedStageChoices(picked.map((item) => endingChoicesOf(item.id, filings, data?.panels ?? [], lists)));
   }, [picked, data?.filings, data?.panels, data?.stageLists]);
   const send = useSendCommand();
   const offerToUndo = useUndo();
@@ -282,6 +290,7 @@ export function useEditingSeveral({
         picked={picked}
         stageLists={data?.stageLists}
         stages={sharedStages}
+        endings={sharedEndings}
         disabled={saving !== null || filing}
         onSet={(field, value, name) => void set(field, value, name)}
         onPickDate={() => setPickingDate(true)}

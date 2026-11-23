@@ -20,6 +20,8 @@ import {
   childIdsOf,
   parentIdsOf,
   PANEL_COLUMN_WIDTHS,
+  endingChoicesOf,
+  endingNamed,
   stageChoicesOf,
   stageNamed,
 } from '@cockpit/shared';
@@ -1252,6 +1254,11 @@ export function ItemList({
       stages={{
         choices: boardStages ?? stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
         named: stageNamed(item.stageId, data?.stageLists),
+      }}
+      // The endings closing it asks about, from the same Panels (issue 1956).
+      endings={{
+        choices: endingChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        named: endingNamed(item.endingId, data?.stageLists),
       }}
       mayBeADuplicate={flagged.has(item.id)}
       duplicateOf={flagged.has(item.id) ? duplicateNamesOf(item) : undefined}

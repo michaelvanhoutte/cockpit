@@ -121,8 +121,13 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     case 'set_thumbnail':
       return withItem(snapshot, change.payload.itemId, { thumbnailAttachmentId: change.payload.attachmentId });
     case 'set_done': {
+      // As the server writes it: an ending named on a finished Item changes only the ending, reopening clears it, and a plain Done leaves the one a person chose (issue 1956).
+      const { done, endingId, issuedAt } = change.payload;
+      const held = snapshot.items.find((item) => item.id === change.payload.itemId);
+      const wasFinished = !!held?.completedAt;
       const finished = withItem(snapshot, change.payload.itemId, {
-        completedAt: change.payload.done ? change.payload.issuedAt : null,
+        completedAt: !done ? null : endingId !== undefined && wasFinished ? held!.completedAt : issuedAt,
+        endingId: !done ? null : (endingId ?? (wasFinished ? (held?.endingId ?? null) : null)),
       });
       const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
       return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);

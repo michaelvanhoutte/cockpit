@@ -1,6 +1,6 @@
 import type { Filing, Panel } from './panel.js';
 import { panelGathers } from './panel.js';
-import type { StageList } from './stages.js';
+import type { Stage, StageList } from './stages.js';
 
 /**
  * An Item's stage choices ("Board view: an Item's step in a process can't be
@@ -40,6 +40,69 @@ export function stageChoicesOf(
     if (stages.length > 0) groups.push({ panel: panel.name, stages: stages.map(({ id, name }) => ({ id, name })) });
   }
   return groups.length === 1 ? [{ ...groups[0]!, panel: null }] : groups;
+}
+
+/**
+ * The endings an Item's closing offers ("Endings: closing an Item records
+ * nothing about how it ended", issue 1956), found as its stages are: the live
+ * endings of the Panels it is filed on, a list once, under its Panel's name
+ * where there are two lists with endings, none at all where no list has any.
+ * No groups means closing asks nothing.
+ */
+export function endingChoicesOf(
+  itemId: string,
+  filings: readonly Pick<Filing, 'itemId' | 'panelId'>[],
+  panels: readonly Pick<Panel, 'id' | 'name' | 'kind' | 'stageListId'>[],
+  lists: readonly StageList[],
+): StageGroup[] {
+  if (lists.length === 0) return [];
+  const filedOn = new Set(filings.filter((filing) => filing.itemId === itemId).map((filing) => filing.panelId));
+  const seen = new Set<string>();
+  const groups: StageGroup[] = [];
+  for (const panel of panels) {
+    const listId = panel.stageListId;
+    if (!listId || seen.has(listId) || !filedOn.has(panel.id) || panelGathers(panel)) continue;
+    seen.add(listId);
+    const list = lists.find((one) => one.id === listId);
+    const endings = (list?.endings ?? []).filter((ending) => !ending.deleted);
+    if (endings.length > 0) groups.push({ panel: panel.name, stages: endings.map(({ id, name }) => ({ id, name })) });
+  }
+  return groups.length === 1 ? [{ ...groups[0]!, panel: null }] : groups;
+}
+
+/**
+ * What closing asks, given the pick that closes: the endings to list where the pick is plain Done and the Item's Panels
+ * offer some, and nothing where it already names one (*Done › Rejected* in Status skips the question) or there is
+ * none to ask about. The one rule every entry point asks - the row's tick, Status, the form and the selection bar, whose
+ * `choices` are the endings every picked Item shares.
+ */
+export function closeQuestion(pick: string, choices: readonly StageGroup[]): StageGroup[] | null {
+  return pick === 'done' && choices.length > 0 ? [...choices] : null;
+}
+
+/** Whether an ending is one of these choices: the only endings a close is accepted with. */
+export function endingIsOffered(endingId: string, choices: readonly StageGroup[]): boolean {
+  return choices.some((group) => group.stages.some((ending) => ending.id === endingId));
+}
+
+/** An ending's name, found in any of the Workspace's lists, a deleted one's marked *(deleted)*; null where none holds it. */
+export function endingNamed(endingId: string | null | undefined, lists: readonly StageList[] | undefined): string | null {
+  if (!endingId) return null;
+  for (const list of lists ?? []) {
+    const ending = (list.endings ?? []).find((one: Stage) => one.id === endingId);
+    if (ending) return ending.deleted ? `${ending.name} (deleted)` : ending.name;
+  }
+  return null;
+}
+
+/**
+ * What a closed Item's pill says: *Rejected · from Interviewing · 21 Nov*, the
+ * stage left out where it had none, and plain *Done* where it has no ending.
+ * `day` is the day it closed, as the row words dates.
+ */
+export function closedPillText(closed: { ending: string | null; from: string | null; day: string }): string {
+  if (closed.ending === null) return 'Done';
+  return [closed.ending, ...(closed.from ? [`from ${closed.from}`] : []), closed.day].join(' · ');
 }
 
 /**

@@ -213,6 +213,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ACCOUNT_REPLY_DAYS,
     PANEL_NEW_SECTIONS_AT,
     STAGE_LIST_ENDINGS,
+    ITEM_ENDING,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2855,6 +2856,27 @@ const ACCOUNT_REPLY_DAYS: Change = {
 const STAGE_LIST_ENDINGS: Change = {
   name: '0127-stage-list-endings',
   statements: [{ sql: "ALTER TABLE `stage_lists` ADD COLUMN `endings` text DEFAULT '[]' NOT NULL" }],
+};
+
+/**
+ * How an Item ended ("Endings: closing an Item records nothing about how it
+ * ended", issue 1956): `items.ending_id`; `schema.ts` says what it carries.
+ * Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as ended no particular way, which is what each was.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a closed Item reads there as plain Done, and keeps its ending for when
+ *   the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_ENDING: Change = {
+  name: '0128-item-ending',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `ending_id` text' }],
 };
 
 /** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */

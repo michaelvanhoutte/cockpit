@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { sharedStageChoices, stageChoicesOf, stageNamed, type Filing, type Panel, type StageGroup } from '../../../src/index.js';
+import {
+  closeQuestion,
+  closedPillText,
+  endingChoicesOf,
+  endingIsOffered,
+  endingNamed,
+  sharedStageChoices,
+  stageChoicesOf,
+  stageNamed,
+  type Filing,
+  type Panel,
+  type StageGroup,
+} from '../../../src/index.js';
 import type { StageList } from '../../../src/stages.js';
 
 /**
@@ -102,6 +114,116 @@ describe('Panels', () => {
       { situation: 'an id no list holds', id: 'nowhere', named: null },
     ])('$situation', ({ id, named, lists }) => {
       expect(stageNamed(id, lists ?? [JOBS])).toBe(named);
+    });
+  });
+});
+
+/**
+ * "Endings: closing an Item records nothing about how it ended" (issue 1956):
+ * whether closing asks, what it lists and which endings a close is accepted with
+ * are a pure function of the Workspace's read, shared by every place an Item is
+ * closed and by the Worker's refusal.
+ */
+const withEndings = (id: string, ...names: (string | { name: string; deleted: true })[]): StageList => ({
+  id,
+  stages: [],
+  endings: names.map((name) => (typeof name === 'string' ? { id: `${id}-${name}`, name, deleted: false } : { id: `${id}-${name.name}`, name: name.name, deleted: true })),
+});
+const INTERVIEWS = withEndings('interviews', 'Rejected', 'Withdrew', { name: 'Old', deleted: true });
+const OTHER = withEndings('other', 'Shipped');
+
+describe('Triage', () => {
+  describe('closing asks for an ending exactly when the Item’s Panels offer some, and lists them', () => {
+    it.each([
+      {
+        situation: 'filed on a Panel with endings, which are listed live and in order',
+        panels: [panel('p1', 'Interviews', 'interviews')],
+        filings: filed('item', 'p1'),
+        asks: [{ under: null, stages: ['Rejected', 'Withdrew'] }],
+      },
+      {
+        situation: 'filed on two Panels with different endings, each under its Panel’s name',
+        panels: [panel('p1', 'Interviews', 'interviews'), panel('p2', 'Projects', 'other')],
+        filings: filed('item', 'p1', 'p2'),
+        asks: [
+          { under: 'Interviews', stages: ['Rejected', 'Withdrew'] },
+          { under: 'Projects', stages: ['Shipped'] },
+        ],
+      },
+      {
+        situation: 'filed on two linked Panels, once',
+        panels: [panel('p1', 'Interviews', 'interviews'), panel('p2', 'Recruiters', 'interviews')],
+        filings: filed('item', 'p1', 'p2'),
+        asks: [{ under: null, stages: ['Rejected', 'Withdrew'] }],
+      },
+      {
+        situation: 'filed on Panels without endings',
+        panels: [panel('p1', 'Today', null), panel('p2', 'Jobs', 'jobs')],
+        filings: filed('item', 'p1', 'p2'),
+        asks: [],
+      },
+      {
+        situation: 'on a Panel with endings that it is not filed on',
+        panels: [panel('p1', 'Interviews', 'interviews')],
+        filings: filed('other-item', 'p1'),
+        asks: [],
+      },
+    ])('$situation', ({ panels, filings, asks }) => {
+      expect(offered(endingChoicesOf('item', filings, panels, [INTERVIEWS, OTHER, JOBS]))).toEqual(asks);
+    });
+
+    it.each([
+      { situation: 'Done with endings on offer asks', pick: 'done', choices: endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'I', 'interviews')], [INTERVIEWS]), asks: true },
+      { situation: 'Done with none on offer asks nothing', pick: 'done', choices: [], asks: false },
+      { situation: 'an ending chosen in Status asks nothing', pick: 'ending:interviews-Rejected', choices: endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'I', 'interviews')], [INTERVIEWS]), asks: false },
+      { situation: 'another status asks nothing', pick: 'in_progress', choices: endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'I', 'interviews')], [INTERVIEWS]), asks: false },
+    ])('$situation', ({ pick, choices, asks }) => {
+      expect(closeQuestion(pick, choices) !== null).toBe(asks);
+    });
+
+    it('the selection bar asks only where every picked Item has the same endings', () => {
+      const panels = [panel('p1', 'Interviews', 'interviews'), panel('p2', 'Projects', 'other')];
+      const filings = [...filed('a', 'p1'), ...filed('b', 'p1'), ...filed('c', 'p2')];
+      const each = (...ids: string[]) => ids.map((id) => endingChoicesOf(id, filings, panels, [INTERVIEWS, OTHER]));
+
+      expect(offered(sharedStageChoices(each('a', 'b')))).toEqual([{ under: null, stages: ['Rejected', 'Withdrew'] }]);
+      expect(sharedStageChoices(each('a', 'c'))).toEqual([]);
+    });
+  });
+
+  describe('an ending is accepted only when a Panel the Item is filed on offers it', () => {
+    const choices = endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'Interviews', 'interviews')], [INTERVIEWS, OTHER]);
+
+    it.each([
+      { situation: 'an ending from the Panel’s list', id: 'interviews-Rejected', accepted: true },
+      { situation: 'an ending from another Panel’s list', id: 'other-Shipped', accepted: false },
+      { situation: 'a deleted ending', id: 'interviews-Old', accepted: false },
+      { situation: 'an id no list holds', id: 'nowhere', accepted: false },
+    ])('$situation', ({ id, accepted }) => {
+      expect(endingIsOffered(id, choices)).toBe(accepted);
+    });
+
+    it('an Item filed on no Panel with endings is offered none', () => {
+      expect(endingIsOffered('interviews-Rejected', endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'Today', null)], [INTERVIEWS]))).toBe(false);
+    });
+  });
+
+  describe('the pill names the ending, the stage it left from and the day it closed', () => {
+    it.each([
+      { situation: 'ending and stage', closed: { ending: 'Rejected', from: 'Interviewing', day: '21 Nov' }, says: 'Rejected · from Interviewing · 21 Nov' },
+      { situation: 'ending, no stage', closed: { ending: 'Rejected', from: null, day: '21 Nov' }, says: 'Rejected · 21 Nov' },
+      { situation: 'no ending', closed: { ending: null, from: 'Interviewing', day: '21 Nov' }, says: 'Done' },
+    ])('$situation', ({ closed, says }) => {
+      expect(closedPillText(closed)).toBe(says);
+    });
+
+    it.each([
+      { situation: 'a live ending', id: 'interviews-Rejected', named: 'Rejected' },
+      { situation: 'a deleted ending', id: 'interviews-Old', named: 'Old (deleted)' },
+      { situation: 'none', id: null, named: null },
+      { situation: 'an id no list holds', id: 'nowhere', named: null },
+    ])('a closed Item’s $situation reads $named', ({ id, named }) => {
+      expect(endingNamed(id, [INTERVIEWS])).toBe(named);
     });
   });
 });

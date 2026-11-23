@@ -346,6 +346,94 @@ describe('Selection', () => {
     });
   });
 
+  /** "Endings: closing an Item records nothing about how it ended" (issue 1956; the parent's decision 3). */
+  describe('the selection bar asks how it ended only when every picked Item has the same endings', () => {
+    const REJECTED = '11111111-1111-7111-8111-0000000000e1';
+    const WITHDREW = '11111111-1111-7111-8111-0000000000e2';
+    const JOBS: StageList = {
+      id: 'list-jobs',
+      stages: [{ id: '11111111-1111-7111-8111-0000000000a1', name: 'Applied', deleted: false }],
+      endings: [
+        { id: REJECTED, name: 'Rejected', deleted: false },
+        { id: WITHDREW, name: 'Withdrew', deleted: false },
+      ],
+    };
+    /** Done chosen from Status, which asks. */
+    async function chooseDone(user: ReturnType<typeof userEvent.setup>) {
+      await openField(user, 'Status');
+      await user.click(screen.getByRole('menuitemradio', { name: 'Done' }));
+    }
+
+    it('Items with the same endings are asked once, and all close with the one chosen', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await chooseDone(user);
+      const question = await screen.findByRole('dialog', { name: 'How did it end?' });
+      expect(question).toHaveTextContent('2 items');
+      expect(sent).toEqual([]);
+      await user.click(within(question).getByRole('button', { name: 'Withdrew' }));
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { itemId: string }).itemId, (change.payload as { endingId?: string }).endingId])).toEqual([
+        ['set_done', RENEW.id, WITHDREW],
+        ['set_done', CHASE.id, WITHDREW],
+      ]);
+    });
+
+    it('Escape is Just done for all of them', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await chooseDone(user);
+      await screen.findByRole('dialog', { name: 'How did it end?' });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { endingId?: string }).endingId])).toEqual([
+        ['set_done', undefined],
+        ['set_done', undefined],
+      ]);
+    });
+
+    it('Status lists the endings under Done, and choosing one asks nothing', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await openField(user, 'Status');
+      expect(screen.getAllByRole('menuitemradio').map((option) => option.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'Applied',
+        'Done',
+        'Rejected',
+        'Withdrew',
+      ]);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Rejected' }));
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => (change.payload as { endingId?: string }).endingId)).toEqual([REJECTED, REJECTED]);
+    });
+
+    it('Items with different endings are closed plain, with no question', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await chooseDone(user);
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { endingId?: string }).endingId])).toEqual([
+        ['set_done', undefined],
+        ['set_done', undefined],
+      ]);
+    });
+  });
+
   describe('End Claude run ends the run of each picked Item that has one', () => {
     const run = (itemId: string, id: string) => ({ id, itemId, stage: 'ready', destination: 'code' }) as unknown as AgentRun;
 

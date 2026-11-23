@@ -143,6 +143,7 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     startedAt: null,
     waitingSince: null,
     stageId: null,
+    endingId: null,
     priority: cmd.priority ?? null,
     // A capture that carried a priority is the person's own choice, which the
     // note's reading never replaces ("Read a priority you say when you
@@ -196,12 +197,22 @@ export function decideWorkspace(item: Item, workspaceId: string, issuedAt: strin
  *
  * The command's own timestamp is the completion time rather than the moment the
  * store saw it, so a change made offline and sent later says when it was made.
+ *
+ * **How it ended rides on the finish** ("Endings: closing an Item records
+ * nothing about how it ended", issue 1956): `endingId` is written with it,
+ * cleared by reopening, and changed alone, keeping the finished time, by a
+ * `set_done` that names one on an Item already done. Which endings are
+ * acceptable is the command service's to refuse, as for a stage.
  */
 export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
+  // An ending named on a finished Item changes only the ending, and keeps when it finished ("Endings: closing an Item records nothing about how it ended", issue 1956).
+  const onlyTheEnding = cmd.done && cmd.endingId !== undefined && item.completedAt !== null;
   return {
     ...item,
-    completedAt: cmd.done ? cmd.issuedAt : null,
+    completedAt: !cmd.done ? null : onlyTheEnding ? item.completedAt : cmd.issuedAt,
+    // Reopening clears it; a plain Done on a finished Item (a source's, say) leaves the one a person chose.
+    endingId: !cmd.done ? null : (cmd.endingId ?? (item.completedAt !== null ? item.endingId : null)),
     updatedAt: cmd.issuedAt,
   };
 }

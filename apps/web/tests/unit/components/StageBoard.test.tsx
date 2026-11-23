@@ -113,6 +113,7 @@ const anItem = (id: string, title: string, over: Partial<Item> = {}): Item =>
     completedAt: null,
     waitingSince: null,
     stageId: null,
+    endingId: null,
     dueDate: null,
     ...over,
   }) as Item;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterStep,
+  endingOfPick,
+  endingPick,
   pickOf,
   pickSteps,
   statusSteps,
@@ -126,6 +128,39 @@ describe('Triage', () => {
     it('a start naming no stage keeps the one it has, and To do clears it', () => {
       expect(afterStep(at(INTERVIEW), { name: 'set_started', started: true }).stage).toBe(INTERVIEW);
       expect(afterStep(at(INTERVIEW), { name: 'set_started', started: false }).stage).toBeNull();
+    });
+  });
+});
+
+describe('Triage', () => {
+  describe('choosing Done › an ending closes with it, and changes only the ending on a finished Item', () => {
+    const closed = (ending: string | null): StatusState => ({ status: 'done', started: true, waiting: false, stage: 'interviewing', ending });
+
+    it.each([
+      { situation: 'from To do', from: unstarted('to_do'), sends: [{ name: 'set_done', done: true, ending: 'rejected' }] },
+      { situation: 'from In progress at a stage', from: started('in_progress'), sends: [{ name: 'set_done', done: true, ending: 'rejected' }] },
+      { situation: 'from Done with no ending', from: closed(null), sends: [{ name: 'set_done', done: true, ending: 'rejected' }] },
+      { situation: 'from Done with another ending', from: closed('withdrew'), sends: [{ name: 'set_done', done: true, ending: 'rejected' }] },
+      { situation: 'from Done with that ending', from: closed('rejected'), sends: [] },
+    ])('$situation', ({ from, sends }) => {
+      expect(pickSteps(from, endingPick('rejected'))).toEqual(sends);
+    });
+
+    it('is read back as the ending it names, and as nothing for a status or a stage', () => {
+      expect(endingOfPick(endingPick('rejected'))).toBe('rejected');
+      expect(endingOfPick('done')).toBeNull();
+      expect(endingOfPick('some-stage-id')).toBeNull();
+    });
+
+    it('a closed Item stands at its ending, and reopening clears it', () => {
+      const after = afterStep(unstarted('to_do'), { name: 'set_done', done: true, ending: 'rejected' });
+      expect(pickOf(after)).toBe(endingPick('rejected'));
+      expect(pickOf(afterStep(after, { name: 'set_done', done: false }))).toBe('to_do');
+    });
+
+    it('plain Done on a closed Item keeps its ending, and plain Done on an open one has none', () => {
+      expect(afterStep(closed('rejected'), { name: 'set_done', done: true }).ending).toBe('rejected');
+      expect(afterStep(started('in_progress'), { name: 'set_done', done: true }).ending).toBeNull();
     });
   });
 });

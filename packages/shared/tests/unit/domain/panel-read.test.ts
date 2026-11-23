@@ -71,6 +71,7 @@ function anItem(id: string, holding: { priority?: Priority | null; dueDate?: str
     startedAt: null,
     waitingSince: null,
     stageId: null,
+    endingId: null,
     priority: holding.priority ?? null,
     prioritySetAt: null,
     dueDateChosenAt: null,
