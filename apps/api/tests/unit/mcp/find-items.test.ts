@@ -277,6 +277,7 @@ describe('MCP connections', () => {
       nextAction: 'Book an appointment',
       status: 'in_progress',
       stage: null,
+      ending: null,
       waitingSince: null,
       priority: 'high',
       dueDate: '2026-10-24',
@@ -316,6 +317,13 @@ describe('MCP connections', () => {
 
       expect(said).toContain('Stage: none');
       expect(said).toContain('Waiting for a reply: no');
+    });
+
+    it('says how a finished item ended, none where it ended with none, and nothing for an open one (issue 1957)', () => {
+      expect(told([found({ status: 'done', ending: 'Rejected' })])).toContain('Ending: Rejected\n');
+      expect(told([found({ status: 'done', ending: 'Rejected (deleted)' })])).toContain('Ending: Rejected (deleted)');
+      expect(told([found({ status: 'done' })])).toContain('Ending: none\n');
+      expect(told([found({ status: 'in_progress' })])).not.toContain('Ending:');
     });
 
     it('tells an app how to ask for status and for waiting, apart', () => {

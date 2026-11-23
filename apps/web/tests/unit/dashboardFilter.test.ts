@@ -111,6 +111,7 @@ describe('Dashboards', () => {
         attachments: 'with',
         agentRunning: false,
         waiting: false,
+        endings: [],
       });
     });
 
@@ -147,6 +148,16 @@ describe('Dashboards', () => {
       const store = aStore();
       store.setItem('cockpit.dashboard-filter.a', JSON.stringify(stored));
       expect(readDashboardFilter(store, 'a').agentRunning).toBe(reads);
+    });
+
+    it.each([
+      { situation: 'stored before the field existed', stored: { text: 'vat' }, reads: [] },
+      { situation: 'stored as not a list', stored: { endings: 'rejected' }, reads: [] },
+      { situation: 'stored with a non-text id among them', stored: { endings: ['end-a', 7, 'none'] }, reads: ['end-a', 'none'] },
+    ])('Ending $situation reads as $reads', ({ stored, reads }) => {
+      const store = aStore();
+      store.setItem('cockpit.dashboard-filter.a', JSON.stringify(stored));
+      expect(readDashboardFilter(store, 'a').endings).toEqual(reads);
     });
 
     it('keeps Agent running in this browser for its Dashboard alone, and forgets it at sign-out', () => {

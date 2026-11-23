@@ -242,4 +242,47 @@ describe('Panels', () => {
       expect((await stored(itemId)).completed_at).not.toBeNull();
     });
   });
+
+  describe('a connected app reads each finished Item’s ending (issue 1957)', () => {
+    const findAll = async (token: string) => {
+      const answer = await mcp(token, 'tools/call', { name: 'find_items', arguments: { include_done: true } });
+      expect(answer.status).toBe(200);
+      return ((await answer.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+    };
+
+    it('says the ending of a finished Item, none for one closed plain, and no line for an open one', async () => {
+      const { token } = await connected();
+      await withoutTheGuide();
+      const { panelId, endingIds } = await aPanelWithEndings(['Applied'], ['Rejected']);
+      const ended = await anItemOn([panelId]);
+      const plain = await anItemOn([panelId]);
+      await anItemOn([panelId]);
+      await send('set_done', { itemId: ended, done: true, endingId: endingIds[0] });
+      await send('set_done', { itemId: plain, done: true });
+
+      const text = await findAll(token);
+
+      expect(text).toContain('Ending: Rejected\n');
+      expect(text).toContain('Ending: none\n');
+      expect(text.match(/^Ending: /gm)).toHaveLength(2);
+    });
+
+    it('marks a deleted ending as deleted', async () => {
+      const { token } = await connected();
+      await withoutTheGuide();
+      const { panelId, listId, stageIds, endingIds } = await aPanelWithEndings(['Applied'], ['Rejected', 'Withdrew']);
+      const itemId = await anItemOn([panelId]);
+      await send('set_done', { itemId, done: true, endingId: endingIds[0] });
+      expect(
+        (
+          await send('set_panel_stages', {
+            panelId,
+            stages: { use: 'own', listId, stages: [{ id: stageIds[0], name: 'Applied' }], endings: [{ id: endingIds[1], name: 'Withdrew' }] },
+          })
+        ).status,
+      ).toBe(200);
+
+      expect(await findAll(token)).toContain('Ending: Rejected (deleted)');
+    });
+  });
 });

@@ -17,13 +17,14 @@ import { ATTACHMENTS, PRIORITIES, STATUSES } from './DashboardFilterBar';
 // The phone's half of the filter, apart from the bar so a desk never fetches it.
 
 /**
- * One pill's words per condition set, in the bar's order: Status, Priority,
+ * One pill's words per condition set, in the bar's order: Status, Ending, Priority,
  * Due, Containing, Attachments, Agent running. What the phone's summary line
  * says in place of the bar.
  */
-export function filterPills(filter: DashboardFilter): string[] {
+export function filterPills(filter: DashboardFilter, endings: { value: string; label: string }[] = []): string[] {
   const pills: string[] = [];
   for (const { value, label } of STATUSES) if (filter.statuses.includes(value)) pills.push(label);
+  for (const { value, label } of endings) if (filter.endings.includes(value)) pills.push(label);
   for (const { value, label } of PRIORITIES) if (filter.priorities.includes(value)) pills.push(label);
   if (filter.due) {
     const { window, orOverdue } = filter.due;
@@ -68,18 +69,20 @@ function howManyFit(widths: number[], room: number, gap: number): number {
 export default function FilterSummary({
   dashboardId,
   withDone = false,
+  endings = [],
   panelsHidden = 0,
 }: {
   panelsHidden?: number;
   dashboardId: string;
   withDone?: boolean;
+  endings?: { value: string; label: string }[];
 }) {
   const [filter, setFilter] = useDashboardFilter(browserStore(), dashboardId);
   // The sheet is "the bar open": the funnel's press and the tab's own state
   // are the same whichever of the two draws.
   const [open, setOpen] = useFilterBarOpen(dashboardId);
   const filtering = isFiltering(filter);
-  const pills = filterPills(filter);
+  const pills = filterPills(filter, withDone ? endings : []);
   const summary = useRef<HTMLButtonElement>(null);
 
   // How many pills fit beside the rest of the line. Each pill's width is read
@@ -175,6 +178,7 @@ export default function FilterSummary({
             filter={filter}
             setFilter={setFilter}
             withDone={withDone}
+            endings={endings}
             panelsHidden={panelsHidden}
             filtering={filtering}
             close={() => setOpen(false)}
@@ -197,6 +201,7 @@ function FilterSheet({
   filter,
   setFilter,
   withDone,
+  endings,
   panelsHidden,
   filtering,
   close,
@@ -205,6 +210,7 @@ function FilterSheet({
   filter: DashboardFilter;
   setFilter: (next: DashboardFilter) => void;
   withDone: boolean;
+  endings: { value: string; label: string }[];
   panelsHidden: number;
   filtering: boolean;
   close: () => void;
@@ -270,7 +276,7 @@ function FilterSheet({
         </div>
       </div>
       <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4 pt-1">
-        <SheetControls filter={filter} setFilter={setFilter} withDone={withDone} />
+        <SheetControls filter={filter} setFilter={setFilter} withDone={withDone} endings={endings} />
       </div>
       <div className="px-4">
         <button
@@ -290,10 +296,12 @@ function SheetControls({
   filter,
   setFilter,
   withDone,
+  endings,
 }: {
   filter: DashboardFilter;
   setFilter: (next: DashboardFilter) => void;
   withDone: boolean;
+  endings: { value: string; label: string }[];
 }) {
   const row = (label: string, control: React.ReactNode) => (
     <div className="flex items-start gap-3">
@@ -345,6 +353,14 @@ function SheetControls({
         (v) => filter.statuses.includes(v),
         (v) => setFilter({ ...filter, statuses: without(filter.statuses, v) }),
       )}
+      {withDone &&
+        endings.length > 0 &&
+        toggle(
+          'Ending',
+          endings,
+          (v) => filter.endings.includes(v),
+          (v) => setFilter({ ...filter, endings: without(filter.endings, v) }),
+        )}
       {toggle(
         'Priority',
         PRIORITIES,

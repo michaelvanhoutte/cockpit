@@ -4,6 +4,7 @@ import {
   closedPillText,
   endingChoicesOf,
   endingIsOffered,
+  endingFilterChoices,
   endingNamed,
   sharedStageChoices,
   stageChoicesOf,
@@ -224,6 +225,37 @@ describe('Triage', () => {
       { situation: 'an id no list holds', id: 'nowhere', named: null },
     ])('a closed Item’s $situation reads $named', ({ id, named }) => {
       expect(endingNamed(id, [INTERVIEWS])).toBe(named);
+    });
+  });
+});
+
+// "Endings: All items and connected apps can't see how an Item ended" (issue 1957).
+describe('Dashboards', () => {
+  describe('All items’ Ending filter offers the Workspace’s endings and Done, no ending', () => {
+    it('lists each live ending once, in list order, then Done, no ending', () => {
+      const shared = withEndings('shared', 'Rejected');
+      expect(endingFilterChoices([INTERVIEWS, OTHER, shared], [])).toEqual([
+        { value: 'interviews-Rejected', label: 'Rejected' },
+        { value: 'interviews-Withdrew', label: 'Withdrew' },
+        { value: 'other-Shipped', label: 'Shipped' },
+        { value: 'shared-Rejected', label: 'Rejected' },
+        { value: 'none', label: 'Done, no ending' },
+      ]);
+    });
+
+    it('lists a deleted ending, marked, only while a held Item was closed with it', () => {
+      expect(endingFilterChoices([INTERVIEWS], [{ endingId: 'interviews-Old' }]).map((choice) => choice.label)).toEqual([
+        'Rejected',
+        'Withdrew',
+        'Old (deleted)',
+        'Done, no ending',
+      ]);
+      expect(endingFilterChoices([INTERVIEWS], []).map((choice) => choice.label)).toEqual(['Rejected', 'Withdrew', 'Done, no ending']);
+    });
+
+    it('offers nothing where no list has an ending', () => {
+      expect(endingFilterChoices([JOBS], [])).toEqual([]);
+      expect(endingFilterChoices(undefined, [])).toEqual([]);
     });
   });
 });

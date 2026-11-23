@@ -1,6 +1,7 @@
 import type { Filing, Panel } from './panel.js';
 import { panelGathers } from './panel.js';
 import type { Stage, StageList } from './stages.js';
+import { NO_ENDING } from './dashboard-filter.js';
 
 /**
  * An Item's stage choices ("Board view: an Item's step in a process can't be
@@ -126,4 +127,27 @@ export function stageNamed(stageId: string | null | undefined, lists: readonly S
     if (stage) return stage.name;
   }
   return null;
+}
+
+/**
+ * What *All items*' Ending filter offers ("Endings: All items and connected apps can't see how an Item ended", issue 1957):
+ * every live ending of the Workspace's lists, a deleted one only while an Item closed with it is held (marked
+ * *(deleted)*), and *Done, no ending* last. None at all where no list has an ending, so a Workspace without
+ * endings keeps the filter it has today.
+ */
+export function endingFilterChoices(
+  lists: readonly StageList[] | undefined,
+  items: readonly { endingId?: string | null }[],
+): { value: string; label: string }[] {
+  const held = new Set(items.flatMap((item) => (item.endingId ? [item.endingId] : [])));
+  const seen = new Set<string>();
+  const choices: { value: string; label: string }[] = [];
+  for (const list of lists ?? []) {
+    for (const ending of list.endings ?? []) {
+      if (seen.has(ending.id) || (ending.deleted && !held.has(ending.id))) continue;
+      seen.add(ending.id);
+      choices.push({ value: ending.id, label: ending.deleted ? `${ending.name} (deleted)` : ending.name });
+    }
+  }
+  return choices.length > 0 ? [...choices, { value: NO_ENDING, label: 'Done, no ending' }] : [];
 }

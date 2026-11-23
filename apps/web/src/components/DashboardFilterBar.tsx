@@ -72,6 +72,8 @@ export function DashboardFilterBar(props: {
   dashboardId: string;
   /** Whether to offer *Done*: a dashboard does not, since a finished item is on no dashboard. */
   withDone?: boolean;
+  /** The endings the *Ending* condition offers, with *Done, no ending*; none where there are no endings to choose from (`endingFilterChoices`). */
+  endings?: { value: string; label: string }[];
 }) {
   const room = useRoomForTheInbox();
   const [, setOpen] = useFilterBarOpen(props.dashboardId);
@@ -134,6 +136,7 @@ function PlainSummary({ dashboardId }: { dashboardId: string }) {
 function FilterBar({
   dashboardId,
   withDone = false,
+  endings = [],
   panelsHidden = 0,
 }: {
   /** How many Panels the filter hid, said beside the clear control; nothing at 0. */
@@ -141,6 +144,7 @@ function FilterBar({
   dashboardId: string;
   /** Whether to offer *Done*: a dashboard does not, since a finished item is on no dashboard. */
   withDone?: boolean;
+  endings?: { value: string; label: string }[];
 }) {
   const [filter, setFilter] = useDashboardFilter(browserStore(), dashboardId);
   const [open, setOpen] = useFilterBarOpen(dashboardId);
@@ -230,6 +234,34 @@ function FilterBar({
             );
           })}
         </fieldset>
+
+        {withDone && endings.length > 0 && (
+          <fieldset className="flex flex-wrap items-center gap-1.5">
+            <legend className="sr-only">Ending</legend>
+            <span className="text-ink-soft" aria-hidden="true">
+              Ending
+            </span>
+            {endings.map(({ value, label }) => {
+              const on = filter.endings.includes(value);
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={on}
+                  className={chip(on)}
+                  onClick={() =>
+                    setFilter({
+                      ...filter,
+                      endings: on ? filter.endings.filter((e) => e !== value) : [...filter.endings, value],
+                    })
+                  }
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </fieldset>
+        )}
 
         <div className="flex items-center gap-1.5">
           <label className="flex items-center gap-1.5">

@@ -27,6 +27,8 @@ const held = vi.hoisted(() => ({
   finished: [] as Item[],
   finishedGate: null as Promise<void> | null,
   finishedFails: false,
+  /** The endings the Workspace's one stage list holds. */
+  endings: [] as { id: string; name: string; deleted: boolean }[],
 }));
 
 vi.mock('../../../src/api/client', async (importOriginal) => ({
@@ -54,7 +56,7 @@ vi.mock('../../../src/api/queries', () => ({
         panels: [{ id: 'p-calls', dashboardId: 'd-work', name: 'Calls', kind: 'items' }],
         filings: [{ itemId: 'filed', panelId: 'p-calls', position: 0 }],
         attachments: [],
-        stageLists: [{ id: 'list-calls', stages: [{ id: 'stage-interview', name: 'Interview', deleted: false }] }],
+        stageLists: [{ id: 'list-calls', stages: [{ id: 'stage-interview', name: 'Interview', deleted: false }], endings: held.endings }],
       } as unknown as WorkspaceSnapshot),
   }),
 }));
@@ -122,6 +124,7 @@ beforeEach(() => {
   held.finished = [];
   held.finishedGate = null;
   held.finishedFails = false;
+  held.endings = [];
 });
 
 afterEach(() => {
@@ -277,6 +280,92 @@ describe('Inbox', () => {
 
       expect(readDashboardFilter(browserStore(), allItemsFilterId('ws-work')).statuses).toEqual(['done']);
       expect(readDashboardFilter(browserStore(), 'd-work')).toEqual(NO_DASHBOARD_FILTER);
+    });
+  });
+
+  // "Endings: All items and connected apps can't see how an Item ended" (issue 1957).
+  describe('All items shows how each finished Item ended and filters by it', () => {
+    const REJECTED = { id: 'end-rejected', name: 'Rejected', deleted: false };
+    const WITHDREW = { id: 'end-withdrew', name: 'Withdrew', deleted: false };
+    const closed = (id: string, endingId: string | null) =>
+      anItem(id, { completedAt: '2026-09-11T09:00:00.000Z', endingId });
+    const endingChip = (name: string) => within(screen.getByRole('group', { name: 'Ending' })).getByRole('button', { name });
+    const titleButtons = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('button')[0]?.textContent);
+    const items = () => [
+      closed('northwind', REJECTED.id),
+      closed('brightwave', REJECTED.id),
+      closed('tessellate', WITHDREW.id),
+      closed('plain', null),
+      anItem('open'),
+    ];
+
+    it('has an Ending column reading each finished Item’s ending, and none for the rest', async () => {
+      held.endings = [REJECTED, WITHDREW];
+      theTable(items());
+      await screen.findByRole('table');
+
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Ending');
+      expect(within(screen.getByRole('row', { name: /northwind/ })).getAllByText('Rejected')).not.toHaveLength(0);
+      expect(within(screen.getByRole('row', { name: /tessellate/ })).getAllByText('Withdrew')).not.toHaveLength(0);
+      expect(within(screen.getByRole('row', { name: /plain/ })).queryByText(/Rejected|Withdrew/)).toBeNull();
+    });
+
+    it('draws no Ending column or filter where the Workspace has no endings', async () => {
+      theTable([closed('plain', null)], { barOpen: true });
+      await screen.findByRole('table');
+
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Ending');
+      expect(screen.queryByRole('group', { name: 'Ending' })).toBeNull();
+    });
+
+    it('keeps exactly the Items closed with the endings chosen, and those closed with none on Done, no ending', async () => {
+      held.endings = [REJECTED, WITHDREW];
+      const user = theTable(items(), { barOpen: true });
+      await screen.findByRole('table');
+
+      await user.click(endingChip('Rejected'));
+      expect(titleButtons().sort()).toEqual(['brightwave', 'northwind']);
+
+      await user.click(endingChip('Withdrew'));
+      expect(titleButtons().sort()).toEqual(['brightwave', 'northwind', 'tessellate']);
+
+      await user.click(endingChip('Rejected'));
+      await user.click(endingChip('Withdrew'));
+      await user.click(endingChip('Done, no ending'));
+      expect(titleButtons()).toEqual(['plain']);
+    });
+
+    it('lists every finished Item, whatever its ending, under Status Done, and nothing open under an ending with To do', async () => {
+      held.endings = [REJECTED, WITHDREW];
+      const user = theTable(items(), { barOpen: true });
+      await screen.findByRole('table');
+
+      await user.click(statusChip('Done'));
+      expect(titleButtons().sort()).toEqual(['brightwave', 'northwind', 'plain', 'tessellate']);
+
+      await user.click(statusChip('Done'));
+      await user.click(statusChip('To do'));
+      await user.click(endingChip('Rejected'));
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.getByText('No item matches the filter.')).toBeVisible();
+    });
+
+    it('offers the endings on a phone’s sheet and names the one chosen on its summary line', async () => {
+      onAScreen(A_PHONE);
+      held.endings = [REJECTED, WITHDREW];
+      writeDashboardFilter(browserStore(), allItemsFilterId('ws-work'), { ...NO_DASHBOARD_FILTER, endings: [REJECTED.id] });
+      const user = theTable(items());
+      await screen.findByRole('table');
+
+      const line = await screen.findByRole('group', { name: 'Dashboard filter summary' });
+      expect(within(line).getByText('Rejected')).toBeVisible();
+      expect(titleButtons().sort()).toEqual(['brightwave', 'northwind']);
+      // The ending is on the row itself, under its title, since the table scrolls sideways.
+      expect(within(screen.getByRole('row', { name: /northwind/ })).getAllByText('Rejected')[0]).toBeVisible();
+
+      await user.click(within(line).getByText('Edit'));
+      expect(endingChip('Rejected')).toHaveAttribute('aria-pressed', 'true');
+      expect(endingChip('Withdrew')).toHaveAttribute('aria-pressed', 'false');
     });
   });
 
