@@ -3,6 +3,7 @@ import {
   DEFAULT_ITEM_FORM_PRESENTATION,
   FIRST_DASHBOARD_NAME,
   FOLLOW_UP_DAYS,
+  REPLY_DAYS,
   FIRST_PANEL_NAME,
   NO_CONDITIONS,
   dayOf,
@@ -139,8 +140,22 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     }
     case 'wait_for_reply':
       return waitDrawn(snapshot, change.payload);
-    case 'stop_waiting':
-      return withItem(snapshot, change.payload.itemId, { waitingSince: null });
+    // The account's Follow-ups numbers, which every Workspace carries, so a Stop waiting or a wait made straight after
+    // sends the number just chosen ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+    case 'set_follow_up_days':
+      return { ...snapshot, followUpDays: change.payload.days };
+    case 'set_reply_days':
+      return { ...snapshot, replyDays: change.payload.days };
+    case 'stop_waiting': {
+      // Due the reply delay after the day it was made on, where the change carries one (issue 1952); else the date
+      // stays. Nothing moves on an Item not waiting, as the server writes nothing for one.
+      const { itemId, replyDays, issuedAt } = change.payload;
+      if (!snapshot.items.find((item) => item.id === itemId)?.waitingSince) return snapshot;
+      return withItem(snapshot, itemId, {
+        waitingSince: null,
+        ...(replyDays !== undefined && { dueDate: daysOnFrom(dayOf(new Date(issuedAt)), replyDays) }),
+      });
+    }
     case 'set_priority':
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
     case 'set_due_date':
@@ -289,6 +304,7 @@ function heldBlank(workspaceId: string): WorkspaceSnapshot {
     series: [],
     itemFormPresentation: DEFAULT_ITEM_FORM_PRESENTATION,
     followUpDays: FOLLOW_UP_DAYS,
+    replyDays: REPLY_DAYS,
     duplicates: [],
     agentRuns: [],
     generatedAt: new Date().toISOString(),
@@ -663,6 +679,8 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_started',
   'wait_for_reply',
   'stop_waiting',
+  'set_follow_up_days',
+  'set_reply_days',
   'set_priority',
   'set_due_date',
   'write_recurring_item',

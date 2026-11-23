@@ -181,7 +181,7 @@
     {
       "key": "Triage",
       "label": "Triage",
-      "browserWalks": 27,
+      "browserWalks": 28,
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -353,7 +353,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 22,
+      "browserWalks": 23,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",

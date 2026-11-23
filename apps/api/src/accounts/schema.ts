@@ -91,14 +91,21 @@ type StoredSource = (typeof STORED_SOURCES)[number];
  */
 export const DEAD_STATUS_VALUE = 'to_process';
 
+/** Why a board's Dashboard and a Dashboard's view and divider stay in the store one more release. */
+const KEPT_FOR_THE_RELEASE_BEFORE =
+  'Named by no code since "Whiteboard Panels: five columns stay behind once boards belong to Panels…" (issue 1919), but the release before still declares it, writing NULL on every insert and reading it in every bare select, so it is dropped no earlier than the release after.';
+const BOARD_DASHBOARD = `A board belonged to a Dashboard before it belonged to a whiteboard Panel. ${KEPT_FOR_THE_RELEASE_BEFORE}`;
+
 /**
  * What the store still holds and nothing uses, with why: a column name to its
  * reason, or a whole table's reason. The architecture page draws each struck
  * through, beside anything no code outside these schema files names (the
  * "Databases" section, tools/architecture); this list is for what code still
- * names, such as `status`, written on every insert. A name here the store no
- * longer has fails apps/api/tests/integration/db/schema-file.test.ts, so a
- * contract change dropping one takes it off.
+ * names, such as `status`, written on every insert, and for a column no code
+ * names that the store keeps one release so the release before can still be
+ * rolled back to. A name here the store no longer has fails
+ * apps/api/tests/integration/db/schema-file.test.ts, so a contract change
+ * dropping one takes it off.
  */
 export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<string, string>>>> = {
   items: {
@@ -111,6 +118,13 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
     format: 'Said whether a Panel of text was drawn formatted, and no live Panel of text is read.',
     read_only: 'Said whether a Panel of text was written in, and no live Panel of text is read.',
   },
+  dashboards: {
+    layout_view: `Said which of four layouts the Dashboard bar drew. ${KEPT_FOR_THE_RELEASE_BEFORE}`,
+    split_share: `Said where the divider between the Panels and the whiteboard was let go. ${KEPT_FOR_THE_RELEASE_BEFORE}`,
+  },
+  board_cards: { dashboard_id: BOARD_DASHBOARD },
+  board_boxes: { dashboard_id: BOARD_DASHBOARD },
+  board_lines: { dashboard_id: BOARD_DASHBOARD },
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',
   pinned_text_examples: 'Nothing reads or writes it since the two learning settings screens were removed.',
@@ -404,16 +418,6 @@ export const dashboards = sqliteTable(
      * had to spend two migrations on.
      */
     deletedAt: text('deleted_at'),
-    /**
-     * How the Dashboard was laid out by the four icons in its bar, and where
-     * its divider was let go ("Brainstorming: give every Dashboard a whiteboard
-     * of its own", issue 1829). **Unused**: read and written by nothing since a
-     * whiteboard is a Panel ("Whiteboard Panels: the whiteboard is a pane every
-     * Dashboard carries…", issue 1917), kept one release for a release rolled
-     * back to, then dropped. No CHECK, which no unused column needs.
-     */
-    layoutView: text('layout_view'),
-    splitShare: real('split_share'),
   },
   (t) => [
     /**
@@ -1324,8 +1328,6 @@ export const itemChildren = sqliteTable(
  *
  * - **Belongs to its Panel** (`panel_id`), so moving the Panel to another
  *   Dashboard rewrites none of its rows, and deleting it hides them.
- * - **`dashboard_id` is unused**: optional with no rule, written and read by
- *   nothing, kept one release for a release rolled back to, then dropped.
  * - **Tombstoned**: *Delete box…* stamps it, the boxes inside it and their
  *   cards with one `deleted_at`, which is how its Undo finds them again.
  * - **`parent_box_id` points at no table**: a box moved into one drawn after it
@@ -1343,7 +1345,6 @@ export const boardBoxes = sqliteTable(
     panelId: text('panel_id')
       .notNull()
       .references(() => panels.id, { onDelete: 'restrict' }),
-    dashboardId: text('dashboard_id'),
     parentBoxId: text('parent_box_id'),
     label: text('label').notNull(),
     colour: text('colour'),
@@ -1374,7 +1375,7 @@ export const boardBoxes = sqliteTable(
  * is never on a whiteboard, so a card exists only for an Item filed on a live
  * Panel or inside a live Item, and the changes that would take that away take
  * its cards off in the same transaction (`board.ts`). `x` and `y` are relative
- * to its box, else to the board. `dashboard_id` is unused, as on a box.
+ * to its box, else to the board.
  *
  * Tombstoned: taking a card off, dismissing its Item or deleting its box stamps
  * `deleted_at`, and each Undo clears it again where the Item may still be placed.
@@ -1387,7 +1388,6 @@ export const boardCards = sqliteTable(
     panelId: text('panel_id')
       .notNull()
       .references(() => panels.id, { onDelete: 'restrict' }),
-    dashboardId: text('dashboard_id'),
     itemId: text('item_id')
       .notNull()
       .references(() => items.id, { onDelete: 'restrict' }),
@@ -1548,9 +1548,8 @@ export const itemLinks = sqliteTable(
  * A free line on one whiteboard Panel (*Draw line*, "Brainstorming: the
  * whiteboard can't show how Items connect", issue 1831): two points on the
  * board itself and an optional label, empty for none. It belongs to that
- * Panel's board alone (`panel_id`, issue 1917) and joins nothing; `dashboard_id`
- * is unused, as on a box. Tombstoned: *Remove line* stamps
- * `deleted_at`, and its Undo clears it.
+ * Panel's board alone (`panel_id`, issue 1917) and joins nothing. Tombstoned:
+ * *Remove line* stamps `deleted_at`, and its Undo clears it.
  */
 export const boardLines = sqliteTable(
   'board_lines',
@@ -1560,7 +1559,6 @@ export const boardLines = sqliteTable(
     panelId: text('panel_id')
       .notNull()
       .references(() => panels.id, { onDelete: 'restrict' }),
-    dashboardId: text('dashboard_id'),
     x1: real('x1').notNull(),
     y1: real('y1').notNull(),
     x2: real('x2').notNull(),
@@ -1938,8 +1936,19 @@ export const accountFollowUps = sqliteTable(
   {
     tenantId: text('tenant_id').primaryKey(),
     days: integer('days').notNull(),
+    /**
+     * How many days after today *Stop waiting* and their reply in a followed
+     * conversation make an Item due ("Waiting for reply: ending a wait… leaves
+     * the wrong due date", issue 1952), 0 to 365; null until chosen, which
+     * `getReplyDays` (`repo.ts`) reads as `REPLY_DAYS`, 1. A row made by setting
+     * only this is written with `days` at 3, what it would read as anyway.
+     */
+    replyDays: integer('reply_days'),
   },
-  (t) => [check('account_follow_ups_days_is_in_range', sql.raw('days BETWEEN 1 AND 365'))],
+  (t) => [
+    check('account_follow_ups_days_is_in_range', sql.raw('days BETWEEN 1 AND 365')),
+    check('account_follow_ups_reply_days_is_in_range', sql.raw('reply_days IS NULL OR reply_days BETWEEN 0 AND 365')),
+  ],
 );
 
 /**

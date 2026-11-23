@@ -69,7 +69,7 @@ export function watchWorkspaceReads(client: QueryClient): void {
     const begunAt = readsBegunAt.get(scope ?? '');
     if (begunAt !== undefined) {
       // The list holds no stamp, so only when its read began covers a change.
-      changes.readLanded(scope, begunAt, (event.query.state.data as WorkspaceSnapshot | undefined)?.upTo);
+      changes.readLanded(scope, begunAt, (event.query.state.data as WorkspaceSnapshot | undefined)?.upTo, kind === 'snapshot');
     }
   });
 }

@@ -50,9 +50,9 @@ The sort is **kept on the Panel**, the same on every device, and **Manual is hav
 
 **A Panel of items or a Filter panel has stages: named steps inside In progress, between To do and Done.** *Stages* in Panel settings offers:
 
-- **None — one In progress column**, where every Panel starts.
-- **Its own stages**, a list between fixed *To do* and *Done*: *+ Add step* adds one, a name is changed in place (Enter goes on to the next, or adds one after the last), × deletes one, and the handle drags one into order (or moves it with the arrow keys).
-- **Same as [Panel ▾]**, offering the Workspace's other Panels with stages.
+- **None — one In progress column**, where every Panel starts, drawn as three locked rows under it: *To do*, *In progress* and *Done*.
+- **Its own stages**, a list whose *Steps* column is drawn between *To do* as its first row and *Done* as its last, each in a stage's box with a lock for a handle and no name box or ×, so neither can be renamed, moved, deleted or dropped onto, and a step never passes them: *+ Add step* adds one, a name is changed in place (Enter goes on to the next, or adds one after the last), × deletes one, and the handle drags one into order (or moves it with the arrow keys).
+- **Same as [Panel ▾]**, offering the Workspace's other Panels with stages and showing its list the same way, locked rows included.
 
 **A list also holds Endings, kinds of Done**, shown beside *Steps* (one above the other on a phone), each with its own add button (*+ Add step*, *+ Add ending*). They follow the steps' rules: shared by Panels using one list, a renamed ending keeps its identity, one left out of a save stays marked deleted, at most 20 of at most 40 characters, and no two of one name. A list needs no ending. Nothing asks for an ending yet.
 

@@ -177,7 +177,7 @@ describe('Triage', () => {
     });
   });
 
-  describe('Stop waiting ends the wait and changes nothing else', () => {
+  describe('Stop waiting ends the wait and keeps the status, and moves the due date only where it says how far', () => {
     const stop = (itemId: string, extra: Record<string, unknown> = {}) =>
       post('stop_waiting', { issuedAt: '2082-10-23T09:00:00.000Z', itemId, ...extra });
 
@@ -192,6 +192,50 @@ describe('Triage', () => {
       const item = await theItem(itemId);
       expect(item).toMatchObject({ waitingSince: null, startedAt: '2082-10-21T09:00:00.000Z', dueDate: '2082-10-25' });
       expect(itemStatus(item!)).toBe('in_progress');
+    });
+
+    // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952). The date itself is L1 (`items.test.ts`).
+    it('makes the Item due the days it says from today on the device’s calendar, keeping In progress', async () => {
+      const itemId = await anItem();
+      await post('set_started', { issuedAt: '2082-10-21T09:00:00.000Z', itemId, started: true });
+      await wait(itemId, 3);
+
+      const response = await stop(itemId, { replyDays: 2, timeZone: ZONE });
+
+      expect(response.status).toBe(200);
+      const item = await theItem(itemId);
+      expect(item).toMatchObject({ waitingSince: null, dueDate: '2082-10-25' });
+      expect(itemStatus(item!)).toBe('in_progress');
+    });
+
+    it.each([
+      { situation: 'the days without the time zone', extra: { replyDays: 2 } },
+      { situation: 'the time zone without the days', extra: { timeZone: ZONE } },
+      { situation: 'days outside 0 to 365', extra: { replyDays: 366, timeZone: ZONE } },
+    ])('refuses $situation and writes nothing', async ({ extra }) => {
+      const itemId = await anItem();
+      await wait(itemId, 3);
+      const before = await storedRow(itemId);
+
+      const response = await stop(itemId, extra);
+
+      expect(response.status).toBe(400);
+      expect(await storedRow(itemId)).toEqual(before);
+    });
+
+    it.each([
+      { situation: 'a finished Item', end: { name: 'set_done' as const, extra: { done: true } } },
+      { situation: 'a dismissed Item', end: { name: 'set_dismissed' as const, extra: { dismissed: true } } },
+    ])('refuses $situation and writes nothing', async ({ end }) => {
+      const itemId = await anItem();
+      await wait(itemId, 3);
+      await post(end.name, { issuedAt: '2082-10-22T11:00:00.000Z', itemId, ...end.extra });
+      const before = await storedRow(itemId);
+
+      const response = await stop(itemId, { replyDays: 1, timeZone: ZONE });
+
+      expect(response.status).toBe(404);
+      expect(await storedRow(itemId)).toEqual(before);
     });
 
     it('writes nothing for an Item not waiting, and sent twice is one change', async () => {

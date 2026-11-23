@@ -14,6 +14,7 @@ import {
   setPanelFilterSchema,
   setPanelSettingsSchema,
   setPanelSortSchema,
+  setReplyDaysSchema,
 } from '../../src/commands.js';
 
 describe('Capture', () => {
@@ -529,6 +530,24 @@ describe('Panels', () => {
       },
     ])('accepts $situation', ({ put }) => {
       expect(putInsideSchema.safeParse(put).success).toBe(true);
+    });
+  });
+});
+
+// "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+describe('Settings', () => {
+  describe('the days to answer a reply are a whole number from 0 to 365', () => {
+    const base = { commandId: uuidv7(), issuedAt: '2026-11-23T10:00:00.000Z', workspaceId: 'account' };
+
+    it.each([
+      { situation: '0, today', days: 0, accepted: true },
+      { situation: '365', days: 365, accepted: true },
+      { situation: '-1', days: -1, accepted: false },
+      { situation: '366', days: 366, accepted: false },
+      { situation: 'part of a day', days: 1.5, accepted: false },
+      { situation: 'nothing', days: undefined, accepted: false },
+    ])('is $accepted for $situation', ({ days, accepted }) => {
+      expect(setReplyDaysSchema.safeParse({ ...base, days }).success).toBe(accepted);
     });
   });
 });

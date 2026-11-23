@@ -330,6 +330,7 @@ describe('Offline', () => {
       series: [],
       itemFormPresentation: 'centered' as const,
       followUpDays: 3,
+      replyDays: 1,
       duplicates: [],
       filings: [],
       agentRuns: [],

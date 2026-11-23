@@ -78,6 +78,8 @@ const READING = aPanel('reading', 'To read');
 interface World {
   items: Item[];
   filings: Filing[];
+  /** The days to answer a reply the account chose (issue 1952); 1 where absent. */
+  replyDays?: number;
   inbox?: Item[];
   runs?: AgentRun[];
   /** Each Panel's stage list, by Panel id, and the lists themselves (issue 1895). */
@@ -105,6 +107,7 @@ function snapshotOf(now: World): WorkspaceSnapshot {
     attachments: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: now.replyDays ?? 1,
     duplicates: [],
     filings: now.filings,
     agentRuns: now.runs ?? [],
@@ -236,7 +239,7 @@ describe('Selection', () => {
       }
     });
 
-    it('reads the status the picked Items share, whatever their waits, and offers Stop waiting only where one waits', async () => {
+    it('reads the status the picked Items share, whatever their waits, and offers statuses alone under it', async () => {
       const waiting = { waitingSince: '2026-08-31T08:00:00.000Z' };
       const user = show({ ...TWO_PANELS, items: [{ ...BART, ...waiting }, { ...RENEW, ...waiting }, CHASE] });
       await tick(user, BART.title);
@@ -245,7 +248,27 @@ describe('Selection', () => {
       await openField(user, 'Status');
 
       expect(screen.getByRole('menuitem', { name: /^Status/ })).toHaveTextContent('To do');
-      expect(screen.getByRole('menuitem', { name: 'Stop waiting' })).toBeVisible();
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual(['To do', 'In progress', 'Done']);
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
+    });
+
+    it('offers Stop waiting as an entry of its own, beside the fields, while a picked Item waits', async () => {
+      const waiting = { waitingSince: '2026-08-31T08:00:00.000Z' };
+      const user = show({ ...TWO_PANELS, items: [{ ...BART, ...waiting }, { ...RENEW, ...waiting }, CHASE] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+
+      expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent?.split(' ')[0])).toEqual([
+        'Priority',
+        'Due',
+        'Status',
+        'Stop',
+        'End',
+        'Combine…',
+        'Add',
+      ]);
     });
 
     it('offers no Stop waiting where none of the picked Items waits', async () => {
@@ -253,27 +276,32 @@ describe('Selection', () => {
       await tick(user, BART.title);
       await tick(user, RENEW.title);
 
-      await openField(user, 'Status');
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
 
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toBeVisible();
       expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
     });
   });
 
   describe('Stop waiting ends the wait on the picked Items that have one, and only those', () => {
-    it('sends one stop for each waiting Item, keeps the selection, and leaves the status alone', async () => {
+    it('sends one stop for each waiting Item, with the reply delay and the device’s zone, keeps the selection, and leaves the status alone', async () => {
       const waiting = { waitingSince: '2026-08-31T08:00:00.000Z' };
-      const user = show({ ...TWO_PANELS, items: [{ ...BART, ...waiting }, RENEW, { ...CHASE, ...waiting, startedAt: '2026-08-30T08:00:00.000Z' }] });
+      const user = show({ ...TWO_PANELS, replyDays: 2, items: [{ ...BART, ...waiting }, RENEW, { ...CHASE, ...waiting, startedAt: '2026-08-30T08:00:00.000Z' }] });
       await tick(user, BART.title);
       await tick(user, RENEW.title);
       await tick(user, CHASE.title);
 
-      await openField(user, 'Status');
-      await user.click(screen.getByRole('menuitem', { name: 'Stop waiting' }));
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }));
 
       await waitFor(() => expect(sent).toHaveLength(2));
       expect(sent.map((c) => [c.name, (c.payload as { itemId: string }).itemId])).toEqual([
         ['stop_waiting', BART.id],
         ['stop_waiting', CHASE.id],
+      ]);
+      expect(sent.map((c) => c.payload)).toEqual([
+        expect.objectContaining({ replyDays: 2, timeZone: expect.any(String) }),
+        expect.objectContaining({ replyDays: 2, timeZone: expect.any(String) }),
       ]);
     });
   });

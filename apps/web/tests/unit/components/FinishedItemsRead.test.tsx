@@ -152,6 +152,7 @@ function theWorkspace(): WorkspaceSnapshot {
     attachments: [],
     itemFormPresentation: presentation,
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: [],
     agentRuns: [],

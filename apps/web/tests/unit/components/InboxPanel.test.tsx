@@ -62,6 +62,7 @@ vi.mock('../../../src/api/queries', () => ({
         series: [],
     itemFormPresentation: held.presentation,
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
         filings: held.filings,
         agentRuns: [],

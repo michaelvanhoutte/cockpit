@@ -104,6 +104,7 @@ const snapshot: WorkspaceSnapshot = {
   series: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
   filings: [],
   agentRuns: [],

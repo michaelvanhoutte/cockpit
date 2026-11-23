@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import { panelKindSchema, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { FOLLOW_UP_DAYS, panelKindSchema, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
@@ -63,6 +63,7 @@ import {
   getPanel,
   getSeries,
   getFollowUpDays,
+  getReplyDays,
   getSourceAccount,
   givenDueDateOf,
   getWorkspace,
@@ -1171,7 +1172,8 @@ function turnApplied(
   if (item.completedAt !== null || item.deletedAt !== null) return null;
   // Your message on a conversation nobody else is on is a note (issue 1760).
   const counted = turnCountsAs(by, othersOnIt);
-  const dueDate = turnDueDate(counted, issuedAt, recentCapturedTimeZones(db, tenantId), getFollowUpDays(db, tenantId));
+  const delays = { followUpDays: getFollowUpDays(db, tenantId), replyDays: getReplyDays(db, tenantId) };
+  const dueDate = turnDueDate(counted, issuedAt, recentCapturedTimeZones(db, tenantId), delays);
   return applyConversationTurn(item, { by: counted, recordedAt: issuedAt }, dueDate);
 }
 
@@ -2987,6 +2989,21 @@ export function runCommand<N extends CommandName>(
       });
       break;
     }
+    case 'set_reply_days': {
+      const cmd = payload as CommandPayload<'set_reply_days'>;
+      // Every Workspace's snapshot carries it, as the Follow-ups number above.
+      everyWorkspaceSees(commandRow);
+      db.transaction((tx) => {
+        // A row made by this alone takes the wait's own default, which it would
+        // read as anyway (issue 1952); only the reply delay moves, and no due date.
+        tx.insert(accountFollowUps)
+          .values({ tenantId, days: FOLLOW_UP_DAYS, replyDays: cmd.days })
+          .onConflictDoUpdate({ target: accountFollowUps.tenantId, set: { replyDays: cmd.days } })
+          .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
     case 'set_email_address': {
       const cmd = payload as CommandPayload<'set_email_address'>;
       // Every Workspace's snapshot carries it, as the Follow-ups number above.
@@ -3461,7 +3478,7 @@ export function runCommand<N extends CommandName>(
       break;
     }
     case 'stop_waiting': {
-      // The wait ends and nothing else changes ("Board view: setting an Item
+      // The wait ends and the status stays ("Board view: setting an Item
       // waiting takes it out of In progress", issue 1893). Refused on a finished
       // or dismissed Item as `wait_for_reply` is: the wait is out of sight
       // behind Done, and Done's undo brings it back.
