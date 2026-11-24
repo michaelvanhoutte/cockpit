@@ -92,7 +92,8 @@ export function useClosedRows(workspaceId: string, panelId: string, open: readon
       setMore((now) => ({ ...now, [ending]: 'reading' }));
       try {
         const next = await fetchClosedItems(workspaceId, panelId, ending, { completedAt: last.completedAt, id: last.id });
-        client.setQueryData<{ pages: ClosedItems[] }>(key, (now) => ({ pages: [...(now?.pages ?? held.pages), next] }));
+        // The pages were read again while this one was on its way: its place in them is unknown, so it is dropped and asked for once more.
+        if (client.getQueryData(key) === held) client.setQueryData<{ pages: ClosedItems[] }>(key, { pages: [...held.pages, next] });
         setMore(({ [ending]: _read, ...rest }) => rest);
       } catch {
         setMore((now) => ({ ...now, [ending]: 'failed' }));

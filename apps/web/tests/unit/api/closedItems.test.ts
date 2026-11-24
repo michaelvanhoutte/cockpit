@@ -33,3 +33,51 @@ describe('Panels', () => {
     watching();
   });
 });
+
+describe('Panels', () => {
+  it("reads a Closed row's pages again for an announced change and for a stream that opened after a newer one", async () => {
+    const { readForAnnouncement, readWhereBehind } = await import('../../../src/api/snapshotReads');
+    const client = new QueryClient();
+    const query = closedRowQuery('ws', 'panel', 'rejected');
+    fetchClosedItems.mockResolvedValue({ ...page([item('b', '2026-10-02T00:00:00.000Z')], false), upTo: '2026-11-01T00:00:00.000Z' });
+    const watching = new QueryObserver(client, query).subscribe(() => {});
+    await vi.waitFor(() => expect(client.getQueryData(query.queryKey)).toBeDefined());
+
+    fetchClosedItems.mockClear();
+    readForAnnouncement(client, { type: 'snapshot_invalidated', workspaceId: 'ws', at: '2026-11-02T00:00:00.000Z' });
+    await vi.waitFor(() => expect(fetchClosedItems).toHaveBeenCalledTimes(1));
+
+    fetchClosedItems.mockClear();
+    readWhereBehind(client, '2026-11-05T00:00:00.000Z');
+    await vi.waitFor(() => expect(fetchClosedItems).toHaveBeenCalled());
+    watching();
+  });
+
+  it('drops a page read after the row was read again, which no longer says where that page belongs', async () => {
+    const { useClosedRows } = await import('../../../src/api/closedItems');
+    const { renderHook, act, waitFor } = await import('@testing-library/react');
+    const { createElement } = await import('react');
+    const { QueryClientProvider } = await import('@tanstack/react-query');
+    const client = new QueryClient();
+    const key = closedRowQuery('ws', 'panel', 'rejected').queryKey;
+    fetchClosedItems.mockResolvedValueOnce(page([item('b', '2026-10-02T00:00:00.000Z')], true));
+    const { result } = renderHook(() => useClosedRows('ws', 'panel', ['rejected']), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    });
+    await waitFor(() => expect(result.current.rows.get('rejected')?.more).toBe(true));
+    let land!: (read: ClosedItems) => void;
+    fetchClosedItems.mockReturnValueOnce(new Promise<ClosedItems>((resolve) => (land = resolve)));
+
+    let reading!: Promise<void>;
+    act(() => {
+      reading = result.current.readMore('rejected');
+    });
+    client.setQueryData(key, { pages: [page([item('c', '2026-10-03T00:00:00.000Z')], true)] });
+    await act(async () => {
+      land(page([item('a', '2026-10-01T00:00:00.000Z')], false));
+      await reading;
+    });
+
+    expect((client.getQueryData(key) as { pages: ClosedItems[] }).pages).toHaveLength(1);
+  });
+});

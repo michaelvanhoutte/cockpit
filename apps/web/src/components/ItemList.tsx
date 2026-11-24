@@ -428,7 +428,7 @@ export function ItemList({
   useShowing(scope, shownIds, hidden);
   useHeldTo(onDashboard || heldBy ? null : scope);
 
-  const filingSeveral = useFilingSeveral({ workspaceId, openDashboardId, scope, picked });
+  const filingSeveral = useFilingSeveral({ workspaceId, openDashboardId, scope, picked, alsoFiled: beyond.filings });
   const addingAsChild = useAddingAsChild(workspaceId, heldBy ? undefined : stopSelecting, {
     panelId,
     heldBy: heldBy?.id ?? null,
@@ -839,7 +839,7 @@ export function ItemList({
   const add = (item: Item, panelId: string, atAmongDrawn: number) => {
     // Adding it where it already is changes nothing — and the undo would take
     // it off a panel it was legitimately on, which is worse than doing nothing.
-    if ((data?.filings ?? []).some((f) => f.itemId === item.id && f.panelId === panelId)) {
+    if ([...(data?.filings ?? []), ...beyond.filings].some((f) => f.itemId === item.id && f.panelId === panelId)) {
       setAdding(null);
       setAsking(null);
       return;

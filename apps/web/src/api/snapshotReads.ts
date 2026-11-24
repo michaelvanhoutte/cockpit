@@ -30,6 +30,10 @@ import { changes } from './changes';
  *    terms: at once where *All items* is on screen, and otherwise only marked out
  *    of date, to be read on its next opening. A Workspace whose finished Items
  *    were never fetched has nothing to read.
+ * 6. **The pages of a board's Closed rows are read beside it** ("Endings: the
+ *    board's Done column forgets closings after a day", issue 1958), on the same
+ *    terms: each row asked for is read again, as many pages as it held, and stamped
+ *    by its first page.
  *
  * Every uncertainty reads, as the app did before: an announcement or answer
  * without a stamp (an older Worker) is never skipped.
@@ -70,6 +74,12 @@ function readWhatIsOwed(): void {
 /** The reads a Workspace has, each kept under its Workspace's id: its snapshot and, once fetched, its finished Items and the pages of a board's Closed rows. */
 const READS_OF_A_WORKSPACE = ['snapshot', 'finishedItems', 'closedItems'] as const;
 
+/** The newest change a read is built on: a Closed row's is that of its first page, which was read last. */
+function stampOf(data: unknown): string {
+  const read = data as { upTo?: string; pages?: { upTo?: string }[] } | undefined;
+  return read?.upTo ?? read?.pages?.[0]?.upTo ?? '';
+}
+
 /**
  * Reads the snapshots under `key`, and the finished Items beside them, never in
  * place of a read in flight: that is left to land, and followed by one more
@@ -101,7 +111,7 @@ function read(client: QueryClient, workspaceId: string, upTo: string, marked: bo
       start();
       if (flying) {
         const andOneMore = () => {
-          if (upTo > ((query.state.data as { upTo?: string } | undefined)?.upTo ?? '')) start();
+          if (upTo > stampOf(query.state.data)) start();
         };
         void query.promise?.then(andOneMore, andOneMore);
       }
@@ -150,11 +160,9 @@ export function readForAnnouncement(client: QueryClient, event: Exclude<ServerEv
  */
 export function readWhereBehind(client: QueryClient, upTo: string): void {
   const behind = new Set<string>();
-  // The pages of a Closed row carry no stamp: they are read beside the Workspace's, not behind it.
   for (const kind of READS_OF_A_WORKSPACE) {
-    if (kind === 'closedItems') continue;
     for (const query of client.getQueryCache().findAll({ queryKey: [kind] })) {
-      if (((query.state.data as { upTo?: string } | undefined)?.upTo ?? '') < upTo) behind.add(String(query.queryKey[1]));
+      if (stampOf(query.state.data) < upTo) behind.add(String(query.queryKey[1]));
     }
   }
   for (const workspaceId of behind) readForAnnouncement(client, { type: 'snapshot_invalidated', workspaceId, at: upTo });
