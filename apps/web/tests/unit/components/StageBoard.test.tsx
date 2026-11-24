@@ -35,7 +35,21 @@ const held = vi.hoisted(() => ({
   answer: null as Promise<unknown> | null,
   /** What the measured width of the board is, where a test has one to say. */
   width: null as number | null,
+  /** The Endings of the list the board's Panel uses, and what the Workspace's read counts of its older closings. */
+  endings: [] as { id: string; name: string; deleted: boolean }[],
+  closedCounts: [] as { panelId: string; endingId: string | null; count: number }[],
+  /** What an ending row's read answers: a page for the ending asked about, or a refusal. */
+  page: vi.fn((_ending: string, _before: { completedAt: string; id: string } | null): Promise<unknown> => Promise.reject(new Error('no page'))),
 }));
+
+vi.mock('../../../src/api/client', async () => {
+  const actual = await vi.importActual<typeof import('../../../src/api/client')>('../../../src/api/client');
+  return {
+    ...actual,
+    fetchClosedItems: (_workspaceId: string, _panelId: string, ending: string, before: { completedAt: string; id: string } | null) =>
+      held.page(ending, before),
+  };
+});
 
 vi.mock('@tanstack/react-router', async () => ({
   ...(await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router')),
@@ -67,8 +81,10 @@ vi.mock('../../../src/api/queries', async () => {
             { id: 'applied', name: 'Applied', deleted: false },
             { id: 'interview', name: 'Interview', deleted: false },
           ],
+          endings: held.endings,
         },
       ],
+      closedCounts: held.closedCounts,
       agentRuns: held.runs,
       generatedAt: '2026-11-22T09:00:00.000Z',
     }) as unknown as WorkspaceSnapshot;
@@ -232,6 +248,10 @@ beforeEach(() => {
   }));
   localStorage.clear();
   held.runs = [];
+  held.endings = [];
+  held.closedCounts = [];
+  held.page.mockReset();
+  held.page.mockImplementation(() => Promise.reject(new Error('no page')));
   // The board's own clock, so what was finished "in the last day" is the same on every run.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-22T09:00:00.000Z'));
@@ -1149,3 +1169,167 @@ describe('Panels', () => {
 
 const tabsShown = () => screen.queryAllByRole('tab');
 const regionShown = (name: string) => screen.queryByRole('region', { name }) !== null;
+
+describe('Panels', () => {
+  describe('a board whose Panel has endings draws one Closed column and moves cards in and out of it', () => {
+    const REJECTED = { id: 'rejected', name: 'Rejected', deleted: false };
+    const WITHDREW = { id: 'withdrew', name: 'Withdrew', deleted: false };
+    const NOT_A_FIT = { id: 'notafit', name: 'Not a fit', deleted: false };
+    const closedAt = (id: string, title: string, endingId: string | null, completedAt: string, over: Partial<Item> = {}) =>
+      anItem(id, title, { completedAt, endingId, stageId: 'interview', startedAt: '2026-11-01T09:00:00.000Z', ...over });
+    const page = (items: Item[], more: boolean) => ({ items, filings: [], attachments: [], more });
+    const BRIGHTWAVE = closedAt('brightwave', 'Brightwave', 'rejected', '2026-11-22T08:00:00.000Z');
+    const HOUR = '2026-11-22T07:30:00.000Z';
+
+    async function showClosed(over: { finished?: Item[]; gathered?: boolean; panel?: Panel; closedCounts?: typeof held.closedCounts; oneColumn?: boolean } = {}) {
+      held.endings = [REJECTED, WITHDREW, NOT_A_FIT];
+      held.closedCounts = over.closedCounts ?? [];
+      return showBoard({ ...over, finished: over.finished ?? [], items: [NORTHWIND, ACME, ...(over.finished ?? [])] });
+    }
+    const closedColumn = () => column('Closed');
+    const row = (key: string) => closedColumn().querySelector<HTMLElement>(`[data-column="${key}"]`)!;
+    const rowButton = (name: string) => within(closedColumn()).getByRole('button', { name: new RegExp(`^${name}\\b`) });
+    /** Picks a card up and lets it go on an element: a row of the Closed column, where `drag` takes a column's name. */
+    async function dragOnto(title: string, target: HTMLElement) {
+      const carried = dataTransfer();
+      fireEvent.dragStart(rowOf(title), { dataTransfer: carried });
+      fireEvent.dragOver(target, { dataTransfer: carried, clientY: 1 });
+      fireEvent.drop(target, { dataTransfer: carried, clientY: 1 });
+      fireEvent.dragEnd(rowOf(title), { dataTransfer: carried });
+      await act(async () => {});
+    }
+    const sentWith = () => sent().map(({ name, payload }) => ({ name, ...Object.fromEntries(Object.entries(payload).filter(([key]) => ['started', 'stageId', 'done', 'endingId'].includes(key))) }));
+
+    it('has the steps and then one Closed column, with no Done column', async () => {
+      await showClosed();
+
+      expect(['To do', 'Applied', 'Interview', 'Closed'].every(regionShown)).toBe(true);
+      expect(regionShown('Done')).toBe(false);
+    });
+
+    it('lists Done and then each ending, with the closings the Workspace counts beyond the last day and those held', async () => {
+      await showClosed({
+        finished: [BRIGHTWAVE, closedAt('b2', 'Kestrel', 'rejected', HOUR), closedAt('b3', 'Arcadia', 'rejected', HOUR)],
+        closedCounts: [
+          { panelId: 'jobs-panel', endingId: 'rejected', count: 9 },
+          { panelId: 'jobs-panel', endingId: 'withdrew', count: 2 },
+        ],
+      });
+
+      const labels = within(closedColumn()).getAllByRole('button').map((button) => button.textContent!.replace(/[▸▾]/, ''));
+      expect(labels).toEqual(['Done 0', 'Rejected 12', 'Withdrew 2', 'Not a fit 0']);
+      expect(within(closedColumn()).getByRole('heading', { name: 'Closed' }).nextSibling?.textContent).toBe('14');
+    });
+
+    it('keeps a Panel without endings with its Done column', async () => {
+      await showBoard({ finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
+
+      expect(within(column('Done')).getByText('Litware')).toBeTruthy();
+      expect(regionShown('Closed')).toBe(false);
+    });
+
+    it('opens an ending to the closings the tab holds, and more than one at once', async () => {
+      await showClosed({ finished: [BRIGHTWAVE, closedAt('wingtip', 'Wingtip Toys', 'notafit', HOUR)] });
+
+      await userEvent.click(rowButton('Rejected'));
+      await userEvent.click(rowButton('Not a fit'));
+
+      expect(within(row('ending:rejected')).getByText('Brightwave')).toBeTruthy();
+      expect(within(row('ending:notafit')).getByText('Wingtip Toys')).toBeTruthy();
+      expect(rowButton('Rejected').getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('reads the rest of an ending newest first, 25 at a time, and says how many are left', async () => {
+      const older = (n: number) => closedAt(`old-${n}`, `Old ${n}`, 'rejected', `2026-11-${String(20 - n).padStart(2, '0')}T08:00:00.000Z`);
+      const first = Array.from({ length: 25 }, (_, n) => older(n));
+      held.page.mockResolvedValueOnce(page([BRIGHTWAVE, ...first.slice(0, 24)], true)).mockResolvedValueOnce(page([first[24]!, older(25)], false));
+      await showClosed({ finished: [BRIGHTWAVE], closedCounts: [{ panelId: 'jobs-panel', endingId: 'rejected', count: 26 }] });
+
+      await userEvent.click(rowButton('Rejected'));
+      const more = await within(row('ending:rejected')).findByRole('button', { name: '+ 2 more' });
+      expect(held.page).toHaveBeenCalledWith('rejected', null);
+      await userEvent.click(more);
+
+      await within(row('ending:rejected')).findByText('Old 25');
+      expect(held.page).toHaveBeenLastCalledWith('rejected', { completedAt: first[23]!.completedAt, id: first[23]!.id });
+      expect(within(row('ending:rejected')).queryByRole('button', { name: /more/ })).toBeNull();
+    });
+
+    it('says an ending could not be read, with Try again, and leaves the rest of the board working', async () => {
+      held.page.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(page([closedAt('old', 'Old one', 'rejected', '2026-11-10T08:00:00.000Z')], false));
+      await showClosed({ closedCounts: [{ panelId: 'jobs-panel', endingId: 'rejected', count: 1 }] });
+
+      await userEvent.click(rowButton('Rejected'));
+      const alert = await within(row('ending:rejected')).findByRole('alert');
+      expect(alert.textContent).toMatch(/could not be read/);
+      await drag('Northwind', 'Interview');
+      expect(sentWith()).toEqual([{ name: 'set_started', started: true, stageId: 'interview' }]);
+      await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+
+      expect(await within(row('ending:rejected')).findByText('Old one')).toBeTruthy();
+    });
+
+    it('closes a card dropped on an ending with that ending, and a card dropped on Done closes plain', async () => {
+      await showClosed();
+
+      await dragOnto('Acme', row('ending:withdrew'));
+      expect(sentWith()).toEqual([{ name: 'set_done', done: true, endingId: 'withdrew' }]);
+      held.send.mockClear();
+      await dragOnto('Northwind', row('done'));
+
+      expect(sentWith()).toEqual([{ name: 'set_done', done: true }]);
+    });
+
+    it('reopens a closed card dropped back on a step, which takes the ending off', async () => {
+      await showClosed({ finished: [BRIGHTWAVE] });
+      await userEvent.click(rowButton('Rejected'));
+
+      await drag('Brightwave', 'Applied');
+
+      expect(sentWith()).toEqual([{ name: 'set_done', done: false }, { name: 'set_started', started: true, stageId: 'applied' }]);
+    });
+
+    it('changes only the ending of a closed card dropped on another ending', async () => {
+      await showClosed({ finished: [BRIGHTWAVE] });
+      await userEvent.click(rowButton('Rejected'));
+
+      await dragOnto('Brightwave', row('ending:withdrew'));
+
+      expect(sentWith()).toEqual([{ name: 'set_done', done: true, endingId: 'withdrew' }]);
+    });
+
+    it('draws a closed card with where it ended and when, newest first', async () => {
+      await showClosed({ finished: [closedAt('older', 'Older', 'rejected', HOUR), BRIGHTWAVE] });
+
+      await userEvent.click(rowButton('Rejected'));
+
+      const titles = [...row('ending:rejected').querySelectorAll('[data-card]')].map((card) => card.textContent);
+      expect(titles[0]).toMatch(/Brightwave/);
+      expect(titles[0]).toMatch(/Rejected · from Interview · (22 Nov|Nov 22)/);
+      expect(titles[1]).toMatch(/Older/);
+    });
+
+    it('is a Closed tab after the steps’ tabs on a phone, listing the endings', async () => {
+      screenOf(390);
+      await showClosed({ oneColumn: true, finished: [BRIGHTWAVE], closedCounts: [{ panelId: 'jobs-panel', endingId: 'rejected', count: 4 }] });
+
+      expect(tabsShown().map((tab) => tab.textContent!.replace(/\d+$/, ''))).toEqual(['To do', 'Applied', 'Interview', 'Closed']);
+      await userEvent.click(screen.getByRole('tab', { name: /^Closed/ }));
+
+      expect(screen.getByRole('button', { name: /^Rejected/ }).textContent).toMatch(/5/);
+      expect(screen.getByRole('button', { name: /^Withdrew/ })).toBeTruthy();
+    });
+
+    it('is Closed today on a Filter panel, with the last day’s closings under their ending and no history', async () => {
+      held.endings = [REJECTED, WITHDREW];
+      held.closedCounts = [{ panelId: 'jobs-panel', endingId: 'rejected', count: 9 }];
+      await showBoard({ gathered: true, finished: [BRIGHTWAVE, closedAt('b2', 'Marlow', 'withdrew', HOUR), closedAt('b3', 'Plain', null, HOUR)] });
+
+      const today = column('Closed today');
+      expect(today.querySelectorAll('[data-closed] > [data-column] > button')).toHaveLength(0);
+      const groups = [...today.querySelectorAll('h5')].map((heading) => heading.textContent);
+      expect(groups).toEqual(['Done 1', 'Rejected 1', 'Withdrew 1']);
+      expect(within(today).getByText('Brightwave')).toBeTruthy();
+    });
+  });
+});

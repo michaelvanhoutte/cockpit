@@ -26,6 +26,14 @@ import { seriesSchema } from '../domain/series.js';
 import type { Whiteboards } from '../domain/board.js';
 import type { StageList } from '../domain/stages.js';
 
+/** How many Items a Panel has closed with one ending (null for none) older than the Workspace's read carries. */
+export const closedCountSchema = z.object({
+  panelId: z.string(),
+  endingId: z.string().nullable(),
+  count: z.number().int().positive(),
+});
+export type ClosedCount = z.infer<typeof closedCountSchema>;
+
 /**
  * The read model (architecture.md, "The read model: persisted snapshot,
  * revalidate, push"; §4.4, "packages/shared: schema and command rationale",
@@ -49,6 +57,13 @@ export const workspaceSnapshotSchema = z.object({
    * send it carried every finished Item, and leaves none out.
    */
   finishedItemsLeftOut: z.number().int().nonnegative().optional(),
+  /**
+   * How many Items each board Panel with endings has closed that `items` leaves out ("Endings: the board's Done column
+   * forgets closings after a day", issue 1958): one row per Panel and ending, null for *Done*, an ending with none
+   * absent. What the board's *Closed* column adds the last day's Items it already holds to. Optional: a copy saved by a
+   * release that did not send it counts none.
+   */
+  closedCounts: z.array(closedCountSchema).optional(),
   /** The workspace's dashboards, oldest first ("Add and switch dashboards", issue 32; architecture.md §4.4). */
   dashboards: z.array(dashboardSchema),
   /** Every panel of every dashboard of this workspace ("Panels on a dashboard, with per-screen-size layouts", issue 33; architecture.md §4.4). */
@@ -251,6 +266,19 @@ export const finishedItemsSchema = z.object({
   upTo: z.iso.datetime().optional(),
 });
 export type FinishedItems = z.infer<typeof finishedItemsSchema>;
+
+/** How many closings an ending row reads at a time. */
+export const CLOSED_PAGE_SIZE = 25;
+
+/**
+ * A page of what one Panel has closed with one ending, newest first ("Endings: the board's Done column forgets closings
+ * after a day", issue 1958): the Items with where each is filed and its files, as `finishedItemsSchema` carries them, and
+ * whether an older page follows. The next page is asked for from the last Item's finish time and id.
+ */
+export const closedItemsSchema = finishedItemsSchema.extend({
+  more: z.boolean(),
+});
+export type ClosedItems = z.infer<typeof closedItemsSchema>;
 
 export const workspaceListSchema = z.object({
   workspaces: z.array(workspaceSchema),

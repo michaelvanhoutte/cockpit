@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   DONE_COLUMN_MS,
   boardColumns,
+  endingOfPick,
   finishedRows,
+  isFiltering,
   itemLabel,
   itemStatus,
   orderAfterColumnDrop,
@@ -12,8 +15,10 @@ import {
   uuidv7,
 } from '@cockpit/shared';
 import type { BoardColumn, Item, Panel, PanelContents, StageGroup, StatusPick, StatusState } from '@cockpit/shared';
-import { useLatestSnapshot, useSendCommand, whyNotDone } from '../api/queries';
-import { useSnapshot } from '../api/useSnapshot';
+import { closedRowEnding, useClosedRows } from '../api/closedItems';
+import { snapshotQuery, useLatestSnapshot, useSendCommand, whyNotDone } from '../api/queries';
+import { useDrawnSelect, useSnapshot } from '../api/useSnapshot';
+import { withFinishedItems } from '../finishedItems';
 import { readBoardTab, writeBoardTab } from '../boardTab';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { filedOrderOnPanel } from '../filing';
@@ -74,6 +79,8 @@ import { useUndo } from '../undo';
  * a screen wide enough for seven columns at 200.
  */
 export const BOARD_COLUMN_MIN_WIDTH = 160;
+/** The Closed column's width: its rows hold a card each, and are narrower than a step would be drawn if it took its share. */
+const CLOSED_COLUMN_WIDTH = 224;
 const BOARD_GAP = 12;
 const BOARD_PADDING = 12;
 
@@ -131,8 +138,48 @@ export default function StageBoard({
     return () => document.removeEventListener('dragend', clear);
   }, []);
   const now = Date.now();
-  /** What was finished in the last day that the Panel would show, narrowed as `rows` is. */
-  const finished = finishedRows(panel, contents, now, DONE_COLUMN_MS);
+  /** The Panel's list, which says whether the board has a Closed column: it has endings. */
+  const list = panel.stageListId ? data?.stageLists?.find((one) => one.id === panel.stageListId) : undefined;
+  const hasEndings = (list?.endings ?? []).some((ending) => !ending.deleted);
+  /** Only the last day's closings, and the board says so: a Filter's, whose Items conditions pick on the device, and one a Dashboard filter narrows. */
+  const today = gathered || isFiltering(contents.filter);
+  /** What was finished in the last day that the Panel would show, narrowed as `rows` is. A Closed column holds every closing the tab has. */
+  const finished = finishedRows(panel, contents, now, hasEndings && !today ? Infinity : DONE_COLUMN_MS);
+
+  /** The rows of the Closed column opened, which is what shows their closings; and those asked for, whose pages are read. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const [asked, setAsked] = useState<ReadonlySet<string | null>>(() => new Set());
+  const { rows: pages, readMore, tryAgain } = useClosedRows(workspaceId, panel.id, [...asked]);
+  const workspace = useQuery(snapshotQuery(workspaceId));
+  const drawn = useDrawnSelect();
+  const readByRows = useMemo(() => {
+    const reads = [...pages.values()].flatMap((row) => (row.read ? [row.read] : []));
+    if (reads.length === 0) return undefined;
+    return {
+      items: reads.flatMap((read) => read.items),
+      filings: reads.flatMap((read) => read.filings),
+      attachments: reads.flatMap((read) => read.attachments),
+      additions: reads.flatMap((read) => read.additions ?? []),
+      children: reads.flatMap((read) => read.children ?? []),
+    };
+  }, [pages]);
+  /** The Workspace with the pages of the rows opened merged in, the later change winning, and this tab's unanswered changes drawn over both. */
+  const withPages = useMemo(
+    () => (workspace.data && readByRows ? drawn(withFinishedItems(workspace.data, readByRows)) : data),
+    [workspace.data, readByRows, drawn, data],
+  );
+  /** What the Closed column draws its rows from: what the Workspace's read holds, and the pages, each Item once as the merge has it. */
+  const closed = (() => {
+    if (!hasEndings) return undefined;
+    const held = new Set(finished.map((item) => item.id));
+    const byId = new Map((withPages?.items ?? []).map((item) => [item.id, item]));
+    const fromPages = (readByRows?.items ?? []).map((item) => item.id);
+    const items = [...new Set([...held, ...fromPages])].flatMap((id) => {
+      const item = byId.get(id) ?? finished.find((one) => one.id === id);
+      return item && item.completedAt !== null ? [item] : [];
+    });
+    return { items, held, stored: (data?.closedCounts ?? []).filter((count) => count.panelId === panel.id), today };
+  })();
 
   const columns = boardColumns({
     panel,
@@ -140,18 +187,36 @@ export default function StageBoard({
     stageLists: data?.stageLists,
     rows,
     finished,
-    items: data?.items ?? [],
-    children: data?.children ?? [],
+    items: withPages?.items ?? data?.items ?? [],
+    children: withPages?.children ?? data?.children ?? [],
     now,
+    closed,
   });
+  /** Every place a card can be: the columns, and the Closed column's rows in place of the column itself. */
+  const places = columns.flatMap((one) => one.rows ?? [one]);
+  /** Whether a column holds finished Items, which a card is not picked in nor reordered within. */
+  const isClosedKind = (kind: BoardColumn['kind']) => kind === 'done' || kind === 'ending' || kind === 'closed';
+
+  /** Opens or closes a row of the Closed column, reading its pages the first time where the tab holds fewer Items than the row counts. */
+  const toggleRow = (row: BoardColumn, endingId: string | null) => {
+    setOpened((now) => {
+      const next = new Set(now);
+      if (!next.delete(row.key)) next.add(row.key);
+      return next;
+    });
+    if (row.count > row.cards.length) setAsked((now) => (now.has(endingId) ? now : new Set(now).add(endingId)));
+  };
 
   /** What Status in every card's menu offers, at a desk and on a phone: the board's own columns, which are the tabs (Unsupported is a place a card is, never one to choose). */
   const columnStages: StageGroup[] = columns.some((one) => one.kind === 'stage')
     ? [{ panel: null, stages: columns.filter((one) => one.kind === 'stage').map((one) => ({ id: one.stageId!, name: one.name })) }]
     : [];
   /** The cards a click can pick, in the order the board shows them: every column's but Done, whose Items are finished. */
-  const pickable = columns.filter((one) => one.kind !== 'done').flatMap((one) => one.cards.map((card) => card.item));
-  const needs = columns.length * BOARD_COLUMN_MIN_WIDTH + (columns.length - 1) * BOARD_GAP + 2 * BOARD_PADDING;
+  const pickable = places.filter((one) => !isClosedKind(one.kind)).flatMap((one) => one.cards.map((card) => card.item));
+  const needs =
+    columns.reduce((sum, one) => sum + (one.kind === 'closed' ? CLOSED_COLUMN_WIDTH : BOARD_COLUMN_MIN_WIDTH), 0) +
+    (columns.length - 1) * BOARD_GAP +
+    2 * BOARD_PADDING;
   const onAPhone = useScreenWidth() < ROOM_FOR_THE_INBOX_PX;
   /** One column at a time: on a phone whatever the Panel's width, and at a desk where the columns do not fit. */
   const oneAtATime = onAPhone || (width !== null && width < needs);
@@ -191,16 +256,25 @@ export default function StageBoard({
   /** A card dropped on a column other than its own, or given a Status where there is no drag: the change that choice means. */
   const moveTo = (item: Item, pick: StatusPick, name: string) => {
     const from = stateOf(item);
-    const writes = fieldWrites('status', envelopeFor(item.id), pick, from, deviceTimeZone() ?? 'UTC');
+    const zone = deviceTimeZone() ?? 'UTC';
+    const writes = fieldWrites('status', envelopeFor(item.id), pick, from, zone);
     if (writes.length === 0) return;
+    const closes = pick === 'done' || endingOfPick(pick) !== null;
     // Done ends the open run on the server; the Undo names it, to have it back.
-    const endedRunId = pick === 'done' ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
+    const endedRunId = closes ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
     const sent = writes.map((write) => send(write.command));
     const answered = Promise.all(sent);
     answered.catch((failure: unknown) =>
       offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${whyNotDone(failure)}` }),
     );
-    if (pick === 'done') {
+    if (closes && from.status === 'done') {
+      // From one closed row to another: put back as it was, ending and all, which reopening would not.
+      offerToUndo({
+        what: `“${itemLabel(item)}” moved to ${name}`,
+        unlessRefused: answered,
+        undo: () => Promise.all(fieldWrites('status', envelopeFor(item.id), pickOf(from), writes.at(-1)?.held ?? from, zone).map((write) => send(write.command))),
+      });
+    } else if (closes) {
       // The way back, offered at the drop as finishing from a row offers it.
       offerToUndo({
         what: `“${itemLabel(item)}” marked done`,
@@ -234,7 +308,7 @@ export default function StageBoard({
       const zone = deviceTimeZone() ?? 'UTC';
       const writes = fieldWrites('status', envelopeFor(item.id), pick, from, zone);
       if (writes.length === 0) return null;
-      const endedRunId = pick === 'done' ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
+      const endedRunId = pick === 'done' || endingOfPick(pick) !== null ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
       const sent = writes.map((write) => send(write.command, moved));
       Promise.all(sent).catch(async (failure: unknown) => {
         // A refused move is said once, by the filing; this is the Item on its new Panel in its old column.
@@ -312,8 +386,8 @@ export default function StageBoard({
     return air !== -1 && at > air ? at - 1 : at;
   };
 
-  const onBoard = (id: string) => columns.some((one) => one.cards.some((card) => card.item.id === id));
-  const columnOf = (id: string) => columns.find((one) => one.cards.some((card) => card.item.id === id));
+  const onBoard = (id: string) => places.some((one) => one.cards.some((card) => card.item.id === id));
+  const columnOf = (id: string) => places.find((one) => one.cards.some((card) => card.item.id === id));
 
   /**
    * Whether what is in the air may be let go on this column, and if it would change anything: nothing on Unsupported, which
@@ -332,8 +406,11 @@ export default function StageBoard({
     if (foreign && gathered) return null;
     // Only what a drop would act on counts: a finished or unknown card of another board is neither moved nor in this column.
     const acted = ids.filter((id) => onBoard(id) || open.has(id));
+    // The Closed column itself takes a drop as plain Done, so not what is already closed in one of its rows: that is that row's.
+    const here = (id: string) =>
+      column.kind === 'closed' ? (column.rows ?? []).some((row) => row.cards.some((card) => card.item.id === id)) : column.cards.some((card) => card.item.id === id);
     const within = ids.length === 1 && !foreign && column.cards.some((card) => card.item.id === ids[0]);
-    if (!foreign && acted.every((id) => column.cards.some((card) => card.item.id === id)) && !(within && reorderable && column.kind !== 'done')) return null;
+    if (!foreign && acted.every(here) && !(within && reorderable && !isClosedKind(column.kind))) return null;
     return { ids, foreign, within };
   };
 
@@ -364,7 +441,7 @@ export default function StageBoard({
     if (own.length === 1 && ids.length === 1) {
       const { home, item } = own[0]!;
       if (home.key !== column.key) moveTo(item, pickForColumn(column)!, column.name);
-      else if (reorderAmong && reorderable && column.kind !== 'done') void reorder(item, column, gapIn(reorderAmong, y, item.id));
+      else if (reorderAmong && reorderable && !isClosedKind(column.kind)) void reorder(item, column, gapIn(reorderAmong, y, item.id));
       return;
     }
     // Several: the cards of this board take the column's change, and every Item of the drop is put back by one Undo.
@@ -464,6 +541,102 @@ export default function StageBoard({
     </>
   );
 
+  /**
+   * The Closed column's rows ("Endings: the board's Done column forgets closings after a day", issue 1958), as the
+   * design canvas's *One Closed column, endings stacked inside*: *Done* and each ending with its count, a click opening
+   * the Items closed that way. A row is a place a card is dropped on, closing it with that ending. Opened, it holds the
+   * closings the tab has, 25 more at a time from *+ N more*. A *Closed today* column has no history to open: its rows
+   * are always open.
+   */
+  const closedOf = (column: BoardColumn, rowFor: (item: Item) => React.ReactNode) => (
+    <div data-closed className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+      {(column.rows ?? []).map((row) => {
+        const endingId = row.endingId ?? null;
+        const read = pages.get(closedRowEnding(endingId));
+        const open = column.today === true || opened.has(row.key);
+        const left = Math.max(1, row.count - row.cards.length);
+        const dropping = over?.key === row.key && over.at === null;
+        return (
+          <div
+            key={row.key}
+            data-column={row.key}
+            onDragOver={(event) => overColumn(row, event)}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === row.key ? null : now));
+            }}
+            onDrop={(event) => dropOn(row, event)}
+            className={`rounded-md ${dropping ? 'bg-accent-tint outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
+          >
+            {column.today ? (
+              <h5 className={`flex items-baseline gap-1.5 px-1.5 text-ink ${onAPhone ? 'py-2.5 text-sm' : 'py-1.5 text-[13px]'} font-semibold`}>
+                <span className="min-w-0 flex-1 truncate">{row.name}</span>{' '}
+                <span className="text-xs font-medium text-ink-faint">{row.count}</span>
+              </h5>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => toggleRow(row, endingId)}
+                className={`flex w-full items-center gap-1.5 rounded-md px-1.5 text-left text-ink hover:bg-shade/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+                  onAPhone ? 'min-h-11 py-2.5 text-sm' : 'py-2 text-[13px]'
+                } ${open ? 'bg-shade/10 font-semibold' : ''}`}
+              >
+                <span aria-hidden="true" className="w-3 text-ink-faint">
+                  {open ? '▾' : '▸'}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{row.name}</span>{' '}
+                <span className="text-xs font-medium text-ink-faint">{row.count}</span>
+              </button>
+            )}
+            {open && (
+              <div className="flex flex-col gap-2 px-0.5 pb-1.5 pt-1">
+                {row.cards.length > 0 && (
+                  <ul data-cards className={`flex flex-col ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
+                    {row.cards.map((card) => (
+                      <CardFrame key={card.item.id} item={card.item} has={null} done phone={onAPhone} lineAbove={false}>
+                        {rowFor(card.item)}
+                      </CardFrame>
+                    ))}
+                  </ul>
+                )}
+                {read?.reading && <p className="px-1.5 text-xs text-ink-faint">Reading…</p>}
+                {read?.failed && (
+                  <p role="alert" className="px-1.5 text-xs text-ink-soft">
+                    These could not be read.{' '}
+                    <button type="button" onClick={() => tryAgain(endingId)} className="font-medium text-accent-deep underline">
+                      Try again
+                    </button>
+                  </p>
+                )}
+                {row.cards.length === 0 && !read?.reading && !read?.failed && (
+                  <p className="px-1.5 text-xs text-ink-faint">{column.today ? 'None today' : 'Nothing closed this way yet'}</p>
+                )}
+                {!column.today && read?.more && !read.readingMore && !read.moreFailed && (
+                  <button
+                    type="button"
+                    onClick={() => void readMore(endingId)}
+                    className="self-start px-1.5 text-xs font-medium text-accent-deep hover:underline"
+                  >
+                    + {left} more
+                  </button>
+                )}
+                {read?.readingMore && <p className="px-1.5 text-xs text-ink-faint">Reading…</p>}
+                {read?.moreFailed && (
+                  <p role="alert" className="px-1.5 text-xs text-ink-soft">
+                    More could not be read.{' '}
+                    <button type="button" onClick={() => void readMore(endingId)} className="font-medium text-accent-deep underline">
+                      Try again
+                    </button>
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   /** The keys a row of tabs answers to: left and right move the choice, Home and End go to the ends. */
   const tabKey = (event: React.KeyboardEvent<HTMLElement>) => {
     const at = columns.findIndex((one) => one.key === active.key);
@@ -547,7 +720,7 @@ export default function StageBoard({
                   } ${over?.key === column.key && over.at === null ? 'bg-accent-tint outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
                 >
                   {column.name}
-                  {column.cards.length > 0 && <span className={`pointer-events-none ml-1 font-normal text-ink-faint ${onAPhone ? 'text-xs' : ''}`}>{column.cards.length}</span>}
+                  {column.count > 0 && <span className={`pointer-events-none ml-1 font-normal text-ink-faint ${onAPhone ? 'text-xs' : ''}`}>{column.count}</span>}
                 </button>
               );
             })}
@@ -564,7 +737,7 @@ export default function StageBoard({
             onDrop={(event) => dropOn(active, event)}
             className={`flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over?.key === active.key && over.at === null ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
           >
-            {cardsOf(active, rowFor)}
+            {active.kind === 'closed' ? closedOf(active, rowFor) : cardsOf(active, rowFor)}
             {!noDrag && active.cards.length > 0 && columns.length > 1 && (
               <p className="shrink-0 px-0.5 text-[11px] text-ink-faint">Drag a card onto a tab to move it to that stage.</p>
             )}
@@ -577,7 +750,12 @@ export default function StageBoard({
           data-board={panel.id}
           {...nests}
           className="grid h-full min-h-40 items-stretch"
-          style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`, gridTemplateRows: 'minmax(0, 1fr)', gap: BOARD_GAP, padding: BOARD_PADDING }}
+          style={{
+            gridTemplateColumns: columns.map((one) => (one.kind === 'closed' ? `${CLOSED_COLUMN_WIDTH}px` : 'minmax(0, 1fr)')).join(' '),
+            gridTemplateRows: 'minmax(0, 1fr)',
+            gap: BOARD_GAP,
+            padding: BOARD_PADDING,
+          }}
         >
           {columns.map((column) => (
             <section
@@ -589,13 +767,21 @@ export default function StageBoard({
                 if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === column.key ? null : now));
               }}
               onDrop={(event) => dropOn(column, event)}
-              className={`flex min-h-0 min-w-0 flex-col gap-2 rounded-sm ${over?.key === column.key && over.at === null ? 'outline-2 outline-dashed outline-accent' : ''}`}
+              className={`flex min-h-0 min-w-0 flex-col gap-2 rounded-sm ${column.kind === 'closed' ? 'bg-shade/[0.06] p-1.5' : ''} ${over?.key === column.key && over.at === null ? 'outline-2 outline-dashed outline-accent' : ''}`}
             >
-              <div className={column.kind === 'unsupported' ? `${COLUMN_HEAD} !border-over/40 !text-over-ink` : COLUMN_HEAD}>
+              <div
+                className={
+                  column.kind === 'unsupported'
+                    ? `${COLUMN_HEAD} !border-over/40 !text-over-ink`
+                    : column.kind === 'closed'
+                      ? `${COLUMN_HEAD} !border-shade/40 !text-ink`
+                      : COLUMN_HEAD
+                }
+              >
                 <h4 className="min-w-0 truncate">{column.name}</h4>
-                <span className="text-[11px] font-medium tracking-normal text-ink-faint">{column.cards.length}</span>
+                <span className="text-[11px] font-medium tracking-normal text-ink-faint">{column.count}</span>
               </div>
-              {cardsOf(column, rowFor)}
+              {column.kind === 'closed' ? closedOf(column, rowFor) : cardsOf(column, rowFor)}
             </section>
           ))}
         </div>

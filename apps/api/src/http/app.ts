@@ -35,6 +35,7 @@ import {
   phoneCodeSentSchema,
   confirmPhoneCodeSchema,
   phoneConnectedSchema,
+  closedItemsSchema,
   finishedItemsSchema,
   recurringItemListSchema,
   sourceAccountListSchema,
@@ -758,6 +759,35 @@ const finishedItemsRoute = createRoute({
     },
     404: {
       description: 'Unknown workspace',
+      content: { 'application/json': { schema: errorSchema } },
+    },
+  },
+});
+
+/**
+ * One page of what a Panel has closed with one ending, newest first ("Endings:
+ * the board's Done column forgets closings after a day", issue 1958): the read an
+ * ending row of a board opens with, `ending=none` for *Done*. Its own route, as the
+ * finished Items' is, signed in and scoped to the account's own store.
+ */
+const closedItemsRoute = createRoute({
+  method: 'get',
+  path: '/v1/workspaces/{workspaceId}/panels/{panelId}/closed-items',
+  request: {
+    params: z.object({ workspaceId: z.string(), panelId: z.string() }),
+    query: z.object({
+      ending: z.string().min(1),
+      beforeAt: z.iso.datetime().optional(),
+      beforeId: z.string().min(1).optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: "A page of the Panel's closed Items with that ending, newest first, with where each is filed and its files",
+      content: { 'application/json': { schema: closedItemsSchema } },
+    },
+    404: {
+      description: 'Unknown workspace or panel',
       content: { 'application/json': { schema: errorSchema } },
     },
   },
@@ -1594,6 +1624,15 @@ const routes = app
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(await account.finishedItems(workspaceId), 200);
+  })
+  .openapi(closedItemsRoute, async (c) => {
+    const { workspaceId, panelId } = c.req.valid('param');
+    const { ending, beforeAt, beforeId } = c.req.valid('query');
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    return c.json(
+      await account.closedItems(panelId, workspaceId, ending === 'none' ? null : ending, beforeAt && beforeId ? { completedAt: beforeAt, id: beforeId } : null),
+      200,
+    );
   })
   .openapi(sourceAccountsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
