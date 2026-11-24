@@ -309,6 +309,20 @@ export function CaptureNote({
   const heldItem = heldCopy?.items.find((item) => item.id === last?.id);
   const heldAdditions = last ? additionsOf(heldCopy?.additions, last.id) : [];
   const [showAll, setShowAll] = useState(false);
+  // Show all is for this round of adding: the next opens capped again.
+  useEffect(() => {
+    if (!adding) setShowAll(false);
+  }, [adding]);
+  /**
+   * The panel opens above the box, which pushes the button that sends, and Stop
+   * adding beside it, down by its height; where that leaves them below what the
+   * window or page shows, they are scrolled just into view, so the way to send
+   * and the way out are never out of sight.
+   */
+  const sendRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (adding) sendRow.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [adding]);
   const said = !last
     ? ''
     : adding
@@ -884,7 +898,7 @@ export function CaptureNote({
       const keptAt = new Date().toISOString();
       setLast((was) =>
         was?.id === target.id
-          ? { ...was, added: true, additions: [...(was.additions ?? []), { text: trimmed, at: keptAt }] }
+          ? { ...was, added: true, additions: [...(was.additions ?? []), { id: additionId, text: trimmed, at: keptAt }] }
           : was,
       );
       setAdding(false);
@@ -1086,7 +1100,8 @@ export function CaptureNote({
               theNote()?.focus();
             }}
             className={`m-2.5 mb-0 flex shrink-0 flex-col gap-1.5 overflow-y-auto rounded-md bg-shade/5 px-3 py-2.5 text-sm text-ink-soft ${
-              showAll ? '' : 'max-h-[40vh]'
+              // A quarter at a desk, where the Capture window's box is already tall and the send button has to stay in view.
+              showAll ? '' : 'max-h-[40vh] sm:max-h-[25vh]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -1112,7 +1127,7 @@ export function CaptureNote({
             {/* The tab's copy where it has caught up, then any kept here it does not hold yet. */}
             {[
               ...heldAdditions.map((one) => ({ text: one.message, at: one.createdAt })),
-              ...(last.additions ?? []).filter((mine) => !heldAdditions.some((one) => one.message === mine.text)),
+              ...(last.additions ?? []).filter((mine) => !heldAdditions.some((one) => one.id === mine.id)),
             ].map((one, at) => (
               <p key={at} className="whitespace-pre-wrap break-words">
                 <span className="text-[11px] text-ink-faint">Added {addedLabel(one.at, last.capturedAt)} · </span>
@@ -1345,7 +1360,7 @@ export function CaptureNote({
       {/* Directly under the note on a phone, so it stays above the on-screen
           keyboard and the browser's toolbars; below the Where row, beside the
           note's own hint, at a desk. */}
-      <div className="order-2 mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2 sm:order-none sm:mt-[22px]">
+      <div ref={sendRow} className="order-2 mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2 sm:order-none sm:mt-[22px]">
         <button
           type="submit"
           disabled={busy}
@@ -1685,7 +1700,7 @@ interface Captured {
    * (issue 1799): what the *Adding to* panel lists under the note. Empty for a
    * new capture, and gone with the line.
    */
-  additions?: { text: string; at: string }[];
+  additions?: { id: string; text: string; at: string }[];
   /** When it was kept, so an addition on another day is headed with its date, as Details heads it. */
   capturedAt: string;
 }

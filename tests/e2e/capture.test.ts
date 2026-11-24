@@ -224,17 +224,13 @@ test.describe('Capture', () => {
       await expect(panel).toBeVisible();
       const { client, scroll } = await panel.evaluate((node) => ({ client: node.clientHeight, scroll: node.scrollHeight }));
       const screenHeight = page.viewportSize()!.height;
-      expect(client).toBeLessThanOrEqual(screenHeight * 0.4 + 1);
+      expect(client).toBeLessThanOrEqual(screenHeight * (isMobile ? 0.4 : 0.25) + 1);
       expect(scroll).toBeGreaterThan(client);
       await expect(panel.getByText(thought, { exact: true })).toBeVisible();
-      // On a phone the page holds them on screen as they are; the desk window
-      // scrolls its own contents on a short screen, and reached by that scroll
-      // is reached, as for Add to this above.
-      const sendsIt = page.getByRole('button', { name: 'Add to this Item', exact: true });
-      if (!isMobile) await sendsIt.scrollIntoViewIfNeeded();
-      await expect(sendsIt).toBeInViewport();
+      // Capped lower at a desk, so the box and the send button stay in view there too.
+      await expect(page.getByRole('button', { name: 'Add to this Item', exact: true })).toBeInViewport();
       await expect(page.getByRole('button', { name: 'Stop adding · new Item' })).toBeInViewport();
-      if (isMobile) await expect(captureBox(page)).toBeInViewport();
+      await expect(captureBox(page)).toBeInViewport();
       await expectNoSidewaysScroll(page);
       await press(panel.getByRole('button', { name: 'Show all' }), isMobile);
       await expect(panel.getByRole('button', { name: 'Show less' })).toBeVisible();

@@ -1780,11 +1780,25 @@ describe('Capture', () => {
         await captureFirst(user, 'Book the car service');
         await addOne(user, 'Ask about the tyres');
         await settled();
-        heldCopyHolds(user, { title: 'Book the car service' }, [{ id: 'a1', message: 'Ask about the tyres', createdAt: later(1) }]);
+        await waitFor(() => expect(additionsSent()).toHaveLength(1));
+        const sentId = (additionsSent()[0]![1] as { additionId: string }).additionId;
+        heldCopyHolds(user, { title: 'Book the car service' }, [{ id: sentId, message: 'Ask about the tyres', createdAt: later(1) }]);
 
         await user.click(addToThis());
 
         expect(within(panel()!).getAllByText(/Ask about the tyres/)).toHaveLength(1);
+      });
+
+      it('lists an addition kept here whose words match a different one the held copy has', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'call back');
+        await settled();
+        heldCopyHolds(user, { title: 'Book the car service' }, [{ id: 'from-elsewhere', message: 'call back', createdAt: later(1) }]);
+
+        await user.click(addToThis());
+
+        expect(within(panel()!).getAllByText(/call back/)).toHaveLength(2);
       });
 
       it('lists an addition kept here that the held copy lacks after the ones it has', async () => {
@@ -1848,6 +1862,19 @@ describe('Capture', () => {
         expect(within(panel()!).getByRole('button', { name: 'Show less' })).toBeVisible();
         expect(panel()!.className).not.toContain('max-h-[40vh]');
         await user.click(within(panel()!).getByRole('button', { name: 'Show less' }));
+        expect(panel()!.className).toContain('max-h-[40vh]');
+      });
+
+      it('opens capped again the next time, after Show all was pressed and adding ended', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await user.click(addToThis());
+        await user.click(within(panel()!).getByRole('button', { name: 'Show all' }));
+        await user.click(stopAdding()!);
+
+        await user.click(addToThis());
+
+        expect(within(panel()!).getByRole('button', { name: 'Show all' })).toBeVisible();
         expect(panel()!.className).toContain('max-h-[40vh]');
       });
     });
