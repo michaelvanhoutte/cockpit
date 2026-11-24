@@ -982,7 +982,7 @@ ${note}`;
    * Only the model can fail these, so they are held here.
    */
   describe('no action the note does not state is added, and words about saving the note are not the work', () => {
-    const ADDED_VERB = /\b(aanmaken|toevoegen|vastleggen|uitwerken|beantwoorden|noteren|maken|add|create|get|save)\b/i;
+    const ADDED_VERB = /\b(aanmaken|toevoegen|vastleggen|uitwerken|beantwoorden|noteren|maken|add|create|get|save)\b|\bmaak\b.*\baan\b|\bleg\b.*\bvast\b/i;
 
     it('keeps a note that names a category as that name, with no verb and no next action', async () => {
       const proposal = await read('Categorie: Natuur');
@@ -990,6 +990,8 @@ ${note}`;
       expect(proposal.title).toMatch(/categorie/i);
       expect(proposal.title).toMatch(/natuur/i);
       expect(proposal.title).not.toMatch(ADDED_VERB);
+      // An empty message is allowed; one that is there spells the content out and says to do nothing with it.
+      expect(proposal.message).not.toMatch(ADDED_VERB);
       expect(proposal.nextAction).toBeNull();
     });
 
@@ -998,6 +1000,8 @@ ${note}`;
 
       expect(proposal.title).toMatch(/pentatonisch|toonladder|noten/i);
       expect(proposal.title).not.toMatch(ADDED_VERB);
+      // An empty message is allowed; one that is there spells the content out and says to do nothing with it.
+      expect(proposal.message).not.toMatch(ADDED_VERB);
     });
 
     it('adds no verb to a thing named in English, and no next action', async () => {
@@ -1005,6 +1009,8 @@ ${note}`;
 
       expect(proposal.title).toMatch(/quote/i);
       expect(proposal.title).not.toMatch(ADDED_VERB);
+      // An empty message is allowed; one that is there spells the content out and says to do nothing with it.
+      expect(proposal.message).not.toMatch(ADDED_VERB);
       expect(proposal.nextAction).toBeNull();
     });
 
