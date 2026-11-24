@@ -458,9 +458,12 @@ describe('Panels', () => {
       expect(armedAfter([1000, STORM], [1200, STORM], [1300, FERRY], [1400, STORM], [1600, STORM])).toBe(false);
     });
 
-    it('starts the wait again on a row not seen for more than 0.2 s', () => {
-      expect(armedAfter([1000, STORM], [1100, STORM], [1301, STORM], [1800, STORM])).toBe(false);
-      expect(armedAfter([1000, STORM], [1190, STORM], [1380, STORM], [1570, STORM])).toBe(true);
+    it('starts the wait again on a row not seen for more than 0.6 s', () => {
+      expect(armedAfter([1000, STORM], [1100, STORM], [1701, STORM], [2200, STORM])).toBe(false);
+    });
+
+    it('arms a still pointer in a browser that repeats drag-over as slowly as the spec allows, every 550 ms', () => {
+      expect(armedAfter([1000, STORM], [1550, STORM])).toBe(true);
     });
 
     it('never arms a row whose middle half the pointer is not on, however long', () => {

@@ -49,8 +49,11 @@ export function refusesNesting(carried: readonly string[], target: string, rows:
 
 /** How long the pointer must rest on a row's middle half before a drop there goes inside it ("Drag to nest: nothing shows that a drop between rows files an Item on the Panel", issue 1982). */
 export const REST_MS = 500;
-/** A row not seen for this long has been left, and its wait starts again. */
-export const UNSEEN_MS = 200;
+/**
+ * A row not seen for this long has been left, and its wait starts again. Longer than the 550 ms the HTML spec lets a
+ * browser leave between `dragover` repeats while the pointer is still, or a browser that repeats slowly never arms a row.
+ */
+export const UNSEEN_MS = 600;
 
 /** The row the pointer is resting on, since when, and when a `dragover` last saw it. */
 export interface Aim {

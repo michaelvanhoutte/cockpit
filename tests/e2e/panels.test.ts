@@ -242,7 +242,7 @@ async function dragRowOnto(page: Page, title: string, onto: string, side: 'left'
  * A row dragged onto the middle of another and held there until that row says it will take it: a drop inside a row
  * waits for the pointer to rest on it for half a second ("Drag to nest: nothing shows that a drop between rows files
  * an Item on the Panel", issue 1982), which `dragTo` never does. A drag held by `page.mouse` is only seen on a move,
- * and a row not seen for 200 ms starts its wait again, so it is nudged move after move; a busy run that spaces the
+ * and a row not seen for 600 ms starts its wait again, so it is nudged move after move; a busy run that spaces the
  * moves out only waits longer, which is why this waits on the row's own mark rather than on a fixed time.
  */
 async function dragRowInto(page: Page, dragged: Locator, target: Locator): Promise<void> {
