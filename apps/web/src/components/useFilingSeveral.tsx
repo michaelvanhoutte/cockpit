@@ -32,8 +32,11 @@ export function useFilingSeveral({
   openDashboardId,
   scope,
   picked,
+  alsoFiled = [],
 }: {
   workspaceId: string;
+  /** The filings of Items the Workspace's read lacks but a list draws (a board's Closed rows' pages), which `whereItIs` also reads. */
+  alsoFiled?: readonly Filing[];
   /** The dashboard being looked at, which the picker offers first. Null in the Inbox. */
   openDashboardId: string | null;
   /** Where the selection is held, which what moved leaves. */
@@ -86,7 +89,7 @@ export function useFilingSeveral({
    * whether to move an item to a panel or add it to one", issue 142) and a move
    * takes it off all of them: an inverse that named one would lose the rest.
    */
-  const whereItIs = (item: Item, filings: readonly Filing[] = data?.filings ?? []): { panelId: string; order: string[] }[] => {
+  const whereItIs = (item: Item, filings: readonly Filing[] = [...(data?.filings ?? []), ...alsoFiled]): { panelId: string; order: string[] }[] => {
     const panels = [
       ...new Set(filings.filter((f) => f.itemId === item.id).map((f) => f.panelId)),
     ];

@@ -5,11 +5,13 @@ import {
   accountHoldingsSchema,
   attachmentAddress,
   checkedNowSchema,
+  closedItemsSchema,
   finishedItemsSchema,
   usageSchema,
   rewriteHistoryResponseSchema,
   type AccountHoldings,
   type CheckedNow,
+  type ClosedItems,
   type FinishedItems,
   signedInSchema,
   workspaceListSchema,
@@ -165,6 +167,24 @@ export async function fetchFinishedItems(workspaceId: string): Promise<FinishedI
   });
   if (!res.ok) throw refusal('finished items', res.status);
   return finishedItemsSchema.parse(await res.json());
+}
+
+/**
+ * One page of what a Panel has closed with one ending, newest first, `none` for *Done* ("Endings: the board's Done
+ * column forgets closings after a day", issue 1958); the next page is asked for from the oldest Item of the last.
+ */
+export async function fetchClosedItems(
+  workspaceId: string,
+  panelId: string,
+  ending: string,
+  before: { completedAt: string; id: string } | null,
+): Promise<ClosedItems> {
+  const res = await api.v1.workspaces[':workspaceId'].panels[':panelId']['closed-items'].$get({
+    param: { workspaceId, panelId },
+    query: { ending, ...(before && { beforeAt: before.completedAt, beforeId: before.id }) },
+  });
+  if (!res.ok) throw refusal('closed items', res.status);
+  return closedItemsSchema.parse(await res.json());
 }
 
 /**

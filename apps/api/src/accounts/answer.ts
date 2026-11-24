@@ -1,5 +1,6 @@
 import type {
   AgentRun,
+  ClosedCount,
   CommandName,
   CommandPayload,
   CommandResult,
@@ -47,6 +48,8 @@ export interface AccountSnapshot {
   whiteboards: Whiteboards;
   /** The Workspace's stage lists, which its Panels' `stageListId` name ("Board view: a Panel has no stages of its own", issue 1894). */
   stageLists: StageList[];
+  /** What each board Panel with endings has closed that `items` leaves out, by ending ("Endings: the board's Done column forgets closings after a day", issue 1958). */
+  closedCounts?: ClosedCount[];
   /** POC (own-event refetch): the newest change this snapshot is built on. */
   upTo: string | undefined;
   /**

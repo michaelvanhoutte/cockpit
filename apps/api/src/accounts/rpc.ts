@@ -4,6 +4,7 @@ import type {
   CommandPayload,
   CommandResult,
   ConnectionHistory,
+  ClosedItems,
   FinishedItems,
   MostUsedPanel,
   Item,
@@ -70,6 +71,14 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   snapshot(accountName: string, workspaceId: string): Awaitable<Answer<AccountSnapshot>>;
   /** One Workspace's finished Items with their filings and files, `missing` for no such Workspace ("Fetch a Workspace's finished Items the first time All items opens", issue 1434). */
   finishedItems(accountName: string, workspaceId: string): Awaitable<Answer<FinishedItems>>;
+  /** One page of what a Panel has closed with one ending, `missing` for no such Workspace or Panel in it ("Endings: the board's Done column forgets closings after a day", issue 1958). */
+  closedItems(
+    accountName: string,
+    workspaceId: string,
+    panelId: string,
+    endingId: string | null,
+    after: { completedAt: string; id: string } | null,
+  ): Awaitable<Answer<ClosedItems>>;
   /** The Panels Items landed on this week, with their 24-hour and 7-day counts ("Capture: offer today's and this week's most-used Panels…", issue 1743). */
   mostUsedPanels(accountName: string): Awaitable<Answer<MostUsedPanel[]>>;
   /** Every live Workspace with its Dashboards, Panels and Layouts, for the list of Panels an app allowed to read is shown (issue 1445). */

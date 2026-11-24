@@ -48,7 +48,7 @@ import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
 import type { MasterRow, SeriesRow } from '../domain/series.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
-import type { ChildRow } from '@cockpit/shared';
+import type { ChildRow, ClosedCount } from '@cockpit/shared';
 import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
 import { sentencesThatFit, ITEMS_PROPOSED_AGAIN, type RememberedSentence } from '../domain/remembered-sentences.js';
 import { SENDS_COMPARED, closestSends, type ClaudeSendRecord, type PastSend } from '../domain/claude-send-records.js';
@@ -813,16 +813,19 @@ const itemColumns = {
  *   made;
  * - `finished`: the finished ones not dismissed, *All items*' own read;
  * - `{ finishedAfter }`: the Workspace's read, its open Items and those finished
- *   after that moment (`finishedKeptAfter`, domain/workspace-read.ts).
+ *   after that moment (`finishedKeptAfter`, domain/workspace-read.ts);
+ * - `{ itemIds }`: just those, a page of an ending row's.
  *
  * Asked of the Item a row belongs to, so a left-out Item's filings, files and
  * associations leave with it.
  */
-export type ItemsOfTheRead = 'every' | 'finished' | { finishedAfter: string };
+export type ItemsOfTheRead = 'every' | 'finished' | { finishedAfter: string } | { itemIds: readonly string[] };
 
 export function itemsOfTheRead(of: ItemsOfTheRead) {
   if (of === 'every') return undefined;
   if (of === 'finished') return and(isNotNull(items.completedAt), isNull(items.deletedAt));
+  // The Items of one page of an ending row ("Endings: the board's Done column forgets closings after a day", issue 1958).
+  if ('itemIds' in of) return of.itemIds.length === 0 ? sql`0` : inArray(items.id, [...of.itemIds]);
   return or(isNull(items.completedAt), gt(items.completedAt, of.finishedAfter), onAWhiteboard());
 }
 
@@ -1069,6 +1072,114 @@ export function listFinishedItems(db: AccountDb, tenantId: string, workspaceId: 
     )
     .orderBy(items.createdAt)
     .all();
+}
+
+/**
+ * How many Items each of these Panels has closed that the Workspace's read leaves out (`listOpenItems` with
+ * `finishedAfter`), by the ending each was closed with, null for none ("Endings: the board's Done column forgets
+ * closings after a day", issue 1958). The same Items `countFinishedLeftOut` counts, narrowed to a Panel's filings, so
+ * the board adds the last day's Items it holds to these and every closing is counted once.
+ *
+ * **Read from the Panel's filings** (`closedOnPanel`): never the Workspace's Items, however many it holds.
+ */
+export function countClosedLeftOut(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  panelIds: readonly string[],
+  finishedAfter: string,
+): ClosedCount[] {
+  return panelIds.flatMap((panelId) =>
+    closedCountsQuery(db, tenantId, workspaceId, panelId, finishedAfter)
+      .all()
+      .map(({ endingId, count }) => ({ panelId, endingId, count })),
+  );
+}
+
+/** `countClosedLeftOut`'s query for one Panel, on its own so a test can read its plan. */
+export function closedCountsQuery(db: AccountDb, tenantId: string, workspaceId: string, panelId: string, finishedAfter: string) {
+  return db
+    .select({ endingId: items.endingId, count: sql<number>`count(*)` })
+    .from(panelItems)
+    // A cross join keeps SQLite to this order: the Panel's filings first, then each filed Item by its id. Left to the
+    // planner it starts from every Item of the account.
+    .crossJoin(items)
+    .where(
+      and(
+        closedOnPanel(tenantId, workspaceId, panelId),
+        lte(items.completedAt, finishedAfter),
+        // One on a whiteboard is in the Workspace's read (`itemsOfTheRead`), which the board counts as held.
+        sql`NOT ${onAWhiteboard()}`,
+      ),
+    )
+    .groupBy(items.endingId);
+}
+
+/** Where an Item is closed and filed on this Panel, whichever way it was closed: the filter both closed reads share. */
+function closedOnPanel(tenantId: string, workspaceId: string, panelId: string) {
+  return and(
+    eq(panelItems.tenantId, tenantId),
+    eq(panelItems.panelId, panelId),
+    eq(items.tenantId, tenantId),
+    eq(items.id, panelItems.itemId),
+    eq(items.workspaceId, workspaceId),
+    isNotNull(items.completedAt),
+    isNull(items.deletedAt),
+  );
+}
+
+/** Where an ending row has read to: the finish time and id of the oldest Item it holds. */
+export interface ClosedCursor {
+  completedAt: string;
+  id: string;
+}
+
+/**
+ * One page of what a Panel has closed with one ending (null: with none), newest finished first, then by id so that two
+ * closed in the same instant keep one order and none is read twice across pages. Asks for one more than `limit`, which
+ * says whether an older page follows. Driven from the Panel's filings, as `countClosedLeftOut` is.
+ */
+export function closedPageQuery(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  panelId: string,
+  endingId: string | null,
+  after: ClosedCursor | null,
+  limit: number,
+) {
+  return db
+    .select(itemColumns)
+    .from(panelItems)
+    .crossJoin(items)
+    .where(
+      and(
+        closedOnPanel(tenantId, workspaceId, panelId),
+        endingId === null ? isNull(items.endingId) : eq(items.endingId, endingId),
+        after
+          ? or(
+              sql`${items.completedAt} < ${after.completedAt}`,
+              and(eq(items.completedAt, after.completedAt), sql`${items.id} < ${after.id}`),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(desc(items.completedAt), desc(items.id))
+    .limit(limit + 1);
+}
+
+/** A page of an ending row's Items, and whether older ones follow. */
+export function listClosedPage(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  panelId: string,
+  endingId: string | null,
+  after: ClosedCursor | null,
+  limit: number,
+): { items: Item[]; more: boolean } {
+  const read = closedPageQuery(db, tenantId, workspaceId, panelId, endingId, after, limit).all();
+  return { items: read.slice(0, limit), more: read.length > limit };
 }
 
 export function getItem(db: AccountDb, tenantId: string, itemId: string): Item | null {

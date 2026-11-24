@@ -3,6 +3,7 @@ import type {
   CommandPayload,
   CommandResult,
   ConnectionHistory,
+  ClosedItems,
   FinishedItems,
   MostUsedPanel,
   Item,
@@ -139,6 +140,8 @@ export interface Account {
   snapshot(workspaceId: string): Promise<AccountSnapshot>;
   /** One Workspace's finished Items with their filings and files ("Fetch a Workspace's finished Items the first time All items opens", issue 1434). */
   finishedItems(workspaceId: string): Promise<FinishedItems>;
+  /** One page of what a Panel has closed with one ending ("Endings: the board's Done column forgets closings after a day", issue 1958). */
+  closedItems(workspaceId: string, panelId: string, endingId: string | null, after: { completedAt: string; id: string } | null): Promise<ClosedItems>;
   /** The Panels Items landed on this week, with their 24-hour and 7-day counts ("Capture: offer today's and this week's most-used Panels…", issue 1743). */
   mostUsedPanels(): Promise<MostUsedPanel[]>;
   /** Every live Workspace with its Dashboards, Panels and Layouts - the list of Panels an app allowed to read is shown (issue 1445). */
@@ -522,6 +525,8 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     workspaces: async () => unwrap(await store.workspaces(accountName)),
     snapshot: async (workspaceId) => unwrap(await store.snapshot(accountName, workspaceId)),
     finishedItems: async (workspaceId) => unwrap(await store.finishedItems(accountName, workspaceId)),
+    closedItems: async (workspaceId, panelId, endingId, after) =>
+      unwrap(await store.closedItems(accountName, workspaceId, panelId, endingId, after)),
     mostUsedPanels: async () => unwrap(await store.mostUsedPanels(accountName)),
     panelCatalogue: async () => unwrap(await store.panelCatalogue(accountName)),
     panelReadInputs: async (panelId) => unwrap(await store.panelReadInputs(accountName, panelId)),

@@ -255,7 +255,8 @@ describe('Capture', () => {
     });
 
     it('captures nothing when the transcription is empty, and says so before going back to the start', async () => {
-      const { user, transcriber } = await drivingWith();
+      // Long enough for waitFor's 50 ms poll to see "Nothing heard" before it goes back to the start.
+      const { user, transcriber } = await drivingWith({ capturedFor: 200 });
 
       await says(user, transcriber, '  ');
 

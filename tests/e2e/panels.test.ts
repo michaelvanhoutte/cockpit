@@ -2435,10 +2435,14 @@ test.describe('Panels', () => {
       expect((await closed).status()).toBe(200);
       await expect(question).toHaveCount(0);
 
-      // The board's Done column keeps it for the day: its card wears the ending, the step it left from and the day.
+      // The board's Closed column keeps it under its ending: its card wears the ending, the step it left from and the day.
       // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
       const done = page.getByRole('region', { name: interviews }).locator('[data-item-row]', { hasText: title });
-      const toDone = () => press(page.getByRole('region', { name: interviews }).getByRole('tab', { name: /^Done/ }), isMobile);
+      const toDone = async () => {
+        await press(page.getByRole('region', { name: interviews }).getByRole('tab', { name: /^Closed/ }), isMobile);
+        const rejected = page.getByRole('region', { name: interviews }).getByRole('button', { name: /^Rejected/ });
+        if ((await rejected.getAttribute('aria-expanded')) !== 'true') await press(rejected, isMobile);
+      };
       await toDone();
       await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
 
@@ -2446,6 +2450,111 @@ test.describe('Panels', () => {
       await openDashboard(page, name, isMobile);
       await toDone();
       await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
+    });
+  });
+
+  /**
+   * "Endings: the board's Done column forgets closings after a day" (issue
+   * 1958). Which rows the Closed column has and what each counts is L1
+   * (panel-board.test.ts), what the board does with a drop and a failed read is
+   * F1 (StageBoard.test.tsx), and the counts and pages against a real store are
+   * L2 (closed-column.test.ts); this is that it works in a browser: a card
+   * dragged onto an ending is closed with it, the row opens to the newest first
+   * with its *+ N more*, and a card dragged back onto a step is reopened. A
+   * phone has no drag, so its walk is only that the Closed tab lists the
+   * endings and opens one.
+   */
+  test.describe('a board whose Panel has endings keeps every closing in one Closed column, by ending', () => {
+    /** A Panel of its own with Applied and Interviewing, Rejected and Withdrew, `older` Items closed as Rejected days ago, and Brightwave still at Interviewing. */
+    async function aBoardWithClosings(page: Page, isMobile: boolean, older: number) {
+      const [interviews, brightwave] = [uniqueTitle('Interviews'), uniqueTitle('Brightwave')];
+      const [applied, interviewing, rejected, withdrew] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await ownDashboard(page, isMobile, [interviews], async (board) => {
+        const panel = board.panels[0]!;
+        await arrange(page, 'set_panel_stages', {
+          panelId: panel.id,
+          stages: {
+            use: 'own',
+            listId: randomUUID(),
+            stages: [{ id: applied, name: 'Applied' }, { id: interviewing, name: 'Interviewing' }],
+            endings: [{ id: rejected, name: 'Rejected' }, { id: withdrew, name: 'Withdrew' }],
+          },
+        });
+        await giveToAPanel(page, panel, [brightwave]);
+        await arrange(page, 'set_started', { itemId: panel.itemIds[0], started: true, stageId: interviewing });
+        // Closed 3 days ago, a minute apart, which the Workspace's read leaves out and only the Closed column's count and rows hold.
+        for (let n = 0; n < older; n += 1) {
+          const itemId = randomUUID();
+          const at = (minutes: number) => new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - (older - n) * 60_000 + minutes * 1000).toISOString(); // clock-ok: closings days ago, as the store's own clock sees them
+          await arrange(page, 'capture_item', { itemId, message: `Older ${String(n).padStart(2, '0')}`, panelIds: [panel.id], issuedAt: at(0) });
+          await arrange(page, 'set_done', { itemId, done: true, endingId: rejected, issuedAt: at(30) });
+        }
+        await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
+      });
+      return { interviews, brightwave, rejected, withdrew };
+    }
+
+    test.describe('at a desk', () => {
+      test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
+
+      test('counts every closing by ending, closes a card dragged onto an ending, opens it newest first with the rest 25 at a time, and reopens it dragged back onto a step', async ({ page, isMobile }) => {
+        // Tall enough for the Closed column's 28 cards, so the page never scrolls between a card and the column it is dragged to.
+        await page.setViewportSize({ width: 1600, height: 3200 });
+        const { interviews, brightwave, rejected } = await aBoardWithClosings(page, isMobile, 27);
+        const region = page.getByRole('region', { name: interviews });
+        const closed = region.getByRole('region', { name: 'Closed', exact: true });
+        const ending = (id: string) => closed.locator(`[data-column="ending:${id}"]`);
+        const button = (name: RegExp) => closed.getByRole('button', { name });
+        const cardOf = (inside: Locator) => inside.locator('[data-item-row]', { hasText: brightwave });
+
+        // After the steps, one Closed column with Done and each ending, each with its count.
+        await expect(region.getByRole('region', { name: 'Done', exact: true })).toHaveCount(0);
+        await expect(button(/^Done 0/)).toBeVisible();
+        await expect(button(/^Rejected 27/)).toBeVisible();
+        await expect(button(/^Withdrew 0/)).toBeVisible();
+
+        // Dragged onto Rejected, it is closed with that ending and counted at once.
+        const closing = answerTo(page, 'set_done');
+        await cardOf(region.getByRole('region', { name: 'Interviewing', exact: true })).dragTo(ending(rejected));
+        expect((await closing).status()).toBe(200);
+        await expect(button(/^Rejected 28/)).toBeVisible();
+
+        // Opened, the newest is first, from the step it left, and the older ones follow 25 at a time.
+        await button(/^Rejected/).click();
+        const cards = ending(rejected).locator('[data-card]');
+        await expect(cards.first()).toContainText(brightwave);
+        await expect(cards.first()).toContainText(/Rejected · from Interviewing · /);
+        await expect(cards).toHaveCount(25);
+        await ending(rejected).getByRole('button', { name: '+ 3 more' }).click();
+        await expect(cards).toHaveCount(28);
+        await expect(ending(rejected).getByRole('button', { name: /more/ })).toHaveCount(0);
+
+        // Dragged back onto a step it is reopened there, and leaves the count.
+        const reopened = answerTo(page, 'set_done');
+        await cardOf(ending(rejected)).dragTo(region.getByRole('region', { name: 'Applied', exact: true }));
+        expect((await reopened).status()).toBe(200);
+        await expect(cardOf(region.getByRole('region', { name: 'Applied', exact: true }))).toBeVisible();
+        await expect(button(/^Rejected 27/)).toBeVisible();
+      });
+    });
+
+    test.describe('on a phone', () => {
+      test.skip(({ isMobile }) => !isMobile, 'the one-column board is a phone’s');
+
+      test('has a Closed tab after the steps’ tabs, which lists the endings and opens one', async ({ page, isMobile }) => {
+        const { interviews } = await aBoardWithClosings(page, isMobile, 2);
+        const region = page.getByRole('region', { name: interviews });
+
+        await expect(region.getByRole('tab', { name: /^Closed/ })).toBeVisible();
+        const tabs = await region.getByRole('tab').allTextContents();
+        expect(tabs.map((tab) => tab.replace(/\d+$/, ''))).toEqual(['To do', 'Applied', 'Interviewing', 'Closed']);
+        await press(region.getByRole('tab', { name: /^Closed/ }), isMobile);
+        await expect(region.getByRole('button', { name: /^Done 0/ })).toBeVisible();
+        await expect(region.getByRole('button', { name: /^Withdrew 0/ })).toBeVisible();
+        await press(region.getByRole('button', { name: /^Rejected 2/ }), isMobile);
+        await expect(region.locator('[data-card]', { hasText: 'Older 01' })).toBeVisible();
+        await expectNoSidewaysScroll(page);
+      });
     });
   });
 

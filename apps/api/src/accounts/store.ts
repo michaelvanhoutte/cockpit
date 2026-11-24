@@ -4,6 +4,7 @@ import type {
   CommandPayload,
   CommandResult,
   ConnectionHistory,
+  ClosedItems,
   FinishedItems,
   MostUsedPanel,
   Item,
@@ -17,14 +18,17 @@ import type {
 } from '@cockpit/shared';
 import {
   ACCOUNT_WIDE,
+  CLOSED_PAGE_SIZE,
   endingNamed,
   itemIdsWithRun,
   itemLabel,
+  panelIsBoard,
   panelTakesItems,
   placesFiledOn,
   uuidv7,
   type RememberedSentenceList,
 } from '@cockpit/shared';
+import { liveEndings } from '@cockpit/shared/stages';
 import { derivedUuid } from '../domain/derived-uuid.js';
 import { occurrenceDueAt, type SeriesRow } from '../domain/series.js';
 import { nextOccurrenceDueAt, occurrenceNotBroughtBack } from './occurrences.js';
@@ -180,7 +184,10 @@ import {
   itemsToRead,
   judgeableItemsForAccount,
   givenDueDateOf,
+  countClosedLeftOut,
   countFinishedLeftOut,
+  listClosedPage,
+  type ClosedCursor,
   listAssociationsForWorkspace,
   attachmentsOfItems,
   listAttachmentsOfItem,
@@ -328,13 +335,21 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       if (!workspace) throw new WorkspaceNotFoundError(workspaceId);
       const finishedAfter = finishedKeptAfter(new Date());
       const ofTheRead = { finishedAfter };
+      const panelsRead = listPanelsInWorkspace(db, accountName, workspaceId);
+      const stageListsRead = listStageLists(db, accountName, workspaceId);
+      // The Panels whose board has a Closed column: of items, drawn as a board, with a list that has endings.
+      const closedBoards = panelsRead
+        .filter((panel) => panelTakesItems(panel) && panelIsBoard(panel))
+        .filter((panel) => stageListsRead.some((list) => list.id === panel.stageListId && liveEndings(list).length > 0))
+        .map((panel) => panel.id);
       return {
         upTo,
         workspace,
         items: listOpenItems(db, accountName, workspaceId, ofTheRead),
         finishedItemsLeftOut: countFinishedLeftOut(db, accountName, workspaceId, finishedAfter),
         dashboards: listDashboards(db, accountName, workspaceId),
-        panels: listPanelsInWorkspace(db, accountName, workspaceId),
+        closedCounts: countClosedLeftOut(db, accountName, workspaceId, closedBoards, finishedAfter),
+        panels: panelsRead,
         layouts: listLayoutsInWorkspace(db, accountName, workspaceId),
         filings: listFilingsInWorkspace(db, accountName, workspaceId, ofTheRead),
         children: listChildRowsInWorkspace(db, accountName, workspaceId, ofTheRead),
@@ -361,7 +376,38 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         duplicates: listDuplicatesInWorkspace(db, accountName, workspaceId),
         agentRuns: listOpenAgentRuns(db, accountName, workspaceId),
         whiteboards: listWhiteboards(db, accountName, workspaceId, ofTheRead),
-        stageLists: listStageLists(db, accountName, workspaceId),
+        stageLists: stageListsRead,
+      };
+    });
+  }
+
+  /**
+   * One page of what a Panel has closed with one ending, newest first, with the filings and files of those Items
+   * ("Endings: the board's Done column forgets closings after a day", issue 1958): the read an ending row of the board
+   * opens with. `missing` where there is no such Workspace, or no such Panel in it, as `snapshot` and `finishedItems`
+   * answer. Read from the Panel's filings, never the Workspace's Items (`closedPageQuery`).
+   */
+  closedItems(
+    accountName: string,
+    workspaceId: string,
+    panelId: string,
+    endingId: string | null,
+    after: ClosedCursor | null,
+  ): Answer<ClosedItems> {
+    return this.#answer(accountName, (db) => {
+      const upTo = watermark(db, accountName);
+      if (!getWorkspace(db, accountName, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
+      if (workspaceOfPanel(db, accountName, panelId) !== workspaceId) throw new PanelNotFoundError(panelId);
+      const page = listClosedPage(db, accountName, workspaceId, panelId, endingId, after, CLOSED_PAGE_SIZE);
+      const ofTheRead = { itemIds: page.items.map((item) => item.id) };
+      return {
+        upTo,
+        items: page.items,
+        more: page.more,
+        filings: listFilingsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        attachments: listAttachmentsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        additions: listAdditionsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        children: listChildRowsInWorkspace(db, accountName, workspaceId, ofTheRead),
       };
     });
   }

@@ -202,6 +202,15 @@ describe('Panels', () => {
       expect(pickSteps(from, pickForColumn(drop)!)).toEqual(sends);
     });
 
+    it.each([
+      { situation: 'onto an ending, it is finished with that ending', drop: { kind: 'ending', endingId: 'rejected' }, from: inInterview, sends: [{ name: 'set_done', done: true, ending: 'rejected' }] },
+      { situation: 'onto another ending, only the ending changes', drop: { kind: 'ending', endingId: 'withdrew' }, from: { status: 'done', started: true, waiting: false, stage: 'interview', ending: 'rejected' }, sends: [{ name: 'set_done', done: true, ending: 'withdrew' }] },
+      { situation: 'onto the Closed column itself, it is finished plain', drop: { kind: 'closed' }, from: inInterview, sends: [{ name: 'set_done', done: true }] },
+      { situation: 'a closed card onto a stage reopens it there, which clears the ending', drop: column('stage', 'interview'), from: { status: 'done', started: true, waiting: false, stage: 'applied', ending: 'rejected' }, sends: [{ name: 'set_done', done: false }, { name: 'set_started', started: true, stage: 'interview' }] },
+    ] as const)('$situation', ({ drop, from, sends }) => {
+      expect(pickSteps(from, pickForColumn(drop)!)).toEqual(sends);
+    });
+
     it('is not a drop target on Unsupported', () => {
       expect(pickForColumn(column('unsupported'))).toBeNull();
     });
@@ -218,6 +227,129 @@ describe('Panels', () => {
       { situation: 'where it already is', moved: 'a', among: ['a', 'b', 'c'], at: 0, order: held },
     ])('$situation', ({ moved, among, at, order }) => {
       expect(orderAfterColumnDrop(held, moved, among, at)).toEqual(order);
+    });
+  });
+
+  describe('a Panel with endings draws one Closed column after its steps, in Done’s place', () => {
+    const WITH_ENDINGS: StageList = {
+      ...JOBS,
+      endings: [
+        { id: 'rejected', name: 'Rejected', deleted: false },
+        { id: 'withdrew', name: 'Withdrew', deleted: false },
+        { id: 'gone', name: 'No reply', deleted: true },
+      ],
+    };
+    const closedAgo = (id: string, hours: number, endingId: string | null) =>
+      item(id, { completedAt: new Date(NOW - hours * HOUR).toISOString(), endingId });
+    function withEndings(over: { closed: Item[]; held?: string[]; stored?: { endingId: string | null; count: number }[]; today?: boolean; rows?: Item[] }) {
+      const rows = over.rows ?? [];
+      return boardColumns({
+        panel: panels[0]!,
+        panels,
+        stageLists: [WITH_ENDINGS, WRITING],
+        rows,
+        finished: [],
+        items: [...rows, ...over.closed],
+        children: [],
+        now: NOW,
+        closed: {
+          items: over.closed,
+          held: new Set(over.held ?? over.closed.map((one) => one.id)),
+          stored: over.stored ?? [],
+          today: over.today ?? false,
+        },
+      });
+    }
+    const closedColumn = (columns: BoardColumn[]) => columns.find((column) => column.kind === 'closed')!;
+    const counts = (columns: BoardColumn[]) => Object.fromEntries(closedColumn(columns).rows!.map((row) => [row.name, row.count]));
+
+    it('has the steps, then Closed, and no Done column', () => {
+      expect(names(withEndings({ closed: [] }))).toEqual(['To do', 'Applied', 'Interview', 'Closed']);
+    });
+
+    it('lists Done and then each live ending, counting the closings the read holds and the older ones it counts', () => {
+      const columns = withEndings({
+        closed: [closedAgo('r1', 1, 'rejected'), closedAgo('r2', 2, 'rejected'), closedAgo('r3', 3, 'rejected'), closedAgo('d1', 3, null)],
+        stored: [
+          { endingId: 'rejected', count: 9 },
+          { endingId: 'withdrew', count: 2 },
+          { endingId: null, count: 1 },
+        ],
+      });
+
+      expect(counts(columns)).toEqual({ Done: 2, Rejected: 12, Withdrew: 2 });
+      expect(closedColumn(columns).count).toBe(16);
+      expect(closedColumn(columns).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew']);
+    });
+
+    it('counts every ending as 0 where nothing was closed', () => {
+      expect(counts(withEndings({ closed: [] }))).toEqual({ Done: 0, Rejected: 0, Withdrew: 0 });
+    });
+
+    it('does not count a page’s Item twice: the read’s count already holds it', () => {
+      const columns = withEndings({
+        closed: [closedAgo('now', 1, 'rejected'), closedAgo('old', 100, 'rejected')],
+        held: ['now'],
+        stored: [{ endingId: 'rejected', count: 1 }],
+      });
+
+      expect(counts(columns).Rejected).toBe(2);
+      expect(closedColumn(columns).rows![1]!.cards.map((card) => card.item.id)).toEqual(['now', 'old']);
+    });
+
+    it('lists the cards of a row newest closed first, and the same order for two closed together', () => {
+      const columns = withEndings({ closed: [closedAgo('a', 5, 'rejected'), closedAgo('c', 1, 'rejected'), closedAgo('b', 5, 'rejected')] });
+
+      expect(closedColumn(columns).rows![1]!.cards.map((card) => card.item.id)).toEqual(['c', 'b', 'a']);
+    });
+
+    it('gives a deleted ending its own row, named as deleted, only while something is closed with it', () => {
+      const kept = withEndings({ closed: [closedAgo('a', 1, 'gone')] });
+      const none = withEndings({ closed: [] });
+
+      expect(closedColumn(kept).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew', 'No reply (deleted)']);
+      expect(closedColumn(none).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew']);
+    });
+
+    it('drops on an ending’s row as Done with that ending', () => {
+      const row = closedColumn(withEndings({ closed: [] })).rows![1]!;
+
+      expect(pickSteps({ status: 'to_do', started: false, waiting: false }, pickForColumn(row)!)).toEqual([
+        { name: 'set_done', done: true, ending: 'rejected' },
+      ]);
+    });
+
+    it('says Closed today, and counts only what it holds, for the last day alone', () => {
+      const columns = withEndings({
+        today: true,
+        closed: [closedAgo('a', 2, 'rejected')],
+        stored: [{ endingId: 'rejected', count: 9 }],
+      });
+
+      expect(closedColumn(columns).name).toBe('Closed today');
+      expect(counts(columns)).toEqual({ Rejected: 1, Withdrew: 0 });
+    });
+
+    it('draws a Panel without endings with Done, as before', () => {
+      expect(names(board({ rows: [item('a')] }))).toEqual(['To do', 'Applied', 'Interview', 'Done']);
+    });
+
+    it('keeps an open child inside a closed card out of the steps', () => {
+      const parent = closedAgo('parent', 1, 'rejected');
+      const columns = boardColumns({
+        panel: panels[0]!,
+        panels,
+        stageLists: [WITH_ENDINGS],
+        rows: [item('kid')],
+        finished: [],
+        items: [parent, item('kid')],
+        children: [{ parentId: 'parent', childId: 'kid', position: 0 }],
+        now: NOW,
+        closed: { items: [parent], held: new Set(['parent']), stored: [], today: false },
+      });
+
+      expect(placed(columns)['To do']).toEqual([]);
+      expect(closedColumn(columns).rows![1]!.cards[0]!.children.map((child) => child.id)).toEqual(['kid']);
     });
   });
 

@@ -87,6 +87,7 @@ export function useServerEvents() {
           // sends no `opened`, it follows with the next read.
           void queryClient.invalidateQueries({ queryKey: ['snapshot'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['finishedItems'], refetchType: 'none' });
+          void queryClient.invalidateQueries({ queryKey: ['closedItems'], refetchType: 'none' });
         }
         wasUp = true;
       });
