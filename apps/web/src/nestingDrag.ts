@@ -25,6 +25,8 @@ const prepare = () =>
 
 /** The row the pointer is resting on, shared by every list the drag crosses: a list a row is not in leaves it alone. */
 let aim: Aim | null = null;
+// Each drag starts with no rest counted, so one cancelled with Escape leaves nothing to the next.
+if (typeof document !== 'undefined') document.addEventListener('dragstart', () => (aim = null), true);
 
 /** The row of this list under the pointer, never one of a list unfolded inside it, and whether it is on its middle half. */
 function rowUnder(event: React.DragEvent, at: Over): string | null {
@@ -89,9 +91,10 @@ export function dropOnARow(
   event: React.DragEvent,
   at: Over & { panelId: string | null; heldBy: string | null },
 ): LetGo | null {
-  // The same answer the outline was drawn from: a row not yet rested on is the list's drop, never inside the row.
+  // The same answer the outline was drawn from, as of the last `dragover` that drew it rather than the drop's own
+  // time, which a browser repeating slowly can put past the rest: a row not yet shown as armed is the list's drop.
   const under = rowUnder(event, at);
-  const target = isArmed(aim, under, performance.now()) ? under : null;
+  const target = aim && isArmed(aim, under, aim.seen) ? under : null;
   aim = null;
   return target ? readDrop(event, target, at, undefined) : null;
 }

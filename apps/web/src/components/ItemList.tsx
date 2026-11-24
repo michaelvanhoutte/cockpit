@@ -981,6 +981,13 @@ export function ItemList({
    * it was picked up in - which it takes no drop of, having no new place to
    * put it. An Item from elsewhere is still filed onto it.
    */
+  /** That everything in the air is a row of this list already. */
+  const carriedFromHere = () => {
+    const selection = selectionCarried();
+    const carried = selection ? selection.ids : [itemInTheAir()];
+    return carried.every((id) => id !== null && items.some((item) => item.id === id));
+  };
+
   const alreadyHeldWhileSorted = () => {
     // A selection is held when it holds every one of its rows already.
     const selection = selectionCarried();
@@ -1508,7 +1515,8 @@ export function ItemList({
             setFilingHere(false);
             return;
           }
-          setFilingHere(true);
+          // The Inbox has no order, so a row of its own let go in it goes nowhere new and is not promised a place.
+          setFilingHere(panelId !== null || !carriedFromHere());
           // Both, and both are load-bearing: preventing the default is what
           // makes this a place a drop can happen at all, and stopping the
           // propagation is what keeps the panel underneath from taking the drop

@@ -5082,10 +5082,21 @@ describe('Panels', () => {
         landItem();
       });
 
-      it('says Put in the Inbox for the Inbox', async () => {
-        await carryOver(() => showList({ items: [BART, LISA] }));
+      it('says Put in the Inbox for the Inbox, to a row carried from a Panel', async () => {
+        await carryOver(() => showList({ items: [LISA] }));
 
         expect(screen.getByText('Put in the Inbox')).toBeInTheDocument();
+        landItem();
+      });
+
+      it('outlines nothing in the Inbox for one of its own rows, which has nowhere new to go there', async () => {
+        await showList({ items: [BART, LISA] });
+        await act(async () => {});
+        liftItem(BART.id, null);
+
+        drag('dragOver', theListBox(), BART.id, 1);
+
+        expect(theListBox()).not.toHaveAttribute('data-filing-here');
         landItem();
       });
 
@@ -5126,6 +5137,44 @@ describe('Panels', () => {
       // It is the Panel's own question, move or add, that is asked.
       expect(await screen.findByRole('alertdialog')).toHaveTextContent('Reply to Bart');
       expect(screen.queryByText('File on Falcon')).toBeNull();
+    });
+
+    it('starts a new drag with no rest counted, even over the row the last one rested on', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+      rest(rowOf(LISA.id), BART.id, MIDDLE);
+      // Cancelled with Escape: the drag ends with no drop.
+      fireEvent.dragEnd(document.body);
+      landItem();
+
+      fireEvent.dragStart(document.body);
+      liftItem(BART.id, 'p-falcon');
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+
+      expect(rowOf(LISA.id)).not.toHaveAttribute('data-receiving');
+      landItem();
+    });
+
+    it('files the row on the Panel when let go after the half second but before a drag-over has shown the row armed', async () => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-anna');
+
+      // A browser repeating drag-over slowly: the last one, at 0.4 s, still drew File on Falcon.
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+      clock += 400;
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+      expect(screen.getByText('File on Falcon')).toBeInTheDocument();
+      clock += 150;
+      drag('drop', rowOf(LISA.id), BART.id, MIDDLE);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(0);
     });
 
     it('sends one put-inside leaving the Panel when a row of the same Panel is let go on the middle of another, asking nothing', async () => {
