@@ -160,6 +160,7 @@ export function ItemList({
   onTakeOut,
   arranged,
   boardStages,
+  alsoRead,
 }: {
   /** What a board's cards' Status offers instead of the stages of the Panels an Item is filed on: the board's own columns, which a Filter panel's are not among those (`arranged`). */
   boardStages?: readonly StageGroup[] | undefined;
@@ -242,6 +243,12 @@ export function ItemList({
   groups?: readonly FilterGroup[] | undefined;
   emptyMessage: string;
   /**
+   * Items this list draws that the Workspace's read lacks, with their filings: the closings a board's Closed rows read
+   * in pages (issue 1958). Only what a row's menu says of them - the Panels each is also on, the stages and endings it
+   * can be given - is read from them, so such a row's menu says what any other's does.
+   */
+  alsoRead?: { items: readonly Item[]; filings: readonly Filing[] } | undefined;
+  /**
    * That this list sits under other things in a column, and is to be as tall as
    * what they leave rather than as the whole column - the Inbox, under its
    * capture form. A list that is a Panel's whole contents keeps the default,
@@ -264,6 +271,13 @@ export function ItemList({
     () => filingsThatFile(data?.filings ?? [], data?.panels ?? []),
     [data?.filings, data?.panels],
   );
+  /** What `alsoRead` holds that the Workspace's read does not: an Item both hold is the Workspace's. */
+  const beyond = useMemo(() => {
+    const held = new Set((data?.items ?? []).map((one) => one.id));
+    const items = (alsoRead?.items ?? []).filter((one) => !held.has(one.id));
+    const ids = new Set(items.map((one) => one.id));
+    return { items, filings: (alsoRead?.filings ?? []).filter((filing) => ids.has(filing.itemId)) };
+  }, [data?.items, alsoRead]);
   /** The day it is where this person is looking, for a Filter's own Due condition - read once for the whole list, the same reason `PanelBoard.tsx`'s own `today` is. */
   const today = dayOf(new Date());
   /**
@@ -279,25 +293,25 @@ export function ItemList({
   const alsoInByItem = useMemo(
     () =>
       panelAndFilterIdsByItem(
-        data?.items ?? [],
-        data?.filings ?? [],
+        [...(data?.items ?? []), ...beyond.items],
+        [...(data?.filings ?? []), ...beyond.filings],
         data?.panels ?? [],
         data?.dashboards ?? [],
         itemIdsWithRun(data?.agentRuns ?? []),
         today,
       ),
-    [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today],
+    [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today, beyond],
   );
   /** Each Item's filings, grouped once for the list so a row's stage choices ("Board view: an Item's step in a process can't be recorded", issue 1895) scan its own, not the Workspace's. */
   const filingsByItem = useMemo(() => {
     const by = new Map<string, Filing[]>();
-    for (const filing of data?.filings ?? []) {
+    for (const filing of [...(data?.filings ?? []), ...beyond.filings]) {
       const held = by.get(filing.itemId);
       if (held) held.push(filing);
       else by.set(filing.itemId, [filing]);
     }
     return by;
-  }, [data?.filings]);
+  }, [data?.filings, beyond]);
   /** Each Item's open run, looked up once for the list rather than searched per row. */
   const runsByItem = useMemo(
     () => new Map((data?.agentRuns ?? []).map((run) => [run.itemId, run])),

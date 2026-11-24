@@ -668,6 +668,7 @@ export default function StageBoard({
         workspaceId={workspaceId}
         items={pickable}
         boardStages={columnStages}
+        alsoRead={readByRows}
         openDashboardId={panel.dashboardId}
         panelId={panel.id}
         gathered={gathered}

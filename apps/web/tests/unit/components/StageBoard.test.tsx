@@ -1267,6 +1267,21 @@ describe('Panels', () => {
       expect(within(column('Closed today')).queryByText('Month old')).toBeNull();
     });
 
+    it('gives a card read from a page the same menu as any other: the endings of the Panel it is filed on', async () => {
+      const old = closedAt('old', 'Month old', 'rejected', '2026-10-20T08:00:00.000Z');
+      held.page.mockResolvedValueOnce({ items: [old], filings: [{ itemId: 'old', panelId: 'jobs-panel', position: 0 }], attachments: [], more: false });
+      await showClosed({ closedCounts: [{ panelId: 'jobs-panel', endingId: 'rejected', count: 1 }] });
+      await userEvent.click(rowButton('Rejected'));
+      await within(row('ending:rejected')).findByText('Month old');
+
+      await userEvent.click(within(cardOf('Month old')).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+
+      expect(await screen.findByRole('menuitemradio', { name: /Withdrew/ })).toBeTruthy();
+    });
+
     it('says an ending could not be read, with Try again, and leaves the rest of the board working', async () => {
       held.page.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(page([closedAt('old', 'Old one', 'rejected', '2026-11-10T08:00:00.000Z')], false));
       await showClosed({ closedCounts: [{ panelId: 'jobs-panel', endingId: 'rejected', count: 1 }] });
