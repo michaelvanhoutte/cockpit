@@ -236,6 +236,15 @@ describe('Panels', () => {
       expect((await page(panelId, endingIds[0]!, undefined, 'ws-atlas')).status).toBe(404);
     });
 
+    it('refuses a page asked for from half an Item rather than reading the first page again', async () => {
+      const { panelId, endingIds } = await aBoard(['Rejected']);
+      await closed(panelId, endingIds[0]!, daysAgo(3));
+      const url = `http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/panels/${panelId}/closed-items?ending=${endingIds[0]}`;
+
+      expect((await asUser(`${url}&beforeAt=${encodeURIComponent(daysAgo(2))}`)).status).toBe(400);
+      expect((await asUser(`${url}&beforeId=${nextId()}`)).status).toBe(400);
+    });
+
     it('is signed-in only', async () => {
       const { panelId, endingIds } = await aBoard(['Rejected']);
 

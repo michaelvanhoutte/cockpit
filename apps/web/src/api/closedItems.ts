@@ -9,14 +9,25 @@ import { fetchClosedItems } from './client';
  *
  * **Read when a row is opened and kept for this tab**, as *All items*' finished Items are
  * (`finishedItemsQuery`), and **never saved for offline use** (`savedReads.ts` names no check for it), so a row opened
- * without a connection says it could not be read. Not read again for an announcement: a closing made since is an Item
- * the Workspace's read holds, drawn over what the pages hold (`withFinishedItems`), and an old one changed elsewhere
- * reads as it was until this tab reloads.
+ * without a connection says it could not be read. **Read again beside the Workspace's read** (`snapshotReads.ts`), for
+ * this tab's own changes and for announced ones, as many pages as were held: the pages are the only source of an Item
+ * older than a day, so an old one moved, reopened or dismissed would otherwise be drawn as it was.
  */
 export const closedRowQuery = (workspaceId: string, panelId: string, ending: string) =>
   queryOptions({
     queryKey: ['closedItems', workspaceId, panelId, ending],
-    queryFn: async (): Promise<{ pages: ClosedItems[] }> => ({ pages: [await fetchClosedItems(workspaceId, panelId, ending, null)] }),
+    queryFn: async ({ client }): Promise<{ pages: ClosedItems[] }> => {
+      // As many pages as were held, so a read for a change does not shorten what the row shows.
+      const held = client.getQueryData<{ pages: ClosedItems[] }>(['closedItems', workspaceId, panelId, ending])?.pages.length ?? 1;
+      const pages = [await fetchClosedItems(workspaceId, panelId, ending, null)];
+      while (pages.length < held) {
+        const last = pages.at(-1)!;
+        const after = last.items.at(-1);
+        if (!last.more || !after?.completedAt) break;
+        pages.push(await fetchClosedItems(workspaceId, panelId, ending, { completedAt: after.completedAt, id: after.id }));
+      }
+      return { pages };
+    },
     staleTime: Infinity,
     gcTime: Infinity,
   });

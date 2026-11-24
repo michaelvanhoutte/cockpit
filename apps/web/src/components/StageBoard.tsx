@@ -173,7 +173,8 @@ export default function StageBoard({
     if (!hasEndings) return undefined;
     const held = new Set(finished.map((item) => item.id));
     const byId = new Map((withPages?.items ?? []).map((item) => [item.id, item]));
-    const fromPages = (readByRows?.items ?? []).map((item) => item.id);
+    // Pages hold closings of any age, which a last-day column does not list.
+    const fromPages = today ? [] : (readByRows?.items ?? []).map((item) => item.id);
     const items = [...new Set([...held, ...fromPages])].flatMap((id) => {
       const item = byId.get(id) ?? finished.find((one) => one.id === id);
       return item && item.completedAt !== null ? [item] : [];
@@ -194,6 +195,16 @@ export default function StageBoard({
   });
   /** Every place a card can be: the columns, and the Closed column's rows in place of the column itself. */
   const places = columns.flatMap((one) => one.rows ?? [one]);
+  // An open row that holds fewer cards than it counts reads its pages, whenever that became so: its Items can cross the last day while it is open.
+  const shortRows = places
+    .filter((one) => one.kind === 'ending' || one.kind === 'done')
+    .filter((one) => opened.has(one.key) && one.count > one.cards.length)
+    .map((one) => one.endingId ?? null);
+  const shortKey = shortRows.map((one) => one ?? 'none').join('|');
+  useEffect(() => {
+    if (shortRows.some((endingId) => !asked.has(endingId))) setAsked((now) => new Set([...now, ...shortRows]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shortKey]);
   /** Whether a column holds finished Items, which a card is not picked in nor reordered within. */
   const isClosedKind = (kind: BoardColumn['kind']) => kind === 'done' || kind === 'ending' || kind === 'closed';
 

@@ -182,7 +182,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
   held.filings = [...fileOn(...rows.map((row) => row.id)), ...elsewhere.map((one, position) => ({ itemId: one.id, panelId: LIST_PANEL.id, position }) as Filing)];
   held.panels = [JOBS_PANEL, LIST_PANEL];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const board = (shown: Item[]) => (
+  const board = (shown: Item[], gathered = over.gathered ?? false) => (
     <QueryClientProvider client={client}>
       <UndoWhatJustHappened>
         <StageBoard
@@ -190,7 +190,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           workspaceId="ws-work"
           rows={shown}
           sorted={over.sorted ?? false}
-          gathered={over.gathered ?? false}
+          gathered={gathered}
           contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
       </UndoWhatJustHappened>
@@ -202,7 +202,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
   else await screen.findByRole('region', { name: 'Applied' });
   await act(async () => {});
   /** The same board drawn with other rows, as a change landing elsewhere draws it. */
-  return (shown: Item[]) => view.rerender(board(shown));
+  return (shown: Item[], gathered?: boolean) => view.rerender(board(shown, gathered));
 }
 
 const column = (name: string) => screen.getByRole('region', { name });
@@ -1253,6 +1253,18 @@ describe('Panels', () => {
       await within(row('ending:rejected')).findByText('Old 25');
       expect(held.page).toHaveBeenLastCalledWith('rejected', { completedAt: first[23]!.completedAt, id: first[23]!.id });
       expect(within(row('ending:rejected')).queryByRole('button', { name: /more/ })).toBeNull();
+    });
+
+    it('lists no closing older than a day once the column becomes Closed today, though its row was read', async () => {
+      held.page.mockResolvedValueOnce(page([BRIGHTWAVE, closedAt('old', 'Month old', 'rejected', '2026-10-20T08:00:00.000Z')], false));
+      const redraw = await showClosed({ finished: [BRIGHTWAVE], closedCounts: [{ panelId: 'jobs-panel', endingId: 'rejected', count: 2 }] });
+      await userEvent.click(rowButton('Rejected'));
+      await within(row('ending:rejected')).findByText('Month old');
+
+      redraw([NORTHWIND, ACME], true);
+      await act(async () => {});
+
+      expect(within(column('Closed today')).queryByText('Month old')).toBeNull();
     });
 
     it('says an ending could not be read, with Try again, and leaves the rest of the board working', async () => {

@@ -67,8 +67,8 @@ function readWhatIsOwed(): void {
   owed.clear();
 }
 
-/** The reads a Workspace has, each kept under its Workspace's id: its snapshot and, once fetched, its finished Items. */
-const READS_OF_A_WORKSPACE = ['snapshot', 'finishedItems'] as const;
+/** The reads a Workspace has, each kept under its Workspace's id: its snapshot and, once fetched, its finished Items and the pages of a board's Closed rows. */
+const READS_OF_A_WORKSPACE = ['snapshot', 'finishedItems', 'closedItems'] as const;
 
 /**
  * Reads the snapshots under `key`, and the finished Items beside them, never in
@@ -150,7 +150,9 @@ export function readForAnnouncement(client: QueryClient, event: Exclude<ServerEv
  */
 export function readWhereBehind(client: QueryClient, upTo: string): void {
   const behind = new Set<string>();
+  // The pages of a Closed row carry no stamp: they are read beside the Workspace's, not behind it.
   for (const kind of READS_OF_A_WORKSPACE) {
+    if (kind === 'closedItems') continue;
     for (const query of client.getQueryCache().findAll({ queryKey: [kind] })) {
       if (((query.state.data as { upTo?: string } | undefined)?.upTo ?? '') < upTo) behind.add(String(query.queryKey[1]));
     }

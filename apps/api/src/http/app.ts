@@ -775,11 +775,16 @@ const closedItemsRoute = createRoute({
   path: '/v1/workspaces/{workspaceId}/panels/{panelId}/closed-items',
   request: {
     params: z.object({ workspaceId: z.string(), panelId: z.string() }),
-    query: z.object({
-      ending: z.string().min(1),
-      beforeAt: z.iso.datetime().optional(),
-      beforeId: z.string().min(1).optional(),
-    }),
+    query: z
+      .object({
+        ending: z.string().min(1),
+        beforeAt: z.iso.datetime().optional(),
+        beforeId: z.string().min(1).optional(),
+      })
+      // A page is asked for from an Item, which is both its finish time and its id: half of one would read the first page again.
+      .refine((query: { beforeAt?: string; beforeId?: string }) => (query.beforeAt === undefined) === (query.beforeId === undefined), {
+        message: 'beforeAt and beforeId are sent together',
+      }),
   },
   responses: {
     200: {
@@ -1630,7 +1635,7 @@ const routes = app
     const { ending, beforeAt, beforeId } = c.req.valid('query');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(
-      await account.closedItems(panelId, workspaceId, ending === 'none' ? null : ending, beforeAt && beforeId ? { completedAt: beforeAt, id: beforeId } : null),
+      await account.closedItems(workspaceId, panelId, ending === 'none' ? null : ending, beforeAt && beforeId ? { completedAt: beforeAt, id: beforeId } : null),
       200,
     );
   })
