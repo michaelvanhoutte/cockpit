@@ -939,6 +939,15 @@ export function ItemList({
   const [landingAt, setLandingAt] = useState<number | null>(null);
   /** In columns: that the gap is drawn as the trailing edge of the row before it, the one under the pointer at the end of a line. */
   const [landingAfter, setLandingAfter] = useState(false);
+  /** That letting go now files the row in this list itself, not inside a row: drawn as the list outlined and labelled ("Drag to nest: nothing shows that a drop between rows files an Item on the Panel", issue 1982). */
+  const [filingHere, setFilingHere] = useState(false);
+  useEffect(() => {
+    if (!filingHere) return;
+    // A drop clears it where it is let go, which stops the event short of the document; a drag that ends elsewhere does not.
+    const clear = () => setFilingHere(false);
+    document.addEventListener('dragend', clear);
+    return () => document.removeEventListener('dragend', clear);
+  }, [filingHere]);
   /**
    * A row let go over this panel that is on a panel already, waiting for the
    * answer to which of the two was meant ("Ask whether to move an item to a
@@ -1461,7 +1470,8 @@ export function ItemList({
         ref={orientation}
         // Where the focus goes once the bar's Dismiss has run and the bar has left (`useEditingSeveral`); a Panel on a Dashboard has the board's.
         {...(onDashboard ? {} : { tabIndex: -1, 'data-selection-home': scope })}
-        className={`${fillsTheRestOfItsColumn ? 'flex-1' : 'min-h-full'} outline-none`}
+        className={`${fillsTheRestOfItsColumn ? 'flex-1' : 'min-h-full'} relative outline-none ${filingHere ? 'ring-2 ring-inset ring-accent bg-accent/5' : ''}`}
+        {...(filingHere ? { 'data-filing-here': '' } : {})}
         onDragOver={(event) => {
           // Only a row of ours. A panel dragged by its header crosses lists on
           // its way to another panel, and a list that offered it a place would
@@ -1470,6 +1480,7 @@ export function ItemList({
           // The middle half of a row is a place to go inside it, with no line (issue 1857).
           if (nesting.over(event)) {
             setLandingAt(null);
+            setFilingHere(false);
             return;
           }
           // A parent's children take a drop between them and answer for themselves: the Panel they are
@@ -1479,10 +1490,12 @@ export function ItemList({
             event.stopPropagation();
             if (nesting.refuses() || alreadyHeldWhileSorted()) {
               setLandingAt(null);
+              setFilingHere(false);
               return;
             }
             event.preventDefault();
             event.dataTransfer.dropEffect = 'move';
+            setFilingHere(true);
             // None on a sorted Panel, where a row arriving is put where the sort puts it.
             setLandingAt(sorted ? null : landingUnder(event.clientX, event.clientY).gap);
             return;
@@ -1491,7 +1504,11 @@ export function ItemList({
           // `preventDefault` here is what makes the pointer read "no" over it
           // rather than promising a filing the drop would decline. A sorted
           // list says the same to a row it holds, which has nowhere new to go.
-          if (gathered || alreadyHeldWhileSorted()) return;
+          if (gathered || alreadyHeldWhileSorted()) {
+            setFilingHere(false);
+            return;
+          }
+          setFilingHere(true);
           // Both, and both are load-bearing: preventing the default is what
           // makes this a place a drop can happen at all, and stopping the
           // propagation is what keeps the panel underneath from taking the drop
@@ -1514,18 +1531,23 @@ export function ItemList({
           // A parent's children unfolded in this list answer for themselves, so a line of this list's own is
           // not left drawn behind them.
           const under = (event.target as Element).closest?.('[data-child-rows]');
-          if (under && rows.current?.contains(under)) setLandingAt(null);
+          if (under && rows.current?.contains(under)) {
+            setLandingAt(null);
+            setFilingHere(false);
+          }
         }}
         // Only when the pointer has left this list rather than moved onto a row
         // inside it, which fires the same event.
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
             setLandingAt(null);
+            setFilingHere(false);
             nesting.leave();
           }
         }}
         onDrop={(event) => {
           if (!event.dataTransfer.types.includes(ITEM_BEING_DRAGGED)) return;
+          setFilingHere(false);
           if (nesting.drop(event)) {
             event.preventDefault();
             event.stopPropagation();
@@ -1547,6 +1569,15 @@ export function ItemList({
           drop(event);
         }}
       >
+        {filingHere && (
+          <span className="pointer-events-none absolute right-2 top-1 z-20 rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-white shadow">
+            {heldBy
+              ? `Inside ${itemLabel(heldBy)}`
+              : panelId
+                ? `File on ${data?.panels.find((one) => one.id === panelId)?.name ?? 'this panel'}`
+                : 'Put in the Inbox'}
+          </span>
+        )}
         {items.length === 0 ? (
           // The line is a row, so an empty list still needs a list to put it
           // in: an `li` inside the `p` is markup the browser rewrites, closing

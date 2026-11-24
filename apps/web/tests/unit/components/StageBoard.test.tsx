@@ -1151,9 +1151,16 @@ describe('Panels', () => {
         };
 
         fireEvent.dragStart(rowOf('First'), { dataTransfer: carried });
-        aimed('dragOver');
+        // A row takes a drop inside only once the pointer has rested on it for half a second (issue 1982).
+        let clock = 10_000;
+        const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+        for (let tick = 0; tick < 6; tick += 1) {
+          aimed('dragOver');
+          clock += 100;
+        }
         expect(rowOf('Second')).toHaveAttribute('data-receiving');
         aimed('drop');
+        now.mockRestore();
         await act(async () => {
           await import('../../../src/components/RowDropOutcome');
           for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));

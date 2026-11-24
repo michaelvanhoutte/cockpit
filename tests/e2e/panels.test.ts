@@ -238,6 +238,28 @@ async function dragRowOnto(page: Page, title: string, onto: string, side: 'left'
   });
 }
 
+/**
+ * A row dragged onto the middle of another and held there until that row says it will take it: a drop inside a row
+ * waits for the pointer to rest on it for half a second ("Drag to nest: nothing shows that a drop between rows files
+ * an Item on the Panel", issue 1982), which `dragTo` never does. A drag held by `page.mouse` is only seen on a move,
+ * and a row not seen for 200 ms starts its wait again, so it is nudged move after move; a busy run that spaces the
+ * moves out only waits longer, which is why this waits on the row's own mark rather than on a fixed time.
+ */
+async function dragRowInto(page: Page, dragged: Locator, target: Locator): Promise<void> {
+  await dragged.scrollIntoViewIfNeeded();
+  await target.scrollIntoViewIfNeeded();
+  const [from, to] = [await dragged.boundingBox(), await target.boundingBox()];
+  if (!from || !to) throw new Error('one of the two rows is not on screen');
+  const middle = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(middle.x, middle.y, { steps: 8 });
+  for (let until = Date.now() + 10_000, nudge = 0; Date.now() < until; nudge += 1) {
+    await page.mouse.move(middle.x, middle.y - 1 + (nudge % 3));
+    if (nudge % 8 === 7 && (await target.evaluate((row) => row.hasAttribute('data-receiving')))) break;
+  }
+  await page.mouse.up();
+}
 test.describe('Panels', () => {
   /**
    * The three things done to a panel from its own header, in one walk because
@@ -615,9 +637,8 @@ test.describe('Panels', () => {
 
       const dragged = itemRow(page, storm);
       const target = itemRow(page, chapter);
-      const to = await target.boundingBox();
       const put = answerTo(page, 'put_inside');
-      await dragged.dragTo(target, { targetPosition: { x: to!.width / 2, y: to!.height / 2 } });
+      await dragRowInto(page, dragged, target);
       expect((await put).status()).toBe(200);
 
       // Under Chapter 4, which unfolded to show it, and gone from the Panel's top level.
@@ -633,6 +654,78 @@ test.describe('Panels', () => {
       await expect(inside).toHaveCount(0);
       await expect(topLevel).toHaveCount(2);
       await expect.poll(() => itemsOn(page, panel)).toEqual([storm, chapter]);
+    });
+  });
+
+  /**
+   * "Drag to nest: nothing shows that a drop between rows files an Item on the Panel" (issue 1982): the rest, the
+   * outline and the label only happen with a real drag. When each shows and what each outline is called are
+   * apps/web/tests/unit/components/ItemList.test.tsx's and nesting.test.ts's. Desktop only: a phone has no row drag.
+   */
+  test.describe('dragging from the Inbox onto a sorted Panel shows where it will land, and lands there', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('says File on the Panel until a row has been rested on, then Put inside, and lets go where it says', async ({
+      page,
+      isMobile,
+    }) => {
+      const panel = uniqueTitle('Falcon');
+      const [chapter, storm] = [uniqueTitle('Chapter 4'), uniqueTitle('Storm scene')];
+      const [ferry, offsite] = [uniqueTitle('Ferry scene'), uniqueTitle('Offsite dates')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [chapter, storm]);
+        await giveToTheInbox(page, [ferry, offsite]);
+      });
+      const sorted = answerTo(page, 'set_panel_sort');
+      const settings = await openPanelSettings(page, panel, isMobile, 'Sort');
+      await press(settings.getByText('Sorted', { exact: true }), isMobile);
+      await press(settings.getByRole('button', { name: '+ Sort by…' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Title' }), isMobile);
+      await press(settings.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await sorted).status()).toBe(200);
+      await expect(settings).toHaveCount(0);
+      const region = page.getByRole('region', { name: panel });
+      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
+      const inside = region.locator('[data-child-rows] [data-item-row]');
+      await expect(topLevel).toHaveCount(2);
+
+      /** Carries a row from the Inbox to the middle of `over`, and holds there for `held` ms, or until `over` says it will take it when `held` is 'until armed'. */
+      const carryTo = async (title: string, over: Locator, held: number | 'until armed') => {
+        const [from, to] = [await itemRow(page, title).boundingBox(), await over.boundingBox()];
+        if (!from || !to) throw new Error('the row or its target is not on screen');
+        const middle = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(middle.x, middle.y, { steps: 8 });
+        for (let until = Date.now() + (held === 'until armed' ? 10_000 : held), nudge = 0; Date.now() < until; nudge += 1) {
+          await page.mouse.move(middle.x, middle.y - 1 + (nudge % 3));
+          if (held === 'until armed' && nudge % 8 === 7 && (await over.evaluate((row) => row.hasAttribute('data-receiving')))) break;
+        }
+        return middle;
+      };
+
+      // Over a row only for a moment: the Panel is what a drop files on, and says so.
+      await carryTo(ferry, itemRow(page, chapter), 200);
+      await expect(region.getByText(`File on ${panel}`)).toBeVisible();
+      await expect(region.getByText('Put inside')).toHaveCount(0);
+      // Off the middle half and let go: a top-level row, as the label said.
+      const row = (await itemRow(page, chapter).boundingBox())!;
+      await page.mouse.move(row.x + row.width / 2, row.y + row.height - 3, { steps: 4 });
+      const filed = answerTo(page, 'move_item_to_panel');
+      await page.mouse.up();
+      expect((await filed).status()).toBe(200);
+      await expect(topLevel).toHaveCount(3);
+      await expect(inside).toHaveCount(0);
+
+      // Rested on a row for over half a second: that row says Put inside, and the Panel no longer says File on.
+      await carryTo(offsite, itemRow(page, chapter), 'until armed');
+      await expect(region.getByText('Put inside')).toBeVisible();
+      await expect(region.getByText(`File on ${panel}`)).toHaveCount(0);
+      const put = answerTo(page, 'put_inside');
+      await page.mouse.up();
+      expect((await put).status()).toBe(200);
+      await expect(inside).toHaveCount(1);
+      await expect(inside).toContainText(offsite);
     });
   });
 
@@ -657,8 +750,7 @@ test.describe('Panels', () => {
       const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
       const inside = region.locator('[data-child-rows] [data-item-row]');
       const put = answerTo(page, 'put_inside');
-      const target = await itemRow(page, chapter).boundingBox();
-      await itemRow(page, storm).dragTo(itemRow(page, chapter), { targetPosition: { x: target!.width / 2, y: target!.height / 2 } });
+      await dragRowInto(page, itemRow(page, storm), itemRow(page, chapter));
       expect((await put).status()).toBe(200);
       await expect(inside).toContainText(storm);
       await expect(topLevel).toHaveCount(2);
@@ -703,8 +795,7 @@ test.describe('Panels', () => {
       const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
       const inside = region.locator('[data-child-rows] [data-item-row]');
       const put = answerTo(page, 'put_inside');
-      const target = await itemRow(page, chapter).boundingBox();
-      await itemRow(page, storm).dragTo(itemRow(page, chapter), { targetPosition: { x: target!.width / 2, y: target!.height / 2 } });
+      await dragRowInto(page, itemRow(page, storm), itemRow(page, chapter));
       expect((await put).status()).toBe(200);
       await expect(inside).toContainText(storm);
       await expect(topLevel).toHaveCount(2);

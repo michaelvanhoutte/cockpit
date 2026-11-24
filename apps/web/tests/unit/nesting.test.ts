@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChildRow, Filing } from '@cockpit/shared';
+import { aimAfter, isArmed, type Aim } from '../../src/nestingAim';
 import { leavesOfAPick, planDropOntoARow, planPuttingInside, refusesNesting, whereOnARow, type DropOntoARow, type RowDropPlan } from '../../src/nesting';
 
 /**
@@ -417,6 +418,58 @@ describe('Ordering', () => {
       const plan = planDropOntoARow(sortedDrop({ carried: [STORM], from: { parentId: null, panelId: null } }));
 
       expect(plan).toMatchObject({ childIds: [STORM], order: [ONE, TWO, THREE, STORM], reordered: [] });
+    });
+  });
+});
+
+/**
+ * F1: a row takes a drop inside only once the pointer has rested on its middle half ("Drag to nest: nothing shows
+ * that a drop between rows files an Item on the Panel", issue 1982). The rest is arithmetic over the `dragover`
+ * events and their times; the list's box and the pointer are the browser walk's.
+ */
+describe('Panels', () => {
+  describe('a row takes a drop inside only once the pointer has rested on its middle half for half a second', () => {
+    /** Each event is the row of this list whose middle half the pointer is on (null on none of its rows) and when; says whether the last arms its row. */
+    function armedAfter(...events: [at: number, row: string | null][]): boolean {
+      let aim: Aim | null = null;
+      for (const [at, row] of events) aim = aimAfter(aim, row, at);
+      const [at, row] = events[events.length - 1]!;
+      return isArmed(aim, row, at);
+    }
+
+    it('is not armed on the first drag-over on a row', () => {
+      expect(armedAfter([1000, STORM])).toBe(false);
+    });
+
+    it('is armed on the same row half a second later', () => {
+      expect(armedAfter([1000, STORM], [1200, STORM], [1400, STORM], [1500, STORM])).toBe(true);
+    });
+
+    it('is not armed a moment before the half second', () => {
+      expect(armedAfter([1000, STORM], [1200, STORM], [1400, STORM], [1499, STORM])).toBe(false);
+    });
+
+    it('starts the wait of another row afresh when the pointer moves onto it before the half second', () => {
+      expect(armedAfter([1000, STORM], [1200, STORM], [1300, FERRY], [1500, FERRY], [1700, FERRY])).toBe(false);
+      expect(armedAfter([1000, STORM], [1200, STORM], [1300, FERRY], [1500, FERRY], [1700, FERRY], [1800, FERRY])).toBe(true);
+    });
+
+    it('starts the wait again on the first row once the pointer has left it and come back', () => {
+      expect(armedAfter([1000, STORM], [1200, STORM], [1300, FERRY], [1400, STORM], [1600, STORM])).toBe(false);
+    });
+
+    it('starts the wait again on a row not seen for more than 0.2 s', () => {
+      expect(armedAfter([1000, STORM], [1100, STORM], [1301, STORM], [1800, STORM])).toBe(false);
+      expect(armedAfter([1000, STORM], [1190, STORM], [1380, STORM], [1570, STORM])).toBe(true);
+    });
+
+    it('never arms a row whose middle half the pointer is not on, however long', () => {
+      expect(armedAfter([1000, null], [2000, null], [5000, null])).toBe(false);
+    });
+
+    it('does not reset the wait when a list the row is not in sees the same event', () => {
+      // Each list a drag crosses is told of it: the one the row is not in sees no row at all.
+      expect(armedAfter([1000, STORM], [1200, null], [1200, STORM], [1400, null], [1400, STORM], [1500, null], [1500, STORM])).toBe(true);
     });
   });
 });
