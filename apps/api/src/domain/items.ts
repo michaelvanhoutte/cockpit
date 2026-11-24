@@ -118,7 +118,9 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     // Nobody has taken these two over, so Cockpit may still replace them once
     // it has read the note ("Clean up a captured note into a clear title and a
     // fuller message", issue 296). Editing either is what settles both.
-    textsSettledAt: null,
+    // Unless the caller gave a title it means to keep (the MCP route), which
+    // settles the texts at birth as a split child's typed title does.
+    textsSettledAt: cmd.title && cmd.titleKept ? cmd.issuedAt : null,
     // Nothing has been proposed yet either - this is the mechanical write
     // capture makes, not a proposal ("Learn how you write from the titles you
     // correct", issue 394; `docs/text-learning.md`).

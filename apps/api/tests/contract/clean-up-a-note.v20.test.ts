@@ -4,7 +4,7 @@ import type { ClaudeAiService, ProposalRead } from '../../src/ai/index.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { TITLE_LENGTH } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v19.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v20.js';
 import type { CaptureDay } from '../../src/domain/capture-day.js';
 import type { DecisionHistoryEntry } from '../../src/domain/decision-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../../src/domain/text-corrections.js';
@@ -57,7 +57,7 @@ function tallied(name: string): ClaudeAiService {
     spent.output += usage.output_tokens;
   });
 }
-const reading = tallied('clean-up-a-note.v19 on capture');
+const reading = tallied('clean-up-a-note.v20 on capture');
 
 const NO_STOOD: WhatStood | null = null;
 
@@ -100,7 +100,7 @@ function readerFor(ask: (note: string, corrections: readonly TextCorrectionEntry
  */
 const MARKERS = {
   English: /\b(the|and|about|which|with)\b/i,
-  Dutch: /\b(de|het|een|niet|voor|naar|zegt)\b/i,
+  Dutch: /\b(de|het|een|niet|voor|naar|zegt|bij)\b/i,
 };
 
 /**
@@ -268,7 +268,7 @@ describe('Capture', () => {
         expect(proposal.message.length).toBeGreaterThan(proposal.title.length);
         // The cases in this file are only evidence about the version they ran
         // against, so the version is said out loud once.
-        expect(buildCleanUpANote({ panels: [], history: [], recentlyCaptured: [] }, [], NO_STOOD, A_DAY).version).toBe('v19');
+        expect(buildCleanUpANote({ panels: [], history: [], recentlyCaptured: [] }, [], NO_STOOD, A_DAY).version).toBe('v20');
       });
 
       it('does not pad a note that is already shorter than the target', async () => {
@@ -589,7 +589,7 @@ describe('Capture', () => {
    * questions ("Propose where a captured note belongs, without filing it
    * there", issue 298) - the same shape the prompt's own worked example is,
    * deliberately neither the same note nor the same panel name as that
-   * example (`clean-up-a-note.v19.ts`'s last example pairs "Compliance
+   * example (`clean-up-a-note.v20.ts`'s last example pairs "Compliance
    * questions" with the Part 11 audit trail note). A pass on the exact note
    * and panel name the prompt was shown the answer to would prove recall
    * rather than generalisation - the failure this tier exists to catch, per
@@ -892,7 +892,7 @@ describe('Capture', () => {
 
       expect(proposal.nextAction).toMatch(/bevestig/i);
       expect(proposal.nextAction).toMatch(MARKERS.Dutch);
-      expect(proposal.nextAction).not.toMatch(/confirm/i);
+      expect(proposal.nextAction).not.toMatch(/confirm/i);
     });
   });
 
@@ -972,6 +972,74 @@ ${note}`;
       const proposal = await read(email('Contract renewal - urgent', 'Please have a look when you can.'));
 
       expect(proposal.priority).toBe('high');
+    });
+  });
+
+  /**
+   * "Capture reading: a note that names a thing, like "Categorie: Natuur", is
+   * retitled as a task…" (issue 1984): the title rule ("names the work") had the
+   * model invent a verb, and a request to save the note become part of the work.
+   * Only the model can fail these, so they are held here.
+   */
+  describe('no action the note does not state is added, and words about saving the note are not the work', () => {
+    const ADDED_VERB = /\b(aanmaken|toevoegen|vastleggen|uitwerken|beantwoorden|noteren|maken|add|create|get|save)\b/i;
+
+    it('keeps a note that names a category as that name, with no verb and no next action', async () => {
+      const proposal = await read('Categorie: Natuur');
+
+      expect(proposal.title).toMatch(/categorie/i);
+      expect(proposal.title).toMatch(/natuur/i);
+      expect(proposal.title).not.toMatch(ADDED_VERB);
+      expect(proposal.nextAction).toBeNull();
+    });
+
+    it('titles a question note with the question, adding no verb', async () => {
+      const proposal = await read('Quizvraag: hoeveel noten heeft de pentatonische toonladder?');
+
+      expect(proposal.title).toMatch(/pentatonisch|toonladder|noten/i);
+      expect(proposal.title).not.toMatch(ADDED_VERB);
+    });
+
+    it('adds no verb to a thing named in English, and no next action', async () => {
+      const proposal = await read('kitchen renovation quote');
+
+      expect(proposal.title).toMatch(/quote/i);
+      expect(proposal.title).not.toMatch(ADDED_VERB);
+      expect(proposal.nextAction).toBeNull();
+    });
+
+    it('still names the work where the note states it', async () => {
+      const proposal = await read('bel jan morgen');
+
+      expect(proposal.title).toMatch(/jan/i);
+      expect(proposal.title).toMatch(/bel/i);
+      expect(proposal.dueDate).toBe('2026-10-14');
+    });
+
+    it('leaves the request to save it out of the title, the message and the next action', async () => {
+      const proposal = await read('Leg deze quizvraag vast: hoeveel noten heeft de pentatonische toonladder?');
+
+      expect(proposal.title).toMatch(/pentatonisch|toonladder|noten/i);
+      for (const text of [proposal.title, proposal.message, proposal.nextAction ?? '']) {
+        expect(text).not.toMatch(/vastleg|\bleg\b.*\bvast\b/i);
+      }
+      expect(proposal.nextAction).toBeNull();
+    });
+
+    it('leaves "add to cockpit" out of the title and still reads the day', async () => {
+      const proposal = await read('add to cockpit: dentist friday');
+
+      expect(proposal.title).toMatch(/dentist/i);
+      expect(proposal.title).not.toMatch(/\badd\b|cockpit/i);
+      expect(proposal.dueDate).toBe('2026-10-16');
+    });
+
+    it('keeps a verb that is the work itself', async () => {
+      const proposal = await read('maak een afspraak bij de tandarts');
+
+      expect(proposal.title).toMatch(/afspraak/i);
+      expect(proposal.title).toMatch(/tandarts/i);
+      expect(proposal.title).toMatch(/maak|maken|plan/i);
     });
   });
 });

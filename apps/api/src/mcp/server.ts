@@ -220,7 +220,8 @@ async function capture(
         itemId,
         message: read.message,
         ...(read.decided ? {} : { workspaceDecided: false }),
-        ...(read.title ? { title: read.title } : {}),
+        // A title the app gave is kept: its texts start settled, so the reading proposes none (issue 1984).
+        ...(read.title ? { title: read.title, titleKept: true } : {}),
         ...(read.nextAction ? { nextAction: read.nextAction } : {}),
         ...(read.priority ? { priority: read.priority } : {}),
         ...(read.dueDate ? { dueDate: read.dueDate } : {}),

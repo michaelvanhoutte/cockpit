@@ -6,7 +6,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * The contract tier for proposing a split ("Brainstorming: a note holding
  * several ideas can't be taken apart", issue 1828): the real Claude API and the
  * real prompt, a behaviour suite run by hand and only when named -
- * `clean-up-a-note.v19.test.ts`'s class comment says why.
+ * `clean-up-a-note.v20.test.ts`'s class comment says why.
  *
  * **Behaviours, not shapes**: blocks about different things land in different
  * Items and blocks about one thing stay together; a file lands with the words

@@ -83,7 +83,7 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
     name: CREATE_ITEM,
     description: [
       "Capture a note into the user's Cockpit, the way they would type it into its capture box.",
-      'Cockpit proposes a title and a fuller description from the message itself; give title and the message becomes the description.',
+      'Cockpit proposes a title and a fuller description from the message itself; give title and it is kept as given, and the message becomes the description. Title the content, not the act of saving it: no "vastleggen" or "save" in it.',
       'Every field the capture box sets can be given: title, next_action, priority (low, normal or high), due_date (YYYY-MM-DD), status (to_do, in_progress or done), wait (how many days to wait for a reply: waiting is a flag beside the status, not a status), panels and add_files (files to attach, as base64, at most 10 MB together).',
       `Workspaces: ${named(workspaceNames)}. Leave workspace out when it is unclear, and the item waits in every Inbox for the user to decide; with panels it is filed on them, on top, in the Panels' workspace.`,
       `Panels that take items: ${describePanels(catalogue)}. A Panel is named as above, in any case, within the workspace; where several share a name, write Dashboard ▸ Panel.`,
