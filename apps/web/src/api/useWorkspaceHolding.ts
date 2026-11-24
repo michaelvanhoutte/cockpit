@@ -25,3 +25,20 @@ export function useWorkspaceHolding(itemId: string | undefined, pageWorkspaceId:
   }, [cache, itemId, pageWorkspaceId]);
   return useSyncExternalStore(subscribe, read, read);
 }
+
+/**
+ * The copy of one Workspace this tab already holds, or undefined where it holds
+ * none ("Make Add to this readable", issue 1983). Reads the query cache without
+ * an observer, so it never starts a read however old the copy is; re-answered as
+ * the copy changes.
+ */
+export function useHeldCopy(workspaceId: string | undefined): WorkspaceSnapshot | undefined {
+  const cache = useQueryClient().getQueryCache();
+  const subscribe = useCallback((changed: () => void) => cache.subscribe(changed), [cache]);
+  const read = useCallback(
+    (): WorkspaceSnapshot | undefined =>
+      workspaceId ? cache.find<WorkspaceSnapshot>({ queryKey: ['snapshot', workspaceId], exact: true })?.state.data : undefined,
+    [cache, workspaceId],
+  );
+  return useSyncExternalStore(subscribe, read, read);
+}
