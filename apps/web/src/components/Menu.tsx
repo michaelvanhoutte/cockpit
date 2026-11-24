@@ -191,9 +191,12 @@ export function MenuContent({
   children,
   onCloseAutoFocus,
   align = 'end',
+  long = false,
 }: {
   children: React.ReactNode;
   onCloseAutoFocus?: (event: Event) => void;
+  /** Whether it can hold more entries than a screen, as a Status offering stages can: it scrolls rather than running off the screen. */
+  long?: boolean;
   /** Which edge of the control the panel lines up with: a chip at the start of a row opens from its own left. */
   align?: 'start' | 'end';
 }) {
@@ -203,7 +206,7 @@ export function MenuContent({
         align={align}
         sideOffset={4}
         onCloseAutoFocus={onCloseAutoFocus}
-        className="z-floating min-w-44 rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+        className={`z-floating min-w-44 rounded-md border border-shade/10 bg-surface p-1 shadow-lg${long ? ' max-h-[60vh] overflow-y-auto' : ''}`}
       >
         {children}
       </DropdownMenu.Content>

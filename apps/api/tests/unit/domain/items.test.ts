@@ -3,6 +3,7 @@ import type { Item } from '@cockpit/shared';
 import {
   applyProposedFields,
   applyProposedPanel,
+  applyPastedLinkRead,
   applyProposedTexts,
   applySetDescription,
   applySetDismissed,
@@ -12,6 +13,7 @@ import {
   applySetPriority,
   applySetStarted,
   applySetTitle,
+  applyStopWaiting,
   asStored,
   captureItem,
   decideWorkspace,
@@ -50,6 +52,8 @@ const dismissed = (item: Item, at: string, isDismissed: boolean) =>
 
 const started = (item: Item, at: string, isStarted: boolean) =>
   applySetStarted(item, { ...request, issuedAt: at, itemId: 'x', started: isStarted });
+
+const stoppedWaiting = (item: Item, at: string) => applyStopWaiting(item, { ...request, issuedAt: at, itemId: 'x' });
 
 const titled = (item: Item, at: string, title: string) =>
   applySetTitle(item, { ...request, issuedAt: at, itemId: item.id, title })!;
@@ -238,6 +242,39 @@ describe('Triage', () => {
     });
   });
 
+  describe('how it ended rides on the finish, is cleared by reopening, and changes alone on a finished Item', () => {
+    const doneWith = (item: Item, at: string, endingId?: string | null) =>
+      applySetDone(item, { ...request, issuedAt: at, itemId: 'x', done: true, ...(endingId !== undefined && { endingId }) });
+    const reopened = (item: Item, at: string) => applySetDone(item, { ...request, issuedAt: at, itemId: 'x', done: false });
+
+    it.each([
+      { situation: 'closed with an ending', act: (i: Item) => doneWith(i, LATER, 'rejected'), ending: 'rejected', finished: LATER },
+      { situation: 'closed with none', act: (i: Item) => doneWith(i, LATER), ending: null, finished: LATER },
+      { situation: 'reopened', act: (i: Item) => reopened(doneWith(i, LATER, 'rejected')!, LATEST), ending: null, finished: null },
+      {
+        situation: 'given another ending once finished, which keeps when it finished',
+        act: (i: Item) => doneWith(doneWith(i, LATER, 'rejected')!, LATEST, 'withdrew'),
+        ending: 'withdrew',
+        finished: LATER,
+      },
+      {
+        situation: 'finished plainly again, which leaves the ending a person chose',
+        act: (i: Item) => doneWith(doneWith(i, LATER, 'rejected')!, LATEST),
+        ending: 'rejected',
+        finished: LATEST,
+      },
+      {
+        situation: 'named null once finished, which takes the ending off and keeps when it finished',
+        act: (i: Item) => doneWith(doneWith(i, LATER, 'rejected')!, LATEST, null),
+        ending: null,
+        finished: LATER,
+      },
+    ])('$situation', ({ act, ending, finished }) => {
+      const result = act(anItem());
+      expect({ ending: result?.endingId, finished: result?.completedAt }).toEqual({ ending, finished });
+    });
+  });
+
   /**
    * "Mark an item In progress, and see since when" (issue 568). Which of To
    * do, In progress or Done an item reads as is a pure decision over these two
@@ -277,6 +314,161 @@ describe('Triage', () => {
     });
   });
 
+  /**
+   * "Board view: setting an Item waiting takes it out of In progress" (issue
+   * 1893): waiting is a flag beside the status, so the status handlers leave it
+   * and only *Stop waiting* ends it here.
+   */
+  describe('changing the status keeps a wait, and only stopping it ends it', () => {
+    const WAITING_SINCE = '2026-08-12T09:00:00.000Z';
+    const waiting = (over: Partial<Item> = {}) => anItem({ waitingSince: WAITING_SINCE, ...over });
+
+    it.each([
+      { situation: 'In progress on a waiting Item', act: (i: Item) => started(i, LATER, true) },
+      { situation: 'To do on a waiting In progress Item', act: (i: Item) => started(started(i, MADE, true)!, LATER, false) },
+      { situation: 'Done and its undo', act: (i: Item) => done(done(i, LATER, true)!, LATEST, false) },
+    ])('$situation leaves it waiting since the first day', ({ act }) => {
+      expect(act(waiting())?.waitingSince).toBe(WAITING_SINCE);
+    });
+
+    it('stops waiting without touching the status, the start or the due date', () => {
+      const item = waiting({ startedAt: MADE, dueDate: '2026-08-20' });
+
+      const after = stoppedWaiting(item, LATER)!;
+
+      expect({ waitingSince: after.waitingSince, startedAt: after.startedAt, dueDate: after.dueDate, updatedAt: after.updatedAt }).toEqual({
+        waitingSince: null,
+        startedAt: MADE,
+        dueDate: '2026-08-20',
+        updatedAt: LATER,
+      });
+    });
+
+    it('writes nothing for an Item not waiting, which is what makes a second stop do nothing', () => {
+      const after = stoppedWaiting(waiting(), LATER)!;
+
+      expect(stoppedWaiting(after, LATEST)).toBeNull();
+    });
+  });
+
+  /**
+   * "Waiting for reply: ending a wait, or their reply in a followed
+   * conversation, leaves the wrong due date" (issue 1952): ending a wait by
+   * hand makes the Item due the reply delay from today, on the device's
+   * calendar; without a delay the due date stays, which the undo of a wait
+   * relies on.
+   */
+  describe('ending a wait by hand makes the Item due today plus the reply delay, on the device’s calendar', () => {
+    const WAITING_SINCE = '2026-11-20T09:00:00.000Z';
+    /** Monday 23 November, 10:00 in Brussels. */
+    const MONDAY = '2026-11-23T09:00:00.000Z';
+    const stoppedBy = (item: Item, at: string, replyDays: number, timeZone: string) =>
+      applyStopWaiting(item, { ...request, issuedAt: at, itemId: 'x', replyDays, timeZone });
+
+    it.each([
+      { situation: 'a waiting Item due 25 Nov, delay 1', at: MONDAY, from: { dueDate: '2026-11-25' }, delay: 1, zone: 'Europe/Brussels', due: '2026-11-24' },
+      { situation: 'delay 0, due today', at: MONDAY, from: { dueDate: '2026-11-25' }, delay: 0, zone: 'Europe/Brussels', due: '2026-11-23' },
+      { situation: 'a waiting Item with no due date, given one', at: MONDAY, from: { dueDate: null }, delay: 1, zone: 'Europe/Brussels', due: '2026-11-24' },
+      {
+        situation: 'a time zone this runtime cannot read, counted from the UTC day rather than refused',
+        at: '2026-11-22T23:30:00.000Z',
+        from: { dueDate: '2026-11-25' },
+        delay: 1,
+        zone: 'Mars/Olympus_Mons',
+        due: '2026-11-23',
+      },
+      {
+        situation: 'issued at 00:30 in Brussels, still the day before in UTC, counted from Brussels’s day',
+        at: '2026-11-22T23:30:00.000Z',
+        from: { dueDate: '2026-11-25' },
+        delay: 1,
+        zone: 'Europe/Brussels',
+        due: '2026-11-24',
+      },
+    ])('$situation: not waiting, due $due', ({ at, from, delay, zone, due }) => {
+      const item = anItem({ waitingSince: WAITING_SINCE, startedAt: MADE, ...from });
+
+      const after = stoppedBy(item, at, delay, zone)!;
+
+      expect({ waiting: after.waitingSince, due: after.dueDate, started: after.startedAt, setAt: after.dueDateSetAt }).toEqual({
+        waiting: null,
+        due,
+        started: MADE,
+        setAt: at,
+      });
+    });
+
+    it('ends the wait and leaves the due date where no delay is given', () => {
+      const item = anItem({ waitingSince: WAITING_SINCE, dueDate: '2026-11-25' });
+
+      const after = stoppedWaiting(item, MONDAY)!;
+
+      expect({ waiting: after.waitingSince, due: after.dueDate }).toEqual({ waiting: null, due: '2026-11-25' });
+    });
+  });
+
+  /**
+   * "Board view: an Item's step in a process can't be recorded" (issue 1895):
+   * a stage rides on a start, and the parent's State and consistency table says
+   * what each change does to it.
+   */
+  describe('choosing a stage starts the Item and records the stage; To do and plain In progress clear it; Done keeps it', () => {
+    const SCREENING = '018f0000-0000-7000-8000-0000000000a1';
+    const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+    const staged = (item: Item, at: string, stageId: string | null | undefined, isStarted = true) =>
+      applySetStarted(item, {
+        ...request,
+        issuedAt: at,
+        itemId: 'x',
+        started: isStarted,
+        ...(stageId !== undefined && { stageId }),
+      })!;
+    const AFTER = '2026-08-12T10:00:03.000Z';
+
+    it.each([
+      { situation: 'a stage on a To do Item', act: (i: Item) => staged(i, LATER, INTERVIEW), started: LATER, stage: INTERVIEW },
+      {
+        situation: 'another stage on a started Item',
+        act: (i: Item) => staged(staged(i, LATER, SCREENING), LATEST, INTERVIEW),
+        started: LATER,
+        stage: INTERVIEW,
+      },
+      { situation: 'To do', act: (i: Item) => staged(staged(i, LATER, INTERVIEW), LATEST, undefined, false), started: null, stage: null },
+      {
+        situation: 'plain In progress on an Item in a stage',
+        act: (i: Item) => staged(staged(i, LATER, INTERVIEW), LATEST, null),
+        started: LATER,
+        stage: null,
+      },
+      {
+        situation: 'a start naming no stage, as an app that knows none sends',
+        act: (i: Item) => staged(staged(i, LATER, INTERVIEW), LATEST, undefined),
+        started: LATER,
+        stage: INTERVIEW,
+      },
+      {
+        situation: 'a start naming no stage on a To do Item still holding one, as a release rolled back leaves it',
+        act: (i: Item) => staged({ ...i, stageId: INTERVIEW }, LATER, undefined),
+        started: LATER,
+        stage: null,
+      },
+      {
+        situation: 'Done, then undo',
+        act: (i: Item) => done(done(staged(i, LATER, INTERVIEW), LATEST, true)!, AFTER, false)!,
+        started: LATER,
+        stage: INTERVIEW,
+      },
+    ])('$situation', ({ act, started: since, stage }) => {
+      const after = act(anItem());
+      expect({ startedAt: after.startedAt, stageId: after.stageId }).toEqual({ startedAt: since, stageId: stage });
+    });
+
+    it('a stage on a waiting Item puts it in the stage, still waiting', () => {
+      const after = staged(anItem({ waitingSince: MADE }), LATER, INTERVIEW);
+      expect({ stageId: after.stageId, waitingSince: after.waitingSince }).toEqual({ stageId: INTERVIEW, waitingSince: MADE });
+    });
+  });
+
   describe('a dismissed item leaves the lists but is never erased', () => {
     it('records when it was dismissed instead of dropping the item', () => {
       expect(dismissed(anItem(), LATER, true)?.deletedAt).toBe(LATER);
@@ -305,6 +497,7 @@ describe('Offline', () => {
       { situation: 'finishing with it', act: (i: Item) => done(i, LATER, true) },
       { situation: 'dismissing it', act: (i: Item) => dismissed(i, LATER, true) },
       { situation: 'starting it', act: (i: Item) => started(i, LATER, true) },
+      { situation: 'stopping its wait', act: (i: Item) => stoppedWaiting({ ...i, waitingSince: MADE }, LATER) },
     ])('leaves the item alone rather than undoing the newer change when $situation', ({ act }) => {
       expect(act(anItem({ updatedAt: LATEST }))).toBeNull();
     });
@@ -783,6 +976,63 @@ describe('Item editing', () => {
       const once = nextActed(anItem(), LATER, 'Call Tom');
       expect(once.textsSettledAt).toBe(LATER);
       expect(nextActed(once, LATEST, 'Call Tom again').textsSettledAt).toBe(LATER);
+    });
+  });
+});
+
+describe('Capture', () => {
+  /**
+   * "Item Next action: a captured note's next step stays buried in its text"
+   * (issue 1791): the Next action is proposed with the texts and refused with
+   * them, by the same decision, whichever command carries the reading.
+   */
+  describe('a Next action the note states is written with the texts, and never once they are yours', () => {
+    const proposedWith = (item: Item, nextAction?: string) =>
+      applyProposedTexts(item, {
+        ...request,
+        issuedAt: LATEST,
+        itemId: item.id,
+        title: 'Dinner with Steven',
+        description: 'Dinner with Steven. Confirm 4 Feb.',
+        readings: [],
+        ...(nextAction === undefined ? {} : { nextAction }),
+      });
+
+    it.each([
+      { situation: 'nothing was edited and the note stated a next step', before: (item: Item) => item, nextAction: 'Confirm 4 Feb to Steven', expected: 'Confirm 4 Feb to Steven' },
+      { situation: 'nothing was edited and the note stated none', before: (item: Item) => item, nextAction: undefined, expected: null },
+      { situation: 'the title was edited', before: (item: Item) => titled(item, LATER, 'Mine'), nextAction: 'Confirm 4 Feb to Steven', expected: null },
+      { situation: 'the Next action was set by you', before: (item: Item) => nextActed(item, LATER, 'Mine'), nextAction: 'Confirm 4 Feb to Steven', expected: 'Mine' },
+    ])('when $situation', ({ before, nextAction, expected }) => {
+      const standing = before(anItem());
+
+      const after = proposedWith(standing, nextAction);
+
+      expect((after ?? standing).nextAction).toBe(expected);
+    });
+
+    describe('a note holding a pasted Teams link', () => {
+      const LINK = {
+        capturedFrom: { source: 'teams' as const, sourceId: 'msg-1', sourceLink: 'https://teams.microsoft.com/l/message/1' },
+        capturedMessage: 'Can you confirm the dinner with Steven on 4 Feb?',
+      };
+      const aLinkRead = (item: Item, nextAction?: string) =>
+        applyPastedLinkRead(item, {
+          ...request,
+          issuedAt: LATEST,
+          itemId: item.id,
+          ...LINK,
+          texts: { title: 'Dinner with Steven', description: 'Confirm the dinner.', readings: [], ...(nextAction === undefined ? {} : { nextAction }) },
+        });
+
+      it.each([
+        { situation: 'the texts are not settled', before: (item: Item) => item, expected: 'Confirm 4 Feb to Steven' },
+        { situation: 'the texts are settled', before: (item: Item) => titled(item, LATER, 'Mine'), expected: null },
+      ])('is written with the title and description only where $situation', ({ before, expected }) => {
+        const after = aLinkRead(before(anItem({ source: 'internal', sourceId: null, sourceLink: null })), 'Confirm 4 Feb to Steven');
+
+        expect(after!.nextAction).toBe(expected);
+      });
     });
   });
 });

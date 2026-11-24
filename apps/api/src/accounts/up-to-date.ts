@@ -21,12 +21,51 @@
 export interface Statement {
   readonly sql: string;
   readonly params?: readonly unknown[];
+  /**
+   * That a restore replaying this change over a backup's older shape skips the
+   * statement where it fails (`runStep`'s `replaying`), because a column or
+   * table it names may not exist yet at that shape. Only the guest demo seed
+   * sets it, on what it writes into tables and columns added after it was
+   * first written: a replay's rows are emptied straight after, so nothing is
+   * lost, and every other way a change is applied still fails loudly.
+   */
+  readonly replayTolerant?: true;
 }
 
-/** One change to an account's store: a name it is recorded under, and its statements in order. */
+/**
+ * A table built again to a new definition, with every row pointing at it kept:
+ * `rebuildTable` (rebuild.ts) is what runs it, and says how.
+ */
+export interface TableRebuild {
+  /** The table rebuilt, under the same name. */
+  readonly table: string;
+  /**
+   * Everything between the parentheses of its `CREATE TABLE`: columns, keys
+   * and rules. Always STRICT. Its indexes are carried over as they are.
+   */
+  readonly definition: string;
+  /**
+   * Which of its rows are carried, as a condition on the table as it was;
+   * every row where absent. A row left out that another table still names
+   * makes the rebuild refuse.
+   */
+  readonly keep?: string;
+  /**
+   * Columns of the table as it was that the new definition leaves out on
+   * purpose, and whose values go with them. Any other column missing from the
+   * definition makes the rebuild refuse, so a column is never lost by
+   * omission.
+   */
+  readonly drops?: readonly string[];
+}
+
+/** One step of a change: a statement, or a table rebuilt. */
+export type Step = Statement | { readonly rebuild: TableRebuild };
+
+/** One change to an account's store: a name it is recorded under, and its steps in order. */
 export interface Change {
   readonly name: string;
-  readonly statements: readonly Statement[];
+  readonly statements: readonly Step[];
   /**
    * Rows the change keeps out of its rule on purpose though they break it -
    * left as they are, or stopped where its header says so: `count` answers how

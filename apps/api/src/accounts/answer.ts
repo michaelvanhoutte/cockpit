@@ -1,5 +1,9 @@
 import type {
   AgentRun,
+  ClosedCount,
+  CommandName,
+  CommandPayload,
+  CommandResult,
   Association,
   Dashboard,
   Filing,
@@ -10,6 +14,8 @@ import type {
   Series,
   Workspace,
 } from '@cockpit/shared';
+import type { ItemOnWhiteboards, Whiteboards } from '@cockpit/shared/board';
+import type { StageList } from '@cockpit/shared/stages';
 
 /** The full read model for one workspace, as the store answers it. */
 export interface AccountSnapshot {
@@ -38,6 +44,12 @@ export interface AccountSnapshot {
   duplicates: PossibleDuplicate[];
   /** Every open run on this Workspace's Items: sent to Claude, or started by an Agent before Agents were retired (issue 1165). */
   agentRuns: AgentRun[];
+  /** Every whiteboard of the Workspace's Dashboards ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829). */
+  whiteboards: Whiteboards;
+  /** The Workspace's stage lists, which its Panels' `stageListId` name ("Board view: a Panel has no stages of its own", issue 1894). */
+  stageLists: StageList[];
+  /** What each board Panel with endings has closed that `items` leaves out, by ending ("Endings: the board's Done column forgets closings after a day", issue 1958). */
+  closedCounts?: ClosedCount[];
   /** POC (own-event refetch): the newest change this snapshot is built on. */
   upTo: string | undefined;
   /**
@@ -65,7 +77,38 @@ export interface AccountSnapshot {
 export type Answer<T> =
   | { status: 'ok'; value: T }
   | { status: 'missing'; what: string }
-  | { status: 'conflict'; what: string }
+  | { status: 'conflict'; what: string; onWhiteboards?: ItemOnWhiteboards[] }
   | { status: 'refused'; what: string }
   | { status: 'not-up-to-date'; failure: string }
   | { status: 'allowance-spent' };
+
+/** One command and its payload, as `applyChanges` takes a list of them. */
+export type CommandToRun = { [N in CommandName]: { name: N; payload: CommandPayload<N> } }[CommandName];
+
+/**
+ * A filing whose Panel order the store builds at the moment it is written
+ * ("MCP changes and deletes: name Panels in update_item and create_item",
+ * issue 1812): the Item on top and what the Panel holds then below it, read
+ * where the command is applied, so nothing the caller read earlier can have
+ * gone stale. An Item finished more than a day ago and left out of the Workspace's
+ * read keeps its place, as `move_item_to_panel`'s order allows. Never a move to
+ * the Inbox, whose order is empty: that is a plain `CommandToRun`.
+ */
+export type FilingOnTop =
+  | { name: 'add_item_to_panel'; onTop: true; payload: Omit<CommandPayload<'add_item_to_panel'>, 'order'> }
+  | { name: 'move_item_to_panel'; onTop: true; payload: Omit<CommandPayload<'move_item_to_panel'>, 'order'> & { panelId: string } };
+
+/** One change of `applyChanges`: a command as it is, or a filing whose order the store builds. */
+export type ChangeToRun = CommandToRun | FilingOnTop;
+
+/**
+ * What `applyChanges` ran: the result of each command that was applied, in
+ * order, and - where a command was refused partway - which one stopped the
+ * rest and why. **What applied before it stays applied**: each command is its
+ * own transaction, as when a tab sends them one by one.
+ */
+export interface ChangesApplied {
+  results: CommandResult[];
+  /** The command that stopped the call, by its place in the list, and why; absent where every command ran. */
+  stopped?: { at: number; because: 'missing' | 'conflict' | 'refused' | 'unavailable'; what: string };
+}

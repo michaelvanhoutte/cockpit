@@ -3,13 +3,19 @@ import type { Env } from '../env.js';
 import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, type RetryPolicy, type Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey } from '../gateway/environment.js';
 import { recorderFor } from '../gateway/send.js';
-import { buildCleanUpANote } from './prompts/clean-up-a-note.v17.js';
+import { buildCleanUpANote } from './prompts/clean-up-a-note.v19.js';
 import { buildChooseAPanel, type ItemToPlace } from './prompts/choose-a-panel.v3.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
+import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
+import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
 import { buildProposeForClaude, type ItemToPropose } from './prompts/propose-for-claude.v4.js';
 import { buildRememberASentence, type EditToRemember } from './prompts/remember-a-sentence.v1.js';
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
+import { buildWriteAStory, type StoryBrief } from './prompts/write-a-story.v1.js';
+import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v1.js';
+import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
+import { readStory, type StoryWritten } from './story-text.js';
 import { readSentenceOffer, type SentenceOfferRead } from './sentence-offers.js';
 import type { RememberedSentence } from '../domain/remembered-sentences.js';
 import { readClaudeProposals, type ClaudeProposalsRead } from './claude-proposals.js';
@@ -21,24 +27,32 @@ import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
 
 export type { NoteTexts, PanelRead, PlaceRead, ProposalRead, ReadingCandidate, RoutingCandidate } from './note-texts.js';
+export type { PageRead, PageSummary } from './page-summary.js';
 export type { ItemToPlace } from './prompts/choose-a-panel.v3.js';
 export type { ItemToPropose } from './prompts/propose-for-claude.v4.js';
 export type { EditToRemember } from './prompts/remember-a-sentence.v1.js';
 export type { SentenceOfferRead } from './sentence-offers.js';
 export type { ReplyBrief } from './prompts/draft-a-reply.v1.js';
 export type { ReplyWritten } from './reply-body.js';
+export type { StoryBrief } from './prompts/write-a-story.v1.js';
+export type { StoryWritten } from './story-text.js';
+export type { SplitBrief } from './prompts/propose-a-split.v1.js';
+export type { SplitProposed } from './split-cards.js';
 export type { ClaudeProposalsRead } from './claude-proposals.js';
 
 /**
  * The prompt file each call is built from, as a record names it -
  * changed with the import above them when a prompt gets a new version.
  */
-const CLEAN_UP_A_NOTE = 'clean-up-a-note.v17';
+const CLEAN_UP_A_NOTE = 'clean-up-a-note.v19';
 const CHOOSE_A_PANEL = 'choose-a-panel.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
 const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
+const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
+const WRITE_A_STORY = 'write-a-story.v1';
+const PROPOSE_A_SPLIT = 'propose-a-split.v1';
 
 /** Whom and what a call is for, as its record names it ("Record every Claude call Cockpit makes", issue 917). */
 export interface CallFor {
@@ -52,7 +66,7 @@ export interface CallFor {
  * The AI layer behind a project-owned interface (architecture, "AI layer"):
  * takes domain values, returns domain values, so everything around it stays
  * testable with the model faked. Enrichment runs on ingest, in jobs; nothing a
- * person waits for waits on a model call but `writeAReply`, below.
+ * person waits for waits on a model call but `writeAReply` and `proposeASplit`, below.
  *
  * **No method that nothing reads back.** `summarizeFilingPatterns` wrote a
  * paragraph nothing ever read ("Drop the nightly filing summary, keep the
@@ -141,6 +155,15 @@ export interface AiService {
   resolvePlace(words: string, tree: readonly PlaceTreeWorkspace[], callFor: CallFor): Promise<PlaceRead>;
 
   /**
+   * What the page or PDF at `link` says, read by Anthropic's web fetch and
+   * summarised as a title, a gist and 3 to 5 bullets (`summarise-a-page.v1`,
+   * "Capture link summaries", issue 1853). The call carries the link alone. An
+   * answer outside the schema, or a page that cannot be read, answers
+   * `notReadable`; a call that *fails* throws, as `cleanUpNote`'s does.
+   */
+  summarisePage(link: string, wordsBeside: string, callFor: CallFor): Promise<PageRead>;
+
+  /**
    * Which of `panels` an Item belongs on, and nothing else - for a settled
    * filing's refresh of the rest of the inbox, which writes only the Panel
    * (`choose-a-panel.v3`, issue 583). `history` and `recentlyCaptured` are
@@ -181,13 +204,29 @@ export interface AiService {
   /**
    * The body of an email, written as the person from the Item, the points they
    * typed and the conversation's latest messages ("Mail follow-up: Reply… in
-   * Gmail makes an empty draft…", issue 1730). **The one call a person waits
+   * Gmail makes an empty draft…", issue 1730). **A call a person waits
    * on**: held to 1,000 tokens out and cut off at 20 seconds, and **never
    * repeated**, since a retry would run past the cut-off. Answers a refusal
    * rather than throwing for anything the model itself said; a call that fails
    * or passes the cut-off throws, and no draft is made.
    */
   writeAReply(brief: ReplyBrief, callFor: CallFor): Promise<ReplyWritten>;
+
+  /**
+   * A parent's description, written from the Items it holds ("Keep its story up
+   * to date", issue 1827). Refuses and throws on the same terms as
+   * `cleanUpNote`.
+   */
+  writeAStory(brief: StoryBrief, callFor: CallFor): Promise<StoryWritten>;
+
+  /**
+   * The Items an Item could be split into, each with the blocks that go in it
+   * ("Brainstorming: a note holding several ideas can't be taken apart", issue
+   * 1828). **The second call a person waits on**, cut off at 20 seconds and never
+   * repeated as `writeAReply` is, with 2,000 tokens out. A
+   * call that fails or passes the cut-off throws, and the dialog draws one card.
+   */
+  proposeASplit(brief: SplitBrief, callFor: CallFor): Promise<SplitProposed>;
 }
 
 /**
@@ -328,6 +367,46 @@ export class ClaudeAiService implements AiService {
     return 'refused' in answer ? { discarded: answer.refused } : readPlace(answer.text);
   }
 
+  async summarisePage(link: string, wordsBeside: string, callFor: CallFor): Promise<PageRead> {
+    const prompt = buildSummariseAPage(link, wordsBeside);
+    const about: CallAbout = {
+      ...callFor,
+      operation: 'summarise-a-page',
+      promptVersion: SUMMARISE_A_PAGE,
+      provider: 'anthropic',
+      model: prompt.model,
+      paidBy: this.#paidBy,
+    };
+    const answer = await callThrough(
+      about,
+      async () => {
+        const message = await this.#client.messages.create({
+          model: prompt.model,
+          max_tokens: 8_192,
+          system: [{ type: 'text', text: prompt.system.instructions }],
+          messages: [{ role: 'user', content: prompt.message }],
+          // The SDK's types predate the web fetch tool and `effort`; both are fields of the wire request.
+          tools: prompt.tools as unknown as Anthropic.ToolUnion[],
+          output_config: { format: { type: 'json_schema', schema: prompt.schema }, effort: prompt.effort } as Anthropic.OutputConfig,
+        });
+        const usage = message.usage;
+        return {
+          value: message,
+          tokens: {
+            tokensIn: usage.input_tokens,
+            cacheRead: usage.cache_read_input_tokens ?? null,
+            cacheWrite: usage.cache_creation_input_tokens ?? null,
+            tokensOut: usage.output_tokens,
+          },
+        };
+      },
+      CLAUDE_RETRIES,
+      inRealTime(this.#record),
+    );
+    this.#onUsage?.(prompt.model, answer.usage);
+    return readPage(answer.content as unknown as AnswerBlock[], answer.stop_reason);
+  }
+
   async offerSentence(edit: EditToRemember, workspaces: readonly { id: string; name: string }[], callFor: CallFor): Promise<SentenceOfferRead> {
     const prompt = buildRememberASentence(edit);
     const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'remember-a-sentence', promptVersion: REMEMBER_A_SENTENCE });
@@ -345,6 +424,23 @@ export class ClaudeAiService implements AiService {
     return 'refused' in answer ? { discarded: answer.refused } : readReplyBody(answer.text);
   }
 
+  async writeAStory(brief: StoryBrief, callFor: CallFor): Promise<StoryWritten> {
+    const prompt = buildWriteAStory(brief);
+    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'write-a-story', promptVersion: WRITE_A_STORY });
+    return 'refused' in answer ? { discarded: answer.refused } : readStory(answer.text);
+  }
+
+  async proposeASplit(brief: SplitBrief, callFor: CallFor): Promise<SplitProposed> {
+    const prompt = buildProposeASplit(brief);
+    const answer = await this.#ask(
+      prompt,
+      prompt.message,
+      { ...callFor, operation: 'propose-a-split', promptVersion: PROPOSE_A_SPLIT },
+      SPLIT_LIMITS,
+    );
+    return 'refused' in answer ? { discarded: answer.refused } : readSplit(answer.text, brief.blocks);
+  }
+
   async proposeForClaude(
     item: ItemToPropose,
     folders: readonly string[],
@@ -354,12 +450,7 @@ export class ClaudeAiService implements AiService {
   ): Promise<ClaudeProposalsRead> {
     const prompt = buildProposeForClaude(item, folders, pastSends, remembered);
     const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'propose-for-claude', promptVersion: PROPOSE_FOR_CLAUDE });
-    // A past send was written out of an earlier Item that may have come from a
-    // stranger, and a remembered sentence out of an edit made to one, so an
-    // Item shaped by any is held to the output checks of one someone else sent,
-    // even where it is the person's own note (issues 1162, 1163).
-    const heldToTheirChecks = item.source !== null || pastSends.length > 0 || remembered.length > 0;
-    return 'refused' in answer ? { discarded: answer.refused } : readClaudeProposals(answer.text, folders, heldToTheirChecks);
+    return 'refused' in answer ? { discarded: answer.refused } : readClaudeProposals(answer.text, folders);
   }
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */

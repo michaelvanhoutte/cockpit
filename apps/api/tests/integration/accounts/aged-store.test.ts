@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
 import type { SqlStorage } from '@cloudflare/workers-types';
 import { GMAIL_RECONNECT_REASON, accountChanges, filterRowsStatements } from '../../../src/accounts/changes.js';
-import { itemStatus, themeOf } from '@cockpit/shared';
+import { runStep } from '../../../src/accounts/rebuild.js';
+import { filingsThatFile, itemStatus, itemsInTheInbox, themeOf } from '@cockpit/shared';
 import { inStoreAsItIs, storeNamed } from '../seed.js';
 
 /**
@@ -56,6 +57,8 @@ import { inStoreAsItIs, storeNamed } from '../seed.js';
 const AT = '2026-08-12T10:00:00.000Z';
 /** A second and two seconds later, so the workspaces below have an order to keep. */
 const LATER = '2026-08-12T10:00:01.000Z';
+/** A person's filing, recorded before the Panel's order was last rewritten. */
+const FILED = '2026-08-01T09:00:00.000Z';
 const LATEST = '2026-08-12T10:00:02.000Z';
 /** When the item that was already finished with was last touched, which is when it was finished. */
 const FINISHED_AT = '2026-08-12T16:00:00.000Z';
@@ -78,6 +81,15 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
     claude_proposals: _claudeProposals,
     series_id: _seriesId,
     waiting_since: _waitingSince,
+    children_count: _childrenCount,
+    children_done: _childrenDone,
+    merged_into_id: _mergedIntoId,
+    keeps_story: _keepsStory,
+    story_proposal: _storyProposal,
+    story_proposed_at: _storyProposedAt,
+    thumbnail_attachment_id: _thumbnailAttachmentId,
+    stage_id: _stageId,
+    ending_id: _endingId,
     ...rest
   } = row;
   return rest;
@@ -99,7 +111,7 @@ async function agedTo(name: string, applied: number): Promise<void> {
     );
     for (const change of changes.slice(0, applied)) {
       for (const statement of change.statements) {
-        sql.exec(statement.sql, ...(statement.params ?? []));
+        runStep(sql, statement);
       }
       sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
     }
@@ -602,6 +614,75 @@ const rowsFor: {
           VALUES (?, 'it-before', 'gmail', 'google-somebody', 'thread-before', 'https://mail.google.com/mail/#all/thread-before', 'them', 'Steven', ?, 'Friday?', 2, ?, 'Steven')`,
     params: (name) => [name, AT, AT],
   },
+  {
+    // An Item held by another (`0108-item-children`), so the backfill after it
+    // meets a table already holding a row it did not write.
+    table: 'item_children',
+    sql: `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
+          VALUES (?, 'it-done-before', 'it-before', 0, ?)`,
+    params: (name) => [name, AT],
+  },
+  {
+    // A box on a Dashboard's whiteboard (`0114-whiteboards`), for the next update to meet.
+    table: 'board_boxes',
+    sql: `INSERT INTO board_boxes (id, tenant_id, dashboard_id, parent_box_id, label, colour, x, y, w, h, created_at)
+          VALUES ('bx-before', ?, 'db-before', NULL, 'People', 'rose', 0, 0, 400, 300, ?)`,
+    params: (name) => [name, AT],
+    // On a Panel once the board belongs to one (`0123-whiteboards-belong-to-panels`); which kind it is, the commands check.
+    once: {
+      column: 'panel_id',
+      sql: `INSERT INTO board_boxes (id, tenant_id, panel_id, parent_box_id, label, colour, x, y, w, h, created_at)
+            VALUES ('bx-before', ?, 'pn-before', NULL, 'People', 'rose', 0, 0, 400, 300, ?)`,
+      params: (name) => [name, AT],
+    },
+  },
+  {
+    // A card in it (`0114-whiteboards`).
+    table: 'board_cards',
+    sql: `INSERT INTO board_cards (id, tenant_id, dashboard_id, item_id, box_id, x, y, created_at)
+          VALUES ('cd-before', ?, 'db-before', 'it-before', 'bx-before', 10, 20, ?)`,
+    params: (name) => [name, AT],
+    once: {
+      column: 'panel_id',
+      sql: `INSERT INTO board_cards (id, tenant_id, panel_id, item_id, box_id, x, y, created_at)
+            VALUES ('cd-before', ?, 'pn-before', 'it-before', 'bx-before', 10, 20, ?)`,
+      params: (name) => [name, AT],
+    },
+  },
+  {
+    // A Workspace's own line kind (`0115-item-links`), for the next update to meet.
+    table: 'line_kinds',
+    sql: `INSERT INTO line_kinds (id, tenant_id, workspace_id, name, folded_name, style, colour, arrow, role, position, created_at)
+          VALUES ('lk-before', ?, 'ws-before', 'Blocks', 'blocks', 'dashed', 'rose', 1, NULL, 2, ?)`,
+    params: (name) => [name, AT],
+  },
+  {
+    // A link of that kind between two Items (`0115-item-links`).
+    table: 'item_links',
+    sql: `INSERT INTO item_links (id, tenant_id, workspace_id, from_item_id, to_item_id, kind_id, label, created_at)
+          VALUES ('ln-before', ?, 'ws-before', 'it-before', 'it-done-before', 'lk-before', NULL, ?)`,
+    params: (name) => [name, AT],
+  },
+  {
+    // A free line on the Dashboard's whiteboard (`0115-item-links`).
+    table: 'board_lines',
+    sql: `INSERT INTO board_lines (id, tenant_id, dashboard_id, x1, y1, x2, y2, label, created_at)
+          VALUES ('bl-before', ?, 'db-before', 0, 0, 300, 120, 'Act two', ?)`,
+    params: (name) => [name, AT],
+    once: {
+      column: 'panel_id',
+      sql: `INSERT INTO board_lines (id, tenant_id, panel_id, x1, y1, x2, y2, label, created_at)
+            VALUES ('bl-before', ?, 'pn-before', 0, 0, 300, 120, 'Act two', ?)`,
+      params: (name) => [name, AT],
+    },
+  },
+  {
+    // A Workspace's stage list (`0119-stage-lists`), for the next update to meet.
+    table: 'stage_lists',
+    sql: `INSERT INTO stage_lists (id, tenant_id, workspace_id, stages, created_at, updated_at)
+          VALUES ('sl-before', ?, 'ws-before', '[{"id":"st-before","name":"Applied"}]', ?, ?)`,
+    params: (name) => [name, AT, AT],
+  },
 ];
 
 /**
@@ -621,6 +702,11 @@ const rowsFor: {
  *   sizes", issue 713) - `ly-before` and `ly-twin` at 1280 px, with
  *   `ly-before`'s two rows and two placements, `ly-wide` surviving - and both
  *   Screen sizes with their table.
+ * - `0118-panels-items-deleted`: the Items the first Workspace's Panel and the
+ *   guide's Panel were given by `0109-panels-become-items`, and the guide's
+ *   Tasks' rows under the second, tombstoned by `0117-panels-items-dismissed`
+ *   ("Brainstorming: Panels still carry a hidden Item each", issue 1833). The
+ *   fixture's own Panels arrive after `0109` and have none.
  */
 const DECLARED_LOSSES: Record<string, Record<string, number>> = {
   '0020-drop-layout-name-and-width': {
@@ -640,6 +726,10 @@ const DECLARED_LOSSES: Record<string, Record<string, number>> = {
   '0067-drop-gmail-tables': {
     gmail_conversations: 1,
     gmail_checks: 1,
+  },
+  '0118-panels-items-deleted': {
+    items: 2,
+    item_children: 9,
   },
 };
 
@@ -727,7 +817,7 @@ async function applyChange(name: string, change: string): Promise<void> {
   expect(found, `no change called ${change}`).toBeDefined();
   await inStoreAsItIs(name, (sql) => {
     for (const statement of found!.statements) {
-      sql.exec(statement.sql, ...(statement.params ?? []));
+      runStep(sql, statement);
     }
     sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', found!.name, AT);
   });
@@ -1167,7 +1257,7 @@ describe('Capture', () => {
         await inStoreAsItIs(name, (sql) =>
           sql
             .exec<{ workspace_id: string; workspace_decided: number }>(
-              'SELECT workspace_id, workspace_decided FROM items ORDER BY id',
+              'SELECT workspace_id, workspace_decided FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id',
             )
             .toArray(),
         ),
@@ -1466,7 +1556,7 @@ describe('Layouts', () => {
         await inStoreAsItIs(name, (sql) => sql.exec('SELECT id FROM panels ORDER BY id').toArray()),
       ).toEqual([{ id: 'pn-before' }, { id: 'pn-wrapped' }]);
       expect(
-        await inStoreAsItIs(name, (sql) => sql.exec('SELECT id FROM items ORDER BY id').toArray()),
+        await inStoreAsItIs(name, (sql) => sql.exec('SELECT id FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray()),
       ).toEqual([{ id: 'it-before' }, { id: 'it-done-before' }]);
       expect(
         await inStoreAsItIs(name, (sql) =>
@@ -1793,20 +1883,10 @@ describe('Panels', () => {
      * panel in every account into a filter gathering nothing, which is a panel
      * drawing none of the items filed onto it.
      */
-    it('reads an items panel and a text panel back as they were, and neither as a filter', async () => {
+    it('reads the panels of items back as they were, and none as a filter', async () => {
       const name = 'aged-store-before-filters';
       await agedTo(name, justBefore('0035-panel-filters'));
       await fillWithWhatIsAlreadyThere(name);
-      // A panel of text as well as the two panels of items `rowsFor` writes,
-      // so both kinds meet the change rather than only the default one.
-      await inStoreAsItIs(name, (sql) =>
-        sql.exec(
-          `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, created_at)
-           VALUES ('pn-words', ?, 'db-before', 'Words', 'words', 'text', ?)`,
-          name,
-          AT,
-        ),
-      );
 
       // Opening it is what applies the change, as the first request of the day
       // does for a real account.
@@ -1824,7 +1904,6 @@ describe('Panels', () => {
           : [],
       ).toEqual([
         { id: 'pn-before', kind: 'items', filter: null },
-        { id: 'pn-words', kind: 'text', filter: null },
         { id: 'pn-wrapped', kind: 'items', filter: null },
       ]);
     });
@@ -2196,7 +2275,7 @@ const connectorRowsIn = (name: string) =>
       .map(({ follows: _follows, files_by_name: _filesByName, due_in_days: _dueInDays, granted: _granted, own_alias: _ownAlias, ...row }) => row),
     failures: sql.exec('SELECT * FROM connection_failures ORDER BY source_account_id').toArray(),
     // Without the columns `0069-item-priority-set-at` and the changes after it add on the same open.
-    items: sql.exec('SELECT * FROM items ORDER BY id').toArray().map(withoutLaterColumns),
+    items: sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray().map(withoutLaterColumns),
   }));
 
 describe('Connector management', () => {
@@ -2249,7 +2328,7 @@ describe('Connector management', () => {
       // Its statement again, as a retry over a store somehow already marked would run it.
       await inStoreAsItIs(name, (sql) => {
         for (const statement of accountChanges(name).find((one) => one.name === GMAIL_RECONNECT)!.statements) {
-          sql.exec(statement.sql, ...(statement.params ?? []));
+          runStep(sql, statement);
         }
       });
 
@@ -2289,7 +2368,7 @@ const keptBesideGmail = (name: string) =>
       .toArray()
       .map(({ follows: _follows, files_by_name: _filesByName, due_in_days: _dueInDays, granted: _granted, own_alias: _ownAlias, ...row }) => row),
     // Without the columns `0069-item-priority-set-at` and the changes after it add on the same open.
-    items: sql.exec('SELECT * FROM items ORDER BY id').toArray().map(withoutLaterColumns),
+    items: sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray().map(withoutLaterColumns),
     // Without `names` and `given_due_date`, which `0078-files-by-name` and `0091-due-in-days` add on the same open.
     links: sql
       .exec('SELECT * FROM pulled_links ORDER BY source_id')
@@ -2645,7 +2724,7 @@ describe('Agents', () => {
       // store itself never does - so this asks the statement, not the record.
       const change = accountChanges(name).find((update) => update.name === '0058-end-runs-on-closed-items');
       await inStoreAsItIs(name, (sql) => {
-        for (const statement of change!.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+        for (const statement of change!.statements) runStep(sql, statement);
       });
 
       expect(await runsIn(name)).toEqual(once);
@@ -2884,7 +2963,7 @@ const sourcesIn = (name: string) =>
   inStoreAsItIs(name, (sql) =>
     sql
       .exec<{ id: string; source: string; source_connector: string | null }>(
-        'SELECT id, source, source_connector FROM items ORDER BY id',
+        'SELECT id, source, source_connector FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id',
       )
       .toArray(),
   );
@@ -3137,7 +3216,7 @@ const servedAsItIs = (name: string) =>
   inStoreAsItIs(name, (sql) =>
     Object.fromEntries(
       sql
-        .exec<{ id: string; source: string }>('SELECT id, coalesce(source_connector, source) AS source FROM items')
+        .exec<{ id: string; source: string }>('SELECT id, coalesce(source_connector, source) AS source FROM items WHERE id NOT IN (SELECT id FROM panels)')
         .toArray()
         .map((row) => [row.id, row.source]),
     ),
@@ -3437,7 +3516,7 @@ describe('Panels', () => {
       const migrated = await filtersIn(name);
       const again = () =>
         inStoreAsItIs(name, (sql) => {
-          for (const statement of filterRowsStatements(name)) sql.exec(statement.sql, ...(statement.params ?? []));
+          for (const statement of filterRowsStatements(name)) runStep(sql, statement);
         });
 
       await again();
@@ -3465,7 +3544,7 @@ const PROPOSED_PANEL_FIT = '0076-proposed-panel-fit';
 /** Every row of the two tables the change adds to, read whole. */
 const proposalsAndFilings = (name: string) =>
   inStoreAsItIs(name, (sql) => ({
-    items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
+    items: sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray(),
     filings: sql.exec('SELECT * FROM decision_history ORDER BY id').toArray(),
   }));
 
@@ -3605,7 +3684,7 @@ describe('Connector management', () => {
     const DUE_IN_DAYS = '0091-due-in-days';
     const itemDatesIn = (name: string) =>
       inStoreAsItIs(name, (sql) =>
-        sql.exec('SELECT id, due_date, due_date_set_at, due_date_chosen_at FROM items ORDER BY id').toArray(),
+        sql.exec('SELECT id, due_date, due_date_set_at, due_date_chosen_at FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray(),
       );
     const datesIn = (name: string) =>
       inStoreAsItIs(name, (sql) => ({
@@ -3650,7 +3729,7 @@ describe('Item editing', () => {
     const SERIES = '0092-series';
     const itemsIn = (name: string) =>
       inStoreAsItIs(name, (sql) => ({
-        items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
+        items: sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray(),
         series: sql.exec('SELECT * FROM series').toArray(),
       }));
 
@@ -3658,7 +3737,7 @@ describe('Item editing', () => {
       const name = 'aged-store-before-series';
       await agedTo(name, justBefore(SERIES));
       await fillWithWhatIsAlreadyThere(name);
-      const before = await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items ORDER BY id').toArray());
+      const before = await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
       expect(before.length).toBeGreaterThan(0);
 
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
@@ -3711,7 +3790,7 @@ describe('Item editing', () => {
 describe('Triage', () => {
   describe('every Item an account already had is not waiting for a reply once an Item can wait', () => {
     const WAITING_SINCE = '0096-item-waiting-since';
-    const itemsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items ORDER BY id').toArray());
+    const itemsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
 
     it('adds the column, leaves every Item as it was, and reads each with the status it had', async () => {
       const name = 'aged-store-before-waiting-since';
@@ -3737,6 +3816,139 @@ describe('Triage', () => {
       expect(await itemsIn(name)).toEqual(after);
     });
   });
+
+  /**
+   * "Board view: an Item's step in a process can't be recorded" (issue 1895):
+   * an account from before it gains a column on its Items, and every Item it
+   * already had reads as in no stage, its status what it was.
+   */
+  describe('every Item an account already had is in no stage once an Item can be in one', () => {
+    const ITEM_STAGE = '0120-item-stage';
+    const itemsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
+
+    it('adds the column, leaves every Item as it was, and reads each in no stage with the status it had', async () => {
+      const name = 'aged-store-before-item-stage';
+      await agedTo(name, justBefore(ITEM_STAGE));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await itemsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await itemsIn(name);
+      expect(after.map((row) => row.stage_id)).toEqual(before.map(() => null));
+      expect(after.map(({ stage_id: _stage, ending_id: _ending, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.items : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((item) => item.stageId)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await itemsIn(name)).toEqual(after);
+    });
+  });
+
+  /**
+   * "Endings: closing an Item records nothing about how it ended" (issue 1956):
+   * an account from before it gains a column on its Items, and every Item it
+   * already had reads as ended no particular way, finished or not as it was.
+   */
+  describe('every Item an account already had has no ending once an Item can have one', () => {
+    const ITEM_ENDING = '0128-item-ending';
+    const itemsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
+
+    it('adds the column, leaves every Item as it was, and reads each with no ending', async () => {
+      const name = 'aged-store-before-item-ending';
+      await agedTo(name, justBefore(ITEM_ENDING));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await itemsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await itemsIn(name);
+      expect(after.map((row) => row.ending_id)).toEqual(before.map(() => null));
+      expect(after.map(({ ending_id: _ending, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.items : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((item) => item.endingId)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await itemsIn(name)).toEqual(after);
+    });
+  });
+
+  /**
+   * "Board view: a Panel can only be a list" (issue 1896): an account from
+   * before it gains a column on its Panels, and every Panel it already had is
+   * drawn as the list it was.
+   */
+  describe('every Panel an account already had is a list once a Panel can be a board', () => {
+    const PANEL_VIEW = '0121-panel-view';
+    const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
+
+    it('adds the column, leaves every Panel as it was, and reads each as a list', async () => {
+      const name = 'aged-store-before-panel-view';
+      await agedTo(name, justBefore(PANEL_VIEW));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await panelsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      // The Panels it already had: its whiteboard's content gets a Panel of its own on the same open (`0123-whiteboards-belong-to-panels`).
+      const after = (await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id));
+      expect(after.map((row) => row.view)).toEqual(before.map(() => null));
+      expect(after.map(({ view: _view, new_sections_at: _at, ...row }) => kindAsBefore(row))).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((panel) => panel.view)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect((await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id))).toEqual(after);
+    });
+  });
+
+  /**
+   * "Description notebook: today's notes need a heading typed by hand" (issue
+   * 1959): an account from before it gains a column on its Panels, and every
+   * Panel it already had puts a new section at the bottom, as it always did.
+   */
+  describe('every Panel an account already had adds a new section at the bottom once a Panel can say otherwise', () => {
+    const PANEL_NEW_SECTIONS_AT = '0126-panel-new-sections-at';
+    const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
+
+    it('adds the column, leaves every Panel as it was, and reads each as the bottom', async () => {
+      const name = 'aged-store-before-panel-new-sections-at';
+      await agedTo(name, justBefore(PANEL_NEW_SECTIONS_AT));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await panelsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await panelsIn(name);
+      expect(after.map((row) => row.new_sections_at)).toEqual(before.map(() => null));
+      expect(after.map(({ new_sections_at: _at, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((panel) => panel.newSectionsAt)).toEqual(read.map(() => null));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await panelsIn(name)).toEqual(after);
+    });
+  });
 });
 
 /**
@@ -3752,7 +3964,40 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
   ...withFilingsUnstamped(kept),
   connector_accounts: (kept.connector_accounts ?? []).map((row) => ({ ...(row as object), granted: null, own_alias: null })),
   connection_history: (kept.connection_history ?? []).map((row) => ({ ...(row as object), started_at: null })),
+  // `0125-account-reply-days`'s column, null on the Follow-ups row an account already had.
+  ...(kept.account_follow_ups ? { account_follow_ups: kept.account_follow_ups.map((row) => ({ ...(row as object), reply_days: null })) } : {}),
 });
+
+/**
+ * An account as it was before `0109-panels-become-items` gave each of its
+ * Panels an Item on the same open: without those Items, what they hold, and
+ * the columns `0108-item-children` adds; nor the empty boards and the
+ * Dashboards' null layouts `0114-whiteboards` adds, nor `0115-item-links`'
+ * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
+ * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
+ * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0126-panel-new-sections-at` adds, nor the Items' null endings `0128-item-ending` adds,
+ * nor the kind `0122-panels-without-kind-rules` stores a Filter as.
+ */
+const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
+  const rows = (table: string) => (kept[table] ?? []) as Record<string, unknown>[];
+  const panelIds = new Set(rows('panels').map((row) => row.id));
+  const { item_children: _held, board_boxes: _boxes, board_cards: _cards, line_kinds: _kinds, item_links: _links, board_lines: _lines, stage_lists: _stages, ...rest } = kept;
+  return {
+    ...rest,
+    ...(kept.dashboards ? { dashboards: rows('dashboards').map(({ layout_view: _view, split_share: _share, ...row }) => row) } : {}),
+    items: rows('items')
+      .filter((row) => !panelIds.has(row.id))
+      .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ending_id: _ending, ...row }) => row),
+    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, ...row }) => kindAsBefore(row)),
+    // `0111-merge-trail`'s columns, null on every row an account already had.
+    ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
+    ...(kept.attachments ? { attachments: rows('attachments').map(({ moved_from_item_id: _from, ...row }) => row) } : {}),
+  } as unknown as T;
+};
+
+/** A Panel with the kind it had before `0122-panels-without-kind-rules` stored a Filter as `filter`. */
+const kindAsBefore = <T extends Record<string, unknown>>(row: T): T =>
+  row.kind === 'filter' ? { ...row, kind: 'items' } : row;
 
 /** Every filing as it was, with `0105-panel-items-filed-at`'s column null: when it landed is unknown for every filing made before it. */
 const withFilingsUnstamped = <T extends Record<string, unknown[]>>(kept: T): T => ({
@@ -3801,7 +4046,7 @@ describe('Triage', () => {
         ...keptAfter
       } = after;
       const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
-      expect(keptAfter).toEqual(withTheStartAdded(keptBefore));
+      expect(withoutPanelsAsItems(keptAfter)).toEqual(withTheStartAdded(keptBefore));
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       expect(snapshot).toMatchObject({ status: 'ok', value: { followUpDays: 3 } });
@@ -3811,6 +4056,44 @@ describe('Triage', () => {
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect(await timesApplied(name)).toBe(1);
       expect(await everyRowIn(name)).toEqual(after);
+    });
+  });
+});
+
+/**
+ * "Waiting for reply: ending a wait, or their reply in a followed
+ * conversation, leaves the wrong due date" (issue 1952): an account from
+ * before it gains a column on its Follow-ups row, its wait kept and its reply
+ * delay read as 1.
+ */
+describe('Settings', () => {
+  describe('an account’s store gains the days to answer a reply without losing a row', () => {
+    const REPLY_DAYS_CHANGE = '0125-account-reply-days';
+    const followUpsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM account_follow_ups ORDER BY tenant_id').toArray());
+    const timesApplied = (name: string) =>
+      inStoreAsItIs(name, (sql) => sql.exec('SELECT COUNT(*) AS n FROM account_changes WHERE name = ?', REPLY_DAYS_CHANGE).one().n);
+
+    it.each([
+      { situation: 'a store with a Follow-ups row at 5', filled: true, row: [{ days: 5, reply_days: null }], read: { followUpDays: 5, replyDays: 1 } },
+      { situation: 'a store with no row', filled: false, row: [], read: { followUpDays: 3, replyDays: 1 } },
+    ])('$situation reads its wait as before and its reply delay as 1, and changes nothing the second time it is opened', async ({ filled, row, read }) => {
+      const name = `aged-store-before-reply-days-${filled ? 'row' : 'none'}`;
+      await agedTo(name, justBefore(REPLY_DAYS_CHANGE));
+      if (filled) await fillWithWhatIsAlreadyThere(name);
+
+      const listed = await storeNamed(name).workspaces(name);
+      expect(listed).toMatchObject({ status: 'ok' });
+
+      const after = await followUpsIn(name);
+      expect(after.map(({ days, reply_days }) => ({ days, reply_days }))).toEqual(row);
+      const workspaceId = listed.status === 'ok' ? listed.value[0]!.id : '';
+      expect(await storeNamed(name).snapshot(name, workspaceId)).toMatchObject({ status: 'ok', value: read });
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await timesApplied(name)).toBe(1);
+      expect(await followUpsIn(name)).toEqual(after);
     });
   });
 });
@@ -3858,7 +4141,7 @@ describe('Capture', () => {
         ...keptAfter
       } = after;
       const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
-      expect(keptAfter).toEqual(withTheStartAdded(keptBefore));
+      expect(withoutPanelsAsItems(keptAfter)).toEqual(withTheStartAdded(keptBefore));
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       expect(snapshot).toMatchObject({ status: 'ok', value: { additions: [] } });
@@ -3907,7 +4190,7 @@ describe('Capture', () => {
       // remembered sentence whatever change it applies (`retire-agents.ts`).
       const { item_conversations: _added, account_changes: changesAfter, agents: _a, remembered_sentences: _r, ...keptAfter } = after;
       const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
-      expect(keptAfter).toEqual(withTheStartAdded(keptBefore));
+      expect(withoutPanelsAsItems(keptAfter)).toEqual(withTheStartAdded(keptBefore));
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       expect(snapshot).toMatchObject({ status: 'ok', value: { conversations: [] } });
@@ -3963,10 +4246,11 @@ describe('Triage', () => {
       // Agent every open converts to a remembered sentence (`retire-agents.ts`) aside.
       const { account_changes: changesAfter, agents: _a, remembered_sentences: _r, ...keptAfter } = after;
       const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
-      expect(keptAfter).toEqual({
+      expect(withoutPanelsAsItems(keptAfter)).toEqual({
         ...withFilingsUnstamped(keptBefore),
         item_conversations: keptBefore.item_conversations!.map((row) => ({ ...(row as object), claude_draft_digest: null })),
         connector_accounts: keptBefore.connector_accounts!.map((row) => ({ ...(row as object), granted: null, own_alias: null })),
+        account_follow_ups: keptBefore.account_follow_ups!.map((row) => ({ ...(row as object), reply_days: null })),
       });
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
@@ -4072,6 +4356,1025 @@ describe('Connector management', () => {
       await abortAllDurableObjects();
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect(await connectionsIn(name)).toEqual(once);
+    });
+  });
+});
+
+describe('Panels', () => {
+  /**
+   * `0109-panels-become-items` ("Brainstorming: give every Panel an Item and
+   * store filings as Item-in-Item relations", issue 1824), against a store
+   * aged to just before it and holding every kind of Panel and filing it has
+   * to meet. Its failure modes are its header's (changes.ts).
+   */
+  const PANELS_BECOME_ITEMS = '0109-panels-become-items';
+  const BIG = 250;
+
+  /** A store from just before Panels became Items, holding the Panels and filings each case reads. */
+  async function storeOfPanels(name: string): Promise<void> {
+    await agedTo(name, justBefore(PANELS_BECOME_ITEMS));
+    await inStoreAsItIs(name, (sql) => {
+      sql.exec(
+        `INSERT INTO workspaces (id, tenant_id, name, folded_name, color, created_at) VALUES ('ws-a', ?, 'Novel', 'novel', '#6f62b5', ?)`,
+        name,
+        AT,
+      );
+      sql.exec(
+        `INSERT INTO dashboards (id, tenant_id, workspace_id, name, folded_name, created_at, deleted_at)
+         VALUES ('db-live', ?, 'ws-a', 'Book', 'book', ?, NULL), ('db-gone', ?, 'ws-a', 'Gone', 'gone', ?, ?)`,
+        name,
+        AT,
+        name,
+        AT,
+        LATER,
+      );
+      const panel = (id: string, dashboard: string, title: string, extra: { kind?: string; filter?: string; deletedAt?: string } = {}) =>
+        sql.exec(
+          `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, filter_conditions, created_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id,
+          name,
+          dashboard,
+          title,
+          title.toLowerCase(),
+          extra.kind ?? 'items',
+          extra.filter ?? null,
+          AT,
+          extra.deletedAt ?? null,
+        );
+      panel('pn-people', 'db-live', 'People');
+      panel('pn-acts', 'db-live', 'Acts');
+      panel('pn-big', 'db-live', 'Big');
+      panel('pn-due', 'db-live', 'Due', { filter: '{"conditions":[],"match":"all","groupBy":"none"}' });
+      panel('pn-notes', 'db-live', 'Notes', { kind: 'text' });
+      panel('pn-deleted', 'db-live', 'Deleted', { deletedAt: LATER });
+      panel('pn-orphan', 'db-gone', 'Orphan');
+      const item = (id: string, title: string, extra: { completedAt?: string; deletedAt?: string } = {}) =>
+        sql.exec(
+          `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at, completed_at, deleted_at)
+           VALUES (?, ?, 'ws-a', 'internal', ?, 'to_process', 0, ?, ?, ?, ?)`,
+          id,
+          name,
+          title,
+          AT,
+          AT,
+          extra.completedAt ?? null,
+          extra.deletedAt ?? null,
+        );
+      item('it-mentor', 'Mentor');
+      item('it-hero', 'Hero', { completedAt: FINISHED_AT });
+      item('it-villain', 'Villain');
+      item('it-ferry', 'Book the ferry', { deletedAt: LATER });
+      item('it-loose', 'Loose note');
+      item('it-left-behind', 'On a deleted Panel');
+      item('it-on-gone', 'On a deleted Dashboard');
+      const file = (panelId: string, itemId: string, position: number) =>
+        sql.exec(
+          'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, ?, ?)',
+          name,
+          panelId,
+          itemId,
+          position,
+          AT,
+        );
+      // Out of the order they were made in, so a copy that kept the made order would show.
+      file('pn-people', 'it-villain', 0);
+      file('pn-people', 'it-mentor', 1);
+      file('pn-people', 'it-hero', 2);
+      file('pn-acts', 'it-mentor', 0);
+      file('pn-acts', 'it-ferry', 1);
+      // Filed by a person before Acts was last reordered, which `created_at` forgets and `filed_at` keeps.
+      sql.exec("UPDATE panel_items SET filed_at = ? WHERE panel_id = 'pn-acts' AND item_id = 'it-mentor'", FILED);
+      file('pn-deleted', 'it-left-behind', 0);
+      file('pn-orphan', 'it-on-gone', 0);
+      for (let n = 0; n < BIG; n += 1) {
+        const id = `it-big-${String(n).padStart(3, '0')}`;
+        item(id, `Scene ${n}`);
+        file('pn-big', id, BIG - 1 - n);
+      }
+    });
+  }
+
+  /** Each of the fixture's Panels with the Item it became, if any. */
+  const panelsAndTheirItems = (name: string) =>
+    inStoreAsItIs(name, (sql) =>
+      sql
+        .exec<{ id: string; item_id: string | null; title: string | null; workspace_id: string | null; settled: number | null; source: string | null }>(
+          `SELECT p.id, p.item_id, i.title, i.workspace_id, i.texts_settled_at IS NOT NULL AS settled, i.source
+             FROM panels p LEFT JOIN items i ON i.id = p.item_id
+            WHERE p.id LIKE 'pn-%' ORDER BY p.id`,
+        )
+        .toArray(),
+    );
+
+  /** What the Item one Panel became holds, in its order, with its two counts. */
+  const heldBy = (name: string, panelId: string) =>
+    inStoreAsItIs(name, (sql) => ({
+      held: sql
+        .exec<{ child_id: string }>(
+          `SELECT c.child_id FROM item_children c JOIN panels p ON p.item_id = c.parent_id
+            WHERE p.id = ? AND c.deleted_at IS NULL ORDER BY c.position, c.child_id`,
+          panelId,
+        )
+        .toArray()
+        .map((row) => row.child_id),
+      counts: sql
+        .exec<{ children_count: number; children_done: number }>(
+          'SELECT i.children_count, i.children_done FROM items i JOIN panels p ON p.item_id = i.id WHERE p.id = ?',
+          panelId,
+        )
+        .toArray()[0],
+    }));
+
+  const everyRowCount = (name: string) => inStoreAsItIs(name, rowCountsOf);
+  const ledgerHas = (name: string) =>
+    inStoreAsItIs(name, (sql) => sql.exec('SELECT name FROM account_changes WHERE name = ?', PANELS_BECOME_ITEMS).toArray().length === 1);
+
+  /** The Workspace's Inbox as a person sees it, by title. */
+  async function inboxOf(name: string): Promise<string[]> {
+    const read = await storeNamed(name).snapshot(name, 'ws-a');
+    if (read.status !== 'ok') throw new Error(JSON.stringify(read));
+    const { items, filings, panels } = read.value;
+    return itemsInTheInbox(items, filingsThatFile(filings, panels))
+      .map((one) => one.title)
+      .sort();
+  }
+
+  describe('every live Panel becomes an Item of its own, with its title and Workspace, and none of them reaches the Inbox', () => {
+    it.each([
+      { situation: 'a Panel of Items', panelId: 'pn-people', title: 'People' },
+      { situation: 'a Filter panel', panelId: 'pn-due', title: 'Due' },
+      { situation: 'a Panel of text', panelId: 'pn-notes', title: 'Notes' },
+    ])('$situation has one, settled so Claude never rewrites it', async ({ panelId, title }) => {
+      const name = `aged-store-panel-item-${panelId}`;
+      await storeOfPanels(name);
+
+      await applyChange(name, PANELS_BECOME_ITEMS);
+
+      const found = (await panelsAndTheirItems(name)).find((row) => row.id === panelId);
+      expect(found).toEqual({ id: panelId, item_id: panelId, title, workspace_id: 'ws-a', settled: 1, source: 'internal' });
+    });
+
+    it.each([
+      { situation: 'a Panel on a deleted Dashboard', panelId: 'pn-orphan' },
+      { situation: 'a deleted Panel', panelId: 'pn-deleted' },
+    ])('$situation has none', async ({ panelId }) => {
+      const name = `aged-store-panel-item-none-${panelId}`;
+      await storeOfPanels(name);
+
+      await applyChange(name, PANELS_BECOME_ITEMS);
+
+      expect((await panelsAndTheirItems(name)).find((row) => row.id === panelId)?.item_id).toBeNull();
+      expect(
+        await inStoreAsItIs(name, (sql) => sql.exec('SELECT id FROM items WHERE id = ?', panelId).toArray()),
+      ).toEqual([]);
+    });
+
+    it('leaves the Inbox holding the same Items as before', async () => {
+      const name = 'aged-store-panel-item-inbox';
+      await storeOfPanels(name);
+
+      expect(await inboxOf(name)).toEqual(['Loose note', 'On a deleted Dashboard', 'On a deleted Panel']);
+    });
+  });
+
+  describe('every Item already filed on a live Panel is held by that Panel’s Item, in the same order', () => {
+    it.each([
+      { situation: 'a Panel with three filings', panelId: 'pn-people', held: ['it-villain', 'it-mentor', 'it-hero'] },
+      { situation: 'an Item on two Panels, held by the second as well', panelId: 'pn-acts', held: ['it-mentor', 'it-ferry'] },
+      {
+        situation: `a Panel with ${BIG} filings`,
+        panelId: 'pn-big',
+        held: Array.from({ length: BIG }, (_, n) => `it-big-${String(BIG - 1 - n).padStart(3, '0')}`),
+      },
+    ])('$situation', async ({ panelId, held }) => {
+      const name = `aged-store-panel-holds-${panelId}`;
+      await storeOfPanels(name);
+
+      await applyChange(name, PANELS_BECOME_ITEMS);
+
+      expect((await heldBy(name, panelId)).held).toEqual(held);
+    });
+
+    it.each([
+      { situation: 'a person filed it, from when they did', childId: 'it-mentor', heldFrom: FILED },
+      { situation: 'nobody recorded filing it, from the Panel’s last reorder', childId: 'it-ferry', heldFrom: AT },
+    ])('holds a filing where $situation', async ({ childId, heldFrom }) => {
+      const name = `aged-store-panel-holds-from-${childId}`;
+      await storeOfPanels(name);
+
+      await applyChange(name, PANELS_BECOME_ITEMS);
+
+      expect(
+        await inStoreAsItIs(name, (sql) =>
+          sql.exec("SELECT created_at FROM item_children WHERE parent_id = 'pn-acts' AND child_id = ?", childId).one(),
+        ),
+      ).toEqual({ created_at: heldFrom });
+    });
+
+    it('keeps a dismissed Item dismissed while it is held', async () => {
+      const name = 'aged-store-panel-holds-dismissed';
+      await storeOfPanels(name);
+
+      await applyChange(name, PANELS_BECOME_ITEMS);
+
+      expect(
+        await inStoreAsItIs(name, (sql) => sql.exec("SELECT deleted_at FROM items WHERE id = 'it-ferry'").one()),
+      ).toEqual({ deleted_at: LATER });
+      expect((await heldBy(name, 'pn-acts')).held).toContain('it-ferry');
+    });
+
+    it.each([
+      { situation: 'three held, one of them done', panelId: 'pn-people', counts: { children_count: 3, children_done: 1 } },
+      { situation: 'two held, one of them dismissed', panelId: 'pn-acts', counts: { children_count: 1, children_done: 0 } },
+    ])('counts what it holds and how many are done: $situation', async ({ panelId, counts }) => {
+      const name = `aged-store-panel-counts-${panelId}`;
+      await storeOfPanels(name);
+
+      await applyChange(name, PANELS_BECOME_ITEMS);
+
+      expect((await heldBy(name, panelId)).counts).toEqual(counts);
+    });
+  });
+
+  describe('turning Panels into Items changes nothing the second time, and nothing when it stops halfway', () => {
+    it('adds no row when it runs a second time', async () => {
+      const name = 'aged-store-panel-items-twice';
+      await storeOfPanels(name);
+      await applyChange(name, PANELS_BECOME_ITEMS);
+      const once = await everyRowCount(name);
+      const children = await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM item_children ORDER BY parent_id, child_id').toArray());
+
+      // As the switch's copy step will carry the same statements again (issue 1825).
+      await inStoreAsItIs(name, (sql) => {
+        for (const statement of accountChanges(name).find((change) => change.name === PANELS_BECOME_ITEMS)!.statements) {
+          runStep(sql, statement);
+        }
+      });
+
+      expect(await everyRowCount(name)).toEqual(once);
+      expect(await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM item_children ORDER BY parent_id, child_id').toArray())).toEqual(children);
+    });
+
+    it('leaves the store as it was when it fails before it commits, and runs whole on the next request', async () => {
+      // Its last statement counts what each Panel's Item holds, after every
+      // other row is written; refusing that is the one way in from outside.
+      const name = 'aged-store-panel-items-fails-partway';
+      await storeOfPanels(name);
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec("CREATE TRIGGER in_the_way BEFORE UPDATE OF children_count ON items BEGIN SELECT RAISE(ABORT, 'in the way'); END"),
+      );
+      const before = await everyRowCount(name);
+
+      const failed = await storeNamed(name).workspaces(name);
+
+      expect(failed).toMatchObject({ status: 'not-up-to-date' });
+      expect(JSON.stringify(failed)).toContain(PANELS_BECOME_ITEMS);
+      expect(await everyRowCount(name)).toEqual(before);
+      expect(await ledgerHas(name)).toBe(false);
+
+      await inStoreAsItIs(name, (sql) => sql.exec('DROP TRIGGER in_the_way'));
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await ledgerHas(name)).toBe(true);
+    });
+
+    it('fails loudly, writing nothing, on a filing whose Panel row is missing', async () => {
+      const name = 'aged-store-panel-items-missing-panel';
+      await storeOfPanels(name);
+      await inStoreAsItIs(name, (sql) => {
+        // The one way such a row can exist: written while the store's links were not held.
+        sql.exec('PRAGMA foreign_keys = OFF');
+        sql.exec(
+          "INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, 'pn-missing', 'it-loose', 0, ?)",
+          name,
+          AT,
+        );
+      });
+      const before = await everyRowCount(name);
+
+      const failed = await storeNamed(name).workspaces(name);
+
+      expect(failed).toMatchObject({ status: 'not-up-to-date' });
+      expect(JSON.stringify(failed)).toContain(PANELS_BECOME_ITEMS);
+      expect(await everyRowCount(name)).toEqual(before);
+      expect(await ledgerHas(name)).toBe(false);
+    });
+  });
+  /**
+   * `0110-filings-copied-again`, the switch's copy step ("Brainstorming: an
+   * Item can't hold other Items", issue 1825): a store `0109` had already
+   * reached, where an older Worker then went on writing `panel_items` alone.
+   */
+  describe('the switch brings over what an older release filed on its own, once', () => {
+    const COPIED_AGAIN = '0110-filings-copied-again';
+
+    /** The Panels store after `0109`, then everything an older Worker could write there alone. */
+    async function writtenByAnOlderRelease(name: string): Promise<void> {
+      await storeOfPanels(name);
+      await applyChange(name, PANELS_BECOME_ITEMS);
+      await inStoreAsItIs(name, (sql) => {
+        const at = '2026-08-13T10:00:00.000Z';
+        // Filed: on Acts, at its foot.
+        sql.exec("INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at, filed_at) VALUES (?, 'pn-acts', 'it-loose', 5, ?, ?)", name, at, at);
+        // Unfiled: Villain off People.
+        sql.exec("DELETE FROM panel_items WHERE panel_id = 'pn-people' AND item_id = 'it-villain'");
+        // Reordered: Hero above Mentor on People.
+        sql.exec("UPDATE panel_items SET position = 0 WHERE panel_id = 'pn-people' AND item_id = 'it-hero'");
+        // Filed again after this release took it off: Mentor off Acts in both tables, then back on in one.
+        sql.exec("UPDATE item_children SET deleted_at = ? WHERE parent_id = 'pn-acts' AND child_id = 'it-mentor'", at);
+        // Made: a Panel with no Item, holding a Scene.
+        sql.exec(
+          "INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, created_at) VALUES ('pn-made', ?, 'db-live', 'Made', 'made', 'items', ?)",
+          name,
+          at,
+        );
+        sql.exec("INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, 'pn-made', 'it-big-000', 0, ?)", name, at);
+        // Renamed, deleted and finished alone.
+        sql.exec("UPDATE panels SET name = 'Cast', folded_name = 'cast' WHERE id = 'pn-big'");
+        sql.exec("UPDATE panels SET deleted_at = ? WHERE id = 'pn-due'", at);
+        sql.exec("UPDATE items SET completed_at = ? WHERE id = 'it-mentor'", at);
+      });
+    }
+
+    it.each([
+      { situation: 'a filing it made', panelId: 'pn-acts', held: ['it-mentor', 'it-ferry', 'it-loose'] },
+      { situation: 'a filing it took away, and an order it changed', panelId: 'pn-people', held: ['it-hero', 'it-mentor'] },
+      { situation: 'a Panel it made', panelId: 'pn-made', held: ['it-big-000'] },
+    ])('holds what the Panel holds: $situation', async ({ panelId, held }) => {
+      const name = `aged-store-copied-again-${panelId}`;
+      await writtenByAnOlderRelease(name);
+
+      await applyChange(name, COPIED_AGAIN);
+
+      expect((await heldBy(name, panelId)).held).toEqual(held);
+    });
+
+    it('names, dismisses and counts each Panel’s Item as the Panel now stands', async () => {
+      const name = 'aged-store-copied-again-panels';
+      await writtenByAnOlderRelease(name);
+
+      await applyChange(name, COPIED_AGAIN);
+
+      const items = await inStoreAsItIs(name, (sql) =>
+        sql
+          .exec<{ id: string; title: string; dismissed: number }>(
+            "SELECT id, title, deleted_at IS NOT NULL AS dismissed FROM items WHERE id IN ('pn-big', 'pn-due', 'pn-made') ORDER BY id",
+          )
+          .toArray(),
+      );
+      expect(items).toEqual([
+        { id: 'pn-big', title: 'Cast', dismissed: 0 },
+        { id: 'pn-due', title: 'Due', dismissed: 1 },
+        { id: 'pn-made', title: 'Made', dismissed: 0 },
+      ]);
+      expect((await heldBy(name, 'pn-people')).counts).toEqual({ children_count: 2, children_done: 2 });
+      expect(await inboxOf(name)).toContain('Villain');
+    });
+
+    it('adds and changes nothing when it runs a second time', async () => {
+      const name = 'aged-store-copied-again-twice';
+      await writtenByAnOlderRelease(name);
+      await applyChange(name, COPIED_AGAIN);
+      const rows = (sql: SqlStorage) => ({
+        counts: rowCountsOf(sql),
+        held: sql.exec('SELECT * FROM item_children ORDER BY parent_id, child_id').toArray(),
+        items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
+      });
+      const once = await inStoreAsItIs(name, rows);
+
+      await inStoreAsItIs(name, (sql) => {
+        for (const statement of accountChanges(name).find((change) => change.name === COPIED_AGAIN)!.statements) {
+          runStep(sql, statement);
+        }
+      });
+
+      expect(await inStoreAsItIs(name, rows)).toEqual(once);
+    });
+  });
+
+  /**
+   * `0117-panels-items-dismissed`, the contract of the Panels' own Items
+   * ("Brainstorming: Panels still carry a hidden Item each", issue 1833,
+   * release C), against a store aged to just before it: each Panel an Item as
+   * releases 1 to S left it, the rows under it, and an Item holding an Item.
+   * Its failure modes are its header's (changes.ts).
+   */
+  describe('a Panel’s own Item is dismissed and stops holding anything, and nothing else moves', () => {
+    const DISMISSED = '0117-panels-items-dismissed';
+    const KEPT = '2026-08-11T10:00:00.000Z';
+
+    /** A store from just before the contract: live, deleted and orphaned Panels with their Items, and a real parent. */
+    async function storeOfPanelItems(name: string): Promise<void> {
+      await agedTo(name, justBefore(DISMISSED));
+      await inStoreAsItIs(name, (sql) => {
+        sql.exec(
+          `INSERT INTO workspaces (id, tenant_id, name, folded_name, color, created_at) VALUES ('ws-a', ?, 'Novel', 'novel', '#6f62b5', ?)`,
+          name,
+          AT,
+        );
+        sql.exec(
+          `INSERT INTO dashboards (id, tenant_id, workspace_id, name, folded_name, created_at, deleted_at)
+           VALUES ('db-live', ?, 'ws-a', 'Book', 'book', ?, NULL), ('db-gone', ?, 'ws-a', 'Gone', 'gone', ?, ?)`,
+          name,
+          AT,
+          name,
+          AT,
+          LATER,
+        );
+        const item = (id: string, title: string, extra: { completedAt?: string; deletedAt?: string; counts?: [number, number] } = {}) =>
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, source, title, status, unseen, created_at, updated_at,
+                                completed_at, deleted_at, children_count, children_done)
+             VALUES (?, ?, 'ws-a', 1, 'internal', ?, 'to_process', 0, ?, ?, ?, ?, ?, ?)`,
+            id,
+            name,
+            title,
+            AT,
+            extra.deletedAt ?? AT,
+            extra.completedAt ?? null,
+            extra.deletedAt ?? null,
+            extra.counts?.[0] ?? 0,
+            extra.counts?.[1] ?? 0,
+          );
+        const panel = (id: string, dashboard: string, title: string, deletedAt: string | null, itemId: string | null) =>
+          sql.exec(
+            `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, created_at, deleted_at, item_id)
+             VALUES (?, ?, ?, ?, ?, 'items', ?, ?, ?)`,
+            id,
+            name,
+            dashboard,
+            title,
+            title.toLowerCase(),
+            AT,
+            deletedAt,
+            itemId,
+          );
+        // Each Panel's Item, as releases 1 to S keep it: live for a live Panel, dismissed with a deleted one.
+        item('pn-people', 'People', { counts: [3, 1] });
+        item('pn-gone', 'Gone', { deletedAt: LATER, counts: [2, 0] });
+        item('pn-orphan', 'Orphan', { deletedAt: LATER, counts: [1, 0] });
+        panel('pn-people', 'db-live', 'People', null, 'pn-people');
+        panel('pn-gone', 'db-live', 'Gone', LATER, 'pn-gone');
+        panel('pn-orphan', 'db-gone', 'Orphan', null, 'pn-orphan');
+        // Deleted before any Panel had an Item, so it never got one.
+        panel('pn-none', 'db-live', 'Never', LATER, null);
+        item('it-villain', 'Villain');
+        item('it-mentor', 'Mentor');
+        item('it-hero', 'Hero', { completedAt: FINISHED_AT });
+        item('it-loose', 'Loose note');
+        item('it-chapter', 'Chapter 3', { counts: [1, 0] });
+        item('it-scene', 'Storm scene');
+        item('it-old', 'Taken off long ago');
+        const file = (panelId: string, itemId: string, position: number) =>
+          sql.exec('INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, ?, ?)', name, panelId, itemId, position, AT);
+        const hold = (parentId: string, childId: string, position: number, deletedAt: string | null = null) =>
+          sql.exec(
+            'INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?)',
+            name,
+            parentId,
+            childId,
+            position,
+            AT,
+            deletedAt,
+          );
+        file('pn-people', 'it-villain', 0);
+        file('pn-people', 'it-mentor', 1);
+        file('pn-people', 'it-hero', 2);
+        file('pn-gone', 'it-loose', 0);
+        file('pn-orphan', 'it-scene', 0);
+        hold('pn-people', 'it-villain', 0);
+        hold('pn-people', 'it-mentor', 1);
+        hold('pn-people', 'it-hero', 2);
+        // Taken off People long ago: tombstoned already, and left as it was.
+        hold('pn-people', 'it-old', 3, KEPT);
+        hold('pn-gone', 'it-loose', 0);
+        // Under a deleted Panel's Item with no filing beside it, which the switch's copy step left as it was.
+        hold('pn-gone', 'it-scene', 1);
+        hold('pn-orphan', 'it-scene', 0);
+        // An Item holding an Item, which is no Panel's.
+        hold('it-chapter', 'it-scene', 0);
+      });
+    }
+
+    const rowsOf = (name: string) =>
+      inStoreAsItIs(name, (sql) => ({
+        counts: rowCountsOf(sql),
+        items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
+        held: sql.exec('SELECT * FROM item_children ORDER BY parent_id, child_id').toArray(),
+        filings: sql.exec('SELECT * FROM panel_items ORDER BY panel_id, item_id').toArray(),
+        panels: sql.exec('SELECT * FROM panels ORDER BY id').toArray(),
+      }));
+    const recorded = (name: string) =>
+      inStoreAsItIs(name, (sql) => sql.exec('SELECT name FROM account_changes WHERE name = ?', DISMISSED).toArray().length);
+
+    /** Each Item's dismissal and counts, by id. */
+    const itemsOf = (name: string) =>
+      inStoreAsItIs(name, (sql) =>
+        Object.fromEntries(
+          sql
+            .exec<{ id: string; deleted_at: string | null; children_count: number; children_done: number }>(
+              "SELECT id, deleted_at, children_count, children_done FROM items WHERE id LIKE 'pn-%' OR id LIKE 'it-%' ORDER BY id",
+            )
+            .toArray()
+            .map(({ id, ...rest }) => [id, rest]),
+        ),
+      );
+    const heldRows = (name: string) =>
+      inStoreAsItIs(name, (sql) =>
+        sql
+          .exec<{ parent_id: string; child_id: string; deleted_at: string | null }>(
+            "SELECT parent_id, child_id, deleted_at FROM item_children WHERE child_id LIKE 'it-%' ORDER BY parent_id, child_id",
+          )
+          .toArray(),
+      );
+
+    /** What the Workspace's read files on each Panel, in order, and what its Inbox holds, by title. */
+    async function whatAPersonSees(name: string) {
+      const read = await storeNamed(name).snapshot(name, 'ws-a');
+      if (read.status !== 'ok') throw new Error(JSON.stringify(read));
+      const { items, filings, panels } = read.value;
+      // The rows of Items held by Items, which the store's read carries beside the rest.
+      const children = (read.value as unknown as { children?: Parameters<typeof itemsInTheInbox>[2] }).children;
+      const titleOf = (id: string) => items.find((one) => one.id === id)?.title ?? id;
+      return {
+        onPanels: Object.fromEntries(
+          panels.map((one) => [
+            one.name,
+            filings
+              .filter((filing) => filing.panelId === one.id)
+              .sort((a, b) => a.position - b.position)
+              .map((filing) => titleOf(filing.itemId)),
+          ]),
+        ),
+        inbox: itemsInTheInbox(items, filingsThatFile(filings, panels), children ?? [])
+          .map((one) => one.title)
+          .sort(),
+      };
+    }
+
+    it('dismisses each Panel’s Item not yet dismissed, keeps the others’ dismissal, and leaves every other Item as it was', async () => {
+      const name = 'aged-store-panels-items-dismissed';
+      await storeOfPanelItems(name);
+      const before = await itemsOf(name);
+
+      await applyChange(name, DISMISSED);
+
+      const after = await itemsOf(name);
+      // As of its own last write, so the same store comes out the same wherever it runs.
+      expect(after['pn-people']).toEqual({ deleted_at: AT, children_count: 0, children_done: 0 });
+      expect(after['pn-gone']).toEqual({ deleted_at: LATER, children_count: 0, children_done: 0 });
+      expect(after['pn-orphan']).toEqual({ deleted_at: LATER, children_count: 0, children_done: 0 });
+      const { 'pn-people': _p, 'pn-gone': _g, 'pn-orphan': _o, ...others } = after;
+      const { 'pn-people': _pb, 'pn-gone': _gb, 'pn-orphan': _ob, ...othersBefore } = before;
+      expect(others).toEqual(othersBefore);
+    });
+
+    it('tombstones every row under a Panel’s Item, keeps one tombstoned already as it was, and leaves an Item’s own children held', async () => {
+      const name = 'aged-store-panels-items-rows';
+      await storeOfPanelItems(name);
+
+      await applyChange(name, DISMISSED);
+
+      expect(await heldRows(name)).toEqual([
+        { parent_id: 'it-chapter', child_id: 'it-scene', deleted_at: null },
+        { parent_id: 'pn-gone', child_id: 'it-loose', deleted_at: LATER },
+        { parent_id: 'pn-gone', child_id: 'it-scene', deleted_at: LATER },
+        { parent_id: 'pn-orphan', child_id: 'it-scene', deleted_at: LATER },
+        { parent_id: 'pn-people', child_id: 'it-hero', deleted_at: AT },
+        { parent_id: 'pn-people', child_id: 'it-mentor', deleted_at: AT },
+        { parent_id: 'pn-people', child_id: 'it-old', deleted_at: KEPT },
+        { parent_id: 'pn-people', child_id: 'it-villain', deleted_at: AT },
+      ]);
+      expect((await itemsOf(name))['it-chapter']).toEqual({ deleted_at: null, children_count: 1, children_done: 0 });
+    });
+
+    it('deletes no row and leaves every filing and Panel as it was, and a person sees them as before once the account is up to date', async () => {
+      const name = 'aged-store-panels-items-kept';
+      await storeOfPanelItems(name);
+      const before = await rowsOf(name);
+
+      await applyChange(name, DISMISSED);
+
+      const after = await rowsOf(name);
+      // Without the empty table and null column `0119-stage-lists`, applied on the same open, adds.
+      const { stage_lists: _lists, ...counts } = after.counts;
+      expect({ ...counts, account_changes: 0 }).toEqual({ ...before.counts, account_changes: 0 });
+      expect(after.filings).toEqual(before.filings);
+      expect(after.panels.map(({ stage_list_id: _list, view: _view, ...panel }) => panel)).toEqual(before.panels);
+      expect(await whatAPersonSees(name)).toEqual({
+        // Hero, finished long before the day the read keeps, is filed there as well.
+        onPanels: { People: ['Villain', 'Mentor'] },
+        inbox: ['Chapter 3', 'Loose note', 'Taken off long ago'],
+      });
+    });
+
+    it('changes nothing when it runs a second time', async () => {
+      const name = 'aged-store-panels-items-twice';
+      await storeOfPanelItems(name);
+      await applyChange(name, DISMISSED);
+      const once = await rowsOf(name);
+
+      await inStoreAsItIs(name, (sql) => {
+        for (const statement of accountChanges(name).find((change) => change.name === DISMISSED)!.statements) {
+          runStep(sql, statement);
+        }
+      });
+
+      expect(await rowsOf(name)).toEqual(once);
+    });
+
+    it('leaves the account exactly as it was and records nothing when it fails before it commits, and runs whole on the next request', async () => {
+      // Its third statement tombstones the rows, after the Items are dismissed; refusing it is the one way in from outside.
+      const name = 'aged-store-panels-items-fails-partway';
+      await storeOfPanelItems(name);
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec("CREATE TRIGGER in_the_way BEFORE UPDATE OF deleted_at ON item_children BEGIN SELECT RAISE(ABORT, 'in the way'); END"),
+      );
+      const before = await rowsOf(name);
+
+      const failed = await storeNamed(name).workspaces(name);
+
+      expect(failed).toMatchObject({ status: 'not-up-to-date' });
+      expect(JSON.stringify(failed)).toContain(DISMISSED);
+      expect(await rowsOf(name)).toEqual(before);
+      expect(await recorded(name)).toBe(0);
+
+      await inStoreAsItIs(name, (sql) => sql.exec('DROP TRIGGER in_the_way'));
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await recorded(name)).toBe(1);
+    });
+
+    it('fails loudly, changing and recording nothing, on an Item held by a live Panel’s Item but not filed on the Panel', async () => {
+      const name = 'aged-store-panels-items-unfiled-row';
+      await storeOfPanelItems(name);
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec(
+          "INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at) VALUES (?, 'pn-people', 'it-loose', 4, ?)",
+          name,
+          AT,
+        ),
+      );
+      const before = await rowsOf(name);
+
+      const failed = await storeNamed(name).workspaces(name);
+
+      expect(failed).toMatchObject({ status: 'not-up-to-date' });
+      expect(JSON.stringify(failed)).toContain(DISMISSED);
+      expect(await rowsOf(name)).toEqual(before);
+      expect(await recorded(name)).toBe(0);
+    });
+  });
+
+  /**
+   * `0118-panels-items-deleted`, release D of "Brainstorming: Panels still
+   * carry a hidden Item each" (issue 1833), against a store aged to just before
+   * it and filled as every update's is: the fixture's Item every table names
+   * (`it-before`) made a Panel's live Item, as a release promoted back to S
+   * gives one, beside a Panel's dismissed Item as release C left it, and real
+   * Items holding, filed, linked and carded. Its failure modes are its header's
+   * (changes.ts).
+   */
+  describe('the Panels’ own Items are deleted with every row naming them, and nothing else moves', () => {
+    const DELETED = '0118-panels-items-deleted';
+
+    /** A store from just before release D, holding the Panels' Items in every table that points at an Item. */
+    async function storeOfPanelItemsToDelete(name: string): Promise<void> {
+      await agedTo(name, justBefore(DELETED));
+      await fillWithWhatIsAlreadyThere(name);
+      await inStoreAsItIs(name, (sql) => {
+        const item = (id: string, title: string, deletedAt: string | null = null) =>
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, source, title, status, unseen, created_at, updated_at, deleted_at)
+             VALUES (?, ?, 'ws-before', 1, 'internal', ?, 'to_process', 0, ?, ?, ?)`,
+            id,
+            name,
+            title,
+            AT,
+            AT,
+            deletedAt,
+          );
+        const hold = (parentId: string, childId: string, deletedAt: string | null = null) =>
+          sql.exec(
+            'INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at, deleted_at) VALUES (?, ?, ?, 0, ?, ?)',
+            name,
+            parentId,
+            childId,
+            AT,
+            deletedAt,
+          );
+        const file = (panelId: string, itemId: string) =>
+          sql.exec('INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, 0, ?)', name, panelId, itemId, AT);
+        // Live, and named by a row in every table `rowsFor` fills.
+        sql.exec("UPDATE panels SET item_id = 'it-before' WHERE id = 'pn-wrapped'");
+        // Dismissed with the rows under it tombstoned, as `0117-panels-items-dismissed` leaves one; its id is its Panel's.
+        sql.exec(
+          "INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, created_at, item_id) VALUES ('pn-people', ?, 'db-before', 'People', 'people', ?, 'pn-people')",
+          name,
+          AT,
+        );
+        item('pn-people', 'People', AT);
+        item('it-chapter', 'Chapter 3');
+        item('it-scene', 'Storm scene');
+        item('it-mentor', 'Mentor');
+        item('it-loose', 'Loose note');
+        file('pn-people', 'it-mentor');
+        hold('pn-people', 'it-mentor', AT);
+        hold('it-chapter', 'it-scene');
+        file('pn-before', 'it-chapter');
+        // The tables `rowsFor` leaves empty, a row each for a Panel's Item and for a real one.
+        file('pn-people', 'it-before');
+        hold('it-chapter', 'pn-people', AT);
+        for (const [n, itemId] of ['it-before', 'it-chapter'].entries()) {
+          sql.exec(
+            `INSERT INTO attachments (id, tenant_id, item_id, r2_key, filename, size, content_type, created_at)
+             VALUES (?, ?, ?, ?, 'a.png', 1, 'image/png', ?)`,
+            `at-${n}`,
+            name,
+            itemId,
+            `${name}/at-${n}`,
+            AT,
+          );
+          sql.exec(
+            `INSERT INTO text_corrections (item_id, tenant_id, captured_message, proposed_title, settled_title, recorded_at, updated_at)
+             VALUES (?, ?, 'boiler', 'Boiler', 'Fix the boiler', ?, ?)`,
+            itemId,
+            name,
+            AT,
+            AT,
+          );
+          sql.exec(
+            `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at)
+             VALUES (?, ?, 'ws-before', ?, 'ag-before', 'working', ?)`,
+            `run-${n}`,
+            name,
+            itemId,
+            AT,
+          );
+          sql.exec('INSERT INTO agent_run_activity (run_id, tenant_id, waiting, reported_at) VALUES (?, ?, 0, ?)', `run-${n}`, name, AT);
+        }
+        sql.exec(
+          `INSERT INTO item_links (id, tenant_id, workspace_id, from_item_id, to_item_id, kind_id, label, created_at)
+           VALUES ('ln-real', ?, 'ws-before', 'it-chapter', 'it-scene', 'lk-before', NULL, ?)`,
+          name,
+          AT,
+        );
+        sql.exec(
+          `INSERT INTO item_links (id, tenant_id, workspace_id, from_item_id, to_item_id, kind_id, label, created_at)
+           VALUES ('ln-to-theirs', ?, 'ws-before', 'it-chapter', 'pn-people', 'lk-before', NULL, ?)`,
+          name,
+          AT,
+        );
+        // The pair's other half a Panel's Item, the smaller id first as the CHECK asks.
+        sql.exec(
+          "INSERT INTO item_duplicates (tenant_id, item_id, other_item_id, how_alike, found_at) VALUES (?, 'it-chapter', 'pn-people', 0.9, ?)",
+          name,
+          AT,
+        );
+        sql.exec("INSERT INTO duplicate_settlements (tenant_id, item_id, other_item_id, settled_at) VALUES (?, 'it-chapter', 'pn-people', ?)", name, AT);
+        sql.exec(
+          `INSERT INTO pulled_links (tenant_id, workspace_id, connector_id, external_account_key, source_id, item_id, linked_at)
+           VALUES (?, 'ws-before', 'teams', 'a-tenant:somebody', 'source-theirs', 'pn-people', ?)`,
+          name,
+          AT,
+        );
+        sql.exec(
+          `INSERT INTO board_cards (id, tenant_id, dashboard_id, item_id, box_id, x, y, created_at)
+           VALUES ('cd-real', ?, 'db-before', 'it-chapter', 'bx-before', 0, 0, ?)`,
+          name,
+          AT,
+        );
+      });
+    }
+
+    /**
+     * The Items the Panels were given and the Runs on them, read before the change: the fixture's two, and the
+     * dismissed Items of the first Workspace's and the guide's Panels, which every account carries from `0109`.
+     */
+    const theirsIn = (name: string) =>
+      inStoreAsItIs(name, (sql) => {
+        const items = sql
+          .exec<{ item_id: string }>('SELECT item_id FROM panels WHERE item_id IS NOT NULL ORDER BY item_id')
+          .toArray()
+          .map((row) => row.item_id);
+        const runs = sql
+          .exec<{ id: string }>(`SELECT id FROM agent_runs WHERE item_id IN (${items.map(() => '?').join(', ')})`, ...items)
+          .toArray()
+          .map((row) => row.id);
+        return { items, runs };
+      });
+    type Theirs = Awaited<ReturnType<typeof theirsIn>>;
+
+    /** Every column of every table that points at an Item, as the store holds them. */
+    const pointingAtItems = (sql: SqlStorage) =>
+      sql
+        .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .toArray()
+        .flatMap(({ name: table }) =>
+          sql
+            .exec<{ table: string; from: string }>(`PRAGMA foreign_key_list(${table})`)
+            .toArray()
+            .filter((link) => link.table === 'items')
+            .map((link) => ({ table, column: link.from })),
+        );
+
+    /** How many rows name one of the Panels' Items, keyed `table.column`: every table pointing at an Item, the Items, and their Runs' activity. */
+    const naming = (name: string, { items, runs }: Theirs) =>
+      inStoreAsItIs(name, (sql) => {
+        const count = (table: string, column: string, ids: readonly string[]) =>
+          sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${table} WHERE ${column} IN (${ids.map(() => '?').join(', ')})`, ...ids).one().n;
+        const counts: Record<string, number> = {};
+        for (const { table, column } of pointingAtItems(sql)) counts[`${table}.${column}`] = count(table, column, items);
+        counts['items.id'] = count('items', 'id', items);
+        counts['agent_run_activity.run_id'] = count('agent_run_activity', 'run_id', runs);
+        return counts;
+      });
+
+    /** Every row of the store naming none of the Panels' Items, with `panels.item_id` left out. */
+    const everythingElse = (name: string, { items, runs }: Theirs) =>
+      inStoreAsItIs(name, (sql) => {
+        const links = pointingAtItems(sql);
+        const theirs = (table: string, row: Record<string, SqlStorageValue>) =>
+          links.some((link) => link.table === table && items.includes(row[link.column] as string)) ||
+          (table === 'items' && items.includes(row.id as string)) ||
+          (table === 'agent_run_activity' && runs.includes(row.run_id as string));
+        const tables = sql
+          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'account_changes' ORDER BY name")
+          .toArray()
+          .map((row) => row.name);
+        return Object.fromEntries(
+          tables.map((table) => [
+            table,
+            sql
+              .exec<Record<string, SqlStorageValue>>(`SELECT * FROM ${table} ORDER BY rowid`)
+              .toArray()
+              .filter((row) => !theirs(table, row))
+              .map((row) => {
+                if (table !== 'panels') return row;
+                const { item_id: _itemId, ...rest } = row;
+                return rest;
+              }),
+          ]),
+        );
+      });
+
+    const shapeOfPanels = (name: string) =>
+      inStoreAsItIs(name, (sql) => ({
+        columns: columnsOf(sql, 'panels'),
+        indexes: sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'panels'").toArray().map((row) => row.name),
+      }));
+    const recorded = (name: string) =>
+      inStoreAsItIs(name, (sql) => sql.exec('SELECT name FROM account_changes WHERE name = ?', DELETED).toArray().length);
+
+    it('holds a row naming a Panel’s Item in every table that points at an Item, before it runs', async () => {
+      const name = 'aged-store-panels-items-deleted-fixture';
+      await storeOfPanelItemsToDelete(name);
+      const theirs = await theirsIn(name);
+
+      expect(theirs.items).toEqual(expect.arrayContaining(['it-before', 'pn-people']));
+      expect(Object.entries(await naming(name, theirs)).filter(([, n]) => n === 0)).toEqual([]);
+    });
+
+    it('deletes the dismissed and the live Items a Panel was given, and every row naming either', async () => {
+      const name = 'aged-store-panels-items-deleted';
+      await storeOfPanelItemsToDelete(name);
+      const theirs = await theirsIn(name);
+      const before = await naming(name, theirs);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(await naming(name, theirs)).toEqual(Object.fromEntries(Object.keys(before).map((key) => [key, 0])));
+    });
+
+    it('leaves every real Item and every row of theirs as it was', async () => {
+      const name = 'aged-store-panels-items-deleted-kept';
+      await storeOfPanelItemsToDelete(name);
+      const theirs = await theirsIn(name);
+      const before = await everythingElse(name, theirs);
+
+      // Alone, since opening the account also runs what an open does besides.
+      await applyChange(name, DELETED);
+
+      expect(await everythingElse(name, theirs)).toEqual(before);
+      expect(before.items!.map((row) => row.id)).toEqual(expect.arrayContaining(['it-chapter', 'it-scene', 'it-mentor', 'it-loose', 'it-done-before']));
+      expect(before.item_children).toContainEqual(expect.objectContaining({ parent_id: 'it-chapter', child_id: 'it-scene', deleted_at: null }));
+    });
+
+    it('counts a real Item that held a live one as holding nothing more', async () => {
+      const name = 'aged-store-panels-items-deleted-recount';
+      await storeOfPanelItemsToDelete(name);
+      // `rowsFor` has it hold the fixture's Item, live, which is now a Panel's.
+      await inStoreAsItIs(name, (sql) => sql.exec("UPDATE items SET children_count = 1 WHERE id = 'it-done-before'"));
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(
+        await inStoreAsItIs(name, (sql) => sql.exec("SELECT children_count, children_done FROM items WHERE id = 'it-done-before'").one()),
+      ).toEqual({ children_count: 0, children_done: 0 });
+    });
+
+    it('drops `panels.item_id` and its index', async () => {
+      const name = 'aged-store-panels-items-deleted-column';
+      await storeOfPanelItemsToDelete(name);
+      const before = await shapeOfPanels(name);
+      expect(before.columns).toContain('item_id');
+      expect(before.indexes).toContain('panels_item');
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await shapeOfPanels(name);
+      // With the columns `0119-stage-lists`, `0121-panel-view` and `0126-panel-new-sections-at`, applied on the same open, add.
+      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at']);
+      expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
+    });
+
+    it('changes nothing and fails nothing when the account is opened again', async () => {
+      const name = 'aged-store-panels-items-deleted-twice';
+      await storeOfPanelItemsToDelete(name);
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      const once = await inStoreAsItIs(name, (sql) => ({ counts: rowCountsOf(sql), panels: columnsOf(sql, 'panels') }));
+
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(await inStoreAsItIs(name, (sql) => ({ counts: rowCountsOf(sql), panels: columnsOf(sql, 'panels') }))).toEqual(once);
+      expect(await recorded(name)).toBe(1);
+    });
+
+    it('leaves the account exactly as it was and records nothing when it fails before it commits, and runs whole on the next request', async () => {
+      // The Items go after every row naming them, and refusing that is the one way in from outside.
+      const name = 'aged-store-panels-items-deleted-fails-partway';
+      await storeOfPanelItemsToDelete(name);
+      await inStoreAsItIs(name, (sql) => sql.exec("CREATE TRIGGER in_the_way BEFORE DELETE ON items BEGIN SELECT RAISE(ABORT, 'in the way'); END"));
+      const everything = (sql: SqlStorage) =>
+        Object.fromEntries(
+          sql
+            .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+            .toArray()
+            .map(({ name: table }) => [table, sql.exec(`SELECT * FROM ${table} ORDER BY rowid`).toArray()]),
+        );
+      const before = await inStoreAsItIs(name, everything);
+
+      const failed = await storeNamed(name).workspaces(name);
+
+      expect(failed).toMatchObject({ status: 'not-up-to-date' });
+      expect(JSON.stringify(failed)).toContain(DELETED);
+      expect(await inStoreAsItIs(name, everything)).toEqual(before);
+      expect(await recorded(name)).toBe(0);
+
+      await inStoreAsItIs(name, (sql) => sql.exec('DROP TRIGGER in_the_way'));
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await recorded(name)).toBe(1);
+      expect(await inStoreAsItIs(name, (sql) => sql.exec("SELECT id FROM items WHERE id IN ('it-before', 'pn-people')").toArray())).toEqual([]);
+    });
+
+    it('opens with every Panel, filing and Inbox Item a person had', async () => {
+      const name = 'aged-store-panels-items-deleted-opens';
+      await storeOfPanelItemsToDelete(name);
+
+      const read = await storeNamed(name).snapshot(name, 'ws-before');
+      if (read.status !== 'ok') throw new Error(JSON.stringify(read));
+
+      const { items, filings, panels } = read.value;
+      // The rows of Items held by Items, which the store's read carries beside the rest.
+      const children = (read.value as unknown as { children?: { parentId: string; childId: string; position: number }[] }).children;
+      const titleOf = (id: string) => items.find((one) => one.id === id)?.title ?? id;
+      expect(
+        Object.fromEntries(
+          panels
+            .filter((one) => ['pn-before', 'pn-people', 'pn-wrapped'].includes(one.id))
+            .map((one) => [one.name, filings.filter((filing) => filing.panelId === one.id).map((filing) => titleOf(filing.itemId))]),
+        ),
+      ).toEqual({ Before: ['Chapter 3'], People: ['Mentor'], Wrapped: [] });
+      expect(itemsInTheInbox(items, filingsThatFile(filings, panels), children ?? []).map((one) => one.title).sort()).toEqual(['Finished before the update', 'Loose note']);
+      expect((children ?? []).map((row) => [row.parentId, row.childId])).toEqual([['it-chapter', 'it-scene']]);
+    });
+  });
+
+  describe('an account from before Panels had Items comes up to date with none of their Items left and every filing where it was', () => {
+    it('keeps no Item a Panel was given, nor the column naming one, and shows each Panel and the Inbox as before', async () => {
+      const name = 'aged-store-panels-items-from-before';
+      await storeOfPanels(name);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const left = await inStoreAsItIs(name, (sql) => ({
+        items: sql.exec("SELECT id FROM items WHERE id LIKE 'pn-%'").toArray(),
+        held: sql.exec("SELECT * FROM item_children WHERE parent_id LIKE 'pn-%' OR child_id LIKE 'pn-%'").toArray(),
+        column: columnsOf(sql, 'panels').includes('item_id'),
+      }));
+      expect(left).toEqual({ items: [], held: [], column: false });
+      expect(await inboxOf(name)).toEqual(['Loose note', 'On a deleted Dashboard', 'On a deleted Panel']);
+      const read = await storeNamed(name).snapshot(name, 'ws-a');
+      if (read.status !== 'ok') throw new Error(JSON.stringify(read));
+      expect(
+        read.value.filings
+          .filter((filing) => filing.panelId === 'pn-big')
+          .sort((a, b) => a.position - b.position)
+          .map((filing) => filing.itemId),
+      ).toEqual(Array.from({ length: BIG }, (_, n) => `it-big-${String(BIG - 1 - n).padStart(3, '0')}`));
     });
   });
 });

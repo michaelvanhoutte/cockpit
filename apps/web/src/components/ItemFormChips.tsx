@@ -1,12 +1,14 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { prioritySchema, type ItemStatus, type Priority, type Day } from '@cockpit/shared';
+import { prioritySchema, type Priority, type Day, type StageGroup, type StatusPick } from '@cockpit/shared';
+import { pickName, statusLines, tickedPick } from '../statusChoices';
 import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
 import { MenuContent, menuItemSplitClass } from './Menu';
-import { WaitChip, type WaitChoice } from './WaitForReply';
+import { WaitChip, WaitPopover, type WaitChoice } from './WaitForReply';
+import { WaitingPill } from './WaitingPill';
 
 /**
  * The Item's fields on a phone's page, as a wrapping row of chips ("Edit an
@@ -17,17 +19,12 @@ import { WaitChip, type WaitChoice } from './WaitForReply';
  * for it.
  */
 
-const STATUSES: readonly [ItemStatus, string][] = [
-  ['to_do', 'To do'],
-  ['in_progress', 'In progress'],
-  ['waiting', 'Waiting for reply'],
-  ['done', 'Done'],
-];
-
 const CHIP = 'inline-flex h-9 max-w-full items-center gap-1 rounded-full px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-soft/60 disabled:opacity-50';
 /** A field with nothing set: outline only, named for the field. */
 const UNSET = 'border border-shade/20 bg-transparent text-ink-faint';
 const SET = 'border border-transparent';
+/** A button chip with no field behind it: + Attach, *Email…* and *Split…*. */
+const OUTLINE_CHIP = `${CHIP} ${UNSET} hover:border-accent hover:text-ink`;
 
 const days: readonly [string, (now: Date) => Day][] = [
   ['Today', dueToday],
@@ -36,17 +33,28 @@ const days: readonly [string, (now: Date) => Day][] = [
 ];
 
 export interface ItemFormChipsProps {
-  status: ItemStatus;
+  /** The status picked, a stage's id where it is In progress at one. */
+  status: StatusPick;
+  /** The stages Status offers and the name of the one it is at, as on the desk's line ("Board view: an Item's step in a process can't be recorded", issue 1895). */
+  stages?: readonly StageGroup[];
+  stageName?: string | null;
+  /** The endings Done offers beneath it, listed under it in Status (`endingChoicesOf`, issue 1956). */
+  endings?: readonly StageGroup[];
   priority: Priority | null;
   dueDate: string | null;
   disabled: boolean;
-  onStatus: (status: ItemStatus) => void;
+  onStatus: (status: StatusPick) => void;
   onPriority: (priority: Priority | null) => void;
   onDueDate: (dueDate: string | null) => void;
   /** Opens the file picker. */
   onAttach: () => void;
-  /** *Wait for reply…* or *Wait again…*, one more chip, and what Waiting for reply on Status asks ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
+  /** *Wait for reply…* or *Wait again…*, one more chip, and the question of how long ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
   wait?: WaitChoice | undefined;
+  /** *Stop waiting*, offered where the Item waits; absent otherwise (issue 1893). */
+  onStopWaiting?: (() => void) | undefined;
+  /** *Email…* or *Reply…* before + Attach, and *Split…* after it, each given the class that draws it as a chip ("Item form: Split… and Email… take a row each under the description, squeezing it — move them onto the fields line beside Wait for reply… and + Attach", issue 1935). */
+  email?: ((className: string) => ReactNode) | undefined;
+  split?: ((className: string) => ReactNode) | undefined;
 }
 
 function Ticked({ on }: { on: boolean }) {
@@ -55,7 +63,8 @@ function Ticked({ on }: { on: boolean }) {
 
 export default function ItemFormChips(props: ItemFormChipsProps) {
   const { status, priority, dueDate, disabled } = props;
-  const statusName = STATUSES.find(([value]) => value === status)![1];
+  const stages = props.stages ?? [];
+  const statusName = pickName(status, stages, props.stageName);
   const deadline = deadlineOf(dueDate, Date.now());
   const dueText = dueDateLabel(dueDate);
   const [dueOpen, setDueOpen] = useState(false);
@@ -64,8 +73,8 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
     setDueOpen(false);
   };
   const [waitOpen, setWaitOpen] = useState(false);
-  /** That the Status menu is closing to open the wait's question, which takes the focus itself. */
-  const askingToWait = useRef(false);
+  /** The pill the question opens beside, once the Item waits. */
+  const pill = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Fields">
@@ -73,31 +82,27 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         <DropdownMenu.Trigger disabled={disabled} className={`${CHIP} ${SET} bg-shade/5 text-ink`}>
           {statusName}
         </DropdownMenu.Trigger>
-        <MenuContent
-          align="start"
-          onCloseAutoFocus={(event) => {
-            if (!askingToWait.current) return;
-            askingToWait.current = false;
-            event.preventDefault();
-          }}
-        >
-          {STATUSES.filter(([value]) => value !== 'waiting' || props.wait).map(([value, name]) => (
-            <DropdownMenu.Item
-              key={value}
-              role="menuitemradio"
-              aria-checked={value === status}
-              className={menuItemSplitClass}
-              onSelect={() => {
-                if (value !== 'waiting') return props.onStatus(value);
-                if (value === status) return;
-                askingToWait.current = true;
-                setWaitOpen(true);
-              }}
-            >
-              <span>{name}</span>
-              <Ticked on={value === status} />
-            </DropdownMenu.Item>
-          ))}
+        <MenuContent align="start" long>
+          {statusLines(stages, props.endings ?? []).map((line, _, lines) =>
+            'heading' in line ? (
+              <div key={`${line.ending ? 'ending-' : ''}heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+                {line.heading}
+              </div>
+            ) : (
+              <DropdownMenu.Item
+                key={line.pick}
+                role="menuitemradio"
+                aria-checked={line.pick === tickedPick(status, lines)}
+                className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
+                onSelect={() => {
+                  if (line.pick !== tickedPick(status, lines)) props.onStatus(line.pick);
+                }}
+              >
+                <span>{line.name}</span>
+                <Ticked on={line.pick === tickedPick(status, lines)} />
+              </DropdownMenu.Item>
+            ),
+          )}
         </MenuContent>
       </DropdownMenu.Root>
 
@@ -201,7 +206,21 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </Popover.Portal>
       </Popover.Root>
 
-      {props.wait && (
+      {props.wait?.waitingSince && props.onStopWaiting ? (
+        // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).
+        <>
+          <WaitingPill
+            ref={pill}
+            waitingSince={props.wait.waitingSince}
+            disabled={disabled}
+            className={`${CHIP} ${SET} bg-shade/5 text-ink`}
+            onWaitAgain={() => setWaitOpen(true)}
+            onStopWaiting={props.onStopWaiting}
+          />
+          {waitOpen && <WaitPopover anchor={pill} onClose={() => setWaitOpen(false)} {...props.wait} />}
+        </>
+      ) : (
+        props.wait && (
         <WaitChip
           open={waitOpen}
           onOpenChange={setWaitOpen}
@@ -209,16 +228,16 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
           className={`${CHIP} ${UNSET} hover:border-accent hover:text-ink`}
           {...props.wait}
         />
+        )
       )}
 
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={props.onAttach}
-        className={`${CHIP} ${UNSET} hover:border-accent hover:text-ink`}
-      >
+      {props.email?.(OUTLINE_CHIP)}
+
+      <button type="button" disabled={disabled} onClick={props.onAttach} className={OUTLINE_CHIP}>
         + Attach
       </button>
+
+      {props.split?.(OUTLINE_CHIP)}
     </div>
   );
 }

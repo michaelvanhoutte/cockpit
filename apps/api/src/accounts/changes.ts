@@ -6,11 +6,22 @@ import {
   MOST_ACROSS,
   NAME_MAX_LENGTH,
   UNTITLED,
+  attachmentFilenameSchema,
   claudeProposalsSchema,
   demoAddress,
   filterGroupingSchema,
   panelFilterSchema,
 } from '@cockpit/shared';
+import {
+  FIXED_LINE_KINDS,
+  LINE_KIND_ROLES,
+  boardCoordinateSchema,
+  boxLabelSchema,
+  boxSizeSchema,
+  fixedLineKindId,
+  lineLabelSchema,
+} from '@cockpit/shared/board';
+import { STAGES_AT_MOST, stageNameSchema } from '@cockpit/shared/stages';
 import type { AssociationKind } from '@cockpit/shared';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { foldName } from '../domain/names.js';
@@ -19,11 +30,17 @@ import {
   GUEST_DEMO_CONNECTIONS,
   GUEST_DEMO_PLACEHOLDER_CREDENTIAL,
   isFilter,
+  isWhiteboard,
+  itemsFiledOn,
+  type SeedChildItem,
   type SeedDashboard,
   type SeedInboxItem,
   type SeedItem,
+  type SeedWhiteboardPanel,
   type SeedWorkspace,
 } from './guest-seed-data.js';
+import { GUEST_DEMO_IMAGES, GUEST_DEMO_IMAGE_NAMES } from './guest-demo-images.js';
+import { attachmentR2Key, thumbnailR2Key } from '../domain/attachments.js';
 import {
   GETTING_STARTED_PANEL_NAME,
   GETTING_STARTED_TASKS,
@@ -31,7 +48,7 @@ import {
   type GuideTask,
 } from './getting-started-data.js';
 import { DEAD_STATUS_VALUE } from './schema.js';
-import type { Change, Statement } from './up-to-date.js';
+import type { Change, Statement, Step } from './up-to-date.js';
 
 /**
  * Every change an account's store has ever needed, oldest first. An account
@@ -193,6 +210,27 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_ITEMS_FILED_AT,
     CONNECTOR_ACCOUNTS_GRANTED,
     CONNECTOR_ACCOUNTS_OWN_ALIAS,
+    ITEM_CHILDREN,
+    PANELS_BECOME_ITEMS,
+    FILINGS_COPIED_AGAIN,
+    MERGE_TRAIL,
+    STORY_PROPOSAL,
+    ITEM_THUMBNAIL,
+    WHITEBOARDS,
+    ITEM_LINKS,
+    PANEL_COLOURS,
+    PANELS_ITEMS_DISMISSED,
+    PANELS_ITEMS_DELETED,
+    STAGE_LISTS,
+    ITEM_STAGE,
+    PANEL_VIEW,
+    PANELS_WITHOUT_KIND_RULES,
+    WHITEBOARDS_BELONG_TO_PANELS,
+    TEXT_PANELS_DELETED,
+    ACCOUNT_REPLY_DAYS,
+    PANEL_NEW_SECTIONS_AT,
+    STAGE_LIST_ENDINGS,
+    ITEM_ENDING,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -1760,6 +1798,1142 @@ const CONNECTOR_ACCOUNTS_OWN_ALIAS: Change = {
   statements: [{ sql: 'ALTER TABLE `connector_accounts` ADD COLUMN `own_alias` text' }],
 };
 
+/**
+ * Where an Item sits in another ("Brainstorming: give every Panel an Item and
+ * store filings as Item-in-Item relations", issue 1824): the `item_children`
+ * table and its two indexes, the two counts on `items`, and `panels.item_id`
+ * with its unique index; `schema.ts` says what each carries. Expand only: the
+ * rows are `0109-panels-become-items`'s.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: a `CREATE TABLE`,
+ *   three `ADD COLUMN`s and three indexes, and no statement that writes a row.
+ * - **If it stops halfway, or runs twice:** it commits with its record in one
+ *   transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release names none of it and
+ *   writes `panel_items` alone, which the switch's copy step repairs (issue 1825).
+ */
+const ITEM_CHILDREN: Change = {
+  name: '0108-item-children',
+  statements: [
+    {
+      sql: `CREATE TABLE \`item_children\` (
+	\`tenant_id\` text NOT NULL,
+	\`parent_id\` text NOT NULL,
+	\`child_id\` text NOT NULL,
+	\`position\` integer DEFAULT 0 NOT NULL,
+	\`x\` real,
+	\`y\` real,
+	\`w\` real,
+	\`h\` real,
+	\`collapsed\` integer DEFAULT 0 NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	PRIMARY KEY(\`parent_id\`, \`child_id\`),
+	FOREIGN KEY (\`parent_id\`) REFERENCES \`items\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`child_id\`) REFERENCES \`items\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "item_children_position_is_an_order" CHECK(position >= 0),
+	CONSTRAINT "item_children_collapsed_is_a_flag" CHECK(collapsed IN (0, 1)),
+	${timestampCheck('item_children', 'created_at')},
+	${timestampCheck('item_children', 'deleted_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `item_children_tenant_child` ON `item_children` (`tenant_id`,`child_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `item_children_tenant_parent` ON `item_children` (`tenant_id`,`parent_id`) WHERE `deleted_at` IS NULL',
+    },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `children_count` integer DEFAULT 0 NOT NULL' },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `children_done` integer DEFAULT 0 NOT NULL' },
+    { sql: 'ALTER TABLE `panels` ADD COLUMN `item_id` text' },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `panels_item` ON `panels` (`item_id`) WHERE `item_id` IS NOT NULL',
+    },
+  ],
+};
+
+/**
+ * Every live Panel becomes an Item, and every filing on one is also held by
+ * that Item (issue 1824), in one transaction per account, after
+ * `0108-item-children` as the Agents' retirement runs after its columns.
+ * Reads still come from `panel_items`.
+ *
+ * - **Every live Panel's Item** - filter and text Panels included - is
+ *   `internal`, carries the Panel's title and Workspace, has its texts settled
+ *   at the Panel's own creation so Claude never rewrites it, and takes the
+ *   Panel's id; the reads kept it out of the Inbox and every list until
+ *   `0118-panels-items-deleted` deleted it.
+ * - **Stopping halfway:** one change is one transaction (store.ts), so an
+ *   interruption leaves the account exactly as it was, the ledger records
+ *   nothing, and the next request runs it whole.
+ * - **Running a second time:** it touches only Panels whose `item_id` is null
+ *   and inserts filings `ON CONFLICT DO NOTHING`, so a re-run - after an
+ *   interruption, or carried again by the switch's copy step - adds nothing
+ *   twice; the counts are counted again, to the same values.
+ * - **Rows that already break the new rule:**
+ *   - a filing on a deleted Panel, or on a Panel of a deleted Dashboard, is not
+ *     copied, since the Inbox already ignores it, and neither Panel gets an Item;
+ *   - a filing whose Item is dismissed is copied with that tombstone kept, and
+ *     counted in neither count;
+ *   - a cycle cannot exist, since today's filings are one level;
+ *   - a filing whose Panel row (or that Panel's Dashboard row) is missing
+ *     fails the change loudly: its holder is null, which `parent_id NOT NULL`
+ *     refuses, rather than being dropped.
+ * - **What each environment holds:** staging and production hold real Panels
+ *   and filings. This only adds rows and leaves `panel_items` untouched, so a
+ *   rollback loses nothing. `pnpm
+ *   backup:export` runs before each release.
+ * - **The interruption windows:** before the transaction commits, nothing has
+ *   happened; between `0108-item-children` and this, the account is not served
+ *   until both finish; during the rollout, an older Worker can write
+ *   `panel_items` alone, which the switch's copy step repairs before any read
+ *   moves (issue 1825).
+ */
+const PANELS_BECOME_ITEMS: Change = {
+  name: '0109-panels-become-items',
+  statements: panelsBecomeItems(),
+};
+
+/**
+ * A filing is held from when a person filed it (`filed_at`), which survives a
+ * Panel's reorders, and otherwise from the Panel's last rewrite (`created_at`).
+ */
+function panelsBecomeItems(): Statement[] {
+  return [
+    {
+      sql: `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, source, title, texts_settled_at,
+                               status, unseen, created_at, updated_at)
+              SELECT p.id, p.tenant_id, d.workspace_id, 1, 'internal', p.name, p.created_at,
+                     ?, 0, p.created_at, p.created_at
+                FROM panels p JOIN dashboards d ON d.id = p.dashboard_id
+               WHERE p.item_id IS NULL AND p.deleted_at IS NULL AND d.deleted_at IS NULL`,
+      params: [DEAD_STATUS_VALUE],
+    },
+    {
+      sql: `UPDATE panels SET item_id = id
+             WHERE item_id IS NULL AND deleted_at IS NULL
+               AND EXISTS (SELECT 1 FROM dashboards d WHERE d.id = panels.dashboard_id AND d.deleted_at IS NULL)`,
+    },
+    {
+      sql: `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
+              SELECT f.tenant_id, p.item_id, f.item_id, f.position, coalesce(f.filed_at, f.created_at)
+                FROM panel_items f
+                LEFT JOIN panels p ON p.id = f.panel_id
+                LEFT JOIN dashboards d ON d.id = p.dashboard_id
+               WHERE p.id IS NULL OR (p.deleted_at IS NULL AND d.deleted_at IS NULL)
+              ON CONFLICT (parent_id, child_id) DO NOTHING`,
+    },
+    {
+      sql: `UPDATE items SET
+              children_count = (SELECT count(*) FROM item_children c JOIN items k ON k.id = c.child_id
+                                 WHERE c.parent_id = items.id AND c.deleted_at IS NULL AND k.deleted_at IS NULL),
+              children_done = (SELECT count(*) FROM item_children c JOIN items k ON k.id = c.child_id
+                                WHERE c.parent_id = items.id AND c.deleted_at IS NULL AND k.deleted_at IS NULL
+                                  AND k.completed_at IS NOT NULL)
+             WHERE id IN (SELECT item_id FROM panels WHERE item_id IS NOT NULL)`,
+    },
+  ];
+}
+
+/**
+ * The switch's copy step ("Brainstorming: an Item can't hold other Items",
+ * issue 1825): before any read moves to `item_children`, every Panel's Item is
+ * made to hold exactly what `panel_items` says the Panel holds, which an older
+ * Worker went on writing alone during `0109-panels-become-items`'s rollout.
+ * From this release the Workspace's read, a Panel's order, the Inbox and
+ * `find_items` read `item_children`; both tables are still written.
+ *
+ * What an older Worker could have done there, and what each statement puts right:
+ * - **made a Panel**, which has no Item: it gets one, as `0109` gives one;
+ * - **deleted a Panel, or its Dashboard**: the Panel's Item is dismissed then,
+ *   so it holds nothing anybody sees;
+ * - **renamed a Panel**: its Item takes the name;
+ * - **filed, refiled, reordered or unfiled**: each live Panel's Item holds the
+ *   Panel's rows in its order - a row it lacks is put in, one taken out before
+ *   is put back (`DO UPDATE`, where `0109` did nothing), and one the Panel no
+ *   longer has is taken out. An Item parent that is not a Panel is untouched.
+ * - **finished, reopened or dismissed an Item**: every holder's counts are
+ *   counted again.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: rows are added or
+ *   tombstoned, and `panel_items` is only read.
+ * - **Stopping halfway:** one change is one transaction (store.ts), so an
+ *   interruption leaves the account as it was and the next request runs it whole.
+ * - **Running a second time:** each statement touches only rows that still
+ *   disagree with `panel_items`, so a second run changes nothing.
+ * - **The interruption window:** an older Worker still writing `panel_items`
+ *   alone after this has run is what promoting production at
+ *   `0109-panels-become-items`, and at no later commit, until every account has
+ *   been opened on it rules out (the pull request says so).
+ */
+const FILINGS_COPIED_AGAIN: Change = {
+  name: '0110-filings-copied-again',
+  statements: filingsCopiedAgain(),
+};
+
+/** `0110-filings-copied-again`'s statements, in the order each needs the one before. */
+function filingsCopiedAgain(): Statement[] {
+  const livePanel = `p.item_id IS NOT NULL AND p.deleted_at IS NULL AND d.deleted_at IS NULL`;
+  return [
+    // A Panel an older Worker made: its Item and `item_id`, as `0109` gives them.
+    ...panelsBecomeItems().slice(0, 2),
+    {
+      sql: `UPDATE items SET
+              deleted_at = (SELECT coalesce(p.deleted_at, d.deleted_at) FROM panels p JOIN dashboards d ON d.id = p.dashboard_id
+                             WHERE p.item_id = items.id),
+              updated_at = (SELECT coalesce(p.deleted_at, d.deleted_at) FROM panels p JOIN dashboards d ON d.id = p.dashboard_id
+                             WHERE p.item_id = items.id)
+             WHERE deleted_at IS NULL
+               AND id IN (SELECT p.item_id FROM panels p JOIN dashboards d ON d.id = p.dashboard_id
+                           WHERE p.item_id IS NOT NULL AND (p.deleted_at IS NOT NULL OR d.deleted_at IS NOT NULL))`,
+    },
+    {
+      sql: `UPDATE items SET title = (SELECT p.name FROM panels p WHERE p.item_id = items.id), updated_at = ${NOW}
+             WHERE id IN (SELECT p.item_id FROM panels p WHERE p.item_id IS NOT NULL AND p.name IS NOT items.title)`,
+    },
+    {
+      sql: `UPDATE item_children SET deleted_at = ${NOW}
+             WHERE deleted_at IS NULL
+               AND parent_id IN (SELECT p.item_id FROM panels p JOIN dashboards d ON d.id = p.dashboard_id WHERE ${livePanel})
+               AND NOT EXISTS (SELECT 1 FROM panel_items f JOIN panels p ON p.id = f.panel_id
+                                WHERE p.item_id = item_children.parent_id AND f.item_id = item_children.child_id)`,
+    },
+    {
+      sql: `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
+              SELECT f.tenant_id, p.item_id, f.item_id, f.position, coalesce(f.filed_at, f.created_at)
+                FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
+               WHERE ${livePanel}
+              ON CONFLICT (parent_id, child_id) DO UPDATE SET
+                position = excluded.position,
+                created_at = CASE WHEN item_children.deleted_at IS NULL THEN item_children.created_at ELSE excluded.created_at END,
+                deleted_at = NULL
+              WHERE item_children.deleted_at IS NOT NULL OR item_children.position <> excluded.position`,
+    },
+    {
+      sql: `UPDATE items SET
+              children_count = (SELECT count(*) FROM item_children c JOIN items k ON k.id = c.child_id
+                                 WHERE c.parent_id = items.id AND c.deleted_at IS NULL AND k.deleted_at IS NULL),
+              children_done = (SELECT count(*) FROM item_children c JOIN items k ON k.id = c.child_id
+                                WHERE c.parent_id = items.id AND c.deleted_at IS NULL AND k.deleted_at IS NULL
+                                  AND k.completed_at IS NOT NULL)
+             WHERE id IN (SELECT parent_id FROM item_children)`,
+    },
+  ];
+}
+
+/**
+ * What Combine writes ("Brainstorming: related loose notes can't be brought
+ * together", issue 1826): the trail a Merge leaves on the rows, so `unmerge`
+ * can put every one of them back in one transaction (decision 11 of "Brainstorming in
+ * Cockpit: loose Items can't be grouped, split or laid out as a storyline",
+ * issue 1818), and the setting a parent made by Combine starts with.
+ *
+ * - **`items.merged_into_id`**: the Item an original was merged into, null
+ *   for every Item that never was.
+ * - **`items.keeps_story`**: whether Claude keeps this Item's description up
+ *   to date as children join or leave ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827), 0 for every Item there is.
+ * - **`attachments.moved_from_item_id`**: the Item a file was moved from.
+ * - **`item_additions.from_item_id`**: the original an Addition was made from.
+ *
+ * Four nullable or defaulted columns on tables not rebuilt for them, nothing
+ * written to an existing row and nothing read until a Merge writes one, so:
+ * - **Nothing is deleted, re-seeded, wiped or restored**.
+ * - **Stopping halfway:** one change is one transaction (store.ts), so an
+ *   interruption leaves the account as it was.
+ * - **Running a second time:** the store records the change as applied, so it
+ *   never runs twice.
+ * - **Rolled back after it has run:** an older release names none of the
+ *   columns and ignores them; a merged Item stays dismissed Items and one new
+ *   Item, which is what an older release shows of any Item.
+ */
+const MERGE_TRAIL: Change = {
+  name: '0111-merge-trail',
+  statements: [
+    { sql: 'ALTER TABLE `items` ADD COLUMN `merged_into_id` text' },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `keeps_story` integer DEFAULT 0 NOT NULL' },
+    { sql: 'ALTER TABLE `attachments` ADD COLUMN `moved_from_item_id` text' },
+    { sql: 'ALTER TABLE `item_additions` ADD COLUMN `from_item_id` text' },
+  ],
+};
+
+/**
+ * What a rewrite of a parent's story leaves for a Review ("Brainstorming: a
+ * parent's description goes stale as children join or leave", issue 1827), the
+ * second half of what `0111-merge-trail` began with `keeps_story`:
+ *
+ * - **`items.story_proposal`**: Claude's new description once the one the Item
+ *   has is yours, held until *Use it* or *Keep mine*; null on every Item that
+ *   never had one.
+ * - **`items.story_proposed_at`**: when it was written.
+ *
+ * Two nullable columns on a table not rebuilt for them, nothing written to
+ * an existing row and nothing read until a rewrite writes one, so:
+ * - **Nothing is deleted, re-seeded, wiped or restored.**
+ * - **Stopping halfway:** one change is one transaction (store.ts), so an
+ *   interruption leaves the account as it was.
+ * - **Running a second time:** the store records the change as applied, so it
+ *   never runs twice.
+ * - **Rolled back after it has run:** an older release names neither column and
+ *   ignores them; an Item keeps the description it has, and a proposal waiting
+ *   on it is simply never offered.
+ */
+const STORY_PROPOSAL: Change = {
+  name: '0112-story-proposal',
+  statements: [
+    { sql: 'ALTER TABLE `items` ADD COLUMN `story_proposal` text' },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `story_proposed_at` text' },
+  ],
+};
+
+/**
+ * Which image attachment stands for an Item ("Item form: there is no way to
+ * mark which image stands for an Item", issue 1863): one nullable column on
+ * `items`; `schema.ts` says what it carries.
+ *
+ * Its failure modes, per the `scoping` skill:
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored** (CLAUDE.md, "Deployed
+ *   data is real"): one `ADD COLUMN`, and no statement that reads or writes a
+ *   row. It is the whole of the expand; there is no contract step.
+ * - **If it stops halfway:** it cannot. One statement, committed with the
+ *   record that it ran in one `transactionSync` (store.ts).
+ * - **The second time it runs:** it does not, having been recorded.
+ * - **Rows that already break the new rule:** none can; every existing Item
+ *   reads NULL, which is no thumbnail. Nothing is backfilled.
+ * - **What is in each environment:** real Items in staging and production, each
+ *   gaining a NULL; nothing is written on deploy.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a picked thumbnail is not drawn and its small copy sits unused in R2.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_THUMBNAIL: Change = {
+  name: '0113-item-thumbnail',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `thumbnail_attachment_id` text' }],
+};
+
+/**
+ * Every Dashboard's whiteboard ("Brainstorming: give every Dashboard a
+ * whiteboard of its own", issue 1829): the `board_boxes` and `board_cards`
+ * tables with their indexes, and `dashboards.layout_view` and `split_share`;
+ * `schema.ts` says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: two `CREATE TABLE`s,
+ *   four indexes and two `ADD COLUMN`s, and no statement that reads or writes a
+ *   row. Every board starts empty and every Dashboard reads null, its Panels
+ *   alone.
+ * - **If it stops halfway, or runs twice:** it commits with its record in one
+ *   transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release names none of it; boards
+ *   are not drawn, a Dashboard draws its Panels, and the rows wait unread. Its
+ *   filing commands ignore cards, so an Item taken to the Inbox there keeps a
+ *   card the next release still draws, which `place_card`'s own rule would not
+ *   have made.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const WHITEBOARDS: Change = {
+  name: '0114-whiteboards',
+  statements: [
+    {
+      sql: `CREATE TABLE \`board_boxes\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`dashboard_id\` text NOT NULL,
+	\`parent_box_id\` text,
+	\`label\` text NOT NULL,
+	\`colour\` text,
+	\`x\` real NOT NULL,
+	\`y\` real NOT NULL,
+	\`w\` real NOT NULL,
+	\`h\` real NOT NULL,
+	\`collapsed\` integer DEFAULT 0 NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	FOREIGN KEY (\`dashboard_id\`) REFERENCES \`dashboards\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "board_boxes_size_is_positive" CHECK(w > 0 AND h > 0),
+	CONSTRAINT "board_boxes_collapsed_is_a_flag" CHECK(collapsed IN (0, 1)),
+	${timestampCheck('board_boxes', 'created_at')},
+	${timestampCheck('board_boxes', 'deleted_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_boxes_tenant_dashboard` ON `board_boxes` (`tenant_id`,`dashboard_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: `CREATE TABLE \`board_cards\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`dashboard_id\` text NOT NULL,
+	\`item_id\` text NOT NULL,
+	\`box_id\` text,
+	\`x\` real NOT NULL,
+	\`y\` real NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	FOREIGN KEY (\`dashboard_id\`) REFERENCES \`dashboards\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`item_id\`) REFERENCES \`items\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`box_id\`) REFERENCES \`board_boxes\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	${timestampCheck('board_cards', 'created_at')},
+	${timestampCheck('board_cards', 'deleted_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `board_cards_dashboard_live_item` ON `board_cards` (`dashboard_id`,`item_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_cards_tenant_dashboard` ON `board_cards` (`tenant_id`,`dashboard_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_cards_tenant_item` ON `board_cards` (`tenant_id`,`item_id`) WHERE `deleted_at` IS NULL',
+    },
+    { sql: 'ALTER TABLE `dashboards` ADD COLUMN `layout_view` text' },
+    { sql: 'ALTER TABLE `dashboards` ADD COLUMN `split_share` real' },
+  ],
+};
+
+/**
+ * Links between Items, line kinds and free lines ("Brainstorming: the
+ * whiteboard can't show how Items connect", issue 1831): the `line_kinds`,
+ * `item_links` and `board_lines` tables with their indexes; `schema.ts` says
+ * what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: three `CREATE
+ *   TABLE`s and five indexes, and no statement that reads or writes a row. No
+ *   Workspace is given its two kinds here: the read supplies *Leads to* and
+ *   *Related* until the first link or kind writes them.
+ * - **If it stops halfway, or runs twice:** it commits with its record in one
+ *   transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release names none of it; links
+ *   and free lines are not drawn, and the rows wait unread.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_LINKS: Change = {
+  name: '0115-item-links',
+  statements: [
+    {
+      sql: `CREATE TABLE \`line_kinds\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`name\` text NOT NULL,
+	\`folded_name\` text NOT NULL,
+	\`style\` text NOT NULL,
+	\`colour\` text NOT NULL,
+	\`arrow\` integer NOT NULL,
+	\`role\` text,
+	\`position\` integer NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "line_kinds_arrow_is_a_flag" CHECK(arrow IN (0, 1)),
+	${timestampCheck('line_kinds', 'created_at')},
+	${timestampCheck('line_kinds', 'deleted_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `line_kinds_workspace_live_folded_name` ON `line_kinds` (`tenant_id`,`workspace_id`,`folded_name`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `line_kinds_tenant_workspace` ON `line_kinds` (`tenant_id`,`workspace_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: `CREATE TABLE \`item_links\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`from_item_id\` text NOT NULL,
+	\`to_item_id\` text NOT NULL,
+	\`kind_id\` text NOT NULL,
+	\`label\` text,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`from_item_id\`) REFERENCES \`items\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`to_item_id\`) REFERENCES \`items\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`kind_id\`) REFERENCES \`line_kinds\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "item_links_not_to_itself" CHECK(from_item_id <> to_item_id),
+	${timestampCheck('item_links', 'created_at')},
+	${timestampCheck('item_links', 'deleted_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `item_links_tenant_from` ON `item_links` (`tenant_id`,`from_item_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `item_links_tenant_to` ON `item_links` (`tenant_id`,`to_item_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: `CREATE TABLE \`board_lines\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`dashboard_id\` text NOT NULL,
+	\`x1\` real NOT NULL,
+	\`y1\` real NOT NULL,
+	\`x2\` real NOT NULL,
+	\`y2\` real NOT NULL,
+	\`label\` text NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	FOREIGN KEY (\`dashboard_id\`) REFERENCES \`dashboards\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	${timestampCheck('board_lines', 'created_at')},
+	${timestampCheck('board_lines', 'deleted_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_lines_tenant_dashboard` ON `board_lines` (`tenant_id`,`dashboard_id`) WHERE `deleted_at` IS NULL',
+    },
+  ],
+};
+
+/**
+ * A colour per Panel ("Brainstorming: Panels can't be told apart at a glance",
+ * issue 1832): `panels.colour`, one of the eight swatches by name or null for
+ * *None*. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, so no row is written and every Panel reads *None*.
+ *   No CHECK: which colours exist is the product's, and `set_panel_colour`'s
+ *   schema is the one writer.
+ * - **If it stops halfway, or runs twice:** it commits with its record in one
+ *   transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release names no such column;
+ *   Panels are drawn uncoloured, and the stored colours wait unread.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANEL_COLOURS: Change = {
+  name: '0116-panel-colours',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `colour` text' }],
+};
+
+/**
+ * The contract of the Panels' own Items ("Brainstorming: Panels still carry a
+ * hidden Item each", issue 1833, release C): every Item a Panel is
+ * (`panels.item_id`) is dismissed and the `item_children` rows under it are
+ * tombstoned, in one transaction per account, and from this release no change
+ * writes either - filings are `panel_items` alone. Reads already come from
+ * `panel_items` ("Brainstorming: a Panel is an Item nobody can open", issue
+ * 1846). `panels.item_id`, its index and the dismissed Items stay until a
+ * later release drops them.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: rows are dismissed or
+ *   tombstoned, and their counts set to the nothing they now hold. An Item is
+ *   dismissed as of its last write, and a row under it no earlier than that or
+ *   its own arrival, rather than at the clock: the same store comes out the
+ *   same wherever it runs, which the guest's nightly reset compares.
+ * - **Stopping halfway:** one change is one transaction (store.ts), so an
+ *   interruption leaves the account exactly as it was, the ledger records
+ *   nothing, and the next request runs it whole.
+ * - **Running a second time:** each statement touches only a Panel's Item not
+ *   yet dismissed, a live row under one, or a count not yet nothing, so a
+ *   second run changes nothing.
+ * - **Rows that break the rule:**
+ *   - a live row under the Item of a live Panel on a live Dashboard whose Item
+ *     is not filed on that Panel in `panel_items` cannot exist, since every
+ *     filing wrote both tables (`0110-filings-copied-again` made them equal);
+ *     one that does fails the change loudly - its holder is null, which
+ *     `parent_id NOT NULL` refuses - rather than being tombstoned unread;
+ *   - a row under the Item of a deleted Panel, or of a Panel on a deleted
+ *     Dashboard, is tombstoned without that check: `0110` dismissed such an
+ *     Item and left its rows as they were on purpose, so they need not match.
+ * - **What each environment holds:** staging and production hold real Panels
+ *   and filings, and staging holds Panels' Items. `pnpm backup:export` runs
+ *   before the release.
+ * - **The rollback floor:** release S ("Brainstorming: a Panel is an Item
+ *   nobody can open", issue 1846) reads filings from `panel_items`, so it is
+ *   the floor; a release before it would read filings from tombstoned rows.
+ *   Promoted back to S, a Panel made then gets a live Item again, which the
+ *   reads left out and this does not revisit, as a recorded change never runs
+ *   twice; `0118-panels-items-deleted` deletes it.
+ */
+const PANELS_ITEMS_DISMISSED: Change = {
+  name: '0117-panels-items-dismissed',
+  statements: [
+    {
+      sql: `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
+              SELECT c.tenant_id, NULL, c.child_id, c.position, c.created_at
+                FROM item_children c
+                JOIN panels p ON p.item_id = c.parent_id
+                JOIN dashboards d ON d.id = p.dashboard_id
+               WHERE c.deleted_at IS NULL AND p.deleted_at IS NULL AND d.deleted_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM panel_items f WHERE f.panel_id = p.id AND f.item_id = c.child_id)`,
+    },
+    {
+      sql: `UPDATE items SET deleted_at = updated_at
+             WHERE deleted_at IS NULL AND id IN (SELECT item_id FROM panels WHERE item_id IS NOT NULL)`,
+    },
+    {
+      sql: `UPDATE item_children SET deleted_at = max(created_at, (SELECT i.updated_at FROM items i WHERE i.id = item_children.parent_id))
+             WHERE deleted_at IS NULL AND parent_id IN (SELECT item_id FROM panels WHERE item_id IS NOT NULL)`,
+    },
+    {
+      sql: `UPDATE items SET children_count = 0, children_done = 0
+             WHERE (children_count <> 0 OR children_done <> 0)
+               AND id IN (SELECT item_id FROM panels WHERE item_id IS NOT NULL)`,
+    },
+  ],
+};
+
+/**
+ * The Panels' own Items go ("Brainstorming: Panels still carry a hidden Item
+ * each", issue 1833, release D): every Item `panels.item_id` names is deleted,
+ * dismissed or live, with every row naming it, and then the column and its
+ * index `panels_item`. Nothing has read a filing from those Items since
+ * "Brainstorming: a Panel is an Item nobody can open" (issue 1846), and nothing
+ * has written one since `0117-panels-items-dismissed`. Live ones exist only
+ * where production was promoted back to release S and forward again, and S
+ * wrote every filing to `panel_items` as well.
+ *
+ * - **What is deleted, and why that is allowed**: the issue decided it, and
+ *   only rows of these Items - never a real Item, nor a real Item's own rows. A
+ *   row naming one is deleted wherever it is (its `item_children` under it or
+ *   holding it, its filings, links, cards and every other table pointing at
+ *   `items`), as foreign keys hold under RESTRICT; `agent_run_activity`, which
+ *   names a Run rather than an Item, goes with that Run. A real Item that held
+ *   a live one has its counts counted again without it. A real Item's
+ *   `merged_into_id` or an attachment's `moved_from_item_id` cannot name one,
+ *   nor can an attachment's file sit in R2 for one, since no command could
+ *   reach these Items. `pnpm backup:export` runs before the release.
+ * - **Stopping halfway:** one change is one transaction (store.ts), so an
+ *   interruption leaves the account exactly as it was, the ledger records
+ *   nothing, and the next request runs it whole.
+ * - **Running a second time:** it does not, once recorded, and it cannot: every
+ *   statement but the index's `DROP INDEX IF EXISTS` reads the column it drops,
+ *   and SQLite has no `DROP COLUMN IF EXISTS`. The transaction is what makes it safe to retry, as for
+ *   `0067-drop-gmail-tables`: a run that failed left the column in place.
+ * - **The rollback floor:** this release. Every release before it reads
+ *   `panels.item_id` on every Item read (`notAPanelsOwnItem`), so promoting
+ *   back past it fails every account it has opened, and is recovered by a
+ *   restore, not another promotion (deployment, "Migrations and rollback").
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so its Panels' Items land with the column and go with this change
+ *   the next time the account is opened.
+ */
+const PANELS_ITEMS_DELETED: Change = {
+  name: '0118-panels-items-deleted',
+  statements: panelsItemsDeleted(),
+};
+
+/**
+ * `0118-panels-items-deleted`'s statements: the counts of a real Item holding
+ * one counted without it, each table's rows before the Items they point at,
+ * then the column.
+ */
+function panelsItemsDeleted(): Statement[] {
+  const theirs = 'SELECT item_id FROM panels WHERE item_id IS NOT NULL';
+  const naming = (table: string, ...columns: string[]): Statement => ({
+    sql: `DELETE FROM ${table} WHERE ${columns.map((column) => `${column} IN (${theirs})`).join(' OR ')}`,
+  });
+  const heldWithoutThem = (done: string) => `(SELECT count(*) FROM item_children c JOIN items k ON k.id = c.child_id
+                         WHERE c.parent_id = items.id AND c.deleted_at IS NULL AND k.deleted_at IS NULL${done}
+                           AND c.child_id NOT IN (${theirs}))`;
+  return [
+    {
+      sql: `UPDATE items SET children_count = ${heldWithoutThem('')}, children_done = ${heldWithoutThem(' AND k.completed_at IS NOT NULL')}
+             WHERE id NOT IN (${theirs})
+               AND id IN (SELECT c.parent_id FROM item_children c JOIN items k ON k.id = c.child_id
+                           WHERE c.deleted_at IS NULL AND k.deleted_at IS NULL AND c.child_id IN (${theirs}))`,
+    },
+    { sql: `DELETE FROM agent_run_activity WHERE run_id IN (SELECT id FROM agent_runs WHERE item_id IN (${theirs}))` },
+    naming('agent_runs', 'item_id'),
+    naming('claude_sends', 'item_id'),
+    naming('pulled_links', 'item_id'),
+    naming('rewrite_history', 'item_id'),
+    naming('item_conversations', 'item_id'),
+    naming('item_additions', 'item_id'),
+    naming('attachments', 'item_id'),
+    naming('text_corrections', 'item_id'),
+    naming('duplicate_settlements', 'item_id', 'other_item_id'),
+    naming('item_duplicates', 'item_id', 'other_item_id'),
+    naming('item_meanings', 'item_id'),
+    naming('decision_history', 'item_id'),
+    naming('associations', 'item_id'),
+    naming('item_links', 'from_item_id', 'to_item_id'),
+    naming('board_cards', 'item_id'),
+    naming('panel_items', 'item_id'),
+    naming('item_children', 'parent_id', 'child_id'),
+    naming('items', 'id'),
+    { sql: 'DROP INDEX IF EXISTS `panels_item`' },
+    { sql: 'ALTER TABLE `panels` DROP COLUMN `item_id`' },
+  ];
+}
+
+/**
+ * A Workspace's stage lists and the list each Panel's board draws ("Board view:
+ * a Panel has no stages of its own", issue 1894): the `stage_lists` table, its
+ * index `stage_lists_tenant_workspace`, and `panels.stage_list_id`; `schema.ts`
+ * says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `CREATE TABLE`,
+ *   one index and one `ADD COLUMN`, nullable with no default, and no statement
+ *   that reads or writes a row. Every Panel reads as having no stages.
+ * - **If it stops halfway, or runs twice:** it commits with its record in one
+ *   transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release names none of it;
+ *   Panel settings shows no Stages, and the lists wait unread.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const STAGE_LISTS: Change = {
+  name: '0119-stage-lists',
+  statements: [
+    {
+      sql: `CREATE TABLE \`stage_lists\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`stages\` text NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`updated_at\` text NOT NULL,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	${timestampCheck('stage_lists', 'created_at')},
+	${timestampCheck('stage_lists', 'updated_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `stage_lists_tenant_workspace` ON `stage_lists` (`tenant_id`,`workspace_id`)',
+    },
+    { sql: 'ALTER TABLE `panels` ADD COLUMN `stage_list_id` text' },
+  ],
+};
+
+/**
+ * The stage an Item is at inside In progress ("Board view: an Item's step in a
+ * process can't be recorded", issue 1895): `items.stage_id`; `schema.ts` says
+ * what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as in no stage, which is what each was.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so an Item in a stage reads there as plain In progress, and keeps its stage
+ *   for when the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_STAGE: Change = {
+  name: '0120-item-stage',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `stage_id` text' }],
+};
+
+/**
+ * Whether a Panel is drawn as a list or a board ("Board view: a Panel can only
+ * be a list", issue 1896): `panels.view`; `schema.ts` says what it carries.
+ * Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Panel reads as a list, which is what each was.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a board Panel is drawn there as a list, and is a board again when the
+ *   release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANEL_VIEW: Change = {
+  name: '0121-panel-view',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `view` text' }],
+};
+
+/**
+ * `panels` without its rules on `kind` and `format`, and a Filter stored as
+ * kind `filter` ("Whiteboard Panels: Panel kinds are a database rule…", issue
+ * 1916): which kinds and formats exist is the product's, so the contract is
+ * their only lock and a new kind changes no table. Every other column, rule,
+ * foreign key and index is kept, and every Panel with conditions set becomes a
+ * `filter`; `schema.ts` says what each column carries.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: the rebuild copies
+ *   every Panel and every row naming one, filings, Layout places, recurring
+ *   Items' Panels, an Item's proposed Panel and both history tables' Panels,
+ *   out and back (`rebuildTable`, rebuild.ts).
+ * - **If it stops halfway:** it cannot; the rebuild, the rewrite and the record
+ *   that they ran commit in one transaction.
+ * - **Runs twice:** it cannot. One that failed is not recorded and runs again
+ *   on the next opening, failing the same way until a fix ships, and that
+ *   account cannot open meanwhile.
+ * - **Rows already breaking the rule:** a row naming a Panel the rebuilt table
+ *   does not hold makes it refuse and roll back, naming table and row; none is
+ *   dropped.
+ * - **Rolled back after it has run:** the previous release reads a Filter from
+ *   `filter_conditions`, so it still reads one, and never meets another kind.
+ *   But a Filter it makes is stored as `items`, which this change, once
+ *   recorded, never rewrites: back on this release it reads as a Panel of
+ *   items. So a rollback past it is the softer floor docs/deployment.md
+ *   ("Migrations and rollback") describes for a one-shot backfill, repaired by
+ *   another change carrying this one's `UPDATE`.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANELS_WITHOUT_KIND_RULES: Change = {
+  name: '0122-panels-without-kind-rules',
+  statements: [
+    {
+      rebuild: {
+        table: 'panels',
+        definition: `
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`dashboard_id\` text NOT NULL,
+	\`name\` text NOT NULL,
+	\`folded_name\` text NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	\`kind\` text DEFAULT 'items' NOT NULL,
+	\`body\` text DEFAULT '' NOT NULL,
+	\`read_only\` integer DEFAULT 0 NOT NULL,
+	\`format\` text DEFAULT 'plain' NOT NULL,
+	\`filter_conditions\` text,
+	\`sort_criteria\` text,
+	\`never_propose\` integer DEFAULT 0 NOT NULL,
+	\`columns\` text,
+	\`colour\` text,
+	\`stage_list_id\` text,
+	\`view\` text,
+	FOREIGN KEY (\`dashboard_id\`) REFERENCES \`dashboards\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "panels_read_only_is_a_flag" CHECK(read_only IN (0, 1)),
+	CONSTRAINT "panels_never_propose_is_a_flag" CHECK(never_propose IN (0, 1)),
+	${timestampCheck('panels', 'created_at')},
+	${timestampCheck('panels', 'deleted_at')}
+`,
+      },
+    },
+    { sql: "UPDATE panels SET kind = 'filter' WHERE filter_conditions IS NOT NULL" },
+  ],
+};
+
+/**
+ * A live Dashboard with live whiteboard content, a card, box or free line not
+ * taken off: the Dashboards `0123-whiteboards-belong-to-panels` gives a
+ * *Whiteboard* Panel. `d` is the Dashboard.
+ */
+const HOLDS_A_WHITEBOARD = `d.deleted_at IS NULL AND (
+     EXISTS (SELECT 1 FROM board_cards c WHERE c.dashboard_id = d.id AND c.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM board_boxes b WHERE b.dashboard_id = d.id AND b.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM board_lines l WHERE l.dashboard_id = d.id AND l.deleted_at IS NULL))`;
+
+/** The rows of one whiteboard table no *Whiteboard* Panel will hold: their Dashboard is deleted, or holds nothing live. */
+const leftOutOf = (table: string) =>
+  `(SELECT count(*) FROM ${table} t WHERE NOT EXISTS (SELECT 1 FROM dashboards d WHERE d.id = t.dashboard_id AND ${HOLDS_A_WHITEBOARD}))`;
+
+/** A random uuid, in SQL, of the kind `add_panel`'s `panelId` takes. */
+const RANDOM_UUID = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-'
+  || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`;
+
+/** One whiteboard table rebuilt to belong to a whiteboard Panel: `panel_id` required, `dashboard_id` optional with no rule. */
+function boardTableOnPanels(table: string, columns: string, rules: readonly string[]): Step {
+  return {
+    rebuild: {
+      table,
+      definition: `
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`panel_id\` text NOT NULL,
+	\`dashboard_id\` text,
+${columns}
+	\`created_at\` text NOT NULL,
+	\`deleted_at\` text,
+	FOREIGN KEY (\`panel_id\`) REFERENCES \`panels\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+${rules.map((rule) => `\t${rule},\n`).join('')}	${timestampCheck(table, 'created_at')},
+	${timestampCheck(table, 'deleted_at')}
+`,
+      keep: 'panel_id IS NOT NULL',
+    },
+  };
+}
+
+/**
+ * Every whiteboard belongs to a whiteboard Panel ("Whiteboard Panels: the
+ * whiteboard is a pane every Dashboard carries…", issue 1917): `board_cards`,
+ * `board_boxes` and `board_lines` rebuilt with `panel_id` required and pointing
+ * at `panels`, `dashboard_id` left optional with no rule, unread and unwritten,
+ * and their indexes on a Dashboard replaced by ones on a Panel. Whatever a
+ * Dashboard's whiteboard held is given a Panel first: each live Dashboard with
+ * a live card, box or free line gets a whiteboard Panel named *Whiteboard*, or
+ * *Whiteboard (2)* and on where that name is taken, at the foot of its Layout,
+ * holding all of that Dashboard's rows, taken-off ones included so their Undo
+ * still works. `schema.ts` says what each column carries.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**, except the rows below
+ *   that no Panel can hold; every other row is copied out and back by
+ *   `rebuildTable` (rebuild.ts), boxes inside boxes and every position kept.
+ * - **If it stops halfway:** it cannot; the Panels, the backfill, the three
+ *   rebuilds and the record that they ran commit in one transaction.
+ * - **Runs twice:** it cannot. One that failed is not recorded and runs again
+ *   on the next opening, failing the same way until a fix ships, and that
+ *   account cannot open meanwhile.
+ * - **Rows already breaking the rule:** a card, box or line whose Dashboard is
+ *   deleted, or whose Dashboard holds nothing live, is left out of the copy and
+ *   counted in the log (`leavesAlone`), never given a Panel; a row naming a box
+ *   or Panel the rebuilt tables do not hold makes it refuse and roll back,
+ *   naming table and row.
+ * - **What is in each environment:** whiteboard tables expected empty in
+ *   staging and production, so no Panel is expected to be made; `pnpm
+ *   backup:export` runs before the deploy.
+ * - **Rolled back after it has run:** the previous release reads boards by
+ *   Dashboard and finds none, drawing an empty whiteboard pane, and its
+ *   `place_card`, `draw_box` and `draw_line` fail on the required `panel_id`,
+ *   refusing rather than corrupting. A *Whiteboard* Panel it reads is of a kind
+ *   it cannot draw, an empty Panel with its name ("Whiteboard Panels: Panel
+ *   kinds are a database rule…", issue 1916).
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const WHITEBOARDS_BELONG_TO_PANELS: Change = {
+  name: '0123-whiteboards-belong-to-panels',
+  leavesAlone: {
+    count: { sql: `SELECT ${leftOutOf('board_cards')} + ${leftOutOf('board_boxes')} + ${leftOutOf('board_lines')} AS n` },
+    because: 'whiteboard cards, boxes or lines on a deleted Dashboard, or one holding nothing live, were left out: no Panel holds them',
+  },
+  statements: [
+    { sql: 'ALTER TABLE `board_cards` ADD COLUMN `panel_id` text' },
+    { sql: 'ALTER TABLE `board_boxes` ADD COLUMN `panel_id` text' },
+    { sql: 'ALTER TABLE `board_lines` ADD COLUMN `panel_id` text' },
+    // The Panel each Dashboard holding a whiteboard gets, and its name: the first of Whiteboard, Whiteboard (2), … no live Panel there has.
+    {
+      sql: `CREATE TABLE \`_whiteboards_found\` AS
+            WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < 999)
+            SELECT d.id AS dashboard_id, d.tenant_id AS tenant_id, ${RANDOM_UUID} AS panel_id,
+                   (SELECT CASE WHEN k = 1 THEN 'Whiteboard' ELSE 'Whiteboard (' || k || ')' END FROM n
+                     WHERE NOT EXISTS (SELECT 1 FROM panels p WHERE p.tenant_id = d.tenant_id AND p.dashboard_id = d.id AND p.deleted_at IS NULL
+                                         AND p.folded_name = CASE WHEN k = 1 THEN 'whiteboard' ELSE 'whiteboard (' || k || ')' END)
+                     ORDER BY k LIMIT 1) AS name
+              FROM dashboards d WHERE ${HOLDS_A_WHITEBOARD}`,
+    },
+    {
+      sql: `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, created_at)
+            SELECT panel_id, tenant_id, dashboard_id, name, lower(name), 'whiteboard', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+              FROM _whiteboards_found ORDER BY dashboard_id`,
+    },
+    // At the foot of the Dashboard's Layout, where it has one, in a row of its own: what `add_panel` appends.
+    {
+      sql: `CREATE TABLE \`_whiteboards_placed\` AS
+            SELECT f.tenant_id AS tenant_id, l.id AS layout_id, f.panel_id AS panel_id,
+                   1 + coalesce((SELECT max(row_index) FROM (SELECT row_index FROM layout_rows r WHERE r.layout_id = l.id
+                                                              UNION ALL SELECT row_index FROM panel_placements p WHERE p.layout_id = l.id)), -1) AS row_index
+              FROM _whiteboards_found f JOIN layouts l ON l.dashboard_id = f.dashboard_id AND l.tenant_id = f.tenant_id`,
+    },
+    {
+      sql: `INSERT INTO layout_rows (tenant_id, layout_id, row_index, height, title)
+            SELECT tenant_id, layout_id, row_index, NULL, NULL FROM _whiteboards_placed`,
+    },
+    {
+      sql: `INSERT INTO panel_placements (tenant_id, layout_id, panel_id, row_index, position, span)
+            SELECT tenant_id, layout_id, panel_id, row_index, 0, 12 FROM _whiteboards_placed`,
+    },
+    ...['board_cards', 'board_boxes', 'board_lines'].map((table) => ({
+      sql: `UPDATE ${table} SET panel_id = (SELECT f.panel_id FROM _whiteboards_found f WHERE f.dashboard_id = ${table}.dashboard_id)`,
+    })),
+    // Cards first: nothing points at them, and they point at boxes, whose rebuild then finds every card's box still held.
+    boardTableOnPanels(
+      'board_cards',
+      `	\`item_id\` text NOT NULL,
+	\`box_id\` text,
+	\`x\` real NOT NULL,
+	\`y\` real NOT NULL,`,
+      [
+        'FOREIGN KEY (`item_id`) REFERENCES `items`(`id`) ON UPDATE no action ON DELETE restrict',
+        'FOREIGN KEY (`box_id`) REFERENCES `board_boxes`(`id`) ON UPDATE no action ON DELETE restrict',
+      ],
+    ),
+    { sql: 'DROP INDEX IF EXISTS `board_cards_dashboard_live_item`' },
+    { sql: 'DROP INDEX IF EXISTS `board_cards_tenant_dashboard`' },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `board_cards_panel_live_item` ON `board_cards` (`panel_id`,`item_id`) WHERE `deleted_at` IS NULL',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_cards_tenant_panel` ON `board_cards` (`tenant_id`,`panel_id`) WHERE `deleted_at` IS NULL',
+    },
+    boardTableOnPanels(
+      'board_boxes',
+      `	\`parent_box_id\` text,
+	\`label\` text NOT NULL,
+	\`colour\` text,
+	\`x\` real NOT NULL,
+	\`y\` real NOT NULL,
+	\`w\` real NOT NULL,
+	\`h\` real NOT NULL,
+	\`collapsed\` integer DEFAULT 0 NOT NULL,`,
+      ['CONSTRAINT "board_boxes_size_is_positive" CHECK(w > 0 AND h > 0)', 'CONSTRAINT "board_boxes_collapsed_is_a_flag" CHECK(collapsed IN (0, 1))'],
+    ),
+    { sql: 'DROP INDEX IF EXISTS `board_boxes_tenant_dashboard`' },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_boxes_tenant_panel` ON `board_boxes` (`tenant_id`,`panel_id`) WHERE `deleted_at` IS NULL',
+    },
+    boardTableOnPanels(
+      'board_lines',
+      `	\`x1\` real NOT NULL,
+	\`y1\` real NOT NULL,
+	\`x2\` real NOT NULL,
+	\`y2\` real NOT NULL,
+	\`label\` text NOT NULL,`,
+      [],
+    ),
+    { sql: 'DROP INDEX IF EXISTS `board_lines_tenant_dashboard`' },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `board_lines_tenant_panel` ON `board_lines` (`tenant_id`,`panel_id`) WHERE `deleted_at` IS NULL',
+    },
+    { sql: 'DROP TABLE `_whiteboards_placed`' },
+    { sql: 'DROP TABLE `_whiteboards_found`' },
+  ],
+};
+
+/**
+ * Every Panel of text is deleted, as its menu's *Delete* would ("Dashboards:
+ * Panels of text go unused", issue 1932): its places in every Layout go, then
+ * any untitled row that leaves holding nothing, then the Panel is tombstoned.
+ * The same three steps `delete_panel` takes (`removedFromItsLayouts`,
+ * command-service.ts), over every live Panel of kind `text` at once. `body`,
+ * `format` and `read_only` stay, unused (`NO_LONGER_USED`, schema.ts).
+ *
+ * - **What is deleted, and why that is allowed**: the issue decided it. Only a
+ *   live text Panel's placements and the untitled rows they alone filled are
+ *   deleted, as `delete_panel` deletes them; a Section, and a row still holding
+ *   another Panel, stay. The Panel itself is tombstoned, its text kept in the
+ *   row. `pnpm backup:export` runs before the release, and production's count
+ *   of text Panels is read from it first (deployment, "Migrations and
+ *   rollback").
+ * - **No bound value lists**: each statement selects the Panels itself, so none
+ *   grows with how many there are (architecture, "No statement's parameter
+ *   count grows with the data"). Rows go before placements, since which rows
+ *   to delete is read off the placements.
+ * - **Rows that already break the rule:** a text Panel holding a filing, which
+ *   no release allowed, is tombstoned with its filing left in place, as
+ *   `delete_panel` leaves one.
+ * - **If it stops halfway:** it commits with its record in one transaction
+ *   (store.ts), so an interruption leaves the account as it was, text Panels
+ *   included, and the next request runs it whole.
+ * - **Running a second time:** it does not, once recorded; and over an account
+ *   already done it finds no live text Panel and changes nothing.
+ * - **Rolled back after it has run:** an older release skips tombstoned Panels,
+ *   so it draws each Dashboard without them, and nothing brings them back. A
+ *   Panel of text made on that release is never deleted, since this change is
+ *   recorded and does not run again: every read hides it (`panelIsLive`,
+ *   repo.ts), so it is drawn nowhere and nothing can be filed onto it.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const TEXT_PANELS_DELETED: Change = {
+  name: '0124-text-panels-deleted',
+  statements: textPanelsDeleted(),
+};
+
+/**
+ * How many days after today a reply makes an Item due ("Waiting for reply:
+ * ending a wait, or their reply in a followed conversation, leaves the wrong
+ * due date", issue 1952): `account_follow_ups.reply_days`; `schema.ts` says
+ * what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ * - **If it stops halfway:** it cannot; one statement, committed with its
+ *   record in one transaction, so the account has the column or answers as
+ *   before.
+ * - **Runs twice:** once recorded it never runs again; one that failed is not
+ *   recorded, finds no column on the next open and adds it.
+ * - **Rows that break the new rule:** none can; every existing row gets null,
+ *   which the rule allows and which reads as 1.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a reply is due today again there, and a number chosen is unread until
+ *   the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ACCOUNT_REPLY_DAYS: Change = {
+  name: '0125-account-reply-days',
+  statements: [
+    {
+      sql: 'ALTER TABLE `account_follow_ups` ADD COLUMN `reply_days` integer CONSTRAINT "account_follow_ups_reply_days_is_in_range" CHECK(reply_days IS NULL OR reply_days BETWEEN 0 AND 365)',
+    },
+  ],
+};
+
+/**
+ * The endings a stage list holds beside its steps ("Endings: a Panel's stages
+ * have no endings to choose from", issue 1955): `stage_lists.endings`;
+ * `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   not null with the default `'[]'`, and no statement that reads or writes a
+ *   row. Every list reads as having no endings, which is what each had.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so endings are neither shown nor changed, and a list that release saves
+ *   keeps them for when the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const STAGE_LIST_ENDINGS: Change = {
+  name: '0127-stage-list-endings',
+  statements: [{ sql: "ALTER TABLE `stage_lists` ADD COLUMN `endings` text DEFAULT '[]' NOT NULL" }],
+};
+
+/**
+ * How an Item ended ("Endings: closing an Item records nothing about how it
+ * ended", issue 1956): `items.ending_id`; `schema.ts` says what it carries.
+ * Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as ended no particular way, which is what each was.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a closed Item reads there as plain Done, and keeps its ending for when
+ *   the release comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_ENDING: Change = {
+  name: '0128-item-ending',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `ending_id` text' }],
+};
+
+/** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
+function textPanelsDeleted(): Statement[] {
+  const textPanels = `SELECT id FROM panels WHERE kind = 'text' AND deleted_at IS NULL`;
+  const inTheRow = `p.tenant_id = layout_rows.tenant_id AND p.layout_id = layout_rows.layout_id AND p.row_index = layout_rows.row_index`;
+  return [
+    {
+      // A Section holds no Panels and stays; a row is deleted only where a text
+      // Panel was in it and nothing else is.
+      sql: `DELETE FROM layout_rows
+             WHERE title IS NULL
+               AND EXISTS (SELECT 1 FROM panel_placements p WHERE ${inTheRow} AND p.panel_id IN (${textPanels}))
+               AND NOT EXISTS (SELECT 1 FROM panel_placements p WHERE ${inTheRow} AND p.panel_id NOT IN (${textPanels}))`,
+    },
+    { sql: `DELETE FROM panel_placements WHERE panel_id IN (${textPanels})` },
+    { sql: `UPDATE panels SET deleted_at = ${NOW} WHERE kind = 'text' AND deleted_at IS NULL` },
+  ];
+}
+
+/**
+ * Where *New section* goes in an Item's description ("Description notebook:
+ * today's notes need a heading typed by hand", issue 1959): `panels.new_sections_at`;
+ * `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Panel reads as the bottom, which is where nothing was ever placed.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so the setting is ignored there and holds again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANEL_NEW_SECTIONS_AT: Change = {
+  name: '0126-panel-new-sections-at',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `new_sections_at` text' }],
+};
+
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */
 export const GMAIL_RECONNECT_REASON = 'Gmail connects a new way now. Reconnect it to carry on.';
 
@@ -3104,8 +4278,8 @@ const ITEM_PROPOSED_PANEL: Change = {
  * added to and altered later** - the same shape `SCREEN_SIZES` and
  * `ITEM_READINGS` use, and the reason is the same one this file gives for
  * both: a table created here can carry a CHECK from the start, unlike a
- * column added to `items` or `panels`, which cannot be rebuilt while other
- * tables point at them under RESTRICT.
+ * column added to `items` or `panels`, which gets one only by a rebuild
+ * copying out every row pointing at them.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -3233,7 +4407,7 @@ const ITEM_TEXTS_PROPOSED: Change = {
  * **A brand new table, created whole with its CHECKs**, the same shape
  * `DECISION_HISTORY` above uses and for the same reason: a table created here
  * can carry a CHECK from the start, unlike a column added to `items`, which
- * cannot be rebuilt while other tables point at it under RESTRICT.
+ * gets one only by a rebuild copying out every row pointing at it.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -3284,8 +4458,8 @@ const TEXT_CORRECTIONS: Change = {
  * **Two brand new tables, created whole with their CHECKs** - the same shape
  * `DECISION_HISTORY` and `WORKSPACE_ROUTING_SUMMARY` above use, and for the
  * reason this file gives for both: a table created here carries its CHECKs from
- * the start, unlike a column added to `items`, which cannot be rebuilt while
- * other tables point at it under RESTRICT. `item_duplicates_is_one_unordered_pair`
+ * the start, unlike a column added to `items`, which gets one only by a
+ * rebuild copying out every row pointing at it. `item_duplicates_is_one_unordered_pair`
  * is the one that matters - it is what makes a pair one row rather than two.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
@@ -3414,8 +4588,8 @@ const ACCOUNT_TEXT_RULES: Change = {
  * **A brand new table, created whole with its CHECKs**, the same shape
  * `ITEM_MEANINGS` above uses and for the same reason: a table created here
  * carries its CHECKs from the start, unlike a column added to `items` or to
- * `item_duplicates`, which cannot be rebuilt while other tables point at them
- * under RESTRICT.
+ * `item_duplicates`, which gets one only by a rebuild copying out every row
+ * pointing at them.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -3660,11 +4834,10 @@ const REWRITE_HISTORY: Change = {
  * What a Filter gathers ("Add a Filter panel that shows every filed item due in
  * a window", issue 463).
  *
- * **One nullable column, and nothing else.** Being set is what makes a Panel a
- * Filter — see `STORED_PANEL_KINDS` in the contract for why the `kind` column's
- * own CHECK is not widened instead, which would have meant rebuilding a table
- * that filings, placements and an Item's proposed Panel all point at under
- * RESTRICT.
+ * **One nullable column, and nothing else.** Being set made a Panel a Filter,
+ * its `kind` left at `items`, until `0122-panels-without-kind-rules` rebuilt
+ * `panels` and stored the kind as `filter`; the column now holds a Filter's
+ * conditions only.
  *
  * Its failure modes, per the `scoping` skill:
  *
@@ -4324,9 +5497,9 @@ const PANEL_ITEMS: Change = {
  * Being finished with an item stops being one of eight statuses and becomes a
  * time ("An item is either yours to deal with or finished with", issue 154).
  *
- * **Additive, because `items` cannot be rebuilt.** `panel_items` and
- * `associations` point at it under RESTRICT, and a `DROP TABLE` performs an
- * implicit delete the foreign key refuses (architecture, "Schema conventions").
+ * **Additive, because rebuilding `items` means copying out every row pointing
+ * at it.** `panel_items` and `associations` point at it under RESTRICT, and a
+ * `DROP TABLE` performs an implicit delete the foreign key refuses.
  * So `status`, `focus_horizon` and `snoozed_until` stay where they are with the
  * CHECKs they were created with, and nothing reads them again.
  *
@@ -4457,8 +5630,8 @@ function itemTypes(accountId: string): Change {
  * it should have - all of them were captured into a Workspace deliberately - so
  * there is no backfill, and therefore nothing that can be half-done. Additive
  * for the reason `0007` was: `panel_items` and `associations` point at `items`
- * under RESTRICT, so it cannot be rebuilt, which is also why the column carries
- * no CHECK holding it to 0 or 1.
+ * under RESTRICT, so it is not rebuilt for one column, which is also why the
+ * column carries no CHECK holding it to 0 or 1.
  *
  * Its failure modes, per the scoping skill:
  *
@@ -4982,8 +6155,8 @@ function standardTypes(accountId: string): Change {
  * (3.35+, and D1 runs 3.37+) refuses one carried by an index, a primary key or
  * a CHECK, and `preview` is in none: `items_tenant_workspace_status` names
  * three other columns and every CHECK on `items` names another column. So the
- * table is altered rather than rebuilt, which `items` could not be anyway -
- * `associations` and `panel_items` point at it under RESTRICT.
+ * table is altered rather than rebuilt, which for `items` would mean copying
+ * out `associations` and `panel_items`, which point at it under RESTRICT.
  *
  * The failure-mode questions the `scoping` skill asks of a change that cannot
  * put state back:
@@ -5684,6 +6857,13 @@ const DEMO_ASSOCIATION = '0c000000';
 const DEMO_LAYOUT = '0d000000';
 const DEMO_CONNECTION = '0e000000';
 const DEMO_RUN = '10000000';
+const DEMO_STAGE_LIST = '11000000';
+const DEMO_STAGE = '12000000';
+const DEMO_BOX = '13000000';
+const DEMO_CARD = '14000000';
+const DEMO_LINK = '15000000';
+const DEMO_SERIES = '16000000';
+const DEMO_ATTACHMENT = '17000000';
 
 /** A readable, stable id for the things whose ids are not uuids: `Day to day` -> `day-to-day`. */
 function demoSlug(name: string): string {
@@ -5715,6 +6895,8 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
   const dashboardIds = new Set<string>();
   for (const workspace of demo) {
     const slug = demoSlug(workspace.name);
+    /** The links drawn so far in this Workspace, by the two Items and the kind, whichever way round. */
+    const linked = new Set<string>();
     // Two names folding to one slug would be two Workspaces racing for one id:
     // the second insert is guarded on the id, so it would silently not happen.
     if (!slug) wrong(`the workspace "${workspace.name}" leaves no id behind`);
@@ -5725,23 +6907,30 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
     // exactly one, and one that takes Items.
     // A proposal the app would not read back is one the window never opens on,
     // so it is a typo here, not a demonstration (issue 1161).
-    const items = [
+    const filedItems = workspace.dashboards.flatMap((dashboard) =>
+      dashboard.rows.flatMap((row) => row.panels.flatMap(itemsFiledOn)),
+    );
+    const items: (SeedItem | SeedChildItem)[] = [
       ...workspace.inbox,
-      ...workspace.dashboards.flatMap((dashboard) =>
-        dashboard.rows.flatMap((row) => row.panels.flatMap((panel) => (isFilter(panel) ? [] : panel.items))),
-      ),
+      ...filedItems.flatMap((item) => [item, ...(item.inside ?? [])]),
     ];
     for (const item of items) {
+      checkTheItem(item, wrong);
       if (item.forClaude && !claudeProposalsSchema.safeParse(item.forClaude).success) {
         wrong(`"${item.title}" is proposed something the app cannot read`);
       }
     }
     for (const item of workspace.inbox) {
+      if (item.stage !== undefined) wrong(`"${item.title}" is in the Inbox, which has no stages`);
+      // Items inside an Item, a story and a series are written for an Item filed on a Panel only.
+      if (item.inside !== undefined || item.story !== undefined || item.repeats !== undefined) {
+        wrong(`"${item.title}" is in the Inbox, which holds nothing inside an Item, no story and no repeat`);
+      }
       if (!item.suggest) continue;
       const named = workspace.dashboards
         .flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels))
         .filter((panel) => foldName(panel.name) === foldName(item.suggest!.panel));
-      if (named.length !== 1 || isFilter(named[0]!)) {
+      if (named.length !== 1 || isFilter(named[0]!) || isWhiteboard(named[0]!)) {
         wrong(
           `"${item.title}" suggests "${item.suggest.panel}", which is not one Panel of items in "${workspace.name}"`,
         );
@@ -5769,6 +6958,8 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
             wrong(`"${dashboard.name}" has two panels called "${panel.name}"`);
           }
           panelNames.add(folded);
+          if (!isFilter(panel) && !isWhiteboard(panel)) checkTheStages(panel, wrong);
+          if (isWhiteboard(panel)) checkTheWhiteboard(panel, workspace, demo, linked, wrong);
           // A Filter the app cannot read draws as one with nothing chosen
           // (`panelFilterFrom`), one with no sets - or an empty set or row -
           // demonstrates nothing, a field twice in a row is read as its first,
@@ -5798,9 +6989,134 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
   return demo;
 }
 
+type Wrong = (why: string) => never;
+
+/** The Items a whiteboard card or a link can name in a Workspace: those filed on one of its Panels of items, and those inside them. */
+function itemsOnAPanel(workspace: SeedWorkspace): (SeedItem | SeedChildItem)[] {
+  return workspace.dashboards
+    .flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels.flatMap(itemsFiledOn)))
+    .flatMap((item) => [item, ...(item.inside ?? [])]);
+}
+
+/**
+ * What one seeded Item says that the rows could not hold or the app could not
+ * read: a wait or a finish on the wrong side of when it was made, a story with
+ * nothing to tell, a heading with nothing to say, a picture that does not ship.
+ */
+function checkTheItem(item: SeedItem | SeedChildItem, wrong: Wrong): void {
+  const whole = (value: number, least: number, most: number) =>
+    Number.isInteger(value) && value >= least && value <= most;
+  const full = item as SeedItem;
+  if (item.waiting && !whole(item.waiting.days, 1, 365)) wrong(`"${item.title}" waits ${item.waiting.days} days, and a wait is 1 to 365 whole days`);
+  if (item.waiting && item.due !== undefined) wrong(`"${item.title}" is waiting, and the wait gives its due date`);
+  if (item.finished !== undefined && !whole(item.finished, 1, 365)) wrong(`"${item.title}" was finished ${item.finished} days ago, and that is 1 to 365 whole days`);
+  if (item.finished !== undefined && item.sent) wrong(`"${item.title}" is finished and sent to Claude, which would leave a run open on a Done Item`);
+  if (item.finished !== undefined && item.waiting) wrong(`"${item.title}" is finished, and a finished Item is not waiting`);
+  if (item.finished !== undefined && item.started !== undefined && item.finished > item.started) {
+    wrong(`"${item.title}" was finished before it was started`);
+  }
+  if (full.repeats) {
+    // Not 0: the account's alarm brings back the day a series is due, so a series due on the day it is written would add a second copy straight after the reset.
+    if (!whole(full.repeats.next, 1, 366)) wrong(`"${item.title}" repeats on a day that is not 1 to 366 days from the day it is written`);
+    if (full.repeats.dueAfter !== undefined && !whole(full.repeats.dueAfter, 0, 366)) {
+      wrong(`"${item.title}" repeats with a due date that is not 0 to 366 days after it appears`);
+    }
+  }
+  if (full.story !== undefined && (full.inside ?? []).length === 0) wrong(`"${item.title}" has a story and holds no Item to tell it of`);
+  if (full.story !== undefined && item.description !== undefined) wrong(`"${item.title}" has a story and a description, and the story is its description`);
+  for (const section of item.sections ?? []) {
+    if (!section.heading.trim() || /[\r\n]/u.test(section.heading)) wrong(`"${item.title}" has a section with no one-line heading`);
+  }
+  if (item.image && !GUEST_DEMO_IMAGE_NAMES.includes(item.image.file)) wrong(`"${item.title}" has the picture "${item.image.file}", which does not ship`);
+  if (item.image) {
+    const name = attachmentFilenameSchema.safeParse(item.image.filename);
+    if (!name.success || name.data !== item.image.filename) wrong(`"${item.title}" has a picture whose file name the app would not keep as it is`);
+  }
+}
+
+/** A Panel's stages, and every started Item that names one: a name its Panel does not have is a typo here, not a stage nobody can see. */
+function checkTheStages(panel: { name: string; items: readonly SeedItem[]; stages?: readonly string[] }, wrong: Wrong): void {
+  const stages = panel.stages ?? [];
+  const folded = stages.map((name) => foldName(name));
+  if (panel.stages !== undefined && (stages.length === 0 || stages.length > STAGES_AT_MOST)) {
+    wrong(`"${panel.name}" has ${stages.length} stages, and a board has 1 to ${STAGES_AT_MOST}`);
+  }
+  if (stages.some((name) => !stageNameSchema.safeParse(name).success || stageNameSchema.parse(name) !== name) || new Set(folded).size !== folded.length) {
+    wrong(`the stages of "${panel.name}" are not each a name the app reads (one line, trimmed, up to 40 characters), and different from the others`);
+  }
+  for (const item of panel.items) {
+    if (item.stage === undefined) continue;
+    if (item.started === undefined) wrong(`"${item.title}" is in the stage "${item.stage}" and is not started`);
+    if (!stages.includes(item.stage)) {
+      wrong(`"${item.title}" is in the stage "${item.stage}", which "${panel.name}" does not have`);
+    }
+  }
+}
+
+/**
+ * A whiteboard's rows: every box a drawn one and named once, every card an Item
+ * that is on a Panel of its Workspace (a card exists only for one, and an Item
+ * of the Inbox is never on a whiteboard) and placed once, in a box that is
+ * there, and every link between two different Items of one Workspace.
+ */
+function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace, demo: readonly SeedWorkspace[], linked: Set<string>, wrong: Wrong): void {
+  const { boxes, cards, links = [] } = panel.whiteboard;
+  const labels = new Set<string>();
+  for (const box of boxes) {
+    const label = boxLabelSchema.safeParse(box.label);
+    if (!label.success || !label.data || label.data !== box.label || labels.has(foldName(box.label))) {
+      wrong(`"${panel.name}" has a box whose label the app cannot read, or two called "${box.label}"`);
+    }
+    labels.add(foldName(box.label));
+    if (!boardCoordinateSchema.safeParse(box.x).success || !boardCoordinateSchema.safeParse(box.y).success || !boxSizeSchema.safeParse(box.w).success || !boxSizeSchema.safeParse(box.h).success) {
+      wrong(`the box "${box.label}" of "${panel.name}" has no size or place the app can draw`);
+    }
+  }
+  const holding = (of: SeedWorkspace, title: string) => itemsOnAPanel(of).filter((item) => item.title === title).length;
+  const placed = new Set<string>();
+  for (const card of cards) {
+    const held = holding(workspace, card.item);
+    if (held === 0) wrong(`the card for "${card.item}" on "${panel.name}" names an Item that is not on any Panel of "${workspace.name}"`);
+    if (held > 1) wrong(`the card for "${card.item}" on "${panel.name}" names a title that two Items of "${workspace.name}" share`);
+    if (placed.has(card.item)) wrong(`"${card.item}" has two cards on "${panel.name}"`);
+    placed.add(card.item);
+    if (card.box !== undefined && !labels.has(foldName(card.box))) wrong(`the card for "${card.item}" is in the box "${card.box}", which "${panel.name}" does not have`);
+    if (!boardCoordinateSchema.safeParse(card.x).success || !boardCoordinateSchema.safeParse(card.y).success) wrong(`the card for "${card.item}" on "${panel.name}" has no place the app can draw`);
+  }
+  for (const link of links) {
+    if (!LINE_KIND_ROLES.includes(link.kind)) wrong(`the link from "${link.from}" to "${link.to}" is of a kind no Workspace has`);
+    if (link.from === link.to) wrong(`"${link.from}" is linked to itself`);
+    const pair = `${[link.from, link.to].sort().join('\u0000')}\u0000${link.kind}`;
+    if (linked.has(pair)) wrong(`"${link.from}" and "${link.to}" are linked twice by one kind in "${workspace.name}"`);
+    linked.add(pair);
+    for (const end of [link.from, link.to]) {
+      const held = holding(workspace, end);
+      if (held === 1) continue;
+      const elsewhere = demo.some((other) => other !== workspace && holding(other, end) > 0);
+      if (held === 0 && elsewhere) wrong(`the link from "${link.from}" to "${link.to}" joins Items of two Workspaces: "${end}" is not in "${workspace.name}"`);
+      if (held === 0) wrong(`the link from "${link.from}" to "${link.to}" names "${end}", which is not on any Panel of "${workspace.name}"`);
+      wrong(`the link from "${link.from}" to "${link.to}" names "${end}", a title two Items of "${workspace.name}" share`);
+    }
+    if (link.label !== undefined) {
+      const label = lineLabelSchema.safeParse(link.label);
+      if (!label.success || !label.data || label.data !== link.label) wrong(`the link from "${link.from}" to "${link.to}" has a label the app cannot read, or would store differently`);
+    }
+    // A board draws a link between its own cards, so one with an end that has none here shows nothing.
+    for (const end of [link.from, link.to]) {
+      if (!placed.has(end)) wrong(`the link from "${link.from}" to "${link.to}" is on "${panel.name}", which has no card for "${end}"`);
+    }
+  }
+}
+
+/** The description an Item is written with: its story where it has one, then each section as a level-two heading. */
+function descriptionOf(item: Pick<SeedItem, 'description' | 'story' | 'sections'>): string | null {
+  const parts = [item.story ?? item.description, ...(item.sections ?? []).map((one) => `## ${one.heading}\n\n${one.body}`)];
+  return parts.filter((part): part is string => part !== undefined).join('\n\n') || null;
+}
+
 /** Every Association one seeded Item carries, its Dashboard's Project included where it has one. */
 function demoAssociations(
-  item: SeedItem,
+  item: SeedItem | SeedChildItem,
   dashboard?: SeedDashboard,
 ): { kind: AssociationKind; label: string }[] {
   return [
@@ -5811,92 +7127,47 @@ function demoAssociations(
 }
 
 /**
- * What the shared guest account holds when somebody opens it: three Workspaces
- * of a contractor's week, their Dashboards arranged in rows, the Items filed on
- * their Panels, the Filters gathering them and what is still in each Inbox
- * ("Seed the guest account with a full demo dataset", issue 355). The content
- * itself is in guest-seed-data.ts; this turns it into rows.
- *
- * **Dated from the day it is written.** guest-seed-data.ts says when an Item is
- * due or was started in days from that day, so the guest account - rebuilt
- * every night - always has something overdue, something due today and a week
- * ahead to fill a Filter with. When it was made is spread back over the weeks
- * before, so how long each has waited reads like a real list rather than one
- * moment, and always before the day it is written, so nothing waits a negative
- * time.
- *
- * **No Item carries a captured message.** Filing one re-asks the model about
- * every Inbox Item that has one (`reproposePanels`) - including a filed one a
- * visitor has moved back - which on a shared account anybody can drive all day
- * would be a model call per Item per filing. The Inbox's suggestions are
- * written here instead, so the chip still shows; the only other reader is the
- * form's Details tab, where it would repeat the title.
- *
- * **A no-op for every other account**, decided on the account's own name rather
- * than on a flag: there is exactly one guest account and it is named in one
- * place (auth/register.ts). Everybody else applies a change with no statements,
- * which still records itself and so never runs again.
- *
- * **Generated from a structure, unlike every change above it.** That file's
- * header rule - the SQL is written out, not generated - is about *schema*:
- * there is no migration tool that can emit a Durable Object's DDL, and a
- * generated `CREATE TABLE` would be hand-edited anyway. This is bootstrap data,
- * the same kind `itemTypes` already builds from a parameter, and three hundred
- * rows written out by hand would be three hundred rows nobody re-reads.
- *
- * **Every insert is guarded twice: on the row it would write, and on the row it
- * hangs off.** The second guard is the one that matters, and it is what stops a
- * name collision breaking guest sign-in for everybody. The guest account is
- * shared and already live, so by the time this runs a visitor may have made a
- * Workspace called `Personal` of their own - and `workspaces` is unique on the
- * live folded name. That Workspace is then skipped, and because its Dashboards,
- * Panels and Items are all guarded on it existing, its whole subtree is skipped
- * with it rather than failing a foreign key and taking the transaction - and
- * the rest of the demonstration still lands. A Layout is guarded on its
- * Dashboard having none yet as well, since a Dashboard holds at most one.
- *
- * **Nothing already in the account is touched.** The `Workspace 1` that
- * `0015-first-workspace` hands every account keeps its row and its position
- * untouched - additive, with nothing to overwrite. These three simply take
- * positions below it, so a guest lands on the demonstration rather than on the
- * empty starter; the note beside that number says why it is negative.
- *
- * Its failure modes, per the scoping skill:
- *
- * - **Nothing is deleted, re-seeded, wiped or restored** (CLAUDE.md, "Deployed
- *   data is real"). Inserts only, and only into one account.
- * - **If it stops halfway:** it cannot. A change's statements and the record
- *   that they ran commit in one `transactionSync` (store.ts), so a failure
- *   leaves none of these rows and the whole thing is retried next time the
- *   guest account is opened.
- * - **The second time it runs:** it does not, having been recorded. Idempotent
- *   regardless - every insert is guarded on the row it would duplicate.
- * - **Rows that already break the new rule:** there is no new rule. A guest's
- *   own Workspace wearing one of these names keeps it, and is never renamed or
- *   tombstoned to make room.
- * - **What is in each environment:** the guest account is offered in
- *   development and in production and refused in staging (`GUEST_SIGN_IN`,
- *   wrangler.jsonc), so this writes rows only where somebody can reach them;
- *   every other account applies an empty change everywhere.
- * - **The windows it can be interrupted in.** *Before it runs*: the guest
- *   account holds its ordinary starter and the previous release draws it.
- *   *After it runs, with the previous release promoted back*: every row here is
- *   an ordinary Workspace, Dashboard, Panel, Layout, Item or Association in
- *   columns that release already reads, so it draws the demonstration exactly
- *   as this one does. Nothing is lost either way.
- * - **A night the reset fails:** the account keeps what it held, its dates a
- *   day older, and the next night's reset writes them afresh.
+ * Flags every statement of the seed `replayTolerant`, so a restore replaying the
+ * seed over a backup from before a column or table it writes (`restoreFrom`,
+ * store.ts) skips each where it cannot run instead of failing the whole
+ * restore: SQLite refuses an unknown column or table when it prepares a
+ * statement, which `OR IGNORE` cannot help. A backup records every change it had
+ * applied, this one included, and the restore replays the current statements of
+ * each, so any column the seed writes that the backup's shape lacks is reached.
+ * Nothing is lost: the replay's rows are emptied straight after (`restoreFrom`
+ * runs `deleteAllRows` before writing the backup's own), and an account brought
+ * up to date any other way applies every statement or fails.
  */
+const replayTolerant = (statement: Statement): Statement => ({ ...statement, replayTolerant: true });
+
+/** The change that writes the guest demonstration, by the name the ledger keeps it under. */
+export const GUEST_DEMO_SEED = '0026-guest-demo-seed';
+
 function guestDemoSeed(accountId: string): Change {
-  const name = '0026-guest-demo-seed';
+  const name = GUEST_DEMO_SEED;
   if (accountId !== GUEST_ACCOUNT_NAME) return { name, statements: [] };
-  const day = new Date().toISOString().slice(0, 10);
-  if (seeded?.day !== day) seeded = { day, statements: guestDemoStatements(GUEST_ACCOUNT_NAME, day) };
-  return { name, statements: seeded.statements };
+  return { name, statements: theDemoToday().statements };
+}
+
+/** One of the pictures the demo ships, as `resetGuest` copies it into storage once the rows are written. */
+export interface GuestDemoFile {
+  /** Where the file goes in the attachment bucket, as its row's `r2_key` says. */
+  readonly key: string;
+  readonly contentType: string;
+  readonly bytes: Uint8Array;
+  /** Where its small copy goes (`thumbnailR2Key`), and what that holds. */
+  readonly thumbnailKey: string;
+  readonly thumbnail: Uint8Array;
+}
+
+/** What the demonstration comes to for a day: the statements that write its rows, and the files those rows name. */
+export interface GuestDemoPlan {
+  readonly statements: readonly Statement[];
+  readonly files: readonly GuestDemoFile[];
 }
 
 /**
- * The statements themselves, built once per isolate per day.
+ * The plan for today, built once per isolate per day.
  *
  * `accountChanges` is called on every read an account serves, so without this
  * the demonstration's five hundred statements were rebuilt for every request
@@ -5905,9 +7176,29 @@ function guestDemoSeed(accountId: string): Change {
  * free enough to run always - and the day, not once, because an isolate that
  * lives past midnight would otherwise write yesterday's dates.
  */
-let seeded: { readonly day: string; readonly statements: readonly Statement[] } | undefined;
+function theDemoToday(): GuestDemoPlan {
+  const day = new Date().toISOString().slice(0, 10);
+  if (seeded?.day !== day) seeded = { day, plan: guestDemoPlan(GUEST_ACCOUNT_NAME, day) };
+  return seeded.plan;
+}
+
+/**
+ * The files the guest demo ships, which `resetGuest` copies into the guest's
+ * attachment storage after its transaction ("Guest demo: the seed can't hold
+ * whiteboards, stages, nesting, waits, finished or repeating Items, sections or
+ * attachments", issue 1972). Asked of the same plan the rows come from, so a
+ * key can only be one the rows name.
+ */
+export function guestDemoFiles(): readonly GuestDemoFile[] {
+  return theDemoToday().files;
+}
+
+let seeded: { readonly day: string; readonly plan: GuestDemoPlan } | undefined;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long before the day it is written a seeded wait for a reply began, in whole days: the day before, at noon. */
+const WAITING_FOR_DAYS = 1;
 
 /**
  * How long before the day it is written the nth seeded Item was made, in hours:
@@ -5915,14 +7206,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * the Inbox, counted rather than random so the dataset comes out the same each
  * time. Never after it was started, nor after the date it is overdue for.
  */
-function demoAgeInHours(item: SeedItem, nth: number, inInbox: boolean): number {
+function demoAgeInHours(item: Pick<SeedItem, 'started' | 'due' | 'finished' | 'waiting'>, nth: number, inInbox: boolean): number {
   const days = inInbox ? (nth * 3) % 4 : 2 + ((nth * 7) % 38);
-  const floor = Math.max(item.started ?? -1, -(item.due ?? 0)) + 1;
+  // A finish or a wait, like a start, happens after the Item was made.
+  const floor =
+    Math.max(item.started ?? -1, -(item.due ?? 0), item.finished ?? -1, item.waiting ? WAITING_FOR_DAYS : -1) + 1;
   return Math.max(days, floor) * 24 + 1 + ((nth * 5) % 11);
 }
 
-export function guestDemoStatements(accountId: string, day: string): readonly Statement[] {
-  const demo = checkedGuestDemo(GUEST_DEMO);
+export function guestDemoStatements(accountId: string, day: string, demo?: readonly SeedWorkspace[]): readonly Statement[] {
+  return guestDemoPlan(accountId, day, demo).statements;
+}
+
+/**
+ * The statements and files for a demonstration written on `day`. `shipped` is
+ * the demonstration unless a test hands in another: the rows a capability needs
+ * are asked of a dataset that holds it, so asking never changes what a guest
+ * opens on.
+ */
+export function guestDemoPlan(accountId: string, day: string, shipped: readonly SeedWorkspace[] = GUEST_DEMO): GuestDemoPlan {
+  const demo = checkedGuestDemo(shipped);
   const midnight = Date.parse(`${day}T00:00:00.000Z`);
   const dateIn = (days: number) => new Date(midnight + days * DAY_MS).toISOString().slice(0, 10);
   const hoursBefore = (hours: number) => new Date(midnight - hours * 60 * 60 * 1000).toISOString();
@@ -5938,11 +7241,24 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
   let associationsSoFar = 0;
   let connectionsSoFar = 0;
   let runsSoFar = 0;
+  let stageListsSoFar = 0;
+  let stagesSoFar = 0;
+  let boxesSoFar = 0;
+  let cardsSoFar = 0;
+  let linksSoFar = 0;
+  let seriesSoFar = 0;
+  let attachmentsSoFar = 0;
+  const files: GuestDemoFile[] = [];
+  /** Every Item a whiteboard card or link can name - one on a Panel, or inside one - by its Workspace and title. */
+  const itemIds = new Map<string, string>();
+  const idOf = (workspaceId: string, title: string) => itemIds.get(`${workspaceId}\u0000${title}`)!;
 
   demo.forEach((workspace, index) => {
     const workspaceId = `guest-ws-${demoSlug(workspace.name)}`;
     /** Every Panel of items in this Workspace by folded name, for the Inbox's suggestions. */
     const panelIds = new Map<string, string>();
+    /** The whiteboards of this Workspace, written once every Item they name is. */
+    const whiteboards: { panelId: string; panel: SeedWhiteboardPanel }[] = [];
     statements.push({
       sql: `INSERT INTO workspaces (id, tenant_id, name, folded_name, color, position, created_at)
               SELECT ?, ?, ?, ?, ?, ?, ?
@@ -6056,13 +7372,41 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
         row.panels.forEach((panel, position) => {
           panelsSoFar += 1;
           const panelId = demoId(DEMO_PANEL, panelsSoFar);
-          if (!isFilter(panel)) panelIds.set(foldName(panel.name), panelId);
+          if (!isFilter(panel) && !isWhiteboard(panel)) panelIds.set(foldName(panel.name), panelId);
+          // A Panel shown as a board: a stage list of its own in this Workspace, which the Panel points at below.
+          const stages = new Map<string, string>();
+          let stageListId: string | null = null;
+          if (!isFilter(panel) && !isWhiteboard(panel) && panel.stages) {
+            stageListsSoFar += 1;
+            stageListId = demoId(DEMO_STAGE_LIST, stageListsSoFar);
+            for (const name of panel.stages) {
+              stagesSoFar += 1;
+              stages.set(name, demoId(DEMO_STAGE, stagesSoFar));
+            }
+            statements.push({
+              sql: `INSERT INTO stage_lists (id, tenant_id, workspace_id, stages, endings, created_at, updated_at)
+                      SELECT ?, ?, ?, ?, '[]', ?, ?
+                      WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND tenant_id = ?)
+                        AND NOT EXISTS (SELECT 1 FROM stage_lists WHERE id = ?)`,
+              params: [
+                stageListId,
+                accountId,
+                workspaceId,
+                JSON.stringify([...stages].map(([name, id]) => ({ id, name }))),
+                at,
+                at,
+                workspaceId,
+                accountId,
+                stageListId,
+              ],
+            });
+          }
           statements.push({
-            // A Filter is a Panel whose conditions are set, its stored kind
-            // left at `items` (`STORED_PANEL_KINDS`), so the column is all
-            // that tells one from the other.
-            sql: `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, filter_conditions, created_at)
-                    SELECT ?, ?, ?, ?, ?, ?, ?
+            // Written as `items`, and a Filter given its kind just below: a
+            // restore replays this over a backup's own shape, which before
+            // `0122-panels-without-kind-rules` refuses kind `filter`.
+            sql: `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, filter_conditions, created_at)
+                    SELECT ?, ?, ?, ?, ?, ?, ?, ?
                     WHERE EXISTS (SELECT 1 FROM dashboards WHERE id = ? AND tenant_id = ?)
                       AND NOT EXISTS (SELECT 1 FROM panels WHERE id = ?)`,
             params: [
@@ -6071,6 +7415,7 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
               dashboardId,
               panel.name,
               foldName(panel.name),
+              'items',
               isFilter(panel) ? JSON.stringify(panelFilterSchema.parse(panel.filter)) : null,
               at,
               dashboardId,
@@ -6078,6 +7423,28 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
               panelId,
             ],
           });
+          // `OR IGNORE` leaves it `items` where the table's rule refuses `filter`:
+          // only in a restore's replay, which empties these rows straight after.
+          if (isFilter(panel)) {
+            statements.push({
+              sql: `UPDATE OR IGNORE panels SET kind = 'filter' WHERE id = ? AND tenant_id = ? AND filter_conditions IS NOT NULL`,
+              params: [panelId, accountId],
+            });
+          }
+          // A whiteboard is made as an `items` Panel and given its kind straight after, as a Filter is: the Panel's own insert stays as an older shape reads it.
+          if (isWhiteboard(panel)) {
+            statements.push({
+              sql: `UPDATE OR IGNORE panels SET kind = 'whiteboard' WHERE id = ? AND tenant_id = ?`,
+              params: [panelId, accountId],
+            });
+            whiteboards.push({ panelId, panel });
+          }
+          if (stageListId !== null) {
+            statements.push({
+              sql: `UPDATE panels SET stage_list_id = ?, view = 'board' WHERE id = ? AND tenant_id = ?`,
+              params: [stageListId, panelId, accountId],
+            });
+          }
           statements.push({
             sql: `INSERT INTO panel_placements (tenant_id, layout_id, panel_id, row_index, position, span)
                     SELECT ?, ?, ?, ?, ?, ?
@@ -6100,9 +7467,9 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
             ],
           });
 
-          if (isFilter(panel)) return;
+          if (isFilter(panel) || isWhiteboard(panel)) return;
           panel.items.forEach((item, filedAt) => {
-            const { itemId, madeAt } = writeItem(item, workspaceId, dashboard);
+            const { itemId, madeAt } = writeItem(item, workspaceId, dashboard, undefined, { panelId, stages });
             statements.push({
               sql: `INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at)
                       SELECT ?, ?, ?, ?, ?
@@ -6123,10 +7490,27 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
                 itemId,
               ],
             });
+            // The Items inside it, in order, each written like any other and
+            // filed on no Panel: what holds them is this row.
+            (item.inside ?? []).forEach((child, position) => {
+              const inside = writeItem(child, workspaceId, dashboard);
+              statements.push({
+                sql: `INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
+                        SELECT ?, ?, ?, ?, ?
+                        WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                          AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                          AND NOT EXISTS (SELECT 1 FROM item_children WHERE parent_id = ? AND child_id = ?)`,
+                // Put inside a minute after the later of the two was made, a minute later for each place down, so the
+                // order by when each went in (`itemChildrenHeldBy`) is the order seeded.
+                params: [accountId, itemId, inside.itemId, position, new Date(Math.max(Date.parse(madeAt), Date.parse(inside.madeAt)) + (position + 1) * 60_000).toISOString(), itemId, accountId, inside.itemId, accountId, itemId, inside.itemId],
+              });
+            });
           });
         });
       });
     }
+
+    writeTheWhiteboards(workspaceId, whiteboards);
 
     // After every Dashboard, because a suggestion is a foreign key to a Panel
     // on any of them; `checkedGuestDemo` has made sure the name finds one.
@@ -6138,7 +7522,94 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
     }
   });
 
-  return statements;
+  return { statements: statements.map(replayTolerant), files };
+
+  /**
+   * The boxes, cards and links of a Workspace's whiteboards, after every Item
+   * they name: a card is a foreign key to its Item, its box and its Panel, and a
+   * link to both Items and to its kind. Placed a little before midnight, after
+   * every Item was made. *Leads to* and *Related* are written for a Workspace
+   * with a link, as the first link a person makes there writes them
+   * (`writeFixedKinds`, links.ts), and each statement is guarded on what it
+   * hangs off, so a Panel skipped by its own guard takes its board with it.
+   */
+  function writeTheWhiteboards(
+    workspaceId: string,
+    boards: readonly { panelId: string; panel: SeedWhiteboardPanel }[],
+  ): void {
+    const placedAt = hoursBefore(2);
+    if (boards.some((board) => (board.panel.whiteboard.links ?? []).length > 0)) {
+      LINE_KIND_ROLES.forEach((role: (typeof LINE_KIND_ROLES)[number], position: number) => {
+        const kind = FIXED_LINE_KINDS[role];
+        const kindId = fixedLineKindId(workspaceId, role);
+        statements.push({
+          sql: `INSERT INTO line_kinds (id, tenant_id, workspace_id, name, folded_name, style, colour, arrow, role, position, created_at)
+                  SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                  WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND tenant_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM line_kinds WHERE id = ?)`,
+          params: [kindId, accountId, workspaceId, kind.name, foldName(kind.name), kind.style, kind.colour, kind.arrow ? 1 : 0, role, position, placedAt, workspaceId, accountId, kindId],
+        });
+      });
+    }
+    for (const { panelId, panel } of boards) {
+      const { boxes, cards, links = [] } = panel.whiteboard;
+      const boxIds = new Map<string, string>();
+      for (const box of boxes) {
+        boxesSoFar += 1;
+        const boxId = demoId(DEMO_BOX, boxesSoFar);
+        boxIds.set(foldName(box.label), boxId);
+        statements.push({
+          sql: `INSERT INTO board_boxes (id, tenant_id, panel_id, parent_box_id, label, colour, x, y, w, h, collapsed, created_at)
+                  SELECT ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, 0, ?
+                  WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM board_boxes WHERE id = ?)`,
+          params: [boxId, accountId, panelId, box.label, box.x, box.y, box.w, box.h, placedAt, panelId, accountId, boxId],
+        });
+      }
+      for (const card of cards) {
+        cardsSoFar += 1;
+        const cardId = demoId(DEMO_CARD, cardsSoFar);
+        const itemId = idOf(workspaceId, card.item);
+        statements.push({
+          sql: `INSERT INTO board_cards (id, tenant_id, panel_id, item_id, box_id, x, y, created_at)
+                  SELECT ?, ?, ?, ?, ?, ?, ?, ?
+                  WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
+                    AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM board_cards WHERE id = ?)`,
+          params: [
+            cardId,
+            accountId,
+            panelId,
+            itemId,
+            card.box === undefined ? null : boxIds.get(foldName(card.box))!,
+            card.x,
+            card.y,
+            placedAt,
+            panelId,
+            accountId,
+            itemId,
+            accountId,
+            cardId,
+          ],
+        });
+      }
+      for (const link of links) {
+        linksSoFar += 1;
+        const linkId = demoId(DEMO_LINK, linksSoFar);
+        const [from, to] = [idOf(workspaceId, link.from), idOf(workspaceId, link.to)];
+        const kindId = fixedLineKindId(workspaceId, link.kind);
+        statements.push({
+          sql: `INSERT INTO item_links (id, tenant_id, workspace_id, from_item_id, to_item_id, kind_id, label, created_at)
+                  SELECT ?, ?, ?, ?, ?, ?, ?, ?
+                  WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                    AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                    AND EXISTS (SELECT 1 FROM line_kinds WHERE id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM item_links WHERE id = ?)`,
+          params: [linkId, accountId, workspaceId, from, to, kindId, link.label ?? null, placedAt, from, accountId, to, accountId, kindId, linkId],
+        });
+      }
+    }
+  }
 
   /**
    * One Item and its Associations - filed or not is the caller's business.
@@ -6154,20 +7625,24 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
    * failing its foreign key. `inbox` is present for an Item filed on no Panel.
    */
   function writeItem(
-    item: SeedItem & Partial<SeedInboxItem>,
+    item: (SeedItem & Partial<SeedInboxItem>) | SeedChildItem,
     workspaceId: string,
     dashboard: SeedDashboard | undefined,
     inbox?: { suggestion: { panelId: string; why: string } | null },
+    filed?: { panelId: string; stages: ReadonlyMap<string, string> },
   ): { itemId: string; madeAt: string } {
     const suggestion = inbox?.suggestion ?? null;
+    const whole = item as SeedItem & Partial<SeedInboxItem>;
     itemsSoFar += 1;
     const itemId = demoId(DEMO_ITEM, itemsSoFar);
+    if (inbox === undefined) itemIds.set(`${workspaceId}\u0000${item.title}`, itemId);
     const madeAt = hoursBefore(demoAgeInHours(item, itemsSoFar, inbox !== undefined));
     // Before midnight, like `madeAt`: the nightly reset runs early in the
     // day, and a start later than it would be a start in the future.
     // `internal`, naming the connector it came from where it came from one (`asStored`).
     const stored = { source: 'internal', sourceConnector: item.via?.source ?? null };
-    const startedAt = item.started === undefined ? null : hoursBefore(item.started * 24 + 2);
+    // Noon of the day it was started, except on the day before, where noon of the day itself would be later than the reset.
+    const startedAt = item.started === undefined ? null : item.started === 0 ? hoursBefore(2) : hoursBefore(item.started * 24 - 12);
     statements.push({
       sql: `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, captured_message, source, source_connector,
                                source_link, sender, source_timestamp, title,
@@ -6182,24 +7657,25 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
         itemId,
         accountId,
         workspaceId,
-        item.anyWorkspace ? 0 : 1,
+        whole.anyWorkspace ? 0 : 1,
         stored.source,
         stored.sourceConnector,
         item.via ? demoAddress(item.via.source) : null,
         item.via?.sender ?? null,
         item.via ? madeAt : null,
         item.title,
-        item.description ?? null,
+        descriptionOf(whole),
         item.note ? noteType : taskType,
         item.priority ?? null,
-        item.due === undefined ? null : dateIn(item.due),
+        // A wait gives its due date, counted from the day it started (`applyWaitForReply`): the day before this one.
+        item.waiting ? dateIn(item.waiting.days - WAITING_FOR_DAYS) : item.due === undefined ? null : dateIn(item.due),
         startedAt,
         suggestion?.panelId ?? null,
         accountId,
         suggestion?.why ?? null,
         suggestion?.panelId ?? null,
         accountId,
-        // Seeded, since the guest never calls the model (issue 1161).
+        // Seeded, so the demo opens with proposals before any of the guest's day's calls is spent (issue 1161).
         item.forClaude ? JSON.stringify(item.forClaude) : null,
         madeAt,
         madeAt,
@@ -6242,6 +7718,93 @@ export function guestDemoStatements(accountId: string, day: string): readonly St
           runId,
           itemId,
         ],
+      });
+    }
+
+    // What the Item has that its insert leaves to the columns' defaults: each
+    // `UPDATE` is guarded by the row it names, so an Item a guard skipped is
+    // not written to, and the insert's own parameters stay where they were.
+    const set: string[] = [];
+    const setTo: unknown[] = [];
+    const change = (column: string, value: unknown) => {
+      set.push(`${column} = ?`);
+      setTo.push(value);
+    };
+
+    if (whole.repeats && filed) {
+      seriesSoFar += 1;
+      const seriesId = demoId(DEMO_SERIES, seriesSoFar);
+      const next = dateIn(whole.repeats.next);
+      statements.push({
+        sql: `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
+                                  anchor_on, last_on, workspace_id, title, description, priority)
+                SELECT ?, ?, ?, ?, ?, 'UTC', NULL, ?, ?, ?, NULL, ?, ?, ?, ?
+                WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM series WHERE id = ?)`,
+        params: [
+          seriesId,
+          accountId,
+          whole.repeats.frequency,
+          next,
+          whole.repeats.dueAfter ?? null,
+          madeAt,
+          madeAt,
+          next,
+          workspaceId,
+          item.title,
+          descriptionOf(whole),
+          item.priority ?? null,
+          itemId,
+          accountId,
+          seriesId,
+        ],
+      });
+      statements.push({
+        sql: `INSERT INTO series_panels (tenant_id, series_id, panel_id, position, created_at)
+                SELECT ?, ?, ?, 0, ?
+                WHERE EXISTS (SELECT 1 FROM series WHERE id = ? AND tenant_id = ?)
+                  AND EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM series_panels WHERE series_id = ? AND panel_id = ?)`,
+        params: [accountId, seriesId, filed.panelId, madeAt, seriesId, accountId, filed.panelId, accountId, seriesId, filed.panelId],
+      });
+      change('series_id', seriesId);
+    }
+
+    if (item.image) {
+      attachmentsSoFar += 1;
+      const attachmentId = demoId(DEMO_ATTACHMENT, attachmentsSoFar);
+      const picture = GUEST_DEMO_IMAGES[item.image.file];
+      const key = attachmentR2Key(accountId, itemId, attachmentId);
+      files.push({ key, contentType: picture.contentType, bytes: picture.file, thumbnailKey: thumbnailR2Key(key), thumbnail: picture.thumbnail });
+      statements.push({
+        sql: `INSERT INTO attachments (id, tenant_id, item_id, r2_key, filename, size, content_type, created_at)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM attachments WHERE id = ?)`,
+        params: [attachmentId, accountId, itemId, key, item.image.filename, picture.file.byteLength, picture.contentType, madeAt, itemId, accountId, attachmentId],
+      });
+      change('thumbnail_attachment_id', attachmentId);
+    }
+
+    // Noon of the day it was finished, `finished` days before the day it is written.
+    if (item.finished !== undefined) change('completed_at', hoursBefore(item.finished * 24 - 12));
+    if (item.waiting) {
+      // Waiting since the day before at noon, and the due date the wait gave is the person's own.
+      const since = hoursBefore(WAITING_FOR_DAYS * 24 - 12);
+      change('waiting_since', since);
+      change('due_date_set_at', since);
+      change('due_date_chosen_at', since);
+    }
+    if (whole.stage !== undefined && filed) change('stage_id', filed.stages.get(whole.stage));
+    if (whole.story !== undefined) change('keeps_story', 1);
+    if (whole.inside?.length) {
+      change('children_count', whole.inside.length);
+      change('children_done', whole.inside.filter((child) => child.finished !== undefined).length);
+    }
+    if (set.length > 0) {
+      statements.push({
+        sql: `UPDATE items SET ${set.join(', ')} WHERE id = ? AND tenant_id = ?`,
+        params: [...setTo, itemId, accountId],
       });
     }
 

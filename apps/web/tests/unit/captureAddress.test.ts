@@ -21,9 +21,6 @@ function aPanel(id: string, kind: Panel['kind'] = 'items'): Panel {
     dashboardId: 'd-today',
     name: id === 'p-falcon' ? 'Falcon' : id,
     kind,
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -31,8 +28,8 @@ function aPanel(id: string, kind: Panel['kind'] = 'items'): Panel {
   };
 }
 
-/** The Panels `ws-work` holds: one of items, one that gathers, one of text. */
-const WORK = { panels: [aPanel('p-falcon'), aPanel('p-this-week', 'filter'), aPanel('p-notes', 'text')] };
+/** The Panels `ws-work` holds: one of items and one that gathers. */
+const WORK = { panels: [aPanel('p-falcon'), aPanel('p-this-week', 'filter')] };
 
 describe('Capture', () => {
   describe('opening Capture from an address naming a Workspace and a Panel of items behaves as that Panel’s own +', () => {
@@ -58,11 +55,6 @@ describe('Capture', () => {
       {
         situation: 'a Workspace and a Filter panel, which nothing is filed onto',
         search: { workspace: 'ws-work', panel: 'p-this-week' },
-        opens: { captureFrom: 'ws-work' },
-      },
-      {
-        situation: 'a Workspace and a Panel of text',
-        search: { workspace: 'ws-work', panel: 'p-notes' },
         opens: { captureFrom: 'ws-work' },
       },
       {

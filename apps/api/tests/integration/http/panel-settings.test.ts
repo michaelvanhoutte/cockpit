@@ -115,14 +115,6 @@ describe('Panels', () => {
       expect(await panelNow(panelId)).toMatchObject({ name: 'Next up', neverPropose: false });
     });
 
-    it('lands read-only and formatting on a panel of text together', async () => {
-      const panelId = await aPanel(await aDashboard(), 'What matters', 'text');
-
-      expect((await settings(panelId, { readOnly: true, format: 'rich' })).status).toBe(200);
-
-      expect(await panelNow(panelId)).toMatchObject({ readOnly: true, format: 'rich' });
-    });
-
     it('lands a name a deleted panel held', async () => {
       const dashboardId = await aDashboard();
       const gone = await aPanel(dashboardId, 'To read');
@@ -192,6 +184,82 @@ describe('Panels', () => {
     });
   });
 
+  describe('a Panel keeps its view, a list or a board, the same on every device ("Board view: a Panel can only be a list", issue 1896)', () => {
+    it('reads back a board once switched to one, then a list once switched back', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Job search');
+      expect((await panelNow(panelId)).view).toBeNull();
+
+      expect((await settings(panelId, { view: 'board' })).status).toBe(200);
+      expect((await panelNow(panelId)).view).toBe('board');
+
+      expect((await settings(panelId, { view: 'list' })).status).toBe(200);
+      expect((await panelNow(panelId)).view).toBeNull();
+    });
+
+    it('is kept on a Filter as well', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Due soon', 'filter');
+
+      expect((await settings(panelId, { view: 'board' })).status).toBe(200);
+
+      expect(await panelNow(panelId)).toMatchObject({ kind: 'filter', view: 'board' });
+    });
+
+    it('reads a stored view this release has never heard of as a list', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Job search');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET view = ? WHERE id = ?', 'timeline', panelId));
+
+      expect((await panelNow(panelId)).view).toBeNull();
+    });
+
+    it('is written with the rest of the form, or not at all', async () => {
+      const dashboardId = await aDashboard();
+      await aPanel(dashboardId, 'To read');
+      const panelId = await aPanel(dashboardId, 'Job search');
+
+      expect((await settings(panelId, { name: 'TO READ', view: 'board' })).status).toBe(409);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Job search', view: null });
+    });
+  });
+
+  describe('a Panel keeps where New section goes in its Items’ descriptions, the same on every device ("Description notebook: today’s notes need a heading typed by hand", issue 1959)', () => {
+    it('reads back top once set, then the bottom once set back', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+
+      expect((await settings(panelId, { newSectionsAt: 'top' })).status).toBe(200);
+      expect((await panelNow(panelId)).newSectionsAt).toBe('top');
+
+      expect((await settings(panelId, { newSectionsAt: 'bottom' })).status).toBe(200);
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+    });
+
+    it('leaves it as it was when a save from an older tab does not carry it', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      expect((await settings(panelId, { newSectionsAt: 'top' })).status).toBe(200);
+
+      expect((await settings(panelId, { name: 'Interviews 2026' })).status).toBe(200);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Interviews 2026', newSectionsAt: 'top' });
+    });
+
+    it('refuses a place that is neither top nor bottom, and writes nothing', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+
+      expect((await settings(panelId, { newSectionsAt: 'middle' })).status).toBe(400);
+      expect((await settings(panelId, { name: 'Renamed', newSectionsAt: 'middle' })).status).toBe(400);
+
+      expect(await panelNow(panelId)).toMatchObject({ name: 'Interviews', newSectionsAt: null });
+    });
+
+    it('reads a stored place this release has never heard of as the bottom', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Interviews');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET new_sections_at = ? WHERE id = ?', 'sideways', panelId));
+
+      expect((await panelNow(panelId)).newSectionsAt).toBeNull();
+    });
+  });
+
   describe('the column choice is written with the rest of the form, or not at all', () => {
     it('leaves the columns as they were when the name is already taken', async () => {
       const dashboardId = await aDashboard();
@@ -216,12 +284,16 @@ describe('Panels', () => {
   describe('a setting that does not apply to the panel’s kind is refused, and nothing is written', () => {
     it.each([
       { situation: 'Never propose on a filter', kind: 'filter', changes: { name: 'Renamed', neverPropose: true } },
-      { situation: 'read-only on a panel of items', kind: undefined, changes: { name: 'Renamed', readOnly: true } },
-      { situation: 'formatting on a panel of items', kind: undefined, changes: { name: 'Renamed', format: 'rich' } },
-      { situation: 'Never propose on a panel of text', kind: 'text', changes: { name: 'Renamed', neverPropose: true } },
-      { situation: 'columns on a panel of text', kind: 'text', changes: { name: 'Renamed', columns: 'medium' } },
+      { situation: 'New section on a filter', kind: 'filter', changes: { name: 'Renamed', newSectionsAt: 'top' } },
+      { situation: 'Read-only, which no Panel has any more', kind: undefined, changes: { name: 'Renamed', readOnly: false } },
+      { situation: 'Show formatting, which no Panel has any more', kind: undefined, changes: { name: 'Renamed', format: 'rich' } },
+      { situation: 'columns on a panel of a kind this release cannot draw', kind: 'timeline', changes: { name: 'Renamed', columns: 'medium' } },
+      { situation: 'a board on a panel of a kind this release cannot draw', kind: 'timeline', changes: { name: 'Renamed', view: 'board' } },
     ])('$situation', async ({ kind, changes }) => {
-      const panelId = await aPanel(await aDashboard(), 'Original', kind);
+      // A kind no release makes yet is written to the store as a later release would.
+      const unknown = kind === 'timeline';
+      const panelId = await aPanel(await aDashboard(), 'Original', unknown ? undefined : kind);
+      if (unknown) await inTheStore((sql) => sql.exec('UPDATE panels SET kind = ? WHERE id = ?', kind, panelId));
       const before = await panelNow(panelId);
 
       expect((await settings(panelId, changes)).status).toBe(400);

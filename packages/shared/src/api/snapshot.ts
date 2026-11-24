@@ -4,13 +4,16 @@ import { agentRunSchema } from '../domain/agent-run.js';
 import { attachmentSchema } from '../domain/attachment.js';
 import { conversationSchema, mailboxSchema } from '../domain/conversation.js';
 import { possibleDuplicateSchema } from '../domain/duplicate.js';
+import { phoneLinkSchema } from '../domain/phone-link.js';
 import { emailToCockpitSchema } from '../domain/email-address.js';
 import {
   FOLLOW_UP_DAYS,
+  REPLY_DAYS,
   associationSchema,
   dashboardSchema,
   followUpDaysSchema,
   itemSchema,
+  replyDaysSchema,
   workspaceSchema,
 } from '../domain/item.js';
 import {
@@ -18,7 +21,18 @@ import {
   itemFormPresentationSchema,
 } from '../domain/item-form-presentation.js';
 import { filingSchema, layoutSchema, panelSchema } from '../domain/panel.js';
+import { childRowSchema } from '../domain/item-children.js';
 import { seriesSchema } from '../domain/series.js';
+import type { Whiteboards } from '../domain/board.js';
+import type { StageList } from '../domain/stages.js';
+
+/** How many Items a Panel has closed with one ending (null for none) older than the Workspace's read carries. */
+export const closedCountSchema = z.object({
+  panelId: z.string(),
+  endingId: z.string().nullable(),
+  count: z.number().int().positive(),
+});
+export type ClosedCount = z.infer<typeof closedCountSchema>;
 
 /**
  * The read model (architecture.md, "The read model: persisted snapshot,
@@ -43,6 +57,13 @@ export const workspaceSnapshotSchema = z.object({
    * send it carried every finished Item, and leaves none out.
    */
   finishedItemsLeftOut: z.number().int().nonnegative().optional(),
+  /**
+   * How many Items each board Panel with endings has closed that `items` leaves out ("Endings: the board's Done column
+   * forgets closings after a day", issue 1958): one row per Panel and ending, null for *Done*, an ending with none
+   * absent. What the board's *Closed* column adds the last day's Items it already holds to. Optional: a copy saved by a
+   * release that did not send it counts none.
+   */
+  closedCounts: z.array(closedCountSchema).optional(),
   /** The workspace's dashboards, oldest first ("Add and switch dashboards", issue 32; architecture.md §4.4). */
   dashboards: z.array(dashboardSchema),
   /** Every panel of every dashboard of this workspace ("Panels on a dashboard, with per-screen-size layouts", issue 33; architecture.md §4.4). */
@@ -51,6 +72,15 @@ export const workspaceSnapshotSchema = z.object({
   layouts: z.array(layoutSchema),
   /** Which Items are filed on which of those Panels, and in what order ("Panels hold the items filed into them, and the Inbox holds the rest", issue 36; architecture.md §4.4). */
   filings: z.array(filingSchema),
+  /**
+   * Which of the Items above an Item holds, and in what order ("Brainstorming:
+   * an Item can't hold other Items", issue 1825): the rows of those Items' live
+   * parents of this Workspace that are not Panels, which `filings` carries.
+   * Only the Items read here, so a parent's finished children cost nothing; its
+   * counts say how many it holds. Optional: a copy saved by a release that did
+   * not send it holds none.
+   */
+  children: z.array(childRowSchema).optional(),
   associations: z.array(associationSchema),
   /**
    * Every file attached to an Item of this Workspace ("Attach a file to an
@@ -84,6 +114,12 @@ export const workspaceSnapshotSchema = z.object({
    */
   mailboxes: z.array(mailboxSchema).optional(),
   /**
+   * The Workspace's connections that are pulled, oldest first ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835): the
+   * ones the Inbox's ↻ checks, drawn only where there is one. Optional, as
+   * `mailboxes` is: a copy saved by a release that did not send it has none.
+   */
+  checkable: z.array(z.object({ sourceAccountId: z.string(), name: z.string() })).optional(),
+  /**
    * The series the Items above name ("Repeat an Item on a schedule, so it
    * comes back every Monday or every quarter", issue 1405) - stopped ones too,
    * since an Item still names the series deleting its recurring item stopped. Defaulted for the
@@ -108,6 +144,14 @@ export const workspaceSnapshotSchema = z.object({
    * is: a stored copy taken before this field existed starts on 3.
    */
   followUpDays: followUpDaysSchema.default(FOLLOW_UP_DAYS),
+  /**
+   * How many days after today *Stop waiting* makes an Item due, from Settings ›
+   * Follow-ups ("Waiting for reply: ending a wait… leaves the wrong due date",
+   * issue 1952). Account-wide, carried as `followUpDays` is so *Stop waiting*
+   * draws the date offline; defaulted for the same reason, a copy taken before
+   * this field existed reading 1.
+   */
+  replyDays: replyDaysSchema.default(REPLY_DAYS),
   /**
    * The account's Email to Cockpit address, and where this environment
    * receives mail ("Get an Email to Cockpit address, and receive mail at it",
@@ -142,6 +186,26 @@ export const workspaceSnapshotSchema = z.object({
    */
   agentRuns: z.array(agentRunSchema).default([]),
   /**
+   * Every whiteboard of the Workspace's Dashboards: their boxes, their cards
+   * and each Dashboard's layout ("Brainstorming: give every Dashboard a
+   * whiteboard of its own", issue 1829); the Items the cards name are in
+   * `items` whatever their status. Its shape is `whiteboardsSchema`
+   * (`@cockpit/shared/board`), checked by the API as it answers and taken on
+   * trust here, so the initial bundle carries none of it. Optional, as
+   * `additions` is: a copy saved by a release that did not send it draws empty
+   * boards.
+   */
+  whiteboards: z.custom<Whiteboards>().optional(),
+  /**
+   * The Workspace's stage lists, each with its stages in order, deleted ones
+   * marked ("Board view: a Panel has no stages of its own", issue 1894): what
+   * a Panel's `stageListId` names. Its shape is `stageListSchema`
+   * (`@cockpit/shared/stages`), checked by the API as it answers and taken on
+   * trust here, as `whiteboards` is. Optional: a copy saved by a release that
+   * did not send it has none, and every Panel draws one In progress column.
+   */
+  stageLists: z.custom<StageList[]>().optional(),
+  /**
    * What each source is called on screen, by its connector id ("Take source
    * names out of the shared contract", issue 927): every connector
    * Cockpit carries, by its manifest's name, whether or not this environment
@@ -163,6 +227,14 @@ export const workspaceSnapshotSchema = z.object({
   messageLinks: z
     .record(z.string(), z.array(z.object({ host: z.string().max(255), pathStart: z.string().max(255) })).max(20))
     .optional(),
+  /**
+   * How each source's own website wants an address on a phone, by connector id
+   * ("Open a Gmail Item at its email on a phone", issue 1837); the app builds
+   * it only on a phone and names no connector. Optional for the reason
+   * `sourceNames` is: a copy saved by a release that did not send it opens the
+   * stored link.
+   */
+  phoneLinks: z.record(z.string(), phoneLinkSchema).optional(),
   generatedAt: z.iso.datetime(),
   /**
    * POC (own-event refetch): the newest change this snapshot is built on, as
@@ -188,10 +260,25 @@ export const finishedItemsSchema = z.object({
   attachments: z.array(attachmentSchema),
   /** Their additions, for the reason the snapshot carries its own (issue 1640); optional as there. */
   additions: z.array(additionSchema).optional(),
+  /** The rows of their parents that are Items (issue 1825), for the reason the snapshot carries its own; optional as there. */
+  children: z.array(childRowSchema).optional(),
   /** The newest change this read is built on, as the snapshot's `upTo` says it. */
   upTo: z.iso.datetime().optional(),
 });
 export type FinishedItems = z.infer<typeof finishedItemsSchema>;
+
+/** How many closings an ending row reads at a time. */
+export const CLOSED_PAGE_SIZE = 25;
+
+/**
+ * A page of what one Panel has closed with one ending, newest first ("Endings: the board's Done column forgets closings
+ * after a day", issue 1958): the Items with where each is filed and its files, as `finishedItemsSchema` carries them, and
+ * whether an older page follows. The next page is asked for from the last Item's finish time and id.
+ */
+export const closedItemsSchema = finishedItemsSchema.extend({
+  more: z.boolean(),
+});
+export type ClosedItems = z.infer<typeof closedItemsSchema>;
 
 export const workspaceListSchema = z.object({
   workspaces: z.array(workspaceSchema),

@@ -12,7 +12,7 @@ import type {
  * and how a Panel reads its own sort (`sortOf`) are `@cockpit/shared`'s.
  */
 
-/** What each field is called in the Sort question and in the mark's sentence. */
+/** What each field is called in Panel settings' Sort tab and in the mark's sentence. */
 export const SORT_FIELD_LABELS: Record<SortField, string> = {
   title: 'Title',
   priority: 'Priority',

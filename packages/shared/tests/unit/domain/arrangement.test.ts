@@ -22,7 +22,7 @@ function aRow(cells: LayoutCell[], height: number | null = null): LayoutRow {
 }
 
 function aPanel(id: string): Panel {
-  return { id, tenantId: 'tenant', dashboardId: 'today', name: id, kind: 'items' as const, format: 'plain' as const, body: '', readOnly: false, neverPropose: false, filter: null, sort: null, columns: null };
+  return { id, tenantId: 'tenant', dashboardId: 'today', name: id, kind: 'items' as const, neverPropose: false, filter: null, sort: null, columns: null };
 }
 
 describe('Layouts', () => {

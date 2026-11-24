@@ -13,6 +13,8 @@ import { useServerEvents } from '../api/useServerEvents';
 // Out of the initial bundle - the same boundary `ManageConnections` draws
 // around itself in WorkspaceTabs.tsx - the Panel list column; its published
 // store (panelList.ts) stays in the bundle, since the board feeds it.
+// The Item's form, fetched once the page has drawn rather than with it, so the initial bundle does not carry it.
+const ItemForm = lazy(() => import('../components/ItemForm').then((loaded) => ({ default: loaded.ItemForm })));
 const PanelList = lazy(() => import('../components/PanelList'));
 // Out of the initial bundle too: Settings and Platform settings, and what they
 // hold, are fetched when first opened, and each section when it is first shown
@@ -26,6 +28,9 @@ const KeyboardShortcutsWindow = lazy(() => import('../components/KeyboardShortcu
 // The saving sign shows only once a change has waited half a second, so it is
 // fetched after the first paint; the queue and its leave-site guard stay in the bundle.
 const SavingMark = lazy(() => import('../components/SavingMark'));
+// "Take it off there too?" (`whiteboardQuestion.ts`), fetched when first asked.
+const TakeOffQuestion = lazy(() => import('../components/TakeOffQuestion'));
+import { useWhiteboardQuestion } from '../whiteboardQuestion';
 import { DashboardBar } from '../components/DashboardBar';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
@@ -35,7 +40,6 @@ import { InboxChip, InboxHeading, InboxPanel } from '../components/InboxPanel';
 import { discardKeptCapture, peekKeptCapture } from '../keptCapture';
 import { tabMemory } from '../updating';
 import { CaptureWindow } from '../components/CaptureWindow';
-import { ItemForm } from '../components/ItemForm';
 import { LoadFailure } from '../components/LoadFailure';
 import { MenuContent, menuItemClass, menuItemSplitClass, type MenuEntry } from '../components/Menu';
 import { KEY_CAP } from '../components/keyCap';
@@ -64,7 +68,7 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useLanding } from '../landOnItem';
 import { usePanelListCollapsed, usePanelListing } from '../panelList';
 import { useConnections } from '../connections';
-import { SettingsOpener } from '../settingsOpener';
+import { ConnectionHistoryOpener, SettingsOpener } from '../settingsOpener';
 import type { ConnectOutcomeFor, SettingsKey } from '../components/SettingsWindow';
 import { useScrollWhileDraggingAnItem } from '../dragScroll';
 import { useOutbox, useSendingCaptures, useWaitingCaptures } from '../captureOutboxSender';
@@ -122,6 +126,7 @@ export function Layout() {
 
 function TheShell() {
   useServerEvents();
+  const whiteboardQuestion = useWhiteboardQuestion();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data } = useWorkspaces();
@@ -494,6 +499,8 @@ function TheShell() {
   const [connectOutcome, setConnectOutcome] = useState<ConnectOutcomeFor | undefined>(undefined);
   /** The remembered sentence Settings opens for editing, where a window that used it sent the person there. */
   const [settingsSentence, setSettingsSentence] = useState<string | undefined>(undefined);
+  /** The connection whose history Settings opens on, where the Inbox's ↻ named it as failed ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835). */
+  const [settingsConnection, setSettingsConnection] = useState<{ workspaceId: string; sourceAccountId: string } | undefined>(undefined);
   /** The profile control, which the focus returns to when Settings closes. */
   const profileControl = useRef<HTMLButtonElement>(null);
   /** Open from outside too, since the Offline mark opens the same menu. */
@@ -522,6 +529,7 @@ function TheShell() {
     setSettingsOn(on);
     setConnectOutcome(outcome);
     setSettingsSentence(undefined);
+    setSettingsConnection(undefined);
     setManaging('settings');
   }, []);
   /** Settings on one remembered sentence, over the window that used it (issue 1164). */
@@ -529,6 +537,15 @@ function TheShell() {
     setSettingsOn('remembered');
     setConnectOutcome(undefined);
     setSettingsSentence(sentenceId);
+    setSettingsConnection(undefined);
+    setManaging('settings');
+  }, []);
+  /** Settings › Connections on one connection's history, over the Inbox that named it ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835). */
+  const openConnectionHistory = useCallback((workspaceId: string, sourceAccountId: string) => {
+    setSettingsOn('connections');
+    setConnectOutcome(undefined);
+    setSettingsSentence(undefined);
+    setSettingsConnection({ workspaceId, sourceAccountId });
     setManaging('settings');
   }, []);
 
@@ -730,6 +747,7 @@ function TheShell() {
   return (
     <CaptureOpenerContext.Provider value={openCaptureOn}>
     <SettingsOpener.Provider value={openSentence}>
+    <ConnectionHistoryOpener.Provider value={openConnectionHistory}>
     <div
       className="flex h-dvh flex-col"
       // A click anywhere in the shell, asked whether it landed on a control
@@ -1227,6 +1245,8 @@ function TheShell() {
             outcome={connectOutcome}
             guest={me?.user.id === GUEST_USER_ID}
             sentenceId={settingsSentence}
+            connection={settingsConnection}
+            onConnectionShown={() => setSettingsConnection(undefined)}
             onlyAppearance={!roomForTheInbox}
             onClose={() => setManaging(null)}
             returnFocusTo={profileControl.current}
@@ -1249,6 +1269,13 @@ function TheShell() {
             onClose={() => setShortcutsFrom(null)}
             returnFocusTo={shortcutsFrom.control}
           />
+        </Suspense>
+      )}
+
+      {/* "Take it off there too?", asked when a change would send an Item with cards to the Inbox. */}
+      {whiteboardQuestion && (
+        <Suspense fallback={null}>
+          <TakeOffQuestion />
         </Suspense>
       )}
 
@@ -1277,13 +1304,16 @@ function TheShell() {
       {/* The Item's form, drawn over whatever the address below resolves to and
           opened by that same address (`itemForm.tsx`). Here rather than in the
           lists, because there is one form open at a time. */}
-      <ItemForm />
+      <Suspense fallback={null}>
+        <ItemForm />
+      </Suspense>
       {shortcutTip.tip && (
         <Suspense fallback={null}>
           <ShortcutTip control={shortcutTip.tip} onDismiss={shortcutTip.dismiss} />
         </Suspense>
       )}
     </div>
+    </ConnectionHistoryOpener.Provider>
     </SettingsOpener.Provider>
     </CaptureOpenerContext.Provider>
   );

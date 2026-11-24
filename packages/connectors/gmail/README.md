@@ -43,6 +43,9 @@ out of the core", issue 944).
   From, with the message's own link (`#all/<message id>`), which Open then goes
   to, and an excerpt cut where quoted earlier mail starts (an underscore line,
   `From:`/`Van:` then `Sent:`/`Verzonden:`, `On … wrote:`/`Op … schreef …:`, a `>` line).
+  The turn also carries the message's Subject header, on one line and cut as a
+  title is (absent where there is none), from the message already read: no extra
+  call.
   A draft (`DRAFT`), and a message in the bin or spam, is no turn. Turns
   are read before the star's changes on the same page, and the page's turns
   already reported are kept in the state by message id (`history.turns`), so a
@@ -245,6 +248,7 @@ turns:
   otherwise, gone or labelled `TRASH`, a new one is made ("Conversation follow-up: Open, previews, drafts and Check now misbehave on real Gmail and Outlook mailboxes", issue 1720). At most four calls:
   a refresh, the draft, the profile where no check saved the address yet, and
   the conversation, read for a reply still there or a draft no longer there.
+- **A phone's own signature never reaches an Item** ("Mail Items: an email whose only text is a phone signature is titled with that signature…", issue 1836): `withoutPhoneSignature` takes whole lines such as `Sent from my iPhone`, `Verzonden vanaf Outlook voor Android` and `Get Outlook for Android`, with an aka.ms link (plain, `<link>` or Markdown), out of the text before it is cut to the description limit. A message with nothing else is emitted with `titleIsAll`, so the host files it titled with the subject and leaves its texts alone. The phrase list is in each mail connector, and both connectors' tests run the one list in `packages/connectors/phone-signatures.json`.
 - **Claude's draft written again** ("Mail follow-up: a Claude draft looks like
   any other and cannot be redone: say Claude drafted it, and redo it while you
   have not edited it", issue 1732). The look (`findDraft` with `{ text: true }`)
@@ -292,6 +296,11 @@ turns:
   `messages.list` with `q=from:` finds it. Both are reconstructed from the
   format as publicly seen; the contract suite covers neither.
 
+- **Whether Gmail's phone website still opens the address the manifest's
+  `phoneLink` declares** (`/mail/mu/mp/?authuser=<mailbox>#cv/All%20Mail/<conversation id>`,
+  and `#tl/Drafts` for the Drafts folder). Gmail does not document it, and its
+  phone site ignores the computer link in `#all/…`, so on a phone the app opens
+  the declared address instead; only a real phone shows if Google changes it.
 - **Whether Gmail opens a link to one email (`#all/<message id>`) at that email
   in conversation view as well as with it off.** The Item links the email by
   its own id; only a real mailbox shows how each view treats it.

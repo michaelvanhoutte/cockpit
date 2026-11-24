@@ -25,7 +25,7 @@ async function send(command: string, body: Record<string, unknown>, commandId = 
   });
 }
 
-async function aPanel(name: string, kind: 'items' | 'text' | 'filter' = 'items'): Promise<string> {
+async function aPanel(name: string, kind: 'items' | 'filter' = 'items'): Promise<string> {
   const panelId = nextId();
   expect(
     (await send('add_panel', { workspaceId: WORKSPACE_ID, dashboardId: DASHBOARD_ID, panelId, name, kind })).status,
@@ -139,7 +139,6 @@ describe('Capture', () => {
         return gone;
       } },
       { situation: 'it names a Panel of another Workspace', panel: aPanelElsewhere },
-      { situation: 'it names a Panel of text', panel: () => aPanel('Notes', 'text') },
       { situation: 'it names a Filter', panel: () => aPanel('Overdue', 'filter') },
       { situation: 'it names a Panel that never existed', panel: async () => nextId() },
     ])('lands in the Inbox when $situation', async ({ panel }) => {

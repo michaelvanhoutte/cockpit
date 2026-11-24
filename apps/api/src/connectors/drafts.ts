@@ -61,7 +61,7 @@ export const CLAUDE_DID_NOT_DRAFT = 'Claude could not draft it.';
 /**
  * Whether Claude may write a draft for this account: the environment has a key
  * it may spend, and the account is not the guest's, which everybody shares and
- * which never calls the model (issue 1730).
+ * whose day's model calls are kept for capture (issue 1730; the guest's calls are kept for capture by `jobs/guest-model-calls.ts`).
  */
 export function claudeMayDraft(env: Env, accountName: string): boolean {
   return (env.DRAFT_STAND_IN === 'true' || hasClaudeKey(env)) && accountName !== GUEST_ACCOUNT_NAME;
@@ -101,6 +101,19 @@ export function mailboxesOf(
 }
 
 /**
+ * The Workspace's pulled connections, oldest first, as the Workspace read carries them for the Inbox's ↻ ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835): each named by its source and its account, *Outlook · me@work.com*, as the note says it failed.
+ */
+export function checkableOf(
+  env: Env,
+  connections: readonly { id: string; connectorId: string; displayName: string }[],
+): { sourceAccountId: string; name: string }[] {
+  const pulled = new Map(connectors(env).filter((one) => one.manifest.pulled).map((one) => [one.manifest.id, one.manifest.displayName]));
+  return connections
+    .filter((one) => pulled.has(one.connectorId))
+    .map((one) => ({ sourceAccountId: one.id, name: `${pulled.get(one.connectorId)} · ${one.displayName}` }));
+}
+
+/**
  * Makes the draft one click asked for, and answers where it opens. The click's
  * own id makes resending it safe: a draft already recorded is answered as it
  * is; one asked for and never recorded is asked for again, the worst case
@@ -119,8 +132,9 @@ export async function makeTheDraft(
   env: Env,
   account: Account,
   accountName: string,
-  ask: { workspaceId: string; itemId: string; sourceAccountId: string; clickId: string },
-  claude?: { points: string },
+  ask: { workspaceId: string; itemId: string; sourceAccountId: string; clickId: string; inNewChild?: boolean },
+  claude: { points: string } | undefined,
+  rewriteStory: (itemId: string) => void,
 ): Promise<string> {
   // Refused before anything is logged, asked or paid for.
   if (claude && !claudeMayDraft(env, accountName)) throw new RefusedByAccountError(CLAUDE_CANNOT_DRAFT);
@@ -138,8 +152,13 @@ export async function makeTheDraft(
     droppedId: await derivedUuid(`draft-dropped:${named}`),
     replacedId: await derivedUuid(`draft-replaced:${named}`),
   };
-  const where = { workspaceId: ask.workspaceId, itemId: ask.itemId, sourceAccountId: ask.sourceAccountId, ...click };
-  let wanted = await account.wantDraft({ ...ask, ...click });
+  // *Email in a new child…* (issue 1925): the draft is the child's, whose id the click derives, as its others; the Item named is its parent.
+  const made = ask.inNewChild
+    ? { itemId: await derivedUuid(`draft-child:${named}`), childOf: ask.itemId }
+    : { itemId: ask.itemId };
+  const where = { workspaceId: ask.workspaceId, itemId: made.itemId, sourceAccountId: ask.sourceAccountId, ...click };
+  const wantedOf = { workspaceId: ask.workspaceId, sourceAccountId: ask.sourceAccountId, ...made, ...click };
+  let wanted = await account.wantDraft(wantedOf);
   if (wanted.status === 'look') {
     const look = wanted;
     const lookHost = onDemandHost(env, account, ask.sourceAccountId, sealedIn(look), look.state, look.connectorId);
@@ -164,24 +183,28 @@ export async function makeTheDraft(
       await account.checkNow(ask.workspaceId, ask.sourceAccountId).catch(() => undefined);
       throw new ConflictInAccountError(DRAFT_SENT);
     }
-    wanted = await account.wantDraft({ ...ask, ...click, replacing: look.draft.draftId });
+    wanted = await account.wantDraft({ ...wantedOf, replacing: look.draft.draftId });
     // Only a draft recorded meanwhile by another click could be looked for again: that one is not this click's to replace.
     if (wanted.status === 'look') throw new ConflictInAccountError(DRAFT_RECORDED_MEANWHILE);
   }
   if (wanted.status === 'recorded') return wanted.link;
   if (wanted.status === 'failed') throw new ConflictInAccountError(DRAFT_FAILED_BEFORE);
+  // The child made for a new draft joined its parent, which keeps its story up to date where it is set to (issue 1925).
+  // Read as an older store may answer it: without the field.
+  for (const itemId of wanted.rewriteStoryOf ?? []) rewriteStory(itemId);
 
   const host = onDemandHost(env, account, ask.sourceAccountId, sealedIn(wanted), wanted.state, wanted.connectorId);
   let draft;
   let body: string | undefined;
   try {
     body = claude
-      ? await claudeWritesTheBody(env, connector!, host, accountName, ask.itemId, { title: wanted.subject, description: wanted.description, points: claude.points }, wanted.replyIn)
+      ? await claudeWritesTheBody(env, connector!, host, accountName, made.itemId, { title: wanted.subject, description: wanted.description, points: claude.points }, wanted.replyIn)
       : undefined;
     draft = await connector!.makeDraft!(host, { subject: wanted.subject, replyIn: wanted.replyIn, ...(body === undefined ? {} : { body }) });
   } catch (error) {
     // Nothing was made: the Item has its status back, and the person is told why.
-    await account.dropDraft({ ...where, replyIn: wanted.replyIn });
+    const dropped = await account.dropDraft({ ...where, replyIn: wanted.replyIn });
+    for (const itemId of dropped?.rewriteStoryOf ?? []) rewriteStory(itemId);
     if (error instanceof SourceError) throw new DraftNotMadeError(error.message);
     logged(wanted.connectorId, 'error', 'a draft could not be made', error instanceof Error ? error.message : String(error));
     throw new DraftNotMadeError('something went wrong');

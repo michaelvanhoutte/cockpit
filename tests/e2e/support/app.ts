@@ -14,6 +14,7 @@ import {
 // before the row is picked out. Read rather than repeated, so a change to the
 // gesture cannot leave the walk holding for the old length and passing anyway.
 import { HOLD_MS } from '../../../apps/web/src/hold';
+import { holdWorkspacesToPutBack, putBackWorkspaces, recordWorkspace } from './arrange';
 import { signInProjectOf } from './projects';
 
 /**
@@ -99,7 +100,23 @@ const noteIn = (info: TestInfo) => join(info.project.outputDir, NOTE);
  * ordering is what makes a green run impossible here: nothing is skipped until
  * something has already failed.
  */
-export const test = base.extend<{ againstALiveStack: void }>({
+export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: void }>({
+  // Puts back every workspace the walk made (`recordWorkspace`), passed or
+  // failed: a shard runs both projects' walks on one stack, and a workspace
+  // left behind changes what every later walk sees. Auto, so it is set up
+  // before `page` and torn down after it closes, leaving the failure's
+  // evidence as the walk left it; `page` hands over each sign-in first.
+  workspacesPutBack: [
+    async ({ baseURL }, use) => {
+      await use();
+      await putBackWorkspaces(baseURL!);
+    },
+    { auto: true },
+  ],
+  page: async ({ page }, use) => {
+    await use(page);
+    await holdWorkspacesToPutBack();
+  },
   againstALiveStack: [
     async ({ request }, use, testInfo) => {
       const note = noteIn(testInfo);
@@ -182,24 +199,32 @@ export async function saveTheItem(page: Page, isMobile: boolean): Promise<void> 
 /**
  * An open Item form's status, set through what its device draws: a chip and its
  * picker on a phone's page, the box at a desk. Held until Save either way.
- * Waiting for reply opens the question of how long, which the walk answers.
+ * Waiting is no status: `askFormToWait` opens the question of how long, which
+ * the walk answers.
  */
 export async function setFormStatus(
   page: Page,
-  status: 'to_do' | 'in_progress' | 'waiting' | 'done',
+  status: 'to_do' | 'in_progress' | 'done',
   isMobile: boolean,
 ): Promise<void> {
   const form = page.getByRole('dialog');
   if (!isMobile) {
     await form.getByTitle('Status').click();
-    await page.getByRole('menuitemradio', { name: { to_do: 'To do', in_progress: 'In progress', waiting: 'Waiting for reply', done: 'Done' }[status], exact: true }).click();
+    await page.getByRole('menuitemradio', { name: { to_do: 'To do', in_progress: 'In progress', done: 'Done' }[status], exact: true }).click();
     return;
   }
   await startEditingTheItem(page, isMobile);
-  const name = { to_do: 'To do', in_progress: 'In progress', waiting: 'Waiting for reply', done: 'Done' }[status];
+  const name = { to_do: 'To do', in_progress: 'In progress', done: 'Done' }[status];
   // The Status chip leads the phone's row of chips (issue 1068 took Type off it).
   await press(form.getByRole('group', { name: 'Fields' }).getByRole('button').nth(0), isMobile);
   await press(page.getByRole('menuitemradio', { name, exact: true }), isMobile);
+}
+
+/** An open Item form's *Wait for reply…* chip on its fields line, which opens the question of how long (waiting is no status, issue 1953). */
+export async function askFormToWait(page: Page, isMobile: boolean): Promise<void> {
+  const form = page.getByRole('dialog');
+  await startEditingTheItem(page, isMobile);
+  await press(form.getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Wait for reply…' }), isMobile);
 }
 
 /** An open Item form's due date (`YYYY-MM-DD`), through the box at a desk and the Due chip's date picker on a phone. */
@@ -678,6 +703,11 @@ export async function makeWorkspace(page: Page, name: string, isMobile: boolean)
   await page.getByLabel('Name of the new workspace').fill(name);
   await page.getByLabel('Name of the new workspace').press('Enter');
   await expect(workspaceTab(page, name)).toBeVisible();
+  // By id, read off the tab's address, so a rename is still put back and another workspace of the same name is not.
+  const href = await workspaceTab(page, name).first().getAttribute('href');
+  const id = href?.match(/^\/w\/([^/?#]+)/)?.[1];
+  expect(id, `the tab for ${name} has no workspace address`).toBeTruthy();
+  recordWorkspace(page, id!);
 }
 
 /**
@@ -774,10 +804,16 @@ export async function openPanelSettings(
   page: Page,
   panelName: string,
   isMobile: boolean,
+  /** The tab to switch to, where it is not the first: the form opens on that every time. */
+  tab?: string,
 ): Promise<Locator> {
   await choosePanelAction(page, panelName, 'Settings…', isMobile);
   const form = page.getByRole('dialog', { name: 'Panel settings' });
   await expect(form).toBeVisible();
+  if (tab) {
+    await press(form.getByRole('tab', { name: tab }), isMobile);
+    await expect(form.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
+  }
   return form;
 }
 
@@ -1130,7 +1166,9 @@ export async function holdRow(
   nearTheTop = false,
 ): Promise<void> {
   const row = itemRow(page, title);
-  await row.scrollIntoViewIfNeeded();
+  // Centred, not merely scrolled into view: a row left at the screen's foot sits where the selection bar
+  // appears once the hold starts a selection, and the lift then lands on the bar's Move to….
+  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const box = await row.boundingBox();
   if (!box) throw new Error(`cannot hold ${title}: it is not on screen`);
   const at = [
@@ -1209,10 +1247,10 @@ export async function dragItemOnto(
   const to = await target.boundingBox();
   if (!from || !to) throw new Error(`cannot drag ${title} onto ${onto.title}: one is not on screen`);
 
-  // A quarter into the half being aimed at, so the pointer is unambiguously one
-  // side of the row's middle. Relative to the target, which is what `dragTo`
-  // takes.
-  const y = onto.half === 'top' ? to.height / 4 : (to.height * 3) / 4;
+  // An eighth in from the edge aimed at, inside the outer quarter that is the
+  // gap beside the row: its middle half puts the row inside it (issue 1857).
+  // Relative to the target, which is what `dragTo` takes.
+  const y = onto.half === 'top' ? to.height / 8 : (to.height * 7) / 8;
 
   // `dragTo` rather than a stream of mouse moves, and the difference is not
   // cosmetic: the panel drag above works with the mouse because it is measured
@@ -1223,25 +1261,43 @@ export async function dragItemOnto(
 }
 
 /**
+ * A panel's button in the Move to picker, under the heading of the dashboard
+ * it is on. Scoped because every dashboard arrives with a `Panel 1`, so another
+ * walk's dashboard on the same stack makes the bare name match twice.
+ */
+export function panelInPicker(picker: Locator, dashboard: string, panel: string): Locator {
+  const named = new RegExp(`^${dashboard.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(?:this dashboard)?$`);
+  return picker
+    .locator('section')
+    .filter({ has: picker.page().getByRole('heading', { name: named }) })
+    .getByRole('button', { name: panel, exact: true });
+}
+
+/**
  * Files a captured item onto a panel, or back to the Inbox, through the
  * item's own menu - the one way there is on a phone, and used by every walk
  * that needs an item somewhere without meaning to prove the drag itself.
  *
  * The Inbox target says what it holds beside its name, so it is reached by a
- * pattern where a panel is reached by its exact title.
+ * pattern where a panel is reached by its exact title. `on` names the panel's
+ * dashboard, which a name every dashboard has (`Panel 1`) needs.
  */
 export async function fileOnto(
   page: Page,
   title: string,
   target: string | RegExp,
   isMobile: boolean,
+  { on }: { on?: string } = {},
 ): Promise<void> {
+  if (on && typeof target !== 'string') throw new Error(`fileOnto names a panel on ${on} by its exact title, not by a pattern`);
   await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
   const picker = page.getByRole('dialog');
   await expect(picker).toBeVisible();
   await press(
-    picker.getByRole('button', { name: target, ...(typeof target === 'string' ? { exact: true } : {}) }),
+    on
+      ? panelInPicker(picker, on, target as string)
+      : picker.getByRole('button', { name: target, ...(typeof target === 'string' ? { exact: true } : {}) }),
     isMobile,
   );
   await expect(picker).toHaveCount(0);
@@ -1267,7 +1323,33 @@ export async function itemsOn(page: Page, panel: string): Promise<string[]> {
   return page
     .getByRole('region', { name: panel })
     .getByRole('listitem')
-    .evaluateAll((rows) =>
-      rows.map((row) => row.querySelector('span > span > span')?.textContent ?? ''),
-    );
+    .evaluateAll((rows) => {
+      const title = (row: Element) => row.querySelector('span > span > span')?.textContent ?? '';
+      // In columns each stack is a list of its own, so the DOM reads down one
+      // column and then the next. Read as the Panel does: first Item, second,
+      // third, round the columns, a parent's unfolded children straight after it.
+      // A Filter panel has one set of columns per group, read one group at a time.
+      const sets = new Map<Element, Map<Element, string[][]>>();
+      for (const row of rows) {
+        const stack = row.closest('[data-column-stack]');
+        const set = stack?.closest('[data-column-stacks]');
+        if (!stack || !set) continue;
+        const stacks = sets.get(set) ?? new Map<Element, string[][]>();
+        const units = stacks.get(stack) ?? [];
+        // A top-level row starts a unit; a parent's child row joins its parent's.
+        if (row.parentElement === stack) units.push([title(row)]);
+        else units[units.length - 1]?.push(title(row));
+        stacks.set(stack, units);
+        sets.set(set, stacks);
+      }
+      if (sets.size === 0) return rows.map(title);
+      const reading: string[] = [];
+      for (const stacks of sets.values()) {
+        const columns = [...stacks.values()];
+        for (let at = 0; columns.some((units) => at < units.length); at++) {
+          for (const units of columns) if (units[at]) reading.push(...units[at]!);
+        }
+      }
+      return reading;
+    });
 }

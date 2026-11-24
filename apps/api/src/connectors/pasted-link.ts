@@ -2,6 +2,7 @@ import { SourceError, type Connector, type MessageAtLink } from '@cockpit/connec
 import { firstMessageLink, wordsBesideTheLink, type Item, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { Account } from '../accounts/index.js';
+import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
 import { logged, onDemandHost } from './drafts.js';
 import { getConnector, messageLinks } from './registry.js';
 
@@ -37,6 +38,15 @@ export function pastedLinkIn(
   if (!connector?.readMessageAtLink || !connector.grantToRead) return null;
   const needs = connector.grantToRead(pasted.link);
   return needs === null ? null : { ...pasted, connector, needs };
+}
+
+/**
+ * Whether this account's notes are read from their pasted links: every account
+ * but the guest's, which is skipped by identity, never by what its seeded
+ * connections happen to be granted (`accounts/guest-seed-data.ts`).
+ */
+export function readsPastedLinks(accountName: string): boolean {
+  return accountName !== GUEST_ACCOUNT_NAME;
 }
 
 /** What the read makes of the Item, for `read_pasted_link`. */

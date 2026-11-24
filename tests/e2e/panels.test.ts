@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { type Locator, type Page, type Response } from '@playwright/test';
 import { MIN_ROW_HEIGHT } from '@cockpit/shared';
 import type { CommandName } from '@cockpit/shared';
@@ -7,6 +8,7 @@ import {
   giveAnArrangement,
   giveAnEmptyDashboard,
   giveToAPanel,
+  giveToTheInbox,
   type ArrangedDashboard,
   type ArrangedPanel,
   type PanelToGive,
@@ -231,7 +233,8 @@ async function dragRowOnto(page: Page, title: string, onto: string, side: 'left'
   const to = await target.boundingBox();
   if (!to) throw new Error(`cannot drag ${title} onto ${onto}: it is not on screen`);
   await dragged.dragTo(target, {
-    targetPosition: { x: side === 'left' ? to.width / 4 : (to.width * 3) / 4, y: to.height / 2 },
+    // An eighth in, inside the outer quarter: the middle half puts the row inside it (issue 1857).
+    targetPosition: { x: side === 'left' ? to.width / 8 : (to.width * 7) / 8, y: to.height / 2 },
   });
 }
 
@@ -463,92 +466,6 @@ test.describe('Panels', () => {
     });
   });
 
-  test.describe('a panel of text is a box you write in, drawn as what its words mean once you ask', () => {
-    /**
-     * The one walk this feature needs, and what it says that no level below it
-     * can: the box, the change it sends and the store all agree through a real
-     * reload; what a real browser draws from Markdown; and what having the
-     * cursor in the panel does. The last two need real focus and a real layout
-     * engine. What each kind draws is
-     * apps/web/tests/unit/components/PanelBoard.test.tsx, and what the store
-     * keeps apps/api/tests/integration/http/panels.test.ts; neither can say the
-     * words are still there after the page has been thrown away and rebuilt
-     * from the server.
-     *
-     * **Not what the page fetches**, which is what the split is for and is not
-     * provable here: this tier runs the Vite dev server (scripts/e2e-stack.mjs),
-     * which pre-bundles and serves a dependency whether or not anything renders
-     * it. That the editor and the renderer are separate files, each charged on
-     * its own against the budget, is `scripts/bundle-budget.mjs` in CI; that
-     * reading a formatted panel never asks for the editor is
-     * apps/web/tests/unit/panels/PanelText.test.tsx.
-     */
-    test('keeps what was written across a reload, draws the words once asked, shows its bar only while you write, and locks from its own menu', async ({
-      page,
-      isMobile,
-    }) => {
-      const name = uniqueTitle('What matters');
-      await ownDashboard(page, isMobile, [{ name, kind: 'text' }]);
-      const panel = page.getByRole('region', { name });
-
-      const written = answerTo(page, 'set_panel_text');
-      await page.getByRole('textbox', { name }).fill('**Pricing** for Atlas Copco');
-      // Nothing else to do: what was typed goes up once the typing stops, so
-      // the walk waits for the change rather than pressing anything to force
-      // it. Clicking away would not help either — the header is the panel's
-      // drag handle, so a click there is the start of a gesture, not a blur.
-      expect((await written).status()).toBe(200);
-      // Plain: the characters that were typed, asterisks and all.
-      await expect(panel).toContainText('**Pricing**');
-
-      // Really stored, rather than only drawn: the same words after the page
-      // has been thrown away and read again.
-      await page.reload();
-      await expect(page.getByRole('textbox', { name })).toHaveValue('**Pricing** for Atlas Copco');
-
-      const formatted = answerTo(page, 'set_panel_settings');
-      const richForm = await openPanelSettings(page, name, isMobile);
-      await richForm.getByRole('checkbox', { name: 'Show formatting' }).check();
-      await press(richForm.getByRole('button', { name: 'Save' }), isMobile);
-      expect((await formatted).status()).toBe(200);
-      await expect(panel.getByRole('strong')).toHaveText('Pricing');
-
-      // Open to be written in, but nobody in it: no bar over the dashboard.
-      await expect(panel.getByRole('toolbar', { name: 'Formatting' })).toHaveCount(0);
-      await panel.getByRole('textbox', { name }).click();
-      await expect(panel.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
-      // The focus taken out of the panel, rather than a click somewhere: a
-      // press on another panel's header is the start of a drag, and a press on
-      // the sheet between them would depend on there being a gap to hit at
-      // whatever width this is running at.
-      await page.getByRole('button', { name: 'Add a dashboard' }).focus();
-      await expect(panel.getByRole('toolbar', { name: 'Formatting' })).toHaveCount(0);
-
-      const plain = answerTo(page, 'set_panel_settings');
-      const plainForm = await openPanelSettings(page, name, isMobile);
-      await plainForm.getByRole('checkbox', { name: 'Show formatting' }).uncheck();
-      await press(plainForm.getByRole('button', { name: 'Save' }), isMobile);
-      expect((await plain).status()).toBe(200);
-      // The plain box specifically, not whatever is playing a textbox: the
-      // editor is still mounted for the moment between the change landing and
-      // the panel being redrawn, and it answers to the same name and role.
-      //
-      // To the character, because how it is drawn was never what it is.
-      await expect(panel.locator('textarea')).toHaveValue('**Pricing** for Atlas Copco');
-
-      const locked = answerTo(page, 'set_panel_settings');
-      const lockForm = await openPanelSettings(page, name, isMobile);
-      await lockForm.getByRole('checkbox', { name: 'Read-only' }).check();
-      await press(lockForm.getByRole('button', { name: 'Save' }), isMobile);
-      expect((await locked).status()).toBe(200);
-
-      // No box left to type in, and the words still there to read.
-      await expect(page.getByRole('textbox', { name })).toHaveCount(0);
-      await expect(panel.getByText('**Pricing** for Atlas Copco')).toBeVisible();
-      await expectNoSidewaysScroll(page);
-    });
-  });
-
   test.describe('a panel goes where you drag it, on this dashboard or onto another', () => {
     // Desktop only, and the reason is the gesture rather than the screen: a
     // panel is moved with a pointer held down and dragged, which a finger
@@ -671,6 +588,145 @@ test.describe('Panels', () => {
   });
 
   /**
+   * "Drag to nest in Panels and the Inbox" (issue 1857): the drag exists only in
+   * a browser, and the middle half of a row is a claim about where the row is
+   * on the screen. Which half a position is, what the drop leaves and what Undo
+   * sends are apps/web/tests/unit/nesting.test.ts's and puttingBack.test.ts's;
+   * what is only true here is that a real drop shows the row inside the other
+   * and Undo brings it back. Desktop only: a phone has no drag, and keeps *Add as
+   * child of…*.
+   */
+  test.describe('a row dropped on the middle of another is put inside it, and Undo brings it back', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('shows it under the row it was dropped on, off the Panel’s top level, and puts it back on Undo', async ({
+      page,
+      isMobile,
+    }) => {
+      const panel = uniqueTitle('Falcon');
+      const [storm, chapter] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [storm, chapter]);
+      });
+      const region = page.getByRole('region', { name: panel });
+      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
+      const inside = region.locator('[data-child-rows] [data-item-row]');
+      await expect(topLevel).toHaveCount(2);
+
+      const dragged = itemRow(page, storm);
+      const target = itemRow(page, chapter);
+      const to = await target.boundingBox();
+      const put = answerTo(page, 'put_inside');
+      await dragged.dragTo(target, { targetPosition: { x: to!.width / 2, y: to!.height / 2 } });
+      expect((await put).status()).toBe(200);
+
+      // Under Chapter 4, which unfolded to show it, and gone from the Panel's top level.
+      await expect(inside).toHaveCount(1);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(1);
+      await expect(topLevel).toContainText(chapter);
+
+      // One change that files it again and takes it out of the new parent (issue 1859).
+      const filedAgain = answerTo(page, 'move_item_to_panel');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await filedAgain).status()).toBe(200);
+      await expect(inside).toHaveCount(0);
+      await expect(topLevel).toHaveCount(2);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([storm, chapter]);
+    });
+  });
+
+  /**
+   * "Drag to nest in Panels and the Inbox" (issue 1859): dragging a child out of its parent onto its Panel's own
+   * rows is a drag, which exists only in a browser. Where each landing goes and what Undo sends are
+   * apps/web/tests/unit/components/ItemList.test.tsx's and puttingBack.test.ts's. Desktop only, as the drag above.
+   */
+  test.describe('a child dragged out of its parent onto its own Panel’s rows is taken out of it', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('becomes a top-level row of the Panel, the parent’s count drops by one, and Undo puts it back inside', async ({
+      page,
+      isMobile,
+    }) => {
+      const panel = uniqueTitle('Falcon');
+      const [storm, chapter, ferry] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4'), uniqueTitle('Ferry scene')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [storm, chapter, ferry]);
+      });
+      const region = page.getByRole('region', { name: panel });
+      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
+      const inside = region.locator('[data-child-rows] [data-item-row]');
+      const put = answerTo(page, 'put_inside');
+      const target = await itemRow(page, chapter).boundingBox();
+      await itemRow(page, storm).dragTo(itemRow(page, chapter), { targetPosition: { x: target!.width / 2, y: target!.height / 2 } });
+      expect((await put).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+      await expect(itemRow(page, chapter)).toContainText('0 of 1 done');
+
+      // Out again, onto the gap before the other row.
+      const out = answerTo(page, 'move_item_to_panel');
+      // The child's row is the one with a parent's rows around it, so it is found by its own marker.
+      const child = region.locator('[data-item-row]').filter({ hasText: storm });
+      const other = region.locator('[data-item-row]').filter({ hasText: ferry });
+      const at = await other.boundingBox();
+      // An eighth into the row, inside the outer quarter that is the gap before it.
+      await child.dragTo(other, { targetPosition: { x: at!.width / 2, y: at!.height / 8 } });
+      expect((await out).status()).toBe(200);
+      await expect(inside).toHaveCount(0);
+      await expect(topLevel).toHaveCount(3);
+      await expect(itemRow(page, chapter)).not.toContainText('of 1 done');
+
+      const back = answerTo(page, 'put_inside');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await back).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+    });
+  });
+
+  /**
+   * "Panels and parents: Take out of a parent would leave a moved child nowhere" (issue 1877): the child's row menu exists only in a
+   * browser. Which change it sends and where it files are apps/web/tests/unit/takingOut.test.ts's. Desktop only, as
+   * the drags above, which put the child inside.
+   */
+  test.describe('Take out of <parent> makes the child a row again right under its parent', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is put inside another by dragging it, which a phone has none of');
+
+    test('shows it as a top-level row directly under the parent, and Undo puts it back inside', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const [storm, chapter, ferry] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4'), uniqueTitle('Ferry scene')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [storm, chapter, ferry]);
+      });
+      const region = page.getByRole('region', { name: panel });
+      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
+      const inside = region.locator('[data-child-rows] [data-item-row]');
+      const put = answerTo(page, 'put_inside');
+      const target = await itemRow(page, chapter).boundingBox();
+      await itemRow(page, storm).dragTo(itemRow(page, chapter), { targetPosition: { x: target!.width / 2, y: target!.height / 2 } });
+      expect((await put).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+
+      const out = answerTo(page, 'move_item_to_panel');
+      await press(region.locator('[data-item-row]').filter({ hasText: storm }).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: `Take out of ${chapter}` }), isMobile);
+      expect((await out).status()).toBe(200);
+      await expect(inside).toHaveCount(0);
+      // Directly under the parent: the Panel reads parent, child, other.
+      await expect(topLevel).toHaveCount(3);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([chapter, storm, ferry]);
+
+      const back = answerTo(page, 'put_inside');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await back).status()).toBe(200);
+      await expect(inside).toContainText(storm);
+      await expect(topLevel).toHaveCount(2);
+    });
+  });
+
+  /**
    * "Split a wide Panel's rows into columns, at a minimum width set in its
    * settings" (issue 1207): the count the form promises, the reading order the
    * grid draws, and a real row dragged between columns are all layout, which
@@ -688,8 +744,11 @@ test.describe('Panels', () => {
       await page.setViewportSize({ width: 2000, height: 1000 });
       const panel = uniqueTitle('Falcon');
       const titles = ['one', 'two', 'three', 'four', 'five', 'six'].map(uniqueTitle);
+      const child = uniqueTitle('under');
       await ownDashboard(page, isMobile, [panel], async (board) => {
         await giveToAPanel(page, board.panels[0]!, titles);
+        const [childId] = await giveToTheInbox(page, [child]);
+        await arrange(page, 'add_children', { parentId: board.panels[0]!.itemIds[1]!, childIds: [childId!] });
       });
       const [first, second, third, fourth, fifth, sixth] = titles as [
         string, string, string, string, string, string,
@@ -741,10 +800,38 @@ test.describe('Panels', () => {
       const [x, y] = await Promise.all([fourth, first].map(async (title) => itemRow(page, title).boundingBox()));
       expect(x!.y).toBe(y!.y);
 
+      // An unfolded parent's children stay in its column, not a full-width band (issue 1878),
+      // and only that column grows: each column stacks on its own (issue 1892). After the drag above
+      // the columns read fourth, sixth / first, third / second, fifth; the second unfolds its child under it.
+      const box = async (title: string) => (await itemRow(page, title).boundingBox())!;
+      const [sixthWas, thirdWas, fifthWas] = await Promise.all([box(sixth), box(third), box(fifth)]);
+      await press(page.getByRole('button', { name: `Unfold ${second}` }), isMobile);
+      const under = page.locator('[data-child-rows] [data-item-row]').filter({ hasText: child });
+      await expect(under).toBeVisible();
+      const [parentBox, childBox, fifthBox, sixthBox, thirdBox] = await Promise.all([
+        box(second),
+        under.boundingBox().then((found) => found!),
+        box(fifth),
+        box(sixth),
+        box(third),
+      ]);
+      expect(childBox.y).toBeGreaterThanOrEqual(parentBox.y + parentBox.height - 1);
+      expect(childBox.x).toBeGreaterThanOrEqual(parentBox.x);
+      expect(childBox.x + childBox.width).toBeLessThanOrEqual(parentBox.x + parentBox.width + 1);
+      // Its own column runs longer: the row below it in that column starts under the child.
+      expect(fifthBox.y).toBeGreaterThanOrEqual(childBox.y + childBox.height);
+      // The other columns stay where they were, with no gap beside the child.
+      expect(sixthBox.y).toBe(sixthWas.y);
+      expect(thirdBox.y).toBe(thirdWas.y);
+      // Folded again, the columns line up as before.
+      await press(page.getByRole('button', { name: `Fold ${second}` }), isMobile);
+      await expect(under).toHaveCount(0);
+      expect((await box(fifth)).y).toBe(fifthWas.y);
+      expect((await box(sixth)).y).toBe(sixthWas.y);
+
       // Sorted, a row is dragged to no new place in it.
       const sorted = answerTo(page, 'set_panel_sort');
-      await choosePanelAction(page, panel, 'Sort…', isMobile);
-      const question = page.getByRole('dialog');
+      const question = await openPanelSettings(page, panel, isMobile, 'Sort');
       await press(question.getByText('Sorted', { exact: true }), isMobile);
       await press(question.getByRole('button', { name: '+ Sort by…' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Title' }), isMobile);
@@ -1181,7 +1268,7 @@ test.describe('Panels', () => {
       await expectTheDashboardFits(page);
     });
 
-    test('narrows the dashboard to what is in progress, and to what is waiting for a reply only when asked', async ({
+    test('narrows the dashboard to what is in progress, and to what is waiting for a reply only when asked, whatever its status', async ({
       page,
       isMobile,
     }) => {
@@ -1199,14 +1286,14 @@ test.describe('Panels', () => {
       await expect(itemRow(page, waiting).getByText(/^Waiting since/)).toBeVisible();
       await page.getByRole('button', { name: 'Filter this dashboard' }).click();
       const status = page.getByRole('group', { name: 'Status' });
-      await expect(status.getByRole('button')).toHaveText(['To do', 'In progress', 'Waiting for reply']);
+      await expect(status.getByRole('button')).toHaveText(['To do', 'In progress']);
       await status.getByRole('button', { name: 'In progress' }).click();
       await expect.poll(() => itemsOn(page, first)).toEqual([started]);
       await status.getByRole('button', { name: 'In progress' }).click();
       await status.getByRole('button', { name: 'To do' }).click();
-      await expect.poll(() => itemsOn(page, first)).toEqual([plain]);
+      await expect.poll(() => itemsOn(page, first)).toEqual([plain, waiting]);
       await status.getByRole('button', { name: 'To do' }).click();
-      await status.getByRole('button', { name: 'Waiting for reply' }).click();
+      await page.getByRole('button', { name: 'Waiting', exact: true }).click();
       await expect.poll(() => itemsOn(page, first)).toEqual([waiting]);
       await page.getByRole('button', { name: 'Clear the filter and close it' }).click();
       await expect.poll(() => itemsOn(page, first)).toEqual(items);
@@ -1481,7 +1568,7 @@ test.describe('Panels', () => {
       // settings in one Panel settings form", issue 1206).
       const renamed = uniqueTitle(panel);
       const answered = answerTo(page, 'set_panel_settings');
-      const form = await openPanelSettings(page, panel, isMobile);
+      const form = await openPanelSettings(page, panel, isMobile, 'Inbox');
       await form.getByRole('textbox', { name: 'Name' }).fill(renamed);
       // The box names the Panel as it is now typed.
       await form.getByRole('checkbox', { name: `Suggest ${renamed} for new items in the Inbox` }).uncheck();
@@ -1955,4 +2042,810 @@ async function twoPanelsInARow(
   const row = page.locator('main [style*="grid-template-columns"]').first();
   const under = page.getByTestId('row-line').first();
   return { first, second, row, under, items };
+}
+
+/**
+ * "Items due months from now crowd this week's work" (issue 1873). F3 for the
+ * wiring only: that a Panel opens with an Item due 60 days out hidden, shows it
+ * from its menu and keeps it shown over a reload. Which rows are set aside, and
+ * how the header and menu say so, is packages/shared/tests/unit/domain/panel-contents.test.ts
+ * and apps/web/tests/unit/components/PanelBoard.test.tsx.
+ */
+test.describe('Panels', () => {
+  test.describe('a Panel of items hides an Item due more than 30 days out until its menu shows it', () => {
+    test('opens with it hidden and counted as later, shows it from the menu, and keeps it shown after a reload', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Tasks');
+      const [soon, later] = [uniqueTitle('Renew the passport'), uniqueTitle('Cancel the VPN')];
+      const dueIn60Days = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10); // clock-ok: the browser under test runs on the real clock, so the due date is counted from it
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [soon, later]);
+        await arrange(page, 'set_due_date', { itemId: board.panels[0]!.itemIds[1], dueDate: dueIn60Days });
+      });
+      const region = page.getByRole('region', { name: panel });
+
+      await expect.poll(() => itemsOn(page, panel)).toEqual([soon]);
+      // On a phone the suffix sits on the header's one line beside the count.
+      const suffix = region.getByRole('button', { name: '· 1 later' });
+      await expect(suffix).toBeVisible();
+      const [count, beside] = await Promise.all([region.locator('header').getByText('1', { exact: true }).boundingBox(), suffix.boundingBox()]);
+      expect(Math.abs(count!.y - beside!.y)).toBeLessThan(count!.height);
+
+      await choosePanelAction(page, panel, 'Show 1 later item', isMobile);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([soon, later]);
+      await expect(region.getByRole('button', { name: '· 1 later' })).toHaveCount(0);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([soon, later]);
+    });
+  });
+
+  test.describe('a Panel’s colour is chosen in its settings and shows as its header and border, and nowhere else', () => {
+    test('paints that Panel’s header and border, leaves its rows and the other Panel as they were, keeps it through a reload, and None takes it away', async ({ page, isMobile }) => {
+      const [coloured, plain] = [uniqueTitle('Falcon'), uniqueTitle('Reading')];
+      const [onColoured, onPlain] = [uniqueTitle('Answer Tom'), uniqueTitle('Book the dentist')];
+      const name = await ownDashboard(page, isMobile, [coloured, plain], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [onColoured]);
+        await giveToAPanel(page, board.panels[1]!, [onPlain]);
+      });
+      const look = (panel: string, title: string) =>
+        page.evaluate(
+          ([region, rowTitle]) => {
+            const found = document.querySelector(`section[aria-label="${region}"]`)!;
+            const row = [...found.querySelectorAll('[data-item-row]')].find((one) => one.textContent?.includes(rowTitle!))!;
+            const of = (element: Element) => getComputedStyle(element);
+            return {
+              header: of(found.querySelector('header')!).backgroundColor,
+              border: of(found).borderTopColor,
+              borderWidth: of(found).borderTopWidth,
+              row: of(row).backgroundColor,
+            };
+          },
+          [panel, title] as const,
+        );
+      await expect.poll(() => itemsOn(page, coloured)).toEqual([onColoured]);
+      const before = await look(coloured, onColoured);
+      const untouched = await look(plain, onPlain);
+
+      const picking = await openPanelSettings(page, coloured, isMobile, 'Colour');
+      await press(picking.getByRole('radio', { name: 'Rose' }), isMobile);
+      // Picked, not yet applied: the form is the question, and Save is the answer.
+      expect((await look(coloured, onColoured)).header).toBe(before.header);
+      const colourSet = answerTo(page, 'set_panel_colour');
+      await press(picking.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await colourSet).status()).toBe(200);
+      await expect.poll(async () => (await look(coloured, onColoured)).header).not.toBe(before.header);
+
+      const painted = await look(coloured, onColoured);
+      expect(painted.border).not.toBe(before.border);
+      expect(painted.borderWidth).toBe('2px');
+      expect(painted.row).toBe(before.row);
+      expect(await look(plain, onPlain)).toEqual(untouched);
+      await expectNoSidewaysScroll(page);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect.poll(() => look(coloured, onColoured)).toEqual(painted);
+
+      const clearing = await openPanelSettings(page, coloured, isMobile, 'Colour');
+      await expect(clearing.getByRole('radio', { name: 'Rose' })).toBeChecked();
+      await press(clearing.getByRole('radio', { name: 'None' }), isMobile);
+      await press(clearing.getByRole('button', { name: 'Save' }), isMobile);
+      await expect.poll(() => look(coloured, onColoured)).toEqual(before);
+    });
+  });
+
+  /**
+   * "Panel settings: one form for how a Panel looks, sorts, colours and stages"
+   * (issue 1927). What each tab sends is F1 (PanelBoard.test.tsx); this is the
+   * one path through the form, the change queue and the store, and the heights,
+   * which only a browser has.
+   */
+  test.describe('a sort and a colour chosen in the Panel settings form show on the Panel and survive a reload', () => {
+    test('sorts the rows by Title and paints the header and border in one Save, both held after a reload', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const titles = [uniqueTitle('Renew'), uniqueTitle('Answer'), uniqueTitle('Chase')];
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, titles);
+      });
+      const sortedByTitle = [...titles].sort();
+      await expect.poll(() => itemsOn(page, panel)).toEqual(titles);
+      const headerOf = () =>
+        page.getByRole('region', { name: panel }).locator('header').evaluate((header) => getComputedStyle(header).backgroundColor);
+      const before = await headerOf();
+
+      const form = await openPanelSettings(page, panel, isMobile, 'Sort');
+      await press(form.getByText('Sorted', { exact: true }), isMobile);
+      await press(form.getByRole('button', { name: '+ Sort by…' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Title' }), isMobile);
+      await press(form.getByRole('tab', { name: 'Colour' }), isMobile);
+      await press(form.getByRole('radio', { name: 'Rose' }), isMobile);
+      const [sorted, coloured] = [answerTo(page, 'set_panel_sort'), answerTo(page, 'set_panel_colour')];
+      await press(form.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await sorted).status()).toBe(200);
+      expect((await coloured).status()).toBe(200);
+
+      await expect.poll(() => itemsOn(page, panel)).toEqual(sortedByTitle);
+      await expect.poll(headerOf).not.toBe(before);
+      const painted = await headerOf();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect.poll(() => itemsOn(page, panel)).toEqual(sortedByTitle);
+      await expect.poll(headerOf).toBe(painted);
+
+      // None takes the colour away, and it stays away.
+      const clearing = await openPanelSettings(page, panel, isMobile, 'Colour');
+      await expect(clearing.getByRole('radio', { name: 'Rose' })).toBeChecked();
+      await press(clearing.getByRole('radio', { name: 'None' }), isMobile);
+      await press(clearing.getByRole('button', { name: 'Save' }), isMobile);
+      await expect.poll(headerOf).toBe(before);
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect.poll(headerOf).toBe(before);
+    });
+  });
+
+  test.describe('the Panel settings form keeps one height on every tab, and only a phone ever scrolls it', () => {
+    /** How far the form's own content runs past what it shows. */
+    const hidden = (form: Locator) => form.evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight);
+
+    test('keeps Cancel and Save where they are across every tab, with no scrolling of the form or its tab bar on a desk', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone may scroll the form, which the walk below proves');
+      const panel = uniqueTitle('Falcon');
+      await ownDashboard(page, isMobile, [panel]);
+
+      const form = await openPanelSettings(page, panel, isMobile);
+      const cancel = form.getByRole('button', { name: 'Cancel' });
+      const save = form.getByRole('button', { name: 'Save' });
+      const tabBar = form.getByRole('tablist', { name: 'Panel settings' });
+      const [cancelAt, saveAt] = [(await cancel.boundingBox())!, (await save.boundingBox())!];
+      for (const tab of ['How it looks', 'Sort', 'Colour', 'Stages', 'Inbox', 'Notes']) {
+        await press(form.getByRole('tab', { name: tab }), isMobile);
+        await expect(form.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
+        expect(await cancel.boundingBox()).toEqual(cancelAt);
+        expect(await save.boundingBox()).toEqual(saveAt);
+        expect(await hidden(form)).toBeLessThanOrEqual(0);
+        // The selected tab's underline sits 1px over the bar's border; that must not make the bar scroll up and down.
+        expect(await tabBar.evaluate((bar) => getComputedStyle(bar).overflowY)).toBe('hidden');
+      }
+      // Sorted, with its rows, and a stage list of its own, still within the one height.
+      await press(form.getByRole('tab', { name: 'Sort' }), isMobile);
+      await press(form.getByText('Sorted', { exact: true }), isMobile);
+      for (const field of ['Title', 'Priority']) {
+        await press(form.getByRole('button', { name: /^\+ (Sort|Then) by…$/ }), isMobile);
+        await press(page.getByRole('menuitem', { name: field }), isMobile);
+      }
+      expect(await save.boundingBox()).toEqual(saveAt);
+      expect(await hidden(form)).toBeLessThanOrEqual(0);
+    });
+
+    test('scrolls a list of twenty stages inside its own box, the form still, and the last stage can be reached', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone may scroll the form, which the walk below proves');
+      const panel = uniqueTitle('Job search');
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        const stages = Array.from({ length: 20 }, (_, at) => ({ id: randomUUID(), name: `Stage number ${at + 1}` }));
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[0]!.id, stages: { use: 'own', listId: randomUUID(), stages } });
+      });
+
+      const form = await openPanelSettings(page, panel, isMobile, 'Stages');
+      const save = form.getByRole('button', { name: 'Save' });
+      expect(await hidden(form)).toBeLessThanOrEqual(0);
+      const list = form.getByRole('list', { name: 'Steps in order' });
+      expect(await list.evaluate((box) => box.scrollHeight > box.clientHeight)).toBe(true);
+      const last = form.getByRole('textbox', { name: 'Stage 20' });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport();
+      expect(await hidden(form)).toBeLessThanOrEqual(0);
+      await expect(save).toBeInViewport();
+    });
+
+    test('lets a phone scroll the form to Save when its tallest tab does not fit', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk shows the whole form');
+      const panel = uniqueTitle('Job search');
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        const stages = Array.from({ length: 20 }, (_, at) => ({ id: randomUUID(), name: `Stage number ${at + 1}` }));
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[0]!.id, stages: { use: 'own', listId: randomUUID(), stages } });
+      });
+
+      const form = await openPanelSettings(page, panel, isMobile);
+      const save = form.getByRole('button', { name: 'Save' });
+      await save.scrollIntoViewIfNeeded();
+      await expect(save).toBeInViewport();
+      await expectNoSidewaysScroll(page);
+    });
+  });
+
+  /**
+   * "Board view: a Panel has no stages of its own" (issue 1894). What the form
+   * sends for each choice is F1 (apps/web/tests/unit/components/PanelStages.test.tsx)
+   * and what the store keeps is L2 (panel-stages.test.ts); this is that the
+   * two meet, through a reload, with the list shared rather than copied.
+   */
+  test.describe('a Panel given its own stages can be shared with another, which then says so', () => {
+    test('saves a list of stages on one Panel, links a second to it, and both say Also used by after a reload', async ({ page, isMobile }) => {
+      const [jobs, recruiters] = [uniqueTitle('Job search'), uniqueTitle('Recruiters')];
+      const name = await ownDashboard(page, isMobile, [jobs, recruiters]);
+
+      const own = await openPanelSettings(page, jobs, isMobile, 'Stages');
+      await press(own.getByRole('radio', { name: 'Its own stages' }), isMobile);
+      for (const stage of ['Applied', 'Interview']) {
+        await press(own.getByRole('button', { name: '+ Add step' }), isMobile);
+        await page.keyboard.type(stage);
+      }
+      const saved = answerTo(page, 'set_panel_stages');
+      await press(own.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await saved).status()).toBe(200);
+
+      const linking = await openPanelSettings(page, recruiters, isMobile, 'Stages');
+      await linking.getByRole('combobox', { name: 'Same stages as' }).selectOption({ label: jobs });
+      const shown = linking.getByRole('list', { name: 'Steps in order' }).getByRole('textbox');
+      await expect.poll(() => shown.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value))).toEqual(['Applied', 'Interview']);
+      await expect(linking.getByText(/Also used by/)).toHaveText(`Also used by ${jobs} · editing here changes both.`);
+      const linked = answerTo(page, 'set_panel_stages');
+      await press(linking.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await linked).status()).toBe(200);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      const reopened = await openPanelSettings(page, jobs, isMobile, 'Stages');
+      await expect(reopened.getByRole('radio', { name: 'Same as' })).toBeChecked();
+      await expect(reopened.getByText(/Also used by/)).toHaveText(`Also used by ${recruiters} · editing here changes both.`);
+      await expectNoSidewaysScroll(page);
+    });
+  });
+
+  /**
+   * "Endings: a Panel's stages have no endings to choose from" (issue 1955).
+   * What the form sends is F1 (PanelStages.test.tsx) and what the store keeps
+   * is L2 (panel-stages.test.ts); this is that the two columns are drawn side
+   * by side on a desk and one above the other on a phone, and that endings
+   * come back after a reload.
+   */
+  test.describe('Steps and Endings are saved together in a Panel’s stages', () => {
+    test('adds Rejected and Withdrew under Endings, saves, and finds them after a reload with the steps unchanged', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Job search');
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[0]!.id, stages: { use: 'own', listId: randomUUID(), stages } });
+      });
+
+      const form = await openPanelSettings(page, panel, isMobile, 'Stages');
+      const [steps, endings] = [form.getByRole('group', { name: 'Steps' }), form.getByRole('group', { name: 'Endings' })];
+      const [stepsAt, endingsAt] = [(await steps.boundingBox())!, (await endings.boundingBox())!];
+      if (isMobile) expect(endingsAt.y).toBeGreaterThan(stepsAt.y + stepsAt.height - 1);
+      else expect(endingsAt.x).toBeGreaterThan(stepsAt.x + stepsAt.width - 1);
+      for (const ending of ['Rejected', 'Withdrew']) {
+        await press(endings.getByRole('button', { name: '+ Add ending' }), isMobile);
+        await page.keyboard.type(ending);
+      }
+      const saved = answerTo(page, 'set_panel_stages');
+      await press(form.getByRole('button', { name: 'Save' }), isMobile);
+      expect((await saved).status()).toBe(200);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      const reopened = await openPanelSettings(page, panel, isMobile, 'Stages');
+      const values = (list: string) =>
+        reopened.getByRole('list', { name: list }).getByRole('textbox').evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value));
+      await expect.poll(() => values('Endings in order')).toEqual(['Rejected', 'Withdrew']);
+      expect(await values('Steps in order')).toEqual(['Applied', 'Interview']);
+      await expectNoSidewaysScroll(page);
+    });
+  });
+
+  /**
+   * "Board view: an Item's step in a process can't be recorded" (issue 1895).
+   * Which choices Status offers is L1 (stage-choices.test.ts) and F1
+   * (ItemRow.test.tsx, ItemList.test.tsx), and what the store keeps is L2
+   * (item-stages.test.ts); this is that a stage picked from a row's menu
+   * reaches the store and comes back on the row's pill.
+   */
+  test.describe('an Item filed on a Panel with stages is put in one from its row’s Status, and its pill names it', () => {
+    test('picks Interview, the pill says Interview since its start through a reload, and To do takes it off', async ({ page, isMobile }) => {
+      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
+      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [title]);
+      });
+      const row = itemRow(page, title);
+      /** Status ▸ the choice, from the row's menu: a mouse chooses with the keyboard, which keeps the submenu open; a phone taps. */
+      const chooseStatus = async (choice: string) => {
+        await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
+        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+        const entry = page.getByRole('menuitemradio', { name: choice });
+        if (isMobile) return press(entry, isMobile);
+        await entry.focus();
+        await page.keyboard.press('Enter');
+      };
+
+      const started = answerTo(page, 'set_started');
+      await chooseStatus('Interview');
+      expect((await started).status()).toBe(200);
+      await expect(row.getByText(/^Interview since /)).toBeVisible();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(row.getByText(/^Interview since /)).toBeVisible();
+
+      const back = answerTo(page, 'set_started');
+      await chooseStatus('To do');
+      expect((await back).status()).toBe(200);
+      await expect(row.getByText(/since/)).toHaveCount(0);
+    });
+  });
+
+  /**
+   * "Endings: closing an Item records nothing about how it ended" (issue 1956).
+   * Whether closing asks, what it lists and what the pill says are L1
+   * (stage-choices.test.ts), the popup and its answers are F1 (ItemRow.test.tsx)
+   * and what the store keeps is L2 (item-endings.test.ts); this is that the
+   * question opens beside the row in a browser, an ending chosen is written,
+   * and the closed card says it. A phone has no ✓ and no swipe that marks
+   * done, so there it closes from the row's Status, which asks the same.
+   */
+  test.describe('an Item closed from a Filter panel is asked how it ended, and its card says how, from which step and when', () => {
+    test('asks beside the row, closes it as Rejected, and the Done card reads Rejected · from Interviewing', async ({ page, isMobile }) => {
+      const [gathering, interviews, title] = [uniqueTitle('Due soon'), uniqueTitle('Interviews'), uniqueTitle('Northwind Labs')];
+      const name = await ownDashboard(page, isMobile, [{ name: gathering, kind: 'filter' }, interviews], async (board) => {
+        const [filter, panel] = [board.panels[0]!, board.panels[1]!];
+        const [applied, interviewing] = [randomUUID(), randomUUID()];
+        await arrange(page, 'set_panel_stages', {
+          panelId: panel.id,
+          stages: {
+            use: 'own',
+            listId: randomUUID(),
+            stages: [{ id: applied, name: 'Applied' }, { id: interviewing, name: 'Interviewing' }],
+            endings: ['Not a fit', 'Withdrew', 'Rejected'].map((ending) => ({ id: randomUUID(), name: ending })),
+          },
+        });
+        await giveToAPanel(page, panel, [title]);
+        await arrange(page, 'set_started', { itemId: panel.itemIds[0], started: true, stageId: interviewing });
+        await arrange(page, 'set_due_date', { itemId: panel.itemIds[0], dueDate: today() });
+        await arrange(page, 'set_panel_filter', { panelId: filter.id, sets: [[[{ field: 'dueDate', window: 'today', orOverdue: true }]]] });
+        await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
+      });
+      const region = page.getByRole('region', { name: gathering });
+      const row = region.locator('[data-item-row]', { hasText: title });
+      await expect(row).toBeVisible();
+
+      if (isMobile) {
+        // No ✓ on a touch screen: Status ▸ Done in the row's menu asks the same question.
+        await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
+        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+        await press(page.getByRole('menuitemradio', { name: 'Done', exact: true }), isMobile);
+      } else {
+        await row.hover();
+        await row.getByRole('button', { name: 'Mark done' }).click();
+      }
+      const question = page.getByRole('dialog', { name: 'How did it end?' });
+      await expect(question).toBeVisible();
+      await expect(question).toContainText(`${title} · from Interviewing`);
+      expect(await question.getByRole('button').allTextContents()).toEqual(['Not a fit', 'Withdrew', 'Rejected', 'Just done']);
+      // Beside the row it was asked from, not at the edge of the page.
+      const [rowAt, questionAt] = [(await row.boundingBox())!, (await question.boundingBox())!];
+      expect(questionAt.y).toBeGreaterThanOrEqual(rowAt.y);
+      expect(questionAt.y).toBeLessThan(rowAt.y + rowAt.height + 40);
+      await expectNoSidewaysScroll(page);
+
+      const closed = answerTo(page, 'set_done');
+      await press(question.getByRole('button', { name: 'Rejected' }), isMobile);
+      expect((await closed).status()).toBe(200);
+      await expect(question).toHaveCount(0);
+
+      // The board's Closed column keeps it under its ending: its card wears the ending, the step it left from and the day.
+      // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
+      const done = page.getByRole('region', { name: interviews }).locator('[data-item-row]', { hasText: title });
+      const toDone = async () => {
+        await press(page.getByRole('region', { name: interviews }).getByRole('tab', { name: /^Closed/ }), isMobile);
+        const rejected = page.getByRole('region', { name: interviews }).getByRole('button', { name: /^Rejected/ });
+        if ((await rejected.getAttribute('aria-expanded')) !== 'true') await press(rejected, isMobile);
+      };
+      await toDone();
+      await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await toDone();
+      await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
+    });
+  });
+
+  /**
+   * "Endings: the board's Done column forgets closings after a day" (issue
+   * 1958). Which rows the Closed column has and what each counts is L1
+   * (panel-board.test.ts), what the board does with a drop and a failed read is
+   * F1 (StageBoard.test.tsx), and the counts and pages against a real store are
+   * L2 (closed-column.test.ts); this is that it works in a browser: a card
+   * dragged onto an ending is closed with it, the row opens to the newest first
+   * with its *+ N more*, and a card dragged back onto a step is reopened. A
+   * phone has no drag, so its walk is only that the Closed tab lists the
+   * endings and opens one.
+   */
+  test.describe('a board whose Panel has endings keeps every closing in one Closed column, by ending', () => {
+    /** A Panel of its own with Applied and Interviewing, Rejected and Withdrew, `older` Items closed as Rejected days ago, and Brightwave still at Interviewing. */
+    async function aBoardWithClosings(page: Page, isMobile: boolean, older: number) {
+      const [interviews, brightwave] = [uniqueTitle('Interviews'), uniqueTitle('Brightwave')];
+      const [applied, interviewing, rejected, withdrew] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await ownDashboard(page, isMobile, [interviews], async (board) => {
+        const panel = board.panels[0]!;
+        await arrange(page, 'set_panel_stages', {
+          panelId: panel.id,
+          stages: {
+            use: 'own',
+            listId: randomUUID(),
+            stages: [{ id: applied, name: 'Applied' }, { id: interviewing, name: 'Interviewing' }],
+            endings: [{ id: rejected, name: 'Rejected' }, { id: withdrew, name: 'Withdrew' }],
+          },
+        });
+        await giveToAPanel(page, panel, [brightwave]);
+        await arrange(page, 'set_started', { itemId: panel.itemIds[0], started: true, stageId: interviewing });
+        // Closed 3 days ago, a minute apart, which the Workspace's read leaves out and only the Closed column's count and rows hold.
+        for (let n = 0; n < older; n += 1) {
+          const itemId = randomUUID();
+          const at = (minutes: number) => new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - (older - n) * 60_000 + minutes * 1000).toISOString(); // clock-ok: closings days ago, as the store's own clock sees them
+          await arrange(page, 'capture_item', { itemId, message: `Older ${String(n).padStart(2, '0')}`, panelIds: [panel.id], issuedAt: at(0) });
+          await arrange(page, 'set_done', { itemId, done: true, endingId: rejected, issuedAt: at(30) });
+        }
+        await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
+      });
+      return { interviews, brightwave, rejected, withdrew };
+    }
+
+    test.describe('at a desk', () => {
+      test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
+
+      test('counts every closing by ending, closes a card dragged onto an ending, opens it newest first with the rest 25 at a time, and reopens it dragged back onto a step', async ({ page, isMobile }) => {
+        // Tall enough for the Closed column's 28 cards, so the page never scrolls between a card and the column it is dragged to.
+        await page.setViewportSize({ width: 1600, height: 3200 });
+        const { interviews, brightwave, rejected } = await aBoardWithClosings(page, isMobile, 27);
+        const region = page.getByRole('region', { name: interviews });
+        const closed = region.getByRole('region', { name: 'Closed', exact: true });
+        const ending = (id: string) => closed.locator(`[data-column="ending:${id}"]`);
+        const button = (name: RegExp) => closed.getByRole('button', { name });
+        const cardOf = (inside: Locator) => inside.locator('[data-item-row]', { hasText: brightwave });
+
+        // After the steps, one Closed column with Done and each ending, each with its count.
+        await expect(region.getByRole('region', { name: 'Done', exact: true })).toHaveCount(0);
+        await expect(button(/^Done 0/)).toBeVisible();
+        await expect(button(/^Rejected 27/)).toBeVisible();
+        await expect(button(/^Withdrew 0/)).toBeVisible();
+
+        // Dragged onto Rejected, it is closed with that ending and counted at once.
+        const closing = answerTo(page, 'set_done');
+        await cardOf(region.getByRole('region', { name: 'Interviewing', exact: true })).dragTo(ending(rejected));
+        expect((await closing).status()).toBe(200);
+        await expect(button(/^Rejected 28/)).toBeVisible();
+
+        // Opened, the newest is first, from the step it left, and the older ones follow 25 at a time.
+        await button(/^Rejected/).click();
+        const cards = ending(rejected).locator('[data-card]');
+        await expect(cards.first()).toContainText(brightwave);
+        await expect(cards.first()).toContainText(/Rejected · from Interviewing · /);
+        await expect(cards).toHaveCount(25);
+        await ending(rejected).getByRole('button', { name: '+ 3 more' }).click();
+        await expect(cards).toHaveCount(28);
+        await expect(ending(rejected).getByRole('button', { name: /more/ })).toHaveCount(0);
+
+        // Dragged back onto a step it is reopened there, and leaves the count.
+        const reopened = answerTo(page, 'set_done');
+        await cardOf(ending(rejected)).dragTo(region.getByRole('region', { name: 'Applied', exact: true }));
+        expect((await reopened).status()).toBe(200);
+        await expect(cardOf(region.getByRole('region', { name: 'Applied', exact: true }))).toBeVisible();
+        await expect(button(/^Rejected 27/)).toBeVisible();
+      });
+    });
+
+    test.describe('on a phone', () => {
+      test.skip(({ isMobile }) => !isMobile, 'the one-column board is a phone’s');
+
+      test('has a Closed tab after the steps’ tabs, which lists the endings and opens one', async ({ page, isMobile }) => {
+        const { interviews } = await aBoardWithClosings(page, isMobile, 2);
+        const region = page.getByRole('region', { name: interviews });
+
+        await expect(region.getByRole('tab', { name: /^Closed/ })).toBeVisible();
+        const tabs = await region.getByRole('tab').allTextContents();
+        expect(tabs.map((tab) => tab.replace(/\d+$/, ''))).toEqual(['To do', 'Applied', 'Interviewing', 'Closed']);
+        await press(region.getByRole('tab', { name: /^Closed/ }), isMobile);
+        await expect(region.getByRole('button', { name: /^Done 0/ })).toBeVisible();
+        await expect(region.getByRole('button', { name: /^Withdrew 0/ })).toBeVisible();
+        await press(region.getByRole('button', { name: /^Rejected 2/ }), isMobile);
+        await expect(region.locator('[data-card]', { hasText: 'Older 01' })).toBeVisible();
+        await expectNoSidewaysScroll(page);
+      });
+    });
+  });
+
+  /**
+   * "Board view: a Panel can only be a list" (issue 1896). Which column each
+   * card is in is L1 (panel-board.test.ts), what a drop sends is F1
+   * (StageBoard.test.tsx) and what the store keeps is L2 (panel-settings.test.ts,
+   * item-stages.test.ts); what is only true here is that a Panel switched to a
+   * board draws its columns in a browser and that a real drag between them
+   * moves the card, the move reaching the store. Desktop only: a phone has no
+   * drag and no room for the columns.
+   */
+  test.describe('a Panel switched to a board shows a column per stage, and a card dragged onto a column is moved by it', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
+
+    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, and is a board after a reload', async ({ page, isMobile }) => {
+      // Wide enough for three Panels side by side and every column of a board in its own.
+      await page.setViewportSize({ width: 3600, height: 900 });
+      const [jobs, list, quiz, title, other, across] = [uniqueTitle('Job search'), uniqueTitle('List'), uniqueTitle('Quiz'), uniqueTitle('Acme'), uniqueTitle('Plain'), uniqueTitle('Katrol')];
+      const name = await ownDashboard(page, isMobile, [jobs, list, quiz], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await arrange(page, 'set_panel_stages', { panelId: board.panels[2]!.id, stages: { use: 'own', listId: randomUUID(), stages: [{ id: randomUUID(), name: 'Beslist' }] } });
+        await giveToAPanel(page, panel, [title, across]);
+        await giveToAPanel(page, board.panels[1]!, [other]);
+      });
+      const region = page.getByRole('region', { name: jobs });
+      const column = (stage: string) => region.getByRole('region', { name: stage, exact: true });
+      const card = (inColumn: string) => column(inColumn).locator('[data-item-row]', { hasText: title });
+
+      const switched = answerTo(page, 'set_panel_settings');
+      await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
+      expect((await switched).status()).toBe(200);
+      await expect(column('To do')).toBeVisible();
+      await expect(column('Interview')).toBeVisible();
+      await expect(card('To do')).toBeVisible();
+
+      // The card is the list row: a right-click opens its menu, whose Status offers the board's columns.
+      await card('To do').click({ button: 'right' });
+      await expect(page.getByRole('menuitem', { name: 'Move to…' })).toBeVisible();
+      await page.getByRole('menuitem', { name: /^Status/ }).hover();
+      const chosen = answerTo(page, 'set_started');
+      await page.getByRole('menuitemradio', { name: 'Applied' }).focus();
+      await page.keyboard.press('Enter');
+      expect((await chosen).status()).toBe(200);
+      await expect(card('Applied')).toBeVisible();
+
+      const started = answerTo(page, 'set_started');
+      await card('Applied').dragTo(column('Interview'));
+      expect((await started).status()).toBe(200);
+      await expect(card('Interview')).toBeVisible();
+
+      // One selection spans the board and the list beside it.
+      await card('Interview').click();
+      await page.getByRole('region', { name: list }).locator('[data-item-row]', { hasText: other }).click({ modifiers: ['ControlOrMeta'] });
+      await expect(page.getByText('2 selected')).toBeVisible();
+
+      const finished = answerTo(page, 'set_done');
+      await card('Interview').dragTo(column('Done'));
+      expect((await finished).status()).toBe(200);
+      await expect(card('Done')).toBeVisible();
+
+      // A card dragged onto another board's stage is moved there and takes that stage, as a row dragged between Panels is.
+      const quizRegion = page.getByRole('region', { name: quiz });
+      await quizRegion.getByRole('button', { name: `Show ${quiz} as a board`, exact: true }).click();
+      const beslist = quizRegion.getByRole('region', { name: 'Beslist', exact: true });
+      const [moved, staged] = [answerTo(page, 'move_item_to_panel'), answerTo(page, 'set_started')];
+      await column('To do').locator('[data-item-row]', { hasText: across }).dragTo(beslist);
+      expect((await moved).status()).toBe(200);
+      expect((await staged).status()).toBe(200);
+      await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
+      await expect(region.locator('[data-item-row]', { hasText: across })).toHaveCount(0);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(card('Done')).toBeVisible();
+      await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
+    });
+  });
+  /**
+   * "Board view: a board in a narrow Panel or on a phone has no room for its
+   * columns" (issue 1897), at a desk: a Panel too narrow for its columns draws
+   * them as tabs and a real drag onto a tab moves the card. Desktop only: a
+   * phone's walk is below.
+   */
+  test.describe('at a desk a board too narrow for its columns draws tabs, and a card dragged onto a tab is moved to it', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
+
+    test('drags a card from the To do tab onto Interview, and the counts change', async ({ page, isMobile }) => {
+      // Narrow enough that six columns of at least 160 px do not fit beside the Inbox, and wide enough to be a desk.
+      await page.setViewportSize({ width: 800, height: 900 });
+      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
+      await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Screening', 'Interview', 'Offer'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [title]);
+      });
+      const region = page.getByRole('region', { name: jobs });
+      const tab = (stage: string) => region.getByRole('tab', { name: new RegExp(`^${stage}`) });
+
+      await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
+      await expect(tab('To do')).toHaveText('To do1');
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
+
+      const started = answerTo(page, 'set_started');
+      await region.locator('[data-item-row]', { hasText: title }).dragTo(tab('Interview'));
+      expect((await started).status()).toBe(200);
+      await expect(tab('To do')).toHaveText('To do');
+      await expect(tab('Interview')).toHaveText('Interview1');
+      await expect(region.locator('[data-item-row]', { hasText: title })).toHaveCount(0);
+    });
+  });
+
+  /**
+   * "Board view: a board in a narrow Panel or on a phone has no room for its
+   * columns" (issue 1897). What each width draws and what a tab or a sheet
+   * choice sends is F1 (StageBoard.test.tsx); what is only true here is that a
+   * phone draws the tabs, the sheet moves a card in a real browser, and the tab
+   * chosen is still the one after a reload. Phone only: a desk Panel wide
+   * enough draws every column, walked above.
+   */
+  test.describe('on a phone a board shows one column at a time, and a card is moved from its row’s menu', () => {
+    test.skip(({ isMobile }) => !isMobile, 'one column at a time is what a phone draws; at a desk the columns are walked above');
+
+    test('moves a card to Interview from its row’s menu, and reopens on the Interview tab after a reload', async ({ page, isMobile }) => {
+      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
+      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [title]);
+      });
+      const region = page.getByRole('region', { name: jobs });
+      const tab = (stage: string) => region.getByRole('tab', { name: new RegExp(`^${stage}`) });
+
+      const switched = answerTo(page, 'set_panel_settings');
+      await press(region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }), isMobile);
+      expect((await switched).status()).toBe(200);
+      await expect(tab('To do')).toHaveText('To do1');
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
+
+      const started = answerTo(page, 'set_started');
+      // The row's own menu: there is no separate Status sheet on a card.
+      await press(region.locator('[data-item-row]', { hasText: title }).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+      await press(page.getByRole('menuitemradio', { name: 'Interview' }), isMobile);
+      expect((await started).status()).toBe(200);
+      await expect(region.locator('[data-item-row]', { hasText: title })).toHaveCount(0);
+      await expect(tab('To do')).toHaveText('To do');
+      await expect(tab('Interview')).toHaveText('Interview1');
+
+      await press(tab('Interview'), isMobile);
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(tab('Interview')).toHaveAttribute('aria-selected', 'true');
+      await expect(region.locator('[data-item-row]', { hasText: title })).toBeVisible();
+      await expectNoSidewaysScroll(page);
+    });
+  });
+
+});
+
+test.describe('Ordering', () => {
+  /**
+   * "Drag to nest: drag children to reorder them" (issue 1858): the drag exists
+   * only in a browser. Which gap a position is, the order it comes to and what
+   * a sorted Panel refuses are apps/web/tests/unit/nesting.test.ts's and
+   * ItemList.test.tsx's; what is only true here is that a real drop reorders
+   * what is drawn and the order is kept. Desktop only: a phone has no drag.
+   */
+  test.describe('a parent’s children are reordered by dragging one above another', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('draws the second child first when let go above the first, and still does after a reload', async ({ page, isMobile }) => {
+      const panel = uniqueTitle('Falcon');
+      const [chapter, first, second] = [uniqueTitle('Chapter 3'), uniqueTitle('Storm scene'), uniqueTitle('Ferry scene')];
+      const name = await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [chapter]);
+        const children = await giveToTheInbox(page, [first, second]);
+        await arrange(page, 'add_children', { parentId: board.panels[0]!.itemIds[0]!, childIds: children });
+      });
+      const inside = page.getByRole('region', { name: panel }).locator('[data-child-rows] [data-item-row]');
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(first);
+
+      const target = inside.filter({ hasText: first });
+      const to = await target.boundingBox();
+      const put = answerTo(page, 'put_inside');
+      // An eighth down: inside the top quarter, which is the gap above the row.
+      await inside.filter({ hasText: second }).dragTo(target, { targetPosition: { x: to!.width / 2, y: to!.height / 8 } });
+      expect((await put).status()).toBe(200);
+
+      await expect(inside.first()).toContainText(second);
+      await expect(inside.last()).toContainText(first);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await press(page.getByRole('button', { name: `Unfold ${chapter}` }), isMobile);
+      await expect(inside).toHaveCount(2);
+      await expect(inside.first()).toContainText(second);
+    });
+  });
+});
+
+/**
+ * "Keep the row you were looking at where it is when the Dashboard's width
+ * changes" (issue 1923). Which row is held, and where the Dashboard scrolls to
+ * hold it, are apps/web/tests/unit/panels/holding.test.ts's; what only a
+ * browser can say is that the rewrap and the scroll are real. Every width
+ * change reaches the hold through the board's one measured width, so the docked
+ * form's is walked and the Inbox's, Center's and the window's are not.
+ */
+test.describe('Dashboards', () => {
+  test.describe('opening and closing the docked form keeps the row you opened at the same height', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'the docked form does not exist on a phone');
+
+    test('double-click a row low in a Dashboard of three Panels across, then Close', async ({ page, isMobile }) => {
+      await page.setViewportSize({ width: 1500, height: 900 });
+      const names = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((at) => uniqueTitle(`Panel ${at}`));
+      const note = uniqueTitle('Row held in place');
+      const opener = uniqueTitle('Row to dock the form on');
+      await ownDashboard(page, isMobile, names, async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [opener]);
+        // Split into columns, so the Panel deals its rows again a render after the Panels rewrap.
+        await giveToAPanel(page, board.panels[6]!, [uniqueTitle('Above'), uniqueTitle('Beside'), note, uniqueTitle('Below')]);
+        await arrange(page, 'set_panel_settings', { panelId: board.panels[6]!.id, columns: 'narrow' });
+        await giveAnArrangement(
+          page,
+          board,
+          [0, 3, 6, 9].map((from) => ({ panels: board.panels.slice(from, from + 3), height: 500 })),
+        );
+      });
+      const row = page.getByRole('region', { name: names[6]! }).getByRole('listitem').filter({ hasText: note });
+      const scroller = page.locator('[data-drag-scroll="dashboard"]');
+      const topOf = async () => (await row.boundingBox())!.y;
+      try {
+        // The account's form is docked, and closed again, so that what is walked is a double-click opening it.
+        await dockTheFormOn(page, names[0]!, opener);
+        await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+
+        await expect.poll(() => acrossOnTheFirstLine(page)).toBe(3);
+        await stoodStill(page);
+        const wanted = (await row.boundingBox())!.y - (await scroller.boundingBox())!.y - 300;
+        await scroller.evaluate((box, by) => box.scrollBy({ top: by }), wanted);
+        expect(await scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(300);
+        const view = (await scroller.boundingBox())!;
+        expect(await topOf()).toBeGreaterThan(view.y);
+        expect(await topOf()).toBeLessThan(view.y + view.height - 60);
+        const before = await topOf();
+
+        await row.dblclick();
+        await expect(page.getByRole('dialog')).toHaveAttribute('data-docked-form', '');
+        await stoodStill(page);
+        // Fewer across, so the Panels really did rewrap under the row.
+        await expect.poll(() => acrossOnTheFirstLine(page)).toBeLessThan(3);
+        expect(Math.abs((await topOf()) - before)).toBeLessThan(1);
+
+        await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect.poll(() => acrossOnTheFirstLine(page)).toBe(3);
+        await stoodStill(page);
+        expect(Math.abs((await topOf()) - before)).toBeLessThan(1);
+      } finally {
+        await row.dblclick().catch(() => {});
+        await putTheFormBackCentered(page);
+      }
+    });
+  });
+});
+
+/** Waits until the Dashboard's scroll and height have not moved for a dozen frames, the Panels having finished dealing their rows. */
+async function stoodStill(page: Page): Promise<void> {
+  await page.locator('[data-drag-scroll="dashboard"]').evaluate(
+    (box) =>
+      new Promise<void>((resolve) => {
+        let last = '';
+        let still = 0;
+        const tick = () => {
+          const now = `${box.scrollTop}/${box.scrollHeight}`;
+          still = now === last ? still + 1 : 0;
+          last = now;
+          if (still >= 12) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
 }

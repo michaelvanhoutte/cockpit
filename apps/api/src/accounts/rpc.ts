@@ -4,6 +4,7 @@ import type {
   CommandPayload,
   CommandResult,
   ConnectionHistory,
+  ClosedItems,
   FinishedItems,
   MostUsedPanel,
   Item,
@@ -16,9 +17,9 @@ import type {
   Workspace,
   RememberedSentenceList,
 } from '@cockpit/shared';
-import type { AccountSnapshot, Answer } from './answer.js';
+import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
 import type { AccountBackup, ForeignRow } from './backup.js';
-import type { ClaudeProposalContext, SendToOfferOn, UnfiledCandidate } from './repo.js';
+import type { ClaudeProposalContext, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
@@ -70,6 +71,14 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   snapshot(accountName: string, workspaceId: string): Awaitable<Answer<AccountSnapshot>>;
   /** One Workspace's finished Items with their filings and files, `missing` for no such Workspace ("Fetch a Workspace's finished Items the first time All items opens", issue 1434). */
   finishedItems(accountName: string, workspaceId: string): Awaitable<Answer<FinishedItems>>;
+  /** One page of what a Panel has closed with one ending, `missing` for no such Workspace or Panel in it ("Endings: the board's Done column forgets closings after a day", issue 1958). */
+  closedItems(
+    accountName: string,
+    workspaceId: string,
+    panelId: string,
+    endingId: string | null,
+    after: { completedAt: string; id: string } | null,
+  ): Awaitable<Answer<ClosedItems>>;
   /** The Panels Items landed on this week, with their 24-hour and 7-day counts ("Capture: offer today's and this week's most-used Panels…", issue 1743). */
   mostUsedPanels(accountName: string): Awaitable<Answer<MostUsedPanel[]>>;
   /** Every live Workspace with its Dashboards, Panels and Layouts, for the list of Panels an app allowed to read is shown (issue 1445). */
@@ -86,6 +95,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * filters on the account - is the ordinary case and not a failure to report.
    */
   item(accountName: string, itemId: string): Awaitable<Answer<Item | null>>;
+  /** The title of the Item this one was merged into, null where it was not merged away ("Brainstorming: related loose notes can't be brought together", issue 1826). */
+  mergedInto(accountName: string, itemId: string): Awaitable<Answer<string | null>>;
   /**
    * One attachment by its id, with the R2 key its bytes are stored under -
    * what the download route reads ("Attach a file to an item", issue 441).
@@ -102,12 +113,14 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * item", issue 441) - see `store.ts`'s own comment on why.
    */
   attachmentExists(accountName: string, attachmentId: string): Awaitable<Answer<boolean>>;
+  /** The files on one Item, oldest first, by id and name ("MCP changes and deletes: add and remove files in create_item and update_item", issue 1813). */
+  attachmentsOfItem(accountName: string, itemId: string): Awaitable<Answer<{ id: string; filename: string }[]>>;
   /**
    * Every live Panel that takes items and is not flagged Never propose, in one
    * Workspace - what a routing proposal may choose from ("Propose where a
    * captured note belongs, without filing it there", issue 298; "Keep a Panel
    * out of proposals with Never propose", issue 848). Read by the enrichment job and by nothing
-   * else: a browser already has the full snapshot, panels of text included.
+   * else: a browser already has the full snapshot, Filters included.
    */
   panelsThatTakeItems(accountName: string, workspaceId: string): Awaitable<Answer<Panel[]>>;
   /**
@@ -140,6 +153,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * issue 1077). Read by the enrichment job and by nothing else.
    */
   recentCapturedTimeZones(accountName: string): Awaitable<Answer<string[]>>;
+  /** How many days after today ending a wait makes an Item due (issue 1952). Read by a connected app's `update_item` and by nothing else. */
+  replyDays(accountName: string): Awaitable<Answer<number>>;
   /**
    * Whether the Item is on a live Panel already - what the proposal job reads so
    * a note filed at capture is not asked a Panel ("File a note on Panels from
@@ -153,6 +168,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * 1409). Read by the enrichment job and by nothing else.
    */
   givenDueDateOf(accountName: string, itemId: string): Awaitable<Answer<string | null>>;
+  storySources(accountName: string, itemId: string, limit: number): Awaitable<Answer<StorySources | null>>;
+  splitSources(accountName: string, itemId: string): Awaitable<Answer<SplitSources | null>>;
   claudeProposalContext(accountName: string, itemId: string, model: string): Awaitable<Answer<ClaudeProposalContext>>;
   sendToOfferOn(accountName: string, runId: string): Awaitable<Answer<SendToOfferOn | null>>;
   rememberedSentences(accountName: string): Awaitable<Answer<RememberedSentenceList>>;
@@ -332,6 +349,10 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   sentenceCallArrived(kind: 'offer' | 'remember', at: string): Awaitable<'admitted' | 'too-many'>;
   /** A code asked for a source to text, counted against the account's hour (issue 1335). */
   textedCodeAsked(connectorId: string, limit: number, at: string): Awaitable<'admitted' | 'too-many'>;
+  /** The guest account about to call the model: admitted, or refused once the UTC day's calls are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallArrived(at: string): Awaitable<'admitted' | 'refused'>;
+  /** An admitted guest call that failed, given back to the day's count (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallFailed(at: string): Awaitable<'refunded' | 'nothing to give back'>;
   /** One connection's history, newest line first (issue 1140). */
   connectionHistory(
     accountName: string,
@@ -367,6 +388,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     name: N,
     payload: CommandPayload<N>,
   ): Awaitable<Answer<CommandResult>>;
+  /** Several commands run back to back in one call, stopping at the first refused and keeping what applied before it (issue 1811). */
+  applyChanges(accountName: string, changes: readonly ChangeToRun[]): Awaitable<Answer<ChangesApplied>>;
   /**
    * The store as it stands, for a backup.
    *
@@ -449,6 +472,15 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     sourceAccountId: string,
   ): Awaitable<Answer<{ status: CheckedNow; at: string }>>;
   /**
+   * *Check now* on every pulled connection of this Workspace ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835), in
+   * one transaction; each answers as `checkPulledConnectionNow` does. Refused as
+   * not found for the guest and for a Workspace this account does not have.
+   */
+  checkWorkspaceConnectionsNow(
+    accountName: string,
+    workspaceId: string,
+  ): Awaitable<Answer<{ connections: { sourceAccountId: string; status: CheckedNow }[]; at: string }>>;
+  /**
    * The calls a run of one pulled connection's check makes, each naming the
    * run so the store can refuse one that no longer holds its connection
    * (issue 891). `beginPulledRun` is what a delivered check takes the lease
@@ -490,7 +522,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Awaitable<Answer<'dropped' | 'not waited on' | 'disconnected'>>;
+  ): Awaitable<Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }>>;
   /**
    * *Email…* and *Reply…* (issue 1708): the Item In progress under the click's
    * id, then the draft the Worker had the source make recorded, or dropped
@@ -499,7 +531,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    */
   wantDraft(
     accountName: string,
-    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick,
+    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
   ): Awaitable<Answer<DraftWantedAnswer>>;
   recordDraft(
     accountName: string,
@@ -508,7 +540,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Awaitable<Answer<null>>;
+  ): Awaitable<Answer<{ rewriteStoryOf: string[] }>>;
   /** What the Worker needs to list one connection's recent sent mail (issue 1710). */
   listingAsk(accountName: string, workspaceId: string, sourceAccountId: string): Awaitable<Answer<ListingAsk>>;
   /** Every connection of one connector in the account, with what each was granted ("Read pasted Teams links", issue 1755). */

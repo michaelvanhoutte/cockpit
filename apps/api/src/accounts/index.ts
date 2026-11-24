@@ -3,6 +3,7 @@ import type {
   CommandPayload,
   CommandResult,
   ConnectionHistory,
+  ClosedItems,
   FinishedItems,
   MostUsedPanel,
   Item,
@@ -29,9 +30,9 @@ import {
 import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
-import type { AccountSnapshot, Answer } from './answer.js';
-import type { ClaudeProposalContext, SendToOfferOn, UnfiledCandidate } from './repo.js';
-import type { AttachmentForDownload } from '../domain/attachments.js';
+import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
+import type { ClaudeProposalContext, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
@@ -55,6 +56,7 @@ import type { ListingAsk, SentPick } from './sent.js';
 import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { CheckDid, NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
+import type { ItemOnWhiteboards } from '@cockpit/shared/board';
 
 export type { AccountSnapshot } from './answer.js';
 export type { AccountBackup } from './backup.js';
@@ -98,7 +100,15 @@ export class AllowanceSpentError extends Error {
 
 /** Something the change would create is already in the account under that name. */
 export class ConflictInAccountError extends Error {
-  constructor(what: string) {
+  /**
+   * @param onWhiteboards where the collision is Items with cards that a change
+   * would send to the Inbox: each, with its cards ("Brainstorming: give every
+   * Dashboard a whiteboard of its own", issue 1829), sent with the 409.
+   */
+  constructor(
+    what: string,
+    readonly onWhiteboards?: ItemOnWhiteboards[],
+  ) {
     super(what);
     this.name = 'ConflictInAccountError';
   }
@@ -130,6 +140,8 @@ export interface Account {
   snapshot(workspaceId: string): Promise<AccountSnapshot>;
   /** One Workspace's finished Items with their filings and files ("Fetch a Workspace's finished Items the first time All items opens", issue 1434). */
   finishedItems(workspaceId: string): Promise<FinishedItems>;
+  /** One page of what a Panel has closed with one ending ("Endings: the board's Done column forgets closings after a day", issue 1958). */
+  closedItems(workspaceId: string, panelId: string, endingId: string | null, after: { completedAt: string; id: string } | null): Promise<ClosedItems>;
   /** The Panels Items landed on this week, with their 24-hour and 7-day counts ("Capture: offer today's and this week's most-used Panels…", issue 1743). */
   mostUsedPanels(): Promise<MostUsedPanel[]>;
   /** Every live Workspace with its Dashboards, Panels and Layouts - the list of Panels an app allowed to read is shown (issue 1445). */
@@ -144,6 +156,12 @@ export interface Account {
    */
   item(itemId: string): Promise<Item | null>;
   /**
+   * The title of the Item this one was merged into, or null where it was not
+   * merged away: what a dismissed Item is shown as *Merged into …* by
+   * ("Brainstorming: related loose notes can't be brought together", issue 1826).
+   */
+  mergedInto(itemId: string): Promise<string | null>;
+  /**
    * One attachment by its id, with the R2 key its bytes are stored under -
    * what the download route reads ("Attach a file to an item", issue 441).
    * Null where this account holds no such attachment, the same as `item`
@@ -156,6 +174,8 @@ export interface Account {
    * item", issue 441).
    */
   attachmentExists(attachmentId: string): Promise<boolean>;
+  /** The files on one Item, oldest first, by id and name: what `update_item` removes a file by ("MCP changes and deletes: add and remove files in create_item and update_item", issue 1813). */
+  attachmentsOfItem(itemId: string): Promise<{ id: string; filename: string }[]>;
   /**
    * Every live Panel of one Workspace that takes items and is not flagged
    * Never propose - what a routing proposal may choose from ("Propose where a
@@ -192,10 +212,16 @@ export interface Account {
    * capture, on your own calendar", issue 1077).
    */
   recentCapturedTimeZones(): Promise<string[]>;
+  /** How many days after today ending a wait makes an Item due, from Settings › Follow-ups: 1 until chosen (issue 1952). */
+  replyDays(): Promise<number>;
   /** Whether the Item is on a live Panel already, so the proposal job leaves it alone (issue 1101). */
   itemIsFiled(itemId: string): Promise<boolean>;
   /** The due date a pulled connection gave the Item, or null where it gave none (issue 1409). */
   givenDueDateOf(itemId: string): Promise<string | null>;
+  /** What a rewrite of a parent's story is made from, the first `limit` of what it is about; null where it is gone ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827). */
+  storySources(itemId: string, limit: number): Promise<StorySources | null>;
+  /** What a Split is proposed from: the Item's words, Additions and files; null where it is gone ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828). */
+  splitSources(itemId: string): Promise<SplitSources | null>;
   /** Where an Item stands - its Workspace, the Panels it is on, the folders sent to before - for proposing what to do with it (issue 1161). Read by the enrichment job and by nothing else. */
   claudeProposalContext(itemId: string, model: string): Promise<ClaudeProposalContext>;
   /** The send kept under a Run, with what an offer to remember a sentence is made from (issue 1163); null where none was kept. */
@@ -341,7 +367,7 @@ export interface Account {
   sealedCredential(
     sourceAccountId: string,
   ): Promise<{ sealedCredential: string; credentialNonce: string; externalAccountKey: string | null } | null>;
-  /** An app connected to this account calling `create_item` or `report_run`, or reading Panels (issue 1445), under one grant ("Connect Claude to Cockpit, and capture an item from it", issue 599). */
+  /** An app connected to this account calling `create_item`, `report_run`, `update_item`, `delete_item` or `restore_item`, or reading Panels (issue 1445), under one grant ("Connect Claude to Cockpit, and capture an item from it", issue 599). */
   appCaptureArrived(grantId: string, at: string): Promise<'admitted' | 'too-many'>;
   /** An app connected to this account calling `find_items`, counted apart from capture's: 10 a minute and 500 a day per grant (issue 1242). */
   appFindArrived(grantId: string, at: string): Promise<'admitted' | 'too-many-this-minute' | 'too-many-today'>;
@@ -357,6 +383,10 @@ export interface Account {
   sentenceCallArrived(kind: 'offer' | 'remember', at: string): Promise<'admitted' | 'too-many'>;
   /** A code asked for a source to text, counted against the account's hour (issue 1335). */
   textedCodeAsked(connectorId: string, limit: number, at: string): Promise<'admitted' | 'too-many'>;
+  /** The guest account about to call the model: admitted, or refused once the UTC day's 300 are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallArrived(at: string): Promise<'admitted' | 'refused'>;
+  /** An admitted guest call that failed, given back to the day's count (the guest's model calls, `jobs/guest-model-calls.ts`). */
+  guestModelCallFailed(at: string): Promise<'refunded' | 'nothing to give back'>;
   /** One connection of this Workspace's history, newest line first (issue 1140). */
   connectionHistory(workspaceId: string, sourceAccountId: string): Promise<ConnectionHistory>;
   /** A delivery a source pushed to one of this account's connections, filed with its history line (issue 1144). */
@@ -371,6 +401,13 @@ export interface Account {
     payload: CommandPayload<N>,
   ): Promise<CommandResult>;
   /**
+   * Several commands run back to back in one call to the store, each as
+   * `applyChange` runs it, stopping at the first one refused and keeping what
+   * applied before it - a connected app's `update_item` (issue 1811). A refusal
+   * partway is in the answer's `stopped`, not thrown.
+   */
+  applyChanges(changes: readonly ChangeToRun[]): Promise<ChangesApplied>;
+  /**
    * A delivered check of one pulled connection taking its lease, or learning
    * it does nothing ("Check a pulled connector on its cadence through the
    * generic host", issue 891).
@@ -378,6 +415,8 @@ export interface Account {
   beginPulledRun(sourceAccountId: string): Promise<PulledRunBegun>;
   /** *Check now* on one pulled connection of this Workspace - its check made due at once (issue 1143). */
   checkNow(workspaceId: string, sourceAccountId: string): Promise<{ status: CheckedNow; at: string }>;
+  /** *Check now* on every pulled connection of the Workspace ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835). */
+  checkWorkspaceNow(workspaceId: string): Promise<{ connections: { sourceAccountId: string; status: CheckedNow }[]; at: string }>;
   /** What a run that took its lease may do with its connection, until it ends (issue 891). */
   pulledRun(sourceAccountId: string, runId: string): PulledRun;
   /**
@@ -386,9 +425,9 @@ export interface Account {
    * to make the draft, then the draft recorded or dropped, and a credential the
    * source rotated meanwhile saved while the stored one is still the one opened.
    */
-  wantDraft(ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick): Promise<DraftWantedAnswer>;
+  wantDraft(ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick): Promise<DraftWantedAnswer>;
   recordDraft(record: { workspaceId: string; itemId: string; sourceAccountId: string; draft: DraftMade; claudeDigest?: string | null } & DraftClick): Promise<null>;
-  dropDraft(drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick): Promise<null>;
+  dropDraft(drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick): Promise<{ rewriteStoryOf: string[] }>;
   /** What the Worker needs to list one connection's recent sent mail (issue 1710). */
   listingAsk(workspaceId: string, sourceAccountId: string): Promise<ListingAsk>;
   /** Every connection of one connector in the account, oldest first, with what each was granted: the ones a pasted link may be read with ("Read pasted Teams links", issue 1755). */
@@ -427,8 +466,14 @@ export interface PulledRun {
   recordTurn(turn: ConversationTurn, commandId: string): Promise<'recorded' | 'not followed' | 'disconnected'>;
   /** The drafts Email… made that the connection's open Items still wait on (issue 1708). */
   draftsWaiting(): Promise<DraftWaiting[]>;
-  /** A draft found gone unsent, under the caller's derived id: the Item's status put back (issue 1708). */
-  draftGone(draft: { conversationId: string; draftId: string }, commandId: string): Promise<'dropped' | 'not waited on' | 'disconnected'>;
+  /**
+   * A draft found gone unsent, under the caller's derived id: the Item's status put back (issue 1708), or an Item made
+   * for the draft dismissed, which asks for its parents' stories to be written again (issue 1925).
+   */
+  draftGone(
+    draft: { conversationId: string; draftId: string },
+    commandId: string,
+  ): Promise<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }>;
   /** Records an Item's names as the source reported them, filing it by the new ones (issue 1146), and answers what each name did (issue 1197). */
   reportNames(report: NamesReport, forms: NameForms): Promise<{ answer: 'recorded' | 'unknown' | 'disconnected'; named: NamedOn | null }>;
   /** Applies the day the source gives an Item as due, only while its date is still the connection's (issue 1759). */
@@ -480,14 +525,18 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     workspaces: async () => unwrap(await store.workspaces(accountName)),
     snapshot: async (workspaceId) => unwrap(await store.snapshot(accountName, workspaceId)),
     finishedItems: async (workspaceId) => unwrap(await store.finishedItems(accountName, workspaceId)),
+    closedItems: async (workspaceId, panelId, endingId, after) =>
+      unwrap(await store.closedItems(accountName, workspaceId, panelId, endingId, after)),
     mostUsedPanels: async () => unwrap(await store.mostUsedPanels(accountName)),
     panelCatalogue: async () => unwrap(await store.panelCatalogue(accountName)),
     panelReadInputs: async (panelId) => unwrap(await store.panelReadInputs(accountName, panelId)),
     item: async (itemId) => unwrap(await store.item(accountName, itemId)),
+    mergedInto: async (itemId) => unwrap(await store.mergedInto(accountName, itemId)),
     attachmentForDownload: async (attachmentId) =>
       unwrap(await store.attachmentForDownload(accountName, attachmentId)),
     attachmentExists: async (attachmentId) =>
       unwrap(await store.attachmentExists(accountName, attachmentId)),
+    attachmentsOfItem: async (itemId) => unwrap(await store.attachmentsOfItem(accountName, itemId)),
     panelsThatTakeItems: async (workspaceId) =>
       unwrap(await store.panelsThatTakeItems(accountName, workspaceId)),
     placeTree: async (workspaceId) => unwrap(await store.placeTree(accountName, workspaceId)),
@@ -495,8 +544,11 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       unwrap(await store.routingContext(accountName, workspaceId, excludeItemId)),
     textLearningContext: async () => unwrap(await store.textLearningContext(accountName)),
     recentCapturedTimeZones: async () => unwrap(await store.recentCapturedTimeZones(accountName)),
+    replyDays: async () => unwrap(await store.replyDays(accountName)),
     itemIsFiled: async (itemId) => unwrap(await store.itemIsFiled(accountName, itemId)),
     givenDueDateOf: async (itemId) => unwrap(await store.givenDueDateOf(accountName, itemId)),
+    storySources: async (itemId, limit) => unwrap(await store.storySources(accountName, itemId, limit)),
+    splitSources: async (itemId) => unwrap(await store.splitSources(accountName, itemId)),
     claudeProposalContext: async (itemId, model) => unwrap(await store.claudeProposalContext(accountName, itemId, model)),
     sendToOfferOn: async (runId) => unwrap(await store.sendToOfferOn(accountName, runId)),
     rememberedSentences: async () => unwrap(await store.rememberedSentences(accountName)),
@@ -538,6 +590,8 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     transcriptionArrived: async (at) => store.transcriptionArrived(at),
     sentenceCallArrived: async (kind, at) => store.sentenceCallArrived(kind, at),
     textedCodeAsked: async (connectorId, limit, at) => store.textedCodeAsked(connectorId, limit, at),
+    guestModelCallArrived: async (at) => store.guestModelCallArrived(at),
+    guestModelCallFailed: async (at) => store.guestModelCallFailed(at),
     connectionHistory: async (workspaceId, sourceAccountId) =>
       unwrap(await store.connectionHistory(accountName, workspaceId, sourceAccountId)),
     capturePushed: async (sourceAccountId, capture) =>
@@ -548,9 +602,11 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     newestChange: async () => unwrap(await store.newestChange(accountName)),
     changesSince: async (since) => unwrap(await store.changesSince(accountName, since)),
     applyChange: async (name, payload) => unwrap(await store.applyChange(accountName, name, payload)),
+    applyChanges: async (changes) => unwrap(await store.applyChanges(accountName, changes)),
     beginPulledRun: async (sourceAccountId) => unwrap(await store.beginPulledRun(accountName, sourceAccountId)),
     checkNow: async (workspaceId, sourceAccountId) =>
       unwrap(await store.checkPulledConnectionNow(accountName, workspaceId, sourceAccountId)),
+    checkWorkspaceNow: async (workspaceId) => unwrap(await store.checkWorkspaceConnectionsNow(accountName, workspaceId)),
     pulledRun: (sourceAccountId, runId) => ({
       state: async () => unwrap(await store.pulledState(accountName, sourceAccountId, runId)),
       saveState: async (state) => unwrap(await store.savePulledState(accountName, sourceAccountId, runId, state)),
@@ -806,7 +862,7 @@ function unwrap<T>(answer: Answer<T>): T {
     case 'missing':
       throw new NotFoundInAccountError(answer.what);
     case 'conflict':
-      throw new ConflictInAccountError(answer.what);
+      throw new ConflictInAccountError(answer.what, answer.onWhiteboards);
     case 'refused':
       throw new RefusedByAccountError(answer.what);
     case 'not-up-to-date':
@@ -842,6 +898,26 @@ export async function accountOpened(env: Env, accountId: string, who: string): P
     );
     return false;
   }
+}
+
+/**
+ * Puts one file's bytes into the attachments bucket under the Item's key and
+ * answers the size R2 says it stored, which is what `add_attachment` records
+ * ("MCP changes and deletes: add and remove files in create_item and
+ * update_item", issue 1813). Called by the MCP endpoint before its store call,
+ * as the upload route puts its stream before its own: a store call refused
+ * afterwards leaves the object orphaned, the cost the upload route accepts.
+ */
+export async function putAttachment(
+  env: Env,
+  where: { accountName: string; itemId: string; attachmentId: string },
+  bytes: Uint8Array,
+  contentType: string,
+): Promise<number> {
+  const object = await env.ATTACHMENTS.put(attachmentR2Key(where.accountName, where.itemId, where.attachmentId), bytes, {
+    httpMetadata: { contentType },
+  });
+  return object.size;
 }
 
 /**

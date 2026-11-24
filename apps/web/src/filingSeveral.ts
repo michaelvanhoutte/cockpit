@@ -1,5 +1,6 @@
-import { itemLabel, uuidv7, workspaceIsDecided, type Filing, type Item } from '@cockpit/shared';
+import { childIdsOf, itemLabel, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item } from '@cockpit/shared';
 import { refusalFrom, type CommandArgs } from './api/queries';
+import { putCardsBackAfter } from './whiteboardQuestion';
 import {
   allAnswered,
   filedOrderOnPanel,
@@ -10,10 +11,12 @@ import {
   type HowToFileSelected,
 } from './filing';
 import { browserStore } from './lastVisited';
-import { putSeveralBack, takeOffAgain, type Putting, type WasOn } from './puttingBack';
+import { putSeveralBack, putSeveralBackInParents, takeOffAgain, type LeftParent, type Putting, type WasOn } from './puttingBack';
 import { rememberRecentPanel } from './recentPanels';
 import { dashboardOfScope, updateSelection } from './selection';
 import type { Undoable } from './undo';
+// What these send is drawn ahead by it (`ChildrenDrawn`, drawnAhead.ts).
+import './childrenDrawnAhead';
 
 /**
  * Filing everything a selection holds onto one panel, or one more
@@ -44,6 +47,28 @@ export interface FilingSeveral {
   closeAdding: () => void;
   /** Why adding stopped with nothing added, said in that question. */
   setAddingRefusal: (why: string | null) => void;
+}
+
+/**
+ * What each Item takes on landing, sent right after its own move and put back by the same Undo ("Board view: a card
+ * only drags between its own board's columns: drag it as a row onto other Panels and Items, and take rows onto a column", issue 1930): a board column's status or stage. `moved` is that Item's
+ * move, which what it sends waits behind. Null where there is nothing to send.
+ */
+export type AndThen = (item: Item, moved: Promise<unknown>) => Then | null;
+
+/** What an Item took after its move: whether any of it landed, and the way to put what landed back. */
+export interface Then {
+  landed: Promise<boolean>;
+  back: () => Promise<unknown>;
+}
+
+/**
+ * Other Items of the same drop that were changed without being moved (a board's own cards, taking the column), which the one Undo and the one line on the bar cover too: how many, how many landed, and how to put them back.
+ */
+export interface AlsoChanged {
+  count: number;
+  landed: Promise<number>;
+  back: () => Promise<unknown>;
 }
 
 /**
@@ -80,13 +105,23 @@ export async function fileOnto(
   d: FilingSeveral,
   chosen: readonly Item[],
   target: string | null,
-  landing?: { at: number; alsoShow?: boolean; scope?: string },
-): Promise<void> {
-  if (running || chosen.length === 0) return;
+  landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen; also?: AlsoChanged },
+): Promise<boolean> {
+  if (running || chosen.length === 0) return false;
   running = true;
   d.setFiling(true);
   d.setRefusal(null);
-  let handedOver: { answered: Answered<Item>; wasOn: ReadonlyMap<string, WasOn[]>; reordering: boolean } | null = null;
+  let handedOver: {
+    answered: Answered<Item>;
+    wasOn: ReadonlyMap<string, WasOn[]>;
+    reordering: boolean;
+    /** The Items each one was taken out of on its way to the Inbox. */
+    leftParents: ReadonlyMap<string, readonly LeftParent[]>;
+    /** The moves themselves, whose answers say which cards *Take off both* took with them. */
+    sends: readonly Promise<unknown>[];
+    /** What each took on landing, which Undo puts back. */
+    thenBack: ReadonlyMap<string, Then>;
+  } | null = null;
   try {
     // The screen's own copy, with the changes made a moment ago over it, so
     // every order below describes the Panels as they are drawn.
@@ -119,8 +154,9 @@ export async function fileOnto(
       : [];
     // Dropped where they already sit together: a reorder that changes nothing,
     // which must not offer an undo of nothing.
-    if (reordering && orders[orders.length - 1]!.join() === held.join()) return;
+    if (reordering && orders[orders.length - 1]!.join() === held.join()) return false;
 
+    const thenBack = new Map<string, Then>();
     const sends = chosen.map((item, at) => {
       const sent = how.get(item.id)!;
       const envelope = {
@@ -131,20 +167,36 @@ export async function fileOnto(
       };
       // An add where the selection's Dashboard holds it on no Panel to leave:
       // a move naming none would take it off every Panel (`howToFileSelected`).
-      return sent.how === 'add'
-        ? d.send({ name: 'add_item_to_panel', payload: { ...envelope, panelId: target!, order: orders[at]! } })
-        : d.send({
-            name: 'move_item_to_panel',
-            payload: {
-              ...envelope,
-              panelId: target,
-              // The Inbox has no order - it is by age - so filing there sends none.
-              order: target ? orders[at]! : [],
-              ...(sent.fromPanelIds ? { fromPanelIds: sent.fromPanelIds } : {}),
-            },
-          });
+      const moved =
+        sent.how === 'add'
+          ? d.send({ name: 'add_item_to_panel', payload: { ...envelope, panelId: target!, order: orders[at]! } })
+          : d.send({
+              name: 'move_item_to_panel',
+              payload: {
+                ...envelope,
+                panelId: target,
+                // The Inbox has no order - it is by age - so filing there sends none.
+                order: target ? orders[at]! : [],
+                ...(sent.fromPanelIds ? { fromPanelIds: sent.fromPanelIds } : {}),
+              },
+            });
+      // Queued straight behind its own move, so each Item's two changes go in that order.
+      const then = landing?.andThen?.(item, moved);
+      if (then) thenBack.set(item.id, then);
+      return moved;
     });
-    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering };
+    // To the Inbox is out of every Item holding it as well, which the move does
+    // itself ("Brainstorming: an Item can't hold other Items", issue 1825):
+    // each parent with its whole order as it stands now, for Undo to put it back where it was.
+    const leftParents = new Map<string, readonly LeftParent[]>(
+      target === null
+        ? chosen.map((item) => [
+            item.id,
+            parentIdsOf(drawn.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(drawn.children ?? [], parentId) })),
+          ])
+        : [],
+    );
+    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, sends, thenBack };
   } catch (error) {
     d.setRefusal(refusalFrom({ error }));
   } finally {
@@ -159,8 +211,8 @@ export async function fileOnto(
     // The bar says why instead, above the rows that are still picked.
     d.closeQuestion();
   }
-  if (!handedOver) return;
-  const { answered, wasOn, reordering } = handedOver;
+  if (!handedOver) return false;
+  const { answered, wasOn, reordering, leftParents, sends, thenBack } = handedOver;
   const selectionScope = landing?.scope ?? d.scope;
   const where = d.nameOf(target);
 
@@ -184,23 +236,44 @@ export async function fileOnto(
   // Onto a panel only, as a single move does: the Inbox has nowhere to show
   // and nothing to also show on. Show and Also show on… cover exactly what
   // moved, and an undecided item withholds Undo alone.
+  /** Whether the bar was offered an Undo that covers this drop whole, which a caller with more of it to put back offers for itself when it was not. */
+  let kept = false;
+  const also = landing?.also;
+  const asked = chosen.length + (also?.count ?? 0);
   if (!(decides && target === null)) {
+    kept = !decides;
     d.offerToUndo({
-      what: whatMoved(chosen, chosen.length, where, reordering),
+      what: whatMoved(chosen, asked, where, reordering, also?.count ?? 0),
       // Offered at the click and taken back if every one is refused; Undo puts
       // back exactly the ones that landed, once the run has been answered.
-      unlessRefused: unlessNoneLanded(answered),
-      saidAfter: answered.then(({ landed }) =>
-        landed.length > 0 && landed.length < chosen.length
-          ? { what: whatMoved(landed, chosen.length, where, reordering) }
+      unlessRefused: also
+        ? Promise.all([answered, also.landed]).then(([{ landed }, own]) => {
+            if (landed.length + own === 0) throw new Error('every Item was refused');
+          })
+        : unlessNoneLanded(answered),
+      saidAfter: Promise.all([answered, also?.landed ?? 0]).then(([{ landed }, own]) =>
+        landed.length + own > 0 && landed.length + own < asked
+          ? { what: whatMoved(landed, asked, where, reordering, own) }
           : undefined,
       ),
-      ...(chosen.length === 1 ? { split: { title: `“${itemLabel(chosen[0]!)}”`, rest: ` moved to ${where}` } } : {}),
+      ...(chosen.length === 1 && !also ? { split: { title: `“${itemLabel(chosen[0]!)}”`, rest: ` moved to ${where}` } } : {}),
       ...(decides
         ? {}
         : {
-            undo: async () =>
-              putSeveralBack({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, (await answered).landed, wasOn),
+            // Then the cards *Take off both* took with them (`putCardsBackAfter`).
+            undo: putCardsBackAfter(d.send, d.workspaceId, [...sends], async () => {
+              const { landed } = await answered;
+              // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+              const offPanels = landed.filter((item) => (wasOn.get(item.id) ?? []).length > 0 || (leftParents.get(item.id) ?? []).length === 0);
+              await Promise.all([
+                putSeveralBack({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, offPanels, wasOn),
+                putSeveralBackInParents(d, landed.map((item) => ({ childId: item.id, parents: leftParents.get(item.id) ?? [] }))),
+                // Each one's status or stage as it was, for those whose move landed.
+                ...landed.map((item) => thenBack.get(item.id)?.back()),
+                // And what the same drop changed on cards that were already on the board.
+                ...(also ? [also.back()] : []),
+              ]);
+            }),
           }),
       // A reorder shows nothing new and adds to no other Panel: Undo alone.
       ...(target && !reordering ? d.nextSteps(answered.then(({ landed }) => landed), target) : {}),
@@ -211,11 +284,12 @@ export async function fileOnto(
   // Remembered only once something has happened, the way a single move does:
   // a panel everything was refused for is not one you have been filing into.
   if (target && landed.length > 0) rememberRecentPanel(browserStore(), d.workspaceId, target);
-  if (refused.length === 0) return;
+  if (refused.length === 0) return kept;
   d.setRefusal(refusalFrom({ error: refused[0]!.error }));
   // What stopped is picked again, so asking again files exactly the remainder.
   const back = new Set(refused.map(({ item }) => item.id));
   updateSelection(selectionScope, (was) => ({ picked: new Set([...was.picked, ...back]), reachingFrom: null }));
+  return kept;
 }
 
 /**
@@ -296,8 +370,12 @@ export async function addSeveral(d: FilingSeveral, items: readonly Item[], panel
  * different act from moving it. A reorder of several says they moved *in* one
  * Panel, nowhere else.
  */
-function whatMoved(moved: readonly Item[], asked: number, target: string, reordering = false): string {
+function whatMoved(moved: readonly Item[], asked: number, target: string, reordering = false, alsoLanded = 0): string {
   if (!reordering && moved.length === 1 && asked === 1) return `“${itemLabel(moved[0]!)}” moved to ${target}`;
-  const how = moved.length === asked ? `${asked} items` : `${moved.length} of ${asked} items`;
-  return `${how} moved ${reordering ? 'in' : 'to'} ${target}`;
+  return `${countedItems(moved.length + alsoLanded, asked)} moved ${reordering ? 'in' : 'to'} ${target}`;
+}
+
+/** *3 items*, *1 item*, or *2 of 3 items* where some of what was asked did not happen. */
+export function countedItems(done: number, asked: number): string {
+  return done === asked ? `${done} ${done === 1 ? 'item' : 'items'}` : `${done} of ${asked} items`;
 }

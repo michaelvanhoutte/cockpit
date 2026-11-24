@@ -18,40 +18,54 @@ import {
   NEXT_ACTION_LENGTH,
   TITLE_LENGTH,
   additionsOf,
+  canBeThumbnail,
   dayOf,
   daysOnFrom,
   conversationOf,
+  closeQuestion,
+  endingChoicesOf,
+  endingOfPick,
+  endingPick,
   itemHasOpenReadings,
   itemLabel,
   itemStatus,
+  isStatus,
+  pickOf,
   recurringOriginOf,
+  stageChoicesOf,
+  stageNamed,
   uuidv7,
   type Attachment,
   type AttachmentContentType,
   type Item,
   type ItemFormPresentation,
-  type ItemStatus,
   type Priority,
+  type StatusPick,
+  type StatusState,
   filingsThatFile,
 } from '@cockpit/shared';
-import { attachmentUrl, uploadAttachment } from '../api/client';
+import { CommandRefused, attachmentUrl, uploadAttachment, uploadThumbnail } from '../api/client';
 import { changes } from '../api/changes';
 import { readAfterOwnChange } from '../api/snapshotReads';
 import { refuseWhileOffline } from '../offline';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { addedLabel, dateTimeLabel } from '../dateFormat';
+import { replyDaysHeld } from '../replyDays';
+import { addedLabel, dateTimeLabel, momentDateLabel } from '../dateFormat';
+import { newSectionPlace } from '../itemPanels';
 import { useSendCommand, whyNotDone } from '../api/queries';
 import { useWorkspaces } from '../api/useWorkspaces';
 import { useSnapshotWithFinishedItems } from '../api/finishedItems';
 import { useWorkspaceHolding } from '../api/useWorkspaceHolding';
 import { checkAttachmentFiles, formatFileSize, takesFiles } from '../attachmentQueue';
 import { ItemFormLine } from './ItemFormLine';
+import { WaitingPill } from './WaitingPill';
 import { RecurringOriginLine } from './RecurringMark';
 import { useItemPanels } from '../useItemPanels';
 import { STATUS_LABELS } from '../allItems';
 import { dueDateLabel } from '../dueDate';
 import { PRIORITY_LABELS } from '../priority';
 import { DescriptionBox } from './DescriptionBox';
+import { StoryReview } from './StoryReview';
 import { DESCRIPTION_TEXT_CLASS } from '../description/textClass';
 import { possibleDuplicatesOf } from '../duplicates';
 import {
@@ -61,7 +75,6 @@ import {
   fieldWrites,
   type Draft,
   type Field,
-  type StatusState,
   type Wait,
   type WaitPutBack,
 } from '../itemFieldCommands';
@@ -74,9 +87,11 @@ import {
   useSettleQuietOpening,
 } from '../itemForm';
 import { capturingApp, sourceNamed } from '../itemSource';
+import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { openEntryFor } from '../conversationLine';
 import { isTypedInto } from '../inboxCollapsed';
 import { useUndo } from '../undo';
+import { KeptOnTheWhiteboard, putCardsBackAfter } from '../whiteboardQuestion';
 import { copyItemLinkAndSay } from '../itemLink';
 import { browserStore } from '../lastVisited';
 import { rememberItemFormSize, rememberedItemFormSize, type Size } from '../itemFormSize';
@@ -92,6 +107,11 @@ import { useCockpitChanges } from '../useCockpitChanges';
 
 /** The tab's list and its before-and-after, loaded the first time the tab is opened; only the note's check is in the form's own code (issue 690). */
 const WhatCockpitChangedList = lazy(() => import('./WhatCockpitChangedList'));
+/** The Relations tab, fetched when it opens ("Brainstorming: an Item can't hold other Items", issue 1825). */
+const ItemRelationsTab = lazy(() => import('./ItemRelationsTab'));
+/** The Relations count and where a held Item is, fetched with the form's first draw (issue 1825). */
+const RelationCount = lazy(() => import('./ItemFormHeld').then((loaded) => ({ default: loaded.RelationCount })));
+const InsideOrInbox = lazy(() => import('./ItemFormHeld').then((loaded) => ({ default: loaded.InsideOrInbox })));
 
 /** The *On panels* field, loaded behind the form like the editor, so the initial bundle does not carry it (issue 1106). */
 const FileOnLine = lazy(() => import('./FileOnLine').then((loaded) => ({ default: loaded.FileOnLine })));
@@ -101,17 +121,26 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
-/** The conversation an Item follows (issue 1706), with Reply…, or Email… where it follows none (issue 1708): fetched the first time a form opens. */
+/** *How did it end?*, asked by the form's Status ("Endings: closing an Item records nothing about how it ended", issue 1956). */
+const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
+/** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
+const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
+/** *Split…* with its window (issue 1828), on the fields line or the chips, or under the description of a read-only phone page: fetched with the form, not in the initial bundle. */
+const ItemFormSplit = lazy(() => import('./ItemFormSplit'));
+/** *Email…* or *Reply…* among the fields' buttons (issue 1935): fetched with the form, not in the initial bundle. */
+const ItemFormEmail = lazy(() => import('./ItemFormEmail'));
+/** The conversation an Item follows (issue 1706), with *Draft started* after a click on Email… or Reply…; a read-only phone page also keeps Reply…, or Email… where it follows none (issue 1708), there: fetched the first time a form opens. */
 const ItemFormConversation = lazy(() => import('./ItemFormConversation').then((loaded) => ({ default: loaded.ItemFormConversation })));
 
 const DESCRIPTION_LIMIT = 60_000;
 
 /** The form's tabs, left to right; the last is always there, whether or not Cockpit has changed anything. */
-const TABS = ['item', 'attachments', 'details', 'changes'] as const;
+const TABS = ['item', 'attachments', 'details', 'relations', 'changes'] as const;
 const TAB_NAMES: Record<(typeof TABS)[number], string> = {
   item: 'Item',
   attachments: 'Attachments',
   details: 'Details',
+  relations: 'Relations',
   changes: 'Suggestions',
 };
 
@@ -130,6 +159,8 @@ const draftOf = (from: Item): Draft => ({
   status: itemStatus(from),
   started: !!from.startedAt,
   waiting: !!from.waitingSince,
+  stage: from.stageId ?? null,
+  ending: from.endingId ?? null,
   wait: null,
 });
 
@@ -140,9 +171,7 @@ const draftOf = (from: Item): Draft => ({
  */
 const landedAs = (field: Field, drafted: Draft[Field], held: StatusState | null): Partial<Draft> => {
   if (field === 'wait' && drafted) return { ...held, wait: drafted as Wait, dueDate: (drafted as Wait).dueDate };
-  const landed = held ?? { [field]: drafted };
-  // A status that lands ends the wait chosen before it, so the same wait chosen again is a change.
-  return field === 'status' ? { ...landed, wait: null } : landed;
+  return held ?? { [field]: drafted };
 };
 
 /**
@@ -163,6 +192,7 @@ const putBackFrom = (was: Draft): WaitPutBack => ({
   started: was.started,
   waiting: was.waiting,
   dueDate: was.dueDate,
+  ending: was.ending ?? null,
 });
 
 /** Whether a paste landing here is a text box's to handle rather than the form's. */
@@ -207,7 +237,7 @@ export function whatChanged(
   description?: string | null;
   priority?: Priority | null;
   dueDate?: string | null;
-  status?: ItemStatus;
+  status?: StatusPick;
   wait?: number;
 } {
   const changed: {
@@ -216,7 +246,7 @@ export function whatChanged(
     description?: string | null;
     priority?: Priority | null;
     dueDate?: string | null;
-    status?: ItemStatus;
+    status?: StatusPick;
     wait?: number;
   } = {};
   const title = now.title.trim();
@@ -228,15 +258,15 @@ export function whatChanged(
   if (description !== was.description.trim()) changed.description = description || null;
   // An enum, not text - nothing to trim, and no third state to collapse into.
   if (now.priority !== was.priority) changed.priority = now.priority;
-  // A wait chosen here is one change that also sets the status and the due
-  // date it gives, so neither is sent beside it - unless a date was typed after.
+  // A wait chosen here is one change that also sets the due date it gives, so
+  // that is not sent beside it - unless a date was typed after.
   const waits = now.wait !== null && !sameWait(now.wait, was.wait);
   if (waits) changed.wait = now.wait!.days;
   // A calendar date or null - nothing to trim either.
   // Beside a wait, a date is typed only where it differs from the one the wait gives - even back to the stored one.
   if (waits ? now.dueDate !== now.wait!.dueDate : now.dueDate !== was.dueDate) changed.dueDate = now.dueDate;
-  // Compared as the status chosen, never the start time it may keep.
-  if (now.status !== was.status && !waits) changed.status = now.status;
+  // Compared as the status chosen - a stage's id where one is - never the start time it may keep.
+  if (pickOf(now) !== pickOf(was)) changed.status = pickOf(now);
   return changed;
 }
 
@@ -361,7 +391,7 @@ function TheForm({
   useEffect(() => {
     if (item || !isFetching) setArriving(false);
   }, [item, isFetching]);
-  const atSource = item ? openEntryFor(item, conversationOf(data?.conversations, itemId), data?.sourceNames, data?.messageLinks) : null;
+  const atSource = item ? openEntryFor(item, conversationOf(data?.conversations, itemId), data?.sourceNames, data?.messageLinks, phoneLinksOnThisDevice(data?.phoneLinks)) : null;
   /**
    * Whether this Item is filed on a Panel, which is what a link to it needs ("Copy an
    * Item's link from its menu and its form", issue 1247): in the Inbox it is
@@ -376,6 +406,29 @@ function TheForm({
   };
   const headerButtonClass =
     'rounded-md border border-shade/10 bg-surface px-2 py-1 text-xs text-ink-faint hover:border-accent hover:bg-accent-tint hover:text-ink disabled:opacity-50';
+  /** *Email…* or *Reply…* and *Split…* for the fields line and the chips, each drawn in the class the line gives it (issue 1935). */
+  const emailButton = (className: string) =>
+    item && !item.completedAt ? (
+      <Suspense fallback={null}>
+        <ItemFormEmail
+          item={item}
+          itemId={itemId}
+          workspaceId={workspaceId}
+          conversations={data?.conversations}
+          mailboxes={data?.mailboxes}
+          sourceNames={data?.sourceNames}
+          phoneLinks={data?.phoneLinks}
+          className={className}
+          disabled={saving}
+        />
+      </Suspense>
+    ) : null;
+  const splitButton = (className: string) =>
+    item && !item.completedAt ? (
+      <Suspense fallback={null}>
+        <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={className} disabled={saving} onTheLine />
+      </Suspense>
+    ) : null;
   /** What Cockpit changed on this item: read behind the paint, so the form is drawn without it. */
   const cockpit = useCockpitChanges(itemId, item);
   /** Read at the moment a save lands rather than when its function was made, which may be a render ago. */
@@ -489,6 +542,7 @@ function TheForm({
     // the rule a pair is offered by.
     filingsThatFile(data?.filings ?? [], data?.panels ?? []),
     data?.duplicates ?? [],
+    data?.children,
   );
   /**
    * The other ways this note could genuinely be read, or `null` where the
@@ -557,14 +611,18 @@ function TheForm({
     // Drawn at once, so the Item is already gone from every list: the offer to
     // undo is made at the click, and a refusal is said in the bar, where the
     // offer was - also once the form has moved on to the other note.
-    send({ name: 'set_dismissed', payload: endedFor(true) }).catch((failure: unknown) => {
+    const answer = send({ name: 'set_dismissed', payload: endedFor(true) });
+    answer.catch((failure: unknown) => {
+      if (failure instanceof KeptOnTheWhiteboard) return;
       offerToUndo({
         what: `“${label}” was not dismissed. ${failure instanceof Error ? failure.message : 'That could not be dismissed'}`,
       });
     });
     offerToUndo({
       what: `“${label}” dismissed`,
-      undo: () => send({ name: 'set_dismissed', payload: endedFor(false) }),
+      // Gone with a refusal, *Cancel* at "Take it off there too?" included: nothing was dismissed.
+      unlessRefused: answer,
+      undo: putCardsBackAfter(send, workspaceId, [answer], () => send({ name: 'set_dismissed', payload: endedFor(false) })),
     });
   };
 
@@ -644,6 +702,53 @@ function TheForm({
     }
   };
 
+  /** The picture whose tag has been pressed, which then offers *Stop using as thumbnail*. */
+  const [stopOffered, setStopOffered] = useState<string | null>(null);
+  /**
+   * *Use as thumbnail* and *Stop using as thumbnail* ("Item form: there is no
+   * way to mark which image stands for an Item", issue 1863). The tag moves at
+   * once, drawn over the held copy by the queue; a pick makes the small copy
+   * and uploads it as its own send, and a refusal puts the tag back and says
+   * why in the undo bar.
+   */
+  const chooseThumbnail = async (attachment: Attachment | null) => {
+    setStopOffered(null);
+    setAttachmentError(null);
+    const envelope = { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId };
+    // Started now, outside the queue, so the decode has a head start; the request below only awaits it.
+    const decoding = new AbortController();
+    // Loaded only on a pick, so the copy's code stays out of the initial bundle. A picture
+    // that cannot be read says so; a dropped load or an abort reads as not reached.
+    const made = attachment
+      ? import('../thumbnailCopy').then(({ makeThumbnailCopy, ThumbnailUnreadable }) =>
+          makeThumbnailCopy(attachmentUrl(attachment.id), decoding.signal).catch((failure: unknown) => {
+            throw failure instanceof ThumbnailUnreadable ? new CommandRefused(0, failure.message) : failure;
+          }),
+        )
+      : undefined;
+    made?.catch(() => {});
+    try {
+      refuseWhileOffline();
+      const answer = await changes.enqueue(
+        { name: 'set_thumbnail', payload: { ...envelope, attachmentId: attachment?.id ?? null } },
+        (result) => readAfterOwnChange(queryClient, workspaceId, result.at),
+        undefined,
+        attachment
+          ? async (signal) => {
+              signal.addEventListener('abort', () => decoding.abort());
+              refuseWhileOffline();
+              const copy = await made!;
+              return uploadThumbnail({ ...envelope, attachmentId: attachment.id, copy, signal });
+            }
+          : undefined,
+      );
+      return answer;
+    } catch (failure) {
+      decoding.abort();
+      offerToUndo({ what: `The thumbnail was not changed. ${whyNotDone(failure)}` });
+    }
+  };
+
   /**
    * An image put into the description, attached to this Item like any other
    * file ("Embed an image inline in an item's description", issue 442). The
@@ -693,6 +798,10 @@ function TheForm({
   /** A file pasted into the form or dropped on it, outside the description text, is attached. */
   const inTheDescriptionText = (target: EventTarget | null) =>
     target instanceof Element && target.closest(`.${DESCRIPTION_TEXT_CLASS}`) !== null;
+
+  /** The expanded description is a portal child of the form: React bubbles its events here, but what is dropped on that window is not the form's to attach. */
+  const inThisForm = (event: { currentTarget: Element; target: EventTarget | null }) =>
+    event.target instanceof Node && event.currentTarget.contains(event.target);
 
   // A callback ref rather than an object one: Radix's `Content` mounts behind
   // its own exit-animation machinery (`Presence`), so the node an object ref
@@ -1174,7 +1283,7 @@ function TheForm({
           return field === 'status' || field === 'wait'
             ? {
                 failure: `${said} ${failure}`,
-                held: held ?? { status: from.status, started: from.started, waiting: from.waiting },
+                held: held ?? { status: from.status, started: from.started, waiting: from.waiting, stage: from.stage ?? null, ending: from.ending ?? null },
               }
             : { failure, held: null };
         }
@@ -1323,10 +1432,12 @@ function TheForm({
       }
       // Done ends the Item's open run on the server; the undo names it, as the row's does.
       const endedRunId =
-        field === 'status' && value === 'done' ? data?.agentRuns?.find((run) => run.itemId === itemId)?.id : undefined;
+        field === 'status' && (value === 'done' || endingOfPick(String(value)) !== null) ? data?.agentRuns?.find((run) => run.itemId === itemId)?.id : undefined;
       const { reaches, settled } = startField(field, value, editingRef.current!.was);
       const after = landedAs(field, held.now[field], reaches);
-      const before = field === 'wait' ? putBackFrom(editingRef.current!.was) : held.was[field];
+      // A status goes back as the pick it was, its stage with it ("Board view: an Item's step in a process can't be recorded", issue 1895).
+      const before =
+        field === 'wait' ? putBackFrom(editingRef.current!.was) : field === 'status' ? pickOf(held.was) : held.was[field];
       started.push({ field, before, after, ...(endedRunId && { endedRunId }), settled });
       changeEditing((now) => (now ? { ...now, was: { ...now.was, ...after } } : now));
     }
@@ -1390,7 +1501,8 @@ function TheForm({
         undo: () => {
           const run = inTurn.current.then(async () => {
             for (const { field, before, after, endedRunId } of [...committed].reverse()) {
-              const back = field === 'wait' ? (before as WaitPutBack) : asStored({ ...held.now, [field]: before }, field);
+              const back =
+                field === 'wait' || field === 'status' ? (before as WaitPutBack | StatusPick) : asStored({ ...held.now, [field]: before }, field);
               const { failure, held: reached } = await writeField(field, back, { ...held.now, ...after }, endedRunId);
               if (failure !== null) {
                 if (reached) settleOn(reached);
@@ -1481,24 +1593,117 @@ function TheForm({
   const waitChoice = draft
     ? {
         workspaceId,
-        waitingSince: draft.status === 'waiting' ? (item?.waitingSince ?? null) : null,
+        waitingSince: editing?.was.waiting && editing.was.status !== 'done' ? (item?.waitingSince ?? null) : null,
         onWait: (days: number) => {
           const dueDate = daysOnFrom(dayOf(new Date()), days);
-          setDraft({ ...draft, status: 'waiting', dueDate, wait: { days, dueDate } });
+          setDraft({ ...draft, dueDate, wait: { days, dueDate } });
           if (docked) void commitFields(['wait']);
         },
       }
     : undefined;
-  /** A status chosen in the boxes is the status: a wait chosen before it is not sent. */
-  const chooseStatus = (status: ItemStatus) => setDraft({ ...draft!, status, wait: null });
+  /**
+   * The wait asked again from the pill on a phone's read-only page, where nothing
+   * is held for Save: written at once, as a row's is (issue 1953).
+   */
+  const [readWaitOpen, setReadWaitOpen] = useState(false);
+  const [readWaitFailed, setReadWaitFailed] = useState(false);
+  const stillWaiting = waitChoice?.waitingSince != null;
+  // The pill gone, what it said went with it.
+  useEffect(() => {
+    if (stillWaiting) return;
+    setReadWaitFailed(false);
+    setReadWaitOpen(false);
+  }, [stillWaiting]);
+  const readPill = useRef<HTMLButtonElement>(null);
+  const waitAtOnce = (days: number) => {
+    send({ name: 'wait_for_reply', payload: { ...envelope(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).then(
+      (answer) => {
+        if (!answer.applied) setRefusal(CHANGED_ELSEWHERE);
+      },
+      (failure: unknown) => setRefusal(failure instanceof Error ? failure.message : 'The wait for a reply was not moved.'),
+    );
+  };
+  /**
+   * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
+   * progress", issue 1893): written at once, docked or not, as the row's is -
+   * the wait ends, the status stays, and the Item is due the reply delay from
+   * today ("Waiting for reply: ending a wait… leaves the wrong due date", issue
+   * 1952) - and taken back in the boxes, old due date and all, if it is
+   * refused. Offered only where the Item carries a wait: a finished Item keeps
+   * its wait unseen, and the server refuses it.
+   */
+  const stopWaiting = editing?.was.waiting && editing.was.status !== 'done'
+    ? () => {
+        const e = envelope();
+        const replyDays = replyDaysHeld(queryClient, workspaceId);
+        const dueDate = daysOnFrom(dayOf(new Date(e.issuedAt)), replyDays);
+        const before = { now: editing.now.dueDate, was: editing.was.dueDate };
+        const settle = (waiting: boolean, due: { now: string | null; was: string | null }) =>
+          // The wait chosen before is spent, so choosing the same one again is a change.
+          changeEditing((held) =>
+            held
+              ? { now: { ...held.now, waiting, wait: null, dueDate: due.now }, was: { ...held.was, waiting, wait: null, dueDate: due.was } }
+              : held,
+          );
+        settle(false, { now: dueDate, was: dueDate });
+        send({ name: 'stop_waiting', payload: { ...e, replyDays, timeZone: deviceTimeZone() ?? 'UTC' } }).then(
+          (answer) => {
+            if (!answer.applied) {
+              settle(true, before);
+              setRefusal(CHANGED_ELSEWHERE);
+            }
+          },
+          (failure: unknown) => {
+            settle(true, before);
+            setRefusal(failure instanceof Error ? failure.message : 'The wait for a reply was not stopped.');
+          },
+        );
+      }
+    : undefined;
+  /**
+   * A status chosen in the boxes leaves a wait chosen beside it: the two are
+   * sent one after the other. A stage is In progress at it; plain In progress
+   * and To do have none (issue 1895).
+   */
+  const chooseStatus = (pick: StatusPick) => {
+    const ending = endingOfPick(pick);
+    setDraft({
+      ...draft!,
+      // Done keeps the stage it left from, and holds the ending chosen with it (issue 1956); every other status has none.
+      ...(ending !== null
+        ? { status: 'done' as const, ending }
+        : isStatus(pick)
+          ? { status: pick, stage: pick === 'in_progress' || pick === 'to_do' ? null : (draft!.stage ?? null), ending: null }
+          : { status: 'in_progress' as const, stage: pick, ending: null }),
+    });
+  };
+  /** The endings closing it offers, from the Panels it is filed on (issue 1956). */
+  const endingChoices = endingChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
+  /** *How did it end?* while it is asked, and whether the answer is written at once (docked). */
+  const [askingEnding, setAskingEnding] = useState<{ commit: boolean } | null>(null);
+  const fieldsAnchor = useRef<HTMLDivElement>(null);
+  /** A status picked in the Status control: Done asks how it ended where its Panels offer endings, anything else is chosen. */
+  const pickStatus = (pick: StatusPick, commit: boolean) => {
+    if (closeQuestion(pick, endingChoices) && draft?.status !== 'done') {
+      setAskingEnding({ commit });
+      return;
+    }
+    chooseStatus(pick);
+    if (commit) void commitFields(['status']);
+  };
+  /** The stages its Status offers, from the Panels it is filed on, and the name of the one it is at (issue 1895). */
+  const stageChoices = stageChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
+  const stageName = stageNamed(draft?.stage, data?.stageLists);
   /** The attachments as chips, on the Attachments tab, above its + Add. */
   const attachmentChips =
     anyFiles ? (
       <div className="flex w-full flex-col gap-1.5">
         {attachments.map((attachment) => (
+          <div key={attachment.id} className="flex flex-col gap-1">
           <div
-            key={attachment.id}
-            className="flex items-center gap-2 rounded-md border border-shade/10 bg-field px-3 py-2 text-sm"
+            className={`flex items-center gap-2 rounded-md border bg-field px-3 py-2 text-sm ${
+              item?.thumbnailAttachmentId === attachment.id ? 'border-accent' : 'border-shade/10'
+            }`}
           >
             <a
               href={attachmentUrl(attachment.id)}
@@ -1536,6 +1741,36 @@ function TheForm({
             >
               ✕
             </button>
+          </div>
+          {canBeThumbnail(attachment.contentType) &&
+            (item?.thumbnailAttachmentId === attachment.id ? (
+              stopOffered === attachment.id ? (
+                <button
+                  type="button"
+                  onClick={() => void chooseThumbnail(null)}
+                  className="self-start rounded-full border border-accent bg-field px-2 py-0.5 text-xs text-ink hover:bg-accent-tint"
+                >
+                  Stop using as thumbnail
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-pressed="true"
+                  onClick={() => setStopOffered(attachment.id)}
+                  className="self-start rounded-full bg-accent-tint px-2 py-0.5 text-xs font-semibold text-ink"
+                >
+                  Thumbnail
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                onClick={() => void chooseThumbnail(attachment)}
+                className="self-start rounded-full border border-accent bg-field px-2 py-0.5 text-xs text-ink hover:bg-accent-tint"
+              >
+                Use as thumbnail
+              </button>
+            ))}
           </div>
         ))}
         {pendingAttachments.map((pending) => (
@@ -1607,7 +1842,7 @@ function TheForm({
           onDragOver={(event) => {
             if (!takesFiles(event)) return;
             event.preventDefault();
-            setFilesOver(!saving && !inTheDescriptionText(event.target));
+            setFilesOver(!saving && !inTheDescriptionText(event.target) && inThisForm(event));
           }}
           onDragLeave={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFilesOver(false);
@@ -1616,14 +1851,14 @@ function TheForm({
             if (!takesFiles(event)) return;
             event.preventDefault();
             setFilesOver(false);
-            if (saving || !item || inTheDescriptionText(event.target)) return;
+            if (saving || !item || inTheDescriptionText(event.target) || !inThisForm(event)) return;
             if (event.dataTransfer.files.length > 0) void attachFiles(Array.from(event.dataTransfer.files));
           }}
           // Pasted with the cursor in no text box, a file is attached; in one,
           // the paste is that box's.
           onPaste={(event) => {
             const files = Array.from(event.clipboardData.files);
-            if (files.length === 0 || saving || !item || isATextBox(event.target)) return;
+            if (files.length === 0 || saving || !item || isATextBox(event.target) || !inThisForm(event)) return;
             event.preventDefault();
             void attachFiles(files);
           }}
@@ -1942,18 +2177,24 @@ function TheForm({
                   </p>
                 )}
 
-                {/* Four tabs, the form, its files ("Give an Item's
+                {/* The tabs: the form, its files ("Give an Item's
                     attachments a tab of their own", issue 1410), its technical
                     record ("Give the item's form more room, and put clutter
-                    out of the way", issue 480) and the suggestions Cockpit made
-                    on it (issue 690). The
+                    out of the way", issue 480), its parents and children
+                    (issue 1825) and the suggestions Cockpit made on it (issue
+                    690). The
                     form's panel stays mounted while another shows, only
                     hidden, so the editor and whatever is half typed are still
                     there when the person comes back. */}
                 <div
                   role="tablist"
                   aria-label="Item"
-                  className={`mt-3 flex shrink-0 border-b border-shade/10 ${onAPage ? 'gap-3' : 'gap-4'}`}
+                  // On a phone the five tabs are wider than the page, so the
+                  // strip scrolls sideways, as the description's toolbar does,
+                  // rather than breaking a tab's name across two lines. A
+                  // scrolling strip clips what hangs below it, so there a tab's
+                  // line sits on the strip's rather than over it.
+                  className={`mt-3 flex shrink-0 border-b border-shade/10 ${onAPage ? 'gap-3 overflow-x-auto overflow-y-hidden' : 'gap-4'}`}
                   onKeyDown={(e) => {
                     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
                     e.preventDefault();
@@ -1973,13 +2214,19 @@ function TheForm({
                       aria-controls={tab === which ? `${formId}-${which}` : undefined}
                       tabIndex={tab === which ? 0 : -1}
                       onClick={() => setTab(which)}
-                      className={`-mb-px border-b-2 px-1 pb-1.5 text-sm font-medium ${
+                      className={`${onAPage ? '' : '-mb-px '}shrink-0 whitespace-nowrap border-b-2 px-1 pb-1.5 text-sm font-medium ${
                         tab === which
                           ? 'border-accent text-ink'
                           : 'border-transparent text-ink-faint hover:text-ink'
                       }`}
                     >
                       {TAB_NAMES[which]}
+                      {/* Titled with how many, as the POC's (issue 1825). */}
+                      {which === 'relations' && item && (
+                        <Suspense fallback={null}>
+                          <RelationCount workspaceId={workspaceId} item={item} />
+                        </Suspense>
+                      )}
                       {which === 'attachments' && anyFiles && (
                         <>
                           {' '}
@@ -2000,7 +2247,7 @@ function TheForm({
                 >
                   {/* Said once, where the surprise is, and only where Cockpit
                       changed the title or description: the rest is in the
-                      fourth tab ("Show what Cockpit changed on the item
+                      last tab ("Show what Cockpit changed on the item
                       itself", issue 690). */}
                   {cockpit.note && (
                     <p className="mt-2 shrink-0 text-xs text-ink-faint">
@@ -2013,6 +2260,18 @@ function TheForm({
                         See suggestions
                       </button>
                     </p>
+                  )}
+                  {/* Claude rewrote a parent's story once the description was yours: *Use it* or *Keep mine* ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827). */}
+                  {item && (
+                    <StoryReview
+                      workspaceId={workspaceId}
+                      item={item}
+                      onUsed={(story) => {
+                        // The boxes show what the Item now holds, the editor being rebuilt from it.
+                        settleOn({ description: story });
+                        setReadingPicked((n) => n + 1);
+                      }}
+                    />
                   )}
                   {/* Readings and duplicates both need a decision, so both sit
                     in one banner directly under the title rather than being
@@ -2141,18 +2400,37 @@ function TheForm({
                           : 'grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(10rem,1fr)_auto] gap-4'
                       }
                     >
-                      <div className="flex flex-col gap-3">
+                      <div ref={fieldsAnchor} className="flex flex-col gap-3">
+                      {askingEnding && item && (
+                        // A chunk that never arrives closes the question and leaves the status as it was.
+                        <WhateverTheQuestionDoes onFailure={() => setAskingEnding(null)}>
+                          <Suspense fallback={null}>
+                            <EndingQuestion
+                              anchor={fieldsAnchor}
+                              subtitle={stageNamed(draft.stage, data?.stageLists) && draft.started ? `${itemLabel(item)} · from ${stageNamed(draft.stage, data?.stageLists)}` : itemLabel(item)}
+                              groups={endingChoices}
+                              onCancel={() => setAskingEnding(null)}
+                              onChoose={(endingId) => {
+                                const { commit } = askingEnding;
+                                setAskingEnding(null);
+                                chooseStatus(endingId ? endingPick(endingId) : 'done');
+                                if (commit) void commitFields(['status']);
+                              }}
+                            />
+                          </Suspense>
+                        </WhateverTheQuestionDoes>
+                      )}
                       {!onAPage && (
                         // One line at a desk, docked and modal: a choice is written at once docked, held until Save otherwise (issue 1102).
                         <ItemFormLine
-                          status={draft.status}
+                          status={pickOf(draft)}
+                          stages={stageChoices}
+                          stageName={stageName}
                           priority={draft.priority}
                           dueDate={draft.dueDate}
                           disabled={saving}
-                          onStatus={(status) => {
-                            chooseStatus(status);
-                            if (docked) void commitFields(['status']);
-                          }}
+                          endings={endingChoices}
+                          onStatus={(status) => pickStatus(status, docked)}
                           onPriority={(priority) => {
                             setDraft({ ...draft, priority });
                             if (docked) void commitFields(['priority']);
@@ -2162,20 +2440,60 @@ function TheForm({
                             if (docked) void commitFields(['dueDate']);
                           }}
                           wait={waitChoice}
+                          onStopWaiting={stopWaiting}
                           onAttach={() => attachmentInputRef.current?.click()}
+                          email={emailButton}
+                          split={splitButton}
                         />
                       )}
                       {readView && (
                         // The same values as text; they change through Edit, so every change still waits for Save.
                         <p className="text-sm text-ink-soft">
                           {[
-                            STATUS_LABELS[editing!.was.status],
+                            editing!.was.status === 'in_progress' && editing!.was.stage
+                              ? (stageNamed(editing!.was.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
+                              : STATUS_LABELS[editing!.was.status],
                             editing!.was.priority ? `${PRIORITY_LABELS[editing!.was.priority]} priority` : null,
                             dueDateLabel(editing!.was.dueDate) ? `Due ${dueDateLabel(editing!.was.dueDate)}` : null,
                           ]
                             .filter((part) => part !== null)
                             .join(' · ')}
                         </p>
+                      )}
+                      {readView && waitChoice?.waitingSince && stopWaiting && (
+                        // The wait's own control, with no Edit tapped: both entries write at once (issue 1953).
+                        <div className="flex">
+                          <WaitingPill
+                            ref={readPill}
+                            waitingSince={waitChoice.waitingSince}
+                            className="inline-flex h-9 items-center rounded-full border border-transparent bg-shade/5 px-3 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent-soft/60"
+                            onWaitAgain={() => setReadWaitOpen(true)}
+                            onStopWaiting={stopWaiting}
+                          />
+                          {readWaitFailed && (
+                            <span role="alert" className="ml-2 self-center text-sm text-over-ink">
+                              Wait for reply could not load. Reload Cockpit to try again.
+                            </span>
+                          )}
+                          {readWaitOpen && (
+                            <WhateverTheQuestionDoes
+                              onFailure={() => {
+                                setReadWaitOpen(false);
+                                setReadWaitFailed(true);
+                              }}
+                            >
+                              <Suspense fallback={null}>
+                                <WaitPopover
+                                  anchor={readPill}
+                                  onClose={() => setReadWaitOpen(false)}
+                                  workspaceId={workspaceId}
+                                  waitingSince={waitChoice.waitingSince}
+                                  onWait={waitAtOnce}
+                                />
+                              </Suspense>
+                            </WhateverTheQuestionDoes>
+                          )}
+                        </div>
                       )}
                       {onAPage && !readView && chipsFailed && (
                         <p role="alert" className="text-sm text-over-ink">
@@ -2187,15 +2505,21 @@ function TheForm({
                         <WhateverTheQuestionDoes onFailure={() => setChipsFailed(true)}>
                         <Suspense fallback={<div className="h-9" aria-hidden="true" />}>
                           <ItemFormChips
-                            status={draft.status}
+                            status={pickOf(draft)}
+                            stages={stageChoices}
+                            stageName={stageName}
                             priority={draft.priority}
                             dueDate={draft.dueDate}
                             disabled={saving}
-                            onStatus={chooseStatus}
+                            endings={endingChoices}
+                            onStatus={(status) => pickStatus(status, false)}
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}
+                            onStopWaiting={stopWaiting}
                             onAttach={() => attachmentInputRef.current?.click()}
+                            email={emailButton}
+                            split={splitButton}
                           />
                         </Suspense>
                         </WhateverTheQuestionDoes>
@@ -2244,13 +2568,34 @@ function TheForm({
                           uploadImage={uploadImage}
                           editable={!saving}
                           onAPage={onAPage}
+                          compact={docked}
+                          expandable={
+                            onAPage || docked
+                              ? undefined
+                              : {
+                                  title: draft.title,
+                                  status:
+                                    draft.status === 'in_progress' && draft.stage
+                                      ? (stageNamed(draft.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
+                                      : STATUS_LABELS[draft.status],
+                                }
+                          }
+                          newSection={{ place: newSectionPlace(onPanels.shown, data?.panels ?? []), heading: () => momentDateLabel(new Date()) }}
                         />
                       </div>
 
+                      {/* *Split…* is on the fields line and among the chips; a read-only phone page has neither, nor has a page whose chips could not load, so it sits under the words it takes apart (issues 1828 and 1935). */}
+                      {(readView || (onAPage && chipsFailed)) && item && !item.completedAt && (
+                        <Suspense fallback={null}>
+                          <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={headerButtonClass} disabled={saving} />
+                        </Suspense>
+                      )}
+
                       {/* The conversation this Item follows, from the row the Workspace
                         read carries ("Show the conversation an Item follows in its
-                        form", issue 1706); none for an Item that follows none, which
-                        offers Email… there instead (issue 1708). */}
+                        form", issue 1706); none for an Item that follows none. A read-only
+                        phone page, or one whose chips could not load, also holds
+                        Reply… here, or Email… where it follows none (issue 1708). */}
                       <Suspense fallback={null}>
                         <ItemFormConversation
                           item={item}
@@ -2259,6 +2604,9 @@ function TheForm({
                           conversations={data?.conversations}
                           mailboxes={data?.mailboxes}
                           sourceNames={data?.sourceNames}
+                          phoneLinks={data?.phoneLinks}
+                          withButton={readView || (onAPage && chipsFailed)}
+                          disabled={saving}
                         />
                       </Suspense>
 
@@ -2266,9 +2614,14 @@ function TheForm({
                       <div>
                         {readView ? (
                           <p className="text-sm text-ink-soft">
-                            {onPanels.shown.length === 0
-                              ? 'In the Inbox'
-                              : `On ${onPanels.shown.map((one) => one.name).join(', ')}`}
+                            {onPanels.shown.length > 0
+                              ? `On ${onPanels.shown.map((one) => one.name).join(', ')}`
+                              : (
+                                  // Held by an Item is out of the Inbox too (issue 1825).
+                                  <Suspense fallback={null}>
+                                    <InsideOrInbox workspaceId={workspaceId} itemId={itemId} />
+                                  </Suspense>
+                                )}
                           </p>
                         ) : onPanelsFailed ? (
                           <p role="alert" className="text-sm text-over-ink">
@@ -2401,6 +2754,19 @@ function TheForm({
                         {attachmentError}
                       </p>
                     )}
+                  </div>
+                )}
+
+                {tab === 'relations' && item && (
+                  <div
+                    role="tabpanel"
+                    id={`${formId}-relations`}
+                    aria-labelledby={`${formId}-relations-tab`}
+                    className="mt-4 min-h-0 flex-1 overflow-y-auto"
+                  >
+                    <Suspense fallback={null}>
+                      <ItemRelationsTab workspaceId={workspaceId} item={item} />
+                    </Suspense>
                   </div>
                 )}
 

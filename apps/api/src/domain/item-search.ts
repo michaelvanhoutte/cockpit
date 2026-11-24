@@ -1,5 +1,6 @@
 import {
   NO_DASHBOARD_FILTER,
+  isWaiting,
   itemStatus,
   matchesDashboardFilter,
   needleOf,
@@ -46,6 +47,8 @@ export interface ItemSearch {
   /** Case-insensitive, over the title, description, next action and sender; null or blank for any. */
   text: string | null;
   status: ItemStatus | null;
+  /** True for only the Items waiting for a reply, false for only those not, null for either: a flag beside the status, asked apart from it. */
+  waiting: boolean | null;
   priority: PriorityChoice | null;
   due: { window: DueWindow; orOverdue: boolean } | null;
   /** The day the due conditions count from. */
@@ -70,6 +73,12 @@ export interface FoundItem {
   description: string | null;
   nextAction: string | null;
   status: ItemStatus;
+  /** The stage it is at inside In progress, by name (a deleted one marked as such), or null for none. */
+  stage: string | null;
+  /** How a finished Item ended, by name (a deleted one marked as such), or null for none; always null for an open Item ("Endings: All items and connected apps can't see how an Item ended", issue 1957). */
+  ending: string | null;
+  /** When it began waiting for a reply, a flag beside the status; null where it is not waiting. */
+  waitingSince: string | null;
   priority: Item['priority'];
   dueDate: string | null;
   sender: string | null;
@@ -101,10 +110,12 @@ const NO_IDS: ReadonlySet<string> = new Set();
 export function meetsSearch(item: Item, search: ItemSearch): boolean {
   const needle = needleOf(search.text ?? '');
   if (needle !== '' && !searchTextOf(item).includes(needle)) return false;
+  if (search.waiting === false && isWaiting(item)) return false;
   return matchesDashboardFilter(
     {
       ...NO_DASHBOARD_FILTER,
       statuses: search.status ? [search.status] : [],
+      waiting: search.waiting === true,
       priorities: search.priority ? [search.priority] : [],
       due: search.due,
     },
@@ -143,7 +154,7 @@ export function pageOfMatches(candidates: readonly Item[], search: ItemSearch): 
 }
 
 /** An Item as a reply carries it, given the Panels it is filed on and its files. */
-export function foundItem(item: Item, places: string[], attachments: FoundAttachment[]): FoundItem {
+export function foundItem(item: Item, places: string[], attachments: FoundAttachment[], stage: string | null = null, ending: string | null = null): FoundItem {
   return {
     id: item.id,
     workspaceId: item.workspaceId,
@@ -152,6 +163,9 @@ export function foundItem(item: Item, places: string[], attachments: FoundAttach
     description: item.description,
     nextAction: item.nextAction,
     status: itemStatus(item),
+    stage,
+    ending: itemStatus(item) === 'done' ? ending : null,
+    waitingSince: isWaiting(item) ? item.waitingSince : null,
     priority: item.priority,
     dueDate: item.dueDate,
     sender: item.sender,

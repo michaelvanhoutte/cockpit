@@ -59,7 +59,7 @@ async function sent(command: string, body: Record<string, unknown>, userId: stri
 }
 
 /** A Panel on the first Dashboard, made in the order the cases ask for them. */
-async function aPanel(name: string, kind: 'items' | 'text' | 'filter' = 'items', userId: string = USER_ID): Promise<string> {
+async function aPanel(name: string, kind: 'items' | 'filter' = 'items', userId: string = USER_ID): Promise<string> {
   const panelId = nextId();
   await sent('add_panel', { dashboardId: DASHBOARD_ID, panelId, name, kind }, userId);
   return panelId;
@@ -326,12 +326,6 @@ describe('Panels', () => {
 
       expect([theirAnswer.status, await theirAnswer.text()]).toEqual([nobodys.status, await nobodys.text()]);
       expect(theirAnswer.status).toBe(404);
-    });
-
-    it('answers a Panel of text as not found too, which holds no Items to read', async () => {
-      const notes = await aPanel('Notes', 'text');
-
-      expect((await readPanel(await aWidget(), notes)).status).toBe(404);
     });
 
     it.each([

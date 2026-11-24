@@ -3,6 +3,7 @@ import { GRID_COLUMNS, claudeProposalsSchema, demoAddress, demoPageOf, panelFilt
 import {
   accountChanges,
   checkedGuestDemo,
+  guestDemoPlan,
   guestDemoStatements,
   noteTypeId,
   taskTypeId,
@@ -10,12 +11,17 @@ import {
 import {
   GUEST_DEMO,
   isFilter,
+  isWhiteboard,
+  itemsFiledOn,
   type SeedInboxItem,
   type SeedItem,
   type SeedPanel,
+  type SeedWhiteboardPanel,
   type SeedWorkspace,
 } from '../../../src/accounts/guest-seed-data.js';
+import { GUEST_DEMO_IMAGES, GUEST_DEMO_IMAGES_AT_MOST } from '../../../src/accounts/guest-demo-images.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
+import { CAPABILITIES, CAPABILITIES_DAY, OTHER_WORKSPACE_NAME, WORKSPACE_NAME } from '../../guest-capabilities.js';
 import type { Statement } from '../../../src/accounts/up-to-date.js';
 
 /**
@@ -34,7 +40,8 @@ const MIDNIGHT = Date.parse(`${DAY}T00:00:00.000Z`);
 function seedFor(accountId: string): Statement[] {
   const change = accountChanges(accountId).find((one) => one.name === SEED);
   expect(change, `${SEED} is not in the list`).toBeDefined();
-  return [...change!.statements];
+  // The seed writes rows and rebuilds nothing.
+  return change!.statements.filter((step): step is Statement => 'sql' in step);
 }
 
 const guestSeed = () => [...guestDemoStatements(GUEST_ACCOUNT_NAME, DAY)];
@@ -84,7 +91,7 @@ const panelsOf = (workspace: SeedWorkspace): SeedPanel[] =>
   workspace.dashboards.flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels));
 
 const filedItems: SeedItem[] = GUEST_DEMO.flatMap((workspace) =>
-  panelsOf(workspace).flatMap((panel) => (isFilter(panel) ? [] : panel.items)),
+  panelsOf(workspace).flatMap((panel) => (itemsFiledOn(panel))),
 );
 const inboxItems: SeedInboxItem[] = GUEST_DEMO.flatMap((workspace) => workspace.inbox);
 
@@ -200,7 +207,7 @@ describe('Accounts', () => {
     /** What made the first version read as invented: every Panel the same length. Kept short, below. */
     it('fills its panels as unevenly as a real list is', () => {
       const sizes = GUEST_DEMO.flatMap(panelsOf).flatMap((panel) =>
-        isFilter(panel) ? [] : [panel.items.length],
+        isFilter(panel) || isWhiteboard(panel) ? [] : [panel.items.length],
       );
 
       expect(Math.min(...sizes)).toBeLessThanOrEqual(2);
@@ -240,11 +247,11 @@ describe('Accounts', () => {
 
     it('shows five items or fewer on every panel of every workspace, filters included', () => {
       for (const workspace of GUEST_DEMO) {
-        const everyItem = panelsOf(workspace).flatMap((panel) => (isFilter(panel) ? [] : panel.items));
+        const everyItem = panelsOf(workspace).flatMap((panel) => (itemsFiledOn(panel)));
         for (const panel of panelsOf(workspace)) {
           const shown = isFilter(panel)
             ? everyItem.filter((item) => mightShow(panel.filter, item)).length
-            : panel.items.length;
+            : itemsFiledOn(panel).length;
           expect(shown, `${workspace.name} / ${panel.name}`).toBeLessThanOrEqual(MOST_ITEMS);
         }
       }
@@ -254,7 +261,7 @@ describe('Accounts', () => {
       for (const workspace of GUEST_DEMO) {
         for (const dashboard of workspace.dashboards) {
           const items = dashboard.rows.flatMap((row) =>
-            row.panels.flatMap((panel) => (isFilter(panel) ? [] : panel.items)),
+            row.panels.flatMap((panel) => (itemsFiledOn(panel))),
           );
           expect(
             items.filter((item) => item.via || item.sent).length,
@@ -272,7 +279,7 @@ describe('Accounts', () => {
       expect(panels.map((panel) => panel.name)).not.toContain('Needs attention');
       const toAnswer = panels.find((panel) => panel.name === 'To answer')!;
       expect(isFilter(toAnswer)).toBe(false);
-      expect(isFilter(toAnswer) ? [] : toAnswer.items.every((item) => item.via)).toBe(true);
+      expect(isFilter(toAnswer) || isWhiteboard(toAnswer) ? [] : toAnswer.items.every((item) => item.via)).toEqual(true);
     });
   });
 
@@ -311,8 +318,8 @@ describe('Accounts', () => {
   });
 
   /**
-   * The guest never calls the model, so what *Send to Claude…* opens on is
-   * seeded ("Propose what to do with each item before you look", issue 1161).
+   * What *Send to Claude…* opens on is seeded for the guest, so it opens on
+   * a proposal before any model call is spent ("Propose what to do with each item before you look", issue 1161).
    */
   describe('a seeded item carries the proposal for Claude it was given, and one given none carries none', () => {
     it('writes each as the app reads it back', () => {
@@ -552,16 +559,338 @@ describe('Accounts', () => {
       // The demonstration is written by this release, never migrated
       // ("Store every Filter as rows, and save the All / Any choice as rows",
       // issue 1081), so what it stores has to be what the app reads.
-      const filters = guestSeed()
-        .filter((one) => one.sql.includes('INSERT INTO panels '))
-        .map((one) => one.params![5])
+      const panels = guestSeed().filter((one) => one.sql.includes('INSERT INTO panels '));
+      const filters = panels
+        .map((one) => one.params![6])
         .filter((stored): stored is string => stored !== null);
 
       expect(filters).toHaveLength(GUEST_DEMO.flatMap(panelsOf).filter(isFilter).length);
+      // Given kind `filter` straight after, which is what the read takes a
+      // Filter's kind from; inserted as `items` so a restore's replay over an
+      // older `panels` still runs.
+      const madeFilters = guestSeed().filter((one) => one.sql.includes("SET kind = 'filter'"));
+      expect(madeFilters.map((one) => one.params![0]).sort()).toEqual(
+        panels.filter((one) => one.params![6] !== null).map((one) => one.params![0]).sort(),
+      );
       for (const stored of filters) {
         expect(Object.keys(JSON.parse(stored)).sort(), stored).toEqual(['groupBy', 'sets']);
         expect(panelFilterFrom(stored)?.sets.length, stored).toBeGreaterThan(0);
       }
+    });
+  });
+
+  /**
+   * "Guest demo: the seed can't hold whiteboards, stages, nesting, waits,
+   * finished or repeating Items, sections or attachments" (issue 1972): a
+   * dataset naming what is not there is refused whole, before the reset drops
+   * anything, rather than written with a card or a stage that points nowhere.
+   */
+  describe('a demonstration that places, links or stages what is not there is refused before anything is dropped', () => {
+    /** The dataset with every `readonly` off, so a case can break a copy of it. */
+    type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
+    type Demo = Mutable<SeedWorkspace>[];
+    type Edit = (demo: Demo) => void;
+    const studio = (demo: Demo) => demo.find((one) => one.name === WORKSPACE_NAME)!;
+    const panelsOfStudio = (demo: Demo) => panelsOf(studio(demo) as SeedWorkspace) as Mutable<SeedPanel>[];
+    const board = (demo: Demo) => (panelsOfStudio(demo).find((one) => isWhiteboard(one as SeedPanel))! as Mutable<SeedWhiteboardPanel>).whiteboard;
+    const itemsOfStudio = (demo: Demo) => panelsOfStudio(demo).flatMap((one) => itemsFiledOn(one as SeedPanel)) as Mutable<SeedItem>[];
+    const build = (edit: Edit): SeedWorkspace[] => {
+      const demo = structuredClone(CAPABILITIES) as unknown as Demo;
+      edit(demo);
+      return demo as SeedWorkspace[];
+    };
+
+    it('accepts the dataset that holds every capability', () => {
+      expect(() => checkedGuestDemo(CAPABILITIES)).not.toThrow();
+    });
+
+    it.each<{ why: string; edit: Edit; says: string }>([
+      {
+        why: 'a card names an Item that is on no Panel, because it is still in the Inbox',
+        edit: (demo) => board(demo).cards.push({ item: 'A loose thought', x: 0, y: 0 }),
+        says: 'the card for "A loose thought" on "Ideas" names an Item that is not on any Panel of "Studio"',
+      },
+      {
+        why: 'a card names an Item that does not exist',
+        edit: (demo) => board(demo).cards.push({ item: 'Nothing like it', x: 0, y: 0 }),
+        says: '"Nothing like it" on "Ideas" names an Item that is not on any Panel',
+      },
+      {
+        why: 'a card names an Item of another Workspace',
+        edit: (demo) => board(demo).cards.push({ item: 'Somebody else’s Item', x: 0, y: 0 }),
+        says: 'not on any Panel of "Studio"',
+      },
+      {
+        why: 'a card is in a box its board does not have',
+        edit: (demo) => board(demo).cards.push({ item: 'Write the brief', box: 'Never', x: 0, y: 0 }),
+        says: 'in the box "Never"',
+      },
+      {
+        why: 'an Item has two cards on one board',
+        edit: (demo) => board(demo).cards.push({ item: 'Wire the form', x: 0, y: 0 }),
+        says: '"Wire the form" has two cards on "Ideas"',
+      },
+      {
+        why: 'two boxes of one board share a label',
+        edit: (demo) => board(demo).boxes.push({ label: 'NOW', x: 0, y: 0, w: 10, h: 10 }),
+        says: 'two called "NOW"',
+      },
+      {
+        why: 'a started Item names a stage its Panel does not have',
+        edit: (demo) => {
+          panelsOfStudio(demo)
+            .filter((one) => 'stages' in one)
+            .flatMap((one) => itemsFiledOn(one as SeedPanel) as Mutable<SeedItem>[])[0]!.stage = 'Shipping';
+        },
+        says: '"Wire the form" is in the stage "Shipping", which "Build" does not have',
+      },
+      {
+        why: 'an Item names a stage on a Panel that is a list, with no stages at all',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Write the brief')!, { started: 1, stage: 'Building' });
+        },
+        says: '"Write the brief" is in the stage "Building", which "Tasks" does not have',
+      },
+      {
+        why: 'an Item in a stage has not been started',
+        edit: (demo) => {
+          delete (itemsOfStudio(demo).find((one) => one.title === 'Wire the form') as { started?: number }).started;
+        },
+        says: '"Wire the form" is in the stage "Building" and is not started',
+      },
+      {
+        why: 'an Item of the Inbox is in a stage',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { started: 1, stage: 'Building' });
+        },
+        says: '"A loose thought" is in the Inbox, which has no stages',
+      },
+      {
+        why: 'a link joins Items of two Workspaces',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Somebody else’s Item', kind: 'related' }),
+        says: 'joins Items of two Workspaces',
+      },
+      {
+        why: 'a link names an Item that is on no Panel',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'A loose thought', kind: 'related' }),
+        says: 'names "A loose thought", which is not on any Panel of "Studio"',
+      },
+      {
+        why: 'an Item is linked to itself',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Wire the form', kind: 'related' }),
+        says: '"Wire the form" is linked to itself',
+      },
+      {
+        why: 'a story has no Item inside to tell it of',
+        edit: (demo) => {
+          delete (itemsOfStudio(demo).find((one) => one.title === 'Plan the launch') as { inside?: unknown }).inside;
+        },
+        says: 'has a story and holds no Item',
+      },
+      {
+        why: 'an Item that is finished is also waiting',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Archive last year')!, { waiting: { days: 2 } });
+        },
+        says: 'a finished Item is not waiting',
+      },
+      {
+        why: 'an Item is waiting and has a due date of its own, when the wait gives it',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Ask Sam for the quote')!, { due: 5 });
+        },
+        says: 'the wait gives its due date',
+      },
+      {
+        why: 'a repeating Item comes back on a day before the one it is written',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly', next: -1 } });
+        },
+        says: 'repeats on a day that is not 1 to 366 days',
+      },
+      {
+        why: 'an Item is finished and sent to Claude, which would leave a run open on a Done Item',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Archive last year')!, { sent: { to: 'cowork', stage: 'sent' } });
+        },
+        says: 'would leave a run open on a Done Item',
+      },
+      {
+        why: 'a second link joins the same two Items by the same kind, the other way round',
+        edit: (demo) => board(demo).links!.push({ from: 'Check the copy', to: 'Wire the form', kind: 'leads_to' }),
+        says: 'are linked twice by one kind',
+      },
+      {
+        why: 'a link label has spaces around it',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Plan the launch', kind: 'related', label: ' Soon ' }),
+        says: 'or would store differently',
+      },
+      {
+        why: 'a link label is only spaces',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Plan the launch', kind: 'related', label: '  ' }),
+        says: 'or would store differently',
+      },
+      {
+        why: 'a picture’s file name is one the app would change on the way in',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Collect the parcel')!, { image: { file: 'parcel-slip', filename: ' slip.png ' } });
+        },
+        says: 'whose file name the app would not keep as it is',
+      },
+      {
+        why: 'a repeating Item comes back on the day it is written, which would add a second copy straight after the reset',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly', next: 0 } });
+        },
+        says: 'repeats on a day that is not 1 to 366 days',
+      },
+      {
+        why: 'an Inbox Item suggests a whiteboard, which nothing can be filed on',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { suggest: { panel: 'Ideas', why: 'x' } });
+        },
+        says: 'suggests "Ideas"',
+      },
+      {
+        why: 'an Inbox Item holds Items inside it',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { inside: [{ title: 'Inner' }] });
+        },
+        says: 'holds nothing inside an Item',
+      },
+      {
+        why: 'an Inbox Item has a story',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { story: 'x', inside: [{ title: 'Inner' }] });
+        },
+        says: 'no story',
+      },
+      {
+        why: 'an Inbox Item repeats',
+        edit: (demo) => {
+          Object.assign(studio(demo).inbox[0]!, { repeats: { frequency: 'daily', next: 1 } });
+        },
+        says: 'no repeat',
+      },
+      {
+        why: 'a stage name has spaces around it, which the app trims',
+        edit: (demo) => {
+          (panelsOfStudio(demo).find((one) => 'stages' in one) as { stages: string[] }).stages[0] = ' Building';
+        },
+        says: 'are not each a name the app reads',
+      },
+      {
+        why: 'a stage name runs past the longest the app takes',
+        edit: (demo) => {
+          (panelsOfStudio(demo).find((one) => 'stages' in one) as { stages: string[] }).stages.push('x'.repeat(41));
+        },
+        says: 'are not each a name the app reads',
+      },
+      {
+        why: 'a box label has spaces around it',
+        edit: (demo) => board(demo).boxes.push({ label: ' Soon ', x: 0, y: 0, w: 10, h: 10 }),
+        says: 'a box whose label the app cannot read',
+      },
+      {
+        why: 'a box is drawn off the board',
+        edit: (demo) => board(demo).boxes.push({ label: 'Far', x: 5_000_000, y: 0, w: 10, h: 10 }),
+        says: 'no size or place the app can draw',
+      },
+      {
+        why: 'a card is placed off the board',
+        edit: (demo) => board(demo).cards.push({ item: 'Write the brief', x: 0, y: -5_000_000 }),
+        says: 'no place the app can draw',
+      },
+      {
+        why: 'a link has a label longer than the app takes',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Plan the launch', kind: 'related', label: 'x'.repeat(201) }),
+        says: 'a label the app cannot read',
+      },
+      {
+        why: 'a link joins an Item that has no card on the board that draws it',
+        edit: (demo) => board(demo).links!.push({ from: 'Wire the form', to: 'Write the brief', kind: 'related' }),
+        says: 'has no card for "Write the brief"',
+      },
+      {
+        why: 'a section has no heading',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Write the brief')!, { sections: [{ heading: ' ', body: 'x' }] });
+        },
+        says: 'a section with no one-line heading',
+      },
+      {
+        why: 'an Item is given a picture that does not ship',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Collect the parcel')!, { image: { file: 'not-there', filename: 'x.png' } });
+        },
+        says: 'the picture "not-there", which does not ship',
+      },
+    ])('refuses a dataset where $why', ({ edit, says }) => {
+      expect(() => checkedGuestDemo(build(edit))).toThrow(says);
+    });
+
+    it('is refused when the plan is made, which is before the reset opens its transaction', () => {
+      const demo = build((one) => board(one).cards.push({ item: 'A loose thought', x: 0, y: 0 }));
+
+      expect(() => guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, demo)).toThrow('A loose thought');
+    });
+
+    it('names the Workspace it was asked about in a refusal about the other one', () => {
+      expect(OTHER_WORKSPACE_NAME).not.toBe(WORKSPACE_NAME);
+      const demo = build((one) => board(one).cards.push({ item: 'Somebody else’s Item', x: 0, y: 0 }));
+
+      expect(() => checkedGuestDemo(demo)).toThrow(`"${WORKSPACE_NAME}"`);
+    });
+  });
+
+  /** The pictures travel in every deploy of the Worker, and what is copied is what the rows name. */
+  describe('the demo’s pictures stay small, and the files copied into storage are the ones its attachments name', () => {
+    it('weigh under a hundred kilobytes together, thumbnails included', () => {
+      const bytes = Object.values(GUEST_DEMO_IMAGES).reduce((sum, one) => sum + one.file.byteLength + one.thumbnail.byteLength, 0);
+
+      expect(bytes).toBeGreaterThan(0);
+      expect(bytes).toBeLessThanOrEqual(GUEST_DEMO_IMAGES_AT_MOST);
+    });
+
+    it('copies each attached file and its thumbnail under the key its attachment row names', () => {
+      const plan = guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, CAPABILITIES);
+      const rows = plan.statements.filter((one) => one.sql.includes('INSERT INTO attachments '));
+
+      expect(plan.files.map((one) => one.key)).toEqual(rows.map((one) => String(one.params![3])));
+      expect(plan.files.map((one) => one.thumbnailKey)).toEqual(rows.map((one) => `${String(one.params![3])}.thumbnail`));
+      for (const [index, file] of plan.files.entries()) {
+        expect(rows[index]!.params![5], file.key).toBe(file.bytes.byteLength);
+        expect(rows[index]!.params![6], file.key).toBe(file.contentType);
+        // A real picture: the signature of a PNG, in both copies.
+        expect([...file.bytes.slice(0, 4)]).toEqual([137, 80, 78, 71]);
+        expect([...file.thumbnail.slice(0, 4)]).toEqual([137, 80, 78, 71]);
+      }
+    });
+
+    it('puts the Items inside a parent in the order seeded, each after the parent was made', () => {
+      const plan = guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, CAPABILITIES);
+      const parent = itemsWritten(plan.statements).find((one) => one.title === 'Plan the launch')!;
+      const rows = plan.statements.filter((one) => one.sql.includes('INSERT INTO item_children '));
+
+      expect(rows.map((one) => one.params![3])).toEqual([0, 1]);
+      const putInside = rows.map((one) => Date.parse(String(one.params![4])));
+      const children = ['Book the venue', 'Send the invitations'].map((title) => itemsWritten(plan.statements).find((one) => one.title === title)!);
+      expect(putInside[0]!).toBeGreaterThan(Date.parse(parent.createdAt));
+      // And after each child's own making, however much later than the parent that was.
+      children.forEach((child, index) => expect(putInside[index]!).toBeGreaterThan(Date.parse(child.createdAt)));
+      expect(putInside[1]!).toBeGreaterThan(putInside[0]!);
+    });
+
+    it('flags every statement, so a restore’s replay over an older shape can skip what that shape cannot take', () => {
+      for (const day of [DAY, CAPABILITIES_DAY]) {
+        const { statements } = guestDemoPlan(GUEST_ACCOUNT_NAME, day, day === DAY ? undefined : CAPABILITIES);
+        expect(statements.length).toBeGreaterThan(0);
+        expect(statements.filter((one) => !one.replayTolerant)).toEqual([]);
+      }
+    });
+
+    it('ships a picture with the demonstration a guest opens on, so a reset has a file to copy', () => {
+      expect(guestDemoPlan(GUEST_ACCOUNT_NAME, DAY).files.length).toBeGreaterThan(0);
     });
   });
 });

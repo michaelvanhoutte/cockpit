@@ -92,11 +92,11 @@ async function aPanel(dashboardId: string, name: string, workspaceId = WORKSPACE
   return panelId;
 }
 
-/** A panel made of text, which is a panel nothing is filed onto. */
-async function aPanelOfText(dashboardId: string, name: string): Promise<string> {
+/** A Filter, which gathers what is filed elsewhere and is a panel nothing is filed onto. */
+async function aFilter(dashboardId: string, name: string): Promise<string> {
   const panelId = nextId();
   expect(
-    (await send('add_panel', { workspaceId: WORKSPACE_ID, dashboardId, panelId, name, kind: 'text' }))
+    (await send('add_panel', { workspaceId: WORKSPACE_ID, dashboardId, panelId, name, kind: 'filter' }))
       .status,
   ).toBe(200);
   return panelId;
@@ -136,7 +136,7 @@ function removeFrom(itemId: string, panelId: string) {
  * fault in the read.
  */
 async function alsoFileOn(panelId: string, itemId: string, position: number): Promise<void> {
-  await inTheStore((sql) =>
+  await inTheStore((sql) => {
     sql.exec(
       'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, ?, ?)',
       'tenant-default',
@@ -144,8 +144,8 @@ async function alsoFileOn(panelId: string, itemId: string, position: number): Pr
       itemId,
       position,
       AT,
-    ),
-  );
+    );
+  });
 }
 
 beforeEach(async () => {
@@ -289,14 +289,14 @@ describe('Panels', () => {
     });
   });
 
-  describe('nothing is filed onto a panel of text, or onto one that gathers what it shows', () => {
+  describe('nothing is filed onto a panel that gathers what it shows', () => {
     /**
      * The refusal itself is decided in the domain (tests/unit/domain/filings.test.ts);
      * what is proved here is that it reaches the person as a 400 and stores nothing.
      */
     it('reaches the person as a 400 naming the panel, and stores nothing', async () => {
       const dashboardId = await aDashboard();
-      const refusing = await aPanelOfText(dashboardId, 'What matters');
+      const refusing = await aFilter(dashboardId, 'What matters');
       const itemId = await anItem('still to deal with');
 
       const res = await move(itemId, refusing);
@@ -310,7 +310,7 @@ describe('Panels', () => {
     it('leaves an item where it already was', async () => {
       const dashboardId = await aDashboard();
       const falcon = await aPanel(dashboardId, 'Project Falcon');
-      const words = await aPanelOfText(dashboardId, 'Notes');
+      const words = await aFilter(dashboardId, 'Due soon');
       const itemId = await anItem('already filed');
       expect((await move(itemId, falcon)).status).toBe(200);
 
@@ -888,6 +888,60 @@ describe('Capture', () => {
         ).status,
       ).toBe(200);
       expect((await loggedWorkspaceFor('move_item_to_panel'))[0]?.workspace_id).toBe(WORKSPACE_ID);
+    });
+  });
+});
+
+describe('Panels', () => {
+  /**
+   * "Brainstorming: Panels still carry a hidden Item each" (issue 1833): a
+   * Panel is no Item, and what is filed on it is written to its filings alone.
+   * Nothing on screen would show otherwise, so the cases read the store
+   * directly after each change, entered through the real routes.
+   */
+  describe('a Panel made today is no Item, and filing on it writes nothing but its filings', () => {
+    it.each([
+      { situation: 'a Panel added to a Dashboard', made: (dashboardId: string) => aPanel(dashboardId, 'Falcon') },
+      {
+        situation: 'the Panel a new Dashboard arrives with',
+        made: async () => {
+          const panelId = nextId();
+          expect(
+            (await send('add_dashboard', { workspaceId: WORKSPACE_ID, dashboardId: nextId(), panelId, name: 'Another' })).status,
+          ).toBe(200);
+          return panelId;
+        },
+      },
+      {
+        situation: 'the Panel a new Workspace arrives with',
+        made: async () => {
+          const panelId = nextId();
+          expect(
+            (await send('create_workspace', { workspaceId: nextId(), panelId, name: 'Elsewhere' })).status,
+          ).toBe(200);
+          return panelId;
+        },
+      },
+    ])('$situation', async ({ made }) => {
+      const panelId = await made(await aDashboard());
+
+      expect(await inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM items WHERE id = ?', panelId).one())).toEqual({ n: 0 });
+    });
+
+    it('files, moves and removes Items with no row under any Item', async () => {
+      const today = await aDashboard();
+      const falcon = await aPanel(today, 'Falcon');
+      const anna = await aPanel(today, 'Anna');
+      const itemId = await anItem('Reply to Bart');
+
+      expect((await move(itemId, falcon)).status).toBe(200);
+      expect((await addTo(itemId, anna)).status).toBe(200);
+      expect((await removeFrom(itemId, falcon)).status).toBe(200);
+      expect((await move(itemId, null)).status).toBe(200);
+      expect((await move(itemId, falcon)).status).toBe(200);
+
+      expect(await filedOn(itemId)).toEqual(['Falcon']);
+      expect(await inTheStore((sql) => sql.exec('SELECT * FROM item_children WHERE child_id = ?', itemId).toArray())).toEqual([]);
     });
   });
 });

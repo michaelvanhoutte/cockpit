@@ -1,3 +1,4 @@
+import { ACCOUNT_WIDE } from '@cockpit/shared';
 import type { CommandPayload, CommandResult, WorkspaceList, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { DRAWN_AHEAD, WORKSPACE_LIST_CHANGES, drawnOver, listDrawnOver, type Drawn, type Requested } from './drawnAhead';
@@ -71,6 +72,12 @@ export interface ChangeQueue {
     scope?: string,
     request?: (signal: AbortSignal) => Promise<CommandResult>,
     alsoDrawnOn?: readonly string[],
+    /**
+     * An earlier change this one is built on: sent only if that one was answered, and refused with its
+     * reason if it was not ("Board view: a card only drags between its own board's columns: drag it as a row onto other Panels and Items, and take rows onto a column", issue 1930).
+     * **The one it is built on is named by its own queue promise** (the one `enqueue` or `sendChange` returned, not what a caller wraps round it), and this one is held out of the queue's turns until it settles, so a resend or a question behind that one is not waited on from the head: a refused one refuses this with its reason, an answered one lets this go.
+     */
+    behind?: Promise<unknown>,
   ): Promise<CommandResult>;
   /** The copy as the server sent it, with every change not yet covered by a read drawn over it. */
   drawnOver(snapshot: WorkspaceSnapshot): WorkspaceSnapshot;
@@ -105,8 +112,10 @@ export interface ChangeQueue {
    * read holds (`workspaceSnapshotSchema`): one begun before an answer still
    * holds the change when its stamp is no later, so the change stops being drawn
    * then too, instead of waiting for a read that need not be made.
+   * `ofAWorkspace` says the read is a Workspace's own snapshot, which alone
+   * also covers an account-wide change, since every Workspace carries it.
    */
-  readLanded(scope: string | null, startedAt: number, upTo?: string): void;
+  readLanded(scope: string | null, startedAt: number, upTo?: string, ofAWorkspace?: boolean): void;
   /**
    * The captures the outbox holds and the Inbox is to draw, oldest first: any
    * new one is drawn, and any not yet landed that is no longer here (refused,
@@ -150,6 +159,12 @@ interface Entry {
   alsoDrawnOn?: readonly string[] | undefined;
   /** The reads of `scope` and `alsoDrawnOn` still to land, once the first has. */
   stillToRead?: Set<string | null> | undefined;
+  /** The change this one is built on, which has to be answered for this one to be sent. */
+  behind?: Promise<unknown> | undefined;
+  /** That `behind` has settled, which is what lets this one be sent. */
+  ready?: boolean;
+  /** Why `behind` was refused, where it was. */
+  refusedBehind?: { reason: unknown };
   /** How a change that is not a command is sent, in place of `send`. */
   request?: ((signal: AbortSignal) => Promise<CommandResult>) | undefined;
   state: 'waiting' | 'sending' | 'answered';
@@ -281,15 +296,25 @@ export function createChangeQueue(options: {
     );
   }
 
+  /** Waiting its turn, and not held for the change it is built on to be answered. */
+  const sendable = (e: Entry) => e.state === 'waiting' && (e.behind === undefined || e.ready === true);
+
   async function pump() {
     if (running) return;
     running = true;
     try {
-      for (let next = entries.find((e) => e.state === 'waiting'); next; next = entries.find((e) => e.state === 'waiting')) {
+      for (let next = entries.find(sendable); next; next = entries.find(sendable)) {
         next.state = 'sending';
         // A change to a note still on its way waits for it to land, or to be refused and go.
         const { itemId } = next.change.payload as { itemId?: unknown };
         await until(() => !notLanded(itemId));
+        if (next.refusedBehind) {
+          // The change it is built on was refused: not sent, and refused with that reason.
+          drop(next);
+          changed();
+          next.settle?.reject(next.refusedBehind.reason);
+          continue;
+        }
         const sending = new AbortController();
         let giveUp: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -340,9 +365,22 @@ export function createChangeQueue(options: {
   }
 
   return {
-    enqueue(change, answered, scope, request, alsoDrawnOn) {
+    enqueue(change, answered, scope, request, alsoDrawnOn, behind) {
       return new Promise<CommandResult>((resolve, reject) => {
-        entries.push({ change, scope, alsoDrawnOn, request, state: 'waiting', answeredAt: 0, stamp: undefined, answered, settle: { resolve, reject } });
+        const entry: Entry = { change, scope, alsoDrawnOn, request, behind, state: 'waiting', answeredAt: 0, stamp: undefined, answered, settle: { resolve, reject } };
+        entries.push(entry);
+        // Held out of the queue's turns until the one it is built on settles, so that one can be re-asked or resent behind it.
+        behind?.then(
+          () => {
+            entry.ready = true;
+            void pump();
+          },
+          (reason: unknown) => {
+            entry.ready = true;
+            entry.refusedBehind = { reason };
+            void pump();
+          },
+        );
         changed();
         void pump();
       });
@@ -360,13 +398,17 @@ export function createChangeQueue(options: {
     beingAdded,
     afterAdding: (workspaceId) => until(() => !adding(workspaceId)),
     readStarted: () => ++tick,
-    readLanded(scope, startedAt, upTo) {
+    readLanded(scope, startedAt, upTo, ofAWorkspace = false) {
       const scopeOf = (entry: Entry) =>
         entry.scope ?? (WORKSPACE_LIST_CHANGES.has(entry.change.name) ? null : (entry.change.payload as { workspaceId: string }).workspaceId);
       const covered = entries.filter(
         (entry) =>
           entry.state === 'answered' &&
-          (scopeOf(entry) === scope || (scope !== null && entry.alsoDrawnOn?.includes(scope) === true)) &&
+          (scopeOf(entry) === scope ||
+            (scope !== null && entry.alsoDrawnOn?.includes(scope) === true) ||
+            // An account-wide change is in every Workspace's read, so a read of any of them covers it - and no
+            // other read, such as a window's own list, does.
+            (ofAWorkspace && scopeOf(entry) === ACCOUNT_WIDE)) &&
           (entry.answeredAt < startedAt || (entry.stamp !== undefined && upTo !== undefined && upTo >= entry.stamp)),
       );
       const ended = covered.filter((entry) => {

@@ -1,4 +1,4 @@
-import type { Item } from '@cockpit/shared';
+import type { Item, PhoneLinkDeclaration } from '@cockpit/shared';
 
 /**
  * The connector SPI (architecture §6.2). Two-sided contract:
@@ -68,6 +68,27 @@ export interface ConnectorManifest {
    * connectors declare here and names none. Absent: the source has none.
    */
   messageLinks?: readonly { host: string; pathStart: string }[];
+  /**
+   * How the source's own website wants an address on a phone, where the address
+   * stored with an Item opens only its inbox there ("Open a Gmail Item at its
+   * email on a phone", issue 1837). The app builds it for a phone and names no
+   * connector: `https://<host><path>` with the mailbox the stored link names
+   * under `mailboxParam`, then `#` and `conversationFragment` or
+   * `draftsFragment`; a conversation id follows the first, as one encoded path
+   * segment. `notAConversationPrefix` starts a source id that names one email,
+   * which that website cannot open. Absent: the stored link opens everywhere.
+   */
+  phoneLink?: PhoneLinkDeclaration;
+  /**
+   * Declared where the title of an Item the source makes is the subject its
+   * sender gave it, an email's: `whenNone` is the title it carries where the
+   * sender gave none ("Mail Items: an email whose only text is a phone
+   * signature is titled with that signature…", issue 1836). The clean-up then
+   * reads that title as the subject, marked, ahead of the note, while the texts
+   * are not settled and still the arrival ones - and reads none for `whenNone`.
+   * The app reads this and names no source. Absent: the title is no subject.
+   */
+  titleIsSubject?: { whenNone: string };
   /**
    * Whether an Item a push files belongs to the Workspace of the connection it
    * arrived on. Absent is yes, as for every pushed Item so far. `false`: the
@@ -315,6 +336,15 @@ export type SourceItem = Pick<
    */
   title?: string;
   /**
+   * True where the title is all the source said of this Item - an email whose
+   * text was only what its mail app adds. Honoured for a pulled connector's
+   * Items only: the push host ignores it. The host files it with its texts
+   * settled, so the clean-up never rewrites the title and still reads the
+   * priority, due date and place the title states. Absent: the host's usual
+   * clean-up runs.
+   */
+  titleIsAll?: true;
+  /**
    * Which choice the connection followed when the source brought this in, for
    * a connector whose connection follows one (what to list, which folder).
    * Stored on the Item's link when it is first made and never changed, so a
@@ -409,6 +439,13 @@ export interface ConversationTurn extends ConversationMessage {
   link?: string;
   /** As `ConversationRead.othersOnIt`, as this message shows it. Absent is yes. */
   othersOnIt?: boolean;
+  /**
+   * The message's subject, cut as a title is, from what the connector already
+   * read of it - never an extra request ("Email in a new child…", issue 1926).
+   * The host titles a child made for a draft with it once your message is
+   * read. Absent, or empty, where the source gives none: nothing is retitled.
+   */
+  subject?: string;
 }
 
 /**

@@ -3,6 +3,7 @@ import {
   DEFAULT_ITEM_FORM_PRESENTATION,
   FIRST_DASHBOARD_NAME,
   FOLLOW_UP_DAYS,
+  REPLY_DAYS,
   FIRST_PANEL_NAME,
   NO_CONDITIONS,
   dayOf,
@@ -108,22 +109,58 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
         ? snapshot
         : { ...snapshot, attachments: [...snapshot.attachments, { id, tenantId: snapshot.workspace.tenantId, itemId, filename, size, contentType, createdAt }] };
     }
-    case 'remove_attachment':
-      return change.payload.workspaceId !== snapshot.workspace.id
-        ? snapshot
-        : { ...snapshot, attachments: snapshot.attachments.filter((held) => held.id !== change.payload.attachmentId) };
-    case 'set_done':
-      return withItem(snapshot, change.payload.itemId, {
-        completedAt: change.payload.done ? change.payload.issuedAt : null,
+    case 'remove_attachment': {
+      if (change.payload.workspaceId !== snapshot.workspace.id) return snapshot;
+      const { attachmentId, itemId } = change.payload;
+      const without = { ...snapshot, attachments: snapshot.attachments.filter((held) => held.id !== attachmentId) };
+      // The file that stood for its Item takes the thumbnail with it, as the server does.
+      return snapshot.items.some((item) => item.id === itemId && item.thumbnailAttachmentId === attachmentId)
+        ? withItem(without, itemId, { thumbnailAttachmentId: null })
+        : without;
+    }
+    case 'set_thumbnail':
+      return withItem(snapshot, change.payload.itemId, { thumbnailAttachmentId: change.payload.attachmentId });
+    case 'set_done': {
+      // As the server writes it: an ending named on a finished Item changes only the ending, reopening clears it, and a plain Done leaves the one a person chose (issue 1956).
+      const { done, endingId, issuedAt } = change.payload;
+      const held = snapshot.items.find((item) => item.id === change.payload.itemId);
+      const wasFinished = !!held?.completedAt;
+      const finished = withItem(snapshot, change.payload.itemId, {
+        completedAt: !done ? null : endingId !== undefined && wasFinished ? held!.completedAt : issuedAt,
+        endingId: !done ? null : (endingId ?? (wasFinished ? (held?.endingId ?? null) : null)),
       });
-    case 'set_started':
-      return withItem(snapshot, change.payload.itemId, {
-        startedAt: change.payload.started ? change.payload.issuedAt : null,
-        // To do and In progress both end a wait for a reply ("Set an Item Waiting for reply", issue 1463).
-        waitingSince: null,
+      const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
+      return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);
+    }
+    case 'set_started': {
+      const { itemId, started, stageId, issuedAt } = change.payload;
+      const held = snapshot.items.find((item) => item.id === itemId);
+      return withItem(snapshot, itemId, {
+        // Kept from when it first started, as the server keeps it.
+        startedAt: started ? (held?.startedAt ?? issuedAt) : null,
+        // A stage named is drawn at once, none named keeps it, To do drops it ("Board view: an Item's step in a process can't be recorded", issue 1895).
+        stageId: started ? (stageId === undefined ? (held?.startedAt ? (held.stageId ?? null) : null) : stageId) : null,
+        // A wait is left as it is ("Board view: setting an Item waiting takes it out of In progress", issue 1893).
       });
+    }
     case 'wait_for_reply':
       return waitDrawn(snapshot, change.payload);
+    // The account's Follow-ups numbers, which every Workspace carries, so a Stop waiting or a wait made straight after
+    // sends the number just chosen ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+    case 'set_follow_up_days':
+      return { ...snapshot, followUpDays: change.payload.days };
+    case 'set_reply_days':
+      return { ...snapshot, replyDays: change.payload.days };
+    case 'stop_waiting': {
+      // Due the reply delay after the day it was made on, where the change carries one (issue 1952); else the date
+      // stays. Nothing moves on an Item not waiting, as the server writes nothing for one.
+      const { itemId, replyDays, issuedAt } = change.payload;
+      if (!snapshot.items.find((item) => item.id === itemId)?.waitingSince) return snapshot;
+      return withItem(snapshot, itemId, {
+        waitingSince: null,
+        ...(replyDays !== undefined && { dueDate: daysOnFrom(dayOf(new Date(issuedAt)), replyDays) }),
+      });
+    }
     case 'set_priority':
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
     case 'set_due_date':
@@ -140,13 +177,23 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     case 'set_dismissed':
       // The Workspace read holds open Items only, so a dismissed Item is simply absent.
       // Undoing one has no copy to draw it from and waits for the next read.
-      return change.payload.dismissed
-        ? { ...snapshot, items: snapshot.items.filter((item) => item.id !== change.payload.itemId) }
-        : snapshot;
+      if (!change.payload.dismissed) return snapshot;
+      return children
+        ? children.dismissed(snapshot, change.payload.itemId)
+        : { ...snapshot, items: snapshot.items.filter((item) => item.id !== change.payload.itemId) };
     case 'set_duplicate_settled':
       return pairSettled(snapshot, change.payload);
-    case 'move_item_to_panel':
-      return filedAhead(snapshot, change.payload, 'move');
+    case 'move_item_to_panel': {
+      const filed = filedAhead(snapshot, change.payload, 'move');
+      // To the Inbox is out of every Item holding it too, as the server does; onto a Panel, out of the parents it names
+      // (issue 1859). Each with its row gone and its counts shrunk; a copy that never fetched them has none to take out.
+      const { commandId, issuedAt, workspaceId, itemId, panelId, fromParentIds } = change.payload;
+      const out =
+        panelId === null ? (filed.children ?? []).filter((row) => row.childId === itemId).map((row) => row.parentId) : (fromParentIds ?? []);
+      return children && out.length > 0
+        ? out.reduce((drawn, parentId) => children!.takenOut(drawn, { commandId, issuedAt, workspaceId, parentId, childId: itemId }), filed)
+        : filed;
+    }
     case 'add_item_to_panel':
       return filedAhead(snapshot, change.payload, 'add');
     case 'remove_item_from_panel':
@@ -157,6 +204,14 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
           (filing) => !(filing.itemId === change.payload.itemId && filing.panelId === change.payload.panelId),
         ),
       };
+    case 'add_children':
+      return children ? children.put(snapshot, change.payload) : snapshot;
+    case 'put_inside':
+      return children ? children.putInsideInOrder(snapshot, change.payload) : snapshot;
+    case 'combine_under_new_parent':
+      return children ? children.combined(snapshot, change.payload) : snapshot;
+    case 'remove_child':
+      return children ? children.takenOut(snapshot, change.payload) : snapshot;
     case 'add_dashboard':
       return dashboardAdded(snapshot, change.payload);
     case 'rename_dashboard':
@@ -174,12 +229,14 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
     case 'add_panel':
       return panelAdded(snapshot, change.payload);
     case 'set_panel_settings': {
-      const { name, neverPropose, readOnly, format, columns } = change.payload;
-      const set = { name, neverPropose, readOnly, format, columns };
+      const { name, neverPropose, columns, view, newSectionsAt } = change.payload;
+      const set = { name, neverPropose, columns, view, newSectionsAt };
       return onPanel(snapshot, change.payload, Object.fromEntries(Object.entries(set).filter(([, value]) => value !== undefined)));
     }
     case 'set_panel_filter':
       return onPanel(snapshot, change.payload, { filter: { sets: change.payload.sets, groupBy: change.payload.groupBy } });
+    case 'set_panel_colour':
+      return onPanel(snapshot, change.payload, { colour: change.payload.colour });
     case 'set_panel_sort':
       return onPanel(snapshot, change.payload, { sort: change.payload.sort });
     case 'move_panel_to_dashboard':
@@ -209,8 +266,21 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
             name: FIRST_DASHBOARD_NAME,
           });
     default:
-      return snapshot;
+      // A whiteboard's own changes and a Panel's stages, drawn by their chunks once fetched (`drawInChunkWith`).
+      return [...inChunks].reduce((drawn, draw) => draw(drawn, change), snapshot);
   }
+}
+
+/**
+ * How the changes a lazy chunk makes are drawn ahead, set by that chunk when it
+ * is fetched: a whiteboard's own (placing, moving and taking off cards;
+ * drawing, moving and changing boxes, `whiteboard/boardDrawn.ts`) and a
+ * Panel's stages (`stagesDrawn.ts`, Panel settings'). None is made before
+ * then. Each returns a change it does not draw as it found it.
+ */
+const inChunks = new Set<(snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot>();
+export function drawInChunkWith(drawer: (snapshot: WorkspaceSnapshot, change: Drawn) => WorkspaceSnapshot): void {
+  inChunks.add(drawer);
 }
 
 /**
@@ -239,6 +309,7 @@ function heldBlank(workspaceId: string): WorkspaceSnapshot {
     series: [],
     itemFormPresentation: DEFAULT_ITEM_FORM_PRESENTATION,
     followUpDays: FOLLOW_UP_DAYS,
+    replyDays: REPLY_DAYS,
     duplicates: [],
     agentRuns: [],
     generatedAt: new Date().toISOString(),
@@ -270,6 +341,13 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
     priority: note.priority ?? null,
     dueDate: note.dueDate ?? null,
     unseen: false,
+    // A note just captured holds nothing ("Brainstorming: an Item can't hold other Items", issue 1825).
+    childrenCount: 0,
+    childrenDone: 0,
+    // Keeps no story, and has none waiting ("Keep its story up to date", issue 1827).
+    keepsStory: false,
+    storyProposal: null,
+    storyProposedAt: null,
     createdAt: note.issuedAt,
     updatedAt: note.issuedAt,
   } as Item;
@@ -414,9 +492,6 @@ function panelAdded(
     dashboardId,
     name,
     kind,
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: kind === 'filter' ? NO_CONDITIONS : null,
     sort: null,
@@ -464,9 +539,6 @@ function dashboardAdded(
         dashboardId: added.dashboardId,
         name: FIRST_PANEL_NAME,
         kind: 'items',
-        format: 'plain',
-        body: '',
-        readOnly: false,
         neverPropose: false,
         filter: null,
         sort: null,
@@ -600,12 +672,20 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'move_item_to_panel',
   'add_item_to_panel',
   'remove_item_from_panel',
+  'add_children',
+  'put_inside',
+  'combine_under_new_parent',
+  'remove_child',
   'remove_attachment',
+  'set_thumbnail',
   // An addition the outbox could not keep, sent by the queue instead (issue 1640).
   'append_to_item',
   'set_done',
   'set_started',
   'wait_for_reply',
+  'stop_waiting',
+  'set_follow_up_days',
+  'set_reply_days',
   'set_priority',
   'set_due_date',
   'write_recurring_item',
@@ -624,9 +704,32 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_panel_settings',
   'set_panel_filter',
   'set_panel_sort',
+  'set_panel_colour',
+  'set_panel_stages',
   'move_panel_to_dashboard',
   'delete_panel',
   'save_layout',
+  'place_card',
+  'move_card',
+  'take_card_off',
+  'draw_box',
+  'move_box',
+  'resize_box',
+  'rename_box',
+  'set_box_colour',
+  'set_box_collapsed',
+  'delete_box',
+  // Links, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
+  'link_items',
+  'set_link_kind',
+  'set_link_label',
+  'unlink_items',
+  'add_line_kind',
+  'edit_line_kind',
+  'delete_line_kind',
+  'draw_line',
+  'set_line_label',
+  'delete_line',
 ]);
 
 /** The changes in the order they were made, each drawn over the one before. */
@@ -639,7 +742,42 @@ export function listDrawnOver(list: WorkspaceList, changes: readonly Drawn[]): W
   return changes.reduce(workspacesDrawnAhead, list);
 }
 
-function withItem(snapshot: WorkspaceSnapshot, itemId: string, fields: Partial<Item>): WorkspaceSnapshot {
+/**
+ * How a change to Items held by Items is drawn ahead ("Brainstorming: an Item
+ * can't hold other Items", issue 1825), set by `childrenDrawnAhead.ts` once it
+ * is fetched, which a Workspace holding any such Item does on its first draw
+ * (`ItemList`). Until then those changes wait for the read after them, and
+ * finishing or dismissing an Item is drawn as it was before Items held Items.
+ */
+export interface ChildrenDrawn {
+  combined: (snapshot: WorkspaceSnapshot, combine: CommandPayload<'combine_under_new_parent'>) => WorkspaceSnapshot;
+  put: (snapshot: WorkspaceSnapshot, put: CommandPayload<'add_children'>) => WorkspaceSnapshot;
+  putInsideInOrder: (snapshot: WorkspaceSnapshot, put: CommandPayload<'put_inside'>) => WorkspaceSnapshot;
+  takenOut: (snapshot: WorkspaceSnapshot, out: CommandPayload<'remove_child'>) => WorkspaceSnapshot;
+  /** `finished` is the copy with the Item already finished or reopened. */
+  done: (was: WorkspaceSnapshot, finished: WorkspaceSnapshot, done: CommandPayload<'set_done'>) => WorkspaceSnapshot;
+  dismissed: (snapshot: WorkspaceSnapshot, itemId: string) => WorkspaceSnapshot;
+}
+let children: ChildrenDrawn | null = null;
+export function drawChildrenWith(drawers: ChildrenDrawn): void {
+  children = drawers;
+}
+
+/**
+ * A finished Item keeps its cards wherever it is; reopened with no filing and
+ * no parent - finished or not, as the server counts one - it leaves every
+ * board, as the server takes its cards off in the same change.
+ */
+function offTheBoardsIfNoPlace(drawn: WorkspaceSnapshot, was: WorkspaceSnapshot, itemId: string): WorkspaceSnapshot {
+  const before = was.items.find((item) => item.id === itemId);
+  const boards = drawn.whiteboards;
+  if (!before || before.completedAt === null || !boards) return drawn;
+  const placed = drawn.filings.some((filing) => filing.itemId === itemId) || (drawn.children ?? []).some((row) => row.childId === itemId);
+  if (placed || !boards.cards.some((card) => card.itemId === itemId)) return drawn;
+  return { ...drawn, whiteboards: { ...boards, cards: boards.cards.filter((card) => card.itemId !== itemId) } };
+}
+
+export function withItem(snapshot: WorkspaceSnapshot, itemId: string, fields: Partial<Item>): WorkspaceSnapshot {
   if (!snapshot.items.some((item) => item.id === itemId)) return snapshot;
   return {
     ...snapshot,

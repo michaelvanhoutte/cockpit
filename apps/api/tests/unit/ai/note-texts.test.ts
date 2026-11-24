@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readPanelChoice, readPlace, readProposal } from '../../../src/ai/note-texts.js';
+import { noteAsRead, readPanelChoice, readPlace, readProposal } from '../../../src/ai/note-texts.js';
 
 /**
  * L1: reading an answer back is a pure decision over a string, so every way an
@@ -67,6 +67,7 @@ describe('Capture', () => {
           priority: null,
           dueDate: null,
           place: null,
+          nextAction: null,
         },
       });
     });
@@ -127,6 +128,7 @@ describe('Capture', () => {
           priority: null,
           dueDate: null,
           place: null,
+          nextAction: null,
         },
       });
     });
@@ -191,6 +193,7 @@ describe('Capture', () => {
           priority: null,
           dueDate: null,
           place: null,
+          nextAction: null,
         },
       });
     });
@@ -293,6 +296,7 @@ describe('Capture', () => {
           priority: null,
           dueDate: null,
           place: null,
+          nextAction: null,
         },
       });
     });
@@ -332,6 +336,24 @@ describe('Capture', () => {
 
       expect('proposal' in read && read.proposal.dueDate).toBe(expected);
       expect('proposal' in read && read.proposal.title).toBe('Ask Novy about the Part 11 audit trail');
+    });
+  });
+
+  /** "Item Next action: a captured note's next step stays buried in its text" (issue 1791): read on its own, like the place, and never cut to fit. */
+  describe('a next step the note states is read as one the Item can hold, and never costs the note its texts', () => {
+    it.each([
+      { situation: 'the answer gave none', nextAction: undefined, expected: null },
+      { situation: 'the answer gave a blank one', nextAction: '   ', expected: null },
+      { situation: 'the answer gave exactly 200 characters', nextAction: 'x'.repeat(200), expected: 'x'.repeat(200) },
+      { situation: 'the answer gave 201 characters', nextAction: 'x'.repeat(201), expected: null },
+      { situation: 'the answer gave something that is not text', nextAction: 7, expected: null },
+      { situation: 'the answer gave one with spaces around it', nextAction: ' Confirm 4 Feb to Steven ', expected: 'Confirm 4 Feb to Steven' },
+    ])('when $situation', ({ nextAction, expected }) => {
+      const read = readProposal(JSON.stringify({ ...JSON.parse(usable), ...(nextAction === undefined ? {} : { nextAction }) }), []);
+
+      expect('proposal' in read && read.proposal.nextAction).toBe(expected);
+      expect('proposal' in read && read.proposal.title).toBe('Ask Novy about the Part 11 audit trail');
+      expect('proposal' in read && read.proposal.message).toBe('A question about the Part 11 audit trail for the validation protocol.');
     });
   });
 
@@ -423,6 +445,28 @@ describe('Triage', () => {
       { situation: 'JSON that is not a panel choice', raw: JSON.stringify({ panel: 'panel-1' }) },
     ])('discards $situation rather than reading it as none fitting', ({ raw }) => {
       expect(readPanelChoice(raw, OFFERED)).toHaveProperty('discarded');
+    });
+  });
+
+  describe("an email is read with its subject, marked, and no other note is", () => {
+    const MAILBOXES = new Map([
+      ['gmail', '(no subject)'],
+      ['outlook', '(no subject)'],
+    ]);
+    const mail = { title: 'Reply to Bryton', textsSettledAt: null, textsProposedAt: null };
+    const marked = 'Email subject: Reply to Bryton\n\nCan you answer before Friday?';
+
+    it.each([
+      { situation: 'a Gmail email', source: 'gmail', read: marked },
+      { situation: 'an Outlook email', source: 'outlook', read: marked },
+      { situation: 'a note typed in Cockpit', source: 'internal', read: 'Can you answer before Friday?' },
+      { situation: 'a Teams message', source: 'teams', read: 'Can you answer before Friday?' },
+      { situation: 'a text message', source: 'twilio', read: 'Can you answer before Friday?' },
+      { situation: 'an email whose texts are already settled', source: 'outlook', textsSettledAt: '2026-10-01T09:00:00.000Z', read: 'Can you answer before Friday?' },
+      { situation: 'an email whose title is already a proposal, as on a retry', source: 'outlook', textsProposedAt: '2026-10-01T09:00:00.000Z', read: 'Can you answer before Friday?' },
+      { situation: 'an email with no subject', source: 'gmail', title: '(no subject)', read: 'Can you answer before Friday?' },
+    ])('reads $situation as it should', ({ source, read, ...changed }) => {
+      expect(noteAsRead({ ...mail, source, ...changed }, 'Can you answer before Friday?', MAILBOXES)).toBe(read);
     });
   });
 });

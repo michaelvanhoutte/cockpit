@@ -450,5 +450,22 @@ describe('Live updates', () => {
       await screen.findByText('showing the read after the burst');
       expect(readsMade()).toBe(3);
     });
+
+    it('sends a change built on one whose refetches are still out, once the queue has answered that one', async () => {
+      await openWithCopy();
+      // A change whose own answer is followed by a read of every Workspace, which stays out.
+      const first = sendNow({ name: 'set_follow_up_days', payload: { commandId: 'c-days', issuedAt: at(0), workspaceId: ACCOUNT_WIDE, days: 4 } } as never);
+      await waitFor(() => expect(answersOpen).toHaveLength(1));
+      const behind = sendNow(
+        { name: 'set_priority', payload: { commandId: 'c-built', issuedAt: at(0), workspaceId: WORKSPACE, itemId: ITEM, priority: 'high' } },
+        first,
+      );
+      await answerChange(at(1));
+      await settle();
+
+      // The first one's refetch is not what holds the second back: it goes out behind the queue's own answer.
+      await waitFor(() => expect(sends.mock.calls.map(([name, payload]) => [name, (payload as { commandId: string }).commandId])).toContainEqual(['set_priority', 'c-built']));
+      void behind;
+    });
   });
 });

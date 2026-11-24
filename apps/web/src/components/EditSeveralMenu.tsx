@@ -1,27 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { Item, ItemStatus, Priority } from '@cockpit/shared';
+import { closeQuestion, endingPick, isWaiting, stageNamed, type Item, type Priority, type StageGroup } from '@cockpit/shared';
 import { sharedValue, type BulkField, type BulkValue } from '../bulkEdit';
+import { pickName, statusLines } from '../statusChoices';
 import { dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_LABELS } from '../priority';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { menuItemSplitClass } from './Menu';
+import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
+
+const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 
 /** A submenu's width, which on a phone it also steps back from the menu's edge by. */
 const SUBMENU_WIDTH_PX = 176;
 
-export const STATUS_NAMES: Record<ItemStatus, string> = {
-  to_do: 'To do',
-  in_progress: 'In progress',
-  waiting: 'Waiting for reply',
-  done: 'Done',
-};
-
-/** One choice in a field's submenu: what it is called, and the value it sets. */
+/** One choice in a field's submenu: what it is called, and the value it sets; or, with `heading`, the Panel whose stages follow. */
 interface Choice {
   name: string;
   value: BulkValue;
+  heading?: true;
+  /** An ending, listed under Done (issue 1956). */
+  ending?: true;
 }
 
 /**
@@ -50,11 +50,29 @@ export function EditSeveralMenu({
   onPickDate,
   endRuns,
   onEndRuns,
+  onStopWaiting,
+  onAddAsChildOf,
+  onCombine,
+  stages = [],
+  endings = [],
+  stageLists,
 }: {
+  /** The Workspace's stage lists, which name a stage the picked Items share where Status does not offer it. */
+  stageLists?: Parameters<typeof stageNamed>[1];
+  /** The stage choices every picked Item shares, offered in Status; none where any two differ ("The selection bar offers stages only when every picked Item has the same stage choices", a decision of "Dashboards: a Panel can't show which step each Item is at", issue 1891). */
+  stages?: readonly StageGroup[];
+  /** The endings every picked Item shares, listed under Done and asked about when Done is chosen; none where any two differ, so the bar closes them plain ("Endings: closing an Item records nothing about how it ended", issue 1956). */
+  endings?: readonly StageGroup[];
+  /** *Combine…* ("Brainstorming: related loose notes can't be brought together", issue 1826): merges the picked Items or puts them under a parent. Absent, it is not offered: with fewer than two picked there is nothing to combine. */
+  onCombine?: ((ids: readonly string[]) => void) | undefined;
+  /** *Add as child of…* ("Brainstorming: an Item can't hold other Items", issue 1825): asks which Item the picked ones go inside. Absent, it is not offered. */
+  onAddAsChildOf?: (() => void) | undefined;
   picked: readonly Item[];
   /** *End Claude run*: on offer where a picked row has an open run, and saying so where none does. */
   endRuns: { available: boolean; why: string | null };
   onEndRuns: () => void;
+  /** *Stop waiting*, an entry of its own beside Status, ending the wait on the picked Items that have one (issue 1893). */
+  onStopWaiting: () => void;
   /** Unavailable while a run is going or a filing is. */
   disabled: boolean;
   /** `name` is what the choice is called, or null for the due date being cleared. */
@@ -64,6 +82,9 @@ export function EditSeveralMenu({
   /** That the menu closed to hand the focus to the date field, which the menu's own return of it would take back. */
   const handingOnFocus = useRef(false);
   const [open, setOpen] = useState(false);
+  /** Whether *How did it end?* is open beside Edit ▾, asked when Done is chosen for Items that share endings. */
+  const [endingAsked, setEndingAsked] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const root = document.documentElement;
@@ -99,10 +120,11 @@ export function EditSeveralMenu({
     {
       field: 'status',
       name: 'Status',
-      choices: (['to_do', 'in_progress', 'done'] as const).map((status) => ({
-        name: STATUS_NAMES[status],
-        value: status,
-      })),
+      choices: statusLines(stages, endings).map((line) =>
+        'heading' in line
+          ? { name: line.heading, value: null, heading: true as const, ...(line.ending && { ending: true as const }) }
+          : { name: line.name, value: line.pick, ...(line.ending && { ending: true as const }) },
+      ),
     },
   ];
 
@@ -110,19 +132,21 @@ export function EditSeveralMenu({
   const reading = (field: BulkField, choices: readonly Choice[]): string => {
     const shared = sharedValue(picked, field);
     if (shared.mixed) return 'Mixed';
-    const named = choices.find((choice) => choice.value === shared.value)?.name;
+    const named = choices.find((choice) => !choice.heading && choice.value === shared.value)?.name;
     if (named) return named;
-    // A status shared but not offered here - Waiting for reply, which needs its days.
-    if (field === 'status') return STATUS_NAMES[shared.value as ItemStatus];
+    // A stage shared but not offered here: one of other Panels' lists.
+    if (field === 'status') return pickName(shared.value as string, stages, stageNamed(shared.value as string, stageLists));
     if (shared.value === null) return 'None';
     // A due date that is not one of the shortcuts' days.
     return dueDateLabel(shared.value) ?? 'None';
   };
 
   return (
+    <>
     <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger asChild>
         <button
+          ref={trigger}
           type="button"
           className="rounded-sm border border-accent/40 bg-surface px-2 py-1 text-sm hover:border-accent disabled:opacity-50"
           disabled={disabled}
@@ -168,20 +192,30 @@ export function EditSeveralMenu({
                     className="z-floating max-h-[60vh] overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
                   >
                     {choices.map((choice) => {
+                      if (choice.heading) {
+                        return (
+                          <div key={`${choice.ending ? 'ending-' : ''}heading-${choice.name}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+                            {choice.name}
+                          </div>
+                        );
+                      }
                       const ticked = !shared.mixed && shared.value === choice.value;
                       return (
                         <DropdownMenu.Item
-                          key={choice.name}
+                          key={`${choice.name}-${String(choice.value)}`}
                           role="menuitemradio"
                           aria-checked={ticked}
-                          className={menuItemSplitClass}
-                          onSelect={() =>
-                            onSet(
-                              field,
-                              choice.value,
-                              field === 'dueDate' && choice.value === null ? null : choice.name,
-                            )
-                          }
+                          className={`${menuItemSplitClass}${choice.ending ? ' pl-5' : ''}`}
+                          onSelect={() => {
+                            // Done asks how it ended where every picked Item shares endings; *Done › Rejected* has answered it.
+                            if (field === 'status' && closeQuestion(String(choice.value), endings)) {
+                              // The question takes the focus itself, which the menu's own return of it would take back.
+                              handingOnFocus.current = true;
+                              setEndingAsked(true);
+                              return;
+                            }
+                            onSet(field, choice.value, field === 'dueDate' && choice.value === null ? null : choice.name);
+                          }}
                         >
                           <span>{choice.name}</span>
                           {ticked && <span aria-hidden="true">✓</span>}
@@ -204,6 +238,12 @@ export function EditSeveralMenu({
               </DropdownMenu.Sub>
             );
           })}
+          {/* The wait is no status: its own entry beside Status, while a picked Item waits. */}
+          {picked.some(isWaiting) && (
+            <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>
+              <span>Stop waiting</span>
+            </DropdownMenu.Item>
+          )}
           {/* Kept visible where no picked row has a run, saying why it is off, so the entry is never hunted for (issue 1770). */}
           <DropdownMenu.Separator className="my-1 h-px bg-shade/10" />
           <DropdownMenu.Item
@@ -214,8 +254,40 @@ export function EditSeveralMenu({
             <span>End Claude run</span>
             {endRuns.why && <span className="text-xs text-ink-faint">{endRuns.why}</span>}
           </DropdownMenu.Item>
+          {/* In this menu rather than a button of its own, which the Inbox's
+              bar, a fifth of the screen, has no room for (issue 1825). */}
+          {onAddAsChildOf && <DropdownMenu.Separator className="my-1 h-px bg-shade/10" />}
+          {onCombine && picked.length >= 2 && (
+            <DropdownMenu.Item className={menuItemSplitClass} onSelect={() => onCombine(picked.map((item) => item.id))}>
+              <span>Combine…</span>
+            </DropdownMenu.Item>
+          )}
+          {onAddAsChildOf && (
+            <DropdownMenu.Item className={menuItemSplitClass} onSelect={onAddAsChildOf}>
+              <span>Add as child of…</span>
+            </DropdownMenu.Item>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    {endingAsked && (
+      // A chunk that never arrives closes the question, leaving the Items as they were.
+      <WhateverTheQuestionDoes onFailure={() => setEndingAsked(false)}>
+        <Suspense fallback={null}>
+          <EndingQuestion
+            anchor={trigger}
+            subtitle={picked.length === 1 ? 'The picked item' : `${picked.length} items`}
+            groups={endings}
+            onCancel={() => setEndingAsked(false)}
+            onChoose={(endingId) => {
+              setEndingAsked(false);
+              if (endingId === null) onSet('status', 'done', 'Done');
+              else onSet('status', endingPick(endingId), endings.flatMap((group) => group.stages).find((ending) => ending.id === endingId)?.name ?? 'Done');
+            }}
+          />
+        </Suspense>
+      </WhateverTheQuestionDoes>
+    )}
+    </>
   );
 }

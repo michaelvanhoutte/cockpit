@@ -20,22 +20,22 @@ export function turnCountsAs(by: ConversationTurnBy, othersOnIt: boolean | undef
   return by === 'you' && othersOnIt === false ? 'them' : by;
 }
 
-/** The days a turn's due date is counted with: the connection's, where it gives some, and the Follow-ups delay. */
-export interface TurnDays {
-  connectionDays: number | null;
+/** The account's two Follow-ups delays: how long a wait gives them, and how long a reply gives you. */
+export interface FollowUpDelays {
   followUpDays: number;
+  replyDays: number;
 }
 
 /**
  * The due date a turn gives: **yours** waits the Follow-ups delay, as *Wait for
- * reply…* does; **theirs** is due after the connection's days, else the
- * Follow-ups delay. Counted from the day the turn is recorded, on the calendar
- * of the account's latest capture zone, as a connection's date on arrival is
- * (`dueDateOnArrival`).
+ * reply…* does; **theirs** is due the reply delay after the day they replied,
+ * as *Stop waiting* makes it ("Waiting for reply: ending a wait, or their reply
+ * in a followed conversation, leaves the wrong due date", issue 1952). Counted
+ * from the day the turn is recorded, on the calendar of the account's latest
+ * capture zone, as a connection's date on arrival is (`dueDateOnArrival`).
  */
-export function turnDueDate(by: ConversationTurnBy, recordedAt: string, zones: readonly string[], days: TurnDays): string {
-  const counted = by === 'you' ? days.followUpDays : (days.connectionDays ?? days.followUpDays);
-  return dueDateOnArrival(recordedAt, zones, counted);
+export function turnDueDate(by: ConversationTurnBy, recordedAt: string, zones: readonly string[], delays: FollowUpDelays): string {
+  return dueDateOnArrival(recordedAt, zones, by === 'you' ? delays.followUpDays : delays.replyDays);
 }
 
 /**
@@ -49,6 +49,17 @@ export interface StatusBeforeDraft {
   startedAt: string | null;
   waitingSince: string | null;
   opened: boolean;
+  /**
+   * The Item was made for this draft by *Email in a new child…* (issue 1925),
+   * so a draft never made or deleted unsent dismisses it instead of putting its
+   * status back. Gone with the rest of this once a message ends the wait: a
+   * child already sent is never dismissed by a later drop.
+   */
+  madeForThisDraft: boolean;
+  /** The title it was made with, kept for the sent email's subject to replace it unless renamed (issue 1926); null where not made for the draft. */
+  madeWithTitle: string | null;
+  /** The Item's `updatedAt` as the click left it, so a later one is a change someone made since; null where not made for the draft. */
+  madeAt: string | null;
 }
 
 /** `status_before_draft` as stored, read - or null where no draft is waited on, or the text is not one this wrote. */
@@ -57,27 +68,38 @@ export function statusBeforeDraftIn(stored: string | null): StatusBeforeDraft | 
   try {
     const held = JSON.parse(stored) as Partial<StatusBeforeDraft>;
     const time = (value: unknown) => (typeof value === 'string' ? value : null);
-    return { startedAt: time(held.startedAt), waitingSince: time(held.waitingSince), opened: held.opened === true };
+    return {
+      startedAt: time(held.startedAt),
+      waitingSince: time(held.waitingSince),
+      opened: held.opened === true,
+      madeForThisDraft: held.madeForThisDraft === true,
+      madeWithTitle: time(held.madeWithTitle),
+      madeAt: time(held.madeAt),
+    };
   } catch {
     return null;
   }
 }
 
-/** The Item's status as a draft's row keeps it. */
-export function statusBeforeDraftOf(item: Item, opened: boolean): string {
-  return JSON.stringify({ startedAt: item.startedAt, waitingSince: item.waitingSince, opened } satisfies StatusBeforeDraft);
+/** The Item's status as a draft's row keeps it; `madeWith` is the title and time of an Item made for the draft (issue 1925). */
+export function statusBeforeDraftOf(item: Item, opened: boolean, madeWith?: { title: string; at: string }): string {
+  return JSON.stringify({
+    startedAt: item.startedAt,
+    waitingSince: item.waitingSince,
+    opened,
+    ...(madeWith ? { madeForThisDraft: true, madeWithTitle: madeWith.title, madeAt: madeWith.at } : {}),
+  });
 }
 
 /**
  * *Email…* pressed: In progress, started now unless it already was, the wait
- * taken off - as *In progress* on Status makes it (`applySetStarted`). Stamped
+ * left as it was - as *In progress* on Status makes it (`applySetStarted`). Stamped
  * on the store's clock, so never refused as stale; a later `updatedAt` is kept.
  */
 export function applyStartDraft(item: Item, at: string): Item {
   return {
     ...item,
     startedAt: item.startedAt ?? at,
-    waitingSince: null,
     updatedAt: at < item.updatedAt ? item.updatedAt : at,
   };
 }
@@ -85,12 +107,14 @@ export function applyStartDraft(item: Item, at: string): Item {
 /**
  * A draft never made, or deleted unsent: the status the Item had before the
  * click put back - only while it is still In progress as the click left it,
- * since a status set by hand meanwhile is the person's later word. Null where
- * nothing changes: the Item finished, dismissed, or moved on.
+ * since a status set by hand meanwhile is the person's later word, a stage
+ * chosen on an Item the click started among them. Null where nothing changes:
+ * the Item finished, dismissed, or moved on.
  */
 export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string): Item | null {
   if (item.completedAt !== null || item.deletedAt !== null) return null;
-  if (item.startedAt === null || item.waitingSince !== null) return null;
+  if (item.startedAt === null || item.waitingSince !== before.waitingSince) return null;
+  if (before.startedAt === null && item.stageId) return null;
   return {
     ...item,
     startedAt: before.startedAt,
@@ -100,12 +124,69 @@ export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string
 }
 
 /**
+ * The sent email's subject as the title of an Item *Email in a new child…* made
+ * for this draft (issue 1926), or null where the title stays: no subject, the
+ * Item was not made for the draft, or the person renamed it since. The source's
+ * word and not the person's: only the title changes, and neither the texts'
+ * settling nor a text correction is written.
+ */
+export function madeChildTitledBy(item: Item, before: StatusBeforeDraft | null, subject: string | undefined): string | null {
+  if (!before?.madeForThisDraft || item.title !== before.madeWithTitle) return null;
+  const title = (subject ?? '').trim();
+  return title && title !== item.title ? title : null;
+}
+
+/**
+ * What a draft never made, or deleted unsent, does to the Item: put its status
+ * back (`applyDropDraft`), or - where the Item was made for this draft
+ * ("Email in a new child…", issue 1925) and nobody has touched it since -
+ * dismiss it, with the status it had before put back too, so restoring it
+ * brings back nothing in progress.
+ *
+ * **Untouched** is what lets a child go with its draft: its `updatedAt` is still
+ * the click's, so no one changed any field or its status since; none of the
+ * fields a person writes is set; its title is the one it was made with; and it
+ * is filed on no Panel or whiteboard, holds no Items and carries no
+ * attachment. Anything else is the person's, and has its status put back.
+ *
+ * Null where nothing changes: the Item finished, dismissed, or moved on.
+ */
+export function decideDropDraft(
+  item: Item,
+  before: StatusBeforeDraft,
+  at: string,
+  worked: { onAPanel: boolean; onAWhiteboard: boolean; holdsItems: boolean; hasAttachments: boolean },
+): { kind: 'dismiss' | 'put back'; item: Item } | null {
+  const untouched =
+    before.madeForThisDraft &&
+    item.updatedAt === before.madeAt &&
+    item.title === before.madeWithTitle &&
+    !item.description &&
+    !item.nextAction &&
+    item.priority === null &&
+    item.dueDate === null &&
+    !Object.values(worked).some(Boolean);
+  if (!untouched) {
+    const putBack = applyDropDraft(item, before, at);
+    return putBack && { kind: 'put back', item: putBack };
+  }
+  if (item.completedAt !== null || item.deletedAt !== null) return null;
+  return {
+    kind: 'dismiss',
+    item: { ...item, startedAt: before.startedAt, waitingSince: before.waitingSince, deletedAt: at, updatedAt: at < item.updatedAt ? item.updatedAt : at },
+  };
+}
+
+/**
  * What a turn does to the Item following the conversation, or null where it
  * does nothing:
  *
- * - **Yours**: Waiting for reply, as *Wait for reply…* makes it - waiting since
- *   it first started waiting, so a second message of yours moves only the date.
- * - **Theirs**: To do, the wait and any start taken back.
+ * - **Yours**: waiting, as *Wait for reply…* makes it - since it first started
+ *   waiting, so a second message of yours moves only the date. The status and
+ *   the start are left alone.
+ * - **Theirs**: the wait ended, due by the reply delay (`turnDueDate`, issue
+ *   1952), and the status, the start and the stage left alone ("Board view:
+ *   setting an Item waiting takes it out of In progress", issue 1893).
  * - **Either replaces the due date**, one set by hand included. The date is the
  *   source's, not the person's choice, so the marker that a reading may not
  *   replace it is left as it was.
@@ -126,5 +207,5 @@ export function applyConversationTurn(
   const due = { dueDate, dueDateSetAt: turn.recordedAt, updatedAt };
   return turn.by === 'you'
     ? { ...item, ...due, waitingSince: item.waitingSince ?? turn.recordedAt }
-    : { ...item, ...due, startedAt: null, waitingSince: null };
+    : { ...item, ...due, waitingSince: null };
 }

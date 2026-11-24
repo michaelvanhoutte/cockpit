@@ -3,9 +3,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AgentRun, Dashboard, Filing, Item, Panel, WorkspaceSnapshot } from '@cockpit/shared';
+import type { StageList } from '@cockpit/shared/stages';
 import { PanelBoard } from '../../../src/components/PanelBoard';
 import { ItemList } from '../../../src/components/ItemList';
 import { UndoWhatJustHappened } from '../../../src/undo';
+import { CommandRefused } from '../../../src/api/client';
 import { useCommand, useSendCommand, type CommandArgs } from '../../../src/api/queries';
 
 /**
@@ -35,9 +37,6 @@ function aPanel(id: string, name: string): Panel {
     dashboardId: DASHBOARD.id,
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -79,8 +78,13 @@ const READING = aPanel('reading', 'To read');
 interface World {
   items: Item[];
   filings: Filing[];
+  /** The days to answer a reply the account chose (issue 1952); 1 where absent. */
+  replyDays?: number;
   inbox?: Item[];
   runs?: AgentRun[];
+  /** Each Panel's stage list, by Panel id, and the lists themselves (issue 1895). */
+  panelLists?: Record<string, string>;
+  stageLists?: StageList[];
 }
 
 let client: QueryClient;
@@ -96,12 +100,14 @@ function snapshotOf(now: World): WorkspaceSnapshot {
     workspace: { id: 'ws-work', tenantId: 'tenant', name: 'Work', color: '#6f62b5', bar: '#dbd7ee', ground: '#e3e1f2', header: '#d2cdea' },
     items: [...now.items, ...(now.inbox ?? [])],
     dashboards: [DASHBOARD],
-    panels: [FALCON, READING],
+    panels: [FALCON, READING].map((panel) => ({ ...panel, stageListId: now.panelLists?.[panel.id] ?? null })),
+    stageLists: now.stageLists ?? [],
     layouts: [],
     associations: [],
     attachments: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: now.replyDays ?? 1,
     duplicates: [],
     filings: now.filings,
     agentRuns: now.runs ?? [],
@@ -133,7 +139,7 @@ function screenFor(now: World) {
   );
 }
 
-function show(now: World, options: { hold?: boolean } = {}) {
+function show(now: World, options: { hold?: boolean; refusing?: string } = {}) {
   world = now;
   sent = [];
   landing = [];
@@ -143,6 +149,9 @@ function show(now: World, options: { hold?: boolean } = {}) {
   vi.mocked(useCommand).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null, variables: undefined } as never);
   vi.mocked(useSendCommand).mockReturnValue((args: CommandArgs) => {
     sent.push(args);
+    if (options.refusing && (args.payload as { itemId: string }).itemId === options.refusing) {
+      return Promise.reject(new CommandRefused(409, 'That item is locked.'));
+    }
     if (!holding) return Promise.resolve({ applied: true } as never);
     return new Promise((resolve) => landing.push(() => resolve({ applied: true } as never)));
   });
@@ -194,7 +203,7 @@ beforeEach(() => {
 
 describe('Selection', () => {
   describe('Edit names the value every picked Item shares, or Mixed, and ticks the shared one', () => {
-    it('offers Priority, Due and Status, then End Claude run, and no Type, though the workspace has one', async () => {
+    it('offers Priority, Due and Status, then End Claude run, Combine… and Add as child of…, and no Type, though the workspace has one', async () => {
       const user = show(TWO_PANELS);
       await tick(user, BART.title);
       await tick(user, RENEW.title);
@@ -202,7 +211,7 @@ describe('Selection', () => {
       await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
 
       const fields = (await screen.findAllByRole('menuitem')).map((item) => item.textContent?.split(' ')[0]);
-      expect(fields).toEqual(['Priority', 'Due', 'Status', 'End']);
+      expect(fields).toEqual(['Priority', 'Due', 'Status', 'End', 'Combine…', 'Add']);
     });
 
     it('reads High and ticks it when the picked Items are all High', async () => {
@@ -230,7 +239,7 @@ describe('Selection', () => {
       }
     });
 
-    it('reads Waiting for reply when the picked Items all wait, though it offers no such choice', async () => {
+    it('reads the status the picked Items share, whatever their waits, and offers statuses alone under it', async () => {
       const waiting = { waitingSince: '2026-08-31T08:00:00.000Z' };
       const user = show({ ...TWO_PANELS, items: [{ ...BART, ...waiting }, { ...RENEW, ...waiting }, CHASE] });
       await tick(user, BART.title);
@@ -238,7 +247,190 @@ describe('Selection', () => {
 
       await openField(user, 'Status');
 
-      expect(screen.getByRole('menuitem', { name: /^Status/ })).toHaveTextContent('Waiting for reply');
+      expect(screen.getByRole('menuitem', { name: /^Status/ })).toHaveTextContent('To do');
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual(['To do', 'In progress', 'Done']);
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
+    });
+
+    it('offers Stop waiting as an entry of its own, beside the fields, while a picked Item waits', async () => {
+      const waiting = { waitingSince: '2026-08-31T08:00:00.000Z' };
+      const user = show({ ...TWO_PANELS, items: [{ ...BART, ...waiting }, { ...RENEW, ...waiting }, CHASE] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+
+      expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent?.split(' ')[0])).toEqual([
+        'Priority',
+        'Due',
+        'Status',
+        'Stop',
+        'End',
+        'Combine…',
+        'Add',
+      ]);
+    });
+
+    it('offers no Stop waiting where none of the picked Items waits', async () => {
+      const user = show(TWO_PANELS);
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toBeVisible();
+      expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+    });
+  });
+
+  describe('Stop waiting ends the wait on the picked Items that have one, and only those', () => {
+    it('sends one stop for each waiting Item, with the reply delay and the device’s zone, keeps the selection, and leaves the status alone', async () => {
+      const waiting = { waitingSince: '2026-08-31T08:00:00.000Z' };
+      const user = show({ ...TWO_PANELS, replyDays: 2, items: [{ ...BART, ...waiting }, RENEW, { ...CHASE, ...waiting, startedAt: '2026-08-30T08:00:00.000Z' }] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }));
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((c) => [c.name, (c.payload as { itemId: string }).itemId])).toEqual([
+        ['stop_waiting', BART.id],
+        ['stop_waiting', CHASE.id],
+      ]);
+      expect(sent.map((c) => c.payload)).toEqual([
+        expect.objectContaining({ replyDays: 2, timeZone: expect.any(String) }),
+        expect.objectContaining({ replyDays: 2, timeZone: expect.any(String) }),
+      ]);
+    });
+  });
+
+  /** "Board view: an Item's step in a process can't be recorded" (issue 1895; the parent's decision 7). */
+  describe('the selection bar offers stages only when every picked Item has the same stage choices', () => {
+    const INTERVIEW = '11111111-1111-7111-8111-0000000000a2';
+    const JOBS: StageList = {
+      id: 'list-jobs',
+      stages: [
+        { id: '11111111-1111-7111-8111-0000000000a1', name: 'Applied', deleted: false },
+        { id: INTERVIEW, name: 'Interview', deleted: false },
+      ],
+    };
+    const options = () => screen.getAllByRole('menuitemradio').map((option) => option.textContent?.replace('✓', ''));
+
+    it('picked Items with the same choices are offered the stages, and all move to the one chosen', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await openField(user, 'Status');
+      expect(options()).toEqual(['To do', 'Applied', 'Interview', 'Done']);
+      await user.keyboard('{Escape}');
+      await choose(user, 'Status', 'Interview');
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { itemId: string }).itemId, (change.payload as { stageId?: string }).stageId])).toEqual([
+        ['set_started', RENEW.id, INTERVIEW],
+        ['set_started', CHASE.id, INTERVIEW],
+      ]);
+    });
+
+    it('picked Items with different choices are offered To do, In progress and Done only', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await openField(user, 'Status');
+
+      expect(options()).toEqual(['To do', 'In progress', 'Done']);
+    });
+  });
+
+  /** "Endings: closing an Item records nothing about how it ended" (issue 1956; the parent's decision 3). */
+  describe('the selection bar asks how it ended only when every picked Item has the same endings', () => {
+    const REJECTED = '11111111-1111-7111-8111-0000000000e1';
+    const WITHDREW = '11111111-1111-7111-8111-0000000000e2';
+    const JOBS: StageList = {
+      id: 'list-jobs',
+      stages: [{ id: '11111111-1111-7111-8111-0000000000a1', name: 'Applied', deleted: false }],
+      endings: [
+        { id: REJECTED, name: 'Rejected', deleted: false },
+        { id: WITHDREW, name: 'Withdrew', deleted: false },
+      ],
+    };
+    /** Done chosen from Status, which asks. */
+    async function chooseDone(user: ReturnType<typeof userEvent.setup>) {
+      await openField(user, 'Status');
+      await user.click(screen.getByRole('menuitemradio', { name: 'Done' }));
+    }
+
+    it('Items with the same endings are asked once, and all close with the one chosen', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await chooseDone(user);
+      const question = await screen.findByRole('dialog', { name: 'How did it end?' });
+      expect(question).toHaveTextContent('2 items');
+      expect(sent).toEqual([]);
+      await user.click(within(question).getByRole('button', { name: 'Withdrew' }));
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { itemId: string }).itemId, (change.payload as { endingId?: string }).endingId])).toEqual([
+        ['set_done', RENEW.id, WITHDREW],
+        ['set_done', CHASE.id, WITHDREW],
+      ]);
+    });
+
+    it('Escape is Just done for all of them', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await chooseDone(user);
+      await screen.findByRole('dialog', { name: 'How did it end?' });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { endingId?: string }).endingId])).toEqual([
+        ['set_done', undefined],
+        ['set_done', undefined],
+      ]);
+    });
+
+    it('Status lists the endings under Done, and choosing one asks nothing', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await openField(user, 'Status');
+      expect(screen.getAllByRole('menuitemradio').map((option) => option.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'Applied',
+        'Done',
+        'Rejected',
+        'Withdrew',
+      ]);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Rejected' }));
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => (change.payload as { endingId?: string }).endingId)).toEqual([REJECTED, REJECTED]);
+    });
+
+    it('Items with different endings are closed plain, with no question', async () => {
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await chooseDone(user);
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { endingId?: string }).endingId])).toEqual([
+        ['set_done', undefined],
+        ['set_done', undefined],
+      ]);
     });
   });
 
@@ -367,4 +559,183 @@ describe('Selection', () => {
       expect(within(document.body).getByText('2 selected')).toBeVisible();
     });
   });
+  describe('Dismiss, last on the bar, asks first and sends nothing until Dismiss is pressed', () => {
+    const THREE: World = {
+      items: [BART, RENEW, CHASE],
+      filings: [filedOn('falcon', BART.id), filedOn('falcon', RENEW.id, 1), filedOn('reading', CHASE.id)],
+    };
+
+    async function pickAllThree(user: ReturnType<typeof userEvent.setup>) {
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+    }
+
+    it('sits after Move to…, Edit ▾ and Clear', async () => {
+      const user = show(THREE);
+      await pickAllThree(user);
+
+      const bar = screen.getByRole('button', { name: 'Move to…' }).parentElement!;
+
+      expect([...bar.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+        'Move to…',
+        'Edit ▾',
+        'Clear',
+        'Dismiss',
+      ]);
+    });
+
+    it('asks Dismiss 3 items? with Cancel then Dismiss, and sends nothing', async () => {
+      const user = show(THREE);
+      await pickAllThree(user);
+
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+
+      const question = await screen.findByRole('alertdialog');
+      expect(within(question).getByText('Dismiss 3 items?')).toBeVisible();
+      expect(within(question).getAllByRole('button').map((button) => button.textContent)).toEqual(['Cancel', 'Dismiss']);
+      expect(within(question).getByRole('button', { name: 'Dismiss 3 items' })).toBeVisible();
+      expect(sent).toHaveLength(0);
+    });
+
+    it.each([
+      { how: 'Cancel', close: (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Cancel' })) },
+      { how: 'Escape', close: (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}') },
+    ])('closes on $how with nothing sent and the three still picked', async ({ close }) => {
+      const user = show(THREE);
+      await pickAllThree(user);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await screen.findByRole('alertdialog');
+
+      await close(user);
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(sent).toHaveLength(0);
+      expect(screen.getByText('3 selected')).toBeVisible();
+    });
+
+    it('starts the run on Dismiss: one set_dismissed each in list order, the bar counting it with Move to…, Edit and Dismiss unavailable', async () => {
+      const user = show(THREE, { hold: true });
+      await pickAllThree(user);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dismiss 3 items' }));
+
+      expect(sent.map((c) => [c.name, (c.payload as { itemId: string }).itemId])).toEqual([
+        ['set_dismissed', BART.id],
+        ['set_dismissed', RENEW.id],
+        ['set_dismissed', CHASE.id],
+      ]);
+      expect(await screen.findByText('Dismissing 1 of 3…')).toBeVisible();
+      await act(async () => landing.shift()!());
+      expect(await screen.findByText('Dismissing 2 of 3…')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Move to…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Edit ▾' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(sent).toHaveLength(3);
+
+      await act(async () => landing.shift()!());
+      await act(async () => landing.shift()!());
+    });
+
+    it('says how many were dismissed in the undo bar, whose one Undo undismisses them', async () => {
+      const user = show(THREE);
+      await pickAllThree(user);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dismiss 3 items' }));
+
+      expect(await screen.findByText('3 items dismissed')).toBeVisible();
+      sent.length = 0;
+      await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => expect(sent).toHaveLength(3));
+      expect(sent.map((c) => [c.name, (c.payload as { dismissed: boolean }).dismissed])).toEqual([
+        ['set_dismissed', false],
+        ['set_dismissed', false],
+        ['set_dismissed', false],
+      ]);
+    });
+
+    it('sends in the order the Panels show the rows, not the order they were picked in', async () => {
+      const user = show(THREE);
+      await tick(user, CHASE.title);
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dismiss 3 items' }));
+
+      expect(sent.map((c) => (c.payload as { itemId: string }).itemId)).toEqual([BART.id, RENEW.id, CHASE.id]);
+    });
+
+    it('puts the focus on the Dashboard’s board once the question closes, the Dismiss button being unavailable for the run', async () => {
+      const user = show(THREE, { hold: true });
+      await pickAllThree(user);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dismiss 3 items' }));
+
+      await waitFor(() => expect(document.activeElement).toHaveAttribute('data-selection-home'));
+      await act(async () => landing.splice(0).forEach((land) => land()));
+    });
+
+    it('carries on past a refused Item, says how many were not dismissed and why, and keeps the other two undoable', async () => {
+      const user = show(THREE, { refusing: RENEW.id });
+      await pickAllThree(user);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dismiss 3 items' }));
+
+      expect(await screen.findByText('1 not dismissed. That item is locked.')).toBeVisible();
+      expect(sent).toHaveLength(3);
+      // Corrected to what was dismissed once the answers are in, and the refused Item is the one still picked.
+      expect(await screen.findByText('2 items dismissed')).toBeVisible();
+      expect(screen.getByText('1 selected')).toBeVisible();
+      expect(screen.getByText(RENEW.title).closest('li')).toHaveClass('row-picked');
+    });
+
+    it('says nothing of a refusal once the selection has been cleared, when one of its Items is picked on its own again', async () => {
+      const user = show(THREE, { refusing: RENEW.id });
+      await pickAllThree(user);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dismiss 3 items' }));
+      expect(await screen.findByText('1 not dismissed. That item is locked.')).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: 'Clear' }));
+      await user.click(screen.getByText(RENEW.title));
+
+      expect(screen.queryByText(/not dismissed/)).toBeNull();
+      expect(screen.queryByText(/ selected$/)).toBeNull();
+    });
+
+    it('offers no Undo when every Item was refused', async () => {
+      const user = show({ ...THREE, items: [BART, RENEW], filings: THREE.filings.slice(0, 2) });
+      await tick(user, RENEW.title);
+      await tick(user, BART.title);
+      vi.mocked(useSendCommand).mockReturnValue((args: CommandArgs) => {
+        sent.push(args);
+        return Promise.reject(new CommandRefused(409, 'That item is locked.'));
+      });
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dismiss 2 items' }));
+
+      expect(await screen.findByText('2 not dismissed. That item is locked.')).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    });
+
+    it('offers the same Dismiss on the Inbox’s bar', async () => {
+      const user = show({ ...THREE, inbox: [INBOXED, ANOTHER] });
+      await tick(user, INBOXED.title);
+      await tick(user, ANOTHER.title);
+
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(within(await screen.findByRole('alertdialog')).getByText('Dismiss 2 items?')).toBeVisible();
+      await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Dismiss 2 items' }));
+
+      await waitFor(() => expect(sent.map((c) => [c.name, (c.payload as { itemId: string }).itemId])).toEqual([
+        ['set_dismissed', INBOXED.id],
+        ['set_dismissed', ANOTHER.id],
+      ]));
+    });
+  });
+
 });

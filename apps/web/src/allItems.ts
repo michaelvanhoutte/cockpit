@@ -1,5 +1,6 @@
 import {
   UNTITLED,
+  isWaiting,
   itemStatus,
   whereItIs,
   type Dashboard,
@@ -37,7 +38,6 @@ export const ALL_ITEMS_COLUMNS: readonly { key: AllItemsKey; label: string }[] =
 export const STATUS_LABELS: Record<ItemStatus, string> = {
   to_do: 'To do',
   in_progress: 'In progress',
-  waiting: 'Waiting for reply',
   done: 'Done',
 };
 
@@ -60,6 +60,8 @@ export interface AllItemsRow {
   item: Item;
   title: string;
   status: ItemStatus;
+  /** Waiting for a reply, beside the status (`isWaiting`). */
+  waiting: boolean;
   priority: Priority | null;
   due: string | null;
   /** "Dashboard ▸ Panel" for each panel, or *Inbox* for an item never filed. */
@@ -69,7 +71,7 @@ export interface AllItemsRow {
 }
 
 const PRIORITY_RANK: Record<Priority, number> = { high: 0, normal: 1, low: 2 };
-const STATUS_RANK: Record<ItemStatus, number> = { to_do: 0, in_progress: 1, waiting: 2, done: 3 };
+const STATUS_RANK: Record<ItemStatus, number> = { to_do: 0, in_progress: 1, done: 2 };
 
 function sortValue(row: AllItemsRow, key: AllItemsKey): string | number {
   switch (key) {
@@ -100,15 +102,18 @@ export function allItemsRows(
     dashboards: readonly Dashboard[];
   },
   sort: AllItemsSort = DEFAULT_SORT,
+  /** What its *Where it is* column says of an Item: where it is filed, unless the board says more (`whereItSits`). */
+  whereOf: (item: Item) => string = (item) => whereItIs(item, snapshot.filings, snapshot.panels, snapshot.dashboards),
 ): AllItemsRow[] {
   const rows = snapshot.items.map((item): AllItemsRow => {
     return {
       item,
       title: item.title.trim() || UNTITLED,
       status: itemStatus(item),
+      waiting: isWaiting(item),
       priority: item.priority ?? null,
       due: item.dueDate ?? null,
-      where: whereItIs(item, snapshot.filings, snapshot.panels, snapshot.dashboards),
+      where: whereOf(item),
       changedAt: item.completedAt ?? item.updatedAt,
     };
   });

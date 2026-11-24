@@ -28,6 +28,25 @@ export const draftAskedSchema = z.object({
 });
 export type DraftAsked = z.infer<typeof draftAskedSchema>;
 
+/**
+ * *Email in a new child…* asking for a draft in a child made with it (issue
+ * 1925). **It names the click as `newChildClickId` and sends no `clickId`**, so
+ * a Worker from before it, whose `draftAskedSchema` needs `clickId`, refuses
+ * the request: an SPA cached across a rollback can never make the draft on
+ * the parent instead. Everything else is as `draftAskedSchema`.
+ */
+export const draftInNewChildAskedSchema = z.object({
+  newChildClickId: z.uuid(),
+  sourceAccountId: z.string().min(1),
+  withClaude: z.boolean().optional(),
+  points: z.string().max(DRAFT_POINTS_LIMIT).optional(),
+});
+export type DraftInNewChildAsked = z.infer<typeof draftInNewChildAskedSchema>;
+
+/** What the draft route accepts: a draft on the Item, or in a new child of it. */
+export const draftRequestSchema = z.union([draftAskedSchema, draftInNewChildAskedSchema]);
+export type DraftRequest = z.infer<typeof draftRequestSchema>;
+
 /** Where the draft made opens at its source, for the tab opened at the click. */
 export const draftMadeSchema = z.object({ link: z.string() });
 export type DraftMadeAnswer = z.infer<typeof draftMadeSchema>;

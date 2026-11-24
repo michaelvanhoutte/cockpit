@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { expect, type Page } from '@playwright/test';
+import { expect, request, type BrowserContext, type Page } from '@playwright/test';
 import type { PanelKind } from '@cockpit/shared';
 
 /**
@@ -46,6 +46,97 @@ export async function arrange(page: Page, command: string, data: Record<string, 
   expect(sent.ok(), `${command} from outside failed: ${sent.status()} ${await sent.text()}`).toBe(true);
 }
 
+/**
+ * The workspaces this walk made, by id under the page that made each one, put
+ * back once the walk ends, passed or failed (the fixtures in
+ * tests/e2e/support/app.ts). Every walk after it on the stack would otherwise
+ * draw them too: in the strip, and as a choice under Capture's Where, where
+ * enough of them push the note's own line below the screen.
+ */
+const madeThisWalk = new Map<Page, Set<string>>();
+
+/** Each page's sign-in and what it made, held when the page fixture ends, for `putBackWorkspaces` once the page is closed. */
+let heldToPutBack: { storageState: Awaited<ReturnType<BrowserContext['storageState']>>; ids: Set<string> }[] = [];
+
+/** Notes that `page` made the workspace `id`, so it is put back when the walk ends. */
+export function recordWorkspace(page: Page, id: string): void {
+  const ids = madeThisWalk.get(page) ?? new Set<string>();
+  madeThisWalk.set(page, ids.add(id));
+}
+
+/**
+ * Keeps each recording page's sign-in, read without touching the page, so the
+ * workspaces can be deleted after it closes and the failure's screenshot, trace
+ * and page snapshot show the walk, not the putting back. A page whose context
+ * the walk closed is skipped: there is nobody left to delete as.
+ */
+export async function holdWorkspacesToPutBack(): Promise<void> {
+  for (const [page, ids] of madeThisWalk) {
+    const storageState = await page.context().storageState().catch(() => null);
+    if (storageState) heldToPutBack.push({ storageState, ids });
+  }
+  madeThisWalk.clear();
+}
+
+/**
+ * Deletes the held workspaces through the commands API, each as the person the
+ * page that made it was last signed in as. One not in that person's list was
+ * deleted by the walk, or made in an account the page has since signed away
+ * from, and is skipped, as is every one where the sign-in has lapsed (401) or
+ * the stack is gone (the live-stack fixture's to report). Any other answer
+ * fails the walk, after every page has been tried.
+ */
+export async function putBackWorkspaces(baseURL: string): Promise<void> {
+  const held = heldToPutBack;
+  heldToPutBack = [];
+  const failures: string[] = [];
+  for (const { storageState, ids } of held) {
+    const api = await request.newContext({ baseURL, storageState });
+    try {
+      const listed = await api.get('/v1/workspaces').catch(() => null);
+      if (!listed || listed.status() === 401) continue;
+      if (!listed.ok()) {
+        failures.push(`listing workspaces answered ${listed.status()} ${await listed.text()}`);
+        continue;
+      }
+      const { workspaces } = (await listed.json()) as { workspaces: { id: string }[] };
+      for (const { id } of workspaces.filter((one) => ids.has(one.id))) {
+        const issuedAt = new Date().toISOString(); // clock-ok: a command's own stamp, which the server reads as sent
+        const sent = await api.post('/v1/commands/delete_workspace', { data: { commandId: randomUUID(), issuedAt, workspaceId: id } });
+        // 404: the walk's own delete landed after the list was read.
+        if (!sent.ok() && sent.status() !== 404) failures.push(`putting back ${id} answered ${sent.status()} ${await sent.text()}`);
+      }
+    } finally {
+      await api.dispose();
+    }
+  }
+  expect(failures, 'workspaces this walk made could not be put back').toEqual([]);
+}
+
+/** A minimal, valid 1x1 PNG - small enough to embed, real enough to decode. */
+const A_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+/** A picture attached to the Item and set as its thumbnail, with this tiny PNG as both the file and its small copy; the attachment's id. */
+export async function giveAThumbnail(page: Page, itemId: string): Promise<string> {
+  const workspaceId = workspaceOf(page);
+  const attachmentId = randomUUID();
+  const headers = (extra: Record<string, string>) => ({
+    'content-type': 'image/png',
+    'x-command-id': randomUUID(),
+    'x-issued-at': new Date().toISOString(), // clock-ok: the stamp a command carries, as arrange's own
+    'x-workspace-id': workspaceId,
+    ...extra,
+  });
+  const attached = await page.request.post(`/v1/items/${itemId}/attachments`, {
+    headers: headers({ 'x-attachment-id': attachmentId, 'x-filename': 'anna.png' }),
+    data: A_PNG,
+  });
+  expect(attached.ok(), `attaching from outside failed: ${attached.status()} ${await attached.text()}`).toBe(true);
+  const picked = await page.request.post(`/v1/items/${itemId}/attachments/${attachmentId}/thumbnail`, { headers: headers({}), data: A_PNG });
+  expect(picked.ok(), `the thumbnail from outside failed: ${picked.status()} ${await picked.text()}`).toBe(true);
+  return attachmentId;
+}
+
 /** A workspace given to the account: the id the commands name it by, and its name. */
 export type ArrangedWorkspace = { id: string; name: string };
 
@@ -57,6 +148,7 @@ export type ArrangedWorkspace = { id: string; name: string };
 export async function giveAWorkspace(page: Page, name: string): Promise<ArrangedWorkspace> {
   const workspace: ArrangedWorkspace = { id: randomUUID(), name };
   await arrange(page, 'create_workspace', { workspaceId: workspace.id, panelId: randomUUID(), name });
+  recordWorkspace(page, workspace.id);
   return workspace;
 }
 

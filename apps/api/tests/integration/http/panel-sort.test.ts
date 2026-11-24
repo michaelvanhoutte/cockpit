@@ -42,7 +42,7 @@ async function send(command: string, body: Record<string, unknown>) {
 }
 
 /** A panel of the given kind, on a dashboard of its own so no case disturbs another's. */
-async function aPanel(kind: 'items' | 'text' | 'filter' = 'items'): Promise<string> {
+async function aPanel(kind: 'items' | 'filter' = 'items'): Promise<string> {
   const dashboardId = nextId();
   expect(
     (
@@ -92,7 +92,7 @@ async function anItem(message: string): Promise<string> {
 
 /** Files an item by writing the row, so what is asked is what the sort does to it, not what filing does. */
 async function fileOn(panelId: string, itemId: string, position: number): Promise<void> {
-  await inTheStore((sql) =>
+  await inTheStore((sql) => {
     sql.exec(
       'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, ?, ?)',
       'tenant-default',
@@ -100,8 +100,8 @@ async function fileOn(panelId: string, itemId: string, position: number): Promis
       itemId,
       position,
       AT,
-    ),
-  );
+    );
+  });
 }
 
 /** The items filed on one panel, in the order it holds them. */
@@ -226,11 +226,6 @@ describe('Panels', () => {
         situation: 'no field at all, where Manual is having no sort',
         kind: 'items' as const,
         sort: [],
-      },
-      {
-        situation: 'a panel of text, which has no rows',
-        kind: 'text' as const,
-        sort: BY_DUE_THEN_PRIORITY,
       },
       {
         situation: 'no field at all, on a Filter',

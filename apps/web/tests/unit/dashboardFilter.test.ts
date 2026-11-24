@@ -110,6 +110,8 @@ describe('Dashboards', () => {
         text: '',
         attachments: 'with',
         agentRunning: false,
+        waiting: false,
+        endings: [],
       });
     });
 
@@ -122,10 +124,20 @@ describe('Dashboards', () => {
       );
     });
 
-    it('drops a stored status that is not an item status and keeps the rest', () => {
+    it('drops a stored status that is not an item status, Waiting for reply included, and keeps the rest', () => {
       const store = aStore();
       store.setItem('cockpit.dashboard-filter.a', JSON.stringify({ statuses: ['in_progress', 'waiting', 'blocked'], text: 'vat' }));
-      expect(readDashboardFilter(store, 'a')).toEqual(filterOf({ statuses: ['in_progress', 'waiting'], text: 'vat' }));
+      expect(readDashboardFilter(store, 'a')).toEqual(filterOf({ statuses: ['in_progress'], text: 'vat' }));
+    });
+
+    it.each([
+      { situation: 'stored before the field existed', stored: { text: 'vat' }, reads: false },
+      { situation: 'stored with a non-boolean', stored: { waiting: 'yes' }, reads: false },
+      { situation: 'stored on', stored: { waiting: true }, reads: true },
+    ])('Waiting $situation reads as $reads', ({ stored, reads }) => {
+      const store = aStore();
+      store.setItem('cockpit.dashboard-filter.a', JSON.stringify(stored));
+      expect(readDashboardFilter(store, 'a').waiting).toBe(reads);
     });
 
     it.each([
@@ -136,6 +148,16 @@ describe('Dashboards', () => {
       const store = aStore();
       store.setItem('cockpit.dashboard-filter.a', JSON.stringify(stored));
       expect(readDashboardFilter(store, 'a').agentRunning).toBe(reads);
+    });
+
+    it.each([
+      { situation: 'stored before the field existed', stored: { text: 'vat' }, reads: [] },
+      { situation: 'stored as not a list', stored: { endings: 'rejected' }, reads: [] },
+      { situation: 'stored with a non-text id among them', stored: { endings: ['end-a', 7, 'none'] }, reads: ['end-a', 'none'] },
+    ])('Ending $situation reads as $reads', ({ stored, reads }) => {
+      const store = aStore();
+      store.setItem('cockpit.dashboard-filter.a', JSON.stringify(stored));
+      expect(readDashboardFilter(store, 'a').endings).toEqual(reads);
     });
 
     it('keeps Agent running in this browser for its Dashboard alone, and forgets it at sign-out', () => {

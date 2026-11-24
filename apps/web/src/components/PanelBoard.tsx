@@ -1,23 +1,29 @@
-import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import { dashboardScope } from '../selection';
 import {
   GRID_COLUMNS,
   isPhoneWidth,
   MIN_ROW_HEIGHT,
   NO_CONDITIONS,
   panelGathers,
-  panelHoldsText,
+  panelHoldsRows,
+  panelIsAWhiteboard,
   rowIsSection,
   uuidv7,
   dayOf,
   isFiltering,
   itemIdsWithAttachments,
   itemIdsWithRun,
-  DEFAULT_FILTER_SORT,
   drawnRows,
   groupFilterRows,
-  itemsShownOn,
-  sortOf,
+  panelRows,
+  panelIsBoard,
+  matchesDashboardFilter,
+  DONE_COLUMN_MS,
+  panelTakesItems,
+  isLater,
+  ancestorIdsOf,
 } from '@cockpit/shared';
 import type {
   Dashboard,
@@ -26,18 +32,20 @@ import type {
   FilterGrouping,
   AgentRun,
   Attachment,
+  ChildRow,
   Item,
   Layout,
   LayoutRow,
   Panel,
-  PanelSort,
 } from '@cockpit/shared';
 import { useSendCommand, whyNotDone } from '../api/queries';
 import type { CommandArgs } from '../api/queries';
 import { useUndo } from '../undo';
+import { KeptOnTheWhiteboard } from '../whiteboardQuestion';
 import { scrollWhileDragging } from '../dragScroll';
 import { filtersUsingPanel, isGrouped, joinedBy } from '../filters';
 import { browserStore } from '../lastVisited';
+import { setLaterShown, useLaterShown } from '../laterItems';
 import { clearDashboardFilter, useDashboardFilter } from '../dashboardFilter';
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
@@ -61,6 +69,7 @@ import { dashboardTabAt } from '../panels/dashboardDrop';
 import type { TabRect } from '../panels/dashboardDrop';
 import { DeleteQuestion } from './DeleteQuestion';
 import type { PanelSettingsChanges } from './PanelSettingsQuestion';
+import type { StageList } from '@cockpit/shared/stages';
 import { anchored } from '../panels/anchoring';
 import {
   arrangedWith,
@@ -101,14 +110,13 @@ const isSectionKey = (id: string) => id.startsWith(SECTION_KEY);
 
 /**
  * A Filter's own question, fetched only once *Filter…* is chosen from a
- * Panel's menu - never on a cold open, the same boundary `PanelText.tsx`
- * draws around `RichDescription` and `DrawnText` (`FilterQuestion.tsx`'s own
- * doc comment).
+ * Panel's menu - never on a cold open, the same boundary `DescriptionBox.tsx`
+ * draws around `RichDescription` (`FilterQuestion.tsx`'s own doc comment).
  */
+// Drawn with the board but not needed to draw it: the hold on a row as the width changes, fetched once the board is up.
+const HoldingARow = lazy(() => import('../panels/useHoldingARow').then((module) => ({ default: module.HoldingARow })));
 const FilterQuestion = lazy(() => import('./FilterQuestion'));
 
-/** A Panel's Sort question, fetched only once *Sort…* is chosen, for the reason the Filter question is. */
-const SortQuestion = lazy(() => import('./SortQuestion'));
 const PanelSettingsQuestion = lazy(() => import('./PanelSettingsQuestion'));
 
 /** The dashboard *Move to dashboard…* picks, fetched only once it is chosen, for the reason the Filter question is. */
@@ -156,6 +164,9 @@ export function PanelBoard({
   filings,
   attachments = [],
   agentRuns = [],
+  childRows = [],
+  stageLists,
+  boardCards,
 }: {
   workspaceId: string;
   dashboard: Dashboard;
@@ -184,6 +195,12 @@ export function PanelBoard({
   attachments?: readonly Attachment[];
   /** The workspace's open runs, which is all a Dashboard filter's Agent running condition reads. */
   agentRuns?: readonly AgentRun[];
+  /** The workspace's parent-to-child rows, which a Panel's *later* count reads its hidden children from. */
+  childRows?: readonly ChildRow[];
+  /** The workspace's stage lists, which Panel settings shows ("Board view: a Panel has no stages of its own", issue 1894). */
+  stageLists?: readonly StageList[] | undefined;
+  /** The Workspace's whiteboard cards, which a whiteboard Panel is kept or hidden by while a Dashboard filter is on. */
+  boardCards?: readonly { panelId: string; itemId: string }[] | undefined;
 }) {
   const screenWidth = useScreenWidth();
   /**
@@ -196,6 +213,14 @@ export function PanelBoard({
    */
   const [measure, measured] = useMeasuredWidth();
   const acrossWidth = measured ?? screenWidth;
+  const boardRef = useRef<HTMLElement | null>(null);
+  const measureBoard = useCallback(
+    (element: HTMLElement | null) => {
+      boardRef.current = element;
+      return measure(element);
+    },
+    [measure],
+  );
   /**
    * Whether anything on this board can be rearranged. Not on a phone, which is
    * drawn one panel across whatever Layouts exist and has no surface to change
@@ -218,7 +243,10 @@ export function PanelBoard({
    * board and says why in the undo bar, with `notDone` naming what did not happen.
    */
   const sendAhead = (change: CommandArgs, notDone: string) => {
-    send(change).catch((failure: unknown) => offerToUndo({ what: `${notDone} ${whyNotDone(failure)}` }));
+    send(change).catch((failure: unknown) => {
+      // Kept on a whiteboard at "Take it off there too?": nothing was done, and nothing to say.
+      if (!(failure instanceof KeptOnTheWhiteboard)) offerToUndo({ what: `${notDone} ${whyNotDone(failure)}` });
+    });
   };
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
 
@@ -231,8 +259,6 @@ export function PanelBoard({
   const [movingPanel, setMovingPanel] = useState<string | null>(null);
   /** Which Filter's conditions are being edited, if any. */
   const [filtering, setFiltering] = useState<string | null>(null);
-  /** Which Panel of items' sort is being asked, if any. */
-  const [sorting, setSorting] = useState<string | null>(null);
   /**
    * Every dashboard the panel could move to: the workspace's, minus the one
    * it is already on - in tab order, which is the order `dashboards` already
@@ -419,7 +445,6 @@ export function PanelBoard({
   const beingDeleted = panels.find((panel) => panel.id === deleting);
   const beingMoved = panels.find((panel) => panel.id === movingPanel);
   const beingFiltered = panels.find((panel) => panel.id === filtering);
-  const beingSorted = panels.find((panel) => panel.id === sorting);
   const beingSet = panels.find((panel) => panel.id === settling);
 
   /**
@@ -435,8 +460,9 @@ export function PanelBoard({
   const withAttachments = itemIdsWithAttachments(attachments);
   const withRun = itemIdsWithRun(agentRuns);
   /** What a Panel shows: its own Items, or what its Filter gathers, narrowed by the Dashboard filter (`itemsShownOn`, which Go to panel counts with too). */
-  const itemsOf = (panel: Panel): Item[] =>
-    itemsShownOn(panel, {
+  const laterShownOn = useLaterShown();
+  const rowsOf = (panel: Panel, hideLater: boolean) =>
+    panelRows(panel, {
       items,
       filings,
       panelsInWorkspace,
@@ -445,15 +471,20 @@ export function PanelBoard({
       withAttachments,
       withRun,
       today,
+      hideLater,
+      children: childRows,
     });
+  /** What a board's Done is worked out from, by the board itself, which is fetched only once one is drawn. */
+  const boardContents = { items, filings, panelsInWorkspace, dashboards, filter: dashboardFilter, withAttachments, withRun, today };
   /**
    * **While a Dashboard filter is on, a Panel with no matching Item is not
-   * drawn**, a Panel of text included, which has no Item to match. The cells
+   * drawn**. The cells
    * keep the layout's own spans, so the Panels left share a row in their
    * proportions; nothing is stored, so clearing the filter brings every Panel
    * back.
    */
-  const shows = new Map(panels.map((panel) => [panel.id, itemsOf(panel)]));
+  const rowsByPanel = new Map(panels.map((panel) => [panel.id, rowsOf(panel, !laterShownOn(panel.id))]));
+  const shows = new Map([...rowsByPanel].map(([id, drawn]) => [id, drawn.rows]));
   /**
    * A Filter's rows under a heading each, where it is grouped ("Group a Filter
    * panel's items by the Dashboard or Panel they are filed on", issue 805):
@@ -466,8 +497,38 @@ export function PanelBoard({
       ? groupFilterRows(shows.get(panel.id)!, groupBy, filings, panelsInWorkspace, dashboards, layouts)
       : undefined;
   };
+  /**
+   * That a board's Done holds a card the Dashboard filter lets through: an Item
+   * finished in the last day, read as if reopened, which the Panel would show
+   * (the rule `finishedRows` draws Done by, asked here only for whether there is
+   * one, so the board's own code stays in its chunk).
+   */
+  const finishedShownOn = (panel: Panel) => {
+    if (!panelIsBoard(panel)) return false;
+    const now = Date.now();
+    const recent = items
+      .filter((item) => item.completedAt !== null && now - Date.parse(item.completedAt) <= DONE_COLUMN_MS)
+      .map((item) => ({ ...item, completedAt: null }));
+    return recent.length > 0 && panelRows(panel, { ...boardContents, items: recent }).rows.length > 0;
+  };
+  /**
+   * That one of a whiteboard Panel's cards holds an Item the Dashboard filter
+   * lets through ("Whiteboard Panels: Relations and the Dashboard filter still
+   * treat a whiteboard as the Dashboard's…", issue 1918). Opened, the board
+   * shows every card: the filter only decides whether the Panel is drawn.
+   */
+  const whiteboardShown = (panel: Panel) => {
+    // The Workspace's cards not read (a held copy from before whiteboards): nothing says the Panel is empty, so it stays.
+    if (!boardCards) return true;
+    const held = new Set(boardCards.filter((card) => card.panelId === panel.id).map((card) => card.itemId));
+    return items.some((item) => held.has(item.id) && matchesDashboardFilter(dashboardFilter, item, withAttachments, today, withRun));
+  };
   const hidden = filteringOn
-    ? new Set(panels.filter((panel) => shows.get(panel.id)!.length === 0).map((panel) => panel.id))
+    ? new Set(
+        panels
+          .filter((panel) => (panelIsAWhiteboard(panel) ? !whiteboardShown(panel) : shows.get(panel.id)!.length === 0 && !finishedShownOn(panel)))
+          .map((panel) => panel.id),
+      )
     : null;
   // Each row keeps the place it has in `shown`, which is what it is keyed by:
   // a row hidden above would otherwise move every row under it to a new key
@@ -737,7 +798,7 @@ export function PanelBoard({
           return {
             panelId: cell.panelId,
             title: panel?.name ?? '',
-            count: panel && panelHoldsText(panel) ? null : (shows.get(cell.panelId)?.length ?? 0),
+            count: panel && !panelHoldsRows(panel) ? null : (shows.get(cell.panelId)?.length ?? 0),
             hidden: hidden?.has(cell.panelId) ?? false,
           };
         }),
@@ -826,13 +887,25 @@ export function PanelBoard({
       settleLanding(landing);
       return;
     }
-    if (!(shows.get(panelId) ?? []).some((item) => item.id === landing.itemId)) {
+    const cell = rowsRef.current?.querySelector<HTMLElement>('[data-panel-cell="' + panelId + '"]');
+    const row = rowOf(cell ?? null, landing.itemId);
+    // Or a child row unfolded under one of its rows, which Find unfolds before
+    // it asks ("Brainstorming: an Item can't hold other Items", issue 1825).
+    if (!(shows.get(panelId) ?? []).some((item) => item.id === landing.itemId) && row === null) {
+      // A row set aside as later, or one under a row that is: show them, and
+      // the row is drawn on the next pass. Only a Panel of Items sets any aside.
+      const panel = panels.find((one) => one.id === panelId);
+      if (panel && panelTakesItems(panel) && !laterShownOn(panelId)) {
+        const hiding = new Set([landing.itemId, ...ancestorIdsOf(childRows, landing.itemId)]);
+        if (items.some((item) => hiding.has(item.id) && isLater(item.dueDate, today))) {
+          setLaterShown(panelId, true);
+          return;
+        }
+      }
       if (filteringOn) clearDashboardFilter(browserStore(), dashboard.id);
       else settleLanding(landing);
       return;
     }
-    const cell = rowsRef.current?.querySelector<HTMLElement>('[data-panel-cell="' + panelId + '"]');
-    const row = rowOf(cell ?? null, landing.itemId);
     return stepLanding(landing, row);
   });
   useEffect(
@@ -1179,12 +1252,28 @@ export function PanelBoard({
    */
   const nameOf = (panelId: string) => panels.find((panel) => panel.id === panelId)?.name ?? 'The panel';
 
-  /** What the Panel settings form changed, written as one command ("Change a Panel's name and settings in one Panel settings form", issue 1206). */
-  const saveSettings = (panelId: string, changes: PanelSettingsChanges) => {
-    sendAhead(
-      { name: 'set_panel_settings', payload: { ...envelope(), panelId, ...changes } },
-      `The settings of “${nameOf(panelId)}” were not saved.`,
-    );
+  /**
+   * What the Panel settings form changed, sent as one command for each group
+   * that changed, in the order stages, settings, sort, colour ("Panel settings:
+   * one form for how a Panel looks, sorts, colours and stages", issue 1927).
+   * Each is a change of its own, so one refused is named while the others land.
+   */
+  const saveSettings = (panelId: string, { stages, sort, colour, ...changes }: PanelSettingsChanges) => {
+    // Its stages are a change of their own ("Board view: a Panel has no stages of its own", issue 1894).
+    if (stages) sendAhead({ name: 'set_panel_stages', payload: { ...envelope(), panelId, stages } }, `The stages of “${nameOf(panelId)}” were not saved.`);
+    if (Object.keys(changes).length > 0) {
+      sendAhead(
+        { name: 'set_panel_settings', payload: { ...envelope(), panelId, ...changes } },
+        `The settings of “${nameOf(panelId)}” were not saved.`,
+      );
+    }
+    // Null is Manual, and None: a choice, not a field left alone.
+    if (sort !== undefined) {
+      sendAhead({ name: 'set_panel_sort', payload: { ...envelope(), panelId, sort } }, `The sort of “${nameOf(panelId)}” was not saved.`);
+    }
+    if (colour !== undefined) {
+      sendAhead({ name: 'set_panel_colour', payload: { ...envelope(), panelId, colour } }, `The colour of “${nameOf(panelId)}” was not saved.`);
+    }
     setSettling(null);
   };
 
@@ -1199,15 +1288,6 @@ export function PanelBoard({
       `The filter of “${nameOf(panelId)}” was not saved.`,
     );
     setFiltering(null);
-  };
-
-  /** How a Panel of items is sorted, saved whole, or null for Manual ("Sort a panel of items by the fields you choose", issue 526). */
-  const setSort = (panelId: string, sort: PanelSort | null) => {
-    sendAhead(
-      { name: 'set_panel_sort', payload: { ...envelope(), panelId, sort } },
-      `The sort of “${nameOf(panelId)}” was not saved.`,
-    );
-    setSorting(null);
   };
 
   const deletePanel = (panelId: string) => {
@@ -1250,7 +1330,16 @@ export function PanelBoard({
     });
 
   return (
-    <div ref={measure} className="flex min-w-0 flex-col">
+    <div
+      ref={measureBoard}
+      // Where the focus goes once the bar's Dismiss has run and the bar has left (`useEditingSeveral`).
+      tabIndex={-1}
+      data-selection-home={dashboardScope(dashboard.id)}
+      className="flex min-w-0 flex-col outline-none"
+    >
+      <Suspense fallback={null}>
+        <HoldingARow board={boardRef} width={measured} scope={dashboardScope(dashboard.id)} />
+      </Suspense>
       {/* The name, for whoever is not looking at the screen. It used to be a
           heading here as well as the tab above, which said the same thing
           twice a centimetre apart ("Modernise the app shell", issue 125) -
@@ -1461,6 +1550,9 @@ export function PanelBoard({
                           workspaceId={workspaceId}
                           dashboardFiltered={filteringOn}
                           items={shows.get(panel.id) ?? []}
+                          contents={boardContents}
+                          later={rowsByPanel.get(panel.id)?.later ?? 0}
+                          laterShown={laterShownOn(panel.id)}
                           groups={groupsOf(panel)}
                           panelsInWorkspace={panelsInWorkspace}
                           dashboards={dashboards}
@@ -1468,7 +1560,6 @@ export function PanelBoard({
                             setDeleting(null);
                             setMovingPanel(null);
                             setFiltering(null);
-                            setSorting(null);
                             askedFrom.current = openedFrom;
                             setSettlingWidth(drawnWidthOf(panel.id));
                             setSettling(panel.id);
@@ -1477,7 +1568,6 @@ export function PanelBoard({
                             setSettling(null);
                             setMovingPanel(null);
                             setFiltering(null);
-                            setSorting(null);
                             askedFrom.current = openedFrom;
                             setDeleting(panel.id);
                           }}
@@ -1486,7 +1576,6 @@ export function PanelBoard({
                             setSettling(null);
                             setDeleting(null);
                             setFiltering(null);
-                            setSorting(null);
                             askedFrom.current = openedFrom;
                             setMovingPanel(panel.id);
                           }}
@@ -1494,18 +1583,15 @@ export function PanelBoard({
                             setSettling(null);
                             setDeleting(null);
                             setMovingPanel(null);
-                            setSorting(null);
                             askedFrom.current = openedFrom;
                             setFiltering(panel.id);
                           }}
-                          onSort={(openedFrom) => {
-                            setSettling(null);
-                            setDeleting(null);
-                            setMovingPanel(null);
-                            setFiltering(null);
-                            askedFrom.current = openedFrom;
-                            setSorting(panel.id);
-                          }}
+                          onView={(view) =>
+                            sendAhead(
+                              { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, view } },
+                              `“${panel.name}” was not switched to a ${view}.`,
+                            )
+                          }
                           lifted={
                             dragging?.row
                               ? row.cells.some((one) => one.panelId === dragging.id)
@@ -1593,32 +1679,8 @@ export function PanelBoard({
               }}
               returnFocusTo={askedFrom.current}
               drawnWidth={settlingWidth}
-            />
-          </Suspense>
-        </WhateverTheQuestionDoes>
-      )}
-
-      {beingSorted && (
-        <WhateverTheQuestionDoes onFailure={() => setSorting(null)}>
-          <Suspense fallback={null}>
-            <SortQuestion
-              // Keyed on the Panel, for the reason the Filter question is.
-              key={beingSorted.id}
-              open
-              panelName={beingSorted.name}
-              // A Filter nobody has sorted opens on what it goes by, and has no
-              // Manual to go back to.
-              sort={
-                panelGathers(beingSorted)
-                  ? (sortOf(beingSorted) ?? DEFAULT_FILTER_SORT)
-                  : sortOf(beingSorted)
-              }
-              canBeManual={!panelGathers(beingSorted)}
-              onSave={(sort) => setSort(beingSorted.id, sort)}
-              onCancel={() => {
-                setSorting(null);
-              }}
-              returnFocusTo={askedFrom.current}
+              panelsInWorkspace={panelsInWorkspace}
+              stageLists={stageLists}
             />
           </Suspense>
         </WhateverTheQuestionDoes>
@@ -1627,8 +1689,7 @@ export function PanelBoard({
       {beingDeleted && (
         <DeleteQuestion
           open
-          // What goes with it, which for a panel of text is the text and for
-          // every panel is any live Filter that would be left showing less
+          // What goes with it: any live Filter that would be left showing less
           // (the Deleting rule - "naming what is going and what goes with
           // it"; "Filter a Filter panel by panel, and name the Filters a
           // panel's deletion affects", issue 465).
@@ -1663,12 +1724,11 @@ export function PanelBoard({
 }
 
 /**
- * What deleting this Panel takes with it, said before it happens - the text in
- * it, for a panel of text ("Ask before deleting in a dialog, from the row's
- * own menu", issue 116's own "naming what is going and what goes with it"
- * rule), and every live Filter of the Workspace that looks at it ("Filter a
- * Filter panel by panel, and name the Filters a panel's deletion affects",
- * issue 465).
+ * What deleting this Panel takes with it, said before it happens ("Ask before
+ * deleting in a dialog, from the row's own menu", issue 116's own "naming what
+ * is going and what goes with it" rule): every live Filter of the Workspace
+ * that looks at it ("Filter a Filter panel by panel, and name the Filters a
+ * panel's deletion affects", issue 465).
  *
  * **Named rather than counted**: a Filter is a handful at most, kept on a dashboard somebody
  * built, and "2 filters" gives nobody enough to decide whether deleting is
@@ -1677,8 +1737,8 @@ export function PanelBoard({
  * about to go quiet, which is the one distinction that matters here.
  */
 function deletePanelQuestion(panel: Panel, panelsInWorkspace: readonly Panel[]): string {
-  const goesWith = panelHoldsText(panel)
-    ? 'The text in it goes too, and it goes from every layout of this dashboard.'
+  const goesWith = panelIsAWhiteboard(panel)
+    ? 'Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'
     : 'It goes from every layout of this dashboard.';
   const affected = filtersUsingPanel(panel.id, panelsInWorkspace);
   if (affected.length === 0) return `Delete ${panel.name}? ${goesWith}`;

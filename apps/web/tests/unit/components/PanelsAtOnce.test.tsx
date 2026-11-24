@@ -66,9 +66,6 @@ function aPanel(id: string, name: string, over: Partial<Panel> = {}): Panel {
     dashboardId: TODAY.id,
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -100,6 +97,8 @@ function anItem(id: string, title: string, priority: Item['priority'] = null): I
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -163,8 +162,8 @@ function keep(name: string, payload: Record<string, unknown>) {
 }
 
 function settingsOf(payload: Record<string, unknown>) {
-  const { name, neverPropose, readOnly, format, columns } = payload;
-  return Object.fromEntries(Object.entries({ name, neverPropose, readOnly, format, columns }).filter(([, value]) => value !== undefined));
+  const { name, neverPropose, columns } = payload;
+  return Object.fromEntries(Object.entries({ name, neverPropose, columns }).filter(([, value]) => value !== undefined));
 }
 
 function theWorkspace(): WorkspaceSnapshot {
@@ -178,6 +177,7 @@ function theWorkspace(): WorkspaceSnapshot {
     attachments: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: stored.filings,
     agentRuns: [],
@@ -259,7 +259,7 @@ async function addAPanel(user: ReturnType<typeof userEvent.setup>, name: string,
   await user.click(screen.getByRole('button', { name: 'Add' }));
 }
 
-const thePanels = () => [aPanel(FALCON, 'Falcon'), aPanel(NOTES, 'Notes', { kind: 'text' })];
+const thePanels = () => [aPanel(FALCON, 'Falcon'), aPanel(NOTES, 'Notes')];
 const inRows = (...ids: string[]): Layout => ({
   id: '00000000-0000-7000-8000-0000000000aa',
   tenantId: 'tenant',
@@ -346,7 +346,6 @@ describe('Panels', () => {
 
     it.each([
       { situation: 'a Panel of items', name: 'Falcon', changed: 'Falcon 2', tick: 'Suggest Falcon 2 for new items in the Inbox', reopened: false },
-      { situation: 'a Panel of text', name: 'Notes', changed: 'Notes 2', tick: 'Read-only', reopened: true },
     ])('shows the new name and settings of $situation, and closes the form', async ({ name, changed, tick, reopened }) => {
       const user = await show(thePanels(), [inRows(FALCON, NOTES)]);
 
@@ -354,6 +353,7 @@ describe('Panels', () => {
       const box = await screen.findByRole('textbox', { name: 'Name' });
       await user.clear(box);
       await user.type(box, changed);
+      if (!reopened) await user.click(screen.getByRole('tab', { name: 'Inbox' }));
       await user.click(screen.getByRole('checkbox', { name: tick }));
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -362,6 +362,7 @@ describe('Panels', () => {
       expect(waitingFor()).toEqual(['set_panel_settings']);
       // The form opens on what was saved, not on what the server last sent.
       await choose(user, changed, 'Settings…');
+      if (!reopened) await user.click(await screen.findByRole('tab', { name: 'Inbox' }));
       const ticked = await screen.findByRole('checkbox', { name: tick });
       if (reopened) expect(ticked).toBeChecked();
       else expect(ticked).not.toBeChecked();
@@ -394,7 +395,8 @@ describe('Panels', () => {
       const titles = () => within(panel('Falcon')).getAllByText(/^(Alpha|Bravo|Charlie)$/).map((row) => row.textContent);
       expect(titles()).toEqual(['Charlie', 'Alpha', 'Bravo']);
 
-      await choose(user, 'Falcon', 'Sort…');
+      await choose(user, 'Falcon', 'Settings…');
+      await user.click(await screen.findByRole('tab', { name: 'Sort' }));
       await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
       await user.click(await screen.findByRole('button', { name: /^\+ Sort by…$/ }));
       await user.click(await screen.findByRole('menuitem', { name: 'Title' }));

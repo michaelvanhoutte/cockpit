@@ -5,13 +5,14 @@ import { isTypedInto, somethingIsOpenOverThePage } from '../inboxCollapsed';
 import { browserStore } from '../lastVisited';
 import { useFindIndex } from '../itemFind';
 import { askToLand, forgetLanding } from '../landOnItem';
+import { unfoldAll } from '../unfoldedParents';
 import { entriesIn, FIND_ITEM_KEY, isListedSection, modeOfKeyPress, PANEL_LIST_KEY, rowsLeftBy, rowsOfRun } from '../panelList';
 import type { PanelListEntry, PanelListing, PanelListMode, PanelListRow } from '../panelList';
 import { usePanelListWidth } from '../panelListWidth';
 import { KEY_CAP } from './keyCap';
 import { useReach } from '../panelReach';
 import type { Reach, ReachDashboard, ReachWorkspace, Scope } from '../panelReach';
-import { dayOf, findItems, type FindScope, type FoundItem } from '@cockpit/shared';
+import { ancestorIdsOf, dayOf, findItems, type FindScope, type FoundItem } from '@cockpit/shared';
 
 const KEY_NAME = PANEL_LIST_KEY.toUpperCase();
 const FIND_NAME = FIND_ITEM_KEY.toUpperCase();
@@ -106,8 +107,13 @@ export function PanelList({
   const searchRef = useRef<HTMLInputElement>(null);
   const start = useRef<Start | null>(null);
   const takeKeys = useRef(false);
+  /**
+   * The Dashboard whose Panels are on screen: none while one of its whiteboards
+   * is opened over them, so going to one of its Panels goes to the Dashboard.
+   */
+  const drawnId = reach.panelsDrawn ? reach.dashboardId : '';
   /** Where the screen has been taken to, which the router reports a render late. */
-  const shownAt = useRef({ workspaceId: reach.workspaceId, dashboardId: reach.dashboardId });
+  const shownAt = useRef({ workspaceId: reach.workspaceId, dashboardId: drawnId });
   /** A Panel to go to once the board of its Dashboard draws it: after a crossing, or for one the filter hid. */
   const pending = useRef<{ dashboardId: string; panelId: string } | null>(null);
   /** The scroll to give a Dashboard back once its board has drawn again. */
@@ -125,7 +131,8 @@ export function PanelList({
   const needle = query.trim().toLowerCase();
   const matches = (name: string) => needle !== '' && name.toLowerCase().includes(needle);
 
-  const rows = listing?.rows ?? [];
+  // An opened whiteboard draws no board to hand its Panels over, so they are read from the Workspace.
+  const rows = listing?.rows ?? (reach.panelsUnderTheBoard ? rowsOfRun(reach.panelsUnderTheBoard) : []);
   const total = entriesIn(rows).length;
   // A Dashboard of Sections alone has nothing to go to, so their titles stand under "No Panels" for nothing.
   const shownRows = total === 0 ? [] : rowsLeftBy(rows, needle, (entry) => matches(entry.title));
@@ -228,11 +235,11 @@ export function PanelList({
 
   /** Begins the mode on `chosen`; `keys` puts the cursor in the box, `keepText` leaves what is typed there. */
   const enter = (keys: boolean, chosenMode: PanelListMode = 'panel', chosen: Scope = 1, keepText = false) => {
-    shownAt.current = { workspaceId: reach.workspaceId, dashboardId: reach.dashboardId };
+    shownAt.current = { workspaceId: reach.workspaceId, dashboardId: drawnId };
     start.current = {
       scrollTop: scroller()?.scrollTop ?? 0,
       workspaceId: reach.workspaceId,
-      dashboardId: reach.dashboardId,
+      dashboardId: drawnId,
       left: false,
     };
     takeKeys.current = keys;
@@ -314,6 +321,9 @@ export function PanelList({
   const showFound = (item: FoundItem, commit: boolean) => {
     const from = start.current;
     const target = item.panel;
+    // One held by an Item is drawn under it once it is unfolded
+    // ("Brainstorming: an Item can't hold other Items", issue 1825).
+    unfoldAll(ancestorIdsOf(reach.snapshot?.children ?? [], item.itemId));
     askToLand({
       itemId: item.itemId,
       place: target ? { kind: 'panel', dashboardId: target.dashboardId, panelId: target.panelId } : { kind: 'inbox' },
@@ -549,7 +559,7 @@ export function PanelList({
       : 'Search every Workspace';
   };
 
-  const noPanels = scope === 1 ? listing && total === 0 : false;
+  const noPanels = scope === 1 ? (listing || reach.panelsUnderTheBoard) && total === 0 : false;
   const noMatch = scope === 1 ? total > 0 && flat.length === 0 : needle !== '' && flat.length === 0 && sections.length === 0;
 
   return (

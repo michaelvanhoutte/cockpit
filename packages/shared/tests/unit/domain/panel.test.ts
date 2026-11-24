@@ -6,7 +6,6 @@ import {
   panelGathers,
   panelSortAsStored,
   panelSortFrom,
-  panelHoldsText,
   panelPlace,
   panelSchema,
   panelTakesItems,
@@ -74,6 +73,25 @@ describe('Panels', () => {
       const kept = { id: 'p1', tenantId: 't', dashboardId: 'd1', name: 'Next up', kind: 'items' };
 
       expect(panelSchema.parse(kept).neverPropose).toBe(false);
+    });
+  });
+
+  describe('a panel’s colour is one of the eight or none, however it was kept', () => {
+    it.each([
+      { situation: 'a colour this version has no swatch for', colour: 'chartreuse', drawn: 'with no colour', reads: null },
+      { situation: 'a swatch name in other capitals', colour: 'Rose', drawn: 'with no colour', reads: null },
+      { situation: 'none', colour: null, drawn: 'with no colour', reads: null },
+      { situation: 'one of the eight', colour: 'rose', drawn: 'in it', reads: 'rose' },
+    ])('a Panel kept with $situation is drawn $drawn', ({ colour, reads }) => {
+      const kept = { id: 'p1', tenantId: 't', dashboardId: 'd1', name: 'Next up', kind: 'items', colour };
+
+      expect(panelSchema.parse(kept).colour).toBe(reads);
+    });
+
+    it('a Panel kept from before colours existed is drawn with no colour', () => {
+      const kept = { id: 'p1', tenantId: 't', dashboardId: 'd1', name: 'Next up', kind: 'items' };
+
+      expect(panelSchema.parse(kept).colour ?? null).toBeNull();
     });
   });
 
@@ -279,35 +297,25 @@ describe('Panels', () => {
     });
   });
 
-  describe('nothing is filed onto a panel of text or onto one that gathers what it shows', () => {
-    // All three together, because the point of their being functions is that
-    // they cannot come to disagree: a kind added later has one row here rather
-    // than three chances to be answered two different ways.
+  describe('nothing is filed onto a panel that gathers what it shows', () => {
+    // Both together, because the point of their being functions is that they
+    // cannot come to disagree: a kind added later has one row here rather than
+    // two chances to be answered two different ways.
     it.each([
       {
         situation: 'holds the items filed into it',
         kind: 'items' as const,
         takes: true,
-        text: false,
-        gathers: false,
-      },
-      {
-        situation: 'holds the text written in it',
-        kind: 'text' as const,
-        takes: false,
-        text: true,
         gathers: false,
       },
       {
         situation: 'gathers what matches a rule',
         kind: 'filter' as const,
         takes: false,
-        text: false,
         gathers: true,
       },
-    ])('a panel that $situation', ({ kind, takes, text, gathers }) => {
+    ])('a panel that $situation', ({ kind, takes, gathers }) => {
       expect(panelTakesItems({ kind })).toBe(takes);
-      expect(panelHoldsText({ kind })).toBe(text);
       expect(panelGathers({ kind })).toBe(gathers);
     });
   });

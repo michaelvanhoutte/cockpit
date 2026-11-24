@@ -2,6 +2,7 @@ import { useState, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery } from '@tanstack/react-query';
 import { FOLLOW_UP_CHOICES, FOLLOW_UP_DAYS, MOST_FOLLOW_UP_DAYS, dayOf, daysOnFrom } from '@cockpit/shared';
+import { changes } from '../api/changes';
 import { snapshotQuery } from '../api/queries';
 import { momentWeekdayDayLabel, weekdayDayLabel } from '../dateFormat';
 import { QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
@@ -10,7 +11,7 @@ import { QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
  * *Wait for reply…* and *Wait again…* ("Set an Item Waiting for reply, and wait
  * again after chasing", issue 1463): the popover asking *Remind me in [N] days*,
  * drawn as the Repeats popover is, opened from a row's menu, the form's chip and
- * either's Status. What a choice does - written at once from a row, held until
+ * the *Waiting since* pill. What a choice does - written at once from a row, held until
  * Save or written at once docked in the form - is the caller's, so this only
  * reports the days.
  */
@@ -41,8 +42,16 @@ export function daysTyped(typed: string): number | null {
  * offline. 3 where neither says.
  */
 function useFollowUpDays(workspaceId: string): number {
-  const { data } = useQuery({ ...snapshotQuery(workspaceId), enabled: false, select: (held) => held.followUpDays });
+  // With this tab's changes drawn over it, so a number just chosen in Settings counts before it is read back
+  // ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+  const { data } = useQuery({ ...snapshotQuery(workspaceId), enabled: false, select: (held) => changes.drawnOver(held).followUpDays });
   return data ?? FOLLOW_UP_DAYS;
+}
+
+/** Whether what is typed is a reply delay the server takes: a whole number of days from 0, today, to 365. */
+export function replyDaysTyped(typed: string): number | null {
+  const days = Number(typed);
+  return typed.trim() !== '' && Number.isInteger(days) && days >= 0 && days <= MOST_FOLLOW_UP_DAYS ? days : null;
 }
 
 /** The question itself: a number Enter accepts, and the usual waits in one press each. */
@@ -107,7 +116,7 @@ export function WaitChoices({ workspaceId, waitingSince, onWait }: WaitChoice) {
   );
 }
 
-/** The chip on the Item form's line, or one more chip on a phone, opening the question; `open` is held by the form, so its Status can open it too. */
+/** The chip on the Item form's line, or one more chip on a phone, opening the question; `open` is held by the form. */
 export function WaitChip({
   open,
   onOpenChange,

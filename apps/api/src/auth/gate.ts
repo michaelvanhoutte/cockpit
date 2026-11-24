@@ -88,7 +88,8 @@ function perStack(name: string, url: string): string {
  * the commands that made and removed Screen sizes and Layouts ("Convert every
  * Dashboard to its widest Layout and retire Screen sizes", issue 713); the
  * five after them made, changed and hid the dock's Agents ("Retire the agents'
- * dock and routines, keeping what each agent knew", issue 1165). A retired
+ * dock and routines, keeping what each agent knew", issue 1165); the last three
+ * wrote a Panel of text ("Dashboards: Panels of text go unused", issue 1932). A retired
  * address is kept here until no browser can plausibly still be holding a build
  * that asks for it.
  */
@@ -110,6 +111,9 @@ export const RETIRED_PATHS: readonly string[] = [
   '/v1/commands/delete_agent',
   '/v1/commands/hide_agent_on_dashboard',
   '/v1/commands/show_agent_on_dashboard',
+  '/v1/commands/set_panel_text',
+  '/v1/commands/set_panel_read_only',
+  '/v1/commands/set_panel_format',
 ];
 
 /**

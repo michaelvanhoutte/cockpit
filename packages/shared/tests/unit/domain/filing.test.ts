@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Dashboard, Item } from '../../../src/domain/item.js';
 import type { Filing, Panel } from '../../../src/domain/panel.js';
 import { itemsInTheInbox, itemsOnPanel, itemsThatAreFiled, whereItIs } from '../../../src/domain/filing.js';
+import { whereItSits } from '../../../src/domain/held-places.js';
 
 /**
  * L1: what the Inbox holds is a view over the snapshot, so this is pure logic
@@ -33,6 +34,8 @@ function anItem(id: string, completedAt: string | null = null): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt,
@@ -139,6 +142,64 @@ describe('Panels', () => {
   });
 
   /**
+   * "Brainstorming: a Panel is an Item nobody can open" (issue 1846): an Item
+   * inside another Item has a parent as surely as one filed on a Panel does.
+   * Which rows the snapshot carries - a deleted Panel's filings and a dismissed
+   * parent's rows left out - is proved against a real store in
+   * apps/api/tests/integration/http/item-children.test.ts.
+   */
+  describe('the Inbox holds exactly the open Items filed on no Panel and inside no open Item', () => {
+    it.each([
+      {
+        situation: 'a child of an Item that is on no Panel',
+        items: [anItem('a'), anItem('chapter')],
+        children: [{ parentId: 'chapter', childId: 'a', position: 0 }],
+        inTheInbox: false,
+      },
+      {
+        situation: 'finished, with no parent',
+        items: [anItem('a', FINISHED)],
+        children: [],
+        inTheInbox: false,
+      },
+      {
+        situation: 'the parent of another, itself held by none',
+        items: [anItem('a'), anItem('scene')],
+        children: [{ parentId: 'a', childId: 'scene', position: 0 }],
+        inTheInbox: true,
+      },
+      {
+        situation: 'inside only a finished Item',
+        items: [anItem('a'), anItem('chapter', FINISHED)],
+        children: [{ parentId: 'chapter', childId: 'a', position: 0 }],
+        inTheInbox: true,
+      },
+      {
+        situation: 'inside a finished Item and an open one',
+        items: [anItem('a'), anItem('chapter', FINISHED), anItem('book')],
+        children: [
+          { parentId: 'chapter', childId: 'a', position: 0 },
+          { parentId: 'book', childId: 'a', position: 0 },
+        ],
+        inTheInbox: false,
+      },
+      {
+        situation: 'inside only an Item finished more than a day ago, which the Workspace no longer reads',
+        items: [anItem('a')],
+        children: [{ parentId: 'chapter', childId: 'a', position: 0 }],
+        inTheInbox: true,
+      },
+    ])('$situation', ({ items, children, inTheInbox }) => {
+      const inbox = itemsInTheInbox(items, [], children).map((item) => item.id);
+      const filed = itemsThatAreFiled(items, [], children).map((item) => item.id);
+
+      expect(inbox.includes('a')).toBe(inTheInbox);
+      // Its complement among the open ones: a finished Item is in neither.
+      expect(filed.includes('a')).toBe(!inTheInbox && items[0]!.completedAt === null);
+    });
+  });
+
+  /**
    * The complement of `itemsInTheInbox`, built the same direct way rather than
    * by inverting that function's own result ("Flag a duplicate between two
    * cards on dashboards", issue 410) - so it is proved the same way, at the
@@ -219,6 +280,20 @@ describe('Inbox', () => {
       },
     ])('$situation', ({ completedAt, filings, where }) => {
       expect(whereItIs(anItem('x', completedAt), filings, PANELS, DASHBOARDS)).toBe(where);
+    });
+
+    it('names the Item holding one filed nowhere, rather than the Inbox it is not in', () => {
+      const chapter = { ...anItem('chapter', null), title: 'Chapter 3' };
+      const children = [{ parentId: 'chapter', childId: 'x', position: 0 }];
+      expect(whereItSits(anItem('x', null), [], PANELS, DASHBOARDS, children, [chapter])).toBe('Inside Chapter 3');
+    });
+
+    it.each([
+      { situation: 'finished', chapter: [{ ...anItem('chapter', FINISHED), title: 'Chapter 3' }] },
+      { situation: 'finished more than a day ago, and so not read', chapter: [] },
+    ])('says the Inbox for one inside only an Item $situation', ({ chapter }) => {
+      const children = [{ parentId: 'chapter', childId: 'x', position: 0 }];
+      expect(whereItSits(anItem('x', null), [], PANELS, DASHBOARDS, children, chapter)).toBe('Inbox');
     });
   });
 });

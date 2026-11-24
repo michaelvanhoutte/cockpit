@@ -23,9 +23,6 @@ function aPanel(id: string, dashboardId: string, name: string): Panel {
     dashboardId,
     name,
     kind: 'items' as const,
-    format: 'plain' as const,
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -381,7 +378,7 @@ describe('Panels', () => {
       const { dialog } = show({
         onAddPanel,
         dashboards: [TODAY, EMPTY],
-        panels: [PANELS[0]!, { ...aPanel('p-words', EMPTY.id, 'Notes'), kind: 'text' as const }],
+        panels: [PANELS[0]!, { ...aPanel('p-words', EMPTY.id, 'Notes'), kind: 'filter' as const }],
       });
 
       expect(within(dialog).getByText('No panels yet.')).toBeVisible();

@@ -78,6 +78,7 @@ function snapshot(): WorkspaceSnapshot {
     series: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: held.filings,
     agentRuns: [],
@@ -126,6 +127,8 @@ function anItem(title: string, proposedPanelId: string | null = null): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -144,7 +147,7 @@ function anItem(title: string, proposedPanelId: string | null = null): Item {
 }
 
 const TODAY: Dashboard = { id: 'd-today', tenantId: 'tenant', workspaceId: 'ws-work', name: 'Today' };
-const FALCON: Panel = { id: 'p-falcon', tenantId: 'tenant', dashboardId: TODAY.id, name: 'Falcon', kind: 'items', format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null, columns: null };
+const FALCON: Panel = { id: 'p-falcon', tenantId: 'tenant', dashboardId: TODAY.id, name: 'Falcon', kind: 'items', neverPropose: false, filter: null, sort: null, columns: null };
 
 const HARBOR: Panel = { ...FALCON, id: 'p-harbor', name: 'Harbor' };
 
@@ -401,6 +404,17 @@ describe('Selection', () => {
       await user.keyboard('d');
 
       expect(sent().filter((command) => command.name === 'set_done')).toHaveLength(0);
+    });
+
+    it('leaves X dismissing nothing while two rows are picked, so the bar’s Dismiss is the only way to dismiss a selection', async () => {
+      const user = await showInbox([anItem('A', FALCON.id), anItem('B', FALCON.id), anItem('C')]);
+      await user.click(screen.getByText('A'));
+      await user.keyboard('{Shift>}J{/Shift}');
+
+      await user.keyboard('x');
+
+      expect(sent().filter((command) => command.name === 'set_dismissed')).toHaveLength(0);
+      expect(screen.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     });
   });
 

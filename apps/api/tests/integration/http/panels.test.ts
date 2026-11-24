@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { applyD1Migrations, env } from 'cloudflare:test';
-import { CONDITIONS_LIMIT, PANEL_TEXT_LIMIT } from '@cockpit/shared';
+import { CONDITIONS_LIMIT } from '@cockpit/shared';
 import type { Layout, Panel, WorkspaceSnapshot } from '@cockpit/shared';
 import {
   OTHER_USER_ID,
@@ -91,14 +91,6 @@ async function addPanel(
   });
 }
 
-/** A panel of text on a dashboard of its own, which is what most cases below want. */
-async function aPanelOfText(name = 'What matters'): Promise<{ dashboardId: string; panelId: string }> {
-  const dashboardId = await aDashboard();
-  const panelId = nextId();
-  expect((await addPanel(dashboardId, name, { panelId, kind: 'text' })).status).toBe(200);
-  return { dashboardId, panelId };
-}
-
 /** A panel of items on a dashboard of its own, for the cases that need one beside a filter. */
 async function aPanelOfItems(name = 'Reading list'): Promise<{ dashboardId: string; panelId: string }> {
   const dashboardId = await aDashboard();
@@ -149,25 +141,8 @@ async function panelNow(panelId: string): Promise<Panel> {
   return found!;
 }
 
-function setText(panelId: string, body: string, commandId?: string) {
-  return send('set_panel_text', {
-    workspaceId: WORKSPACE_ID,
-    panelId,
-    body,
-    ...(commandId ? { commandId } : {}),
-  });
-}
-
-function setReadOnly(panelId: string, readOnly: boolean) {
-  return send('set_panel_read_only', { workspaceId: WORKSPACE_ID, panelId, readOnly });
-}
-
 function setNeverPropose(panelId: string, neverPropose: boolean) {
   return send('set_panel_never_propose', { workspaceId: WORKSPACE_ID, panelId, neverPropose });
-}
-
-function setFormat(panelId: string, format: string) {
-  return send('set_panel_format', { workspaceId: WORKSPACE_ID, panelId, format });
 }
 
 type Cell = { panelId: string; span: number };
@@ -235,7 +210,7 @@ async function anItem(message: string): Promise<string> {
  * depend on the command that put the filing there in the first place.
  */
 async function fileOn(panelId: string, itemId: string, position: number): Promise<void> {
-  await inTheStore((sql) =>
+  await inTheStore((sql) => {
     sql.exec(
       'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, ?, ?)',
       'tenant-default',
@@ -243,8 +218,8 @@ async function fileOn(panelId: string, itemId: string, position: number): Promis
       itemId,
       position,
       AT,
-    ),
-  );
+    );
+  });
 }
 
 /** The items filed on one panel, in the order it holds them. */
@@ -709,21 +684,19 @@ describe('Panels', () => {
   });
 
   describe('nothing else about a moved panel changes', () => {
-    it('carries its kind, format, body and read-only state across untouched', async () => {
-      const { panelId } = await aPanelOfText('What matters');
-      await setText(panelId, 'Standing agenda');
-      await setFormat(panelId, 'rich');
-      await setReadOnly(panelId, true);
+    it('carries its kind and settings across untouched', async () => {
+      const { panelId } = await aPanelOfItems('What matters');
+      await setNeverPropose(panelId, true);
+      await send('set_panel_settings', { workspaceId: WORKSPACE_ID, panelId, columns: 'wide' });
       const to = await aDashboard();
 
       await move(panelId, to);
 
       expect(await panelNow(panelId)).toMatchObject({
         dashboardId: to,
-        kind: 'text',
-        format: 'rich',
-        body: 'Standing agenda',
-        readOnly: true,
+        kind: 'items',
+        neverPropose: true,
+        columns: 'wide',
       });
     });
 
@@ -814,7 +787,7 @@ describe('Panels', () => {
    * arrangement used to fail at seventeen panels. Forty rather than seventeen,
    * so the case goes on being about the limit if the batch size moves.
    */
-  describe('a panel holds the items filed into it, the text written in it, or what a rule gathers', () => {
+  describe('a panel holds the items filed into it, or what a rule gathers', () => {
     /**
      * Decided when the panel is made and never after, so this is the only place
      * it is read. The first row is what a client that has never heard of kinds
@@ -824,7 +797,6 @@ describe('Panels', () => {
     it.each([
       { situation: 'nothing said about what it holds', kind: undefined, holds: 'items' },
       { situation: 'asked for a panel of items', kind: 'items', holds: 'items' },
-      { situation: 'asked for a panel of text', kind: 'text', holds: 'text' },
       { situation: 'asked for a panel that gathers what it shows', kind: 'filter', holds: 'filter' },
     ])('$situation', async ({ kind, holds }) => {
       const dashboardId = await aDashboard();
@@ -852,9 +824,8 @@ describe('Panels', () => {
 
     it('keeps a panel’s kind through every change there is a command for', async () => {
       // There is no command that changes a kind, so what this holds is that the
-      // ones that exist do not change it by accident: the stored kind of a
-      // filter is `items` (STORED_PANEL_KINDS), and it would be a panel of items
-      // from here on if any of these wrote it back.
+      // ones that exist do not change it by accident: a Filter would be a
+      // Panel of items from here on if any of these wrote `items` back.
       const { panelId } = await aFilter();
 
       expect((await send('rename_panel', { workspaceId: WORKSPACE_ID, panelId, name: aName() })).status).toBe(200);
@@ -928,10 +899,9 @@ describe('Panels', () => {
     });
 
     it('refuses what it shows being set against a panel that gathers nothing', async () => {
-      for (const panelId of [(await aPanelOfItems()).panelId, (await aPanelOfText()).panelId]) {
-        expect((await setFilter(panelId, [[DUE_TODAY]])).status).toBe(400);
-        expect((await panelNow(panelId)).filter).toBeNull();
-      }
+      const { panelId } = await aPanelOfItems();
+      expect((await setFilter(panelId, [[DUE_TODAY]])).status).toBe(400);
+      expect((await panelNow(panelId)).filter).toBeNull();
     });
 
     it('refuses what a panel that has been deleted shows', async () => {
@@ -1037,85 +1007,6 @@ describe('Panels', () => {
     });
   });
 
-  describe('what is written in a panel of text is kept, and is what everybody sees', () => {
-    it('is read back as it was written, however many times it is written', async () => {
-      const { panelId } = await aPanelOfText();
-
-      expect((await setText(panelId, 'Standing agenda')).status).toBe(200);
-      expect((await panelNow(panelId)).body).toBe('Standing agenda');
-
-      // The whole text, over what was there: the later write stands, which is
-      // what makes two people typing at once an answer rather than a merge.
-      const twoParagraphs = ['Standing agenda', '', 'Pricing'].join('\n');
-      expect((await setText(panelId, twoParagraphs)).status).toBe(200);
-      expect((await panelNow(panelId)).body).toBe(twoParagraphs);
-    });
-
-    it('is written once however often the same change arrives', async () => {
-      const { panelId } = await aPanelOfText();
-      const twice = nextId();
-
-      expect((await setText(panelId, 'Sent twice', twice)).status).toBe(200);
-      expect((await setText(panelId, 'Sent twice', twice)).status).toBe(200);
-
-      expect((await panelNow(panelId)).body).toBe('Sent twice');
-    });
-
-    it.each([
-      { situation: 'as much as a panel of text holds', length: PANEL_TEXT_LIMIT, status: 200 },
-      { situation: 'one character more than it holds', length: PANEL_TEXT_LIMIT + 1, status: 400 },
-    ])('$situation', async ({ length, status }) => {
-      const { panelId } = await aPanelOfText();
-
-      expect((await setText(panelId, 'x'.repeat(length))).status).toBe(status);
-    });
-
-    it('is never written through a workspace that does not hold the panel', async () => {
-      const { panelId } = await aPanelOfText();
-
-      const res = await send('set_panel_text', {
-        workspaceId: 'ws-nobody-has',
-        panelId,
-        body: 'from somewhere else',
-      });
-
-      expect(res.status).toBe(404);
-      expect((await panelNow(panelId)).body).toBe('');
-    });
-  });
-
-  describe('a panel of text is read-only until somebody says otherwise, except the one just made', () => {
-    it('arrives open, and afterwards is whatever it was last set to', async () => {
-      const { panelId } = await aPanelOfText();
-      expect(await panelNow(panelId)).toMatchObject({ readOnly: false, body: '' });
-
-      expect((await setReadOnly(panelId, true)).status).toBe(200);
-      expect((await panelNow(panelId)).readOnly).toBe(true);
-
-      expect((await setReadOnly(panelId, false)).status).toBe(200);
-      expect((await panelNow(panelId)).readOnly).toBe(false);
-    });
-
-    /**
-     * A panel of items has no text to lock and none to write, so both are
-     * refused rather than quietly filling columns nothing draws. Refused rather
-     * than not found: the panel is real and on this dashboard, and what is
-     * wrong is what is being asked of it.
-     */
-    it.each([
-      { situation: 'asked to hold text', send: (id: string) => setText(id, 'words') },
-      { situation: 'asked to be read-only', send: (id: string) => setReadOnly(id, true) },
-    ])('a panel of items, $situation', async ({ send: ask }) => {
-      const dashboardId = await aDashboard();
-      const panelId = nextId();
-      expect((await addPanel(dashboardId, aName(), { panelId })).status).toBe(200);
-
-      expect((await ask(panelId)).status).toBe(400);
-
-      expect(await panelNow(panelId)).toMatchObject({ body: '', readOnly: false });
-    });
-  });
-
   describe('Never propose is a setting of a panel of items, and of nothing else', () => {
     it('arrives unset, and afterwards is whatever it was last set to', async () => {
       const { panelId } = await aPanelOfItems();
@@ -1128,11 +1019,8 @@ describe('Panels', () => {
       expect((await panelNow(panelId)).neverPropose).toBe(false);
     });
 
-    it.each([
-      { situation: 'a panel of text', make: () => aPanelOfText() },
-      { situation: 'a filter', make: () => aFilter() },
-    ])('is refused on $situation, which changes nothing', async ({ make }) => {
-      const { panelId } = await make();
+    it('is refused on a filter, which changes nothing', async () => {
+      const { panelId } = await aFilter();
 
       expect((await setNeverPropose(panelId, true)).status).toBe(400);
 
@@ -1179,43 +1067,32 @@ describe('Panels', () => {
     });
   });
 
-  describe('a panel of text shows the characters that were typed until somebody asks for formatting', () => {
-    it('starts plain, takes either answer, and never touches the words', async () => {
-      const { panelId } = await aPanelOfText();
-      // Markdown that says one thing as characters and another as meaning, so a
-      // conversion in either direction would be visible in the stored text.
-      const written = ['# Standing agenda', '', '**Pricing** for Atlas Copco'].join('\n');
-      expect((await setText(panelId, written)).status).toBe(200);
-      expect((await panelNow(panelId)).format).toBe('plain');
-
-      expect((await setFormat(panelId, 'rich')).status).toBe(200);
-      expect(await panelNow(panelId)).toMatchObject({ format: 'rich', body: written });
-
-      expect((await setFormat(panelId, 'plain')).status).toBe(200);
-      // To the character: how it is drawn is not what it is, so switching back
-      // and forth is not a conversion and cannot normalise anything.
-      expect(await panelNow(panelId)).toMatchObject({ format: 'plain', body: written });
-    });
-
-    it('refuses a way of drawing that nothing knows about, and changes nothing', async () => {
-      const { panelId } = await aPanelOfText();
-
-      expect(
-        (await send('set_panel_format', { workspaceId: WORKSPACE_ID, panelId, format: 'html' }))
-          .status,
-      ).toBe(400);
-
-      expect((await panelNow(panelId)).format).toBe('plain');
-    });
-
-    it('is not something a panel of items is asked', async () => {
+  describe('a Panel of text can no longer be made or written to, from any entry point', () => {
+    it('refuses adding one, and adds nothing', async () => {
       const dashboardId = await aDashboard();
-      const panelId = nextId();
-      expect((await addPanel(dashboardId, aName(), { panelId })).status).toBe(200);
 
-      expect((await setFormat(panelId, 'rich')).status).toBe(400);
+      expect((await addPanel(dashboardId, aName(), { kind: 'text' })).status).toBe(400);
 
-      expect((await panelNow(panelId)).format).toBe('plain');
+      expect(await panelsOn(dashboardId)).toHaveLength(0);
+    });
+
+    /**
+     * `410`, so a tab still on an older version is told it is behind and
+     * fetches the new one (`auth/gate.ts`, `RETIRED_PATHS`).
+     */
+    it.each([
+      { situation: 'writing in one', command: 'set_panel_text', body: { body: 'Standing agenda' } },
+      { situation: 'locking one', command: 'set_panel_read_only', body: { readOnly: true } },
+      { situation: 'formatting one', command: 'set_panel_format', body: { format: 'rich' } },
+    ])('refuses $situation from a tab still on an older version, saying it is retired', async ({ command, body }) => {
+      const { panelId } = await aPanelOfItems();
+
+      const refused = await send(command, { workspaceId: WORKSPACE_ID, panelId, ...body });
+
+      expect({ status: refused.status, said: ((await refused.json()) as { error: string }).error }).toEqual({
+        status: 410,
+        said: 'this address has been retired; the app needs a newer version',
+      });
     });
   });
 

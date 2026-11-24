@@ -32,8 +32,8 @@ export interface HeldWorkspace {
 
 /**
  * The Panels on offer, in tab order, then Dashboard order, then the order the
- * snapshot holds Panels in. **Filters and Panels of text are never offered**:
- * nothing is filed into either. `where` is the Workspace chosen, or null for
+ * snapshot holds Panels in. **Filters are never offered**: nothing is filed
+ * into one. `where` is the Workspace chosen, or null for
  * *Any workspace*; `leftOut` names the Workspaces in scope whose snapshot is not
  * held, which is what offline looks like for one never read.
  */

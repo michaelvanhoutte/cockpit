@@ -1,17 +1,17 @@
-import { asNextAction, type ItemStatus, type Priority } from '@cockpit/shared';
+import {
+  afterStep,
+  asNextAction,
+  pickOf,
+  pickSteps,
+  stopWaitingSteps,
+  waitSteps,
+  type ItemStatus,
+  type StatusPick,
+  type Priority,
+  type StatusState,
+  type StatusStep,
+} from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
-
-/**
- * Where an Item stands, and the two times beside its finish that the row's
- * commands act on: a start, and a wait for a reply. Done may or may not have
- * kept either.
- */
-export interface StatusState {
-  status: ItemStatus;
-  started: boolean;
-  /** Whether it carries a wait for a reply ("Set an Item Waiting for reply", issue 1463), which Done keeps. */
-  waiting: boolean;
-}
 
 /** A wait for a reply asked for in the form and not yet written: how many days, and the due date that gives. */
 export interface Wait {
@@ -58,6 +58,8 @@ export interface WaitPutBack {
   started: boolean;
   waiting: boolean;
   dueDate: string | null;
+  /** How it ended, which a wait's reopening cleared ("Endings: closing an Item records nothing about how it ended", issue 1956); absent reads as none. */
+  ending?: string | null;
 }
 
 /** What the wait field writes: a wait of so many days, or the state a wait is undone back to. */
@@ -68,77 +70,27 @@ export type WaitValue = number | WaitPutBack;
  * the same reading `whatChanged` compares on, so a value sent and a value
  * compared can never differ.
  */
-export function asStored(draft: Draft, field: Field): string | Priority | ItemStatus | number | null {
+export function asStored(draft: Draft, field: Field): string | Priority | StatusPick | number | null {
   if (field === 'title') return draft.title.trim();
   if (field === 'description') return draft.description.trim() || null;
   if (field === 'nextAction') return asNextAction(draft.nextAction);
-  if (field === 'status') return draft.status;
+  // The status as picked: a stage's id where it is In progress at one ("Board view: an Item's step in a process can't be recorded", issue 1895).
+  if (field === 'status') return pickOf(draft);
   if (field === 'wait') return draft.wait?.days ?? null;
   return draft[field];
 }
 
-/** The commands a row sends, as the steps a status change is made of. */
-export type StatusStep =
-  | { name: 'set_done'; done: boolean }
-  | { name: 'set_started'; started: boolean; keepsRun?: true }
-  | { name: 'wait_for_reply'; days: number };
-
-/**
- * What a step leaves the Item as. `set_done` never touches the start time or
- * the wait, and undoing Done reads whichever the Item carries ("Mark an item In
- * progress, and see since when", issue 568); `set_started` ends a wait either
- * way, and a wait leaves the start alone ("Set an Item Waiting for reply",
- * issue 1463).
- */
-export function afterStep(state: StatusState, step: StatusStep): StatusState {
-  if (step.name === 'set_done') {
-    if (step.done) return { ...state, status: 'done' };
-    return { ...state, status: state.waiting ? 'waiting' : state.started ? 'in_progress' : 'to_do' };
-  }
-  if (step.name === 'wait_for_reply') return { ...state, waiting: true, status: 'waiting' };
-  return { started: step.started, waiting: false, status: step.started ? 'in_progress' : 'to_do' };
-}
-
-/** Said where a status change would have to bring a wait back without knowing how long to wait. */
-export const WAIT_NOT_PUT_BACK = 'A wait for a reply cannot be put back. Choose Wait for reply… again.';
-
-/**
- * The commands that take an Item from one status to another, the row's own:
- * *In progress* keeps a start time the Item still carries and starts now where
- * it has none, *To do* clears it, both end a wait, and a finished Item is
- * reopened first because `set_started` and `wait_for_reply` refuse one. Nothing
- * for the status it already has.
- *
- * **Waiting for reply needs its days** (`waitSteps`): a status reaches it here
- * only by reopening an Item finished from it, and throws otherwise, since
- * waiting again would move the due date.
- */
-export function statusSteps(from: StatusState, to: ItemStatus): StatusStep[] {
-  if (to === from.status) return [];
-  const reopen: StatusStep[] = from.status === 'done' ? [{ name: 'set_done', done: false }] : [];
-  const reopened = reopen.reduce(afterStep, from);
-  if (to === 'done') return [{ name: 'set_done', done: true }];
-  if (to === reopened.status) return reopen;
-  if (to === 'waiting') throw new Error(WAIT_NOT_PUT_BACK);
-  return [...reopen, { name: 'set_started', started: to === 'in_progress' }];
-}
-
-/** *Wait for reply…* or *Wait again…*: a finished Item reopened first, then one wait of `days`. */
-export function waitSteps(from: StatusState, days: number): StatusStep[] {
-  const reopen: StatusStep[] = from.status === 'done' ? [{ name: 'set_done', done: false }] : [];
-  return [...reopen, { name: 'wait_for_reply', days }];
-}
-
 /**
  * A wait undone, from where it left the Item (`from`) to what it replaced
- * (`back`): the wait ended where there was none before - with the start the
- * Item had, and any Claude run the wait left open kept open - then finished
- * with again where it was Done. The due date goes back separately.
+ * (`back`): the wait ended where there was none before - the start and the
+ * status untouched, as a wait never changed them - then finished with again
+ * where it was Done. The due date goes back separately.
  */
 export function waitUndoneSteps(from: StatusState, back: WaitPutBack): StatusStep[] {
-  const ended: StatusStep[] =
-    back.waiting || !from.waiting ? [] : [{ name: 'set_started', started: back.started, keepsRun: true }];
-  return back.status === 'done' ? [...ended, { name: 'set_done', done: true }] : ended;
+  const ended: StatusStep[] = back.waiting || !from.waiting ? [] : [{ name: 'stop_waiting' }];
+  return back.status === 'done'
+    ? [...ended, { name: 'set_done', done: true, ...(back.ending && { ending: back.ending }) }]
+    : ended;
 }
 
 type Envelope = {
@@ -164,7 +116,7 @@ export interface FieldWrite {
 export function fieldWrites(
   field: Field,
   envelope: () => Envelope,
-  value: string | Priority | ItemStatus | WaitValue | null,
+  value: string | Priority | StatusPick | WaitValue | null,
   from: StatusState,
   timeZone = 'UTC',
 ): FieldWrite[] {
@@ -172,7 +124,12 @@ export function fieldWrites(
     { command: command(envelope()), held: null },
   ];
   /** Where the Item stands, and nothing else a caller's draft carries beside it. */
-  const standing: StatusState = { status: from.status, started: from.started, waiting: from.waiting };
+  const standing: StatusState = {
+    status: from.status,
+    started: from.started,
+    waiting: from.waiting,
+    ...(from.stage !== undefined && { stage: from.stage }),
+  };
   /** The steps as changes, each holding where the Item stands once it has landed. */
   const stepped = (steps: StatusStep[]): FieldWrite[] => {
     let state = standing;
@@ -181,10 +138,15 @@ export function fieldWrites(
       const e = envelope();
       const command: CommandArgs =
         step.name === 'set_done'
-          ? { name: 'set_done', payload: { ...e, done: step.done } }
+          ? { name: 'set_done', payload: { ...e, done: step.done, ...(step.ending !== undefined && { endingId: step.ending }) } }
           : step.name === 'set_started'
-            ? { name: 'set_started', payload: { ...e, started: step.started, ...(step.keepsRun && { keepsRun: true }) } }
-            : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } };
+            ? {
+                name: 'set_started',
+                payload: { ...e, started: step.started, ...(step.stage !== undefined && { stageId: step.stage }) },
+              }
+            : step.name === 'stop_waiting'
+              ? { name: 'stop_waiting', payload: step.replyDays === undefined ? e : { ...e, replyDays: step.replyDays, timeZone } }
+              : { name: 'wait_for_reply', payload: { ...e, days: step.days, timeZone } };
       return { command, held: state };
     });
   };
@@ -203,9 +165,11 @@ export function fieldWrites(
     case 'dueDate':
       return one((e) => ({ name: 'set_due_date', payload: { ...e, dueDate: value as string | null } }));
     case 'status':
-      return stepped(statusSteps(from, value as ItemStatus));
+      return stepped(pickSteps(from, value as StatusPick));
     case 'wait': {
       if (typeof value === 'number') return stepped(waitSteps(from, value));
+      // No value: the wait ended and nothing else touched (issue 1893), the due date included, as no reply delay is sent.
+      if (value === null) return stepped(stopWaitingSteps(standing));
       const back = value as WaitPutBack;
       // The due date first, while the Item is still open to take it the way it was.
       const dueDate = one((e) => ({ name: 'set_due_date', payload: { ...e, dueDate: back.dueDate } }));

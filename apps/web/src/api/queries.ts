@@ -24,6 +24,8 @@ import { noSnapshotYet } from '../drawnAhead';
 import { PanelNotMade } from '../changeQueue';
 import { changes, readOfWorkspaceBegins, watchWorkspaceReads } from './changes';
 import { readAfterOwnChange } from './snapshotReads';
+import { uuidv7 } from '@cockpit/shared';
+import { KeptOnTheWhiteboard, changeMade, takeThemOff } from '../whiteboardQuestion';
 
 /** A change sent as it is, refused first while offline (`offline.ts`). */
 function unlessOffline<A, R>(send: (argument: A) => Promise<R>): (argument: A) => Promise<R> {
@@ -166,18 +168,33 @@ const CHANGES_THE_WORKSPACE_LIST = new Set<ClientCommandName>([
  * answer has landed (`changeQueue.ts`), so a form reopened straight after a save
  * opens on what was saved, and a filing made straight after another is built on
  * it.
+ *
+ * `behind` is an earlier change this one is built on, such as a card's status
+ * after its move to another Panel: sent only if that one was answered, and refused
+ * with its reason if it was not ("Board view: a card only drags between its own
+ * board's columns: drag it as a row onto other Panels and Items, and take rows
+ * onto a column", issue 1930). It is waited for as the queue answered it, not
+ * as the refetches after it did, and this one is held out of the queue's turns
+ * meanwhile, so a resend behind a question cannot wait on it.
  */
-export function useSendCommand(): (args: CommandArgs) => Promise<CommandResult> {
+export function useSendCommand(): (args: CommandArgs, behind?: Promise<unknown>) => Promise<CommandResult> {
   const queryClient = useQueryClient();
   return useCallback(
-    async (args: CommandArgs) => {
-      const answer = await sendChange(args, queryClient);
-      await afterChanging(queryClient, args);
+    (args: CommandArgs, behind?: Promise<unknown>) => {
+      const settled = sendChange(args, queryClient, behind && (queued.get(behind) ?? behind));
+      const answer = settled.then(async (result) => {
+        await afterChanging(queryClient, args);
+        return result;
+      });
+      queued.set(answer, settled);
       return answer;
     },
     [queryClient],
   );
 }
+
+/** What a change's own answer is, before its refetches: what a change built on it waits for (`useSendCommand`'s `behind`). */
+const queued = new WeakMap<Promise<unknown>, Promise<unknown>>();
 
 /**
  * The workspace as the screen draws it now - the held copy with this tab's
@@ -235,6 +252,8 @@ function everyWorkspaceCanSee(args: CommandArgs): boolean {
   return (
     args.name === 'move_item_to_panel' ||
     args.name === 'add_item_to_panel' ||
+    // An Item no Workspace owned yet is settled in this one by a Split (issue 1828).
+    args.name === 'split_item' ||
     // Sent from an Inbox before the Item belongs to a Workspace, its Run shows in every Inbox (issue 1159).
     args.name === 'send_item_to_claude' ||
     // A settled pair's own payload carries neither Item's decided state
@@ -251,7 +270,7 @@ const snapshotsReadAfter = (args: CommandArgs): string => (everyWorkspaceCanSee(
 /**
  * The changes `afterChanging` answers itself, and that leave their Workspace's
  * snapshot as it was or are read for in their own way: a deleted Workspace's is
- * dropped, and the Item form's presentation, the Follow-ups number and the Email
+ * dropped, and the Item form's presentation, the Follow-ups numbers and the Email
  * to Cockpit address read every snapshot. A connection change is sent from its window's own chunk
  * (`api/sourceAccounts.ts`), never here.
  */
@@ -259,6 +278,7 @@ const NOT_READ_BACK_WITH_THE_SNAPSHOT = new Set<ClientCommandName>([
   'delete_workspace',
   'set_item_form_presentation',
   'set_follow_up_days',
+  'set_reply_days',
   'set_email_address',
 ]);
 
@@ -271,12 +291,14 @@ function afterChanging(queryClient: QueryClient, args: CommandArgs): Promise<unk
     // deleted workspace's items can still be painted from it.
     queryClient.removeQueries({ queryKey: ['snapshot', args.payload.workspaceId] });
     queryClient.removeQueries({ queryKey: ['finishedItems', args.payload.workspaceId] });
+    queryClient.removeQueries({ queryKey: ['closedItems', args.payload.workspaceId] });
     // And the list is read below, which is what ends drawing the delete.
   }
 
   if (
     args.name === 'set_item_form_presentation' ||
     args.name === 'set_follow_up_days' ||
+    args.name === 'set_reply_days' ||
     args.name === 'set_email_address'
   ) {
     // Every workspace, reading `['snapshot']` unprefixed rather than by the
@@ -312,7 +334,7 @@ function afterChanging(queryClient: QueryClient, args: CommandArgs): Promise<unk
  * own refusal is the one thing said (`PanelNotMade`).
  */
 export function refusalFrom(command: { error: unknown }): string | null {
-  if (command.error instanceof PanelNotMade) return null;
+  if (command.error instanceof PanelNotMade || command.error instanceof KeptOnTheWhiteboard) return null;
   if (command.error instanceof CommandRefused || command.error instanceof WorkingOffline) {
     return command.error.message;
   }
@@ -341,7 +363,7 @@ function refuseUnlessCapture(args: CommandArgs): void {
  * own, is already shown the moment it is made, and must not wait behind a slow
  * change to something else.
  */
-async function sendChange(args: CommandArgs, queryClient: QueryClient): Promise<CommandResult> {
+async function sendChange(args: CommandArgs, queryClient: QueryClient, behind?: Promise<unknown>): Promise<CommandResult> {
   refuseUnlessCapture(args);
   if (args.name === 'capture_item') {
     // Into a Workspace just added, behind its add: sent first, the server would not know the Workspace yet.
@@ -352,12 +374,47 @@ async function sendChange(args: CommandArgs, queryClient: QueryClient): Promise<
   // drawn until a read that began after its answer has landed (`changeQueue.ts`).
   // Registered as the answer comes in, so a burst is read once when it ends
   // (`snapshotReads.ts`).
-  return changes.enqueue(args, (answer) => {
-    if (!NOT_READ_BACK_WITH_THE_SNAPSHOT.has(args.name)) {
-      readAfterOwnChange(queryClient, snapshotsReadAfter(args), answer.at);
-    }
-  });
+  const enqueue = (change: CommandArgs) =>
+    changes.enqueue(
+      change,
+      (answer) => {
+        if (!NOT_READ_BACK_WITH_THE_SNAPSHOT.has(change.name)) {
+          readAfterOwnChange(queryClient, snapshotsReadAfter(change), answer.at);
+        }
+      },
+      undefined,
+      undefined,
+      undefined,
+      behind,
+    );
+  if (!ASKS_ABOUT_WHITEBOARDS.has(args.name)) return enqueue(args);
+  // A change that would send an Item with cards to the Inbox is refused naming
+  // them, and asks "Take it off there too?" before it is sent again taking them
+  // off as well (`whiteboardQuestion.ts`). The cards it took are on its answer,
+  // for its Undo to put back (`putCardsBackAfter`).
+  const madeAt = changeMade();
+  try {
+    return await enqueue(args);
+  } catch (failure) {
+    if (!(failure instanceof CommandRefused) || !failure.onWhiteboards?.length) throw failure;
+    if (!(await takeThemOff(failure.onWhiteboards, madeAt))) throw new KeptOnTheWhiteboard();
+    const again = { name: args.name, payload: { ...args.payload, commandId: uuidv7(), takeCardsOff: true } } as CommandArgs;
+    const answer: CommandResult & { cardsTakenOff?: string[] } = { ...(await enqueue(again)) };
+    answer.cardsTakenOff = failure.onWhiteboards.flatMap((item) => item.cards.map((card) => card.cardId));
+    return answer;
+  }
 }
+
+/** The changes that can leave an Item in the Inbox, which ask about its cards first (`takingCardsOffSchemas`). */
+const ASKS_ABOUT_WHITEBOARDS = new Set<ClientCommandName>([
+  'move_item_to_panel',
+  'remove_item_from_panel',
+  'remove_child',
+  'set_dismissed',
+  'delete_panel',
+  'delete_dashboard',
+]);
+
 
 export function useCommand() {
   const queryClient = useQueryClient();

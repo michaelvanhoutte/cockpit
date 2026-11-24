@@ -6,13 +6,40 @@ import {
   ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
-import { ACCOUNT_WIDE, textsFromCapture, uuidv7 } from '@cockpit/shared';
-import { NotFoundInAccountError, RefusedByAccountError, openAccount, type Account } from '../accounts/index.js';
+import { ACCOUNT_WIDE, UNTITLED, stageChoicesOf, textsFromCapture, uuidv7, type Item } from '@cockpit/shared';
+import { ConflictInAccountError, NotFoundInAccountError, RefusedByAccountError, openAccount, putAttachment, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
-import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning } from '../jobs/enrichment.js';
+import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning, enqueueRepropose, enqueueStoryRewrite } from '../jobs/enrichment.js';
 import { REPORT_RUN, readReport, reportRunTool } from './report-run.js';
 import { FIND_ITEMS, describeFound, findItemsTool, readFind, refusePanel } from './find-items.js';
-import { CREATE_ITEM, SERVER_INSTRUCTIONS, createItemTool, readCapture, senderFrom } from './create-item.js';
+import {
+  DELETE_ITEM,
+  NO_SUCH_ITEM,
+  RESTORE_ITEM,
+  deleteItemTool,
+  readItemId,
+  restoreItemTool,
+} from './delete-item.js';
+import {
+  UPDATE_ITEM,
+  describeUpdate,
+  findStage,
+  planUpdate,
+  readUpdate,
+  resolveUpdatePanels,
+  updateItemTool,
+  waitTimeZone,
+  type StageFound,
+} from './update-item.js';
+import {
+  CREATE_ITEM,
+  SERVER_INSTRUCTIONS,
+  createItemTool,
+  readCapture,
+  senderFrom,
+  stepsAfterCapture,
+} from './create-item.js';
+import { MOST_BODY_BYTES, bytesOf, describeAdded, recordFile, resolveRemovals, type FileStored, type FileToAdd } from './files.js';
 import { noteCapture } from './connected-apps.js';
 import { grantHolder } from './grant.js';
 import { MCP_PATH } from '../auth/mcp-paths.js';
@@ -29,10 +56,12 @@ import type { FoundPage } from '../domain/item-search.js';
  * the account as it is now: a workspace renamed a moment ago is listed by its
  * new name on the next `tools/list`, with nothing to invalidate.
  *
- * Three tools, `create_item`, `report_run` (issue 1160) and `find_items`
- * (issue 1242, the only one that reads), and no resources or prompts: the
- * server declares the tools capability alone, so a client never asks for the
- * others.
+ * Six tools, `create_item`, `report_run` (issue 1160), `find_items`
+ * (issue 1242, the only one that reads), `update_item` (issue 1811, which
+ * changes an Item's texts, priority, due date and status), and `delete_item`
+ * with `restore_item` (issue 1810, which dismiss and bring back), and no
+ * resources or prompts: the server declares the tools capability alone, so a
+ * client never asks for the others.
  */
 
 /** What the library hands a protected handler, narrowed to what is read here. */
@@ -83,15 +112,27 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     try {
-      const workspaces = await account.workspaces();
-      return { tools: [createItemTool(workspaces), reportRunTool(), findItemsTool(workspaces)] };
+      // The Workspaces with their Panels: what each write tool names them from.
+      const catalogue = await account.panelCatalogue();
+      const workspaces = catalogue.map((one) => one.workspace);
+      return {
+        tools: [
+          createItemTool(catalogue),
+          reportRunTool(),
+          findItemsTool(workspaces),
+          updateItemTool(catalogue),
+          deleteItemTool(),
+          restoreItemTool(),
+        ],
+      };
     } catch (error) {
       logged(error);
       throw new McpError(ErrorCode.InternalError, SOMETHING_BROKE);
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    if (params.name !== CREATE_ITEM && params.name !== REPORT_RUN && params.name !== FIND_ITEMS) {
+    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM];
+    if (!known.includes(params.name)) {
       return toolError(`There is no tool called ${params.name}.`);
     }
     try {
@@ -100,7 +141,13 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
           ? await reportRun(account, app, params.arguments)
           : params.name === FIND_ITEMS
             ? await find(env, account, holder.accountName, app, params.arguments)
-            : await capture(env, ctx, account, holder.accountName, app, params.arguments);
+            : params.name === UPDATE_ITEM
+              ? await update(env, ctx, account, holder.accountName, app, params.arguments)
+              : params.name === DELETE_ITEM || params.name === RESTORE_ITEM
+                ? await dismiss(account, app, params.name === DELETE_ITEM, params.arguments, (parentId) =>
+                    ctx.waitUntil(enqueueStoryRewrite(env, holder.accountName, parentId)),
+                  )
+                : await capture(env, ctx, account, holder.accountName, app, params.arguments);
       return 'refusal' in said ? toolError(said.refusal) : { content: [{ type: 'text', text: said.reply }] };
     } catch (error) {
       logged(error);
@@ -109,7 +156,11 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
   });
 
   // No `sessionIdGenerator`, which is what makes the transport stateless.
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    enableJsonResponse: true,
+    // Files ride in the call as base64, so the body may be well over the transport's 4 MiB default.
+    maxRequestBodySize: MOST_BODY_BYTES,
+  });
   await server.connect(transport);
   return transport.handleRequest(request);
 }
@@ -136,43 +187,66 @@ async function capture(
   // Asked together: the count is the store's memory and the two reads are its
   // tables, and a call refused for being one too many has simply read for
   // nothing. Every call is counted, refused ones included.
-  const [admitted, workspaces] = await Promise.all([
+  const [admitted, catalogue] = await Promise.all([
     account.appCaptureArrived(app.grantId, new Date().toISOString()),
-    account.workspaces(),
+    account.panelCatalogue(),
   ]);
   if (admitted === 'too-many') {
     return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
   }
 
-  const read = readCapture(args, workspaces);
+  const read = readCapture(args, catalogue);
   if (!read.ok) return { refusal: read.refusal };
+  const workspaces = catalogue.map((one) => one.workspace);
 
   const itemId = uuidv7();
   const sender = senderFrom(app.clientName);
-  try {
-    await account.applyChange('capture_item', {
-      commandId: uuidv7(),
-      issuedAt: new Date().toISOString(),
-      workspaceId: read.workspaceId,
-      itemId,
-      message: read.message,
-      ...(read.decided ? {} : { workspaceDecided: false }),
-      // Said by this route and by no client: the app's registered name is the
-      // sender a row shows ("Show which app captured an item", issue 598), and
-      // which app it was is the source's own id for it.
-      capturedFrom: {
-        source: 'mcp',
-        sourceId: app.clientId.slice(0, 500),
-        ...(sender ? { sender } : {}),
+  // A wait counts its days on the calendar of the account's latest capture.
+  const timeZone = read.wait !== undefined ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
+  // Every read is behind us, so the files are put just before the store call and not before; `now` is taken after, so the commands are stamped when they are sent and not before an upload that takes seconds.
+  const stored = await putFiles(env, accountName, itemId, read.files);
+  const now = new Date();
+  // The capture, then the steps to its status, in one call to the store: a tab
+  // hears of the new item once, and what follows the capture cannot be seen
+  // without it.
+  const afterStatus = stepsAfterCapture(read, itemId, now.toISOString(), timeZone);
+  const applied = await account.applyChanges([
+    {
+      name: 'capture_item',
+      payload: {
+        commandId: uuidv7(),
+        issuedAt: now.toISOString(),
+        workspaceId: read.workspaceId,
+        itemId,
+        message: read.message,
+        ...(read.decided ? {} : { workspaceDecided: false }),
+        ...(read.title ? { title: read.title } : {}),
+        ...(read.nextAction ? { nextAction: read.nextAction } : {}),
+        ...(read.priority ? { priority: read.priority } : {}),
+        ...(read.dueDate ? { dueDate: read.dueDate } : {}),
+        ...(read.panels.length ? { panelIds: read.panels.map((panel) => panel.id) } : {}),
+        // Said by this route and by no client: the app's registered name is the
+        // sender a row shows ("Show which app captured an item", issue 598), and
+        // which app it was is the source's own id for it.
+        capturedFrom: {
+          source: 'mcp',
+          sourceId: app.clientId.slice(0, 500),
+          ...(sender ? { sender } : {}),
+        },
       },
-    });
-  } catch (error) {
-    // A workspace deleted between the read above and the write: the
-    // same refusal a name that matched nothing gets, so the model can retry.
-    if (error instanceof NotFoundInAccountError) {
-      return { refusal: 'That workspace was just removed. List the tools again for the current names.' };
-    }
-    throw error;
+    },
+    ...afterStatus,
+    ...stored.map((file) => recordFile(file, itemId, read.workspaceId, now.toISOString())),
+  ]);
+  // Nothing was captured: a workspace deleted between the read above and the
+  // write is the same refusal a name that matched nothing gets, so the model can retry.
+  if (applied.stopped?.at === 0) {
+    return {
+      refusal:
+        applied.stopped.because === 'missing'
+          ? 'That workspace was just removed. List the tools again for the current names.'
+          : applied.stopped.what,
+    };
   }
   ctx.waitUntil(enqueueCleanUp(env, accountName, itemId, 'mcp'));
   ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, 'mcp'));
@@ -185,18 +259,28 @@ async function capture(
   // The title it was written with is the message's mechanical one
   // (`textsFromCapture`), so that is the answer where the read back fails.
   const title = await account.item(itemId).then(
-    (item) => item?.title ?? textsFromCapture(read.message).title,
+    (item) => item?.title ?? read.title ?? textsFromCapture(read.message).title,
     (error: unknown) => {
       logged(error);
-      return textsFromCapture(read.message).title;
+      return read.title ?? textsFromCapture(read.message).title;
     },
   );
-  const where = read.decided
-    ? `the ${workspaces.find((w) => w.id === read.workspaceId)?.name ?? ''} Inbox`
-    : 'every Inbox, until a workspace is chosen for it';
+  const workspaceName = workspaces.find((w) => w.id === read.workspaceId)?.name ?? '';
+  const where = read.panels.length
+    ? `on top of ${read.panels.map((panel) => panel.place).join(' and ')} in ${workspaceName}`
+    : read.decided
+      ? `in the ${workspaceName} Inbox`
+      : 'in every Inbox, until a workspace is chosen for it';
   const link = new URL(`/w/${encodeURIComponent(read.workspaceId)}`, env.APP_ORIGIN);
   link.searchParams.set('item', itemId);
-  return { reply: `Captured "${title}" in ${where}. Open it: ${link.href}` };
+  if (applied.stopped) {
+    const filesFrom = 1 + afterStatus.length;
+    const attached = applied.results.slice(filesFrom).filter((result) => result.applied).length;
+    return {
+      refusal: `Captured "${title}" ${where}, but ${applied.stopped.at >= filesFrom ? 'a file could not be attached' : 'its status could not be set'}: ${applied.stopped.what}.${stored.length ? ` ${attached} of ${stored.length} files were attached.` : ''} Open it: ${link.href}`,
+    };
+  }
+  return { reply: `Captured "${title}" ${where}${stored.length ? `, with ${describeAdded(stored)}` : ''}. Open it: ${link.href}` };
 }
 
 /**
@@ -293,6 +377,245 @@ async function reportRun(
     throw error;
   }
   return { reply: 'Reported. Cockpit now shows this on the item.' };
+}
+
+/**
+ * Said for a dismissed Item, which the form could not be opened on either: the
+ * model brings it back first rather than changing what nobody can see.
+ */
+const DISMISSED_ITEM = 'That item is dismissed. Restore it with restore_item first, then change it.';
+
+/**
+ * One `update_item` call ("MCP changes and deletes: add update_item", issue
+ * 1811): admitted at the rate capture is - the count shared with `create_item`,
+ * `report_run`, `delete_item` and `restore_item` - and every argument read
+ * before the Item is looked at, so a call refused for what it says writes
+ * nothing.
+ *
+ * **One call to the account's store runs the commands** (`applyChanges`), each
+ * the command the form sends for its field, so a tab hears of the change once
+ * and nothing else runs between them. A command refused partway keeps what
+ * applied before it, and the reply names which fields changed and which did
+ * not. **One refusal for an id nobody has and for another account's**: the
+ * store opened is this account's alone (see `dismiss`).
+ */
+async function update(
+  env: Env,
+  ctx: ProtectedContext,
+  account: Account,
+  accountName: string,
+  app: { grantId: string },
+  args: unknown,
+): Promise<{ reply: string } | { refusal: string }> {
+  if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
+    return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
+  }
+  const read = readUpdate(args);
+  if (!read.ok) return { refusal: read.refusal };
+
+  const item = await account.item(read.itemId);
+  if (!item) return { refusal: NO_SUCH_ITEM };
+  if (item.deletedAt !== null) {
+    const into = await account.mergedInto(item.id);
+    return {
+      refusal:
+        into === null
+          ? DISMISSED_ITEM
+          : `That item was merged into "${into}" and is dismissed. Restore it with restore_item first, then change it.`,
+    };
+  }
+
+  // The Panels are read only where the call names them, and found in the Item's
+  // Workspace as it is now (every Workspace, for an Item none has been chosen for).
+  let panels: ReturnType<typeof resolveUpdatePanels> | null = null;
+  if (read.fields.panels) {
+    panels = resolveUpdatePanels(item, await account.panelCatalogue(), read.fields.panels);
+    if (!panels.ok) return { refusal: panels.refusal };
+  }
+
+  // A stage is found by its name among the stage choices the Item's own Panels offer, as its row's Status reads them,
+  // before anything is stored: a name that is none of them, or that two lists of its Panels share, writes nothing.
+  let stage: { id: string; name: string } | null = null;
+  if (read.fields.stage !== undefined) {
+    const found = await findStageOf(account, item, read.fields.stage);
+    if (!found.ok) return { refusal: found.refusal };
+    stage = found.stage;
+  }
+
+  // Files to take off are found by name among the Item's own, before anything is stored.
+  let removals: { id: string; filename: string }[] = [];
+  if (read.fields.files?.remove.length) {
+    const found = resolveRemovals(read.fields.files.remove, await account.attachmentsOfItem(item.id));
+    if (!found.ok) return { refusal: found.refusal };
+    removals = found.remove;
+  }
+
+  // A wait, and the end of one, count their days on the calendar of the
+  // account's latest capture, so the zones are read only where either is asked
+  // for; ending one reads the account's reply delay too (issue 1952).
+  const countsDays = read.fields.wait !== undefined || read.fields.stopWaiting === true;
+  const timeZone = countsDays ? waitTimeZone(await account.recentCapturedTimeZones(), new Date()) : 'UTC';
+  const replyDays = read.fields.stopWaiting ? await account.replyDays() : undefined;
+  // Every check is behind us: the bytes go into R2 now, and are recorded in the store call below. `now` is taken after, so the commands are stamped when they are sent and not before an upload that takes seconds.
+  const stored = await putFiles(env, accountName, item.id, read.fields.files?.add ?? []);
+  const now = new Date();
+  const plan = planUpdate(
+    item,
+    read.fields,
+    now,
+    timeZone,
+    panels?.ok ? panels.panels : null,
+    {
+      remove: removals,
+      add: stored,
+    },
+    stage,
+    replyDays,
+  );
+
+  const title = item.title.trim() || UNTITLED;
+  const linkTo = (workspaceId: string) => {
+    const link = new URL(`/w/${encodeURIComponent(workspaceId)}`, env.APP_ORIGIN);
+    link.searchParams.set('item', item.id);
+    return link.href;
+  };
+  if (!plan.steps.length) return describeUpdate(title, read.fields, plan, null, linkTo(item.workspaceId));
+
+  const applied = await account.applyChanges(plan.steps.map((step) => step.change));
+  // The stories a change asks for, as the app's own route asks them (`change`, http/app.ts): a move to the Inbox takes
+  // the Item out of every Item holding it.
+  for (const result of applied.results) {
+    for (const itemId of result.rewriteStoryOf ?? []) ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId));
+    for (const itemId of result.storyAskedOf ?? []) ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId, { anyway: true }));
+  }
+  // A text written here is queued for the same follow-up work the form's edit
+  // queues (duplicate mark, meaning, Claude's proposal), once it was applied.
+  const wroteTexts = plan.steps.some(
+    (step, i) => (step.field === 'title' || step.field === 'description') && applied.results[i]?.applied,
+  );
+  if (wroteTexts) {
+    ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, item.id));
+  }
+  // A filing queues what the Panel routes' filings do ("Re-propose the rest of
+  // the inbox the moment you file one", issue 300): the rest of the Inbox
+  // where it settled a routing, and Claude's proposal, made from the Panel the
+  // Item sits on, once for any change to it.
+  const filed = plan.steps.flatMap((step, i) => (step.field === 'panels' && applied.results[i]?.applied ? [i] : []));
+  for (const i of filed) {
+    if (applied.results[i]?.settledRouting) {
+      ctx.waitUntil(enqueueRepropose(env, accountName, plan.steps[i]!.change.payload.workspaceId));
+    }
+  }
+  if (wroteTexts || filed.length) ctx.waitUntil(enqueueProposalForClaude(env, accountName, item.id, 'item-changed'));
+  // An Item no Workspace had been chosen for is in the Workspace of the Panel it was filed on now.
+  const settledIn = item.workspaceDecided ? undefined : filed.map((i) => plan.steps[i]!.change.payload.workspaceId)[0];
+  return describeUpdate(title, read.fields, plan, applied, linkTo(settledIn ?? item.workspaceId));
+}
+
+/**
+ * The stage a call names, found among the choices the Item's Panels offer: its Workspace's Panels, filings and stage
+ * lists, read from the Workspace's own snapshot (an existing read, which this call pays whole), and a finished Item's
+ * filings from the finished Items' read where the snapshot does not carry them. The Item's stage choices are those of
+ * the Panels it is filed on, never of any Panel it is looked at on (`stageChoicesOf`).
+ */
+async function findStageOf(account: Account, item: Item, name: string): Promise<StageFound> {
+  try {
+    const snapshot = await account.snapshot(item.workspaceId);
+    const carried = snapshot.items.some((one) => one.id === item.id);
+    const filings = carried ? snapshot.filings : [...snapshot.filings, ...(await account.finishedItems(item.workspaceId)).filings];
+    return findStage(name, stageChoicesOf(item.id, filings, snapshot.panels, snapshot.stageLists ?? []));
+  } catch (error) {
+    if (error instanceof NotFoundInAccountError) return { ok: false, refusal: 'That item\'s workspace was removed, so its stages cannot be read.' };
+    throw error;
+  }
+}
+
+/**
+ * Puts each file of a call into the attachments bucket under the Item's key,
+ * one at a time so only one is decoded at once, and answers what R2 says it
+ * stored. **Called only once every argument has been checked**, and before the
+ * store call: a store call refused after it leaves the objects orphaned, the
+ * cost the upload route already accepts ("MCP changes and deletes: add and remove files in create_item and update_item", issue 1813).
+ */
+async function putFiles(env: Env, accountName: string, itemId: string, files: readonly FileToAdd[]): Promise<FileStored[]> {
+  const stored: FileStored[] = [];
+  const first = Date.now();
+  for (const [index, file] of files.entries()) {
+    // One millisecond apart, so the files list in the order they were sent.
+    const attachmentId = uuidv7(first + index);
+    const size = await putAttachment(env, { accountName, itemId, attachmentId }, bytesOf(file.base64), file.contentType);
+    stored.push({ attachmentId, name: file.name, contentType: file.contentType, size });
+  }
+  return stored;
+}
+
+/**
+ * One `delete_item` or `restore_item` call (issue 1810): admitted at the rate
+ * capture is - the count shared with `create_item` and `report_run` - and
+ * written through `set_dismissed` by `applyChange`, which is what a swipe
+ * sends, so the pulled check that takes a Gmail or Outlook label off is
+ * brought forward by the same code and open tabs hear of it the same way.
+ *
+ * **One refusal for an id nobody has and for another account's**: the store
+ * opened is this account's alone, so an Item of another account is simply not
+ * there. An Item already in the state asked for is answered as done and
+ * nothing is written, since `set_dismissed` would otherwise stamp it again.
+ */
+async function dismiss(
+  account: Account,
+  app: { grantId: string },
+  dismissed: boolean,
+  args: unknown,
+  askForStoryOf: (parentId: string) => void,
+): Promise<{ reply: string } | { refusal: string }> {
+  if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
+    return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
+  }
+  const read = readItemId(args);
+  if (!read.ok) return { refusal: read.refusal };
+
+  const item = await account.item(read.itemId);
+  if (!item) return { refusal: NO_SUCH_ITEM };
+  const title = item.title.trim() || UNTITLED;
+  const already = (item.deletedAt !== null) === dismissed;
+  // A dismissed original says where it went: *Merged into …* ("Brainstorming: related loose notes can't be brought together", issue 1826).
+  const into = item.deletedAt !== null ? await account.mergedInto(item.id) : null;
+  const mergedNote = into === null ? '' : ` It was merged into "${into}", which stays.`;
+  if (!already) {
+    try {
+      const result = await account.applyChange('set_dismissed', {
+        commandId: uuidv7(),
+        issuedAt: new Date().toISOString(),
+        // The Item's own, where open tabs listen for it; an Item no workspace
+        // has been chosen for is told to every one of them where it is written.
+        workspaceId: item.workspaceId,
+        itemId: item.id,
+        dismissed,
+      });
+      // Logged but not applied: the Item changed after this call read it, so
+      // it must not be reported as done.
+      if (!result.applied) {
+        return { refusal: 'Cockpit could not change that item just now because it was changed a moment ago. Try again.' };
+      }
+      // It left, or rejoined, every Item holding it that keeps its story up to date ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827).
+      for (const parentId of result.rewriteStoryOf ?? []) askForStoryOf(parentId);
+    } catch (error) {
+      // Gone between the read and the write.
+      if (error instanceof NotFoundInAccountError) return { refusal: NO_SUCH_ITEM };
+      // An Item it held, with cards on a whiteboard, would be left in the Inbox: said in Cockpit's words, nothing changed
+      // ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
+      if (error instanceof ConflictInAccountError && error.onWhiteboards) {
+        const held = error.onWhiteboards.map((one) => `"${one.title}"`).join(', ');
+        return { refusal: `Not dismissed: ${held} would be left in the Inbox while on a whiteboard. Take it off the whiteboard in Cockpit first.` };
+      }
+      throw error;
+    }
+  }
+  return {
+    reply: dismissed
+      ? `${already ? 'Already dismissed' : 'Dismissed'} "${title}" (id ${item.id}).${mergedNote} Bring it back with restore_item.`
+      : `${already ? 'Already open' : 'Restored'} "${title}" (id ${item.id}).${mergedNote}`,
+  };
 }
 
 /**

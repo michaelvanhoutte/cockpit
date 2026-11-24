@@ -1,13 +1,19 @@
 import { alias } from 'drizzle-orm/sqlite-core';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, ne, notExists, or, sql } from 'drizzle-orm';
-import type { Column } from 'drizzle-orm';
+import type { Column, SQLWrapper } from 'drizzle-orm';
 import { z } from 'zod';
+import { swatchSchema } from '@cockpit/shared/board';
 import {
   DEFAULT_ITEM_FORM_PRESENTATION,
   FOLLOW_UP_DAYS,
+  REPLY_DAYS,
+  NO_CONDITIONS,
   REWRITE_HISTORY_LIMIT,
   panelFilterFrom,
   panelColumnsSchema,
+  panelViewSchema,
+  panelNewSectionsAtSchema,
+  panelGathers,
   panelTakesItems,
   panelSortFrom,
   themeOf,
@@ -42,6 +48,7 @@ import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
 import type { MasterRow, SeriesRow } from '../domain/series.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
+import type { ChildRow, ClosedCount } from '@cockpit/shared';
 import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
 import { sentencesThatFit, ITEMS_PROPOSED_AGAIN, type RememberedSentence } from '../domain/remembered-sentences.js';
 import { SENDS_COMPARED, closestSends, type ClaudeSendRecord, type PastSend } from '../domain/claude-send-records.js';
@@ -65,6 +72,7 @@ import {
   decisionHistory,
   duplicateSettlements,
   itemAdditions,
+  itemChildren,
   itemConversations,
   itemDuplicates,
   itemMeanings,
@@ -317,6 +325,20 @@ export function getDashboard(
 }
 
 /**
+ * Whether a Panel is there to be read: not tombstoned, and not a Panel of text.
+ * **Every read of a Panel asks this**, so none treats it as anything else.
+ *
+ * `0124-text-panels-deleted` tombstoned every Panel of text once, but an older
+ * release re-promoted after it ran can make another, which the change, being
+ * recorded, never meets. Hidden rather than deleted: a read cannot write, and
+ * such a Panel would otherwise read as an empty Panel of items that Items can
+ * be filed onto. `add_panel` refuses the kind itself (command-service.ts).
+ */
+function panelIsLive(panel: { deletedAt: Column | SQLWrapper; kind: Column | SQLWrapper } = panels) {
+  return sql`(${panel.deletedAt} IS NULL AND ${panel.kind} <> 'text')`;
+}
+
+/**
  * The columns a panel is read by, named one by one for the reason the workspace
  * and dashboard ones are: a bare `select()` names every column of the table,
  * which makes dropping one a two-release job. `folded_name` is deliberately not
@@ -327,49 +349,62 @@ const panelColumns = {
   tenantId: panels.tenantId,
   dashboardId: panels.dashboardId,
   name: panels.name,
-  // What the panel is made of, what it holds when that is text, how those
-  // words are drawn, and whether they are written in. Every screen that draws a
-  // panel reads all of them, so they travel in the snapshot like the name does.
+  // What the panel is made of. Every screen that draws a panel reads it, so it
+  // travels in the snapshot like the name does.
   kind: panels.kind,
-  format: panels.format,
-  body: panels.body,
-  readOnly: panels.readOnly,
   // Whether proposals leave a Panel of items out.
   neverPropose: panels.neverPropose,
-  // What a Filter gathers, which is also what says the panel is one.
+  // What a Filter gathers.
   filterConditions: panels.filterConditions,
   // How a panel of items is sorted, or null for Manual.
   sortCriteria: panels.sortCriteria,
   // The narrowest a column may be, or null for one list.
   columns: panels.columns,
+  // The colour its header and border are drawn in, or null for None.
+  colour: panels.colour,
+  // The stage list its board draws, or null for none.
+  stageListId: panels.stageListId,
+  // Whether it is drawn as a list or a board, or null for a list.
+  view: panels.view,
+  // Where New section goes in an Item's description, or null for the bottom.
+  newSectionsAt: panels.newSectionsAt,
 };
 
 /**
- * One stored panel as everything outside this file reads it: the wire's kind is
- * `filter` wherever the conditions column is set, and what it holds and how it
- * is sorted are the parsed shapes rather than the text of two columns.
+ * One stored panel as everything outside this file reads it: its kind as
+ * stored, whatever it is, and what it holds and how it is sorted as the parsed
+ * shapes rather than the text of two columns.
  *
- * **The one place that translation happens** ("Add a Filter panel that shows
- * every filed item due in a window", issue 463), so nothing above this has to
- * remember that the stored kind and the read kind are not the same question.
+ * **A kind this release cannot draw is read as it is** ("Whiteboard Panels:
+ * Panel kinds are a database rule…", issue 1916), never refused: the Workspace
+ * read carries it, and the Dashboard draws it as an empty Panel. A stored
+ * `text` never reaches here (`panelIsLive`).
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, ...rest } = row;
-  const filter = panelFilterFrom(filterConditions);
+  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, ...rest } = row;
+  // Only a Filter has conditions to read.
+  const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   const sort = panelSortFrom(sortCriteria);
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
   const columns = panelColumnsSchema.safeParse(storedColumns).data ?? null;
-  return filter === null
-    ? { ...rest, filter: null, sort, columns }
-    : { ...rest, kind: 'filter', filter, sort, columns };
+  // Likewise a colour this release has no swatch for is None.
+  const colour = swatchSchema.safeParse(storedColour).data ?? null;
+  // And a view it cannot read is the list ("Board view: a Panel can only be a list", issue 1896).
+  const view = panelViewSchema.safeParse(storedView).data ?? null;
+  // And a place it cannot read is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959).
+  const newSectionsAt = panelNewSectionsAtSchema.safeParse(storedNewSectionsAt).data ?? null;
+  return { ...rest, filter, sort, columns, colour, view, newSectionsAt };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt'> & {
   kind: StoredPanelKind;
   filterConditions: string | null;
   sortCriteria: string | null;
   columns: string | null;
+  colour: string | null;
+  view: string | null;
+  newSectionsAt: string | null;
 };
 
 /**
@@ -385,13 +420,32 @@ export function listPanels(db: AccountDb, tenantId: string, dashboardId: string)
       and(
         eq(panels.tenantId, tenantId),
         eq(panels.dashboardId, dashboardId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
       ),
     )
-    .orderBy(panels.createdAt)
+    .orderBy(panels.createdAt, panelsInTheOrderMade)
     .all()
     .map(panelAsRead);
 }
+
+/**
+ * The names a dashboard's Panels hold in `panels_dashboard_live_folded_name`:
+ * every row not tombstoned, a Panel of text `panelIsLive` hides included, so a
+ * name one holds is refused as taken rather than failing at the index.
+ */
+export function panelNamesTaken(db: AccountDb, tenantId: string, dashboardId: string): { id: string; name: string }[] {
+  return db
+    .select({ id: panels.id, name: panels.name })
+    .from(panels)
+    .where(and(eq(panels.tenantId, tenantId), eq(panels.dashboardId, dashboardId), isNull(panels.deletedAt)))
+    .all();
+}
+
+/**
+ * Two Panels made in the same instant in the order they were written, which
+ * the order on `created_at` alone leaves to however SQLite plans the read.
+ */
+const panelsInTheOrderMade = sql`"panels"."rowid"`;
 
 /** One live panel, wherever it sits. Its `dashboardId` is what the changes to it scope by. */
 export function getPanel(db: AccountDb, tenantId: string, panelId: string): Panel | null {
@@ -399,7 +453,7 @@ export function getPanel(db: AccountDb, tenantId: string, panelId: string): Pane
     db
       .select(panelColumns)
       .from(panels)
-      .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panelId), isNull(panels.deletedAt)))
+      .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panelId), panelIsLive()))
       .get() ?? null;
   return row === null ? null : panelAsRead(row);
 }
@@ -420,7 +474,7 @@ export function workspaceOfPanel(db: AccountDb, tenantId: string, panelId: strin
       and(
         eq(panels.tenantId, tenantId),
         eq(panels.id, panelId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
@@ -453,11 +507,11 @@ export function listPanelsInWorkspace(
       and(
         eq(panels.tenantId, tenantId),
         eq(dashboards.workspaceId, workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
-    .orderBy(panels.createdAt)
+    .orderBy(panels.createdAt, panelsInTheOrderMade)
     .all()
     .map(panelAsRead);
 }
@@ -600,12 +654,11 @@ export function listLayoutsInWorkspace(
   // workspace and nothing that grows.
   //
   // No filter on the panels being live, deliberately: deleting a panel takes
-  // its placements with it in the same transaction (command-service.ts), so a
-  // placement naming a deleted panel is not a state this store can be in. A
-  // second filter here would be a branch nothing can reach, and the screen
-  // drawing these already drops a placement whose panel is not in the snapshot
-  // it holds - which is the case that really happens, in a browser looking at a
-  // copy from before the delete.
+  // its placements with it in the same transaction (command-service.ts), so
+  // the one placement naming a Panel the snapshot leaves out is a Panel of text
+  // an older release made (`panelIsLive`), which keeps its place. The screen
+  // drawing these drops a placement whose panel is not in the snapshot it
+  // holds, as it does in a browser looking at a copy from before a delete.
   const arrangements = db
     .select({
       layoutId: panelPlacements.layoutId,
@@ -732,16 +785,24 @@ const itemColumns = {
   completedAt: items.completedAt,
   startedAt: items.startedAt,
   waitingSince: items.waitingSince,
+  stageId: items.stageId,
+  endingId: items.endingId,
   priority: items.priority,
   prioritySetAt: items.prioritySetAt,
   dueDate: items.dueDate,
   dueDateSetAt: items.dueDateSetAt,
   dueDateChosenAt: items.dueDateChosenAt,
   seriesId: items.seriesId,
+  thumbnailAttachmentId: items.thumbnailAttachmentId,
   unseen: items.unseen,
   deletedAt: items.deletedAt,
   createdAt: items.createdAt,
   updatedAt: items.updatedAt,
+  childrenCount: items.childrenCount,
+  childrenDone: items.childrenDone,
+  keepsStory: items.keepsStory,
+  storyProposal: items.storyProposal,
+  storyProposedAt: items.storyProposedAt,
 };
 
 /**
@@ -752,17 +813,35 @@ const itemColumns = {
  *   made;
  * - `finished`: the finished ones not dismissed, *All items*' own read;
  * - `{ finishedAfter }`: the Workspace's read, its open Items and those finished
- *   after that moment (`finishedKeptAfter`, domain/workspace-read.ts).
+ *   after that moment (`finishedKeptAfter`, domain/workspace-read.ts);
+ * - `{ itemIds }`: just those, a page of an ending row's.
  *
  * Asked of the Item a row belongs to, so a left-out Item's filings, files and
  * associations leave with it.
  */
-export type ItemsOfTheRead = 'every' | 'finished' | { finishedAfter: string };
+export type ItemsOfTheRead = 'every' | 'finished' | { finishedAfter: string } | { itemIds: readonly string[] };
 
-function itemsOfTheRead(of: ItemsOfTheRead) {
+export function itemsOfTheRead(of: ItemsOfTheRead) {
   if (of === 'every') return undefined;
   if (of === 'finished') return and(isNotNull(items.completedAt), isNull(items.deletedAt));
-  return or(isNull(items.completedAt), gt(items.completedAt, of.finishedAfter));
+  // The Items of one page of an ending row ("Endings: the board's Done column forgets closings after a day", issue 1958).
+  if ('itemIds' in of) return of.itemIds.length === 0 ? sql`0` : inArray(items.id, [...of.itemIds]);
+  return or(isNull(items.completedAt), gt(items.completedAt, of.finishedAfter), onAWhiteboard());
+}
+
+/**
+ * An Item with a card on a live whiteboard Panel of a live Dashboard, which the
+ * Workspace's read carries however long ago it was finished, so the card is
+ * drawn from the Item's own row ("Brainstorming: give every Dashboard a
+ * whiteboard of its own", issue 1829; "Whiteboard Panels: the whiteboard is a
+ * pane every Dashboard carries…", issue 1917). One lookup by
+ * `board_cards_tenant_item`, then the Panel and Dashboard by key, made only for
+ * a finished Item older than the day, so the read grows with the cards placed.
+ */
+function onAWhiteboard() {
+  return sql`EXISTS (SELECT 1 FROM board_cards bc JOIN panels bp ON bp.id = bc.panel_id JOIN dashboards bd ON bd.id = bp.dashboard_id
+                      WHERE bc.tenant_id = ${items.tenantId} AND bc.item_id = ${items.id}
+                        AND bc.deleted_at IS NULL AND bp.deleted_at IS NULL AND bp.kind = 'whiteboard' AND bd.deleted_at IS NULL)`;
 }
 
 /**
@@ -867,8 +946,8 @@ export function placesOfItems(
   db: AccountDb,
   tenantId: string,
   itemIds: readonly string[],
-): { filings: Filing[]; panels: Panel[]; dashboards: Dashboard[] } {
-  if (itemIds.length === 0) return { filings: [], panels: [], dashboards: [] };
+): { filings: Filing[]; panels: Panel[]; dashboards: Dashboard[]; parents: { childId: string; title: string }[] } {
+  if (itemIds.length === 0) return { filings: [], panels: [], dashboards: [], parents: [] };
   const filings = db
     .select({ panelId: panelItems.panelId, itemId: panelItems.itemId, position: panelItems.position })
     .from(panelItems)
@@ -880,14 +959,34 @@ export function placesOfItems(
         eq(panelItems.tenantId, tenantId),
         inArray(panelItems.itemId, [...itemIds]),
         eq(items.workspaceId, dashboards.workspaceId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )
     .orderBy(asc(panelItems.position))
     .all();
+  // The open Items holding them ("Brainstorming: an Item can't hold other Items", issue 1825), named as their rows are:
+  // a finished one keeps nothing out of the Inbox ("An open Item inside only a finished Item shows in no list", issue
+  // 1852). A Panel is no parent ("Brainstorming: a Panel is an Item nobody can open", issue 1846).
+  const parent = alias(items, 'parent');
+  const parents = db
+    .select({ childId: itemChildren.childId, title: parent.title })
+    .from(items)
+    .innerJoin(itemChildren, heldBy(items.id, items.tenantId))
+    .innerJoin(parent, eq(parent.id, itemChildren.parentId))
+    .where(
+      and(
+        eq(items.tenantId, tenantId),
+        inArray(items.id, [...itemIds]),
+        eq(parent.workspaceId, items.workspaceId),
+        isNull(parent.deletedAt),
+        isNull(parent.completedAt),
+      ),
+    )
+    .orderBy(asc(parent.title))
+    .all();
   const panelIds = [...new Set(filings.map((filing) => filing.panelId))];
-  if (panelIds.length === 0) return { filings, panels: [], dashboards: [] };
+  if (panelIds.length === 0) return { filings, panels: [], dashboards: [], parents };
   const filedPanels = db
     .select(panelColumns)
     .from(panels)
@@ -902,7 +1001,7 @@ export function placesOfItems(
     .from(dashboards)
     .where(and(eq(dashboards.tenantId, tenantId), inArray(dashboards.id, dashboardIds)))
     .all();
-  return { filings, panels: filedPanels, dashboards: filedDashboards };
+  return { filings, panels: filedPanels, dashboards: filedDashboards, parents };
 }
 
 /**
@@ -923,10 +1022,32 @@ export function countFinishedLeftOut(db: AccountDb, tenantId: string, workspaceI
           or(eq(items.workspaceId, workspaceId), eq(items.workspaceDecided, false)),
           isNull(items.deletedAt),
           lte(items.completedAt, finishedAfter),
+          // One on a whiteboard is in the read (`itemsOfTheRead`).
+          sql`NOT ${onAWhiteboard()}`,
         ),
       )
       .get()?.count ?? 0
   );
+}
+
+/**
+ * The title of the Item this one was merged into, or null where it was not
+ * merged away ("Brainstorming: related loose notes can't be brought together",
+ * issue 1826): the *Merged into …* a dismissed original is shown with.
+ */
+export function mergedIntoTitle(db: AccountDb, tenantId: string, itemId: string): string | null {
+  const original = db
+    .select({ mergedIntoId: items.mergedIntoId })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
+    .get();
+  if (!original?.mergedIntoId) return null;
+  const into = db
+    .select({ title: items.title })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), eq(items.id, original.mergedIntoId)))
+    .get();
+  return into ? into.title.trim() || 'Untitled' : null;
 }
 
 /**
@@ -953,6 +1074,114 @@ export function listFinishedItems(db: AccountDb, tenantId: string, workspaceId: 
     .all();
 }
 
+/**
+ * How many Items each of these Panels has closed that the Workspace's read leaves out (`listOpenItems` with
+ * `finishedAfter`), by the ending each was closed with, null for none ("Endings: the board's Done column forgets
+ * closings after a day", issue 1958). The same Items `countFinishedLeftOut` counts, narrowed to a Panel's filings, so
+ * the board adds the last day's Items it holds to these and every closing is counted once.
+ *
+ * **Read from the Panel's filings** (`closedOnPanel`): never the Workspace's Items, however many it holds.
+ */
+export function countClosedLeftOut(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  panelIds: readonly string[],
+  finishedAfter: string,
+): ClosedCount[] {
+  return panelIds.flatMap((panelId) =>
+    closedCountsQuery(db, tenantId, workspaceId, panelId, finishedAfter)
+      .all()
+      .map(({ endingId, count }) => ({ panelId, endingId, count })),
+  );
+}
+
+/** `countClosedLeftOut`'s query for one Panel, on its own so a test can read its plan. */
+export function closedCountsQuery(db: AccountDb, tenantId: string, workspaceId: string, panelId: string, finishedAfter: string) {
+  return db
+    .select({ endingId: items.endingId, count: sql<number>`count(*)` })
+    .from(panelItems)
+    // A cross join keeps SQLite to this order: the Panel's filings first, then each filed Item by its id. Left to the
+    // planner it starts from every Item of the account.
+    .crossJoin(items)
+    .where(
+      and(
+        closedOnPanel(tenantId, workspaceId, panelId),
+        lte(items.completedAt, finishedAfter),
+        // One on a whiteboard is in the Workspace's read (`itemsOfTheRead`), which the board counts as held.
+        sql`NOT ${onAWhiteboard()}`,
+      ),
+    )
+    .groupBy(items.endingId);
+}
+
+/** Where an Item is closed and filed on this Panel, whichever way it was closed: the filter both closed reads share. */
+function closedOnPanel(tenantId: string, workspaceId: string, panelId: string) {
+  return and(
+    eq(panelItems.tenantId, tenantId),
+    eq(panelItems.panelId, panelId),
+    eq(items.tenantId, tenantId),
+    eq(items.id, panelItems.itemId),
+    eq(items.workspaceId, workspaceId),
+    isNotNull(items.completedAt),
+    isNull(items.deletedAt),
+  );
+}
+
+/** Where an ending row has read to: the finish time and id of the oldest Item it holds. */
+export interface ClosedCursor {
+  completedAt: string;
+  id: string;
+}
+
+/**
+ * One page of what a Panel has closed with one ending (null: with none), newest finished first, then by id so that two
+ * closed in the same instant keep one order and none is read twice across pages. Asks for one more than `limit`, which
+ * says whether an older page follows. Driven from the Panel's filings, as `countClosedLeftOut` is.
+ */
+export function closedPageQuery(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  panelId: string,
+  endingId: string | null,
+  after: ClosedCursor | null,
+  limit: number,
+) {
+  return db
+    .select(itemColumns)
+    .from(panelItems)
+    .crossJoin(items)
+    .where(
+      and(
+        closedOnPanel(tenantId, workspaceId, panelId),
+        endingId === null ? isNull(items.endingId) : eq(items.endingId, endingId),
+        after
+          ? or(
+              sql`${items.completedAt} < ${after.completedAt}`,
+              and(eq(items.completedAt, after.completedAt), sql`${items.id} < ${after.id}`),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(desc(items.completedAt), desc(items.id))
+    .limit(limit + 1);
+}
+
+/** A page of an ending row's Items, and whether older ones follow. */
+export function listClosedPage(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  panelId: string,
+  endingId: string | null,
+  after: ClosedCursor | null,
+  limit: number,
+): { items: Item[]; more: boolean } {
+  const read = closedPageQuery(db, tenantId, workspaceId, panelId, endingId, after, limit).all();
+  return { items: read.slice(0, limit), more: read.length > limit };
+}
+
 export function getItem(db: AccountDb, tenantId: string, itemId: string): Item | null {
   return (
     db
@@ -961,6 +1190,129 @@ export function getItem(db: AccountDb, tenantId: string, itemId: string): Item |
       .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
       .get() ?? null
   );
+}
+
+/**
+ * Which of these Items keep their story up to date and are not dismissed, each
+ * once: what a child joining or leaving asks to be rewritten (`rewriteStoryOf`,
+ * "Keep its story up to date", issue 1827).
+ */
+export function storyKeepersAmong(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
+  const ids = [...new Set(itemIds)];
+  const found: string[] = [];
+  // Chunked, since the store takes no more than 100 bound values in a statement.
+  for (let at = 0; at < ids.length; at += STORY_IDS_PER_STATEMENT) {
+    const rows = db
+      .select({ id: items.id })
+      .from(items)
+      .where(
+        and(
+          eq(items.tenantId, tenantId),
+          eq(items.keepsStory, true),
+          isNull(items.deletedAt),
+          inArray(items.id, ids.slice(at, at + STORY_IDS_PER_STATEMENT)),
+        ),
+      )
+      .all();
+    for (const row of rows) found.push(row.id);
+  }
+  return found;
+}
+
+const STORY_IDS_PER_STATEMENT = 40;
+
+/**
+ * Whether there is anything to write this Item's story from: it holds Items,
+ * or it is what a Merge made (its originals left their words on it as
+ * Additions). `rewrite_story` refuses an Item that is neither.
+ */
+export function holdsAStory(db: AccountDb, tenantId: string, holder: Item): boolean {
+  if ((holder.childrenCount ?? 0) > 0) return true;
+  return (
+    db.all(sql`SELECT 1 FROM item_additions WHERE tenant_id = ${tenantId} AND item_id = ${holder.id} AND from_item_id IS NOT NULL LIMIT 1`).length > 0
+  );
+}
+
+/** What `storySources` reads. */
+export interface StorySources {
+  workspaceId: string;
+  title: string;
+  description: string | null;
+  keepsStory: boolean;
+  children: { title: string; description: string | null }[];
+  /** How many Items it holds in all, of which `children` are the first. */
+  held: number;
+}
+
+/**
+ * What a rewrite of a story is made from: the Item, and up to `limit` of what
+ * it is about - first the words a Merge's originals left on it as Additions, in
+ * the order written, then the Items it holds in its order, with the words each
+ * carries. `held` counts both in all. Null where the Item is gone.
+ */
+export function storySources(
+  db: AccountDb,
+  tenantId: string,
+  itemId: string,
+  limit: number,
+): StorySources | null {
+  const holder = getItem(db, tenantId, itemId);
+  if (!holder || holder.deletedAt) return null;
+  const rows = db.all<{ title: string; description: string | null }>(
+    sql`SELECT k.title AS title, k.description AS description
+          FROM item_children c JOIN items k ON k.id = c.child_id
+         WHERE c.tenant_id = ${tenantId} AND c.parent_id = ${itemId} AND c.deleted_at IS NULL AND k.deleted_at IS NULL
+         ORDER BY c.position, c.created_at, c.child_id
+         LIMIT ${limit}`,
+  );
+  // What a Merge's originals left, beside the Items it holds: an Item's own appended words are not Items it holds.
+  const left = db
+    .select({ message: itemAdditions.message })
+    .from(itemAdditions)
+    .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, itemId), isNotNull(itemAdditions.fromItemId)))
+    .orderBy(itemAdditions.createdAt)
+    .limit(limit)
+    .all()
+    .map((addition) => ({ title: addition.message, description: null }));
+  const leftInAll =
+    left.length < limit
+      ? left.length
+      : (db.get<{ n: number }>(
+          sql`SELECT count(*) AS n FROM item_additions WHERE tenant_id = ${tenantId} AND item_id = ${itemId} AND from_item_id IS NOT NULL`,
+        )?.n ?? left.length);
+  const children = [...left, ...rows].slice(0, limit);
+  const held = Math.max(holder.childrenCount ?? 0, rows.length) + leftInAll;
+  return { workspaceId: holder.workspaceId, title: holder.title, description: holder.description, keepsStory: holder.keepsStory === true, children, held };
+}
+
+/** What `splitSources` reads: the Item's words, Additions and files, which `splitBlocksOf` makes blocks of. */
+export interface SplitSources {
+  workspaceId: string;
+  workspaceDecided: boolean;
+  title: string;
+  description: string | null;
+  additions: { id: string; message: string; createdAt: string }[];
+  attachments: { id: string; filename: string; contentType: string }[];
+}
+
+/** What a Split is proposed and made from, or null where the Item is gone or dismissed ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828). */
+export function splitSources(db: AccountDb, tenantId: string, itemId: string): SplitSources | null {
+  const item = getItem(db, tenantId, itemId);
+  if (!item || item.deletedAt) return null;
+  const additions = db
+    .select({ id: itemAdditions.id, message: itemAdditions.message, createdAt: itemAdditions.createdAt })
+    .from(itemAdditions)
+    .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, itemId)))
+    .orderBy(itemAdditions.createdAt, itemAdditions.id)
+    .all();
+  return {
+    workspaceId: item.workspaceId,
+    workspaceDecided: item.workspaceDecided,
+    title: item.title,
+    description: item.description,
+    additions,
+    attachments: listAttachmentsOfItem(db, tenantId, itemId),
+  };
 }
 
 /** One series as its row holds it, with what each copy is made from, or null where the account has none by that id. */
@@ -1425,22 +1777,31 @@ export function listFilingsInWorkspace(
    */
   of: ItemsOfTheRead = 'every',
 ): Filing[] {
+  return filingsOfTheRead(db, tenantId, workspaceId, of).all();
+}
+
+/**
+ * `listFilingsInWorkspace`'s query: what is filed on a live Panel is read from
+ * `panel_items` ("Brainstorming: a Panel is an Item nobody can open", issue
+ * 1846). Driven from the Items of the read, by `panel_items_tenant_item`, so a
+ * Panel's finished Items cost the read nothing.
+ */
+export function filingsOfTheRead(db: AccountDb, tenantId: string, workspaceId: string, of: ItemsOfTheRead) {
   return db
-    .select({
-      panelId: panelItems.panelId,
-      itemId: panelItems.itemId,
-      position: panelItems.position,
-    })
-    .from(panelItems)
+    .select({ panelId: panelItems.panelId, itemId: panelItems.itemId, position: panelItems.position })
+    .from(items)
+    // A cross join keeps SQLite to this order: the Items read first, then the filings of each.
+    .crossJoin(panelItems)
     .innerJoin(panels, eq(panelItems.panelId, panels.id))
     .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
-    .innerJoin(items, eq(panelItems.itemId, items.id))
     .where(
       and(
-        eq(panelItems.tenantId, tenantId),
-        eq(dashboards.workspaceId, workspaceId),
+        eq(panelItems.tenantId, items.tenantId),
+        eq(panelItems.itemId, items.id),
+        eq(items.tenantId, tenantId),
         eq(items.workspaceId, workspaceId),
-        isNull(panels.deletedAt),
+        eq(dashboards.workspaceId, workspaceId),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
         itemsOfTheRead(of),
       ),
@@ -1448,8 +1809,51 @@ export function listFilingsInWorkspace(
     // The id breaks a tie as `byPlaceOnPanel` (@cockpit/shared) does: an Item
     // reopened after its day can share a position ("Open a Workspace without
     // its finished Items", issue 1435).
-    .orderBy(asc(panelItems.position), asc(panelItems.itemId))
-    .all();
+    .orderBy(asc(panelItems.position), asc(panelItems.itemId));
+}
+
+/** The live rows holding an Item, joined on the Item they hold. */
+function heldBy(itemId: Column, tenantId: Column) {
+  return and(eq(itemChildren.tenantId, tenantId), eq(itemChildren.childId, itemId), isNull(itemChildren.deletedAt));
+}
+
+/**
+ * The Items of the read held by another Item of this Workspace, which is not
+ * dismissed ("Brainstorming: an Item can't hold other Items", issue 1825):
+ * what a parent unfolds to, and what keeps a child out of the Inbox. Only the
+ * Items read, so a parent's finished children cost nothing; its counts say how
+ * many it holds.
+ */
+export function listChildRowsInWorkspace(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  of: ItemsOfTheRead = 'every',
+): ChildRow[] {
+  return childRowsOfTheRead(db, tenantId, workspaceId, of).all();
+}
+
+/** `listChildRowsInWorkspace`'s query, driven from the Items read as `filingsOfTheRead` is. */
+export function childRowsOfTheRead(db: AccountDb, tenantId: string, workspaceId: string, of: ItemsOfTheRead) {
+  const parent = alias(items, 'parent');
+  return db
+    .select({ parentId: itemChildren.parentId, childId: itemChildren.childId, position: itemChildren.position })
+    .from(items)
+    .crossJoin(itemChildren)
+    .innerJoin(parent, eq(parent.id, itemChildren.parentId))
+    .where(
+      and(
+        heldBy(items.id, items.tenantId),
+        eq(items.tenantId, tenantId),
+        eq(items.workspaceId, workspaceId),
+        // A dismissed child is in no read and no count, so it has no row to send.
+        isNull(items.deletedAt),
+        eq(parent.workspaceId, workspaceId),
+        isNull(parent.deletedAt),
+        itemsOfTheRead(of),
+      ),
+    )
+    .orderBy(asc(itemChildren.position), asc(itemChildren.childId));
 }
 
 /**
@@ -1551,7 +1955,7 @@ export function listMostUsedPanels(db: AccountDb, tenantId: string, now: Date): 
       .from(panels)
       .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
       .innerJoin(workspaces, eq(dashboards.workspaceId, workspaces.id))
-      .where(and(eq(panels.tenantId, tenantId), isNull(panels.deletedAt), isNull(dashboards.deletedAt), live(tenantId)))
+      .where(and(eq(panels.tenantId, tenantId), panelIsLive(), isNull(dashboards.deletedAt), live(tenantId)))
       .all()
       .map((panel) => [panel.panelId, panel]),
   );
@@ -1583,7 +1987,7 @@ export function listMostUsedPanels(db: AccountDb, tenantId: string, now: Date): 
  * side is filtered live, both the Panel and its Dashboard: a decision against
  * a Panel that has since been deleted, directly or by its Dashboard going
  * with it (`delete_dashboard` tombstones the Dashboard alone and leaves its
- * Panels' own `deletedAt` untouched - `notFiledOnALivePanel`, `isItemFiled`
+ * Panels' own `deletedAt` untouched - `isItemFiled`
  * and `listPanelsInWorkspace` above all join `dashboards` for the same
  * reason), is excluded outright, however recent - which is what ties a
  * proposal's relevance to a project you are still working: delete its Panel,
@@ -1647,7 +2051,7 @@ export function decisionHistoryForWorkspace(
         eq(decisionHistory.tenantId, tenantId),
         eq(decisionHistory.workspaceId, workspaceId),
         isNull(items.deletedAt),
-        isNull(chosenPanels.deletedAt),
+        panelIsLive(chosenPanels),
         isNull(dashboards.deletedAt),
         // Filings onto a Panel flagged Never propose are not learned from,
         // read now so clearing the flag puts them back (issue 848).
@@ -1731,7 +2135,7 @@ export function recentlyCapturedUnfiled(
         isNull(items.completedAt),
         isNull(items.deletedAt),
         isNotNull(items.capturedMessage),
-        notFiledOnALivePanel(db, tenantId),
+        noLiveParent(),
       ),
     )
     .orderBy(desc(items.createdAt))
@@ -2110,21 +2514,26 @@ export function judgeableItemsForAccount(db: AccountDb, tenantId: string): Judge
 }
 
 /**
- * Every Item id filed on a live Panel - the same join `isItemFiled` makes for
- * one Item at a time, made once here for the whole account instead of once
- * per row.
+ * Every Item id filed on a live Panel or put inside a live Item, finished or
+ * not ("Brainstorming: a Panel is an Item nobody can open", issue 1846): each
+ * is something a person did with it, made once here for the whole account
+ * instead of once per row.
  */
 function filedItemIds(db: AccountDb, tenantId: string): Set<string> {
-  return new Set(
-    db
-      .selectDistinct({ itemId: panelItems.itemId })
-      .from(panelItems)
-      .innerJoin(panels, eq(panelItems.panelId, panels.id))
-      .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
-      .where(and(eq(panelItems.tenantId, tenantId), isNull(panels.deletedAt), isNull(dashboards.deletedAt)))
-      .all()
-      .map((row) => row.itemId),
-  );
+  const filed = db
+    .selectDistinct({ itemId: panelItems.itemId })
+    .from(panelItems)
+    .innerJoin(panels, eq(panelItems.panelId, panels.id))
+    .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
+    .where(and(eq(panelItems.tenantId, tenantId), panelIsLive(), isNull(dashboards.deletedAt)))
+    .all();
+  const inside = db
+    .selectDistinct({ itemId: itemChildren.childId })
+    .from(itemChildren)
+    .innerJoin(items, eq(items.id, itemChildren.parentId))
+    .where(and(eq(itemChildren.tenantId, tenantId), isNull(itemChildren.deletedAt), isNull(items.deletedAt)))
+    .all();
+  return new Set([...filed, ...inside].map((row) => row.itemId));
 }
 
 /**
@@ -2157,6 +2566,20 @@ export function getFollowUpDays(db: AccountDb, tenantId: string): number {
 }
 
 /**
+ * How many days after today *Stop waiting* and their reply in a followed
+ * conversation make an Item due ("Waiting for reply: ending a wait… leaves the
+ * wrong due date", issue 1952): `REPLY_DAYS`, 1, where the account has not chosen.
+ */
+export function getReplyDays(db: AccountDb, tenantId: string): number {
+  const row = db
+    .select({ replyDays: accountFollowUps.replyDays })
+    .from(accountFollowUps)
+    .where(eq(accountFollowUps.tenantId, tenantId))
+    .get();
+  return row?.replyDays ?? REPLY_DAYS;
+}
+
+/**
  * The random part of the account's Email to Cockpit address, or null where it
  * holds none ("Get an Email to Cockpit address, and receive mail at it", issue
  * 1466).
@@ -2171,30 +2594,36 @@ export function getEmailLocalPart(db: AccountDb, tenantId: string): string | nul
 }
 
 /**
- * The `notExists` clause `recentlyCapturedUnfiled` above and
- * `unfiledItemsInWorkspace` below both filter on: excludes an Item genuinely
- * filed on a live Panel, the same test `isItemFiled` below makes of one Item
- * at a time and for the same reason its own comment gives - a Panel or
- * Dashboard tombstoned since the filing leaves its `panel_items` row
- * untouched, which is what puts the Item back in the Inbox, so a plain
- * `notExists(panelItems)` alone would read it as still filed forever.
+ * The store's half of the Inbox rule ("Brainstorming: a Panel is an Item nobody
+ * can open", issue 1846), which `recentlyCapturedUnfiled` above and
+ * `unfiledItemsInWorkspace` below both filter on: an Item filed on no live
+ * Panel and inside no open Item, since no list draws a finished or dismissed
+ * one ("An open Item inside only a finished Item shows in no list", issue
+ * 1852). The browser's half is `itemsInTheInbox`
+ * (@cockpit/shared). A Panel or Dashboard tombstoned since the filing leaves
+ * its `panel_items` row untouched, which is what puts the Item back in the
+ * Inbox, so the Panel and its Dashboard are joined live.
  */
-function notFiledOnALivePanel(db: AccountDb, tenantId: string) {
-  return notExists(
-    db
-      .select({ one: sql`1` })
-      .from(panelItems)
-      .innerJoin(panels, eq(panelItems.panelId, panels.id))
-      .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
-      .where(
-        and(
-          eq(panelItems.tenantId, tenantId),
-          eq(panelItems.itemId, items.id),
-          isNull(panels.deletedAt),
-          isNull(dashboards.deletedAt),
-        ),
-      ),
-  );
+function noLiveParent() {
+  return withNoLiveParent(items.tenantId, items.id);
+}
+
+/**
+ * `noLiveParent` for any Item column: also what decides whether an Item may be
+ * placed on a whiteboard, and whether a change leaves an Item with cards in the
+ * Inbox ("Brainstorming: give every Dashboard a whiteboard of its own", issue
+ * 1829, `board.ts`), so the Inbox has one rule in the store. The whiteboard
+ * passes `finishedParentHolds`: there a finished parent is still a place, since
+ * finishing it is no filing change and its children keep their cards.
+ */
+export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string, { finishedParentHolds = false } = {}) {
+  return sql`NOT EXISTS (SELECT 1 FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
+                          WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
+                            AND ${panelIsLive({ deletedAt: sql.raw('p.deleted_at'), kind: sql.raw('p.kind') })} AND d.deleted_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id
+                          WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId}
+                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL
+                            AND ${finishedParentHolds ? sql`1 = 1` : sql`p.completed_at IS NULL`})`;
 }
 
 /**
@@ -2235,7 +2664,7 @@ export function unfiledItemsInWorkspace(
         isNull(items.completedAt),
         isNull(items.deletedAt),
         isNotNull(items.capturedMessage),
-        notFiledOnALivePanel(db, tenantId),
+        noLiveParent(),
       ),
     )
     .orderBy(desc(items.createdAt))
@@ -2366,7 +2795,7 @@ export function isItemFiled(db: AccountDb, tenantId: string, itemId: string): bo
         and(
           eq(panelItems.tenantId, tenantId),
           eq(panelItems.itemId, itemId),
-          isNull(panels.deletedAt),
+          panelIsLive(),
           isNull(dashboards.deletedAt),
         ),
       )
@@ -2432,7 +2861,7 @@ export function claudeProposalContext(
       and(
         eq(panelItems.tenantId, tenantId),
         eq(panelItems.itemId, itemId),
-        isNull(panels.deletedAt),
+        panelIsLive(),
         isNull(dashboards.deletedAt),
       ),
     )

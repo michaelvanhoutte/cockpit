@@ -55,10 +55,11 @@ Each row is an ordinary task, like the ones you will make yourself. When you hav
     description: `Everything you have to deal with arrives in the **Inbox**, on the left — what you capture, and what comes in from Gmail and Teams. From there you file it into the place it belongs:
 - A **workspace** is one part of your life — Work, Personal. Each has its own Inbox and its own connected Gmail and Teams, and nothing crosses between them. They are the tabs at the very top.
 - A **dashboard** is a view inside a workspace — one per project or per customer, say. They are the tabs in the coloured band.
-- A **panel** is a box on a dashboard. This list is one. There are three kinds, chosen when you add one with **+ Panel**:
+- A **panel** is a box on a dashboard. This list is one. There are two kinds, chosen when you add one with **+ Panel**:
   - **Items** holds what you file into it — your one-on-ones, what is waiting on somebody else.
-  - **Text** is a box you write in — notes, an agenda.
   - **Filter** gathers everything matching a rule, such as all that is due this week, without you filing it.
+
+  **+ Panel** also adds a **Section**, a heading over the row below it.
 
 So: Work › Project Falcon › Waiting on others. You start with one of each, and add more only once you feel the need.`,
   },

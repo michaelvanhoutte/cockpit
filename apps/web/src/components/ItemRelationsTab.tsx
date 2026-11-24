@@ -1,0 +1,87 @@
+import { itemLabel, type Item } from '@cockpit/shared';
+import { useNavigate } from '@tanstack/react-router';
+import { showTheCard } from '../boardFocus';
+import { useOpenItem } from '../itemForm';
+import { useRelations } from './ItemRelations';
+import { kindsOrFixed, linksByKind } from '../whiteboard/links';
+
+/**
+ * The POC's Relations tab ("Brainstorming: an Item can't hold other Items",
+ * issue 1825): Parents, then Children, then its links by kind and direction
+ * (*Leads to*, *Comes from*; "Brainstorming: the whiteboard can't show how
+ * Items connect", issue 1831), each one opening that Item, then the
+ * whiteboards it is on. Fetched when the tab opens, so it costs the initial
+ * bundle nothing.
+ */
+export default function ItemRelationsTab({ workspaceId, item }: { workspaceId: string; item: Item }) {
+  const { data, parents, children, notListed, places, links } = useRelations(workspaceId, item);
+  const openItem = useOpenItem();
+  const navigate = useNavigate();
+  if (!data) return null;
+  if (parents.length === 0 && children.length === 0 && notListed === 0 && links.length === 0 && places.length === 0) {
+    return <p className="text-sm text-ink-faint">No parents, children, links or whiteboards yet.</p>;
+  }
+  const linked = linksByKind(item.id, links, kindsOrFixed(workspaceId, data.whiteboards?.lineKinds));
+  /**
+   * Goes to the card: its whiteboard Panel opened, the card selected and in view
+   * ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…",
+   * issue 1917).
+   */
+  const goToCard = (place: (typeof places)[number]) => {
+    showTheCard(place.panelId, place.cardId);
+    void navigate({
+      to: '/w/$workspaceId/d/$dashboardId/whiteboard/$panelId',
+      params: { workspaceId, dashboardId: place.dashboardId, panelId: place.panelId },
+      search: {},
+    });
+  };
+  const byId = new Map(data.items.map((one) => [one.id, one]));
+  const name = (id: string) => {
+    const found = byId.get(id);
+    return found ? itemLabel(found) : 'an Item';
+  };
+  const link = 'text-accent-deep hover:underline';
+  const row = (label: string, ids: readonly string[], more = 0) =>
+    (ids.length > 0 || more > 0) && (
+      <div className="flex flex-col gap-1">
+        <h3 className="text-xs font-semibold tracking-[0.12em] text-ink-soft uppercase">{label}</h3>
+        <ul className="flex flex-col gap-0.5 text-sm">
+          {ids.map((id) => (
+            <li key={id}>
+              <button type="button" className={link} onClick={() => openItem(id)}>
+                {name(id)}
+              </button>
+            </li>
+          ))}
+          {more > 0 && (
+            <li className="text-ink-faint">
+              {more === 1 ? '1 more, finished earlier' : `${more} more, finished earlier`}
+            </li>
+          )}
+        </ul>
+      </div>
+    );
+  return (
+    <section aria-label="Relations" className="flex flex-col gap-4">
+      {row('Parents', parents)}
+      {row('Children', children, notListed)}
+      {linked.map((group) => (
+        <div key={group.key}>{row(group.heading, group.itemIds)}</div>
+      ))}
+      {places.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-xs font-semibold tracking-[0.12em] text-ink-soft uppercase">On whiteboards</h3>
+          <ul className="flex flex-col gap-0.5 text-sm">
+            {places.map((place) => (
+              <li key={place.cardId}>
+                <button type="button" className={link} onClick={() => goToCard(place)}>
+                  {place.boxLabel ? `${place.panelName} · in ${place.boxLabel}` : place.panelName}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -3,6 +3,8 @@ import { SELF, applyD1Migrations, env } from 'cloudflare:test';
 import { themeOf } from '@cockpit/shared';
 import type { Workspace } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
+import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import {
   ACCOUNT_NAME,
   OTHER_ACCOUNT_NAME,
@@ -29,6 +31,19 @@ import {
 
 const SECRET = 'test-operator-secret';
 const AT = '2026-09-01T10:00:00.000Z';
+
+/**
+ * The change that rebuilds `panels`, which a backup older than any change before
+ * it never records either: a file made to look older leaves it out with them.
+ */
+const PANELS_REBUILT = '0122-panels-without-kind-rules';
+/** The change after it, which no backup from before it can have run either. */
+const WHITEBOARDS_ON_PANELS = '0123-whiteboards-belong-to-panels';
+
+/** A Panel row as a backup from before that change holds it: a Filter stored as `items`. */
+function kindAsBefore<T extends Record<string, unknown>>(row: T): T {
+  return row.kind === 'filter' ? { ...row, kind: 'items' } : row;
+}
 
 let seq = 0;
 function nextId(): string {
@@ -110,7 +125,7 @@ async function emptyTheStore(name: string): Promise<void> {
       .toArray()
       .map((row) => row.name);
     // Children before parents, the same order a restore drops in.
-    for (const table of ['panel_placements', 'layout_rows', 'panel_items', 'associations', 'commands', 'rewrite_history', 'items', 'layouts', 'screen_sizes', 'panels', 'dashboards', 'item_types', 'workspaces', 'account_changes']) {
+    for (const table of ['item_links', 'line_kinds', 'board_lines', 'board_cards', 'board_boxes', 'panel_placements', 'layout_rows', 'panel_items', 'item_children', 'associations', 'commands', 'rewrite_history', 'items', 'layouts', 'screen_sizes', 'panels', 'dashboards', 'item_types', 'workspaces', 'account_changes']) {
       if (tables.includes(table)) sql.exec(`DROP TABLE IF EXISTS "${table}"`);
     }
     for (const table of tables) sql.exec(`DROP TABLE IF EXISTS "${table}"`);
@@ -488,9 +503,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0105-panel-items-filed-at` adds when a filing landed; the guest's
-    // demonstration adds rows only, and only to the guest.
-    panel_items: ['filed_at'],
+    // `0128-item-ending` adds `items.ending_id`; the guest's demonstration adds rows only, and only to the guest.
+    items: ['ending_id'],
+  };
+
+  /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
+  const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
+    // `0128-item-ending` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -508,7 +527,7 @@ describe('Backup', () => {
               for (const [column, value] of Object.entries(row)) {
                 if (!added.includes(column)) older[column] = value;
               }
-              return older;
+              return { ...older, ...COLUMNS_THE_LAST_TWO_CHANGES_DROP[table] };
             }),
           ];
         }),
@@ -554,7 +573,7 @@ describe('Backup', () => {
           'CREATE TABLE IF NOT EXISTS account_changes (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL) STRICT',
         );
         for (const change of changes.slice(0, before)) {
-          for (const statement of change.statements) sql.exec(statement.sql, ...(statement.params ?? []));
+          for (const statement of change.statements) runStep(sql, statement);
           sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
         }
         sql.exec(
@@ -621,10 +640,10 @@ describe('Backup', () => {
       const taken = await backUp(ACCOUNT_NAME);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns'),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS),
         tables: {
           ...taken.tables,
-          panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => row),
+          panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => kindAsBefore(row)),
         },
       };
       expect(older.tables.panels!.length).toBeGreaterThan(0);
@@ -635,6 +654,87 @@ describe('Backup', () => {
       const now = await backUp(ACCOUNT_NAME);
       expect(now.changesApplied).toContain('0089-panel-columns');
       expect(now.tables.panels!.map((row) => row.columns)).toEqual(now.tables.panels!.map(() => null));
+    });
+
+    /**
+     * The guest's backup from before `panels` was rebuilt: the replay runs the
+     * guest's demonstration over the older table, whose rule refuses kind
+     * `filter`, and the account then rebuilds it with its Filters as Filters.
+     */
+    it('puts back the guest’s backup from before Panels were rebuilt, its Filters stored as Filters once up to date', async () => {
+      // "Continue as guest" makes the account, and its first read writes the demonstration.
+      const signedIn = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
+      const cookie = signedIn.headers.getSetCookie().map((one) => one.split(';')[0]!).find((one) => one.startsWith('cockpit_session='))!;
+      expect((await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } })).status).toBe(200);
+      const taken = await backUp(GUEST_ACCOUNT_NAME);
+      expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
+      const older: AccountFile = {
+        ...taken,
+        // `0126-panel-new-sections-at` came after the rebuild, so a backup from before it has neither the record nor the column.
+        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS && name !== '0126-panel-new-sections-at'),
+        tables: { ...taken.tables, panels: taken.tables.panels!.map(({ new_sections_at: _at, ...row }) => kindAsBefore(row)) },
+      };
+
+      // Over the account as it stands, which the restore drops whole first.
+      const res = await restore(GUEST_ACCOUNT_NAME, older, { force: true });
+      expect(res.status, await res.clone().text()).toBe(200);
+
+      const now = await backUp(GUEST_ACCOUNT_NAME);
+      expect(now.changesApplied).toContain(PANELS_REBUILT);
+      expect(now.tables.panels!.map((row) => [row.id, row.kind])).toEqual(taken.tables.panels!.map((row) => [row.id, row.kind]));
+    });
+
+    /**
+     * The guest's backup from before an Item could have a thumbnail picked
+     * ("Item form: there is no way to mark which image stands for an Item",
+     * issue 1863): the replay runs the shipped demonstration over a shape with no
+     * `thumbnail_attachment_id`, and the seed's `UPDATE` of it cannot be
+     * prepared. The restore comes back whole only because the seed's statements
+     * are flagged and the replay skips what fails (`replayTolerant`, `runStep`).
+     *
+     * The older shape is not written down here: it is what the changes before
+     * that one build in a scratch store, read back column by column, and the
+     * backup taken now is cut down to it.
+     */
+    it('puts back the guest’s backup from before a thumbnail could be picked, though the seed writes one', async () => {
+      const signedIn = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
+      const cookie = signedIn.headers.getSetCookie().map((one) => one.split(';')[0]!).find((one) => one.startsWith('cockpit_session'))!;
+      expect((await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } })).status).toBe(200);
+      const taken = await backUp(GUEST_ACCOUNT_NAME);
+      expect(taken.tables.items!.some((row) => row.thumbnail_attachment_id)).toBe(true);
+
+      const changes = accountChanges(GUEST_ACCOUNT_NAME);
+      const cut = changes.findIndex((change) => change.name === '0113-item-thumbnail');
+      const recorded = [...changes.slice(0, cut).map((change) => change.name), changes.at(-1)!.name];
+      const shape = await inStoreAsItIs('tenant-scratch-older-shape', (sql) => {
+        for (const change of changes.slice(0, cut)) for (const step of change.statements) runStep(sql, step);
+        const names = sql
+          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")
+          .toArray()
+          .map((row) => row.name);
+        return Object.fromEntries(names.map((name) => [name, sql.exec<{ name: string }>(`PRAGMA table_info("${name}")`).toArray().map((column) => column.name)]));
+      });
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => recorded.includes(name)),
+        tables: Object.fromEntries(
+          Object.entries(taken.tables)
+            .filter(([table]) => table in shape)
+            .map(([table, rows]) => [
+              table,
+              rows.map((row) => kindAsBefore(Object.fromEntries(Object.entries(row).filter(([column]) => shape[table]!.includes(column))))),
+            ]),
+        ),
+      };
+
+      const res = await restore(GUEST_ACCOUNT_NAME, older, { force: true });
+
+      const said = await res.text();
+      expect(res.status, said).toBe(200);
+      expect(JSON.parse(said)).not.toHaveProperty('notUpToDate');
+      const now = await backUp(GUEST_ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0113-item-thumbnail');
+      expect(now.tables.items!.length).toBe(taken.tables.items!.length);
     });
 
     /**
@@ -722,6 +822,75 @@ describe('Backup', () => {
         const theme = themeOf(workspace.color);
         expect(workspace, workspace.name).toMatchObject({ bar: theme.bar, ground: theme.ground, header: theme.header });
       }
+    });
+    /**
+     * A backup taken while Panels still had Items ("Brainstorming: Panels still carry a hidden Item each", issue
+     * 1833): taken now and made to predate their deletion, one Panel holding its dismissed Item with a tombstoned
+     * row under it for the Item filed on it, as release C left them.
+     */
+    it('puts back a backup from before the Panels’ Items were deleted, then deletes them and keeps every filing', async () => {
+      await captureInto(USER_ID, 'filed beside a Panel’s Item');
+      const taken = await backUp(ACCOUNT_NAME);
+      const captured = taken.tables.items!.find((row) => row.captured_message === 'filed beside a Panel’s Item')!;
+      const panel = taken.tables.panels![0]!;
+      const filing = { tenant_id: ACCOUNT_NAME, panel_id: panel.id, item_id: captured.id, position: 0, created_at: AT, filed_at: AT };
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== '0118-panels-items-deleted' && name !== PANELS_REBUILT),
+        tables: {
+          ...taken.tables,
+          panels: taken.tables.panels!.map((row) => kindAsBefore({ ...row, item_id: row.id === panel.id ? panel.id : null })),
+          items: [...taken.tables.items!, { ...captured, id: panel.id, title: panel.name, captured_message: null, deleted_at: AT }],
+          panel_items: [...(taken.tables.panel_items ?? []), filing],
+          item_children: [
+            ...(taken.tables.item_children ?? []),
+            { tenant_id: ACCOUNT_NAME, parent_id: panel.id, child_id: captured.id, position: 0, x: null, y: null, w: null, h: null, collapsed: 0, created_at: AT, deleted_at: AT },
+          ],
+        },
+      };
+      await emptyTheStore(ACCOUNT_NAME);
+
+      const restored = await restore(ACCOUNT_NAME, older);
+      expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
+
+      const now = await backUp(ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0118-panels-items-deleted');
+      expect(now.tables.items!.map((row) => row.id)).not.toContain(panel.id);
+      expect(now.tables.item_children ?? []).toEqual(taken.tables.item_children ?? []);
+      expect(now.tables.panels).toEqual(taken.tables.panels);
+      expect(now.tables.panel_items).toContainEqual(filing);
+      expect(messagesIn(now)).toContain('filed beside a Panel’s Item');
+    });
+
+    /**
+     * A backup taken while an account still had a Panel of text ("Dashboards:
+     * Panels of text go unused", issue 1932): taken now and made to predate
+     * their deletion, one live Panel made a Panel of text.
+     */
+    it('puts back a backup holding a Panel of text from before they were deleted, then deletes it again', async () => {
+      await useAccount(USER_ID);
+      const taken = await backUp(ACCOUNT_NAME);
+      const panel = taken.tables.panels!.find((row) => row.deleted_at === null)!;
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== '0124-text-panels-deleted'),
+        tables: {
+          ...taken.tables,
+          panels: taken.tables.panels!.map((row) => (row.id === panel.id ? { ...row, kind: 'text', body: 'Weekly agenda' } : row)),
+        },
+      };
+      await emptyTheStore(ACCOUNT_NAME);
+
+      const restored = await restore(ACCOUNT_NAME, older);
+      expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
+
+      const workspaceId = taken.tables.dashboards!.find((row) => row.id === panel.dashboard_id)!.workspace_id;
+      const read = await asUser(`http://cockpit.test/v1/workspaces/${String(workspaceId)}/snapshot`);
+      expect(read.status).toBe(200);
+      expect(((await read.json()) as { panels: { id: string }[] }).panels.map((one) => one.id)).not.toContain(panel.id);
+      const now = await backUp(ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0124-text-panels-deleted');
+      expect(now.tables.panels!.find((row) => row.id === panel.id)).toMatchObject({ kind: 'text', body: 'Weekly agenda', deleted_at: expect.any(String) });
     });
   });
 

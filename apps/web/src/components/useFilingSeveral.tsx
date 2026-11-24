@@ -8,9 +8,11 @@ import { fetchedChunk, filedOrderOnPanel } from '../filing';
 import { useFilteredDashboardIds } from '../dashboardFilter';
 import { browserStore } from '../lastVisited';
 import { recentPanelsIn } from '../recentPanels';
+import { inShownOrder } from '../selection';
 import { askToShow } from '../showItem';
 import { useUndo, type Undoable } from '../undo';
 import { FetchedPicker } from './FetchedPicker';
+import type { AlsoChanged, AndThen } from '../filingSeveral';
 
 /**
  * Filing everything a selection holds onto one panel, and the questions around
@@ -30,8 +32,11 @@ export function useFilingSeveral({
   openDashboardId,
   scope,
   picked,
+  alsoFiled = [],
 }: {
   workspaceId: string;
+  /** The filings of Items the Workspace's read lacks but a list draws (a board's Closed rows' pages), which `whereItIs` also reads. */
+  alsoFiled?: readonly Filing[];
   /** The dashboard being looked at, which the picker offers first. Null in the Inbox. */
   openDashboardId: string | null;
   /** Where the selection is held, which what moved leaves. */
@@ -84,7 +89,7 @@ export function useFilingSeveral({
    * whether to move an item to a panel or add it to one", issue 142) and a move
    * takes it off all of them: an inverse that named one would lose the rest.
    */
-  const whereItIs = (item: Item, filings: readonly Filing[] = data?.filings ?? []): { panelId: string; order: string[] }[] => {
+  const whereItIs = (item: Item, filings: readonly Filing[] = [...(data?.filings ?? []), ...alsoFiled]): { panelId: string; order: string[] }[] => {
     const panels = [
       ...new Set(filings.filter((f) => f.itemId === item.id).map((f) => f.panelId)),
     ];
@@ -211,11 +216,11 @@ export function useFilingSeveral({
   const fileOnto = async (
     chosen: readonly Item[],
     target: string | null,
-    landing?: { at: number; alsoShow?: boolean; scope?: string },
+    landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen; also?: AlsoChanged },
   ) => {
     // Held back by the state, and by the module's own flag once it has loaded: a
     // drop is handled by the Panel it lands on, whose hook is not the one a run began in.
-    if (filing || chosen.length === 0) return;
+    if (filing || chosen.length === 0) return false;
     let loaded: typeof import('../filingSeveral');
     try {
       loaded = await fetchedChunk(() => import('../filingSeveral'));
@@ -223,11 +228,11 @@ export function useFilingSeveral({
       // Nothing was sent: said where a refusal is, and the question closed.
       setRefusal(error instanceof Error ? error.message : null);
       setFilingSeveral(false);
-      return;
+      return false;
     }
-    await loaded.fileOnto(filingSeveralDeps(), chosen, target, landing);
+    return loaded.fileOnto(filingSeveralDeps(), chosen, target, landing);
   };
-  const fileSeveral = (target: string | null) => fileOnto(picked, target);
+  const fileSeveral = (target: string | null) => fileOnto(inShownOrder(scope, picked), target);
 
   /** Adds everything a selection moved to one more panel, from the undo bar's Also show on… (`addSeveral` in `filingSeveral.ts`). */
   const addSeveral = async (items: readonly Item[], panelId: string) => {

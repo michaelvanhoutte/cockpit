@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { swatchSchema } from './domain/swatches.js';
 import {
   attachmentContentTypeSchema,
   attachmentFilenameSchema,
@@ -16,12 +17,19 @@ import {
   nextActionSchema,
   panelFitSchema,
   prioritySchema,
+  replyDaysSchema,
   TITLE_LENGTH,
   workspaceNameSchema,
 } from './domain/item.js';
 import { CONVERSATION_EXCERPT_LENGTH, conversationTurnBySchema } from './domain/conversation.js';
 import { recurringItemContentSchema } from './domain/recurring-item.js';
 import { repeatRuleSchema } from './domain/series.js';
+import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
+import type { boardCommandSchemas } from './commands-board.js';
+import type { stageCommandSchemas } from './commands-stages.js';
+import type { combineCommandSchemas } from './commands-combine.js';
+import type { splitCommandSchemas } from './commands-split.js';
+import type { storyCommandSchemas } from './commands-story.js';
 import {
   REMEMBERED_ACTION_LIMIT,
   REMEMBERED_SENTENCE_LIMIT,
@@ -45,16 +53,26 @@ import {
   filterGroupingSchema,
   panelSortSchema,
   panelColumnsSchema,
-  panelFormatSchema,
+  panelViewSchema,
+  panelNewSectionsAtSchema,
   panelKindSchema,
   panelNameSchema,
-  panelTextSchema,
   rowInputSchema,
 } from './domain/panel.js';
 import { hexColorSchema } from './domain/workspace-themes.js';
 
 /** What a change to the whole account names instead of a workspace: remembered sentences, the Item form's presentation, the Follow-ups number, the Email to Cockpit address. */
 export const ACCOUNT_WIDE = 'account';
+
+/**
+ * A field a command no longer takes: refused with `error` rather than dropped,
+ * since an unknown key is dropped in silence. Described to the API's own
+ * document (`/v1/openapi.json`) as accepting nothing, since its generator has
+ * no description of its own for a field that can never be given.
+ */
+function refusedField(error: string, wasA: 'string' | 'boolean') {
+  return z.never({ error }).meta({ type: wasA, not: {}, description: error }).optional();
+}
 
 /**
  * Mutations are commands, not object PUTs (architecture.md, "Mutations are
@@ -187,8 +205,8 @@ export type RenamePanelCommand = z.infer<typeof renamePanelSchema>;
  * ("Change a Panel's name and settings in one Panel settings form", issue 1206).
  *
  * Only the fields the form changed travel, so a second tab's change to a field
- * this form never touched is not written over. The single-setting commands stay
- * beside it for a tab still on the previous release.
+ * this form never touched is not written over. `rename_panel` and
+ * `set_panel_never_propose` stay beside it for a tab still on an older release.
  */
 export const setPanelSettingsSchema = commandEnvelopeSchema
   .extend({
@@ -196,20 +214,28 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     name: panelNameSchema.optional(),
     /** A Panel of items only. */
     neverPropose: z.boolean().optional(),
-    /** A Panel of text only. */
-    readOnly: z.boolean().optional(),
-    /** A Panel of text only. */
-    format: panelFormatSchema.optional(),
+    /**
+     * Read-only and Show formatting, which only a Panel of text had
+     * ("Dashboards: Panels of text go unused", issue 1932). Refused rather
+     * than stripped, so a tab still on an older release gets its change back
+     * with a reason instead of a save that quietly did less than it showed.
+     */
+    readOnly: refusedField('a Panel no longer has a Read-only setting', 'boolean'),
+    format: refusedField('a Panel no longer has a Show formatting setting', 'string'),
     /** A Panel of items or a Filter; null is one list. */
     columns: panelColumnsSchema.nullable().optional(),
+    /** A Panel of items or a Filter; null is the list ("Board view: a Panel can only be a list", issue 1896). */
+    view: panelViewSchema.nullable().optional(),
+    /** A Panel of items only. Where *New section* goes in an Item's description; null is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959). */
+    newSectionsAt: panelNewSectionsAtSchema.nullable().optional(),
   })
   .refine(
     (cmd) =>
       cmd.name !== undefined ||
       cmd.neverPropose !== undefined ||
-      cmd.readOnly !== undefined ||
-      cmd.format !== undefined ||
-      cmd.columns !== undefined,
+      cmd.columns !== undefined ||
+      cmd.view !== undefined ||
+      cmd.newSectionsAt !== undefined,
     { message: 'a save with nothing changed is not a command', path: ['name'] },
   );
 export type SetPanelSettingsCommand = z.infer<typeof setPanelSettingsSchema>;
@@ -236,20 +262,6 @@ export const movePanelToDashboardSchema = commandEnvelopeSchema.extend({
 });
 export type MovePanelToDashboardCommand = z.infer<typeof movePanelToDashboardSchema>;
 
-/** set_panel_text — the whole text of a Panel of text, as it now reads (architecture.md §4.4). */
-export const setPanelTextSchema = commandEnvelopeSchema.extend({
-  panelId: z.uuid(),
-  body: panelTextSchema,
-});
-export type SetPanelTextCommand = z.infer<typeof setPanelTextSchema>;
-
-/** set_panel_read_only — whether a Panel of text is read or written in. */
-export const setPanelReadOnlySchema = commandEnvelopeSchema.extend({
-  panelId: z.uuid(),
-  readOnly: z.boolean(),
-});
-export type SetPanelReadOnlyCommand = z.infer<typeof setPanelReadOnlySchema>;
-
 /** set_panel_never_propose — whether a Panel of items is kept out of routing proposals ("Keep a Panel out of proposals with Never propose", issue 848). */
 export const setPanelNeverProposeSchema = commandEnvelopeSchema.extend({
   panelId: z.uuid(),
@@ -257,21 +269,24 @@ export const setPanelNeverProposeSchema = commandEnvelopeSchema.extend({
 });
 export type SetPanelNeverProposeCommand = z.infer<typeof setPanelNeverProposeSchema>;
 
-/** set_panel_format — how a Panel of text's words are drawn, not what they are (architecture.md §4.4). */
-export const setPanelFormatSchema = commandEnvelopeSchema.extend({
+/**
+ * set_panel_colour — a Panel's colour, one of the eight swatches or null for
+ * *None* ("Brainstorming: Panels can't be told apart at a glance", issue 1832).
+ * Only a Panel has one: no command gives an Item a colour.
+ */
+export const setPanelColourSchema = commandEnvelopeSchema.extend({
   panelId: z.uuid(),
-  format: panelFormatSchema,
+  colour: swatchSchema.nullable(),
 });
-export type SetPanelFormatCommand = z.infer<typeof setPanelFormatSchema>;
+export type SetPanelColourCommand = z.infer<typeof setPanelColourSchema>;
 
 /**
  * set_panel_filter — what a Filter shows, whole ("Add a Filter panel that shows
  * every filed item due in a window", issue 463).
  *
- * The whole Filter rather than the row that changed, for the reason
- * `set_panel_text` carries a whole document: the question is saved at once, and
- * two people editing it is the later save standing rather than a merge nobody
- * asked for. No rows is a real answer — the Filter goes back to saying it has
+ * The whole Filter rather than the row that changed: the question is saved at
+ * once, and two people editing it is the later save standing rather than a
+ * merge nobody asked for. No rows is a real answer — the Filter goes back to saying it has
  * nothing chosen.
  *
  * **Sets only** ("Let a Filter hold sets of rows joined by or", issue 1737): an
@@ -280,8 +295,7 @@ export type SetPanelFormatCommand = z.infer<typeof setPanelFormatSchema>;
  * sends is refused, since accepting it as one set would let that tab overwrite
  * a Filter of several sets with only the part it could read.
  *
- * **Capped across all sets**, as `panelTextSchema` caps the other free-form thing a
- * Panel stores: this is written into a column every snapshot of the Workspace
+ * **Capped across all sets**: this is written into a column every snapshot of the Workspace
  * then carries to every device on it, and nothing downstream bounds it the way
  * an `order` is bounded by the Items it names. Far past any question built a
  * condition at a time.
@@ -433,7 +447,7 @@ export const captureItemSchema = commandEnvelopeSchema.extend({
    * front door", issue 1067). Named only so a client still sending one is
    * refused - an unknown key is dropped, which would accept it in silence.
    */
-  typeId: z.never({ error: 'a capture is not given a type' }).optional(),
+  typeId: refusedField('a capture is not given a type', 'string'),
 });
 export type CaptureItemCommand = z.infer<typeof captureItemSchema>;
 
@@ -474,7 +488,7 @@ const ONCE = { message: 'an item can only be in one place in the order', path: [
 export const moveItemToPanelSchema = commandEnvelopeSchema
   .extend({
     itemId: z.uuid(),
-    /** The Panel it lands on, or null for the Inbox. */
+    /** The Panel it lands on, or null for the Inbox, which also takes it out of every Item holding it. */
     panelId: z.uuid().nullable(),
     /**
      * Every Item on that Panel afterwards, in order, except that one finished
@@ -490,6 +504,14 @@ export const moveItemToPanelSchema = commandEnvelopeSchema
      * move to the Inbox takes it off every Panel whatever is named.
      */
     fromPanelIds: z.array(z.uuid()).optional(),
+    /**
+     * The Items holding it that it leaves in the same change ("Drag to nest in Panels and the Inbox", issue 1859):
+     * a child dragged out of its parent onto a Panel, or taken out beside it. One it is not inside is left alone,
+     * and one of another Workspace refuses the whole change, which then leaves it where it was. The Panels it comes
+     * off are still `fromPanelIds` alone, absent meaning every one: a caller that leaves a parent names the Panel it
+     * comes from, or the one it lands on, to take it off no other.
+     */
+    fromParentIds: z.array(z.uuid()).max(CHILDREN_ADDED_AT_ONCE).optional(),
   })
   .refine(namesEachItemOnce, ONCE)
   .refine((cmd) => (cmd.panelId === null ? cmd.order.length === 0 : cmd.order.includes(cmd.itemId)), {
@@ -519,13 +541,82 @@ export const removeItemFromPanelSchema = commandEnvelopeSchema.extend({
 });
 export type RemoveItemFromPanelCommand = z.infer<typeof removeItemFromPanelSchema>;
 
+/**
+ * add_children — Items put inside an Item you pick, at the end of its order
+ * ("Brainstorming: an Item can't hold other Items", issue 1825): *Add as child
+ * of…*. The Items stay wherever else they are. One that is already inside it
+ * is left where it is, and one that would put the parent inside itself refuses
+ * the whole change.
+ */
+export const addChildrenSchema = commandEnvelopeSchema
+  .extend({
+    parentId: z.uuid(),
+    childIds: z.array(z.uuid()).min(1).max(CHILDREN_ADDED_AT_ONCE),
+  })
+  .refine((cmd) => new Set(cmd.childIds).size === cmd.childIds.length, {
+    message: 'an item can only be added once',
+    path: ['childIds'],
+  })
+  .refine((cmd) => !cmd.childIds.includes(cmd.parentId), {
+    message: 'an item cannot be put inside itself',
+    path: ['childIds'],
+  });
+export type AddChildrenCommand = z.infer<typeof addChildrenSchema>;
+
+/** One place an Item leaves: the Item, and the one parent or the one Panel it comes out of. */
+export const leaveSchema = z
+  .object({ itemId: z.uuid(), parentId: z.uuid().optional(), panelId: z.uuid().optional() })
+  .refine((leave) => (leave.parentId === undefined) !== (leave.panelId === undefined), 'one parent or one panel');
+
+/**
+ * put_inside — Items dropped onto a row to go inside it ("Drag to nest in
+ * Panels and the Inbox", issue 1857): the parent, the Items, the parent's
+ * whole order afterwards, and what each Item leaves, applied whole or
+ * refused whole. `order` is every one of the parent's open and recently
+ * finished children afterwards, as a Panel's is (issue 1435): a finished one
+ * left out keeps its place, and one missing an open child is refused. An Item
+ * that leaves nothing stays wherever else it is, which is an add.
+ */
+export const putInsideSchema = commandEnvelopeSchema
+  .extend({
+    parentId: z.uuid(),
+    childIds: z.array(z.uuid()).min(1).max(CHILDREN_ADDED_AT_ONCE),
+    order: z.array(z.uuid()),
+    /** One entry per place an Item leaves: the Item, and the parent or the Panel it comes out of. */
+    leaves: z.array(leaveSchema).max(CHILDREN_ADDED_AT_ONCE * 4),
+  })
+  // One check with one message, since the initial bundle carries every schema and a sent change is never malformed:
+  // each Item named once, and in the order; the order naming each once, and never the parent; only an Item put
+  // inside leaves anything, and never the parent it goes inside.
+  .refine(
+    (cmd) =>
+      new Set(cmd.childIds).size === cmd.childIds.length &&
+      new Set(cmd.order).size === cmd.order.length &&
+      !cmd.order.includes(cmd.parentId) &&
+      cmd.childIds.every((id) => cmd.order.includes(id)) &&
+      cmd.leaves.every((leave) => cmd.childIds.includes(leave.itemId) && leave.parentId !== cmd.parentId),
+    'not a put-inside change',
+  );
+export type PutInsideCommand = z.infer<typeof putInsideSchema>;
+
+/** remove_child — one Item taken out of one parent, staying wherever else it is (issue 1825). */
+export const removeChildSchema = commandEnvelopeSchema.extend({
+  parentId: z.uuid(),
+  childId: z.uuid(),
+});
+export type RemoveChildCommand = z.infer<typeof removeChildSchema>;
+
 /** set_done — a flag rather than a pair of commands each way ("An item is either yours to deal with or finished with", issue 154; architecture.md §4.4). */
 export const setDoneSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   done: z.boolean(),
   /** An undo's way of naming the run the Done it undoes ended, so the server reopens exactly that one. */
   reopensRunId: z.uuid().optional(),
-});
+  /**
+   * How it ended: an ending of a Panel the Item is filed on ("Endings: closing an Item records nothing about how it ended", issue 1956). Absent closes it plain; on a finished Item it changes only the ending; reopening clears it, so it is refused on `done: false`. Null, on a finished Item, takes the ending off and keeps when it finished.
+   */
+  endingId: z.uuid().nullable().optional(),
+}).refine((cmd) => cmd.done || cmd.endingId === undefined, { message: 'A reopened Item has no ending', path: ['endingId'] });
 export type SetDoneCommand = z.infer<typeof setDoneSchema>;
 
 export const setDismissedSchema = commandEnvelopeSchema.extend({
@@ -540,9 +631,16 @@ export type SetDismissedCommand = z.infer<typeof setDismissedSchema>;
 export const setStartedSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   started: z.boolean(),
-  /** An undo of a wait's way of saying it only takes the wait back, so the run the wait left open stays open ("Set an Item Waiting for reply", issue 1463). */
+  /** Sent by a tab on the previous release, whose undo of a wait went through To do or In progress and said the run the wait left open stays open ("Set an Item Waiting for reply", issue 1463); the wait is now ended by `stop_waiting`, so this app never sets it. */
   keepsRun: z.boolean().optional(),
-});
+  /**
+   * The stage it is in once started ("Board view: an Item's step in a process
+   * can't be recorded", issue 1895): a stage's id, null for plain In progress,
+   * and absent to keep whatever stage it has. Only with `started`, since To do
+   * clears it. Refused unless it is a live stage of a list of the Item's Workspace.
+   */
+  stageId: z.uuid().nullable().optional(),
+}).refine((cmd) => cmd.started || cmd.stageId == null, { message: 'To do has no stage', path: ['stageId'] });
 export type SetStartedCommand = z.infer<typeof setStartedSchema>;
 
 /**
@@ -559,6 +657,32 @@ export const waitForReplySchema = commandEnvelopeSchema.extend({
   timeZone: captureTimeZoneSchema,
 });
 export type WaitForReplyCommand = z.infer<typeof waitForReplySchema>;
+
+/**
+ * stop_waiting - *Stop waiting* on the row menu, the form and the selection bar
+ * ("Board view: setting an Item waiting takes it out of In progress", issue
+ * 1893): the wait ends and the status stays as it was. Nothing is written for
+ * an Item not waiting.
+ *
+ * **With `replyDays` and `timeZone` the Item is due `replyDays` after today**,
+ * its due date replaced, today being the day the change was issued on, on the
+ * calendar of `timeZone`, the device's ("Waiting for reply: ending a wait…
+ * leaves the wrong due date", issue 1952). Both or neither: **without them the
+ * due date stays**, which is what the undo of a wait sends before putting back
+ * the date it replaced, and what a tab on the previous release sends. A time
+ * zone the server cannot read counts from the UTC day rather than refusing.
+ */
+export const stopWaitingSchema = commandEnvelopeSchema
+  .extend({
+    itemId: z.uuid(),
+    replyDays: replyDaysSchema.optional(),
+    timeZone: captureTimeZoneSchema.optional(),
+  })
+  .refine((cmd) => (cmd.replyDays === undefined) === (cmd.timeZone === undefined), {
+    message: 'Give the reply days and the time zone together, or neither',
+    path: ['replyDays'],
+  });
+export type StopWaitingCommand = z.infer<typeof stopWaitingSchema>;
 
 /**
  * send_item_to_claude — an Item sent to Cowork or Claude Code from its row,
@@ -822,12 +946,19 @@ export type FollowConversationCommand = z.infer<typeof followConversationSchema>
  * replies in, or null for a new one, whose row stands in for it until the
  * draft is recorded (`DRAFT_STARTING_PREFIX`). Self-sent, by the route that
  * makes the draft.
+ *
+ * **`childOf` makes the Item first** ("Email in a new child…", issue 1925):
+ * `itemId` is then a new Item, titled as the Item `childOf` names, in its
+ * Workspace, on no Panel and inside it, and the draft is started on that. All
+ * one transaction; the Item and what it keeps beside the draft say it was made
+ * for this draft, so a drop dismisses it.
  */
 export const startDraftSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   connectorId: z.string().min(1),
   externalAccountKey: z.string().min(1),
   replyIn: z.string().min(1).max(500).nullable(),
+  childOf: z.uuid().optional(),
 });
 export type StartDraftCommand = z.infer<typeof startDraftSchema>;
 
@@ -843,6 +974,11 @@ export const dropDraftSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   ...conversationAtSchema,
   draftId: z.string().min(1).max(500).nullable(),
+  /**
+   * A new draft is started in the same Item at once ("Email in a new child…", issue 1925): an Item made for the draft
+   * is kept, with its status put back, instead of dismissed.
+   */
+  keepItem: z.boolean().optional(),
 });
 export type DropDraftCommand = z.infer<typeof dropDraftSchema>;
 
@@ -851,8 +987,10 @@ export type DropDraftCommand = z.infer<typeof dropDraftSchema>;
  * source reported it (issue 1705). **The core decides what it does to the
  * Item** (`applyConversationTurn`, apps/api/src/domain/conversations.ts): yours
  * makes it Waiting for reply, due after the Follow-ups delay, where anyone else
- * is on the conversation (`othersOnIt`), and is a note otherwise; theirs makes it To
- * do, due after `connectionDays`, else the Follow-ups delay; on a finished or
+ * is on the conversation (`othersOnIt`), and is a note otherwise; theirs ends the
+ * wait and makes it due the account's reply delay after the day (issue 1952),
+ * keeping its status and start
+ * (`connectionDays` is still sent and no longer read); on a finished or
  * dismissed Item, nothing. Its id derives from the message, so a turn read twice
  * is applied once. Self-sent, by the account's store on a pulled check.
  */
@@ -882,6 +1020,13 @@ export const recordConversationTurnSchema = commandEnvelopeSchema.extend({
    * rather than waiting. Absent, from a source that does not say, is yes.
    */
   othersOnIt: z.boolean().optional(),
+  /**
+   * The message's subject, cut as a title is, where the source gave one: a
+   * child made by *Email in a new child…* takes it as its title once its first
+   * message of yours is recorded, and keeps it (issue 1926). Absent or empty:
+   * the title stays. A store from before this ignores the field.
+   */
+  subject: z.string().max(TITLE_LENGTH).optional(),
 });
 export type RecordConversationTurnCommand = z.infer<typeof recordConversationTurnSchema>;
 
@@ -929,6 +1074,20 @@ export const removeAttachmentSchema = commandEnvelopeSchema.extend({
 export type RemoveAttachmentCommand = z.infer<typeof removeAttachmentSchema>;
 
 /**
+ * set_thumbnail ("Item form: there is no way to mark which image stands for an
+ * Item", issue 1863) - which one of an Item's image attachments stands for it,
+ * or none. **With an attachment it is written by the thumbnail upload route**
+ * (`apps/api/src/http/app.ts`) once the device's small copy is in R2, never
+ * posted as JSON; with `null`, *Stop using as thumbnail*, it goes through the
+ * change queue like any other change.
+ */
+export const setThumbnailSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  attachmentId: z.uuid().nullable(),
+});
+export type SetThumbnailCommand = z.infer<typeof setThumbnailSchema>;
+
+/**
  * set_item_form_presentation — whether the account has the Item's form drawn
  * centered or docked to the side ("Let the item's form dock to the side of the
  * screen instead of opening as a dialog", issue 481). Account-scoped:
@@ -949,6 +1108,17 @@ export const setFollowUpDaysSchema = commandEnvelopeSchema.extend({
   days: followUpDaysSchema,
 });
 export type SetFollowUpDaysCommand = z.infer<typeof setFollowUpDaysSchema>;
+
+/**
+ * set_reply_days — how many days after today *Stop waiting* and their reply in
+ * a followed conversation make an Item due, from Settings › Follow-ups
+ * ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+ * Account-scoped as `set_follow_up_days` is. Moves no due date already given.
+ */
+export const setReplyDaysSchema = commandEnvelopeSchema.extend({
+  days: replyDaysSchema,
+});
+export type SetReplyDaysCommand = z.infer<typeof setReplyDaysSchema>;
 
 /**
  * set_email_address - the account's Email to Cockpit address ("Get an Email to
@@ -975,6 +1145,8 @@ export const proposeItemTextsSchema = commandEnvelopeSchema.extend({
   description: itemDescriptionSchema.min(1),
   /** The other ways this note could genuinely be read ("Offer the other readings when a captured note says two things", issue 297); empty where there is only the one. */
   readings: z.array(itemReadingSchema),
+  /** The next step the note states, where it states one ("Item Next action: a captured note's next step stays buried in its text", issue 1791); absent where it states none. Written with the texts and refused with them. */
+  nextAction: nextActionSchema.optional(),
 });
 export type ProposeItemTextsCommand = z.infer<typeof proposeItemTextsSchema>;
 
@@ -993,7 +1165,7 @@ export const readPastedLinkSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   capturedFrom: capturedFromSchema.extend({ sourceLink: z.url().max(2_000) }),
   capturedMessage: z.string().trim().min(1).max(60_000),
-  texts: proposeItemTextsSchema.pick({ title: true, description: true, readings: true }).optional(),
+  texts: proposeItemTextsSchema.pick({ title: true, description: true, readings: true, nextAction: true }).optional(),
 });
 export type ReadPastedLinkCommand = z.infer<typeof readPastedLinkSchema>;
 
@@ -1306,10 +1478,8 @@ export const commandSchemas = {
   set_panel_settings: setPanelSettingsSchema,
   delete_panel: deletePanelSchema,
   move_panel_to_dashboard: movePanelToDashboardSchema,
-  set_panel_text: setPanelTextSchema,
-  set_panel_read_only: setPanelReadOnlySchema,
   set_panel_never_propose: setPanelNeverProposeSchema,
-  set_panel_format: setPanelFormatSchema,
+  set_panel_colour: setPanelColourSchema,
   set_panel_filter: setPanelFilterSchema,
   set_panel_sort: setPanelSortSchema,
   save_layout: saveLayoutSchema,
@@ -1318,9 +1488,13 @@ export const commandSchemas = {
   move_item_to_panel: moveItemToPanelSchema,
   add_item_to_panel: addItemToPanelSchema,
   remove_item_from_panel: removeItemFromPanelSchema,
+  add_children: addChildrenSchema,
+  put_inside: putInsideSchema,
+  remove_child: removeChildSchema,
   set_done: setDoneSchema,
   set_started: setStartedSchema,
   wait_for_reply: waitForReplySchema,
+  stop_waiting: stopWaitingSchema,
   send_item_to_claude: sendItemToClaudeSchema,
   report_claude_run: reportClaudeRunSchema,
   end_claude_run: endClaudeRunSchema,
@@ -1343,8 +1517,10 @@ export const commandSchemas = {
   set_description: setDescriptionSchema,
   add_attachment: addAttachmentSchema,
   remove_attachment: removeAttachmentSchema,
+  set_thumbnail: setThumbnailSchema,
   set_item_form_presentation: setItemFormPresentationSchema,
   set_follow_up_days: setFollowUpDaysSchema,
+  set_reply_days: setReplyDaysSchema,
   set_email_address: setEmailAddressSchema,
   propose_item_texts: proposeItemTextsSchema,
   read_pasted_link: readPastedLinkSchema,
@@ -1363,8 +1539,21 @@ export const commandSchemas = {
   delete_remembered_sentence: deleteRememberedSentenceSchema,
 } as const;
 
-export type CommandName = keyof typeof commandSchemas;
-export type CommandPayload<N extends CommandName> = z.infer<(typeof commandSchemas)[N]>;
+/**
+ * Every command there is: the registry above and the entries Combine, Split,
+ * the story, the whiteboard and a Panel's stages add (`commands-combine.ts` and its siblings,
+ * each its own entry point so the app does not carry their schemas in its
+ * initial bundle - the API mounts them all, `apps/api/src/http/app.ts`). The
+ * whiteboard's entries replace the changes they give `takeCardsOff`.
+ */
+type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> &
+  typeof combineCommandSchemas &
+  typeof storyCommandSchemas &
+  typeof splitCommandSchemas &
+  typeof boardCommandSchemas &
+  typeof stageCommandSchemas;
+export type CommandName = keyof Registered;
+export type CommandPayload<N extends CommandName> = z.infer<Registered[N]>;
 
 /**
  * The commands Cockpit sends itself rather than taking from a client, and so
@@ -1377,6 +1566,8 @@ export type SelfSentCommandName =
   | 'propose_item_panel'
   | 'propose_item_fields'
   | 'propose_item_for_claude'
+  // Claude's rewrite of a parent's story ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827).
+  | 'propose_story'
   // Sent by the callback Microsoft returns to, which is a navigation rather
   // than a request a page makes - and which carries a sealed credential no
   // browser may ever hand over (see `connectSourceAccountSchema` above).
@@ -1414,6 +1605,13 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * and racily, before it ("Re-propose the rest of the inbox the moment you
  * file one", issue 300).
  *
+ * `rewriteStoryOf` names the parents whose story a change asks Claude to
+ * rewrite - the ones a child joined or left that keep their story up to date,
+ * read off the same atomic call for the reason `settledRouting` is ("Keep its
+ * story up to date", issue 1827). `storyAskedOf` names the ones asked for
+ * whatever their setting: *Rewrite from its children*, and the first story of
+ * what a Merge or Combine made. Each is absent where there are none.
+ *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
  * same fact `command-service.ts` computes once, atomically, to decide whether
@@ -1441,8 +1639,9 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * Cockpit address, and receive mail at it", issue 1466). Read off the same
  * atomic call for the reason `settledRouting` is, and never sent to the browser.
  *
- * `textsWritten` is present only for `read_pasted_link`, and only where it
- * applied: whether the title and description changed too (the texts it
+ * `textsWritten` is present only for `read_pasted_link` and `propose_story`
+ * (where it says whether the description was replaced rather than held for a
+ * Review), and only where it applied: whether the title and description changed too (the texts it
  * carried, else the ones a capture makes of the message read), which they do
  * not where a person made the texts their own first. Read off the same
  * atomic call for the reason `settledRouting` is.
@@ -1455,6 +1654,8 @@ export const commandResultSchema = z.object({
   applied: z.boolean(),
   at: z.iso.datetime().optional(),
   settledRouting: z.boolean().optional(),
+  rewriteStoryOf: z.array(z.string()).optional(),
+  storyAskedOf: z.array(z.string()).optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),

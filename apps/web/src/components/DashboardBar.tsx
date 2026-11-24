@@ -24,6 +24,7 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 import { keepingTheOpenItem } from '../itemForm';
 import { useTabDrag } from '../tabDrag';
 import { useUndo } from '../undo';
+import { KeptOnTheWhiteboard } from '../whiteboardQuestion';
 import { dashboardToSwitchTo } from '../switchWhileDragging';
 import { FunnelGlyph } from './DashboardFilterBar';
 import { DeleteQuestion } from './DeleteQuestion';
@@ -284,7 +285,8 @@ export function DashboardBar({
       },
     }).catch((failure: unknown) => {
       if (focusOwedAfterDeleting.current === dashboardId) focusOwedAfterDeleting.current = null;
-      offerToUndo({ what: `“${was}” was not deleted. ${whyNot(failure)}` });
+      // Kept on a whiteboard at "Take it off there too?": nothing was done, and nothing to say.
+      if (!(failure instanceof KeptOnTheWhiteboard)) offerToUndo({ what: `“${was}” was not deleted. ${whyNot(failure)}` });
     });
     setDeleting(null);
     // Deleting any other leaves the screen alone.
@@ -988,11 +990,11 @@ function WhatItHolds({
       <legend className="mb-2 block text-xs font-semibold uppercase tracking-wide text-ink-faint">
         What it holds
       </legend>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {WHAT_A_PANEL_HOLDS.map((choice) => (
           <label
             key={choice.kind}
-            className={`flex-1 cursor-pointer rounded-md border px-3 py-2 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
+            className={`min-w-[7.5rem] flex-1 cursor-pointer rounded-md border px-3 py-2 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
               kind === choice.kind
                 ? 'border-accent bg-accent-tint text-accent-deep'
                 : 'border-shade/10 hover:bg-accent-tint/50'

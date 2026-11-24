@@ -124,6 +124,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         series: [],
         itemFormPresentation: 'centered',
         followUpDays: 3,
+        replyDays: 1,
         duplicates: held.duplicates,
         filings: [],
         agentRuns: [],
@@ -163,9 +164,6 @@ function aPanel(name: string, dashboardId: string): Panel {
     dashboardId,
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -1130,6 +1128,22 @@ describe('Layouts', () => {
       expect(screen.queryByText(/screen size/i)).toBeNull();
     });
 
+    /** "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917): a whiteboard is a Panel, so a Dashboard has no views. */
+    it.each([
+      { situation: 'at a desk', width: A_DESK },
+      { situation: 'on a phone', width: A_PHONE },
+    ])('draws no view icons and no Panels | Whiteboard toggle $situation', async ({ width }) => {
+      onAScreen(width);
+      showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      expect(await screen.findByRole('button', { name: '+ Panel' })).toBeVisible();
+      expect(screen.queryByRole('radiogroup', { name: 'Dashboard layout' })).toBeNull();
+      expect(screen.queryByRole('tablist', { name: 'Show' })).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Whiteboard' })).toBeNull();
+      vi.unstubAllGlobals();
+    });
+
     it('offers neither on the Inbox, where there is no dashboard to have either', async () => {
       showBar(['Dashboard 1'], { openDashboardId: null });
 
@@ -1194,10 +1208,20 @@ describe('Panels', () => {
   });
 
   describe('adding a panel asks what it holds, because that is settled when it is made', () => {
+    it('offers Items, Filter, Whiteboard and Section, and nothing else', async () => {
+      const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+
+      expect(screen.getAllByRole('radio').map((choice) => (choice as HTMLInputElement).value)).toEqual(['items', 'filter', 'whiteboard', 'section']);
+    });
+
     it.each([
       { situation: 'left as it opens', choose: null, kind: 'items' },
       { situation: 'asked for a panel of items', choose: 'Items', kind: 'items' },
-      { situation: 'asked for a panel of text', choose: 'Text', kind: 'text' },
+      { situation: 'asked for a Filter', choose: 'Filter', kind: 'filter' },
+      // "Whiteboard Panels: the whiteboard is a pane every Dashboard carries…" (issue 1917).
+      { situation: 'asked for a whiteboard', choose: 'Whiteboard', kind: 'whiteboard' },
     ])('$situation', async ({ choose, kind }) => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
@@ -1219,7 +1243,7 @@ describe('Panels', () => {
     it('starts from Items again every time it is opened', async () => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));
-      await user.click(screen.getByRole('radio', { name: /Text/ }));
+      await user.click(screen.getByRole('radio', { name: /Filter/ }));
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));
@@ -1393,6 +1417,21 @@ describe('Dashboards', () => {
       expect(screen.queryByRole('search', BAR)).toBeNull();
     });
 
+    it('opens the bar, fills the funnel, and is cleared by ×, for Waiting alone, beside Agent running', async () => {
+      const { user } = showBar(['Waiting one'], { openDashboardId: id('Waiting one'), withFilterBar: true });
+      await user.click(await screen.findByRole('button', { name: 'Filter this dashboard' }));
+      const waiting = screen.getByRole('button', { name: 'Waiting' });
+      expect(screen.getByRole('button', { name: 'Agent running' }).compareDocumentPosition(waiting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      await user.click(waiting);
+
+      expect(waiting).toHaveAttribute('aria-pressed', 'true');
+      expect(readDashboardFilter(localStorage, id('Waiting one')).waiting).toBe(true);
+      expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: 'Clear the filter' }));
+      expect(readDashboardFilter(localStorage, id('Waiting one'))).toEqual(NO_DASHBOARD_FILTER);
+    });
+
     it('opens the bar, fills the funnel, and is cleared by ×, for a Status alone', async () => {
       const { user } = showBar(['Status one'], { openDashboardId: id('Status one'), withFilterBar: true });
       await user.click(await screen.findByRole('button', { name: 'Filter this dashboard' }));
@@ -1408,11 +1447,11 @@ describe('Dashboards', () => {
       expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeDisabled();
     });
 
-    it('offers To do, In progress and Waiting for reply on a dashboard, and Done as well where it is told to', async () => {
+    it('offers To do and In progress on a dashboard, and Done as well where it is told to', async () => {
       const group = () => within(screen.getByRole('group', { name: 'Status' }));
       writeDashboardFilter(localStorage, 'offers-a', { ...NO_DASHBOARD_FILTER, text: 'x' });
       const { unmount } = render(<DashboardFilterBar dashboardId="offers-a" />);
-      expect(group().getAllByRole('button').map((b) => b.textContent)).toEqual(['To do', 'In progress', 'Waiting for reply']);
+      expect(group().getAllByRole('button').map((b) => b.textContent)).toEqual(['To do', 'In progress']);
       unmount();
 
       writeDashboardFilter(localStorage, 'offers-b', { ...NO_DASHBOARD_FILTER, text: 'x' });
@@ -1420,7 +1459,6 @@ describe('Dashboards', () => {
       expect(group().getAllByRole('button').map((b) => b.textContent)).toEqual([
         'To do',
         'In progress',
-        'Waiting for reply',
         'Done',
       ]);
     });
@@ -1588,6 +1626,7 @@ describe('Dashboards', () => {
         { situation: 'With attachments', filter: { attachments: 'with' }, pills: ['With attachments'] },
         { situation: 'Without attachments', filter: { attachments: 'without' }, pills: ['Without attachments'] },
         { situation: 'Agent running', filter: { agentRunning: true }, pills: ['Agent running'] },
+        { situation: 'Waiting', filter: { waiting: true }, pills: ['Waiting'] },
         {
           situation: 'every condition',
           filter: {

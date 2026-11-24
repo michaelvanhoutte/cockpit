@@ -45,7 +45,7 @@ const A_PNG_BASE64 =
  * fake, which would prove the walk and nothing about the feature. What holds it
  * instead: apps/api/tests/integration/http/note-cleanup.test.ts drives a real
  * capture through the real queue to the real consumer, and
- * apps/api/tests/contract/clean-up-a-note.v17.test.ts asks the real model
+ * apps/api/tests/contract/clean-up-a-note.v19.test.ts asks the real model
  * whenever the prompt changes. A note filed where it says it goes ("File a
  * capture on the panels you name, read from the spoken path", issue 1116) has
  * no walk for the same reason: this stack has no model stand-in ("No model
@@ -197,6 +197,10 @@ test.describe('Capture', () => {
       await expect(capturedLine(page, thought)).toBeVisible();
 
       const addToThis = page.getByRole('button', { name: 'Add to this' });
+      // The window scrolls its own contents once they outgrow a short screen, and
+      // they do where earlier walks left a second Workspace (its *Where* row
+      // adds a line): reached by that scroll is reached, so scroll to the foot first.
+      await addToThis.scrollIntoViewIfNeeded();
       await expect(addToThis).toBeInViewport();
       await expect(capturedLine(page, thought).getByRole('button', { name: 'Undo' })).toBeInViewport();
       await expectNoSidewaysScroll(page);

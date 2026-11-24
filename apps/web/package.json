@@ -32,11 +32,11 @@
     "@radix-ui/react-popover": "^1.1.23",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-router": "^1.170.27",
+    "@xyflow/react": "12.12.1",
     "hono": "^4.13.1",
     "idb-keyval": "^6.3.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "react-markdown": "^10.1.0"
+    "react-dom": "^19.2.8"
   },
   "devDependencies": {
     "@cockpit/api": "workspace:*",

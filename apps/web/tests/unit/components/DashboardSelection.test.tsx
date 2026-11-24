@@ -49,9 +49,6 @@ function aPanel(id: string, name: string, over: Partial<Panel> = {}, dashboardId
     dashboardId,
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -83,6 +80,8 @@ function anItem(id: string, title: string): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -111,7 +110,6 @@ const FILED_AWAY = anItem('11111111-1111-7111-8111-000000000004', 'File the rece
 const FALCON = aPanel('falcon', 'Project Falcon');
 const READING = aPanel('reading', 'To read');
 const EMPTY = aPanel('empty', 'Nothing yet');
-const NOTES = aPanel('notes', 'Notes', { kind: 'text' });
 
 /** What the next snapshot holds: the Items, where they are filed, and the Panels. */
 interface World {
@@ -138,6 +136,7 @@ function snapshotOf(now: World): WorkspaceSnapshot {
     attachments: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: now.filings,
     agentRuns: [],
@@ -404,15 +403,6 @@ describe('Selection', () => {
       const entry = await screen.findByRole('menuitem', { name: /^Select all/ });
       expect(entry).toHaveAttribute('aria-disabled', 'true');
       expect(entry).toHaveTextContent('This panel has no items');
-    });
-
-    it('is not offered on a Panel of text', async () => {
-      const user = await showDashboard({ ...TWO_PANELS, panels: [FALCON, READING, NOTES] });
-
-      await user.click(screen.getByRole('button', { name: 'Actions for Notes' }));
-
-      await screen.findByRole('menuitem', { name: 'Settings…' });
-      expect(screen.queryByRole('menuitem', { name: /^Select all/ })).toBeNull();
     });
 
     it('sits in a group of its own above Settings…', async () => {

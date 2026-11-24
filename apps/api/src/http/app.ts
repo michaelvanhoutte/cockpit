@@ -18,6 +18,10 @@ import {
   commandResultSchema,
   commandSchemas,
   MAX_ATTACHMENT_SIZE,
+  MAX_THUMBNAIL_SIZE,
+  canBeThumbnail,
+  setThumbnailSchema,
+  thumbnailCopyTypeSchema,
   MAX_RECORDING_BYTES,
   TRANSCRIPTION_PATH,
   registeredUserListSchema,
@@ -31,6 +35,7 @@ import {
   phoneCodeSentSchema,
   confirmPhoneCodeSchema,
   phoneConnectedSchema,
+  closedItemsSchema,
   finishedItemsSchema,
   recurringItemListSchema,
   sourceAccountListSchema,
@@ -39,6 +44,7 @@ import {
   ownAliasSchema,
   connectionHistorySchema,
   checkedNowSchema,
+  workspaceCheckedNowSchema,
   uuidv7,
   userAddedSchema,
   userChangedSchema,
@@ -89,7 +95,7 @@ import {
 import { checkHealth } from '../accounts/probe.js';
 import { transcriberFor } from '../transcription/index.js';
 import { ALLOWANCE_SPENT_MESSAGE, allowanceSpent } from '../accounts/allowance.js';
-import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
+import { attachmentR2Key, thumbnailR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import {
   ATTACHMENT_LINK_PREFIX,
   attachmentLinkAddress,
@@ -103,6 +109,7 @@ import {
   enqueueProposalsForSentence,
   enqueueReadingItsMeaning,
   enqueueRepropose,
+  enqueueStoryRewrite,
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
@@ -164,10 +171,18 @@ import {
   signInAsGuest,
   signInWithGoogle,
 } from '../auth/register.js';
-import { connectors, getConnector, messageLinks, pulledConnectorIds, pushedConnectorIds, sourceNames } from '../connectors/registry.js';
+import { connectors, getConnector, messageLinks, phoneLinks, pulledConnectorIds, pushedConnectorIds, sourceNames } from '../connectors/registry.js';
 import { handlePush } from '../connectors/push-host.js';
-import { DraftNotMadeError, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
-import { draftAskedSchema, draftMadeSchema, draftNotMadeSchema } from '@cockpit/shared/draft';
+import { DraftNotMadeError, checkableOf, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
+import { combineCommandSchemas } from '@cockpit/shared/combine-commands';
+import { splitCommandSchemas } from '@cockpit/shared/split-commands';
+import { stageCommandSchemas } from '@cockpit/shared/stages-commands';
+import { stageListSchema } from '@cockpit/shared/stages';
+import { proposeASplit } from './split-proposal.js';
+import { storyCommandSchemas } from '@cockpit/shared/story-commands';
+import { boardCommandSchemas } from '@cockpit/shared/board-commands';
+import { onWhiteboardsRefusalSchema, whiteboardsSchema } from '@cockpit/shared/board';
+import { draftMadeSchema, draftNotMadeSchema, draftRequestSchema } from '@cockpit/shared/draft';
 import { followSentAnswerSchema, followSentAskedSchema, sentEmailsAvailableSchema, sentEmailsSchema } from '@cockpit/shared/sent-emails';
 import { followSentEmail, listSentEmails, sentMailCanBeListed } from '../connectors/sent.js';
 import { rememberConnectionAfterStoring } from '../connectors/directory.js';
@@ -193,7 +208,8 @@ app.onError((err, c) => {
     return c.json({ error: err.message }, 404);
   }
   if (err instanceof ConflictInAccountError) {
-    return c.json({ error: err.message }, 409);
+    // Items a change would send to the Inbox with their cards, for the screen to ask about (`onWhiteboardsRefusalSchema`).
+    return c.json({ error: err.message, ...(err.onWhiteboards ? { onWhiteboards: err.onWhiteboards } : {}) }, 409);
   }
   // A 400 rather than a 409: nothing is in the way, the colors are simply not
   // on offer. Shaped like the wire schema's own refusals, which is what the
@@ -713,7 +729,12 @@ const snapshotRoute = createRoute({
   responses: {
     200: {
       description: 'The full read model for one workspace',
-      content: { 'application/json': { schema: workspaceSnapshotSchema } },
+      // The whiteboards and stage lists in full, which the app's own copy of the schema takes on trust ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829; "Board view: a Panel has no stages of its own", issue 1894).
+      content: {
+        'application/json': {
+          schema: workspaceSnapshotSchema.extend({ whiteboards: whiteboardsSchema.optional(), stageLists: z.array(stageListSchema).optional() }),
+        },
+      },
     },
     404: {
       description: 'Unknown workspace',
@@ -738,6 +759,40 @@ const finishedItemsRoute = createRoute({
     },
     404: {
       description: 'Unknown workspace',
+      content: { 'application/json': { schema: errorSchema } },
+    },
+  },
+});
+
+/**
+ * One page of what a Panel has closed with one ending, newest first ("Endings:
+ * the board's Done column forgets closings after a day", issue 1958): the read an
+ * ending row of a board opens with, `ending=none` for *Done*. Its own route, as the
+ * finished Items' is, signed in and scoped to the account's own store.
+ */
+const closedItemsRoute = createRoute({
+  method: 'get',
+  path: '/v1/workspaces/{workspaceId}/panels/{panelId}/closed-items',
+  request: {
+    params: z.object({ workspaceId: z.string(), panelId: z.string() }),
+    query: z
+      .object({
+        ending: z.string().min(1),
+        beforeAt: z.iso.datetime().optional(),
+        beforeId: z.string().min(1).optional(),
+      })
+      // A page is asked for from an Item, which is both its finish time and its id: half of one would read the first page again.
+      .refine((query: { beforeAt?: string; beforeId?: string }) => (query.beforeAt === undefined) === (query.beforeId === undefined), {
+        message: 'beforeAt and beforeId are sent together',
+      }),
+  },
+  responses: {
+    200: {
+      description: "A page of the Panel's closed Items with that ending, newest first, with where each is filed and its files",
+      content: { 'application/json': { schema: closedItemsSchema } },
+    },
+    404: {
+      description: 'Unknown workspace or panel',
       content: { 'application/json': { schema: errorSchema } },
     },
   },
@@ -839,7 +894,7 @@ const draftRoute = createRoute({
   path: '/v1/workspaces/{workspaceId}/items/{itemId}/draft',
   request: {
     params: z.object({ workspaceId: z.string(), itemId: z.string() }),
-    body: { content: { 'application/json': { schema: draftAskedSchema } } },
+    body: { content: { 'application/json': { schema: draftRequestSchema } } },
   },
   responses: {
     200: {
@@ -863,6 +918,31 @@ const draftRoute = createRoute({
         'The source would not make the draft, or say whether the one started before is still there, and why: `putBack` says whether the Item has its status back',
       content: { 'application/json': { schema: draftNotMadeSchema } },
     },
+  },
+});
+
+/**
+ * *Split* on an Item ("Brainstorming: a note holding several ideas can't be
+ * taken apart", issue 1828): the cards Claude proposes, asked for while the
+ * dialog is open and waited for, a POST because it spends the key and changes
+ * nothing. The Item is read from the store, not the request. `cards` is null
+ * where Claude could not be asked or proposed nothing, and the dialog draws
+ * one card holding every block.
+ */
+const splitProposalRoute = createRoute({
+  method: 'post',
+  path: '/v1/workspaces/{workspaceId}/items/{itemId}/split-proposal',
+  request: { params: z.object({ workspaceId: z.string(), itemId: z.string() }) },
+  responses: {
+    200: {
+      description: 'The cards proposed, or none where Claude could not be asked',
+      content: {
+        'application/json': {
+          schema: z.object({ cards: z.array(z.object({ title: z.string(), blockIds: z.array(z.string()) })).nullable() }),
+        },
+      },
+    },
+    404: { description: 'Unknown Item', content: { 'application/json': { schema: errorSchema } } },
   },
 });
 
@@ -939,6 +1019,29 @@ const checkConnectionNowRoute = createRoute({
     },
     404: {
       description: 'Unknown workspace, or not a pulled connection of it',
+      content: { 'application/json': { schema: errorSchema } },
+    },
+  },
+});
+
+/**
+ * *Check now* on every pulled connection of one Workspace, from the Inbox's
+ * heading ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now",
+ * issue 1835): each marked due in one transaction by the rules of the card's
+ * own, answered with its status and the store's time. Refused as the card's is
+ * for the guest and for a Workspace the account does not have.
+ */
+const checkWorkspaceConnectionsNowRoute = createRoute({
+  method: 'post',
+  path: '/v1/workspaces/{workspaceId}/connections/check-now',
+  request: { params: z.object({ workspaceId: z.string() }) },
+  responses: {
+    200: {
+      description: 'What pressing it did to each pulled connection of the Workspace',
+      content: { 'application/json': { schema: workspaceCheckedNowSchema } },
+    },
+    404: {
+      description: 'Unknown workspace',
       content: { 'application/json': { schema: errorSchema } },
     },
   },
@@ -1176,14 +1279,14 @@ const rewriteHistoryForItemRoute = createRoute({
 // endpoint (`add_attachment`, `packages/shared/src/commands.ts`) must not be
 // wired onto this route at all, or it would accept a client-claimed
 // `size`/`contentType` the upload route exists specifically to not trust.
-function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: string }) {
+function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: string; onWhiteboards?: true }) {
   return createRoute({
     method: 'post',
     path: `/v1/commands/${name}`,
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: commandSchemas[name] } },
+        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
       },
     },
     responses: {
@@ -1203,13 +1306,20 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
         ? {
             409: {
               description: extra.conflict,
-              content: { 'application/json': { schema: errorSchema } },
+              // A change that would send Items with cards to the Inbox names them, for the screen to ask about.
+              content: { 'application/json': { schema: extra.onWhiteboards ? errorSchema.extend({ onWhiteboards: onWhiteboardsRefusalSchema.shape.onWhiteboards.optional() }) : errorSchema } },
             },
           }
         : {}),
     },
   });
 }
+
+/** The 409 of a change that would send Items with cards to the Inbox without `takeCardsOff` ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829). */
+const ON_WHITEBOARDS = 'Items it would send to the Inbox are on whiteboards: each is named with its cards, and nothing changed';
+
+/** The 409 of a line kind named as a live kind of the Workspace is, whatever its capitals ("Brainstorming: the whiteboard can't show how Items connect", issue 1831). */
+const LINE_KIND_NAME_TAKEN = 'The Workspace already has a line kind by that name';
 
 /**
  * Every change endpoint is the same two steps, so they are written once:
@@ -1222,7 +1332,16 @@ async function change<N extends CommandName>(
   payload: CommandPayload<N>,
 ): Promise<CommandResult> {
   const account = await openAccount(c.env, c.get('visitor').accountName);
-  return account.applyChange(name, payload);
+  const result = await account.applyChange(name, payload);
+  // A child joined or left a parent that keeps its story up to date, or a story was asked for by name: Claude rewrites it,
+  // behind the answer ("Keep its story up to date", issue 1827).
+  for (const itemId of result.rewriteStoryOf ?? []) {
+    c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, c.get('visitor').accountName, itemId));
+  }
+  for (const itemId of result.storyAskedOf ?? []) {
+    c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, c.get('visitor').accountName, itemId, { anyway: true }));
+  }
+  return result;
 }
 
 /**
@@ -1496,8 +1615,11 @@ const routes = app
         ...snapshot,
         // The connections Email… may use, which only the registry can say (issue 1708).
         mailboxes: mailboxesOf(c.env, connections, claudeMayDraft(c.env, c.get('visitor').accountName)),
+        // The ones the Inbox's ↻ checks, which only the registry can say are pulled; the guest's demo connections are never checked ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835).
+        checkable: c.get('visitor').accountName === GUEST_ACCOUNT_NAME ? [] : checkableOf(c.env, connections),
         sourceNames: sourceNames(c.env),
         messageLinks: messageLinks(c.env),
+        phoneLinks: phoneLinks(c.env),
         generatedAt: new Date().toISOString(),
       },
       200,
@@ -1507,6 +1629,15 @@ const routes = app
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(await account.finishedItems(workspaceId), 200);
+  })
+  .openapi(closedItemsRoute, async (c) => {
+    const { workspaceId, panelId } = c.req.valid('param');
+    const { ending, beforeAt, beforeId } = c.req.valid('query');
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    return c.json(
+      await account.closedItems(workspaceId, panelId, ending === 'none' ? null : ending, beforeAt && beforeId ? { completedAt: beforeAt, id: beforeId } : null),
+      200,
+    );
   })
   .openapi(sourceAccountsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
@@ -1556,7 +1687,11 @@ const routes = app
   })
   .openapi(draftRoute, async (c) => {
     const { workspaceId, itemId } = c.req.valid('param');
-    const { clickId, sourceAccountId, withClaude, points } = c.req.valid('json');
+    const asked = c.req.valid('json');
+    const { sourceAccountId, withClaude, points } = asked;
+    // In a new child of the Item (issue 1925) names its click apart, which a Worker from before it refuses.
+    const inNewChild = 'newChildClickId' in asked;
+    const clickId = inNewChild ? asked.newChildClickId : asked.clickId;
     const accountName = c.get('visitor').accountName;
     const account = await openAccount(c.env, accountName);
     try {
@@ -1564,8 +1699,10 @@ const routes = app
         c.env,
         account,
         accountName,
-        { workspaceId, itemId, sourceAccountId, clickId },
+        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}) },
         withClaude ? { points: points ?? '' } : undefined,
+        // A child made for the draft joins or leaves its parent, whose story Claude then writes again where it keeps it up to date.
+        (parentId) => c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, accountName, parentId)),
       );
       return c.json({ link }, 200);
     } catch (error) {
@@ -1574,6 +1711,11 @@ const routes = app
       if (error instanceof DraftNotMadeError) return c.json({ error: error.message, putBack: error.putBack }, 502);
       throw error;
     }
+  })
+  .openapi(splitProposalRoute, async (c) => {
+    const { workspaceId, itemId } = c.req.valid('param');
+    const accountName = c.get('visitor').accountName;
+    return c.json(await proposeASplit(c.env, await openAccount(c.env, accountName), accountName, workspaceId, itemId), 200);
   })
   .openapi(sentEmailsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
@@ -1597,6 +1739,11 @@ const routes = app
     // Throws where it is not a live pulled connection of this Workspace,
     // which `onError` answers with the 404 every connection route gives.
     return c.json(await account.checkNow(workspaceId, sourceAccountId), 200);
+  })
+  .openapi(checkWorkspaceConnectionsNowRoute, async (c) => {
+    const { workspaceId } = c.req.valid('param');
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    return c.json(await account.checkWorkspaceNow(workspaceId), 200);
   })
   .openapi(registeredConnectorsRoute, async (c) => {
     // Listed only where Connect would go through: the sign-in, client and
@@ -1718,7 +1865,7 @@ const routes = app
     async (c) => c.json(await change(c, 'rename_dashboard', c.req.valid('json')), 200),
   )
   .openapi(
-    commandRoute('delete_dashboard', { conflict: 'A workspace keeps at least one dashboard' }),
+    commandRoute('delete_dashboard', { conflict: `A workspace keeps at least one dashboard; or ${ON_WHITEBOARDS.toLowerCase()}`, onWhiteboards: true }),
     async (c) => c.json(await change(c, 'delete_dashboard', c.req.valid('json')), 200),
   )
   .openapi(
@@ -1745,12 +1892,11 @@ const routes = app
     commandRoute('set_panel_settings', { conflict: 'The dashboard already has a panel by that name' }),
     async (c) => c.json(await change(c, 'set_panel_settings', c.req.valid('json')), 200),
   )
-  .openapi(commandRoute('delete_panel'), async (c) => c.json(await change(c, 'delete_panel', c.req.valid('json')), 200))
+  .openapi(commandRoute('delete_panel', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'delete_panel', c.req.valid('json')), 200))
   .openapi(commandRoute('move_panel_to_dashboard'), async (c) => c.json(await change(c, 'move_panel_to_dashboard', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_text'), async (c) => c.json(await change(c, 'set_panel_text', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_read_only'), async (c) => c.json(await change(c, 'set_panel_read_only', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_never_propose'), async (c) => c.json(await change(c, 'set_panel_never_propose', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_format'), async (c) => c.json(await change(c, 'set_panel_format', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_panel_colour'), async (c) => c.json(await change(c, 'set_panel_colour', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_panel_stages'), async (c) => c.json(await change(c, 'set_panel_stages', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_filter'), async (c) => c.json(await change(c, 'set_panel_filter', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_sort'), async (c) => c.json(await change(c, 'set_panel_sort', c.req.valid('json')), 200))
   .openapi(commandRoute('save_layout'), async (c) => c.json(await change(c, 'save_layout', c.req.valid('json')), 200))
@@ -1938,7 +2084,8 @@ const routes = app
   })
   .openapi(
     commandRoute('move_item_to_panel', {
-      conflict: 'The order sent is not the order of that panel any more',
+      conflict: `The order sent is not the order of that panel any more; or ${ON_WHITEBOARDS.toLowerCase()}`,
+      onWhiteboards: true,
     }),
     async (c) =>
       c.json(await changeThatMightSettleARouting(c, 'move_item_to_panel', c.req.valid('json')), 200),
@@ -1950,7 +2097,7 @@ const routes = app
     async (c) =>
       c.json(await changeThatMightSettleARouting(c, 'add_item_to_panel', c.req.valid('json')), 200),
   )
-  .openapi(commandRoute('remove_item_from_panel'), async (c) => {
+  .openapi(commandRoute('remove_item_from_panel', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'remove_item_from_panel', payload);
     // Off a Panel is a filing changed too, as in `changeThatMightSettleARouting` (issue 1161).
@@ -1959,14 +2106,109 @@ const routes = app
     }
     return c.json(result, 200);
   })
+  .openapi(commandRoute('add_children'), async (c) => c.json(await change(c, 'add_children', c.req.valid('json')), 200))
+  .openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await change(c, 'put_inside', c.req.valid('json')), 200))
+  .openapi(commandRoute('remove_child', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
+  .openapi(commandRoute('merge_items'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'merge_items', payload);
+    // The Item it makes is filed where its originals were, so what to do with it is proposed as for any filing changed.
+    // Only where it was made, so a resend buys nothing.
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
+  .openapi(commandRoute('unmerge_items'), async (c) => c.json(await change(c, 'unmerge_items', c.req.valid('json')), 200))
+  .openapi(commandRoute('split_item'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'split_item', payload);
+    // Only where it was made, so a resend buys nothing. Each new Item is read as a capture is, and proposed a title ("Brainstorming: a note
+    // holding several ideas can't be taken apart", issue 1828); the original has lost words, which is what an edit is told as.
+    if (result.applied) {
+      const accountName = c.get('visitor').accountName;
+      for (const child of payload.children) {
+        // A title typed in the card is theirs, and so are the words: nothing is proposed over them.
+        if (!child.titleTyped) c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, child.itemId, 'split-in-app'));
+        c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, child.itemId, 'split-in-app'));
+        c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, child.itemId, 'split-in-app'));
+      }
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
+  .openapi(commandRoute('unsplit_item'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'unsplit_item', payload);
+    // The original has its words back.
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
+  .openapi(commandRoute('combine_under_new_parent'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'combine_under_new_parent', payload);
+    // The new parent alone ("Combine under a new parent onto a Panel never asks Claude for a proposal for the new parent",
+    // issue 1849): its children keep the proposals they have. Only where it was made, so a resend buys nothing.
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.parentId, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
+  // A whiteboard Panel's board ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
+  .openapi(commandRoute('place_card'), async (c) => c.json(await change(c, 'place_card', c.req.valid('json')), 200))
+  .openapi(commandRoute('move_card'), async (c) => c.json(await change(c, 'move_card', c.req.valid('json')), 200))
+  .openapi(commandRoute('take_card_off'), async (c) => c.json(await change(c, 'take_card_off', c.req.valid('json')), 200))
+  .openapi(commandRoute('put_cards_back'), async (c) => c.json(await change(c, 'put_cards_back', c.req.valid('json')), 200))
+  .openapi(commandRoute('draw_box'), async (c) => c.json(await change(c, 'draw_box', c.req.valid('json')), 200))
+  .openapi(commandRoute('move_box'), async (c) => c.json(await change(c, 'move_box', c.req.valid('json')), 200))
+  .openapi(commandRoute('resize_box'), async (c) => c.json(await change(c, 'resize_box', c.req.valid('json')), 200))
+  .openapi(commandRoute('rename_box'), async (c) => c.json(await change(c, 'rename_box', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_box_colour'), async (c) => c.json(await change(c, 'set_box_colour', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_box_collapsed'), async (c) => c.json(await change(c, 'set_box_collapsed', c.req.valid('json')), 200))
+  .openapi(commandRoute('delete_box'), async (c) => c.json(await change(c, 'delete_box', c.req.valid('json')), 200))
+  .openapi(commandRoute('restore_box'), async (c) => c.json(await change(c, 'restore_box', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_dashboard_view'), async (c) => c.json(await change(c, 'set_dashboard_view', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_dashboard_split'), async (c) => c.json(await change(c, 'set_dashboard_split', c.req.valid('json')), 200))
+  // Links between Items, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
+  .openapi(commandRoute('link_items'), async (c) => c.json(await change(c, 'link_items', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_link_kind'), async (c) => c.json(await change(c, 'set_link_kind', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_link_label'), async (c) => c.json(await change(c, 'set_link_label', c.req.valid('json')), 200))
+  .openapi(commandRoute('unlink_items'), async (c) => c.json(await change(c, 'unlink_items', c.req.valid('json')), 200))
+  .openapi(commandRoute('restore_link'), async (c) => c.json(await change(c, 'restore_link', c.req.valid('json')), 200))
+  .openapi(commandRoute('add_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'add_line_kind', c.req.valid('json')), 200))
+  .openapi(commandRoute('edit_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'edit_line_kind', c.req.valid('json')), 200))
+  .openapi(commandRoute('delete_line_kind'), async (c) => c.json(await change(c, 'delete_line_kind', c.req.valid('json')), 200))
+  .openapi(commandRoute('restore_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'restore_line_kind', c.req.valid('json')), 200))
+  .openapi(commandRoute('draw_line'), async (c) => c.json(await change(c, 'draw_line', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_line_label'), async (c) => c.json(await change(c, 'set_line_label', c.req.valid('json')), 200))
+  .openapi(commandRoute('delete_line'), async (c) => c.json(await change(c, 'delete_line', c.req.valid('json')), 200))
+  .openapi(commandRoute('restore_line'), async (c) => c.json(await change(c, 'restore_line', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_keeps_story'), async (c) => c.json(await change(c, 'set_keeps_story', c.req.valid('json')), 200))
+  .openapi(commandRoute('rewrite_story'), async (c) => c.json(await change(c, 'rewrite_story', c.req.valid('json')), 200))
+  .openapi(commandRoute('use_story'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'use_story', payload);
+    // The description is new words, as after an edit: what they mean and what to do with the Item are read again.
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
+  .openapi(commandRoute('keep_my_story'), async (c) => c.json(await change(c, 'keep_my_story', c.req.valid('json')), 200))
   .openapi(commandRoute('set_done'), async (c) => c.json(await change(c, 'set_done', c.req.valid('json')), 200))
   .openapi(commandRoute('set_started'), async (c) => c.json(await change(c, 'set_started', c.req.valid('json')), 200))
   .openapi(commandRoute('wait_for_reply'), async (c) => c.json(await change(c, 'wait_for_reply', c.req.valid('json')), 200))
+  .openapi(commandRoute('stop_waiting'), async (c) => c.json(await change(c, 'stop_waiting', c.req.valid('json')), 200))
   .openapi(commandRoute('end_claude_run'), async (c) => c.json(await change(c, 'end_claude_run', c.req.valid('json')), 200))
   .openapi(commandRoute('finish_agent_run'), async (c) =>
     c.json(await change(c, 'finish_agent_run', c.req.valid('json')), 200),
   )
-  .openapi(commandRoute('set_dismissed'), async (c) => c.json(await change(c, 'set_dismissed', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_dismissed', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'set_dismissed', c.req.valid('json')), 200))
   .openapi(commandRoute('associate'), async (c) => c.json(await change(c, 'associate', c.req.valid('json')), 200))
   .openapi(commandRoute('set_next_action'), async (c) => c.json(await change(c, 'set_next_action', c.req.valid('json')), 200))
   .openapi(commandRoute('set_priority'), async (c) => c.json(await change(c, 'set_priority', c.req.valid('json')), 200))
@@ -1990,6 +2232,15 @@ const routes = app
   .openapi(commandRoute('remove_attachment'), async (c) =>
     c.json(await change(c, 'remove_attachment', c.req.valid('json')), 200),
   )
+  // Only *Stop using as thumbnail* comes this way: a pick carries the device's
+  // small copy and is written by the thumbnail upload route below, so an id
+  // posted here would name a picture with nothing to draw.
+  .openapi(commandRoute('set_thumbnail'), async (c) => {
+    const cmd = c.req.valid('json');
+    if (cmd.attachmentId !== null) throw new RefusedByAccountError('A thumbnail is picked by sending its small copy.');
+    return c.json(await change(c, 'set_thumbnail', cmd), 200);
+  }
+  )
   .openapi(commandRoute('set_duplicate_settled'), async (c) =>
     c.json(await change(c, 'set_duplicate_settled', c.req.valid('json')), 200),
   )
@@ -1998,6 +2249,9 @@ const routes = app
   )
   .openapi(commandRoute('set_follow_up_days'), async (c) =>
     c.json(await change(c, 'set_follow_up_days', c.req.valid('json')), 200),
+  )
+  .openapi(commandRoute('set_reply_days'), async (c) =>
+    c.json(await change(c, 'set_reply_days', c.req.valid('json')), 200),
   )
   /**
    * The account's Email to Cockpit address ("Get an Email to Cockpit address,
@@ -2163,6 +2417,69 @@ const routes = app
     const cmd = { ...parsedCommand.data, size: object.size };
 
     return c.json(await account.applyChange('add_attachment', cmd), 201);
+  })
+  // --- an Item's thumbnail ("Item form: there is no way to mark which image
+  // stands for an Item", issue 1863): the small copy the device made of one of
+  // its image attachments, stored beside the original and recorded by
+  // `set_thumbnail`. Outside the OpenAPI/JSON contract for the reason the
+  // attachment upload above is.
+  .post('/v1/items/:itemId/attachments/:attachmentId/thumbnail', async (c) => {
+    const itemId = c.req.param('itemId');
+    const attachmentId = c.req.param('attachmentId');
+
+    // Refused from the headers alone, before anything reads the body.
+    const contentType = thumbnailCopyTypeSchema.safeParse(c.req.header('content-type'));
+    if (!contentType.success) return c.json({ error: 'a thumbnail is a PNG, JPEG or WebP picture' }, 400);
+    const declaredSize = Number(c.req.header('content-length'));
+    if (!Number.isInteger(declaredSize) || declaredSize <= 0 || declaredSize > MAX_THUMBNAIL_SIZE) {
+      return c.json({ error: `a thumbnail may be at most ${MAX_THUMBNAIL_SIZE} bytes` }, 413);
+    }
+    const parsedCommand = setThumbnailSchema.safeParse({
+      commandId: c.req.header('x-command-id'),
+      issuedAt: c.req.header('x-issued-at'),
+      workspaceId: c.req.header('x-workspace-id'),
+      itemId,
+      attachmentId,
+    });
+    if (!parsedCommand.success) {
+      return c.json({ error: 'validation failed', issues: parsedCommand.error.issues }, 400);
+    }
+
+    const accountName = c.get('visitor').accountName;
+    const account = await openAccount(c.env, accountName);
+    // One of this Item's own pictures, asked of this account's own rows: an
+    // id that is another account's, another Item's or gone is the same 404.
+    const attachment = await account.attachmentForDownload(attachmentId);
+    if (!attachment || attachment.itemId !== itemId) {
+      return c.json({ error: `attachment ${attachmentId} not found` }, 404);
+    }
+    if (!canBeThumbnail(attachment.contentType)) {
+      return c.json({ error: 'Only a picture can be the thumbnail.' }, 400);
+    }
+
+    // The bytes themselves are counted, since a header is only a claim, and
+    // this is checked before R2 is touched.
+    const copy = await c.req.arrayBuffer();
+    if (copy.byteLength === 0 || copy.byteLength > MAX_THUMBNAIL_SIZE) {
+      return c.json({ error: `a thumbnail may be at most ${MAX_THUMBNAIL_SIZE} bytes` }, 413);
+    }
+    await c.env.ATTACHMENTS.put(thumbnailR2Key(attachment.r2Key), copy, {
+      httpMetadata: { contentType: contentType.data },
+    });
+    return c.json(await account.applyChange('set_thumbnail', parsedCommand.data), 200);
+  })
+  .get('/v1/attachments/:attachmentId/thumbnail', async (c) => {
+    const attachmentId = c.req.param('attachmentId');
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    const attachment = await account.attachmentForDownload(attachmentId);
+    const object = attachment && (await c.env.ATTACHMENTS.get(thumbnailR2Key(attachment.r2Key)));
+    // The stored type or nothing: a copy is only ever one of the three the upload accepts.
+    const type = thumbnailCopyTypeSchema.safeParse(object?.httpMetadata?.contentType);
+    if (!object || !type.success) return c.json({ error: `attachment ${attachmentId} has no thumbnail` }, 404);
+    return new Response(object.body as unknown as ReadableStream, {
+      status: 200,
+      headers: { 'Content-Type': type.data, 'X-Content-Type-Options': 'nosniff' },
+    });
   })
   .get('/v1/attachments/:attachmentId', async (c) => {
     const attachmentId = c.req.param('attachmentId');

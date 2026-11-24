@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, createEvent, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
+  ChildRow,
   Dashboard,
   Filing,
   FilterGroup,
@@ -14,10 +15,13 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import { CommandRefused } from '../../../src/api/client';
+import { KeptOnTheWhiteboard } from '../../../src/whiteboardQuestion';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingASinglePick } from '../../../src/selection';
 import { ItemList } from '../../../src/components/ItemList';
+import { loadNestingDrag } from '../../../src/components/useNestingDrop';
+import { foldEveryParent } from '../../../src/unfoldedParents';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { settleTheShowRequest, useShowRequest } from '../../../src/showItem';
 
@@ -32,8 +36,12 @@ import { settleTheShowRequest, useShowRequest } from '../../../src/showItem';
 const held = vi.hoisted(() => ({
   items: [] as Item[],
   filings: [] as Filing[],
+  /** Which Item holds which (issue 1825). */
+  children: [] as ChildRow[],
   dashboards: [] as Dashboard[],
   panels: [] as Panel[],
+  /** The Workspace's stage lists (issue 1895). */
+  stageLists: [] as { id: string; stages: { id: string; name: string; deleted: boolean }[] }[],
   duplicates: [] as PossibleDuplicate[],
   /** Every workspace of the account, which the picker offers as Inboxes. */
   workspaces: [] as Workspace[],
@@ -120,8 +128,10 @@ vi.mock('../../../src/api/queries', async () => {
       series: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: held.duplicates,
       filings: held.filings,
+      children: held.children,
       generatedAt: '2026-08-31T09:00:00.000Z',
     }),
     snapshotQuery: (workspaceId: string) => ({
@@ -146,8 +156,11 @@ vi.mock('../../../src/api/queries', async () => {
         series: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
+    replyDays: 1,
     duplicates: held.duplicates,
         filings: held.filings,
+        children: held.children,
+        stageLists: held.stageLists,
         agentRuns: [],
         generatedAt: '2026-08-31T09:00:00.000Z',
       } as WorkspaceSnapshot),
@@ -178,6 +191,8 @@ function anItem(id: string, title: string): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -204,7 +219,7 @@ const RESEARCH: Dashboard = {
 };
 
 function aPanel(id: string, dashboardId: string, name: string): Panel {
-  return { id, tenantId: 'tenant', dashboardId, name, kind: 'items' as const, format: 'plain' as const, body: '', readOnly: false, neverPropose: false, filter: null, sort: null, columns: null };
+  return { id, tenantId: 'tenant', dashboardId, name, kind: 'items' as const, neverPropose: false, filter: null, sort: null, columns: null };
 }
 
 function aWorkspace(id: string, name: string): Workspace {
@@ -253,7 +268,7 @@ function theListBox(): HTMLElement {
  * and does not carry a pointer position through a drop event, so which gap a
  * position picks out is tests/unit/dropAt.test.ts's rule and the browser walk's.
  */
-async function dropOnto(itemId: string, clientY = 1) {
+async function dropOnto(itemId: string, clientY = 1, keys: { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean } = {}) {
   await act(async () => {});
   await act(async () => {});
   const dataTransfer = {
@@ -263,7 +278,10 @@ async function dropOnto(itemId: string, clientY = 1) {
     dropEffect: '',
   };
   fireEvent.dragOver(theListBox(), { dataTransfer, clientY });
-  fireEvent.drop(theListBox(), { dataTransfer, clientY });
+  // jsdom carries no key through a drag event, so each is put on the event itself, as `drag` does for a drop onto a row.
+  const letGo = createEvent.drop(theListBox(), { dataTransfer, clientY });
+  for (const [key, value] of Object.entries(keys)) Object.defineProperty(letGo, key, { value });
+  fireEvent(theListBox(), letGo);
 }
 
 /** The cache the list reads the snapshot from, so a test can say what the re-read after a change finds. */
@@ -278,7 +296,9 @@ async function showList({
   groups = undefined as FilterGroup[] | undefined,
   groupByProposal = false,
   columns = null as PanelColumns | null,
+  onTakeOffTheWhiteboard = undefined as (() => void) | undefined,
 }: {
+  onTakeOffTheWhiteboard?: (() => void) | undefined;
   columns?: PanelColumns | null;
   groupByProposal?: boolean;
   items?: Item[];
@@ -303,6 +323,7 @@ async function showList({
           groups={groups}
           groupByProposal={groupByProposal}
           columns={columns}
+          onTakeOffTheWhiteboard={onTakeOffTheWhiteboard}
           emptyMessage="Nothing to deal with."
         />
       </UndoWhatJustHappened>
@@ -369,6 +390,9 @@ function offered(dialog: HTMLElement): string[] {
 beforeEach(() => {
   held.items = [BART];
   held.filings = [];
+  held.stageLists = [];
+  held.children = [];
+  foldEveryParent();
   held.dashboards = [TODAY, RESEARCH];
   held.panels = [
     aPanel('p-falcon', TODAY.id, 'Falcon'),
@@ -419,8 +443,8 @@ describe('Panels', () => {
     });
 
     /**
-     * Neither a panel of text nor one that gathers what it shows draws what is
-     * filed onto it, so an item filed onto either would leave the Inbox and be
+     * A panel that gathers what it shows draws nothing filed onto it, so an
+     * item filed onto one would leave the Inbox and be
      * on no screen at all. Offered nowhere here, including in the
      * recently-filed-into list above the tree - which is the same rule, and
      * would be a second place to forget it.
@@ -430,7 +454,6 @@ describe('Panels', () => {
      * scoping is presentation rather than protection.
      */
     it.each([
-      { situation: 'a panel of text', kind: 'text' as const },
       { situation: 'one that gathers what it shows', kind: 'filter' as const },
     ])('offers no $situation, in the tree or among the recent ones', async ({ kind }) => {
       held.panels = [
@@ -754,9 +777,6 @@ describe('Panels', () => {
           dashboardId: TODAY.id,
           name: 'Needs filing',
           kind: 'filter' as const,
-          format: 'plain' as const,
-          body: '',
-          readOnly: false,
           neverPropose: false,
           filter: { sets: [[[{ field: 'panel' as const, values: ['p-falcon'] }]]], groupBy: 'none' as const },
           sort: null,
@@ -777,9 +797,6 @@ describe('Panels', () => {
         dashboardId: TODAY.id,
         name: 'Needs filing',
         kind: 'filter' as const,
-        format: 'plain' as const,
-        body: '',
-        readOnly: false,
         neverPropose: false,
         filter: { sets: [[[{ field: 'panel' as const, values: ['p-falcon'] }]]], groupBy: 'none' as const },
         sort: null,
@@ -792,6 +809,24 @@ describe('Panels', () => {
 
       expect(screen.getByText('also in Falcon')).toBeInTheDocument();
       expect(screen.queryByText(/Needs filing/)).toBeNull();
+    });
+
+    /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
+    it('a row on a Filter panel offers the stages of the Panel its Item is filed on', async () => {
+      held.panels = [
+        { ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'list-jobs' },
+        { ...aPanel('p-gather', TODAY.id, 'Needs filing'), kind: 'filter' as const },
+      ];
+      held.stageLists = [{ id: 'list-jobs', stages: [{ id: 'stage-interview', name: 'Interview', deleted: false }] }];
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ panelId: 'p-gather', gathered: true });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+
+      expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitemradio', { name: 'In progress' })).toBeNull();
     });
 
     it('has nothing to say for an Inbox row, which is on no Panel and matches no Filter', async () => {
@@ -1024,21 +1059,38 @@ describe('Panels', () => {
 
       const headings = screen.getAllByRole('heading', { level: 4 });
       expect(headings).toHaveLength(2);
-      const columnsOf = (heading: HTMLElement) => heading.parentElement!.querySelector('ul') as HTMLElement;
-      for (const heading of headings) {
-        expect(heading.closest('ul[style*="grid"]')).toBeNull();
-        expect(columnsOf(heading).style.gridTemplateColumns).toBe(
-          'repeat(auto-fill, minmax(min(100%, 480px), 1fr))',
-        );
-      }
+      const underHeading = (heading: HTMLElement) =>
+        [...heading.parentElement!.querySelectorAll<HTMLElement>('li[data-item-row]')].map((one) => one.dataset.itemId);
+      for (const heading of headings) expect(heading.closest('div[style*="flex"]')).toBeNull();
       // Which heading a row sits under is structure, not layout.
-      expect(within(columnsOf(headings[0]!)).getAllByRole('listitem').map((one) => one.dataset.itemId)).toEqual([
-        BART.id,
-        LISA.id,
-      ]);
-      expect(within(columnsOf(headings[1]!)).getAllByRole('listitem').map((one) => one.dataset.itemId)).toEqual([
-        MAGGIE.id,
-      ]);
+      expect(underHeading(headings[0]!)).toEqual([BART.id, LISA.id]);
+      expect(underHeading(headings[1]!)).toEqual([MAGGIE.id]);
+    });
+
+    it('stacks the rows under each heading per column, dealt by position within the group', async () => {
+      const SIX = ['one', 'two', 'three'].map((title, at) => anItem(`11111111-1111-7111-8111-00000000009${at}`, title));
+      held.items = SIX;
+      held.filings = SIX.map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+
+      try {
+        await showList({
+          items: SIX,
+          panelId: FILTER_ID,
+          gathered: true,
+          columns: 'medium',
+          groups: [under('Falcon', 'p-falcon', SIX)],
+        });
+
+        const heading = screen.getByRole('heading', { level: 4 });
+        const stacks = [...heading.parentElement!.querySelectorAll<HTMLElement>('div[style*="flex"] > ul')];
+        expect(stacks.map((stack) => [...stack.querySelectorAll<HTMLElement>('li[data-item-row]')].map((one) => one.dataset.itemId))).toEqual([
+          [SIX[0]!.id, SIX[2]!.id],
+          [SIX[1]!.id],
+        ]);
+      } finally {
+        width.mockRestore();
+      }
     });
 
     it('draws no columns on a list that was not set to them', async () => {
@@ -1046,7 +1098,7 @@ describe('Panels', () => {
 
       await showList({ panelId: FILTER_ID, gathered: true, groups: [under('Falcon', 'p-falcon', [BART])] });
 
-      expect(document.querySelector('ul[style*="grid"]')).toBeNull();
+      expect(document.querySelector('div[style*="flex"] > ul')).toBeNull();
     });
   });
 
@@ -1075,8 +1127,8 @@ describe('Panels', () => {
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
-      expect(screen.getByRole('status')).toHaveTextContent('“Reply to Bart” moved to Falcon');
-      await user.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” moved to Falcon');
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1103,7 +1155,7 @@ describe('Panels', () => {
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
-      await user.click(screen.getByRole('button', { name: 'Undo' }));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       // The first as a move, which takes it off Falcon; the second as an add,
       // which leaves the first alone.
@@ -1133,7 +1185,7 @@ describe('Panels', () => {
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
-      await user.click(screen.getByRole('button', { name: 'Undo' }));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1449,6 +1501,25 @@ describe('Panels', () => {
     });
 
     it.each([
+      { key: 'Shift', keys: { shiftKey: true }, sends: 'move_item_to_panel' },
+      { key: 'Ctrl', keys: { ctrlKey: true }, sends: 'add_item_to_panel' },
+      { key: 'Option', keys: { altKey: true }, sends: 'add_item_to_panel' },
+    ])('answers without asking when $key is held: sends $sends', async ({ keys, sends }) => {
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await dropOnto(BART.id, 1, keys);
+
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(held.mutate).toHaveBeenCalledTimes(1);
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: sends,
+          payload: expect.objectContaining({ itemId: BART.id, panelId: 'p-falcon' }),
+        }),
+      );
+    });
+
+    it.each([
       { answer: 'Move it here', sends: 'move_item_to_panel' },
       { answer: 'Add it here as well', sends: 'add_item_to_panel' },
     ])('sends $sends when the answer is “$answer”', async ({ answer, sends }) => {
@@ -1742,6 +1813,29 @@ describe('Panels', () => {
       await user.click(screen.getByRole('button', { name: 'Undo' }));
 
       expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: undoes }));
+    });
+  });
+});
+
+describe('Whiteboard', () => {
+  describe('a card’s menu is its row’s, with Take off the whiteboard added', () => {
+    it('offers it where the list is a card’s menu, and sends nothing until it is chosen', async () => {
+      const takenOff = vi.fn();
+      const user = await showList({ items: [BART], gathered: true, openDashboardId: TODAY.id, onTakeOffTheWhiteboard: takenOff });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      expect(takenOff).not.toHaveBeenCalled();
+      await user.click(await screen.findByRole('menuitem', { name: 'Take off the whiteboard' }));
+      expect(takenOff).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers it on no ordinary row', async () => {
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await screen.findByRole('menuitem', { name: 'Combine with…' });
+      expect(screen.queryByRole('menuitem', { name: 'Take off the whiteboard' })).toBeNull();
     });
   });
 });
@@ -3708,17 +3802,18 @@ describe('Triage', () => {
       );
     });
 
-    it('files every Item of the group at the press, before the server has answered the first', async () => {
+    it('files every Item of the group without waiting for the server to answer the first', async () => {
       const items = group();
       held.items = items;
       const filing = Promise.withResolvers<void>();
       held.send = vi.fn(() => filing.promise);
       const user = await showInbox(items);
 
-      await user.click(screen.getByRole('button', { name: 'File all' }));
+      await user.click(await screen.findByRole('button', { name: 'File all' }));
 
-      expect(held.send).toHaveBeenCalledTimes(3);
-      expect(screen.getByRole('status')).toHaveTextContent('3 items moved to Falcon');
+      // Drawn after the chunk that files them has loaded, so wait for the three.
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(3));
+      expect(await screen.findByRole('status')).toHaveTextContent('3 items moved to Falcon');
       expect(barOffers()).toContain('Undo');
       filing.resolve();
     });
@@ -3957,15 +4052,26 @@ describe('Triage', () => {
       // Another Dashboard's Panel, which a move from this Dashboard leaves alone.
       const ON_READING = { panelId: 'p-reading', itemId: CHASE.id, position: 0 };
 
-      async function droppedOnFalcon() {
+      async function droppedOnFalcon(keys: Parameters<typeof dropOnto>[2] = {}) {
         held.items = THREE;
         held.filings = [ON_ANNA, ON_READING];
         sendThatFiles();
         const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
         carry(BART, THREE);
-        await dropOnto(BART.id);
+        await dropOnto(BART.id, 1, keys);
         return user;
       }
+
+      it.each([
+        { key: 'Shift', keys: { shiftKey: true }, sends: ['move_item_to_panel', 'move_item_to_panel', 'add_item_to_panel'] },
+        { key: 'Ctrl', keys: { ctrlKey: true }, sends: Array(3).fill('add_item_to_panel') as string[] },
+      ])('answers for all of them without asking when $key is held', async ({ keys, sends }) => {
+        await droppedOnFalcon(keys);
+
+        await waitFor(() => expect(held.send).toHaveBeenCalledTimes(3));
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        expect(sentCalls().map(([name]) => name)).toEqual(sends);
+      });
 
       it('asks one question naming how many and where, and files nothing yet', async () => {
         await droppedOnFalcon();
@@ -4162,6 +4268,1194 @@ describe('Triage', () => {
 
       expect(await screen.findByText('2 items moved to Falcon')).toBeVisible();
       expect(nowOn('p-falcon')).toEqual([BART.id, CHASE.id]);
+    });
+  });
+});
+
+describe('Panels', () => {
+  /**
+   * "Brainstorming: an Item can't hold other Items" (issue 1825): the POC's
+   * child rows. Which children the snapshot carries, and the counts, are
+   * proved against a real store (apps/api/tests/integration/http/item-children.test.ts);
+   * dragging a child row to another Panel only exists in a browser
+   * (tests/e2e/filing.test.ts).
+   */
+  describe('in a Panel, a parent shows once as an expander row with its children as full rows under it', () => {
+    const CHAPTER: Item = { ...anItem('11111111-1111-7111-8111-000000000020', 'Chapter 3'), childrenCount: 3, childrenDone: 2 };
+    const STORM = anItem('11111111-1111-7111-8111-000000000021', 'Storm scene');
+    const FERRY = anItem('11111111-1111-7111-8111-000000000022', 'Ferry scene');
+
+    beforeEach(() => {
+      held.items = [CHAPTER, STORM, FERRY];
+      held.filings = [{ panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 }];
+      held.children = [
+        { parentId: CHAPTER.id, childId: FERRY.id, position: 1 },
+        { parentId: CHAPTER.id, childId: STORM.id, position: 0 },
+      ];
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const onAPanel = () => showList({ items: [CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+    const childRows = () => document.querySelector(`[data-child-rows="${CHAPTER.id}"]`) as HTMLElement | null;
+
+    it('says how many it holds and how many are done, and shows none of them until unfolded', async () => {
+      await onAPanel();
+
+      expect(screen.getByText('Chapter 3')).toBeInTheDocument();
+      expect(screen.getByText('· 2 of 3 done')).toBeInTheDocument();
+      expect(screen.queryByText('Storm scene')).not.toBeInTheDocument();
+    });
+
+    it('shows the children in its order on unfolding, hides them on folding, and never picks the row', async () => {
+      const user = await onAPanel();
+
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      expect(within(childRows()!).getAllByText(/scene$/).map((title) => title.textContent)).toEqual(['Storm scene', 'Ferry scene']);
+
+      await user.click(screen.getByRole('button', { name: 'Fold Chapter 3' }));
+      expect(childRows()).toBeNull();
+      expect(pickedNow(dashboardScope(TODAY.id)).size).toBe(0);
+    });
+
+    it('in columns, draws the children in the parent’s own column and the next Item in the other, in reading order after the parent', async () => {
+      const NEXT = anItem('11111111-1111-7111-8111-000000000023', 'Next cell');
+      const THIRD = anItem('11111111-1111-7111-8111-000000000024', 'Third cell');
+      held.items = [CHAPTER, STORM, FERRY, NEXT, THIRD];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 },
+        { panelId: 'p-falcon', itemId: NEXT.id, position: 1 },
+        { panelId: 'p-falcon', itemId: THIRD.id, position: 2 },
+      ];
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+
+      try {
+        const user = await showList({ items: [CHAPTER, NEXT, THIRD], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+        await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+        await screen.findByText('Storm scene');
+
+        // Two columns, each its own stack: the parent and the third Item on the left, the second Item on the right.
+        const stacks = [...document.querySelectorAll<HTMLElement>('div[style*="flex"] > ul')];
+        expect(stacks).toHaveLength(2);
+        expect(stacks.map((stack) => [...stack.querySelectorAll<HTMLElement>('li[data-item-row]')].map((row) => row.dataset.itemId))).toEqual([
+          [CHAPTER.id, STORM.id, FERRY.id, THIRD.id],
+          [NEXT.id],
+        ]);
+        // The children are in the parent's stack, so no other column grows with them.
+        expect(stacks[0]!.contains(childRows())).toBe(true);
+        expect(stacks[1]!.contains(childRows())).toBe(false);
+      } finally {
+        width.mockRestore();
+      }
+    });
+
+    it('in columns, a shift-click spans the Items in reading order, not down a column', async () => {
+      const ITEMS = ['one', 'two', 'three', 'four', 'five'].map((title, at) => anItem(`11111111-1111-7111-8111-0000000000a${at}`, title));
+      held.items = ITEMS;
+      held.filings = ITEMS.map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+
+      try {
+        const user = await showList({ items: ITEMS, openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+        await tick(user, ITEMS[0]!);
+        await tick(user, ITEMS[3]!, true);
+
+        // Drawn as 1, 3, 5 / 2, 4, the span from 1 to 4 is still 1, 2, 3 and 4.
+        expect(ITEMS.map((item) => isPicked(item))).toEqual([true, true, true, true, false]);
+      } finally {
+        width.mockRestore();
+      }
+    });
+
+    it('in columns, draws one list when the width holds one column', async () => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(375);
+
+      try {
+        await showList({ items: [CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' });
+
+        expect(document.querySelector('div[style*="flex"] > ul')).toBeNull();
+      } finally {
+        width.mockRestore();
+      }
+    });
+
+    it('acts on the child from a child row’s menu', async () => {
+      const user = await onAPanel();
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      const storm = within(childRows()!).getByText('Storm scene').closest('li')!;
+      await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Take out of Chapter 3' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        // On a Panel it is filed right under the parent and out of it, in one change ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877).
+        expect.objectContaining({
+          name: 'move_item_to_panel',
+          payload: expect.objectContaining({ itemId: STORM.id, panelId: 'p-falcon', fromParentIds: [CHAPTER.id] }),
+        }),
+      );
+    });
+
+    it.each([
+      { situation: 'one that is off turns it on', keepsStory: false, sets: true },
+      { situation: 'one that is on turns it off', keepsStory: true, sets: false },
+    ])('Keep its story up to date, on a parent’s row menu, $situation', async ({ keepsStory, sets }) => {
+      held.items = [{ ...CHAPTER, keepsStory }, STORM, FERRY];
+      const user = await showList({ items: [{ ...CHAPTER, keepsStory }], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await user.click(within(screen.getByText('Chapter 3').closest('li')!).getByRole('button', { name: 'Item actions' }));
+      const entry = await screen.findByRole('menuitem', { name: `Keep its story up to date, ${keepsStory ? 'on' : 'off'}` });
+      await user.click(entry);
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'set_keeps_story', payload: expect.objectContaining({ itemId: CHAPTER.id, keepsStory: sets }) }),
+      );
+    });
+
+    it('Rewrite from its children is on a parent’s menu and on no other row’s', async () => {
+      const user = await onAPanel();
+
+      await user.click(within(screen.getByText('Chapter 3').closest('li')!).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Rewrite from its children' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'rewrite_story', payload: expect.objectContaining({ itemId: CHAPTER.id }) }),
+      );
+    });
+
+    it.each([
+      { situation: 'a row that never held anything', row: STORM },
+      { situation: 'a parent that lost its last child, its setting still on', row: { ...STORM, keepsStory: true, childrenCount: 0 } },
+    ])('offers neither on $situation', async ({ row }) => {
+      held.items = [row];
+      held.filings = [{ panelId: 'p-falcon', itemId: STORM.id, position: 0 }];
+      const user = await showList({ items: [row], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await user.click(within(screen.getByText('Storm scene').closest('li')!).getByRole('button', { name: 'Item actions' }));
+      await screen.findByRole('menuitem', { name: 'Open' });
+
+      expect(screen.queryByRole('menuitem', { name: 'Rewrite from its children' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: /Keep its story up to date/ })).toBeNull();
+    });
+
+    /** Storm moved to the Inbox from its row under Chapter 3, unfolded on the Panel. */
+    async function moveStormToTheInbox() {
+      const user = await onAPanel();
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
+      await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Inbox/ }));
+      await waitFor(() => expect(held.mutate).toHaveBeenCalled());
+      // Anything sent behind the move's answer has been sent by now.
+      await act(() => import('../../../src/puttingBack'));
+      return user;
+    }
+
+    it('moves a child to the Inbox with the one move, which takes it out of the Item holding it, and nothing after it', async () => {
+      await moveStormToTheInbox();
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ itemId: STORM.id, panelId: null }) }),
+      );
+      // A change sent behind it could undo one made in between, such as putting it inside Chapter 3 again.
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('puts a child moved to the Inbox back inside the Item holding it where it was, with Undo', async () => {
+      // Taken out by the move, as the server does, so the order Undo sends is built from what the parent holds by then.
+      held.mutate = vi.fn((args: unknown) => {
+        const { payload } = args as { payload: { itemId: string } };
+        held.children = held.children.filter((row) => row.childId !== payload.itemId);
+      });
+      const user = await moveStormToTheInbox();
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+      await waitFor(() =>
+        expect(held.send).toHaveBeenCalledWith(
+          expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [STORM.id], order: [STORM.id, FERRY.id] }) }),
+        ),
+      );
+      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'add_children' }));
+    });
+
+    it('offers no Undo when a child’s move to the Inbox is kept at “Take it off there too?”', async () => {
+      // As Cancel answers: the move changed nothing, so there is nothing to put back.
+      held.refuses = new KeptOnTheWhiteboard();
+      await moveStormToTheInbox();
+
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('combines child rows under a new parent naming no Panel when the first is filed on none', async () => {
+      const user = await onAPanel();
+      // Found rather than got: the unfolder is a lazy chunk, so a sync query races its load (issue 1851).
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
+      await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(within(dialog).getByRole('list', { name: 'Items to combine with' })).getByRole('button', { name: 'Ferry scene' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'combine_under_new_parent',
+          payload: expect.objectContaining({ childIds: [STORM.id, FERRY.id], panelId: null, dashboardId: null }),
+        }),
+      );
+    });
+
+    it('carries a child row picked in the Inbox in the Inbox’s bar', async () => {
+      held.filings = [];
+      const user = await showList({ items: [CHAPTER, BART] });
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      await tick(user, STORM);
+      await tick(user, BART);
+
+      expect(screen.getByText('2 selected')).toBeInTheDocument();
+    });
+
+    it('moves picked children to the Inbox with one move each, and nothing after them', async () => {
+      held.filings = [];
+      const user = await showList({ items: [CHAPTER, BART] });
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      await tick(user, STORM);
+      await tick(user, BART);
+      await fileWhatIsPicked(user, /^Inbox/);
+      await waitFor(() => expect(filingsSent()).toHaveLength(2));
+      await act(() => Promise.resolve());
+
+      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child' }));
+    });
+
+    it.each([
+      { situation: 'at a phone’s width', desk: false },
+      { situation: 'at a desk’s width', desk: true },
+    ])('indents the children under the parent $situation', async ({ desk }) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: desk && query.includes('min-width'),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      const user = await onAPanel();
+
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+
+      const parentRow = screen.getByText('Chapter 3').closest('li')!;
+      expect(parentRow.nextElementSibling).toBe(childRows());
+      expect(childRows()!.className).toContain('pl-5');
+      expect(within(childRows()!).getByText('Storm scene')).toBeInTheDocument();
+    });
+  });
+
+  describe('Add as child of… puts the chosen Items inside the Item picked, with Undo', () => {
+    const CHAPTER = anItem('11111111-1111-7111-8111-000000000030', 'Chapter 3');
+
+    it('offers the other open Items and sends what was picked', async () => {
+      held.items = [BART, CHAPTER];
+      const user = await showList({ items: [BART, CHAPTER] });
+
+      const bart = screen.getByText('Reply to Bart').closest('li')!;
+      await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).queryByRole('button', { name: 'Reply to Bart' })).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id], order: [BART.id], leaves: [] }) }),
+      );
+      expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” added to Chapter 3');
+    });
+
+    it('puts every picked row inside it from the selection’s Edit menu', async () => {
+      held.items = [BART, LISA, CHAPTER];
+      const user = await showList({ items: [BART, LISA, CHAPTER] });
+      await tick(user, BART);
+      await tick(user, LISA);
+
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id, LISA.id], order: [BART.id, LISA.id] }) }),
+      );
+    });
+
+    it('moves a row off its Panel when put inside the Item picked, and Undo files it back there and takes it out, in one change', async () => {
+      held.items = [BART, CHAPTER];
+      held.dashboards = [TODAY];
+      held.panels = [aPanel('p-falcon', TODAY.id, 'Falcon')];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: BART.id, position: 0 },
+        { panelId: 'p-falcon', itemId: CHAPTER.id, position: 1 },
+      ];
+      const user = await showList({ items: [BART, CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      const bart = screen.getByText('Reply to Bart').closest('li')!;
+      await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'put_inside',
+          payload: expect.objectContaining({
+            parentId: CHAPTER.id,
+            childIds: [BART.id],
+            order: [BART.id],
+            leaves: [{ itemId: BART.id, panelId: 'p-falcon' }],
+          }),
+        }),
+      );
+      held.send.mockClear();
+      await user.click(within(await screen.findByRole('status')).getByRole('button', { name: 'Undo' }));
+
+      // One change: back on the Panel and out of the new parent (issue 1859).
+      await waitFor(() => expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name)).toEqual(['move_item_to_panel']));
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'move_item_to_panel',
+          payload: expect.objectContaining({ itemId: BART.id, panelId: 'p-falcon', fromParentIds: [CHAPTER.id] }),
+        }),
+      );
+    });
+
+
+    it('offers no Item waiting in every Inbox, which belongs to no Workspace to hold anything in', async () => {
+      const waiting = { ...anItem('11111111-1111-7111-8111-000000000031', 'Somewhere'), workspaceDecided: false };
+      held.items = [BART, CHAPTER, waiting];
+      const user = await showList({ items: [BART, CHAPTER, waiting] });
+
+      const bart = screen.getByText('Reply to Bart').closest('li')!;
+      await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+
+      expect(within(dialog).getByRole('button', { name: 'Chapter 3' })).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Somewhere' })).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe('Triage', () => {
+  /**
+   * "Brainstorming: related loose notes can't be brought together" (issue
+   * 1826): the dialog and the change it sends. What a Merge and its Undo do to
+   * the rows is proved against a real store
+   * (apps/api/tests/integration/http/combine.test.ts); picking several rows
+   * with the pointer only exists in a browser (tests/e2e/combine.test.ts).
+   */
+  describe('Combine offers the three actions, greys Merge with its reason, and sends one change', () => {
+    const CHAPTER = anItem('11111111-1111-7111-8111-000000000040', 'Chapter 3');
+    const FROM_MAIL: Item = { ...anItem('11111111-1111-7111-8111-000000000041', 'Mail from Anna'), source: 'gmail' };
+
+    /** The Dashboard open is the one in the address bar: the Inbox's own list names none. */
+    beforeEach(() => window.history.pushState({}, '', `/w/ws-work/d/${TODAY.id}`));
+    afterEach(() => window.history.pushState({}, '', '/'));
+
+    /** Two rows picked, Combine… chosen from the Edit menu, and the dialog it opens. */
+    /** `span` picks the first and shift-clicks the last, for a run of picks too long to click one by one. */
+    async function combining(items: Item[], picks: Item[] = items.slice(0, 2), span = false) {
+      held.items = items;
+      const user = await showList({ items, openDashboardId: TODAY.id });
+      if (span) {
+        await tick(user, picks[0]!);
+        await tick(user, picks.at(-1)!, true);
+      } else for (const item of picks) await tick(user, item);
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Combine…' }));
+      return { user, dialog: await screen.findByRole('dialog') };
+    }
+
+    it('names the Items and the three actions as cards that fill a phone’s width', async () => {
+      const { dialog } = await combining([BART, LISA]);
+
+      expect(within(dialog).getByText('Combine 2 Items')).toBeInTheDocument();
+      expect(within(dialog).getAllByRole('radio').map((card) => card.closest('label')!.textContent)).toEqual([
+        'Merge into one new ItemThe originals are replaced by one new Item.',
+        'Combine under a new parentThey move out of where they are. A new Item holds them.',
+        'Combine under an existing parentThey move out of where they are. An Item you pick holds them.',
+      ]);
+      expect(within(dialog).getByRole('radio', { name: /Combine under a new parent/ })).toBeChecked();
+      expect(dialog.className).toContain('w-[min(34rem,calc(100vw-2rem))]');
+      expect(within(dialog).getByLabelText('Anything to add?')).toBeInTheDocument();
+    });
+
+    it('merges them into one new Item, stitched from the parts and your words, and offers Undo', async () => {
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('radio', { name: /Merge into one new Item/ }));
+      await user.type(within(dialog).getByLabelText('Anything to add?'), 'the crossing');
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      const sent = held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
+      expect(sent).toEqual([
+        expect.objectContaining({
+          name: 'merge_items',
+          payload: expect.objectContaining({
+            originalIds: [BART.id, LISA.id],
+            title: 'Combined: Reply to Bart +1',
+            description: 'the crossing\n\nReply to Bart\n\nReply to Lisa',
+          }),
+        }),
+      ]);
+      const status = await screen.findByRole('status');
+      expect(status).toHaveTextContent('Merged 2 Items into “Combined: Reply to Bart +1”');
+      await user.click(within(status).getByRole('button', { name: 'Undo' }));
+      expect(held.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          name: 'unmerge_items',
+          payload: expect.objectContaining({ itemId: (sent[0]!.payload as { itemId: string }).itemId, originalIds: [BART.id, LISA.id] }),
+        }),
+      );
+    });
+
+    it('combines them under a new parent that stays in the Inbox when they came from the Inbox, making no Panel', async () => {
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'combine_under_new_parent',
+          payload: expect.objectContaining({ childIds: [BART.id, LISA.id], panelId: null, dashboardId: null }),
+        }),
+      );
+    });
+
+    it('sends the opened whiteboard Panel with the new parent, so its card is drawn where the first card is', async () => {
+      held.dashboards = [TODAY];
+      held.panels = [aPanel('p-falcon', TODAY.id, 'Falcon')];
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      window.history.pushState({}, '', `/w/ws-work/d/${TODAY.id}/whiteboard/p-plan`);
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'combine_under_new_parent',
+          payload: expect.objectContaining({ onBoard: { panelId: 'p-plan', cardId: expect.any(String) } }),
+        }),
+      );
+    });
+
+    it('sends no whiteboard from a Dashboard with none opened', async () => {
+      held.dashboards = [TODAY];
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      const sent = held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
+      expect(sent.find((one) => one.name === 'combine_under_new_parent')?.payload).not.toHaveProperty('onBoard');
+    });
+
+    it('combines them under a new parent filed on the Panel the first one is filed on', async () => {
+      held.dashboards = [TODAY];
+      held.panels = [aPanel('p-falcon', TODAY.id, 'Falcon')];
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'combine_under_new_parent',
+          payload: expect.objectContaining({ childIds: [BART.id, LISA.id], panelId: 'p-falcon', dashboardId: null }),
+        }),
+      );
+    });
+
+    it('puts them under the existing parent picked, and only once one is', async () => {
+      const { user, dialog } = await combining([BART, LISA, CHAPTER]);
+
+      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
+      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id, LISA.id], order: [BART.id, LISA.id] }) }),
+      );
+    });
+
+    it('greys Merge, naming the Item and its source, when one comes from a source', async () => {
+      const { user, dialog } = await combining([BART, FROM_MAIL]);
+
+      expect(within(dialog).getByRole('radio', { name: /Merge into one new Item/ })).toBeDisabled();
+      expect(within(dialog).getByText(/Can't merge: Mail from Anna finishes from/)).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'combine_under_new_parent' }));
+    });
+
+    it('has every Workspace re-read when the Items combined were in no Workspace yet', async () => {
+      const waiting = [BART, LISA].map((item) => ({ ...item, workspaceDecided: false }));
+      const { user, dialog } = await combining(waiting);
+      const reread = vi.spyOn(theClient, 'invalidateQueries');
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      await waitFor(() => expect(reread).toHaveBeenCalledWith({ queryKey: ['snapshot'] }));
+    });
+
+    it('forgets the parent picked when another action is chosen, so Combine never sends under one unseen', async () => {
+      const { user, dialog } = await combining([BART, LISA, CHAPTER]);
+
+      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('radio', { name: /Merge into one new Item/ }));
+      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
+
+      expect(within(dialog).getByRole('button', { name: 'Chapter 3' })).toHaveAttribute('aria-pressed', 'false');
+      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
+    });
+
+    it('forgets the parent picked when another Item is added to a Combine asked from a row', async () => {
+      held.items = [BART, LISA, MAGGIE, CHAPTER];
+      const user = await showList({ items: [BART, LISA, MAGGIE, CHAPTER] });
+      const row = screen.getByText('Reply to Lisa').closest('li')!;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Reply to Bart' }));
+      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
+      await user.click(within(within(dialog).getByRole('list', { name: 'Items to add them to' })).getByRole('button', { name: 'Chapter 3' }));
+      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeEnabled();
+
+      await user.click(within(within(dialog).getByRole('list', { name: 'Items to combine with' })).getByRole('button', { name: 'Reply to Maggie' }));
+
+      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
+    });
+
+    it('falls back to a new parent when Merge is greyed under a choice of it, as a source Item is added', async () => {
+      held.items = [BART, LISA, FROM_MAIL];
+      const user = await showList({ items: [BART, LISA, FROM_MAIL] });
+      const row = screen.getByText('Reply to Lisa').closest('li')!;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Reply to Bart' }));
+      await user.click(within(dialog).getByRole('radio', { name: /Merge into one new Item/ }));
+
+      await user.click(within(dialog).getByRole('button', { name: 'Mail from Anna' }));
+
+      expect(within(dialog).getByRole('radio', { name: /Merge into one new Item/ })).toBeDisabled();
+      expect(within(dialog).getByRole('radio', { name: /Combine under a new parent/ })).toBeChecked();
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'combine_under_new_parent' }));
+      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'merge_items' }));
+    });
+
+    it('offers neither Merge nor a new parent for more than 50 Items, which one command cannot hold', async () => {
+      const many = Array.from({ length: 51 }, (_, at) => anItem(`11111111-1111-7111-8111-0000000001${String(at).padStart(2, '0')}`, `Note ${at}`));
+      const { dialog } = await combining([...many, CHAPTER], many, true);
+
+      expect(within(dialog).getByRole('radio', { name: /Merge into one new Item/ })).toBeDisabled();
+      expect(within(dialog).getByRole('radio', { name: /Combine under a new parent/ })).toBeDisabled();
+      expect(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ })).toBeChecked();
+    });
+
+    it('asks which Items to combine a row with, from its menu, and sends them with it', async () => {
+      held.items = [BART, LISA, MAGGIE];
+      const user = await showList({ items: [BART, LISA, MAGGIE] });
+
+      const row = screen.getByText('Reply to Lisa').closest('li')!;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Combine “Reply to Lisa” with…')).toBeInTheDocument();
+      // Nothing to combine yet: the row alone is not two.
+      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
+      await user.click(within(dialog).getByRole('button', { name: 'Reply to Bart' }));
+      expect(within(dialog).getByText('Combine 2 Items')).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ childIds: [LISA.id, BART.id] }) }),
+      );
+    });
+
+    it('offers no Item waiting in every Inbox to combine a row with', async () => {
+      const waiting = { ...anItem('11111111-1111-7111-8111-000000000042', 'Somewhere'), workspaceDecided: false };
+      held.items = [BART, LISA, waiting];
+      const user = await showList({ items: [BART, LISA, waiting] });
+
+      const row = screen.getByText('Reply to Lisa').closest('li')!;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
+      const dialog = await screen.findByRole('dialog');
+
+      expect(within(dialog).getByRole('button', { name: 'Reply to Bart' })).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Somewhere' })).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe('Panels', () => {
+  /**
+   * "Drag to nest in Panels and the Inbox" (issue 1857): a row let go on the
+   * middle half of another is put inside it. jsdom has no layout, so each row
+   * is given a box here and the pointer is aimed with `clientY`; the same
+   * arithmetic is tests/unit/nesting.test.ts's rule.
+   */
+  describe('a row dropped on the middle of another row is put inside it, in one change', () => {
+    const MIDDLE = 120;
+    const TOP_QUARTER = 103;
+
+    // The drag's code is fetched as a list mounts; here it is in hand before the first drag.
+    beforeAll(async () => {
+      await loadNestingDrag();
+    });
+
+    /** The row of an Item, with the box it would have: 40 tall, from y = 100. */
+    function rowOf(itemId: string): HTMLElement {
+      const row = document.querySelector<HTMLElement>(`[data-item-row][data-item-id="${itemId}"]`)!;
+      row.getBoundingClientRect = () => ({ top: 100, height: 40, left: 0, width: 300 }) as DOMRect;
+      return row;
+    }
+
+    const transfer = (itemId: string) => ({
+      types: [ITEM_BEING_DRAGGED],
+      getData: (type: string) => (type === ITEM_BEING_DRAGGED ? itemId : ''),
+      setData: vi.fn(),
+      dropEffect: '',
+    });
+
+    /** Picks `itemId` up from where it was, as its row does, and lets go on `onto` at `clientY`. */
+    async function dropOntoRow(itemId: string, onto: string, clientY = MIDDLE, from: string | null = null, keys = {}) {
+      await act(async () => {});
+      liftItem(itemId, from);
+      const row = rowOf(onto);
+      drag('dragOver', row, itemId, clientY);
+      drag('drop', row, itemId, clientY, keys);
+      await settle();
+    }
+
+    /** What a drop comes to is fetched once let go (`RowDropOutcome`), so the change is sent a few turns later. */
+    async function settle() {
+      await act(async () => {
+        await import('../../../src/components/RowDropOutcome');
+        for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    /**
+     * jsdom carries neither the pointer's position nor the keys held through a drag event,
+     * so each is put on the event itself, as the drop test of a gap's place does.
+     */
+    function drag(kind: 'dragOver' | 'drop', row: HTMLElement, itemId: string, clientY: number, keys: Record<string, boolean> = {}) {
+      const event = createEvent[kind](row, { dataTransfer: transfer(itemId) });
+      Object.defineProperty(event, 'clientY', { value: clientY });
+      Object.defineProperty(event, 'clientX', { value: 150 });
+      for (const [key, value] of Object.entries(keys)) Object.defineProperty(event, key, { value });
+      return fireEvent(row, event);
+    }
+
+    const puttingInside = () =>
+      held.send.mock.calls
+        .map(([args]) => args as { name: string; payload: Record<string, unknown> })
+        .filter((args) => args.name === 'put_inside');
+
+    const onFalcon = (...ids: string[]) => ids.map((itemId, position) => ({ panelId: 'p-falcon', itemId, position }));
+
+    it('shows the row it would go inside outlined and tinted, with no line drawn between rows', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+
+      expect(rowOf(LISA.id)).toHaveAttribute('data-receiving');
+      expect(document.querySelector('li[aria-hidden="true"].bg-accent')).toBeNull();
+      landItem();
+    });
+
+    it('sends one put-inside leaving the Panel when a row of the same Panel is let go on the middle of another, asking nothing', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-falcon');
+
+      expect(puttingInside()).toHaveLength(1);
+      expect(puttingInside()[0]!.payload).toMatchObject({
+        parentId: LISA.id,
+        childIds: [BART.id],
+        order: [BART.id],
+        leaves: [{ itemId: BART.id, panelId: 'p-falcon' }],
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('keeps the gap for the top quarter of a row, which puts nothing inside', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dropOntoRow(BART.id, LISA.id, TOP_QUARTER, 'p-falcon');
+
+      expect(puttingInside()).toHaveLength(0);
+    });
+
+    it('says no to the dragged Item’s own row before it is let go', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+
+      const accepted = !drag('dragOver', rowOf(BART.id), BART.id, MIDDLE);
+
+      expect(accepted).toBe(false);
+      expect(rowOf(BART.id)).not.toHaveAttribute('data-receiving');
+      landItem();
+    });
+
+    it('takes a drop onto a row on a sorted Panel that already holds the row dropped', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon', sorted: true });
+
+      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-falcon');
+
+      expect(puttingInside()).toHaveLength(1);
+    });
+
+    it('asks move or add for a row from another Panel, and Move leaves it where Add keeps it', async () => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
+      const user = await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna');
+
+      const question = await screen.findByRole('alertdialog');
+      expect(question).toHaveTextContent('Move “Reply to Bart” to Reply to Lisa, or add it there as well?');
+      expect(puttingInside()).toHaveLength(0);
+      await user.click(within(question).getByRole('button', { name: 'Move it here' }));
+      await settle();
+      expect(puttingInside()[0]!.payload).toMatchObject({ leaves: [{ itemId: BART.id, panelId: 'p-anna' }] });
+    });
+
+    it('adds without asking when Ctrl is held, and moves without asking when Shift is', async () => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna', { ctrlKey: true });
+      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna', { shiftKey: true });
+
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(puttingInside().map((sent) => sent.payload.leaves)).toEqual([[], [{ itemId: BART.id, panelId: 'p-anna' }]]);
+    });
+
+    it('puts an Inbox row inside another Inbox row without asking, leaving nothing', async () => {
+      held.items = [BART, LISA];
+      await showList({ items: [BART, LISA] });
+
+      await dropOntoRow(BART.id, LISA.id);
+
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(puttingInside()[0]!.payload).toMatchObject({ parentId: LISA.id, childIds: [BART.id], leaves: [] });
+    });
+
+    it('puts a whole selection inside in one change', async () => {
+      held.items = [BART, LISA, MAGGIE];
+      await showList({ items: [BART, LISA, MAGGIE] });
+      updateSelection(inboxScope('ws-work'), () => ({ picked: new Set([BART.id, MAGGIE.id]), reachingFrom: null }));
+      await act(async () => {});
+      liftItem(BART.id, null, { ids: [BART.id, MAGGIE.id], scope: inboxScope('ws-work') });
+      const row = rowOf(LISA.id);
+
+      drag('dragOver', row, BART.id, MIDDLE);
+      drag('drop', row, BART.id, MIDDLE);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(1);
+      expect(puttingInside()[0]!.payload).toMatchObject({ parentId: LISA.id, childIds: [BART.id, MAGGIE.id] });
+      endSelection(inboxScope('ws-work'));
+    });
+
+    it('says why when the change is refused', async () => {
+      held.items = [BART, LISA];
+      held.send = vi.fn(() => Promise.reject(new CommandRefused(409, 'this item changed while you were looking at it: try the move again')));
+      await showList({ items: [BART, LISA] });
+
+      await dropOntoRow(BART.id, LISA.id);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('this item changed while you were looking at it');
+    });
+  });
+});
+
+describe('Panels', () => {
+  /**
+   * "Drag to nest in Panels and the Inbox" (issue 1859): a child dragged out of its
+   * parent and let go among a list's own rows leaves that parent. Where among them is
+   * tests/unit/dropAt.test.ts's rule; what is asked here is which change each landing sends.
+   */
+  describe('a child dragged out of its parent leaves it, by where it is let go', () => {
+    /** BART is a child of LISA, who is filed on Falcon. */
+    function bartInsideLisa(lisaOn = 'p-falcon') {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: lisaOn, itemId: LISA.id, position: 0 }];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+    }
+    /** Picks BART up from LISA's unfolded rows, as the row does, and lets go on the list. */
+    async function dragOut(keys: { shiftKey?: boolean; ctrlKey?: boolean } = {}) {
+      await act(async () => {});
+      liftItem(BART.id, null, null, LISA.id);
+      await dropOnto(BART.id, 1, keys);
+      // What a drag out does is decided in its own chunk, fetched on the drop.
+      await act(async () => {
+        await import('../../../src/draggingOut');
+      });
+    }
+    const sent = (name: string) =>
+      held.mutate.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> }).filter((args) => args.name === name);
+
+    it('files it among its own Panel’s rows and takes it out of the parent, without asking', async () => {
+      bartInsideLisa();
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut();
+
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(sent('move_item_to_panel')).toHaveLength(1);
+      expect(sent('move_item_to_panel')[0]!.payload).toMatchObject({
+        itemId: BART.id,
+        panelId: 'p-falcon',
+        order: [BART.id, LISA.id],
+        fromPanelIds: ['p-falcon'],
+        fromParentIds: [LISA.id],
+      });
+    });
+
+    it('asks move or add among another Panel’s rows, and Move takes it out where Add leaves it inside', async () => {
+      bartInsideLisa('p-anna');
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut();
+
+      const question = await screen.findByRole('alertdialog');
+      expect(question).toHaveTextContent('Move “Reply to Bart” to Falcon, or add it there as well?');
+      expect(question).toHaveTextContent('Moving it takes it off Reply to Lisa; adding it leaves it there.');
+      expect(held.mutate).not.toHaveBeenCalled();
+      await user.click(within(question).getByRole('button', { name: 'Move it here' }));
+      expect(sent('move_item_to_panel')[0]!.payload).toMatchObject({ itemId: BART.id, panelId: 'p-falcon', fromParentIds: [LISA.id] });
+    });
+
+    it('adds it there, leaving it inside the parent, when Add is answered', async () => {
+      bartInsideLisa('p-anna');
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut();
+      await user.click(await screen.findByRole('button', { name: 'Add it here as well' }));
+
+      expect(sent('add_item_to_panel')).toHaveLength(1);
+      expect(sent('move_item_to_panel')).toHaveLength(0);
+      expect(sent('add_item_to_panel')[0]!.payload).not.toHaveProperty('fromParentIds');
+    });
+
+    it.each([
+      { key: 'Shift', keys: { shiftKey: true }, sends: 'move_item_to_panel', leavesParent: true },
+      { key: 'Ctrl', keys: { ctrlKey: true }, sends: 'add_item_to_panel', leavesParent: false },
+    ])('answers without asking when $key is held among another Panel’s rows', async ({ keys, sends, leavesParent }) => {
+      bartInsideLisa('p-anna');
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut(keys);
+
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(sent(sends)).toHaveLength(1);
+      expect('fromParentIds' in sent(sends)[0]!.payload).toBe(leavesParent);
+    });
+
+    it('still names the Panels it comes off, and leaves no parent, when its row has gone from the copy', async () => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-falcon', itemId: LISA.id, position: 0 }];
+      held.children = [];
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut();
+
+      // A parent it may no longer be inside, or that is gone, would refuse the whole filing.
+      expect(sent('move_item_to_panel')[0]!.payload).toMatchObject({ fromPanelIds: ['p-falcon'], fromParentIds: [] });
+    });
+
+    it('asks without naming a parent the copy does not hold', async () => {
+      held.items = [BART];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dragOut();
+
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent('Adding it leaves it on the panels it is on now.');
+    });
+
+    it('takes it out by the parent’s id when the copy no longer holds the parent, and says why a refusal', async () => {
+      held.items = [BART];
+      held.send = vi.fn(() => Promise.reject(new CommandRefused(404, 'that item is gone')));
+      await showList({ items: [] });
+
+      await dragOut();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('that item is gone');
+      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child', payload: expect.objectContaining({ parentId: LISA.id }) }));
+    });
+
+    it('says nothing when Keep was answered to taking its cards off the whiteboard', async () => {
+      held.items = [BART, LISA];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+      held.send = vi.fn(() => Promise.reject(new KeptOnTheWhiteboard()));
+      await showList({ items: [LISA] });
+
+      await dragOut();
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(1));
+      await act(async () => {});
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('takes it out of that parent only among the Inbox’s rows', async () => {
+      held.items = [BART, LISA];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+      await showList({ items: [LISA] });
+
+      await dragOut();
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(1));
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'remove_child', payload: expect.objectContaining({ parentId: LISA.id, childId: BART.id }) }),
+      );
+      expect(held.mutate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Undo of a drag out puts back both halves', () => {
+    function bartInsideLisa() {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-falcon', itemId: LISA.id, position: 0 }];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+    }
+
+    it('puts it back inside the parent at its old place and off the Panel it was filed on', async () => {
+      bartInsideLisa();
+      const user = await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, null, null, LISA.id);
+      await dropOnto(BART.id);
+
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(2));
+      // Inside its parent first, then off the Panel it landed on, never through the Inbox.
+      expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name)).toEqual(['put_inside', 'remove_item_from_panel']);
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'put_inside',
+          payload: expect.objectContaining({ parentId: LISA.id, childIds: [BART.id], order: [BART.id], leaves: [] }),
+        }),
+      );
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'remove_item_from_panel', payload: expect.objectContaining({ itemId: BART.id, panelId: 'p-falcon' }) }),
+      );
+    });
+
+    it('puts it back inside the parent when it was taken out to the Inbox', async () => {
+      held.items = [BART, LISA];
+      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+      const user = await showList({ items: [LISA] });
+      await act(async () => {});
+      liftItem(BART.id, null, null, LISA.id);
+      await dropOnto(BART.id);
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(1));
+
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(2));
+      expect(held.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ name: 'add_children', payload: expect.objectContaining({ parentId: LISA.id, childIds: [BART.id] }) }),
+      );
+    });
+  });
+});
+
+describe('Ordering', () => {
+  /**
+   * "Drag to nest: drag children to reorder them" (issue 1858): a parent's unfolded
+   * children take a drop between them. jsdom has no layout, so each row is given
+   * a box and the pointer is aimed with `clientY`; the gap-to-order arithmetic is
+   * tests/unit/nesting.test.ts's rule.
+   */
+  describe('a parent’s unfolded children take a drop between them', () => {
+    const CHAPTER = { ...anItem('11111111-1111-7111-8111-000000000020', 'Chapter 3'), childrenCount: 2, childrenDone: 0 };
+    const STORM = anItem('11111111-1111-7111-8111-000000000021', 'Storm scene');
+    const FERRY = anItem('11111111-1111-7111-8111-000000000022', 'Ferry scene');
+    /** Within a row's top quarter, which is the gap above it, and the gap below the last row. */
+    const ABOVE_STORM = 103;
+    const BELOW_FERRY = 177;
+
+    // The drag's code is fetched as a list mounts, and what a drop comes to once let go, so the first drop waits on neither.
+    beforeAll(async () => {
+      await loadNestingDrag();
+      await import('../../../src/components/RowDropOutcome');
+      await import('../../../src/components/HeldRows');
+    });
+
+    beforeEach(() => {
+      held.items = [CHAPTER, STORM, FERRY, BART];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 },
+        { panelId: 'p-falcon', itemId: BART.id, position: 1 },
+      ];
+      held.children = [
+        { parentId: CHAPTER.id, childId: STORM.id, position: 0 },
+        { parentId: CHAPTER.id, childId: FERRY.id, position: 1 },
+      ];
+    });
+
+    async function unfolded(sorted = false) {
+      const user = await showList({ items: [CHAPTER, BART], openDashboardId: TODAY.id, panelId: 'p-falcon', sorted });
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      await screen.findByText('Storm scene');
+    }
+
+    /** A child's row, every child given the box it would have: 40 tall, the first from y = 100. */
+    function childRow(item: Item): HTMLElement {
+      const rowOf = (of: Item) => document.querySelector<HTMLElement>(`[data-child-rows] [data-item-row][data-item-id="${of.id}"]`)!;
+      [STORM, FERRY].forEach((child, at) => {
+        rowOf(child).getBoundingClientRect = () => ({ top: 100 + at * 40, height: 40, left: 0, width: 300 }) as DOMRect;
+      });
+      return rowOf(item);
+    }
+    const lineAmongChildren = () => document.querySelector('[data-child-rows] li[aria-hidden="true"].bg-accent');
+
+    function drag(kind: 'dragOver' | 'drop', row: HTMLElement, itemId: string, clientY: number) {
+      const event = createEvent[kind](row, {
+        dataTransfer: {
+          types: [ITEM_BEING_DRAGGED],
+          getData: (type: string) => (type === ITEM_BEING_DRAGGED ? itemId : ''),
+          setData: vi.fn(),
+          dropEffect: '',
+        },
+      });
+      Object.defineProperty(event, 'clientY', { value: clientY });
+      Object.defineProperty(event, 'clientX', { value: 150 });
+      return fireEvent(row, event);
+    }
+
+    const puttingInside = () =>
+      held.send.mock.calls
+        .map(([args]) => args as { name: string; payload: Record<string, unknown> })
+        .filter((args) => args.name === 'put_inside');
+
+    async function settle() {
+      await act(async () => {
+        await import('../../../src/components/RowDropOutcome');
+        for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    it('shows where a dragged row would land, as a line between the two children under the pointer', async () => {
+      await unfolded();
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+
+      drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
+
+      expect(lineAmongChildren()).not.toBeNull();
+      landItem();
+    });
+
+    it('draws no line, and says no, to a child dragged among its own siblings on a sorted Panel', async () => {
+      await unfolded(true);
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+
+      const accepted = !drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
+
+      expect(accepted).toBe(false);
+      expect(lineAmongChildren()).toBeNull();
+      landItem();
+    });
+
+    it('sends the parent’s whole order, in one change, when a child is let go above its sibling', async () => {
+      await unfolded();
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+      const row = childRow(STORM);
+
+      drag('dragOver', row, FERRY.id, ABOVE_STORM);
+      drag('drop', row, FERRY.id, ABOVE_STORM);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(1);
+      expect(puttingInside()[0]!.payload).toMatchObject({ parentId: CHAPTER.id, childIds: [FERRY.id], order: [FERRY.id, STORM.id], leaves: [] });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('sends nothing when a child is let go where it started', async () => {
+      await unfolded();
+      liftItem(STORM.id, null, null, CHAPTER.id);
+      const row = childRow(STORM);
+
+      drag('dragOver', row, STORM.id, ABOVE_STORM);
+      drag('drop', row, STORM.id, ABOVE_STORM);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(0);
+    });
+
+    it('lands a row from the Panel’s top level between the children, taking it off the Panel without asking', async () => {
+      await unfolded();
+      liftItem(BART.id, 'p-falcon');
+      const row = childRow(FERRY);
+
+      drag('dragOver', row, BART.id, ABOVE_STORM + 40);
+      drag('drop', row, BART.id, ABOVE_STORM + 40);
+      await settle();
+
+      expect(puttingInside()[0]!.payload).toMatchObject({
+        parentId: CHAPTER.id,
+        childIds: [BART.id],
+        order: [STORM.id, BART.id, FERRY.id],
+        leaves: [{ itemId: BART.id, panelId: 'p-falcon' }],
+      });
+    });
+
+    it('lands a row from elsewhere at the end on a sorted Panel, wherever it was let go, with no line', async () => {
+      await unfolded(true);
+      liftItem(BART.id, 'p-falcon');
+      const row = childRow(STORM);
+
+      const accepted = !drag('dragOver', row, BART.id, ABOVE_STORM);
+      drag('drop', row, BART.id, ABOVE_STORM);
+      await settle();
+
+      expect(accepted).toBe(true);
+      expect(lineAmongChildren()).toBeNull();
+      expect(puttingInside()[0]!.payload).toMatchObject({ order: [STORM.id, FERRY.id, BART.id] });
+    });
+
+    it('says no to the parent let go among its own children', async () => {
+      await unfolded();
+      liftItem(CHAPTER.id, 'p-falcon');
+
+      const accepted = !drag('dragOver', childRow(STORM), CHAPTER.id, BELOW_FERRY);
+
+      expect(accepted).toBe(false);
+      landItem();
     });
   });
 });

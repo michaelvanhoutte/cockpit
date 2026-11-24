@@ -14,10 +14,11 @@ import type {
 } from '@cockpit/connector-sdk';
 import type { AccountDb } from './client.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
-import { SourceAccountNotFoundError, runCommand } from './command-service.js';
+import { SourceAccountNotFoundError, WorkspaceNotFoundError, runCommand } from './command-service.js';
 import {
   getItem,
   getSourceAccount,
+  getWorkspace,
   listDashboards,
   listFilingsOnPanel,
   listPanels,
@@ -214,6 +215,42 @@ export function checkPulledConnectionNow(
   }
   db.update(pulledConnections).set({ dueAt: now.toISOString(), checkReason: 'check-now' }).where(where).run();
   return 'queued';
+}
+
+/**
+ * *Check now* on every pulled connection of one Workspace ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835): each
+ * connection by the rules of `checkPulledConnectionNow`, oldest first, in one
+ * transaction. Refused as not found for the guest and for a Workspace this
+ * account does not have; a Workspace with no pulled connection answers none.
+ */
+export function checkWorkspaceConnectionsNow(
+  db: AccountDb,
+  accountName: string,
+  workspaceId: string,
+  pulledIds: readonly string[],
+  now: Date,
+): { sourceAccountId: string; status: CheckedNow }[] {
+  if (accountName === GUEST_ACCOUNT_NAME || !getWorkspace(db, accountName, workspaceId)) {
+    throw new WorkspaceNotFoundError(workspaceId);
+  }
+  return db.transaction(() => {
+    const ids = db
+      .select({ id: connectorAccounts.id })
+      .from(connectorAccounts)
+      .where(
+        and(
+          eq(connectorAccounts.tenantId, accountName),
+          eq(connectorAccounts.workspaceId, workspaceId),
+          inArray(connectorAccounts.connectorId, [...pulledIds]),
+        ),
+      )
+      .orderBy(asc(connectorAccounts.connectedAt), asc(connectorAccounts.id))
+      .all();
+    return ids.map(({ id }) => ({
+      sourceAccountId: id,
+      status: checkPulledConnectionNow(db, accountName, workspaceId, id, pulledIds, now),
+    }));
+  });
 }
 
 /**
@@ -433,6 +470,18 @@ export function filePulledItem(
         .where(and(eq(items.tenantId, accountName), eq(items.id, ids.itemId)))
         .run();
     }
+    // An Item whose title is all the source said keeps it as typed: its texts
+    // are settled at birth, as a series' and a child's are, so the clean-up
+    // reads the fields the title states and never rewrites it ("Mail Items: an
+    // email whose only text is a phone signature is titled with that signature…",
+    // issue 1836).
+    if (item.titleIsAll && item.title && captured.applied) {
+      // The title as typed - capture would strip a list marker or emphasis from it - and nothing as the description, which capture made of the subject.
+      db.update(items)
+        .set({ textsSettledAt: at, title: item.title, description: null })
+        .where(and(eq(items.tenantId, accountName), eq(items.id, ids.itemId)))
+        .run();
+    }
     db.insert(pulledLinks)
       .values({
         tenantId: accountName,
@@ -584,6 +633,11 @@ function followTheConversation(
   );
 }
 
+/** A turn's subject as a title is cut: on one line, as long as a title may be; empty where it has none. */
+function subjectOf(turn: ConversationTurn): string {
+  return cutTo((turn.subject ?? '').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim(), TITLE_LENGTH);
+}
+
 /** `cutTo`, which never splits a character in two, passing a missing text through. */
 function cut<T extends string | null>(text: T, limit: number): T {
   return (text === null ? null : cutTo(text, limit)) as T;
@@ -634,6 +688,7 @@ export function recordPulledTurn(
   if (!holds) return 'disconnected';
   const followed = followedBy(db, accountName, holds, turn.conversationId).get();
   if (!followed) return 'not followed';
+  const subject = subjectOf(turn);
   runCommand(
     db,
     accountName,
@@ -658,6 +713,8 @@ export function recordPulledTurn(
       ...(turn.link && turn.link.length <= LINK_LENGTH ? { link: turn.link } : {}),
       // Whether anyone but you is on it, where the connector says (issue 1760).
       ...(turn.othersOnIt !== undefined ? { othersOnIt: turn.othersOnIt } : {}),
+      // Its subject, which titles a child made for the draft this message sends (issue 1926).
+      ...(subject ? { subject } : {}),
     },
     { fromTheSource: true },
   );
@@ -700,14 +757,14 @@ export function reportPulledDraftGone(
   draft: { conversationId: string; draftId: string },
   commandId: string,
   at: string,
-): 'dropped' | 'not waited on' | 'disconnected' {
+): { answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] } {
   const holds = runHolds(db, accountName, sourceAccountId, runId);
-  if (!holds) return 'disconnected';
+  if (!holds) return { answer: 'disconnected', rewriteStoryOf: [] };
   const waiting = followedBy(db, accountName, holds, draft.conversationId)
     .all()
     .find((row) => row.draftId === draft.draftId);
-  if (!waiting) return 'not waited on';
-  runCommand(
+  if (!waiting) return { answer: 'not waited on', rewriteStoryOf: [] };
+  const dropped = runCommand(
     db,
     accountName,
     'drop_draft',
@@ -723,7 +780,8 @@ export function reportPulledDraftGone(
     },
     { fromTheSource: true },
   );
-  return 'dropped';
+  // An Item made for the draft is dismissed with it, which leaves its parent: the parents whose story is Claude's to write again.
+  return { answer: 'dropped', rewriteStoryOf: dropped.rewriteStoryOf ?? [] };
 }
 
 /** The links checked for an Item no connection to a mailbox brought in (`followedBy`). */

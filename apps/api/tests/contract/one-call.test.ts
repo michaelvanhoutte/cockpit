@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { EditToRemember, ItemToPlace, ItemToPropose, ReplyBrief } from '../../src/ai/index.js';
+import type { EditToRemember, ItemToPlace, ItemToPropose, ReplyBrief, StoryBrief } from '../../src/ai/index.js';
 import type { PlaceTreeWorkspace } from '../../src/domain/spoken-path.js';
 import { A_CONTRACT_RUN, claude, hasAKey } from './support/claude.js';
 
@@ -11,7 +11,7 @@ import { A_CONTRACT_RUN, claude, hasAKey } from './support/claude.js';
  * alike, because it is about five calls (`.github/workflows/contract.yml`). A
  * red check here means the API or the parsing moved, never the model's
  * judgement: what each prompt is held to is the behaviour suite beside it
- * (`clean-up-a-note.v17.test.ts` and the others), which runs only when it is
+ * (`clean-up-a-note.v19.test.ts` and the others), which runs only when it is
  * named and costs about a hundred calls.
  *
  * **Every prompt in `src/ai/prompts/` has a check here, named by its versioned
@@ -45,7 +45,7 @@ const TREE: PlaceTreeWorkspace[] = [
 describe('Capture', () => {
   hasAKey();
 
-  it('clean-up-a-note.v17 answers with a proposal, not a discard', async () => {
+  it('clean-up-a-note.v19 answers with a proposal, not a discard', async () => {
     const answer = await asking.cleanUpNote(NOTE, PANELS, [], [], [], null, { date: '2026-10-13', weekday: 'Tuesday' }, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('proposal');
   });
@@ -53,6 +53,15 @@ describe('Capture', () => {
   it('resolve-a-place.v1 answers with the places it read', async () => {
     const answer = await asking.resolvePlace('for home, errands', TREE, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('named');
+  });
+});
+
+describe('Capture', () => {
+  hasAKey();
+
+  it('summarise-a-page.v1 answers with a page, or with that it cannot be read', async () => {
+    const answer = await asking.summarisePage('https://example.com/', '', A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toSatisfy((read: object) => 'page' in read || 'notReadable' in read);
   });
 });
 
@@ -111,5 +120,33 @@ describe('Triage', () => {
     };
     const answer = await asking.writeAReply(brief, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('body');
+  });
+
+  it('write-a-story.v1 answers with a story, not a discard', async () => {
+    const brief: StoryBrief = {
+      title: 'Chapter 3, the crossing',
+      description: null,
+      children: [
+        { title: 'Book ferry to Texel', description: 'The 07:45 sailing from Den Helder.' },
+        { title: 'Storm scene', description: 'The wind picks up past the Marsdiep and nobody speaks.' },
+      ],
+      held: 2,
+    };
+    const answer = await asking.writeAStory(brief, A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('story');
+  });
+
+  it('propose-a-split.v1 answers with cards, not a discard', async () => {
+    const answer = await asking.proposeASplit(
+      {
+        title: 'Things for the weekend',
+        blocks: [
+          { id: 'p0', kind: 'paragraph', text: 'Pay the rent before Friday.' },
+          { id: 'p1', kind: 'paragraph', text: 'Book the ferry to Texel for the 07:45 boat.' },
+        ],
+      },
+      A_CONTRACT_RUN,
+    );
+    expect(answer, JSON.stringify(answer)).toHaveProperty('cards');
   });
 });

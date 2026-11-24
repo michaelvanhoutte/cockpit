@@ -3,6 +3,7 @@ import type { AgentRun } from '../../../src/domain/agent-run.js';
 import type { Item } from '../../../src/domain/item.js';
 import {
   NO_DASHBOARD_FILTER,
+  NO_ENDING,
   isFiltering,
   itemIdsWithRun,
   matchesDashboardFilter,
@@ -47,6 +48,42 @@ const DONE = '2026-09-08T17:00:00.000Z';
 const WAITING = '2026-09-08T12:00:00.000Z';
 
 describe('Dashboards', () => {
+  // "Endings: All items and connected apps can't see how an Item ended" (issue 1957).
+  describe('the Ending condition keeps exactly the Items closed with the endings chosen', () => {
+    const REJECTED = 'end-rejected';
+    const WITHDREW = 'end-withdrew';
+    const closedAs = (endingId: string | null) => anItem({ completedAt: DONE, endingId });
+    const on = (filter: DashboardFilter, item: Item) => matchesDashboardFilter(filter, item, NONE, ON, NONE);
+
+    it.each([
+      { situation: 'Rejected chosen', chosen: [REJECTED], passes: [closedAs(REJECTED)], stopped: [closedAs(WITHDREW), closedAs(null), anItem()] },
+      { situation: 'Rejected and Withdrew chosen', chosen: [REJECTED, WITHDREW], passes: [closedAs(REJECTED), closedAs(WITHDREW)], stopped: [closedAs(null), anItem()] },
+      { situation: 'Done, no ending chosen', chosen: [NO_ENDING], passes: [closedAs(null)], stopped: [closedAs(REJECTED), anItem()] },
+    ])('$situation', ({ chosen, passes, stopped }) => {
+      const filter = filterOf({ endings: chosen });
+
+      expect(passes.map((item) => on(filter, item))).toEqual(passes.map(() => true));
+      expect(stopped.map((item) => on(filter, item))).toEqual(stopped.map(() => false));
+    });
+
+    it('Status Done with no ending chosen takes every finished Item, whatever its ending', () => {
+      const filter = filterOf({ statuses: ['done'] });
+
+      expect([closedAs(REJECTED), closedAs(WITHDREW), closedAs(null)].map((item) => on(filter, item))).toEqual([true, true, true]);
+      expect(on(filter, anItem())).toBe(false);
+    });
+
+    it('an ending with Status To do takes nothing, since only a finished Item has one', () => {
+      const filter = filterOf({ statuses: ['to_do'], endings: [REJECTED, NO_ENDING] });
+
+      expect([closedAs(REJECTED), closedAs(null), anItem(), anItem({ startedAt: STARTED })].map((item) => on(filter, item))).toEqual([false, false, false, false]);
+    });
+
+    it('counts as a filter being on', () => {
+      expect(isFiltering(filterOf({ endings: [REJECTED] }))).toBe(true);
+    });
+  });
+
   describe('a Dashboard filter lets through only the Items meeting every condition set', () => {
     it.each([
       {
@@ -62,22 +99,22 @@ describe('Dashboards', () => {
         stopped: [anItem(), anItem({ startedAt: STARTED, completedAt: DONE })],
       },
       {
-        situation: 'Status To do and In progress leave a waiting Item out, however it was started',
+        situation: 'Status To do and In progress take a waiting Item too, whatever its status',
         filter: filterOf({ statuses: ['to_do', 'in_progress'] }),
-        passes: [anItem(), anItem({ startedAt: STARTED })],
-        stopped: [anItem({ waitingSince: WAITING }), anItem({ startedAt: STARTED, waitingSince: WAITING })],
+        passes: [anItem({ waitingSince: WAITING }), anItem({ startedAt: STARTED, waitingSince: WAITING })],
+        stopped: [anItem({ completedAt: DONE })],
       },
       {
-        situation: 'Status Waiting for reply takes only Items waiting and not finished',
-        filter: filterOf({ statuses: ['waiting'] }),
+        situation: 'Waiting takes only Items waiting and not finished, any status',
+        filter: filterOf({ waiting: true }),
         passes: [anItem({ waitingSince: WAITING }), anItem({ startedAt: STARTED, waitingSince: WAITING })],
         stopped: [anItem(), anItem({ startedAt: STARTED }), anItem({ waitingSince: WAITING, completedAt: DONE })],
       },
       {
-        situation: 'Status In progress and Waiting for reply takes Items in either',
-        filter: filterOf({ statuses: ['in_progress', 'waiting'] }),
-        passes: [anItem({ startedAt: STARTED }), anItem({ waitingSince: WAITING })],
-        stopped: [anItem()],
+        situation: 'Waiting with Status In progress takes waiting In progress Items only',
+        filter: filterOf({ waiting: true, statuses: ['in_progress'] }),
+        passes: [anItem({ startedAt: STARTED, waitingSince: WAITING })],
+        stopped: [anItem({ waitingSince: WAITING }), anItem({ startedAt: STARTED })],
       },
       {
         situation: 'Status Done takes Items finished, started or not',

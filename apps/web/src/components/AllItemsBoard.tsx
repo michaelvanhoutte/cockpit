@@ -19,7 +19,7 @@ import { useIsOffline } from '../offline';
 import { PRIORITY_LABELS } from '../priority';
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { LoadFailure } from './LoadFailure';
-import { isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf } from '@cockpit/shared';
+import { endingFilterChoices, endingNamed, isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, stageNamed, whereItSits } from '@cockpit/shared';
 
 /**
  * Every item of the workspace in one table, finished ones included ("Put each
@@ -50,6 +50,9 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
   const [paging, setPaging] = useState({ of: '', shown: ALL_ITEMS_PAGE });
 
   const filtering = isFiltering(filter);
+  // The Ending column and filter are there where the Workspace has endings: a Workspace without any is drawn as it was.
+  const endingChoices = endingFilterChoices(data?.stageLists, data?.items ?? [], filter.endings);
+  const withEndings = endingChoices.length > 0;
   const withAttachments = itemIdsWithAttachments(data?.attachments ?? []);
   const withRun = itemIdsWithRun(data?.agentRuns ?? []);
   const today = dayOf(new Date());
@@ -62,6 +65,8 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
             : data.items,
         },
         sort,
+        // Inside the Items holding it, for one on no Panel, named from every Item read, a filter's left-outs too ("Brainstorming: an Item can't hold other Items", issue 1825).
+        (item) => whereItSits(item, data.filings, data.panels, data.dashboards, data.children, data.items),
       )
     : [];
   const viewKey = JSON.stringify([sort, filter]);
@@ -79,7 +84,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
 
   return (
     <div className="flex min-w-0 flex-col">
-      <DashboardFilterBar dashboardId={allItemsFilterId(workspaceId)} withDone />
+      <DashboardFilterBar dashboardId={allItemsFilterId(workspaceId)} withDone endings={endingChoices} />
       <section className="min-w-0 rounded-md border border-shade/10 bg-surface p-3" aria-label="All items">
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-accent-deep">
           All items{' '}
@@ -115,6 +120,12 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                       </button>
                     </th>
                   ))}
+                  {/* Not sortable: sorting by ending was not asked for. */}
+                  {withEndings && (
+                    <th scope="col" className="hidden px-2 py-1.5 font-semibold lg:table-cell">
+                      Ending
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -139,14 +150,27 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                       >
                         {row.title}
                       </button>
+                      {/* On a phone the table scrolls sideways, so the ending is said under the title where it is seen. */}
+                      {withEndings && row.status === 'done' && endingNamed(row.item.endingId, data.stageLists) && (
+                        <span className="block truncate text-xs lg:hidden">{endingNamed(row.item.endingId, data.stageLists)}</span>
+                      )}
                     </td>
-                    <td className="px-2 py-1.5">{STATUS_LABELS[row.status]}</td>
+                    {/* The stage an In progress Item is at, where it is at one ("Board view: an Item's step in a process can't be recorded", issue 1895). */}
+                    <td className="px-2 py-1.5">
+                      {(row.status === 'in_progress' && stageNamed(row.item.stageId, data?.stageLists)) || STATUS_LABELS[row.status]}
+                      {row.waiting ? ', waiting' : ''}
+                    </td>
                     <td className="px-2 py-1.5">{row.priority ? PRIORITY_LABELS[row.priority] : ''}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">{dueDateLabel(row.due) ?? row.due ?? ''}</td>
                     <td className="max-w-[14rem] truncate px-2 py-1.5">{row.where}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">
                       {momentDateLabel(row.changedAt)}
                     </td>
+                    {withEndings && (
+                      <td className="hidden max-w-[10rem] truncate px-2 py-1.5 lg:table-cell">
+                        {(row.status === 'done' && endingNamed(row.item.endingId, data.stageLists)) || ''}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -23,8 +23,10 @@ import {
   type SetStartedCommand,
   type SetTitleCommand,
   type Source,
+  type StopWaitingCommand,
   type WaitForReplyCommand,
 } from '@cockpit/shared';
+import { captureDay } from './capture-day.js';
 import { dueDateIsTheConnections } from './due-in-days.js';
 
 /**
@@ -45,8 +47,11 @@ export function isStale(item: Item, issuedAt: string): boolean {
 /** Where an Item captured inside Cockpit says it came from: nowhere else. */
 const CAPTURED_HERE = 'internal';
 
+/** What a note captured over MCP carries as its source (`mcp/server.ts`). */
+const MCP_SOURCE = 'mcp';
+
 /** An Item as its row holds it: the one source field written as the two columns there are. */
-export type StoredItem = Omit<Item, 'source'> & {
+export type StoredItem = Omit<Item, 'source' | 'childrenCount' | 'childrenDone'> & {
   source: typeof CAPTURED_HERE;
   sourceConnector: Source | null;
 };
@@ -63,9 +68,15 @@ export type StoredItem = Omit<Item, 'source'> & {
  * capture are stored alike, the source said once, by whoever carried it in.
  * The read coalesces the two back into one (`itemColumns`, accounts/repo.ts),
  * so this is the only place either half is seen.
+ *
+ * **The counts of what it holds are never written from an Item** ("Brainstorming:
+ * an Item can't hold other Items", issue 1825): the store counts them again in
+ * the transaction of each change to a child, so a copy read before that change
+ * cannot put an old count back.
  */
 export function asStored(item: Item): StoredItem {
-  return { ...item, source: CAPTURED_HERE, sourceConnector: item.source === CAPTURED_HERE ? null : item.source };
+  const { childrenCount: _count, childrenDone: _done, ...row } = item;
+  return { ...row, source: CAPTURED_HERE, sourceConnector: item.source === CAPTURED_HERE ? null : item.source };
 }
 
 export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
@@ -125,11 +136,14 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     claudeProposals: null,
     // Nothing repeats until a person says so ("Repeat an Item on a schedule", issue 1405).
     seriesId: null,
+    thumbnailAttachmentId: null,
     sourceResolvedAt: null,
     nextAction: asNextAction(cmd.nextAction),
     completedAt: null,
     startedAt: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     priority: cmd.priority ?? null,
     // A capture that carried a priority is the person's own choice, which the
     // note's reading never replaces ("Read a priority you say when you
@@ -183,12 +197,23 @@ export function decideWorkspace(item: Item, workspaceId: string, issuedAt: strin
  *
  * The command's own timestamp is the completion time rather than the moment the
  * store saw it, so a change made offline and sent later says when it was made.
+ *
+ * **How it ended rides on the finish** ("Endings: closing an Item records
+ * nothing about how it ended", issue 1956): `endingId` is written with it,
+ * cleared by reopening, and changed alone, keeping the finished time, by a
+ * `set_done` that names one on an Item already done, or takes it off by naming
+ * null. Which endings are
+ * acceptable is the command service's to refuse, as for a stage.
  */
 export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
+  // An ending named on a finished Item changes only the ending, and keeps when it finished ("Endings: closing an Item records nothing about how it ended", issue 1956).
+  const onlyTheEnding = cmd.done && cmd.endingId !== undefined && item.completedAt !== null;
   return {
     ...item,
-    completedAt: cmd.done ? cmd.issuedAt : null,
+    completedAt: !cmd.done ? null : onlyTheEnding ? item.completedAt : cmd.issuedAt,
+    // Reopening clears it; a plain Done on a finished Item (a source's, say) leaves the one a person chose.
+    endingId: !cmd.done ? null : cmd.endingId !== undefined ? cmd.endingId : item.completedAt !== null ? item.endingId : null,
     updatedAt: cmd.issuedAt,
   };
 }
@@ -208,16 +233,55 @@ export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
  * start time to begin with and undoing it returns there instead. Nothing here
  * has to know which of the two that will be.
  *
- * **Either way it ends a wait for a reply** ("Set an Item Waiting for reply",
- * issue 1463): To do and In progress are both a status the Item is in instead.
+ * **Leaves a wait for a reply alone** ("Board view: setting an Item waiting
+ * takes it out of In progress", issue 1893): waiting is a flag beside To do and
+ * In progress, ended only by `applyStopWaiting`, Done being undone and their
+ * reply (`applyConversationTurn`).
+ *
+ * **A stage rides on a start** ("Board view: an Item's step in a process can't
+ * be recorded", issue 1895): choosing one starts the Item, keeping when it first
+ * started; plain In progress clears it, To do clears it, and Done leaves it, so
+ * undoing Done puts it back.
  */
 export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
   return {
     ...item,
     startedAt: cmd.started ? (item.startedAt ?? cmd.issuedAt) : null,
-    waitingSince: null,
+    // A stage named is the stage, null is plain In progress, and none named keeps a started Item's; To do clears it.
+    stageId: cmd.started ? (cmd.stageId === undefined ? (item.startedAt ? (item.stageId ?? null) : null) : cmd.stageId) : null,
     updatedAt: cmd.issuedAt,
+  };
+}
+
+/**
+ * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
+ * progress", issue 1893): the wait ends, and the status and the start stay.
+ *
+ * **Due `replyDays` after `today` where the change carries them** ("Waiting for
+ * reply: ending a wait… leaves the wrong due date", issue 1952), today being
+ * the day it was issued on, on the calendar of its time zone; the old due date is replaced
+ * and stamped as the person's own, as `applyWaitForReply` stamps it. **Without
+ * them the due date stays**: the undo of a wait puts its own back after this.
+ *
+ * **Null, nothing to write, for an Item that is not waiting**, which is also
+ * what makes the command sent twice one change: the second finds no wait. Stale
+ * by last-write-wins like every Item command.
+ */
+export function applyStopWaiting(item: Item, cmd: StopWaitingCommand): Item | null {
+  if (isStale(item, cmd.issuedAt)) return null;
+  if (item.waitingSince === null) return null;
+  const ended = { ...item, waitingSince: null, updatedAt: cmd.issuedAt };
+  // A zone this runtime cannot read counts from the UTC day, so ending a wait never fails over the date it gives.
+  // (A connected app's wait, `waitTimeZone`, tries the account's recent capture zones first; this has only the one sent.)
+  const today =
+    cmd.timeZone === undefined ? null : (captureDay(cmd.issuedAt, cmd.timeZone) ?? captureDay(cmd.issuedAt, 'UTC'))?.date ?? null;
+  if (cmd.replyDays === undefined || today === null) return ended;
+  return {
+    ...ended,
+    dueDate: daysOnFrom(today, cmd.replyDays),
+    dueDateSetAt: cmd.issuedAt,
+    dueDateChosenAt: item.dueDateChosenAt ?? cmd.issuedAt,
   };
 }
 
@@ -231,7 +295,7 @@ export function applySetStarted(item: Item, cmd: SetStartedCommand): Item | null
  * rule `applySetStarted` keeps for a start: chasing is not a new wait. The due
  * date is the person's own, so its marker is stamped as `applySetDueDate`
  * stamps it, and its ramp starts now. The start time is left alone, so the
- * status reads In progress again only once something clears the wait.
+ * status is whatever it was.
  */
 export function applyWaitForReply(item: Item, cmd: WaitForReplyCommand, today: string): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
@@ -481,6 +545,9 @@ export function applyProposedTexts(item: Item, cmd: ProposeItemTextsCommand): It
     title: cmd.title,
     description: cmd.description,
     readings: cmd.readings.length > 0 ? cmd.readings : null,
+    // Proposed with the texts and refused with them; where the reading found
+    // no next step the Item keeps what it has (issue 1791).
+    nextAction: asNextAction(cmd.nextAction) ?? item.nextAction,
     textsProposedAt: cmd.issuedAt,
   };
 }
@@ -501,7 +568,9 @@ export function applyProposedTexts(item: Item, cmd: ProposeItemTextsCommand): It
  * where it is, for the reason `applyProposedTexts` gives.
  */
 export function applyPastedLinkRead(item: Item, cmd: ReadPastedLinkCommand): Item | null {
-  if (item.source !== CAPTURED_HERE || item.sourceId !== null || item.sourceLink !== null) return null;
+  // Own: typed, shared from the Android browser or captured over MCP ("Capture link summaries", issue 1853), which an app's capture never is. An app's own link ends it.
+  const own = (item.source === CAPTURED_HERE && item.sourceId === null) || item.source === MCP_SOURCE;
+  if (!own || item.sourceLink !== null) return null;
   const read: Item = {
     ...item,
     source: cmd.capturedFrom.source,
@@ -518,6 +587,7 @@ export function applyPastedLinkRead(item: Item, cmd: ReadPastedLinkCommand): Ite
       title: cmd.texts.title,
       description: cmd.texts.description,
       readings: cmd.texts.readings.length > 0 ? cmd.texts.readings : null,
+      nextAction: asNextAction(cmd.texts.nextAction) ?? item.nextAction,
       textsProposedAt: cmd.issuedAt,
     };
   }

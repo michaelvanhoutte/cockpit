@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -16,8 +16,16 @@ import {
   panelAndFilterIdsByItem,
   itemIdsWithRun,
   itemsOnPanel,
+  holdsItems,
+  childIdsOf,
+  parentIdsOf,
+  PANEL_COLUMN_WIDTHS,
+  endingChoicesOf,
+  endingNamed,
+  stageChoicesOf,
+  stageNamed,
 } from '@cockpit/shared';
-import type { FilterGroup } from '@cockpit/shared';
+import type { Filing, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
   refusalFrom,
   useCommand,
@@ -40,11 +48,12 @@ import {
   itemInTheAir,
   landItem,
   panelLiftedFrom,
+  parentLiftedFrom,
   selectionCarried,
   selectionCarriedAcross,
   type SelectionInTheAir,
 } from '../itemInTheAir';
-import { columnsStyle, landingOnRow } from '../panelColumns';
+import { columnsThatFit, dealt, landingOnRow, STACK_STYLE, STACKS_STYLE, type RowBox } from '../panelColumns';
 import { fetchedChunk, filedOrderOnPanel, orderWithItemAt } from '../filing';
 import { alsoShownOn } from '../filters';
 import { useFilteredDashboardIds } from '../dashboardFilter';
@@ -70,21 +79,45 @@ import {
 } from '../selection';
 import { askToShow } from '../showItem';
 import { useUndo } from '../undo';
+import { putCardsBackAfter } from '../whiteboardQuestion';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { SelectionBar } from './SelectionBar';
 import { FetchedPicker } from './FetchedPicker';
 import { useEditingSeveral } from './useEditingSeveral';
 import { useFilingSeveral } from './useFilingSeveral';
+import { useAddingAsChild } from './useAddingAsChild';
+import { useNestingDrop } from './useNestingDrop';
 
 /** Move or add, asked of a drop between panels - fetched only once a drop asks it, for the same reason. */
 const MoveOrAddQuestion = lazy(() => import('./MoveOrAddQuestion'));
+/**
+ * A parent's child rows, fetched once a row holding Items is drawn, folded or
+ * not, so unfolding one finds them here (issue 1825).
+ */
+const HeldRows = lazy(() => import('./HeldRows'));
 // Out of the initial bundle, as the other windows opened from a row are.
 const SendToClaudeWindow = lazy(() => import('./SendToClaudeWindow'));
 
 /** A proposal group's header in the Inbox, and the Other heading after the groups, which must read as the same kind of header. */
 const PROPOSAL_HEADER =
   'sticky top-0 z-[1] flex items-baseline gap-2 border-b border-shade/10 bg-surface px-4 pb-1 pt-2.5 text-xs text-ink-faint';
+
+/** The keys held as a row was let go: Shift moves it, Ctrl (Option on a Mac) also adds it, each without asking (issue 1830). */
+interface DropKeys {
+  move: boolean;
+  add: boolean;
+}
+
+/**
+ * What a board's columns and cards take a drop with, handed to `arranged` ("Board view: a card only drags between its own board's columns", issue 1930): the list's own way of filing what is carried, its drop onto a row's middle half, the element its rows are found under, and the scope picks are held in.
+ */
+export interface ArrangedDrops {
+  dropOnto: ReturnType<typeof useFilingSeveral>['dropOnto'];
+  nesting: ReturnType<typeof useNestingDrop>;
+  list: (element: HTMLElement | null) => void;
+  scope: string;
+}
 
 /**
  * A list of items, in the Inbox or on a panel, and the one way to move one out
@@ -114,6 +147,7 @@ export function ItemList({
   openDashboardId,
   panelId = null,
   gathered = false,
+  onTakeOffTheWhiteboard,
   hidden = false,
   sorted = false,
   groups,
@@ -122,7 +156,30 @@ export function ItemList({
   fillsTheRestOfItsColumn = false,
   groupByProposal = false,
   columns = null,
+  heldBy,
+  onTakeOut,
+  arranged,
+  boardStages,
+  alsoRead,
 }: {
+  /** What a board's cards' Status offers instead of the stages of the Panels an Item is filed on: the board's own columns, which a Filter panel's are not among those (`arranged`). */
+  boardStages?: readonly StageGroup[] | undefined;
+  /**
+   * Draws the rows as a board's cards instead of as the list ("Board view: a card hides the row's flag, next action, source and age", issue 1928): handed `rowFor`, which draws one Item's row with everything a list's row has, its children under it, it returns the board that places them. `items` is then the cards that can be picked, in the order the board shows them; a card of an Item that is finished is drawn the same and picked by nothing. The list's own drop targets are not drawn - the board's columns are its own (`StageBoard`) - while the menu's pickers, the selection and its keys are the list's.
+   */
+  arranged?: ((rowFor: (item: Item) => React.ReactNode, drops: ArrangedDrops) => React.ReactNode) | undefined;
+  /**
+   * The parent these rows are drawn under, unfolded from its row ("Brainstorming:
+   * an Item can't hold other Items", issue 1825): each row can be taken out of
+   * it, and the list is the parent's: a row let go between them is put at that
+   * place among them, or arrives there, and none is dropped onto the Panel it is
+   * unfolded in ("Drag to nest: drag children to reorder them", issue 1858). It draws
+   * no selection bar of its own. Under a sorted Panel they follow its sort (`sorted`)
+   * and take no reorder, though a row from elsewhere is still taken.
+   */
+  heldBy?: Item | undefined;
+  /** Takes one of those rows out of `heldBy`, and that one alone (`HeldRows`). */
+  onTakeOut?: ((item: Item) => void) | undefined;
   /**
    * That the rows are drawn in columns of at least this width, when the Panel
    * is wide enough ("Split a wide Panel's rows into columns, at a minimum width
@@ -160,6 +217,8 @@ export function ItemList({
    * consequence of the Item, not a filing anybody made.
    */
   gathered?: boolean;
+  /** Draws *Take off the whiteboard* on each row's menu: the list is a card's menu on a whiteboard (issue 1830). */
+  onTakeOffTheWhiteboard?: (() => void) | undefined;
   /**
    * That the list is mounted but not on screen - a Panel collapsed on a phone.
    * Its rows stay known to the selection, which keeps what was picked, but
@@ -184,6 +243,12 @@ export function ItemList({
   groups?: readonly FilterGroup[] | undefined;
   emptyMessage: string;
   /**
+   * Items this list draws that the Workspace's read lacks, with their filings: the closings a board's Closed rows read
+   * in pages (issue 1958). Only what a row's menu says of them - the Panels each is also on, the stages and endings it
+   * can be given - is read from them, so such a row's menu says what any other's does.
+   */
+  alsoRead?: { items: readonly Item[]; filings: readonly Filing[] } | undefined;
+  /**
    * That this list sits under other things in a column, and is to be as tall as
    * what they leave rather than as the whole column - the Inbox, under its
    * capture form. A list that is a Panel's whole contents keeps the default,
@@ -206,6 +271,13 @@ export function ItemList({
     () => filingsThatFile(data?.filings ?? [], data?.panels ?? []),
     [data?.filings, data?.panels],
   );
+  /** What `alsoRead` holds that the Workspace's read does not: an Item both hold is the Workspace's. */
+  const beyond = useMemo(() => {
+    const held = new Set((data?.items ?? []).map((one) => one.id));
+    const items = (alsoRead?.items ?? []).filter((one) => !held.has(one.id));
+    const ids = new Set(items.map((one) => one.id));
+    return { items, filings: (alsoRead?.filings ?? []).filter((filing) => ids.has(filing.itemId)) };
+  }, [data?.items, alsoRead]);
   /** The day it is where this person is looking, for a Filter's own Due condition - read once for the whole list, the same reason `PanelBoard.tsx`'s own `today` is. */
   const today = dayOf(new Date());
   /**
@@ -221,15 +293,25 @@ export function ItemList({
   const alsoInByItem = useMemo(
     () =>
       panelAndFilterIdsByItem(
-        data?.items ?? [],
-        data?.filings ?? [],
+        [...(data?.items ?? []), ...beyond.items],
+        [...(data?.filings ?? []), ...beyond.filings],
         data?.panels ?? [],
         data?.dashboards ?? [],
         itemIdsWithRun(data?.agentRuns ?? []),
         today,
       ),
-    [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today],
+    [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today, beyond],
   );
+  /** Each Item's filings, grouped once for the list so a row's stage choices ("Board view: an Item's step in a process can't be recorded", issue 1895) scan its own, not the Workspace's. */
+  const filingsByItem = useMemo(() => {
+    const by = new Map<string, Filing[]>();
+    for (const filing of [...(data?.filings ?? []), ...beyond.filings]) {
+      const held = by.get(filing.itemId);
+      if (held) held.push(filing);
+      else by.set(filing.itemId, [filing]);
+    }
+    return by;
+  }, [data?.filings, beyond]);
   /** Each Item's open run, looked up once for the list rather than searched per row. */
   const runsByItem = useMemo(
     () => new Map((data?.agentRuns ?? []).map((run) => [run.itemId, run])),
@@ -313,8 +395,28 @@ export function ItemList({
   /** Everything a selection put on screen, gone together. */
   const stopSelecting = () => endSelection(scope);
 
-  /** The picked rows this list shows, in the order it shows them. */
-  const picked = pickedInTheList(selection, items);
+  // A Workspace holding Items in Items draws their changes ahead with code of
+  // its own, fetched here on its first draw (`ChildrenDrawn`, drawnAhead.ts).
+  const holdsAny = (data?.children?.length ?? 0) > 0 || items.some(holdsItems);
+  useEffect(() => {
+    if (holdsAny) void import('../childrenDrawnAhead').catch(() => {});
+  }, [holdsAny]);
+  /**
+   * The picked rows this list shows, in the order it shows them. The Inbox's
+   * bar also carries the child rows ticked under its parents, which are lists
+   * of their own (issue 1825); a Dashboard's bar reads every pick already.
+   */
+  const pickedHere = pickedInTheList(selection, items);
+  const held = onDashboard || heldBy ? null : new Set((data?.children ?? []).map((row) => row.childId));
+  const picked =
+    !held || held.size === 0
+      ? pickedHere
+      : [
+          ...pickedHere,
+          ...(data?.items ?? []).filter(
+            (item) => stillOpen(item) && held.has(item.id) && selection.picked.has(item.id) && !pickedHere.includes(item),
+          ),
+        ];
 
   // Says what this list shows, so the scope can drop what none of its lists
   // show any more - **dropped, not merely hidden**, or a row moved out from its
@@ -324,10 +426,22 @@ export function ItemList({
   // there is, so it does its own.
   const shownIds = useMemo(() => items.map((item) => item.id), [items]);
   useShowing(scope, shownIds, hidden);
-  useHeldTo(onDashboard ? null : scope);
+  useHeldTo(onDashboard || heldBy ? null : scope);
 
-  const filingSeveral = useFilingSeveral({ workspaceId, openDashboardId, scope, picked });
-  const editing = useEditingSeveral({ workspaceId, picked, filing: filingSeveral.filing });
+  const filingSeveral = useFilingSeveral({ workspaceId, openDashboardId, scope, picked, alsoFiled: beyond.filings });
+  const addingAsChild = useAddingAsChild(workspaceId, heldBy ? undefined : stopSelecting, {
+    panelId,
+    heldBy: heldBy?.id ?? null,
+    dashboardId: onDashboard ? openDashboardId : null,
+  });
+  const editing = useEditingSeveral({
+    workspaceId,
+    picked,
+    filing: filingSeveral.filing,
+    scope,
+    onAddAsChildOf: () => addingAsChild.ask(picked, null, true),
+    onCombine: (ids) => addingAsChild.combine(ids, null, true),
+  });
   const { whereItIs, showOnItsPanel, nameOf, addPanelFor, filteredDashboardIds } = filingSeveral;
 
   /**
@@ -391,6 +505,11 @@ export function ItemList({
      * (issue 923).
      */
     leaving?: string,
+    /**
+     * The parents it is dragged out of, which the same change takes it out of ("Drag to nest in Panels and the
+     * Inbox", issue 1859); it then comes off no Panel but `leaving`.
+     */
+    outOf: readonly string[] = [],
   ) => {
     const before = whereItIs(item);
     // Which workspace the move is made in - this one, unless the picker chose
@@ -430,6 +549,15 @@ export function ItemList({
     // sent, and a refusal is said above the rows once it is back.
     setMoving(null);
     setAsking(null);
+    // The places inside the parents it leaves, as they stand now: what Undo puts it back into.
+    const rows = data?.children ?? [];
+    // Only parents this copy still shows it inside are named: one gone from here would refuse the whole filing.
+    const leftInside =
+      panelId === null
+        ? []
+        : outOf.filter((parentId) => data?.items.some((one) => one.id === parentId) && rows.some((row) => row.parentId === parentId && row.childId === item.id));
+    const wasInside = leftInside.map((parentId) => ({ parentId, was: childIdsOf(rows, parentId) }));
+    // Whenever it is dragged out, the Panels it comes off are named, even if its row has since gone from this copy.
     const answer = file({
       name: 'move_item_to_panel',
       payload: {
@@ -439,9 +567,16 @@ export function ItemList({
         itemId: item.id,
         panelId,
         order,
-        ...(leaving && panelId !== null ? { fromPanelIds: [leaving] } : {}),
+        ...(panelId === null ? {} : outOf.length > 0 ? { fromPanelIds: [leaving ?? panelId], fromParentIds: leftInside } : leaving ? { fromPanelIds: [leaving] } : {}),
       },
     });
+    // To the Inbox is out of every Item holding it as well, which the move does
+    // itself ("Brainstorming: an Item can't hold other Items", issue 1825):
+    // each parent with its whole order as it stands now, for Undo to put it back where it was.
+    const leftParents =
+      panelId === null
+        ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
+        : [];
     // Remembered only once it has happened: a panel a move was refused for is
     // not a panel you have been filing into.
     answer.then(
@@ -468,7 +603,30 @@ export function ItemList({
       // 142, issue 923). **Withheld for
       // an undecided item**, whose move decides its workspace and cannot
       // be put back (`decides` above); it still gets the two below.
-      ...(decides ? {} : { undo: () => putItBackOn(item, before) }),
+      ...(decides
+        ? {}
+        : {
+            // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
+            undo: putCardsBackAfter(send, inWorkspace, [answer], () =>
+              wasInside.length > 0
+                ? // Inside its parents first, then off only the Panel it landed on: never through the Inbox.
+                  fetchedChunk(() => import('../puttingBack')).then((loaded) =>
+                    loaded.putBackAfterDragOut({ workspaceId, send, latest: latestSnapshot }, item.id, {
+                      parents: wasInside,
+                      panelId: panelId!,
+                      before,
+                    }),
+                  )
+                : Promise.all([
+                // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+                (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
+                leftParents.length > 0 &&
+                  fetchedChunk(() => import('../puttingBack')).then((loaded) =>
+                    loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
+                  ),
+              ]),
+            ),
+          }),
       // Onto a panel only: a move to the Inbox has nowhere to show and
       // nothing to also show on ("Show and Also show on… in the undo
       // bar after moving an Item", issue 849).
@@ -496,8 +654,8 @@ export function ItemList({
   const flagged = useMemo(
     // Which items are in the Inbox is half of the rule a pair is offered by,
     // and a filing onto a Filter leaves an item there (`filed` above).
-    () => itemsThatMayBeDuplicates(data?.items ?? [], filed, data?.duplicates ?? []),
-    [data?.items, filed, data?.duplicates],
+    () => itemsThatMayBeDuplicates(data?.items ?? [], filed, data?.duplicates ?? [], data?.children),
+    [data?.items, filed, data?.duplicates, data?.children],
   );
 
   /**
@@ -551,7 +709,7 @@ export function ItemList({
 
   /** The note(s) a flagged row may repeat, named for the chip's hover. */
   const duplicateNamesOf = (item: Item): string =>
-    possibleDuplicatesOf(item.id, data?.items ?? [], filed, data?.duplicates ?? [])
+    possibleDuplicatesOf(item.id, data?.items ?? [], filed, data?.duplicates ?? [], data?.children)
       .map((other) => `“${itemLabel(other)}”`)
       .join(', ');
 
@@ -580,6 +738,7 @@ export function ItemList({
       // what that mark actually offered.
       filed,
       data?.duplicates ?? [],
+      data?.children,
     ).map((other) => other.id);
     if (others.length === 0) return undefined;
     return () => {
@@ -680,7 +839,7 @@ export function ItemList({
   const add = (item: Item, panelId: string, atAmongDrawn: number) => {
     // Adding it where it already is changes nothing — and the undo would take
     // it off a panel it was legitimately on, which is worse than doing nothing.
-    if ((data?.filings ?? []).some((f) => f.itemId === item.id && f.panelId === panelId)) {
+    if ([...(data?.filings ?? []), ...beyond.filings].some((f) => f.itemId === item.id && f.panelId === panelId)) {
       setAdding(null);
       setAsking(null);
       return;
@@ -741,8 +900,9 @@ export function ItemList({
       what: `“${itemLabel(item)}” removed from ${nameOf(panelId)}`,
       unlessRefused: answer,
       // Back on, in the order the panel was in - which still names it,
-      // because that order was read before it was taken off.
-      undo: () =>
+      // because that order was read before it was taken off; then any cards
+      // *Take off both* took with it.
+      undo: putCardsBackAfter(send, workspaceId, [answer], () =>
         send({
           name: 'add_item_to_panel',
           payload: {
@@ -754,6 +914,7 @@ export function ItemList({
             order: before,
           },
         }),
+      ),
     });
   };
 
@@ -783,7 +944,7 @@ export function ItemList({
    * answer to which of the two was meant ("Ask whether to move an item to a
    * panel or add it to one", issue 142).
    */
-  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null } | null>(null);
+  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null; outOf?: string } | null>(null);
   /**
    * A selection let go over this Panel with rows on other Panels, waiting for
    * the one answer for all of them (issue 1217). `at` is where they land among
@@ -796,7 +957,16 @@ export function ItemList({
     /** That the drag switched Dashboard on the way, so the selection ends with the answer. */
     across: boolean;
   } | null>(null);
-  const rows = useRef<HTMLUListElement>(null);
+  /** The element holding every row of the list, which in columns is the one the columns are measured on and the rows are found under. */
+  const rows = useRef<HTMLElement | null>(null);
+  const holdRows = useCallback((element: HTMLElement | null) => {
+    rows.current = element;
+  }, []);
+  /** How many columns the list is drawn in: what its width holds at the minimum chosen, or one before it is measured. */
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const columnCount = columns === null || measuredWidth === null ? 1 : columnsThatFit(measuredWidth, PANEL_COLUMN_WIDTHS[columns]);
+  // A drop on the middle half of a row puts the row in the air inside it (issue 1857).
+  const nesting = useNestingDrop({ workspaceId, panelId, heldBy, gathered, inColumns: columns !== null, list: rows });
   /**
    * That a sorted Panel already holds the row in the air, from whichever list
    * it was picked up in - which it takes no drop of, having no new place to
@@ -825,12 +995,21 @@ export function ItemList({
     // The rows themselves, not the line drawn between them: a landing line is
     // a child of the same list, and counting it would move the midpoints under
     // the pointer as the line follows it about.
-    const boxes = [...(rows.current?.querySelectorAll('[data-item-row]') ?? [])].map((row) =>
-      row.getBoundingClientRect(),
-    );
-    // In columns a row has a left and a right half to aim at, and the line it
-    // is on; in one column only its height says anything.
-    if (columns !== null) return landingOnRow(boxes, x, y);
+    // Nor a parent's child rows unfolded under it, which are its list's and
+    // not this one's (issue 1825).
+    const drawn = [...(rows.current?.querySelectorAll<HTMLElement>('[data-item-row]') ?? [])].filter((row) => {
+      const under = row.closest('[data-child-rows]');
+      return under === null || !rows.current!.contains(under);
+    });
+    // In columns the rows are drawn a column at a time, so they are put back in
+    // the order of the list, which is the order a gap is counted in.
+    if (columns !== null && columnCount > 1) {
+      const boxOf = new Map(drawn.map((row) => [row.dataset.itemId, row.getBoundingClientRect()]));
+      const inOrder = items.flatMap((item) => boxOf.get(item.id) ?? []) as RowBox[];
+      return landingOnRow(inOrder, columnCount, x, y);
+    }
+    const boxes = drawn.map((row) => row.getBoundingClientRect());
+    if (columns !== null) return landingOnRow(boxes, 1, x, y);
     return {
       gap: whereItWouldLand(
         boxes.map((box) => box.top + box.height / 2),
@@ -851,7 +1030,7 @@ export function ItemList({
    * stop showing it), and is not dropped. Read from the snapshot at the moment
    * of the drop, for the same reason.
    */
-  const dropSelection = (carrying: SelectionInTheAir, x: number, y: number) => {
+  const dropSelection = (carrying: SelectionInTheAir, x: number, y: number, keys: DropKeys) => {
     // Read before the drop ends the drag. A selection that crossed to this
     // Dashboard is over once the drop is answered: it is on a Dashboard it was
     // not picked on, where nothing shows what is left of it (issue 1218).
@@ -894,6 +1073,13 @@ export function ItemList({
     // being reordered.
     const arriving = (item: Item) => !held.includes(item.id) && filedOn(item).length > 0;
     if (chosen.some(arriving)) {
+      // Shift moves and Ctrl (Option on a Mac) also adds, either one answering the question already ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830).
+      if (keys.move || keys.add) {
+        void filingSeveral
+          .dropOnto(chosen, panelId, { at, scope: carrying.scope, ...(keys.move ? {} : { alsoShow: true }) })
+          .finally(leave);
+        return;
+      }
       setFailure(null);
       setAskingSeveral({ items: chosen, at, scope: carrying.scope, across });
       return;
@@ -913,6 +1099,17 @@ export function ItemList({
     return asked.items.filter((item) => stillPicked.has(item.id) && open.has(item.id));
   };
 
+  /** A child let go among this list's rows, out of the parent it was picked up in (issue 1859): `droppedOutOf`. */
+  const dragOut = (child: Item, parentId: string, keys: DropKeys, gap: number) =>
+    void fetchedChunk(() => import('../draggingOut'))
+      .then((loaded) =>
+        loaded.droppedOutOf({ panelId, workspaceId, send, offerToUndo, rows: items, held: data, add, move, ask: setAsking, failed: setFailure }, child, parentId, keys, gap),
+      )
+      .catch((error: unknown) => {
+        const why = refusalFrom({ error });
+        if (why !== null) setFailure({ itemId: child.id, why });
+      });
+
   /**
    * A row let go over this list.
    *
@@ -926,8 +1123,9 @@ export function ItemList({
     setLandingAt(null);
     if (!itemId) return;
     const carrying = selectionCarried();
+    const keys = { move: event.shiftKey, add: event.ctrlKey || event.altKey };
     if (carrying?.ids.includes(itemId)) {
-      dropSelection(carrying, event.clientX, event.clientY);
+      dropSelection(carrying, event.clientX, event.clientY, keys);
       return;
     }
 
@@ -936,6 +1134,13 @@ export function ItemList({
     // the order the panel *holds* happens inside `move`.
     const drawn = items.map((item) => item.id);
     const wasAt = drawn.indexOf(itemId);
+    // A child dragged out of its parent onto this list's own rows leaves that parent (issue 1859).
+    const outOf = heldBy ? null : parentLiftedFrom(itemId);
+    if (outOf !== null) {
+      const child = data?.items.find((one) => one.id === itemId);
+      if (child) dragOut(child, outOf, keys, sorted ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt));
+      return;
+    }
     // A sorted Panel has no place to aim at: a row already on it stays where
     // the sort puts it, and one arriving goes to the top of the order you set,
     // where a menu filing puts it too.
@@ -970,6 +1175,9 @@ export function ItemList({
     // answer to "move or add" that would leave it there.
     const onAPanelAlready = filed.some((filing) => filing.itemId === itemId);
     if (panelId && (wasAt === -1 || fromAnotherPanel) && onAPanelAlready) {
+      // Shift moves and Ctrl (Option on a Mac) also adds, without asking (issue 1830).
+      if (keys.move) return move(moving, panelId, gap, undefined, cameFrom ?? undefined);
+      if (keys.add) return add(moving, panelId, gap);
       setFailure(null);
       setAsking({ item: moving, at: gap, from: cameFrom });
       return;
@@ -998,30 +1206,43 @@ export function ItemList({
     alsoNotIn: string | null = null,
     group?: readonly Item[],
     landing?: 'before' | 'after',
-  ) => (
+  ) => {
+    const row = (
+    <>
     <ItemRow
       item={item}
+      card={arranged !== undefined}
       {...(landing ? { landing } : {})}
       inProposalGroup={group !== undefined}
       {...(group ? { onFileGroup: () => acceptEach(group) } : {})}
       sourceNames={data?.sourceNames}
       messageLinks={data?.messageLinks}
+      phoneLinks={data?.phoneLinks}
       recurring={recurringOriginOf(item, data?.series)?.rule ?? null}
       workspaceId={workspaceId}
-      inInbox={panelId === null}
+      // A child row under an Inbox parent is not in the Inbox (issue 1825).
+      inInbox={panelId === null && !heldBy}
       {...(rowPanel ? { liftedFrom: rowPanel } : {})}
-      selecting={{
-        picked: selection.picked.has(item.id),
-        revealed: selection.picked.size >= several,
-        held: selection.picked.size > 0,
-        onPickAlone: () => pickAlone(scope, item.id),
-        scope,
-        onPick: (withShift) => pick(item, withShift),
-        onEndSelection: stopSelecting,
-      }}
+      {...(heldBy ? { liftedFromParent: heldBy.id } : {})}
+      receiving={nesting.into === item.id}
+      // A finished Item, which only a board's Done draws, is picked by nothing: the bar acts on open ones.
+      selecting={
+        stillOpen(item)
+          ? {
+              picked: selection.picked.has(item.id),
+              revealed: selection.picked.size >= several,
+              held: selection.picked.size > 0,
+              onPickAlone: () => pickAlone(scope, item.id),
+              scope,
+              onPick: (withShift) => pick(item, withShift),
+              onEndSelection: stopSelecting,
+            }
+          : undefined
+      }
       // Not on a Filter panel's row: its place is a consequence of the Item, so
-      // there is no Panel to move it from (it keeps Also show on…).
-      {...(gathered
+      // there is no Panel to move it from (it keeps Also show on…). A child's
+      // row moves it as an Inbox row does, off every Panel.
+      {...(gathered && !heldBy
         ? {}
         : {
             onMoveTo: (from: HTMLElement | null) => {
@@ -1043,6 +1264,16 @@ export function ItemList({
       // decides whether to offer it at all.
       onMoveHere={() => move(item, null, 0, workspaceId)}
       alsoIn={alsoShownOn(item.id, alsoInByItem, data?.panels ?? [], panelId, alsoNotIn)}
+      // From the Panels it is filed on, wherever it is drawn (issue 1895).
+      stages={{
+        choices: boardStages ?? stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        named: stageNamed(item.stageId, data?.stageLists),
+      }}
+      // The endings closing it asks about, from the same Panels (issue 1956).
+      endings={{
+        choices: endingChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        named: endingNamed(item.endingId, data?.stageLists),
+      }}
       mayBeADuplicate={flagged.has(item.id)}
       duplicateOf={flagged.has(item.id) ? duplicateNamesOf(item) : undefined}
       onSettleNotADuplicate={flagged.has(item.id)
@@ -1069,8 +1300,33 @@ export function ItemList({
             onAcceptRouting: acceptRoutingFor(item),
             onAcceptSelection: acceptSelection,
           })}
+      onAddAsChildOf={(from: HTMLElement | null) => {
+        addingAsChild.ask([item], from);
+      }}
+      // *Combine with…* from a row's menu: this row, and the Items the window asks to combine it with (issue 1826).
+      onCombine={(from: HTMLElement | null) => addingAsChild.combine([item.id], from)}
+      // *Split…* from a row's menu: the Item as blocks to take apart (issue 1828).
+      onSplit={(from: HTMLElement | null) => addingAsChild.split(item.id, from)}
+      {...(heldBy && onTakeOut ? { takeOutOf: { name: itemLabel(heldBy), onTakeOut: () => onTakeOut(item) } } : {})}
+      onTakeOffTheWhiteboard={onTakeOffTheWhiteboard}
     />
-  );
+    {holdsItems(item) && (
+      <Suspense fallback={null}>
+      <HeldRows
+        workspaceId={workspaceId}
+        parent={item}
+        panelId={panelId}
+        openDashboardId={openDashboardId}
+        hidden={hidden}
+        sorted={sorted}
+        inside={heldBy}
+      />
+      </Suspense>
+    )}
+    </>
+    );
+    return row;
+  };
 
   /**
    * The Panels proposed for two or more of the rows, in the order of the
@@ -1095,6 +1351,49 @@ export function ItemList({
       : drawnItems.map((item) => item.id).join(),
     picked.map((item) => item.id),
   );
+  // Measured on whichever element holds the rows, which is another element in
+  // each shape the list is drawn in (and whether it is in columns), so it is
+  // measured again as the shape changes, and as the Panel is resized.
+  const shape = `${columns === null}|${items.length === 0 ? 'empty' : proposalGroups ? 'proposals' : groups && groups.length > 0 ? 'groups' : 'plain'}`;
+  useLayoutEffect(() => {
+    const list = rows.current;
+    if (columns === null || !list) {
+      setMeasuredWidth(null);
+      return;
+    }
+    const measure = () => setMeasuredWidth(list.clientWidth > 0 ? list.clientWidth : null);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watching = new ResizeObserver(measure);
+    watching.observe(list);
+    return () => watching.disconnect();
+  }, [columns, shape]);
+  /**
+   * The rows of `list` as one list, or as the stacks the Panel's width holds,
+   * each its own column that grows with its own rows alone (issue 1892).
+   */
+  const drawnInColumns = (list: readonly Item[], draw: (item: Item, at: number) => React.ReactNode) =>
+    columnCount > 1 ? (
+      <div style={STACKS_STYLE} data-column-stacks="">
+        {dealt(list, columnCount).map((stack, column) =>
+          stack.length === 0 ? (
+            <div key={column} aria-hidden style={STACK_STYLE} />
+          ) : (
+            <ul key={column} role="list" style={STACK_STYLE} data-column-stack="">
+              {stack.map(({ row: item, at }) => (
+                <Fragment key={item.id}>{draw(item, at)}</Fragment>
+              ))}
+            </ul>
+          ),
+        )}
+      </div>
+    ) : (
+      <ul role="list">
+        {list.map((item, at) => (
+          <Fragment key={item.id}>{draw(item, at)}</Fragment>
+        ))}
+      </ul>
+    );
   function groupedByProposal() {
     const held = new Map<string, Item[]>();
     for (const item of items) {
@@ -1144,19 +1443,50 @@ export function ItemList({
           {refusal}
         </p>
       )}
+      {nesting.outcome}
 
+      {arranged ? (
+        arranged((item) => rowFor(item), {
+          dropOnto: filingSeveral.dropOnto,
+          nesting,
+          list: holdRows,
+          scope,
+        })
+      ) : (
       <div
         // Tall enough to be dropped on. Without this the box is only as tall as
         // what is in it, so an empty panel's drop target was the one line of
         // text saying it is empty - and letting go anywhere in the space below
         // did nothing, which is most of the panel.
         ref={orientation}
-        className={fillsTheRestOfItsColumn ? 'flex-1' : 'min-h-full'}
+        // Where the focus goes once the bar's Dismiss has run and the bar has left (`useEditingSeveral`); a Panel on a Dashboard has the board's.
+        {...(onDashboard ? {} : { tabIndex: -1, 'data-selection-home': scope })}
+        className={`${fillsTheRestOfItsColumn ? 'flex-1' : 'min-h-full'} outline-none`}
         onDragOver={(event) => {
           // Only a row of ours. A panel dragged by its header crosses lists on
           // its way to another panel, and a list that offered it a place would
           // file a panel into itself.
           if (!event.dataTransfer.types.includes(ITEM_BEING_DRAGGED)) return;
+          // The middle half of a row is a place to go inside it, with no line (issue 1857).
+          if (nesting.over(event)) {
+            setLandingAt(null);
+            return;
+          }
+          // A parent's children take a drop between them and answer for themselves: the Panel they are
+          // unfolded in is not offered it. What may not go in, and a child among its own siblings under a
+          // sorted Panel, is said no to by leaving the default alone (issue 1858).
+          if (heldBy) {
+            event.stopPropagation();
+            if (nesting.refuses() || alreadyHeldWhileSorted()) {
+              setLandingAt(null);
+              return;
+            }
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            // None on a sorted Panel, where a row arriving is put where the sort puts it.
+            setLandingAt(sorted ? null : landingUnder(event.clientX, event.clientY).gap);
+            return;
+          }
           // A gathered list takes no drop, so it must not say it would: no
           // `preventDefault` here is what makes the pointer read "no" over it
           // rather than promising a filing the drop would decline. A sorted
@@ -1180,13 +1510,37 @@ export function ItemList({
             setLandingAfter(over.after);
           }
         }}
+        onDragOverCapture={(event) => {
+          // A parent's children unfolded in this list answer for themselves, so a line of this list's own is
+          // not left drawn behind them.
+          const under = (event.target as Element).closest?.('[data-child-rows]');
+          if (under && rows.current?.contains(under)) setLandingAt(null);
+        }}
         // Only when the pointer has left this list rather than moved onto a row
         // inside it, which fires the same event.
         onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setLandingAt(null);
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setLandingAt(null);
+            nesting.leave();
+          }
         }}
         onDrop={(event) => {
           if (!event.dataTransfer.types.includes(ITEM_BEING_DRAGGED)) return;
+          if (nesting.drop(event)) {
+            event.preventDefault();
+            event.stopPropagation();
+            setLandingAt(null);
+            return;
+          }
+          if (heldBy) {
+            // The parent's list takes every drop in it, so the Panel it is unfolded in files nothing.
+            event.preventDefault();
+            event.stopPropagation();
+            setLandingAt(null);
+            if (nesting.refuses() || alreadyHeldWhileSorted()) return;
+            nesting.dropAmong(event, { drawn: items.map((item) => item.id), gap: gapUnder(event.clientX, event.clientY), sorted });
+            return;
+          }
           if (gathered || alreadyHeldWhileSorted()) return;
           event.preventDefault();
           event.stopPropagation();
@@ -1206,7 +1560,7 @@ export function ItemList({
             )}
           </>
         ) : proposalGroups ? (
-          <ul ref={rows}>
+          <ul ref={holdRows}>
             {proposalGroups.groups.map((group) => (
               <li key={group.panelId}>
                 {/* Sticks like a Filter panel's heading. The name is cut and
@@ -1270,7 +1624,7 @@ export function ItemList({
         ) : groups && groups.length > 0 ? (
           // Rows that land under no heading still draw, flat, rather than
           // leaving a well empty under a count saying there are some.
-          <ul ref={rows}>
+          <ul ref={holdRows}>
             {groups.map((group) => (
               <li key={group.key}>
                 {/* Sticks to the top of the Panel while its own rows scroll under
@@ -1290,45 +1644,46 @@ export function ItemList({
                   </button>
                   <span className="shrink-0 tabular-nums">{group.items.length}</span>
                 </h4>
-                <ul style={columnsStyle(columns)} role="list">
-                  {group.items.map((item) => (
-                    <Fragment key={item.id}>{rowFor(item, group.panelId)}</Fragment>
-                  ))}
-                </ul>
+                {drawnInColumns(group.items, (item) => rowFor(item, group.panelId))}
               </li>
             ))}
           </ul>
-        ) : (
-          <ul ref={rows} style={columnsStyle(columns)} role="list">
+        ) : columns === null ? (
+          <ul ref={holdRows} role="list">
             {items.map((item, at) => (
               <Fragment key={item.id}>
-                {/* A line takes a grid cell of its own in columns, so there the
-                    row it lands before wears an edge instead. */}
-                {landingAt === at && columns === null && <Landing />}
-                {rowFor(
-                  item,
-                  null,
-                  undefined,
-                  columns === null
-                    ? undefined
-                    : landingAfter && landingAt === at + 1
-                      ? 'after'
-                      : landingAt === at && !landingAfter
-                        ? 'before'
-                        : landingAt === items.length && at === items.length - 1
-                          ? 'after'
-                          : undefined,
-                )}
+                {landingAt === at && <Landing />}
+                {rowFor(item)}
               </Fragment>
             ))}
-            {landingAt === items.length && columns === null && <Landing />}
+            {landingAt === items.length && <Landing />}
           </ul>
+        ) : (
+          // A line takes a place of its own in a column, so there the row it
+          // lands before or after wears an edge instead.
+          <div ref={holdRows}>
+            {drawnInColumns(items, (item, at) =>
+              rowFor(
+                item,
+                null,
+                undefined,
+                landingAfter && landingAt === at + 1
+                  ? 'after'
+                  : landingAt === at && !landingAfter
+                    ? 'before'
+                    : landingAt === items.length && at === items.length - 1
+                      ? 'after'
+                      : undefined,
+              ),
+            )}
+          </div>
         )}
       </div>
+      )}
 
       {/* A Dashboard's selection has one bar, drawn by its board
           (`DashboardSelection`), so a Panel draws none. */}
-      {!onDashboard && showsABar(picked.length, [filingSeveral.refusal, editing.refusal], several) && (
+      {!onDashboard && !heldBy && showsABar(picked.length, [filingSeveral.refusal, editing.refusal], several, editing.saving !== null) && (
         <SelectionBar
           count={picked.length}
           filing={filingSeveral.filing}
@@ -1337,11 +1692,15 @@ export function ItemList({
           editMenu={editing.menu}
           dateField={editing.dateField}
           onMoveTo={filingSeveral.ask}
+          onDismiss={editing.askToDismiss}
           onClear={stopSelecting}
         />
       )}
+      {addingAsChild.dialog}
 
       {filingSeveral.pickers}
+
+      {!onDashboard && editing.dismissQuestion}
 
       {askingSeveral && panelId && (
         <WhateverTheQuestionDoes onFailure={() => setAskingSeveral(null)}>
@@ -1390,8 +1749,16 @@ export function ItemList({
               panelName={nameOf(panelId)}
               // Closed by the press, like the picker: the filing is drawn at once, and
               // a refusal is said above the rows once it is back.
-              onMove={() => move(asking.item, panelId, asking.at, undefined, asking.from ?? undefined)}
-              {...(asking.from ? { leaves: nameOf(asking.from) } : {})}
+              onMove={() => move(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [])}
+              {...(asking.outOf
+                ? (() => {
+                    // Read each render, so a parent renamed or gone while it asks is said as it is now.
+                    const parent = data?.items.find((one) => one.id === asking.outOf);
+                    return parent ? { leaves: itemLabel(parent) } : {};
+                  })()
+                : asking.from
+                  ? { leaves: nameOf(asking.from) }
+                  : {})}
               onAdd={() => add(asking.item, panelId, asking.at)}
               onCancel={() => {
                 // Reset as well as close, for the reason the picker below does: a
@@ -1468,8 +1835,11 @@ export function ItemList({
             : { inboxesOf: allWorkspaces.workspaces })}
           // Left out for an item that belongs to no workspace: it is on no
           // panel, but this workspace's Inbox is still a place it can go, the
-          // one that decides which workspace it belongs to.
-          {...(workspaceIsDecided(moving)
+          // one that decides which workspace it belongs to. Left out too for
+          // one on no panel but inside an Item, which is not in the Inbox
+          // either, so the Inbox is a move for it (issue 1825).
+          {...(workspaceIsDecided(moving) &&
+          (whereItIs(moving).length > 0 || parentIdsOf(data?.children ?? [], moving.id).length === 0)
             ? { alreadyOn: whereItIs(moving).map((at) => at.panelId) }
             : {})}
           openDashboardId={openDashboardId}

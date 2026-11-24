@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:test';
-import { LINKEDIN_CONVERSATION_PREFIX, isLinkedInConversation, type Conversation, type WorkspaceSnapshot } from '@cockpit/shared';
+import { ACCOUNT_WIDE, LINKEDIN_CONVERSATION_PREFIX, daysOnFrom, isLinkedInConversation, type Conversation, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import {
@@ -266,7 +266,7 @@ function turnsLogged(): Promise<unknown[]> {
   );
 }
 
-async function change(name: 'set_done' | 'wait_for_reply', itemId: string, extra: Record<string, unknown>): Promise<void> {
+async function change(name: 'set_done' | 'set_started' | 'wait_for_reply', itemId: string, extra: Record<string, unknown>): Promise<void> {
   const res = await asUser(`http://cockpit.test/v1/commands/${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -405,6 +405,45 @@ describe('Triage', () => {
       expect(after.conversation).toEqual(
         expect.objectContaining({ lastBy: 'them', lastFrom: 'Steven Noels', messageCount: 2, lastExcerpt: 'Thursday is tricky, how about Friday?' }),
       );
+    });
+
+    // "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+    it('their reply makes the Item due the account’s reply delay from today', async () => {
+      mailbox = await aFollowedConversation();
+      const item = await theItem('t-1');
+      await change('wait_for_reply', item.id, { days: 7, timeZone: 'Europe/Brussels' });
+      const chose = await asUser('http://cockpit.test/v1/commands/set_reply_days', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: ACCOUNT_WIDE, days: 2 }),
+      });
+      expect(chose.status).toBe(200);
+
+      mailbox.replies('t-1');
+      await nextCheckRuns();
+
+      // No capture of the account carries a time zone, so the day is UTC's.
+      expect((await theItem('t-1')).dueDate).toBe(daysOnFrom(now().toISOString().slice(0, 10), 2));
+    });
+
+    it('their reply on a waiting In progress Item ends the wait and leaves it In progress, its start kept', async () => {
+      mailbox = await aFollowedConversation();
+      const item = await theItem('t-1');
+      await change('set_started', item.id, { started: true });
+      await change('wait_for_reply', item.id, { days: 7, timeZone: 'Europe/Brussels' });
+      const waiting = await theItem('t-1');
+      expect(statusOf(waiting)).toBe('waiting');
+      expect(waiting.startedAt).not.toBeNull();
+
+      mailbox.replies('t-1');
+      await nextCheckRuns();
+
+      const after = await theItem('t-1');
+      expect({ status: statusOf(after), waitingSince: after.waitingSince, startedAt: after.startedAt }).toEqual({
+        status: 'in progress',
+        waitingSince: null,
+        startedAt: waiting.startedAt,
+      });
     });
 
     it('records the date a turn gives as the connection’s, so a later reopen or reading may still move it', async () => {

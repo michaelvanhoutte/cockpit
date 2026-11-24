@@ -4,10 +4,18 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { RecurringMark } from './RecurringMark';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import {
+  closeQuestion,
+  closedPillText,
+  endingOfPick,
+  endingPick,
   itemHasOpenReadings,
   asNextAction,
   itemLabel,
+  isWaiting,
   itemStatus,
+  pickOf,
+  doneOfHeld,
+  holdsItems,
   panelPlace,
   runBlocksAStart,
   STARTING_GIVES_UP_AFTER_MS,
@@ -17,29 +25,38 @@ import {
   type Conversation,
   type Item,
   type Mailbox,
-  type ItemStatus,
   type PanelFit,
   type Priority,
   type RepeatRule,
+  type StageGroup,
+  type StatusPick,
+  type StatusState,
 } from '@cockpit/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
-import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { putCardsBackAfter } from '../whiteboardQuestion';
+import { phoneLinksOnThisDevice } from '../phoneDevice';
+import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { momentWeekdayDayLabel } from '../dateFormat';
+import { replyDaysHeld } from '../replyDays';
+import { momentDayMonthLabel } from '../dateFormat';
+import { pickName, statusLines, tickedPick } from '../statusChoices';
+import { fieldWrites } from '../itemFieldCommands';
 import { runChipFor, sessionHrefFor } from '../agentRunChip';
 import { CHANGED_ELSEWHERE } from '../bulkEdit';
 import { claudeEntriesFor, endCommand, reopenCommand, whatWasEnded } from '../claudeRunEnd';
 import { NeedsYouChip } from './NeedsYouChip';
+import { WaitingPill } from './WaitingPill';
 import { isCutOff } from '../cutOff';
 import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { dragEnded, inTheOrderDrawn, liftItem, useCarriedIds } from '../itemInTheAir';
 import { pickedNow } from '../selection';
+import { useSelectedOnTheBoard } from '../boardFocus';
 import { HOLD_MS, stillHolding } from '../hold';
 import { useDockedItem } from '../itemForm';
 import { fromHeadingClass, MailboxChoice, mailboxMenuClass } from './MailboxChoice';
-import { capturingApp, sourceNamed, sourceOnARow, type MessageLinks, type SourceNames } from '../itemSource';
+import { capturingApp, sourceNamed, sourceOnARow, type MessageLinks, type PhoneLinks, type SourceNames } from '../itemSource';
 import { conversationLine, conversationOpensAt, conversationSourceName, latestText, openEntryFor, openLabel } from '../conversationLine';
 import { howFarItHasGone, whatTheSwipeIsPromising, whatTheSwipeMeant } from '../swipe';
 import { useRoomForTheInbox } from '../roomForTheInbox';
@@ -58,6 +75,10 @@ import {
   menuItemSplitClass,
 } from './Menu';
 
+/** The expander of a row holding Items ("Brainstorming: an Item can't hold other Items", issue 1825). */
+const Unfolder = lazy(() => import('./HeldRows').then((loaded) => ({ default: loaded.Unfolder })));
+/** *How did it end?*, fetched the first time a row closes ("Endings: closing an Item records nothing about how it ended", issue 1956). */
+const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 /** The *Wait for reply…* question, fetched the first time a row asks it (WaitForReply.tsx; "Set an Item Waiting for reply", issue 1463). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 
@@ -70,13 +91,10 @@ type MenuPrimitive = Pick<
 /** The Status submenu's width, which on a phone it also steps back from the menu's edge by. */
 const SUBMENU_WIDTH_PX = 192;
 
-/** What the Status entry says the row stands at. */
-const STATUS_ON_THE_MENU: Record<ItemStatus, string> = {
-  to_do: 'To do',
-  in_progress: 'In progress',
-  waiting: 'Waiting for reply',
-  done: 'Done',
-};
+/** No stages to offer: To do · In progress · Done, as a row filed on no Panel with stages has. */
+const NO_STAGES: { choices: readonly StageGroup[]; named: string | null } = { choices: [], named: null };
+/** No endings to offer: Done is plain, as a row filed on no Panel with endings has. */
+const NO_ENDINGS: { choices: readonly StageGroup[]; named: string | null } = { choices: [], named: null };
 
 /**
  * The flag's label at each level ("Show and edit an item's priority", issue
@@ -100,9 +118,12 @@ export function ItemRow({
   item,
   sourceNames,
   messageLinks,
+  phoneLinks,
   workspaceId,
   inInbox = false,
   liftedFrom,
+  liftedFromParent,
+  receiving = false,
   onMoveTo,
   onAddTo,
   onOpen,
@@ -124,12 +145,52 @@ export function ItemRow({
   recurring,
   conversation,
   mailboxes,
+  onAddAsChildOf,
+  onCombine,
+  onSplit,
+  takeOutOf,
+  onTakeOffTheWhiteboard,
+  stages = NO_STAGES,
+  endings = NO_ENDINGS,
+  card = false,
 }: {
+  /**
+   * That the row is a board card's content ("Board view: a card hides the row's flag, next action, source and age", issue 1928): the frame is the board's, so the row draws no rule under itself and tightens its padding to sit in it. It is dragged as a row is ("Board view: a card only drags between its own board's columns", issue 1930), and the board's columns take what is dropped on them.
+   */
+  card?: boolean;
+  /**
+   * The stages its Status offers, from the Panels it is filed on wherever the
+   * row is drawn, and the name of the stage it is at ("Board view: an Item's
+   * step in a process can't be recorded", issue 1895). Resolved by the list,
+   * as `alsoIn` is.
+   */
+  stages?: { choices: readonly StageGroup[]; named: string | null } | undefined;
+  /**
+   * The endings closing it offers, from the Panels it is filed on wherever the row is drawn, and the name of the one it was
+   * closed with ("Endings: closing an Item records nothing about how it ended", issue 1956). Resolved by the list, as `stages` is.
+   */
+  endings?: { choices: readonly StageGroup[]; named: string | null } | undefined;
+  /** *Take off the whiteboard*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
+  onTakeOffTheWhiteboard?: (() => void) | undefined;
+  /** *Split…* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828): opens the Item as blocks to take apart. */
+  onSplit?: ((from: HTMLElement | null) => void) | undefined;
+  /** *Combine with…* ("Brainstorming: related loose notes can't be brought together", issue 1826): asks which Items to combine this one with. */
+  onCombine?: ((from: HTMLElement | null) => void) | undefined;
+  /**
+   * Asked to put this Item inside another one you pick ("Brainstorming: an Item
+   * can't hold other Items", issue 1825): *Add as child of…*. The picker is the
+   * list's, as *Move to…*'s is.
+   */
+  onAddAsChildOf?: ((openedFrom: HTMLElement | null) => void) | undefined;
+  /** The parent this row is drawn under, and taking it out of that one alone: *Take out of <parent>*. */
+  takeOutOf?: { name: string; onTakeOut: () => void } | undefined;
   item: Item;
   /** What each source is called, from the Workspace's snapshot, handed in by the list rather than looked up per row. */
   sourceNames?: SourceNames;
   /** The addresses of each source's own messages, from the same snapshot, for opening an Item at one in its text. */
   messageLinks?: MessageLinks;
+  /** How each source's own website wants an address on a phone, from the same snapshot (issue 1837). */
+  phoneLinks?: PhoneLinks;
   workspaceId: string;
   /**
    * That this row is drawn in the Inbox rather than on a Panel or a Filter
@@ -144,6 +205,10 @@ export function ItemRow({
    * in the Inbox and on a Filter panel, whose rows are filed on none of their own.
    */
   liftedFrom?: string;
+  /** The parent whose unfolded rows this row is drawn in: a drop onto a row leaves it (issue 1857). */
+  liftedFromParent?: string;
+  /** That a dragged row would go inside this one, shown as an outline and a tint with no line (issue 1857). */
+  receiving?: boolean;
   /**
    * Asked to move this item somewhere, and handed the control the menu was
    * opened from so whatever opens can put the focus back there. Absent on a
@@ -274,7 +339,7 @@ export function ItemRow({
     onPick: (withShift: boolean) => void;
     /** Everything a selection put on screen, gone - what ending one does. */
     onEndSelection: () => void;
-  };
+  } | undefined;
   /**
    * Every other live Panel or Filter this Item shows on, named - "also in
    * Today, Q3 goals" ("Say which other panels an item is also in, after its
@@ -346,6 +411,9 @@ export function ItemRow({
     if (selecting?.revealed) {
       setMenuOpen(false);
       setContextOpen(false);
+      setPillMenuOpen(false);
+      setWaitAsked(false);
+      setWaitFromPill(false);
     }
   }, [selecting?.revealed]);
 
@@ -359,16 +427,22 @@ export function ItemRow({
   /** The connector a draft is being made at for this Item, while *Email…* waits on it (issue 1708), or null. */
   const draftingAt = useDraftStarting(item.id);
   /**
-   * To do, In progress, Waiting for reply or Done ("Mark an item In progress, and see since when", issue 568). Done never reaches this row - `stillOpen`, `packages/shared/src/domain/filing.ts`.
+   * To do, In progress or Done ("Mark an item In progress, and see since when", issue 568); waiting is `waiting`, beside it (issue 1893). A list never draws a finished Item (`stillOpen`, `packages/shared/src/domain/filing.ts`); a board's Done card reaches this row as one.
    * In progress from the click on *Email…*, before the server has answered (issue 1708).
    */
   const status = draftingAt ? 'in_progress' : itemStatus(item);
+  /** Waiting for a reply, beside the status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
+  const waiting = isWaiting(item);
   /** The conversation the row's line draws, *Draft started* from that click on (issue 1708). */
   const shownConversation = draftingAt && !conversation?.draftStarted ? draftBeingStarted(item.id, draftingAt, conversation) : conversation;
   /** *Email…* or *Reply…*, and the mailboxes it offers, last used first (issue 1708); null where the row offers neither. */
   const emailEntry = emailEntryFor(conversation, mailboxes, lastMailboxIn(workspaceId));
   const emailWith = (mailbox: Mailbox) => {
-    void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), followed: conversation }, offerToUndo);
+    void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), followed: conversation, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
+  };
+  /** *Email in a new child…* (issue 1925): the same mailboxes, a new conversation in a child of this Item, whatever it follows. */
+  const emailInANewChildWith = (mailbox: Mailbox) => {
+    void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), inNewChild: true, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
   /** Whether this is a desk-width screen (768px and up): where the Status submenu has room beside the menu, and the row's phone layout's switch (`onAPhone`). Watched, so a window resized under an open menu is answered. */
   const roomBesideTheMenu = useRoomForTheInbox();
@@ -379,12 +453,41 @@ export function ItemRow({
    * menu, offering the way back at once rather than for as long as a bar
    * lasts.
    */
-  const setStarted = (started: boolean) => {
-    command.mutate({ name: 'set_started', payload: { ...envelope(), started } });
+  const setStarted = (started: boolean, stageId: string | null = null) => {
+    // Not a per-call `onError`, which dies with this row: on a board the card is in another column, and so another row, before the answer comes.
+    command.mutateAsync({ name: 'set_started', payload: { ...envelope(), started, ...(started && { stageId }) } }).catch((failure: unknown) =>
+      // Drawn back by the queue; the bar says why, as a card moved by a drop says it.
+      offerToUndo({ what: `“${itemLabel(item)}” was not moved. ${whyNotDone(failure)}` }),
+    );
   };
+  /**
+   * A finished Item given a status from its menu, which a board's Done column draws: reopened first, as `set_started` refuses a finished one (`fieldWrites`).
+   */
+  const reopenAs = (pick: StatusPick, name: string) => {
+    const from: StatusState = { status: itemStatus(item), started: item.startedAt !== null, waiting: item.waitingSince !== null, stage: item.stageId, ending: item.endingId };
+    const writes = fieldWrites('status', envelope, pick, from, deviceTimeZone() ?? 'UTC');
+    Promise.all(writes.map((write) => send(write.command))).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${whyNotDone(failure)}` }),
+    );
+  };
+  /** Where the row stands among Status's choices: its stage, where it is In progress at one (issue 1895). */
+  const standsAt: StatusPick = pickOf({ status, started: true, waiting: false, stage: item.stageId });
 
   /** Whether the *Wait for reply…* question is open, beside the row's ⋯ ("Set an Item Waiting for reply", issue 1463). */
   const [waitAsked, setWaitAsked] = useState(false);
+  /** That the question was asked from the *Waiting since* pill, beside which it opens and to which the focus returns. */
+  const [waitFromPill, setWaitFromPill] = useState(false);
+  const pill = useRef<HTMLButtonElement>(null);
+  /** Whether the pill's menu is open, held so a selection can close it as it closes the row's own menus. */
+  const [pillMenuOpen, setPillMenuOpen] = useState(false);
+  // The wait ending elsewhere takes the pill away, and the question asked from it with it.
+  useEffect(() => {
+    if (!waiting && waitFromPill) {
+      setWaitAsked(false);
+      setWaitFromPill(false);
+      setPillMenuOpen(false);
+    }
+  }, [waiting, waitFromPill]);
   /**
    * Waiting for a reply, or waiting again: drawn at once, with no undo bar, as
    * starting work is. A refusal takes the pill and the due date back, and the
@@ -392,9 +495,18 @@ export function ItemRow({
    */
   const waitForReply = (days: number) => {
     // Refused, *Wait again…* leaves it waiting on its old due date.
-    const notDone = status === 'waiting' ? 'still waits on its old due date' : 'is not waiting for a reply';
+    const notDone = waiting ? 'still waits on its old due date' : 'is not waiting for a reply';
     send({ name: 'wait_for_reply', payload: { ...envelope(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).catch(
       (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” ${notDone}. ${whyNotDone(failure)}` }),
+    );
+  };
+  /**
+   * *Stop waiting*: drawn at once, due the reply delay from today (issue 1952), with no undo bar, as *Wait for reply…*
+   * is; a refusal takes the pill and the old due date back and the bar says why.
+   */
+  const stopWaiting = () => {
+    send({ name: 'stop_waiting', payload: { ...envelope(), replyDays: replyDaysHeld(queryClient, workspaceId), timeZone: deviceTimeZone() ?? 'UTC' } }).catch(
+      (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
     );
   };
   const askToWait = () => {
@@ -429,10 +541,10 @@ export function ItemRow({
    * off the Inbox and off every panel it was filed on at once, and there is no
    * list left that it can be found in to be put back by hand.
    */
-  const markDone = () => {
+  const markDone = (endingId?: string) => {
     // Done ends the open run on the server; the Undo names it, to have it back.
     const endedRunId = run?.id;
-    const answer = command.mutateAsync({ name: 'set_done', payload: { ...envelope(), done: true } });
+    const answer = command.mutateAsync({ name: 'set_done', payload: { ...envelope(), done: true, ...(endingId && { endingId }) } });
     // Offered at the click rather than once the server has answered: the row is
     // already gone, and the Undo waits its turn behind the change it reverses.
     offerToUndo({
@@ -451,6 +563,24 @@ export function ItemRow({
           },
         }),
     });
+  };
+
+  /** Whether *How did it end?* is open beside the row, asked by every way of marking it done (issue 1956). */
+  const [endingAsked, setEndingAsked] = useState(false);
+  const rowElement = useRef<HTMLLIElement>(null);
+  /**
+   * Marking it done from the ✓, Status, or the Inbox's key: asks *How did it end?* where the Panels it is filed on offer endings, and is plain Done where none does
+   * (`closeQuestion`). Choosing an ending in Status skips the question, as `markDone` takes it.
+   */
+  const closeIt = () => {
+    if (closeQuestion('done', endings.choices)) setEndingAsked(true);
+    else markDone();
+  };
+  /** A finished Item given another ending, or none: only the ending changes, and when it finished stays (`applySetDone`). */
+  const reendWith = (endingId: string | null) => {
+    send({ name: 'set_done', payload: { ...envelope(), done: true, endingId } }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” kept how it ended. ${whyNotDone(failure)}` }),
+    );
   };
 
   /**
@@ -492,7 +622,8 @@ export function ItemRow({
     offerToUndo({
       what: `“${itemLabel(item)}” dismissed`,
       unlessRefused: answer,
-      undo: () =>
+      // Its own cards come back with it; those of the Items it held that *Take off both* took, after it.
+      undo: putCardsBackAfter(send, workspaceId, [answer], () =>
         send({
           name: 'set_dismissed',
           payload: {
@@ -504,6 +635,7 @@ export function ItemRow({
             ...(endedRunId && { reopensRunId: endedRunId }),
           },
         }),
+      ),
     });
   };
 
@@ -542,11 +674,15 @@ export function ItemRow({
 
   /** The best label this Item has, worked out once for the two places the row draws it. */
   const label = itemLabel(item);
+  /** That it holds Items, by the count kept on it. */
+  const holds = holdsItems(item);
+  /** That this Item's card is selected on an opened whiteboard Panel, which rings the row (`boardFocus.ts`). */
+  const cardSelected = useSelectedOnTheBoard(item.id);
   /** The Next action as the row draws it - trimmed, and none for a blank one - or null where there is none. */
   const nextAction = asNextAction(item.nextAction);
-  const atSource = openEntryFor(item, conversation, sourceNames, messageLinks);
+  const atSource = openEntryFor(item, conversation, sourceNames, messageLinks, phoneLinksOnThisDevice(phoneLinks));
   /** Where the followed conversation's *Open ↗* goes, where the Item follows one with a web address. */
-  const conversationAt = shownConversation ? conversationOpensAt(shownConversation) : null;
+  const conversationAt = shownConversation ? conversationOpensAt(shownConversation, phoneLinksOnThisDevice(phoneLinks)) : null;
   /** What "also in…" reads, whole - the same sentence the tooltip spells out when the row has cut it. */
   const alsoInText = alsoIn.length > 0 ? `also in ${alsoIn.join(', ')}` : null;
 
@@ -554,7 +690,9 @@ export function ItemRow({
    * The priority mark's label and colour, or nothing for an unset priority.
    */
   const priorityMark = item.priority ? PRIORITY_MARKS[item.priority] : undefined;
-  const dueDateText = dueDateLabel(item.dueDate);
+  // A finished Item has nothing left to be late for, so a board's Done card shows none.
+  const finished = item.completedAt !== null;
+  const dueDateText = finished ? null : dueDateLabel(item.dueDate);
   // The chip's hover and accessible name: the full "Dashboard ▸ Panel", then the reason - said as the closest match where it is one.
   const closestMatch = routingProposal?.fit === 'closest';
   const routingReason = routingProposal?.reason ? (closestMatch ? `Closest match: ${routingProposal.reason}` : routingProposal.reason) : '';
@@ -567,7 +705,7 @@ export function ItemRow({
    * proved without one in `dueDate.test.ts`. Only the pill carries it: the row
    * stays ordinary, however overdue.
    */
-  const deadline = deadlineOf(item.dueDate, Date.now());
+  const deadline = finished ? null : deadlineOf(item.dueDate, Date.now());
   /**
    * Whether this is a screen narrower than 768px, where the title line holds
    * only what names the item and the pill and the age give way to it ("Give an
@@ -584,7 +722,7 @@ export function ItemRow({
    */
   const deadlinePill = deadline && (
     <span
-      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${DEADLINE_PILLS[deadline.level]}`}
+      className={`${card ? 'min-w-[2.75rem] shrink-[99] truncate' : 'shrink-0'} rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${DEADLINE_PILLS[deadline.level]}`}
     >
       {deadline.label}
     </span>
@@ -594,10 +732,22 @@ export function ItemRow({
    * the reminding ("Set an Item Waiting for reply", issue 1463) - on the title
    * line at a desk, under the title on a phone, as that pill is.
    */
-  const waitingPill = status === 'waiting' && item.waitingSince && (
-    <span className="shrink-0 rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft">
-      Waiting since {momentWeekdayDayLabel(item.waitingSince)}
-    </span>
+  const waitingPill = waiting && item.waitingSince && (
+    // The wait's control: *Wait again…* and *Stop waiting* open from it ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
+    <WaitingPill
+      ref={pill}
+      disabled={selecting?.revealed === true}
+      open={pillMenuOpen}
+      onOpenChange={setPillMenuOpen}
+      waitingSince={item.waitingSince}
+      className="min-w-[2.75rem] shrink-[99] truncate rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft"
+      onWaitAgain={() => {
+        // The pill's menu takes the focus back itself, so no row menu has to be told to let it go.
+        setWaitFromPill(true);
+        setWaitAsked(true);
+      }}
+      onStopWaiting={stopWaiting}
+    />
   );
 
   /**
@@ -767,28 +917,53 @@ export function ItemRow({
    * changes nothing.
    */
   const statusEntries = (M: Pick<MenuPrimitive, 'Item'>, keyed: (key: string) => object = () => ({})) =>
-    (
-      [
-        ['To do', status === 'to_do', () => setStarted(false)],
-        ['In progress', status === 'in_progress', () => setStarted(true)],
-        ['Waiting for reply', status === 'waiting', askToWait],
-        ['Done', false, markDone],
-      ] as const
-    ).map(([name, ticked, choose]) => (
-      <M.Item
-        key={name}
-        role="menuitemradio"
-        aria-checked={ticked}
-        className={menuItemSplitClass}
-        {...(name === 'Done' ? keyed('D') : {})}
-        onSelect={() => {
-          if (!ticked) choose();
-        }}
-      >
-        <span>{name}</span>
-        {ticked && <span aria-hidden="true">✓</span>}
-      </M.Item>
-    ));
+    (statusLines(stages.choices, endings.choices).map((line, _, lines) => {
+      // The Panel a list of stages or endings is from, where the Item's Panels have two (issue 1895).
+      if ('heading' in line) {
+        return (
+          <div key={`${line.ending ? 'ending-' : ''}heading-${line.heading}`} className="px-2 pt-1.5 pb-0.5 text-xs text-ink-faint">
+            {line.heading}
+          </div>
+        );
+      }
+      const { pick, name } = line;
+      const finished = item.completedAt !== null;
+      const endingOfRow = item.endingId ? endingPick(item.endingId) : null;
+      // A closed Item ticks the ending it has, or Done where the menu does not offer it (its Panel's was deleted, or it has none).
+      const ticked = finished
+        ? pick === (endingOfRow !== null && lines.some((one) => 'pick' in one && one.pick === endingOfRow) ? endingOfRow : 'done')
+        : pick !== 'done' && !line.ending && pick === tickedPick(standsAt, lines);
+      const ending = endingOfPick(pick);
+      return (
+        <M.Item
+          key={pick}
+          role="menuitemradio"
+          aria-checked={ticked}
+          className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
+          {...(pick === 'done' ? keyed('D') : {})}
+          onSelect={() => {
+            if (ticked) return;
+            // A finished Item's plain Done line is unticked only where it holds an ending, which it takes off and keeps the finish.
+            if (finished && pick === 'done') reendWith(null);
+            else if (ending !== null) {
+              // *Done › Rejected* closes with it and asks nothing; on a finished Item it changes only the ending.
+              if (item.completedAt !== null) reendWith(ending);
+              else markDone(ending);
+            } else if (pick === 'done') {
+              // The question takes the focus itself, as the pickers do.
+              opening.current = closeQuestion('done', endings.choices) !== null;
+              closeIt();
+            }
+            else if (item.completedAt !== null) reopenAs(pick, name);
+            else if (pick === 'to_do') setStarted(false);
+            else setStarted(true, pick === 'in_progress' ? null : pick);
+          }}
+        >
+          <span>{name}</span>
+          {ticked && <span aria-hidden="true">✓</span>}
+        </M.Item>
+      );
+    }) as React.ReactElement[]);
 
   /**
    * What this row offers, drawn into whichever primitive opens it - the
@@ -894,7 +1069,85 @@ export function ItemRow({
             Remove from this panel
           </M.Item>
         ),
+        onAddAsChildOf && (
+          <M.Item
+            key="add-as-child-of"
+            className={menuItemClass}
+            onSelect={() => {
+              opening.current = true;
+              onAddAsChildOf(trigger.current);
+            }}
+          >
+            Add as child of…
+          </M.Item>
+        ),
+        onCombine && (
+          <M.Item
+            key="combine"
+            className={menuItemClass}
+            onSelect={() => {
+              opening.current = true;
+              onCombine(trigger.current);
+            }}
+          >
+            Combine with…
+          </M.Item>
+        ),
+        onSplit && (
+          <M.Item
+            key="split"
+            className={menuItemClass}
+            onSelect={() => {
+              opening.current = true;
+              onSplit(trigger.current);
+            }}
+          >
+            Split…
+          </M.Item>
+        ),
+        takeOutOf && (
+          <M.Item key="take-out-of" className={menuItemClass} onSelect={takeOutOf.onTakeOut}>
+            Take out of {takeOutOf.name}
+          </M.Item>
+        ),
+        onTakeOffTheWhiteboard && (
+          <M.Item key="take-off-the-whiteboard" className={menuItemClass} onSelect={onTakeOffTheWhiteboard}>
+            Take off the whiteboard
+          </M.Item>
+        ),
       ],
+      // What it holds is a story Claude can keep up to date, or write once from its children ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827). Only on an
+      // Item that holds Items: one that holds none has no story to keep.
+      holds
+        ? [
+            <M.Item
+              key="keeps-story"
+              className={menuItemSplitClass}
+              aria-label={`Keep its story up to date, ${item.keepsStory ? 'on' : 'off'}`}
+              onSelect={() => {
+                send({ name: 'set_keeps_story', payload: { ...envelope(), keepsStory: !item.keepsStory } }).catch((failure: unknown) =>
+                  offerToUndo({ what: `Its story setting is unchanged. ${whyNotDone(failure)}` }),
+                );
+              }}
+            >
+              Keep its story up to date
+              <span aria-hidden="true" className="w-3 text-accent-deep">
+                {item.keepsStory ? '✓' : ''}
+              </span>
+            </M.Item>,
+            <M.Item
+              key="rewrite-story"
+              className={menuItemClass}
+              onSelect={() => {
+                send({ name: 'rewrite_story', payload: envelope() }).catch((failure: unknown) =>
+                  offerToUndo({ what: `No new story was asked for. ${whyNotDone(failure)}` }),
+                );
+              }}
+            >
+              Rewrite from its children
+            </M.Item>,
+          ]
+        : [],
       // Claude. *Send to Claude…* where nothing is already running on the row,
       // then the run's own way on while it is open: the session itself, a real
       // link in a new tab as "Open in …" above is, then *End Claude run*, which
@@ -928,47 +1181,63 @@ export function ItemRow({
           </M.Item>
         ),
       ),
-      // Status: one row showing where the item stands, a submenu offering all
-      // four, and the wait for a reply asked for or asked again ("Set an Item
-      // Waiting for reply", issue 1463). Choosing the state it is already in
-      // changes nothing; Waiting for reply asks how long, as the entry does.
+      // The wait for a reply asked for or asked again, then *Stop waiting*
+      // ("Set an Item Waiting for reply", issue 1463), and Status: one row
+      // showing where the item stands, a submenu of its statuses alone (the
+      // wait is no status: "Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953). Choosing the state it is already in
+      // changes nothing.
       [
         // Email… or Reply… (issue 1708): one mailbox is used as it is; several
         // are asked between, the last used first. The draft opens in a tab the
         // choice itself opens, so no pop-up blocker refuses it.
-        emailEntry &&
-          (emailEntry.mailboxes.length === 1 ? (
-            <M.Item key="email" className={menuItemClass} onSelect={() => emailWith(emailEntry.mailboxes[0]!)}>
-              {emailEntry.label}
-            </M.Item>
-          ) : (
-            <M.Sub key="email">
-              <M.SubTrigger className={subTriggerClass}>
-                <span>{emailEntry.label}</span>
-                <span aria-hidden="true" className="text-xs text-ink-faint">
-                  ▸
-                </span>
-              </M.SubTrigger>
-              <M.Portal>
-                <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
-                  <div className={fromHeadingClass}>From</div>
-                  {emailEntry.mailboxes.map((mailbox) => (
-                    <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => emailWith(mailbox)}>
-                      <MailboxChoice mailbox={mailbox} names={sourceNames} />
-                    </M.Item>
-                  ))}
-                </M.SubContent>
-              </M.Portal>
-            </M.Sub>
-          )),
+        ...(emailEntry
+          ? [
+              [`email`, emailEntry.label, emailWith],
+              // A child is made inside an Item of a Workspace: one the Inbox has not placed in any has none to make it in.
+              ...(undecided ? [] : [[`email-in-a-new-child`, EMAIL_IN_A_NEW_CHILD, emailInANewChildWith]]),
+            ].map(([key, label, onEmail]) =>
+              emailEntry.mailboxes.length === 1 ? (
+                <M.Item key={key as string} className={menuItemClass} onSelect={() => (onEmail as (mailbox: Mailbox) => void)(emailEntry.mailboxes[0]!)}>
+                  {label as string}
+                </M.Item>
+              ) : (
+                <M.Sub key={key as string}>
+                  <M.SubTrigger className={subTriggerClass}>
+                    <span>{label as string}</span>
+                    <span aria-hidden="true" className="text-xs text-ink-faint">
+                      ▸
+                    </span>
+                  </M.SubTrigger>
+                  <M.Portal>
+                    <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
+                      <div className={fromHeadingClass}>From</div>
+                      {emailEntry.mailboxes.map((mailbox) => (
+                        <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => (onEmail as (mailbox: Mailbox) => void)(mailbox)}>
+                          <MailboxChoice mailbox={mailbox} names={sourceNames} />
+                        </M.Item>
+                      ))}
+                    </M.SubContent>
+                  </M.Portal>
+                </M.Sub>
+              ),
+            )
+          : []),
         <M.Item key="wait" className={menuItemClass} onSelect={askToWait}>
-          {status === 'waiting' ? 'Wait again…' : 'Wait for reply…'}
+          {waiting ? 'Wait again…' : 'Wait for reply…'}
         </M.Item>,
+        // Beside Status, never in it ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
+        ...(waiting
+          ? [
+              <M.Item key="stop-waiting" className={menuItemClass} onSelect={stopWaiting}>
+                Stop waiting
+              </M.Item>,
+            ]
+          : []),
         <M.Sub key="status">
           <M.SubTrigger className={subTriggerClass}>
             <span>Status</span>{' '}
             <span className="text-xs text-ink-faint">
-              {STATUS_ON_THE_MENU[status]}
+              {pickName(standsAt, stages.choices, stages.named)}
               <span aria-hidden="true"> ▸</span>
             </span>
           </M.SubTrigger>
@@ -979,7 +1248,7 @@ export function ItemRow({
             <M.SubContent
               sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX}
               style={{ width: SUBMENU_WIDTH_PX }}
-              className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+              className="z-floating max-h-[60vh] overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
             >
               {statusEntries(M, keyed)}
             </M.SubContent>
@@ -1047,6 +1316,7 @@ export function ItemRow({
     >
       <ContextMenu.Trigger asChild disabled={selecting?.revealed === true}>
     <li
+      ref={rowElement}
       // What a list measures when it works out where a dragged row would land,
       // so the line drawn between rows is not counted as one of them.
       data-item-row=""
@@ -1056,6 +1326,8 @@ export function ItemRow({
       // Which Item this is, for Show on the undo bar to find the row it
       // highlights (`PanelBoard`).
       data-item-id={item.id}
+      // Outlined and tinted while a drop would put a dragged row inside this one (issue 1857).
+      data-receiving={receiving ? '' : undefined}
       {...swipe}
       // The whole row, rather than a grip on it: a row is a card, and what a
       // person aims at when moving one is the card. It is what makes a mouse
@@ -1203,7 +1475,7 @@ export function ItemRow({
               follow.triage(
                 press,
                 row,
-                { accept: onAcceptRouting, move: onMoveTo, done: markDone, dismiss, open: onOpen },
+                { accept: onAcceptRouting, move: onMoveTo, done: closeIt, dismiss, open: onOpen },
                 show,
                 () => setRowNotice('No Panel was proposed. M moves it.'),
               ),
@@ -1262,7 +1534,7 @@ export function ItemRow({
           selecting?.picked && selecting.scope && pickedNow(selecting.scope).size > 1
             ? { ids: inTheOrderDrawn(pickedNow(selecting.scope)), scope: selecting.scope }
             : null;
-        liftItem(item.id, liftedFrom ?? null, carrying);
+        liftItem(item.id, liftedFrom ?? null, carrying, liftedFromParent ?? null);
         // After the event returns, for the reason `itemInTheAir` tells the rows
         // a tick late: the picture the browser draws is taken when it does.
         if (selecting?.held && !selecting.picked) setTimeout(selecting.onEndSelection, 0);
@@ -1287,11 +1559,13 @@ export function ItemRow({
       // overdue row is no longer filled red. The row being shown in a docked
       // form is ringed instead, and named to assistive tech.
       aria-current={dock.openId === item.id ? 'true' : undefined}
-      className={`group relative touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent border-b border-shade/5 last:border-b-0 pointer-coarse:select-none ${
+      // Its card selected on an opened whiteboard Panel: the selection follows from the card to the row ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
+      data-card-selected={cardSelected ? '' : undefined}
+      className={`group relative touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${card ? '' : 'border-b border-shade/5 last:border-b-0'} pointer-coarse:select-none ${
         selecting?.picked ? 'row-picked hover:row-picked-hover' : 'hover:bg-row-hover'
       } ${
-        dock.openId === item.id ? 'ring-2 ring-inset ring-accent ' : ''
-      }${carriedInTheAir?.has(item.id) ? 'opacity-40 ' : ''}${
+        dock.openId === item.id || receiving || cardSelected ? 'ring-2 ring-inset ring-accent ' : ''
+      }${receiving ? 'bg-accent/10 ' : ''}${carriedInTheAir?.has(item.id) ? 'opacity-40 ' : ''}${
         landing === 'before'
           ? 'shadow-landing-before '
           : landing === 'after'
@@ -1306,7 +1580,7 @@ export function ItemRow({
           down here with it, and the `li` keeps what belongs to its place in the
           list. */}
       <div
-        className="flex items-center gap-1.5 pl-4 pr-2 py-2"
+        className={`flex items-center gap-1.5 py-2 ${card ? 'pl-2.5 pr-1' : 'pl-4 pr-2'}`}
         style={gone === 0 ? undefined : { transform: `translateX(${gone}px)` }}
       >
         {/* The priority flag, the row's one leading mark - always drawn, so every
@@ -1337,8 +1611,18 @@ export function ItemRow({
                 already use, spelling out the same label the row draws rather
                 than the Item's stored title - so the hover cannot say something
                 different from the text it is explaining. */}
+            {/* An Item holding Items folds and unfolds them under its row,
+                and does nothing else: no open, no pick ("Brainstorming: an
+                Item can't hold other Items", issue 1825). */}
+            {holds && (
+              // Fetched with the child rows it unfolds (`HeldRows`), holding its place meanwhile.
+              <Suspense fallback={<span className="w-3 shrink-0" />}>
+                <Unfolder itemId={item.id} label={label} />
+              </Suspense>
+            )}
+            {/* On a board card `min-w-12` keeps the title on the row whatever the column: the pill beside it gives way first (`shrink-[99]`), then the title is cut short with an ellipsis, never to nothing ("Guest demo: a board card can show no title, and a whiteboard's still picture draws no links", issue 1970). */}
             <span
-              className="truncate"
+              className={card ? 'min-w-12 truncate' : 'truncate'}
               onPointerEnter={(event) =>
                 setLabelCutOff(
                   isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth),
@@ -1349,6 +1633,7 @@ export function ItemRow({
             >
               {label}
             </span>
+            {holds && <span className="shrink-0 text-xs text-ink-faint">· {doneOfHeld(item)}</span>}
             {/* The pill sits here on a desk, and under the title on a phone, where
                 the title needs the width (`deadlinePill` above). */}
             {!onAPhone && waitingPill}
@@ -1444,14 +1729,30 @@ export function ItemRow({
           )}
           {/* Where it came from, on one line under the title. Its own element,
               so it is a thing on the row rather than part of a sentence. */}
-          <span className="flex min-w-0 gap-1 text-xs text-ink-faint">
+          {/* Wraps where the status, the *Open ↗* link and the due date leave the
+              source no room, rather than squeezing it to nothing: a waiting Item
+              keeps its In progress mark beside its wait (issue 1893). */}
+          <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-ink-faint">
             {/* The one thing worth saying about status on a row that already
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
                 since when", issue 568). */}
             {status === 'in_progress' && (
               <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
-                In progress
+                {/* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */}
+                {stages.named && item.stageId && item.startedAt
+                  ? `${stages.named} since ${momentDayMonthLabel(item.startedAt, new Date())}`
+                  : 'In progress'}
+              </span>
+            )}
+            {/* How a closed Item ended, the step it left from and the day: *Rejected · from Interviewing · 21 Nov* (issue 1956). */}
+            {finished && item.endingId && endings.named && item.completedAt && (
+              <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
+                {closedPillText({
+                  ending: endings.named,
+                  from: item.stageId ? stages.named : null,
+                  day: momentDayMonthLabel(item.completedAt, new Date()),
+                })}
               </span>
             )}
             {/* The run on this Item, and the Agent that started it where one
@@ -1613,7 +1914,7 @@ export function ItemRow({
         {/* Mark done in one click ("Mark an item done with a ✓ that appears on
             hover", issue 716): the menu's Status ▸ Done, sent the same way, so
             the Undo bar offers it back identically. A right-click on it opens
-            the four statuses alone, the Status submenu's own entries ("Item
+            the Status submenu's own entries alone ("Item
             rows: setting a status other than Done takes two steps through the
             row menu: right-click the hover ✓ to pick any status", issue 1772),
             not the row's full menu. Shown only under a fine pointer hovering
@@ -1627,7 +1928,7 @@ export function ItemRow({
             Not drawn on an Inbox row: the Inbox is for deciding where an Item
             belongs, and a ✓ under the pointer made finishing it the easiest
             thing to do there (issue 880). Its menu keeps Status ▸ Done. */}
-        {!inInbox && !selecting?.revealed && (
+        {!inInbox && !selecting?.revealed && !finished && (
           // The right-click still reaches the row, which moves a single pick
           // here as it does for a right-click anywhere on the row, but the row's
           // full menu stays shut: Radix opens no menu for a right-click whose
@@ -1640,7 +1941,7 @@ export function ItemRow({
                 title="Mark done · right-click for other statuses"
                 onClick={(event) => {
                   event.stopPropagation();
-                  markDone();
+                  closeIt();
                 }}
                 className={menuButtonClassName(false, 'w-6! invisible pointer-coarse:hidden pointer-fine:group-hover:visible')}
               >
@@ -1654,7 +1955,7 @@ export function ItemRow({
                 aria-label="Status"
                 onCloseAutoFocus={keepFocusIfSomethingOpened}
                 style={{ width: SUBMENU_WIDTH_PX }}
-                className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+                className="z-floating max-h-[60vh] overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
               >
                 {statusEntries(ContextMenu)}
               </ContextMenu.Content>
@@ -1682,21 +1983,47 @@ export function ItemRow({
             {menuEntries(DropdownMenu)}
           </MenuContent>
         </DropdownMenu.Root>
+        {endingAsked && (
+          // A chunk that never arrives marks it plainly done rather than leaving the ✓ doing nothing.
+          <WhateverTheQuestionDoes
+            onFailure={() => {
+              setEndingAsked(false);
+              markDone();
+            }}
+          >
+            <Suspense fallback={null}>
+              <EndingQuestion
+                anchor={rowElement}
+                subtitle={stages.named && item.startedAt ? `${label} · from ${stages.named}` : label}
+                groups={endings.choices}
+                onCancel={() => setEndingAsked(false)}
+                onChoose={(endingId) => {
+                  setEndingAsked(false);
+                  markDone(endingId ?? undefined);
+                }}
+              />
+            </Suspense>
+          </WhateverTheQuestionDoes>
+        )}
         {waitAsked && (
           // A chunk that never arrives closes the question and says so on the row, rather than taking the board down.
           <WhateverTheQuestionDoes
             onFailure={() => {
               setWaitAsked(false);
               setRowNotice('Wait for reply could not load. Reload Cockpit to try again.');
-              trigger.current?.focus();
+              (waitFromPill ? pill : trigger).current?.focus();
+              setWaitFromPill(false);
             }}
           >
             <Suspense fallback={null}>
               <WaitPopover
-                anchor={trigger}
+                anchor={waitFromPill ? pill : trigger}
                 workspaceId={workspaceId}
-                waitingSince={status === 'waiting' ? item.waitingSince : null}
-                onClose={() => setWaitAsked(false)}
+                waitingSince={waiting ? item.waitingSince : null}
+                onClose={() => {
+                  setWaitAsked(false);
+                  setWaitFromPill(false);
+                }}
                 onWait={waitForReply}
               />
             </Suspense>

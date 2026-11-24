@@ -17,7 +17,8 @@ import { aClipboard } from '../support/clipboard';
 /** A read of the Workspace, which the row never makes: what it draws is what the tab already holds. */
 const readTheWorkspace = vi.hoisted(() => vi.fn(() => new Promise<never>(() => {})));
 
-vi.mock('../../../src/api/queries', () => ({
+vi.mock('../../../src/api/queries', async (importOriginal) => ({
+  whyNotDone: (await importOriginal<typeof import('../../../src/api/queries')>()).whyNotDone,
   useCommand: vi.fn(),
   useSendCommand: vi.fn(),
   snapshotQuery: (workspaceId: string) => ({ queryKey: ['snapshot', workspaceId], queryFn: readTheWorkspace }),
@@ -56,6 +57,8 @@ function anItem(overrides: Partial<Item> = {}): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -100,9 +103,12 @@ function aRow({
   dock,
   extra,
   followUpDays,
+  replyDays,
 }: {
   /** The days the account chose in Settings › Follow-ups, in the Workspace the tab holds; nothing held where absent. */
   followUpDays?: number;
+  /** The days to answer a reply the account chose there, held the same way (issue 1952). */
+  replyDays?: number;
   refused?: boolean;
   unanswered?: boolean;
   onMoveTo?: (from: HTMLElement | null) => void;
@@ -158,7 +164,7 @@ function aRow({
   // The query client is what the row's own suggestions window reads through.
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The Workspace as the tab holds it, where a case says what the account chose in Follow-ups.
-  if (followUpDays !== undefined) queries.setQueryData(['snapshot', 'ws-work'], { followUpDays });
+  if (followUpDays !== undefined || replyDays !== undefined) queries.setQueryData(['snapshot', 'ws-work'], { followUpDays, replyDays });
   const withDock = (node: React.ReactNode) => (
     <QueryClientProvider client={queries}>
       <DockedItemContext.Provider value={dock ?? { openId: null, show: () => {} }}>
@@ -239,7 +245,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, option: string) 
   await user.click(await screen.findByText(option));
 }
 
-const STATES = ['To do', 'In progress', 'Waiting for reply', 'Done'];
+const STATES = ['To do', 'In progress', 'Done'];
 
 /**
  * Picks a state from the menu already open, by keyboard: arrow-right opens
@@ -371,7 +377,7 @@ describe('Triage', () => {
       expect(screen.queryByRole('status')).toBeNull();
     });
 
-    it('opens the four states by arrow-right and chooses one by arrows and Enter', async () => {
+    it('opens the three statuses by arrow-right and chooses one by arrows and Enter', async () => {
       const user = userEvent.setup();
       const { mutate } = aRow();
 
@@ -379,7 +385,7 @@ describe('Triage', () => {
       const row = await screen.findByRole('menuitem', { name: /^Status/ });
       row.focus();
       await user.keyboard('{ArrowRight}');
-      expect(await screen.findAllByRole('menuitemradio')).toHaveLength(4);
+      expect(await screen.findAllByRole('menuitemradio')).toHaveLength(3);
       await user.keyboard('{ArrowDown}{Enter}');
 
       expect(mutate).toHaveBeenCalledTimes(1);
@@ -704,6 +710,15 @@ describe('Triage', () => {
         expect(screen.getByRole('status')).toHaveTextContent(`“Make appointment with Novy” ${said}`);
         expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible();
       });
+    });
+
+    it('says why in the undo bar when the server refuses starting work', async () => {
+      const user = userEvent.setup();
+      aRow({ refused: true });
+
+      await chooseStatus(user, 'In progress');
+
+      expect(await screen.findByText(/was not moved\./)).toBeVisible();
     });
 
     describe('the offer is taken back when the server refuses the change', () => {
@@ -1599,6 +1614,277 @@ describe('Triage', () => {
     });
   });
 
+  /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
+  describe('Status menus and the row show the stage', () => {
+    const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+    const JOBS = {
+      choices: [{ panel: null, stages: [{ id: '018f0000-0000-7000-8000-0000000000a1', name: 'Screening' }, { id: INTERVIEW, name: 'Interview' }] }],
+      named: null,
+    };
+    const inInterview = anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: INTERVIEW });
+
+    it('the row of an Item in a stage names the stage on its pill, with since when', () => {
+      aRow({ item: inInterview, extra: { stages: { ...JOBS, named: 'Interview' } } });
+
+      // The day as the device's region writes it (*3 Nov*, *Nov 3*), which `dateFormat.ts` owns.
+      expect(screen.getByText(/^Interview since \S+ \S+( \S+)?$/)).toBeInTheDocument();
+      expect(screen.queryByText('In progress')).toBeNull();
+    });
+
+    it('Status offers To do, the stages in order and Done in place of In progress, and reads and ticks the stage it is in', async () => {
+      const user = userEvent.setup();
+      aRow({ item: inInterview, extra: { stages: { ...JOBS, named: 'Interview' } } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      expect(status).toHaveTextContent('Interview');
+      status.focus();
+      await user.keyboard('{ArrowRight}');
+
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'Screening',
+        'Interview',
+        'Done',
+      ]);
+      expect(screen.getByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
+    });
+
+    it('a waiting Item in a stage wears the stage and the wait together, and its Status offers the stages and no wait entry', async () => {
+      const user = userEvent.setup();
+      aRow({ item: { ...inInterview, waitingSince: '2026-11-10T10:00:00.000Z' }, extra: { stages: { ...JOBS, named: 'Interview' } } });
+
+      expect(screen.getByText(/^Interview since /)).toBeInTheDocument();
+      expect(screen.getByText(/^Waiting since /)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
+    });
+
+    it('choosing a stage starts the Item at it', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { stages: JOBS } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Interview' }));
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_started', payload: { itemId: 'item-1', started: true, stageId: INTERVIEW } });
+    });
+
+    it('two lists each sit under their Panel’s name', async () => {
+      const user = userEvent.setup();
+      aRow({
+        extra: {
+          stages: {
+            choices: [
+              { panel: 'Job search', stages: [{ id: INTERVIEW, name: 'Interview' }] },
+              { panel: 'Writing', stages: [{ id: '018f0000-0000-7000-8000-0000000000b1', name: 'Drafting' }] },
+            ],
+            named: null,
+          },
+        },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      const menu = (await screen.findByRole('menuitemradio', { name: 'Interview' })).parentElement!;
+
+      expect(menu).toHaveTextContent('Job searchInterviewWritingDrafting');
+    });
+
+    it('plain In progress, offered where it has no stages, starts the Item at none', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow();
+
+      await chooseStatus(user, 'In progress');
+
+      expect(mutate.mock.calls[0]![0].payload).toMatchObject({ started: true, stageId: null });
+    });
+
+    it('an Item at a stage its Panels no longer offer reads the stage, ticks In progress, and choosing it changes nothing', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ item: inInterview, extra: { stages: { choices: [], named: 'Interview' } } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      expect(status).toHaveTextContent('Interview');
+      status.focus();
+      await user.keyboard('{ArrowRight}');
+      const inProgress = await screen.findByRole('menuitemradio', { name: 'In progress' });
+      expect(inProgress).toBeChecked();
+      await user.click(inProgress);
+
+      expect(mutate).not.toHaveBeenCalled();
+    });
+  });
+
+  /** "Endings: closing an Item records nothing about how it ended" (issue 1956). */
+  describe('marking an Item done asks how it ended where its Panels offer endings', () => {
+    const REJECTED = '018f0000-0000-7000-8000-0000000000e1';
+    const WITHDREW = '018f0000-0000-7000-8000-0000000000e2';
+    const OFFERED = {
+      choices: [{ panel: null, stages: [{ id: REJECTED, name: 'Rejected' }, { id: WITHDREW, name: 'Withdrew' }] }],
+      named: null,
+    };
+    const INTERVIEW_STAGE = { choices: [], named: 'Interviewing' };
+    const interviewing = anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: '018f0000-0000-7000-8000-0000000000a2' });
+
+    it('the ✓ asks, listing the endings and Just done, and sends nothing until one is chosen', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ item: interviewing, extra: { endings: OFFERED, stages: INTERVIEW_STAGE } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+
+      const question = await screen.findByRole('dialog', { name: 'How did it end?' });
+      expect(within(question).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rejected', 'Withdrew', 'Just done']);
+      expect(question).toHaveTextContent('Make appointment with Novy · from Interviewing');
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('choosing an ending closes it with that ending', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await user.click(await screen.findByRole('button', { name: 'Rejected' }));
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { itemId: 'item-1', done: true, endingId: REJECTED } });
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+    });
+
+    it('Just done, and Escape, close it with no ending', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await user.click(await screen.findByRole('button', { name: 'Just done' }));
+      expect(mutate.mock.calls[0]![0].payload).not.toHaveProperty('endingId');
+
+      mutate.mockClear();
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await screen.findByRole('dialog', { name: 'How did it end?' });
+      await user.keyboard('{Escape}');
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { done: true } });
+      expect(mutate.mock.calls[0]![0].payload).not.toHaveProperty('endingId');
+    });
+
+    it('pressing outside leaves the Item as it was', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await screen.findByRole('dialog', { name: 'How did it end?' });
+      await user.click(document.body);
+
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull());
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('a row on Panels without endings is Done at once, as before', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow();
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      expect(mutate).toHaveBeenCalledTimes(1);
+    });
+
+    it('Status › Done asks, and Status lists the endings under Done so that choosing one asks nothing', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'In progress',
+        'Done',
+        'Rejected',
+        'Withdrew',
+      ]);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Withdrew' }));
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { done: true, endingId: WITHDREW } });
+    });
+
+    it('Status › Done asks the same question', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: OFFERED } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Done' }));
+
+      expect(await screen.findByRole('dialog', { name: 'How did it end?' })).toBeInTheDocument();
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('a closed Item’s pill names the ending, the step it left from and the day', () => {
+      aRow({
+        item: anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: 'stage-1', completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        extra: { endings: { ...OFFERED, named: 'Rejected' }, stages: INTERVIEW_STAGE },
+      });
+
+      expect(screen.getByText(/^Rejected · from Interviewing · \S+ \S+( \S+)?$/)).toBeInTheDocument();
+    });
+
+    it('a closed Item with no ending wears no pill', () => {
+      aRow({ item: anItem({ completedAt: '2026-11-21T10:00:00.000Z' }), extra: { endings: OFFERED } });
+
+      expect(screen.queryByText(/ · /)).toBeNull();
+    });
+
+    it('Status on a closed Item ticks its ending, and another ending changes only that', async () => {
+      const user = userEvent.setup();
+      const { mutate, send } = aRow({
+        item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        extra: { endings: { ...OFFERED, named: 'Rejected' } },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(await screen.findByRole('menuitemradio', { name: 'Rejected' })).toBeChecked();
+      expect(screen.getByRole('menuitemradio', { name: 'Done' })).not.toBeChecked();
+      await user.click(screen.getByRole('menuitemradio', { name: 'Withdrew' }));
+
+      // Sent, not reopened first: the server changes only the ending of a finished Item.
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: WITHDREW }) }));
+    });
+
+    it('plain Done on a closed Item that holds an ending takes the ending off, sending it alone and not asking again', async () => {
+      const user = userEvent.setup();
+      const { mutate, send } = aRow({
+        item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        extra: { endings: { ...OFFERED, named: 'Rejected' } },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Done' }));
+
+      expect(screen.queryByText('How did it end?')).toBeNull();
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: null }) }));
+    });
+  });
+
   /**
    * "Show and edit an item's priority" (issue 433): the level is not echoed
    * in words anywhere else on the row, unlike the type name above, so the
@@ -1776,6 +2062,69 @@ describe('Triage', () => {
   });
 
   /**
+   * "Waiting for reply: the wait is set and ended from the Status menu though it
+   * is not a status" (issue 1953): the pill is the wait's control, on the title
+   * line at a desk and under the title on a phone.
+   */
+  describe('the Waiting since pill opens Wait again… and Stop waiting', () => {
+    const waitingItem = () => anItem({ waitingSince: '2026-09-14T09:00:00.000Z', dueDate: '2026-09-19' });
+
+    it.each([
+      { situation: 'on the title line at a desk', width: A_DESK },
+      { situation: 'under the title on a phone', width: A_PHONE },
+    ])('$situation, Stop waiting ends the wait, sending the reply delay and the device’s zone', async ({ width }) => {
+      const user = userEvent.setup();
+      onAScreen(width);
+      const { send } = aRow({ item: waitingItem(), replyDays: 3 });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual(['Wait again…', 'Stop waiting']);
+      await user.click(screen.getByRole('menuitem', { name: 'Stop waiting' }));
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({
+        name: 'stop_waiting',
+        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', replyDays: 3, timeZone: expect.any(String) }),
+      });
+    });
+
+    it('the pill is unavailable while a selection is held', () => {
+      aRow({
+        item: waitingItem(),
+        selecting: { picked: false, revealed: true, held: true, onPickAlone: vi.fn(), onPick: vi.fn(), onEndSelection: vi.fn() },
+      });
+
+      expect(screen.getByRole('button', { name: /^Waiting since/ })).toBeDisabled();
+    });
+
+    it('Wait again… from the pill leaves the row’s menus returning the focus to their own control', async () => {
+      const user = userEvent.setup();
+      aRow({ item: waitingItem() });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Wait again…' }));
+      await screen.findByLabelText('Days to wait');
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await screen.findByRole('menuitem', { name: 'Wait again…' });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Item actions' })).toHaveFocus());
+    });
+
+    it('Wait again… asks the existing question, and a choice waits again', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ item: waitingItem() });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Wait again…' }));
+      await user.click(await screen.findByRole('button', { name: '7 days' }));
+
+      expect(send).toHaveBeenCalledWith({ name: 'wait_for_reply', payload: expect.objectContaining({ itemId: 'item-1', days: 7 }) });
+    });
+  });
+
+  /**
    * "Set an Item Waiting for reply, and wait again after chasing" (issue 1463):
    * which line carries *Waiting since* is the same branch on the screen's width
    * as the deadline pill's, and the pill is worn only while the Item waits.
@@ -1892,14 +2241,14 @@ describe('Triage', () => {
    * row is drawn at once and goes back when refused is
    * `ChangesAtOnce.test.tsx`.
    */
-  describe('a row asks how long to wait for a reply from Wait for reply…, Wait again… and Status ▸ Waiting for reply', () => {
+  describe('a row asks how long to wait for a reply from Wait for reply…, Wait again… and Status ▸ Wait for reply…', () => {
     it.each([
       { situation: 'a To do row offers Wait for reply…', over: {}, entry: 'Wait for reply…', status: 'To do' },
       {
         situation: 'a waiting row offers Wait again…',
         over: { waitingSince: '2026-08-12T10:00:00.000Z' },
         entry: 'Wait again…',
-        status: 'Waiting for reply',
+        status: 'To do',
       },
     ])('$situation', async ({ over, entry, status }) => {
       const user = userEvent.setup();
@@ -1960,15 +2309,69 @@ describe('Triage', () => {
       expect(readTheWorkspace).not.toHaveBeenCalled();
     });
 
-    it('Waiting for reply in the Status submenu opens the same question', async () => {
+    it.each([
+      { situation: 'a waiting Item', over: { startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' } },
+      { situation: 'an Item that is not waiting', over: {} },
+    ])('the Status submenu of $situation lists the statuses and nothing about the wait', async ({ over }) => {
       const user = userEvent.setup();
-      const { send } = aRow();
+      aRow({ item: anItem(over) });
 
-      await chooseStatus(user, 'Waiting for reply');
-      await screen.findByLabelText('Days to wait');
-      await user.keyboard('{Enter}');
+      await user.click(screen.getByLabelText('Item actions'));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
 
-      expect(send).toHaveBeenCalledWith({ name: 'wait_for_reply', payload: expect.objectContaining({ days: 3 }) });
+      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
+        'To do',
+        'In progress',
+        'Done',
+      ]);
+      // Only the Status submenu's own trigger and the row menu's entries stay: none of them is about a wait but the top level's.
+      expect(screen.queryAllByRole('menuitem', { name: /wait/i }).map((entry) => entry.textContent)).toEqual(
+        'waitingSince' in over ? ['Wait again…', 'Stop waiting'] : ['Wait for reply…'],
+      );
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
+    });
+
+    it('offers Wait again… then Stop waiting at the top of the row menu while the Item waits, and Stop waiting alone ends the wait, sending the reply delay and the device’s zone', async () => {
+      const user = userEvent.setup();
+      const { send, mutate } = aRow({
+        item: anItem({ startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' }),
+        replyDays: 2,
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent('In progress');
+      const waitEntries = screen.getAllByRole('menuitem').map((entry) => entry.textContent).filter((text) => /wait/i.test(text ?? ''));
+      expect(waitEntries).toEqual(['Wait again…', 'Stop waiting']);
+      await user.click(screen.getByRole('menuitem', { name: 'Stop waiting' }));
+
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({
+        name: 'stop_waiting',
+        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', replyDays: 2, timeZone: expect.any(String) }),
+      });
+    });
+
+    it('a right-click on the row opens the same wait entries as the three dots', async () => {
+      aRow({ item: anItem({ waitingSince: '2026-08-12T10:00:00.000Z' }) });
+
+      fireEvent.contextMenu(screen.getByText('Make appointment with Novy'));
+
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent).filter((text) => /wait/i.test(text ?? ''))).toEqual([
+        'Wait again…',
+        'Stop waiting',
+      ]);
+    });
+
+    it('offers no Stop waiting on an Item that is not waiting', async () => {
+      const user = userEvent.setup();
+      aRow();
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await screen.findByRole('menuitem', { name: /^Status/ });
+
+      expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
     });
 
     it.each(['0', '366', '2.5'])('asks nothing for %s days, and says what it takes', async (typed) => {
@@ -2122,6 +2525,37 @@ describe('Capture', () => {
       fireEvent.pointerUp(link, { pointerType: 'touch', pointerId: 1, clientX: -past, clientY: 0 });
 
       expect(mutate).not.toHaveBeenCalled();
+    });
+
+    describe('on a phone a Gmail Item opens at its conversation from the row and from its menu, and on a computer at its stored link (issue 1837)', () => {
+      const stored = 'https://mail.google.com/mail/?authuser=anna%40example.com#all/18f3c0';
+      const phoneLinks = {
+        gmail: {
+          host: 'mail.google.com',
+          path: '/mail/mu/mp/',
+          mailboxParam: 'authuser',
+          conversationFragment: 'cv/All Mail/',
+          draftsFragment: 'tl/Drafts',
+          notAConversationPrefix: 'message:',
+        },
+      };
+
+      afterEach(() => vi.restoreAllMocks());
+
+      it.each([
+        { situation: 'on a phone', mobile: true, href: 'https://mail.google.com/mail/mu/mp/?authuser=anna%40example.com#cv/All%20Mail/18f3c0' },
+        { situation: 'on a computer', mobile: false, href: stored },
+      ])('$situation', async ({ mobile, href }) => {
+        const user = userEvent.setup();
+        if (mobile) {
+          vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36');
+        }
+        aRow({ item: anItem({ source: 'gmail', sourceLink: stored, sourceId: '18f3c0' }), extra: { phoneLinks } });
+
+        expect(screen.getByRole('link', { name: 'Open in Gmail' })).toHaveAttribute('href', href);
+        await user.click(screen.getByLabelText('Item actions'));
+        expect(await screen.findByRole('menuitem', { name: 'Open in Gmail' })).toHaveAttribute('href', href);
+      });
     });
 
     it('does not also open the form when the menu\'s Open in the source is chosen', async () => {
@@ -2509,14 +2943,18 @@ describe('Selection', () => {
       expect(screen.queryByRole('button', { name: 'Mark done' }) !== null).toBe(shown);
     });
 
-    describe('a right-click on the row’s ✓ opens the four statuses alone', () => {
-      const STATUS_ENTRIES = ['To do', 'In progress', 'Waiting for reply', 'Done'];
+    describe('a right-click on the row’s ✓ opens the statuses alone', () => {
+      const STATUS_ENTRIES = ['To do', 'In progress', 'Done'];
 
       it.each([
         { situation: 'a To do item', over: {}, ticked: 'To do' },
         { situation: 'an In progress item', over: { startedAt: '2026-08-12T11:00:00.000Z' }, ticked: 'In progress' },
-        { situation: 'a Waiting for reply item', over: { waitingSince: '2026-08-12T10:00:00.000Z' }, ticked: 'Waiting for reply' },
-      ])('lists To do, In progress, Waiting for reply and Done for $situation, ticking $ticked', async ({ over, ticked }) => {
+        {
+          situation: 'a waiting In progress item, which stays In progress',
+          over: { startedAt: '2026-08-12T11:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' },
+          ticked: 'In progress',
+        },
+      ])('lists To do, In progress and Done, and nothing about the wait, for $situation, ticking $ticked', async ({ over, ticked }) => {
         aRow({ item: anItem(over) });
 
         fireEvent.contextMenu(screen.getByRole('button', { name: 'Mark done' }));
@@ -2524,7 +2962,7 @@ describe('Selection', () => {
         const entries = await screen.findAllByRole('menuitemradio');
         expect(entries.map((entry) => entry.textContent?.replace('✓', ''))).toEqual(STATUS_ENTRIES);
         expect(entries.filter((entry) => entry.getAttribute('aria-checked') === 'true').map((entry) => entry.textContent?.replace('✓', ''))).toEqual([ticked]);
-        expect(screen.queryByRole('menuitem')).toBeNull();
+        expect(screen.queryAllByRole('menuitem')).toEqual([]);
       });
 
       it('sends the start-work command and reads In progress at once when In progress is picked', async () => {
@@ -3079,6 +3517,53 @@ describe('Triage', () => {
       await waitFor(() => expect(opened.location.href).toBe('https://mail.google.com/mail/#drafts?compose=m-1'));
     });
 
+    describe('on a phone a draft opens on the source’s phone website: a reply in its conversation, anything else in Drafts (issue 1837)', () => {
+      const PHONE_LINKS = {
+        gmail: {
+          host: 'mail.google.com',
+          path: '/mail/mu/mp/',
+          mailboxParam: 'authuser',
+          conversationFragment: 'cv/All Mail/',
+          draftsFragment: 'tl/Drafts',
+          notAConversationPrefix: 'message:',
+        },
+      };
+      const MADE = 'https://mail.google.com/mail/?authuser=michael%40work.example#drafts?compose=m-1';
+      const aPhone = () =>
+        vi
+          .spyOn(navigator, 'userAgent', 'get')
+          .mockReturnValue('Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36');
+
+      it.each([
+        {
+          situation: 'Reply… on an Item following a conversation, on a phone',
+          label: 'Reply…',
+          phone: true,
+          extra: { conversation: FOLLOWED },
+          opens: 'https://mail.google.com/mail/mu/mp/?authuser=michael%40work.example#cv/All%20Mail/t-1',
+        },
+        {
+          situation: 'Email…, on a phone',
+          label: 'Email…',
+          phone: true,
+          extra: {},
+          opens: 'https://mail.google.com/mail/mu/mp/?authuser=michael%40work.example#tl/Drafts',
+        },
+        { situation: 'Reply…, on a computer', label: 'Reply…', phone: false, extra: { conversation: FOLLOWED }, opens: MADE },
+        { situation: 'Email…, on a computer', label: 'Email…', phone: false, extra: {}, opens: MADE },
+      ])('$situation', async ({ label, phone, extra, opens }) => {
+        const user = userEvent.setup();
+        if (phone) aPhone();
+        mockMakeADraft.mockResolvedValue(MADE);
+        aRow({ extra: { mailboxes: [WORK], phoneLinks: PHONE_LINKS, ...extra } });
+
+        await user.click(screen.getByLabelText('Item actions'));
+        await user.click(await screen.findByRole('menuitem', { name: label }));
+
+        await waitFor(() => expect(opened.location.href).toBe(opens));
+      });
+    });
+
     it('closes the tab, and says why beside the Item put back, where the draft was not made', async () => {
       const user = userEvent.setup();
       mockMakeADraft.mockRejectedValue(
@@ -3159,6 +3644,77 @@ describe('Triage', () => {
       await screen.findByRole('menuitem', { name: 'Wait for reply…' });
 
       expect(screen.queryByRole('menuitem', { name: /^(Email|Reply)…/ })?.textContent ?? null).toBe(offers);
+    });
+
+    // Issue 1925: Email in a new child… is offered wherever Email… or Reply… is, and nowhere else.
+    it.each([
+      { situation: 'following nothing', extra: { mailboxes: [WORK] }, shown: true },
+      { situation: 'following a Gmail conversation', extra: { mailboxes: [WORK], conversation: FOLLOWED }, shown: true },
+      { situation: 'in a Workspace with no mailbox', extra: { mailboxes: [] }, shown: false },
+      { situation: 'following a LinkedIn conversation', extra: { mailboxes: [WORK], conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc' } }, shown: false },
+    ])('offers Email in a new child… on an Item $situation: $shown', async ({ extra, shown }) => {
+      const user = userEvent.setup();
+      aRow({ extra });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
+
+      expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' }) !== null).toBe(shown);
+    });
+
+    it('says no new child was made, not that the Item is back as it was, where the mailbox will not make the draft', async () => {
+      const user = userEvent.setup();
+      mockMakeADraft.mockRejectedValue(
+        new DraftRefused("Couldn't make the draft: Google no longer accepts the sign-in. Connect again.", 502, true),
+      );
+      aRow({ extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Email in a new child…' }));
+
+      expect(await screen.findByText(/no new child was made\. Couldn't make the draft: Google no longer accepts the sign-in/)).toBeInTheDocument();
+      expect(screen.queryByText(/is back as it was/)).toBeNull();
+      expect(opened.close).toHaveBeenCalled();
+    });
+
+    it('offers no Email in a new child… on an Item no Workspace holds yet, which has none to make a child in', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ workspaceDecided: false }), extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
+
+      expect(screen.getByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' })).toBeNull();
+    });
+
+    it('asks for the draft in a new child of the Item, drawing the Item as it was while it waits', async () => {
+      const user = userEvent.setup();
+      mockMakeADraft.mockReturnValue(stillMaking());
+      aRow({ extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Email in a new child…' }));
+
+      expect(window.open).toHaveBeenCalledWith('', '_blank');
+      await waitFor(() =>
+        expect(mockMakeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work', inNewChild: true })),
+      );
+      expect(screen.queryByText('Gmail · Draft started')).toBeNull();
+    });
+
+    it('asks which mailbox, the last used first, as Email… does', async () => {
+      const user = userEvent.setup();
+      localStorage.setItem('cockpit.lastMailbox', JSON.stringify({ 'ws-work': 'sa-home' }));
+      aRow({ extra: { mailboxes: [WORK, HOME] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      (await screen.findByRole('menuitem', { name: /^Email in a new child…/ })).focus();
+      await user.keyboard('{ArrowRight}');
+
+      const asked = await screen.findAllByRole('menuitem', { name: /@/ });
+      expect(screen.getByText('From')).toBeInTheDocument();
+      expect(asked.map((one) => one.textContent)).toEqual(['michael@home.exampleGmail', 'michael@work.exampleGmail']);
     });
   });
 
@@ -3425,6 +3981,65 @@ describe('Triage', () => {
 
       expect(await screen.findByRole('textbox', { name: QUESTION })).toBeInTheDocument();
       expect(mockMakeADraft).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('Whiteboard', () => {
+  describe('an Item’s thumbnail is drawn on its whiteboard cards and nowhere else', () => {
+    it('draws no picture on a Panel row, though the Item has a thumbnail', () => {
+      aRow({ item: anItem({ thumbnailAttachmentId: '0190d1a0-0000-7000-8000-00000000000a' }) });
+      expect(document.querySelector('img')).toBeNull();
+    });
+  });
+});
+
+describe('Panels', () => {
+  /**
+   * jsdom lays nothing out, so what is proved here is the rule the browser
+   * applies: on a board card the title may be cut short but not squeezed away,
+   * and the deadline pill beside it gives way first; a list row keeps its pill
+   * whole. That a narrow column then draws it
+   * (tests/e2e/board-card.test.ts) is the browser walk's.
+   */
+  describe('a board card shows its title whatever the column’s width', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it.each([
+      { situation: 'a long title, overdue, with a stage and a priority, on a desk', title: 'A very long card title that cannot possibly fit beside its badges in a narrow column', screen: A_DESK, pill: 'Overdue 2d' },
+      { situation: 'a short title, overdue, on a desk', title: 'Ring Anna', screen: A_DESK, pill: 'Overdue 2d' },
+      { situation: 'a title on a phone-width board', title: 'A very long card title that cannot possibly fit beside its badges in a narrow column', screen: A_PHONE, pill: null },
+    ])('draws $situation with its title cut short rather than away', ({ title, screen: shown, pill }) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-09-17T12:00:00'));
+      onAScreen(shown);
+      aRow({ item: anItem({ title, dueDate: '2026-09-15', priority: 'high', startedAt: '2026-09-10T09:00:00.000Z' }), extra: { card: true } });
+
+      const drawn = screen.getByText(title);
+      // Cut short with an ellipsis, and never below a few letters.
+      expect(drawn.className).toContain('truncate');
+      expect(drawn.className).toContain('min-w-12');
+      // The pill beside it is the one that gives way first.
+      if (pill) expect(screen.getByText(pill).className).toContain('shrink-[99]');
+    });
+  });
+
+  describe('a list row keeps its deadline pill whole', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps the deadline pill of a list row whole, never shrunk', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-09-17T12:00:00'));
+      onAScreen(A_DESK);
+      aRow({ item: anItem({ dueDate: '2026-09-15' }) });
+
+      expect(screen.getByText('Overdue 2d').className).toContain('shrink-0');
     });
   });
 });

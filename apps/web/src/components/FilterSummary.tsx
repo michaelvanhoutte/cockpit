@@ -10,6 +10,9 @@ import {
   isFiltering,
   type DashboardFilter,
   isAPeriod,
+  endingChosen,
+  pressEnding,
+  type EndingChoice,
 } from '@cockpit/shared';
 import { WINDOW_LABELS } from '../filters';
 import { ATTACHMENTS, PRIORITIES, STATUSES } from './DashboardFilterBar';
@@ -17,13 +20,14 @@ import { ATTACHMENTS, PRIORITIES, STATUSES } from './DashboardFilterBar';
 // The phone's half of the filter, apart from the bar so a desk never fetches it.
 
 /**
- * One pill's words per condition set, in the bar's order: Status, Priority,
+ * One pill's words per condition set, in the bar's order: Status, Ending, Priority,
  * Due, Containing, Attachments, Agent running. What the phone's summary line
  * says in place of the bar.
  */
-export function filterPills(filter: DashboardFilter): string[] {
+export function filterPills(filter: DashboardFilter, endings: EndingChoice[] = []): string[] {
   const pills: string[] = [];
   for (const { value, label } of STATUSES) if (filter.statuses.includes(value)) pills.push(label);
+  for (const { ids, label } of endings) if (ids.some((id) => filter.endings.includes(id))) pills.push(label);
   for (const { value, label } of PRIORITIES) if (filter.priorities.includes(value)) pills.push(label);
   if (filter.due) {
     const { window, orOverdue } = filter.due;
@@ -35,6 +39,7 @@ export function filterPills(filter: DashboardFilter): string[] {
   if (filter.attachments === 'with') pills.push('With attachments');
   if (filter.attachments === 'without') pills.push('Without attachments');
   if (filter.agentRunning) pills.push('Agent running');
+  if (filter.waiting) pills.push('Waiting');
   return pills;
 }
 
@@ -67,18 +72,20 @@ function howManyFit(widths: number[], room: number, gap: number): number {
 export default function FilterSummary({
   dashboardId,
   withDone = false,
+  endings = [],
   panelsHidden = 0,
 }: {
   panelsHidden?: number;
   dashboardId: string;
   withDone?: boolean;
+  endings?: EndingChoice[];
 }) {
   const [filter, setFilter] = useDashboardFilter(browserStore(), dashboardId);
   // The sheet is "the bar open": the funnel's press and the tab's own state
   // are the same whichever of the two draws.
   const [open, setOpen] = useFilterBarOpen(dashboardId);
   const filtering = isFiltering(filter);
-  const pills = filterPills(filter);
+  const pills = filterPills(filter, withDone ? endings : []);
   const summary = useRef<HTMLButtonElement>(null);
 
   // How many pills fit beside the rest of the line. Each pill's width is read
@@ -174,6 +181,7 @@ export default function FilterSummary({
             filter={filter}
             setFilter={setFilter}
             withDone={withDone}
+            endings={endings}
             panelsHidden={panelsHidden}
             filtering={filtering}
             close={() => setOpen(false)}
@@ -196,6 +204,7 @@ function FilterSheet({
   filter,
   setFilter,
   withDone,
+  endings,
   panelsHidden,
   filtering,
   close,
@@ -204,6 +213,7 @@ function FilterSheet({
   filter: DashboardFilter;
   setFilter: (next: DashboardFilter) => void;
   withDone: boolean;
+  endings: EndingChoice[];
   panelsHidden: number;
   filtering: boolean;
   close: () => void;
@@ -269,7 +279,7 @@ function FilterSheet({
         </div>
       </div>
       <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4 pt-1">
-        <SheetControls filter={filter} setFilter={setFilter} withDone={withDone} />
+        <SheetControls filter={filter} setFilter={setFilter} withDone={withDone} endings={endings} />
       </div>
       <div className="px-4">
         <button
@@ -289,10 +299,12 @@ function SheetControls({
   filter,
   setFilter,
   withDone,
+  endings,
 }: {
   filter: DashboardFilter;
   setFilter: (next: DashboardFilter) => void;
   withDone: boolean;
+  endings: EndingChoice[];
 }) {
   const row = (label: string, control: React.ReactNode) => (
     <div className="flex items-start gap-3">
@@ -344,6 +356,25 @@ function SheetControls({
         (v) => filter.statuses.includes(v),
         (v) => setFilter({ ...filter, statuses: without(filter.statuses, v) }),
       )}
+      {withDone &&
+        endings.length > 0 &&
+        row(
+          'Ending',
+          <fieldset className="flex flex-wrap items-center gap-1.5">
+            <legend className="sr-only">Ending</legend>
+            {endings.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                aria-pressed={endingChosen(filter.endings, choice)}
+                className={option(endingChosen(filter.endings, choice))}
+                onClick={() => setFilter({ ...filter, endings: pressEnding(filter.endings, choice) })}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </fieldset>,
+        )}
       {toggle(
         'Priority',
         PRIORITIES,
@@ -419,6 +450,18 @@ function SheetControls({
           onClick={() => setFilter({ ...filter, agentRunning: !filter.agentRunning })}
         >
           Agent running
+        </button>,
+      )}
+      {row(
+        'Waiting',
+        <button
+          type="button"
+          aria-pressed={filter.waiting}
+          title="Only Items waiting for a reply, whatever their status"
+          className={option(filter.waiting)}
+          onClick={() => setFilter({ ...filter, waiting: !filter.waiting })}
+        >
+          Waiting
         </button>,
       )}
     </>

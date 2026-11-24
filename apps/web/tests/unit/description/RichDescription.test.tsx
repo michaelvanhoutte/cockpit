@@ -473,3 +473,139 @@ async function paste(_user: User, box: HTMLElement, files: File[], html = '') {
     box.dispatchEvent(event);
   });
 }
+
+describe('Item editing', () => {
+  /**
+   * "Description notebook: today's notes need a heading typed by hand" (issue
+   * 1959). The cursor is read by typing after the press: what is typed lands
+   * where the cursor was put.
+   */
+  describe('New section adds today’s heading at the top or the bottom, with the cursor under it', () => {
+    const TODAY = '23 Nov 2026';
+    const aBox = (initial: string, place: 'top' | 'bottom', changes: string[]) => (
+      <RichDescription initial={initial} onChange={(md) => changes.push(md)} editable newSection={{ place, heading: () => TODAY }} />
+    );
+
+    it.each([
+      { situation: 'at the top', place: 'top' as const, written: `## ${TODAY}\n\nCall with Dana\n\nFirst note\n` },
+      { situation: 'at the bottom', place: 'bottom' as const, written: `First note\n\n## ${TODAY}\n\nCall with Dana\n` },
+    ])('puts the heading $situation and what is typed next under it', async ({ place, written }) => {
+      const changes: string[] = [];
+      render(aBox('First note', place, changes));
+      await screen.findByLabelText('Description');
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByRole('button', { name: '+ New section' }));
+      await user.keyboard('Call with Dana');
+
+      expect(changes.at(-1)).toBe(written);
+    });
+
+    it.each([
+      { situation: 'first', place: 'top' as const, initial: '<br />\n\nFirst note\n', written: `## ${TODAY}\n\nCall\n\nFirst note\n` },
+      { situation: 'last', place: 'bottom' as const, initial: 'First note\n\n<br />\n', written: `First note\n\n## ${TODAY}\n\nCall\n` },
+    ])('puts the line under the heading where an empty line already is, $situation', async ({ place, initial, written }) => {
+      const changes: string[] = [];
+      render(aBox(initial, place, changes));
+      await screen.findByLabelText('Description');
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByRole('button', { name: '+ New section' }));
+      await user.keyboard('Call');
+
+      expect(changes.at(-1)).toBe(written);
+    });
+
+    it('says where it will go', async () => {
+      render(aBox('', 'top', []));
+
+      expect(await screen.findByText('at the top')).toBeInTheDocument();
+    });
+
+    it('makes the heading alone of an empty description', async () => {
+      const changes: string[] = [];
+      render(aBox('', 'bottom', changes));
+      await screen.findByLabelText('Description');
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByRole('button', { name: '+ New section' }));
+      await user.keyboard('Notes');
+
+      expect(changes.at(-1)).toBe(`## ${TODAY}\n\nNotes\n`);
+    });
+
+    it('makes two headings of the same date when pressed twice', async () => {
+      const changes: string[] = [];
+      render(aBox('', 'top', changes));
+      await screen.findByLabelText('Description');
+      const user = userEvent.setup();
+      const press = () => screen.findByRole('button', { name: '+ New section' }).then((button) => user.click(button));
+
+      await press();
+      await press();
+
+      expect(changes.at(-1)!.split(`## ${TODAY}`).length - 1).toBe(2);
+    });
+
+    it('is not offered where no place is given', async () => {
+      render(<RichDescription initial="x" onChange={() => {}} editable />);
+      await screen.findByLabelText('Description');
+
+      expect(screen.queryByRole('button', { name: '+ New section' })).toBeNull();
+    });
+  });
+  /**
+   * The Sections outline ("Description notebook: a long description has no room
+   * to write and no way to jump between sections", issue 1960). Which headings
+   * are listed is outline.test.ts; this is that the editor lists them, follows
+   * what is typed, and offers the menu on a phone. Where it scrolls to is a walk.
+   */
+  describe('the Sections outline', () => {
+    const TWO = '## 21 Nov 2026\n\nText\n\n### Recorded\n\n## 12 Nov 2026\n';
+
+    it('lists the headings beside the text, indented by level', async () => {
+      render(<RichDescription initial={TWO} onChange={() => {}} editable outline="column" />);
+
+      const outline = await screen.findByRole('navigation', { name: 'Outline' });
+      expect(within(outline).getAllByRole('button').map((button) => button.textContent)).toEqual([
+        '21 Nov 2026',
+        'Recorded',
+        '12 Nov 2026',
+      ]);
+    });
+
+    it('is not drawn for one heading, and appears when a second is added', async () => {
+      render(
+        <RichDescription
+          initial={'## Only\n'}
+          onChange={() => {}}
+          editable
+          outline="column"
+          newSection={{ place: 'bottom', heading: () => 'Second' }}
+        />,
+      );
+      const box = await screen.findByLabelText('Description');
+      await waitFor(() => expect(box).toHaveTextContent('Only'));
+      expect(screen.queryByRole('navigation', { name: 'Outline' })).toBeNull();
+
+      await userEvent.setup().click(await screen.findByRole('button', { name: '+ New section' }));
+
+      const outline = await screen.findByRole('navigation', { name: 'Outline' });
+      expect(within(outline).getAllByRole('button').map((button) => button.textContent)).toEqual(['Only', 'Second']);
+    });
+
+    it('is a Sections menu above the text on a phone', async () => {
+      // jsdom draws nothing, so has nothing to scroll.
+      Element.prototype.scrollIntoView = () => {};
+      render(<RichDescription initial={TWO} onChange={() => {}} editable outline="menu" />);
+      const user = userEvent.setup();
+
+      expect(screen.queryByRole('navigation', { name: 'Outline' })).toBeNull();
+      await user.click(await screen.findByRole('button', { name: /^Sections/ }));
+      expect(screen.getByRole('button', { name: '12 Nov 2026' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: '12 Nov 2026' }));
+      expect(screen.queryByRole('button', { name: '12 Nov 2026' })).toBeNull();
+    });
+  });
+});

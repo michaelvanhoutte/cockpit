@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
-import { useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   Addition,
+  ChildRow,
   Attachment,
   Conversation,
   Mailbox,
@@ -19,8 +20,12 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import { dayOf, daysOnFrom } from '@cockpit/shared';
+import type { Whiteboards } from '@cockpit/shared/board';
+import type { StageList } from '@cockpit/shared/stages';
+import { cardWanted } from '../../../src/boardFocus';
 import { changes } from '../../../src/api/changes';
 import { CommandRefused, attachmentUrl, uploadAttachment } from '../../../src/api/client';
+import { makeADraft } from '../../../src/api/drafts';
 import { dateTimeLabel, timeOfDayLabel } from '../../../src/dateFormat';
 import { ItemForm, whatChanged } from '../../../src/components/ItemForm';
 import { DESCRIPTION_TEXT_CLASS } from '../../../src/description/textClass';
@@ -33,6 +38,25 @@ import { resetStanding, stand } from '../../../src/offline';
 import { aHistoryEntrySavedBeforePanelsFiledOn } from '../support/savedReads';
 import { aClipboard } from '../support/clipboard';
 import { deviceIsIn, deviceSpeaks } from '../support/timeZone';
+
+// The draft's request, replaced at the client's edge: what the form shows meanwhile is its part ("Email… makes a Gmail draft the Item then follows", issue 1708).
+vi.mock('../../../src/api/drafts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/api/drafts')>()),
+  makeADraft: vi.fn(),
+}));
+
+// The phone page's chips, which a case can make fail to draw as a chunk that never arrived would ("The fields could not load").
+vi.mock('../../../src/components/ItemFormChips', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/components/ItemFormChips')>();
+  return {
+    ...real,
+    default: (props: import('../../../src/components/ItemFormChips').ItemFormChipsProps) => {
+      if (chipsGoneWrong.now) throw new Error('chunk failed');
+      return createElement(real.default, props);
+    },
+  };
+});
+const chipsGoneWrong = vi.hoisted(() => ({ now: false }));
 
 vi.mock('../../../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/api/client')>()),
@@ -51,6 +75,13 @@ vi.mock('../../../src/api/client', async (importOriginal) => ({
 const held = vi.hoisted(() => ({
   items: [] as Item[],
   filings: [] as Filing[],
+  /** Which Item holds which (issue 1825). */
+  children: [] as ChildRow[],
+  /** The Workspace's whiteboards ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829). */
+  whiteboards: undefined as Whiteboards | undefined,
+  /** The Workspace's stage lists, which the Panels' `stageListId` name (issue 1895). */
+  stageLists: [] as StageList[],
+  navigate: vi.fn(),
   panels: [] as Panel[],
   dashboards: [] as { id: string; name: string }[],
   duplicates: [] as PossibleDuplicate[],
@@ -58,12 +89,15 @@ const held = vi.hoisted(() => ({
   additions: [] as Addition[],
   conversations: [] as Conversation[],
   mailboxes: [] as Mailbox[],
+  /** How the Workspace's sources want an address on a phone, where a case needs it (issue 1837). */
+  phoneLinks: undefined as Record<string, unknown> | undefined,
   /** Sources the Workspace names beyond the usual three, where a case needs one. */
   alsoNamed: {} as Record<string, string>,
   series: [] as Series[],
   agentRuns: [] as { id: string; itemId: string }[],
   itemFormPresentation: 'centered' as 'centered' | 'docked',
   followUpDays: 3,
+  replyDays: 1,
   send: vi.fn(() => Promise.resolve({ ok: true as const, applied: true })),
   close: vi.fn(),
   open: vi.fn(),
@@ -84,6 +118,7 @@ const held = vi.hoisted(() => ({
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => held.params,
+  useNavigate: () => held.navigate,
 }));
 
 vi.mock('../../../src/itemForm', () => ({
@@ -219,6 +254,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
       workspaceId,
       held.items,
       held.filings,
+      held.children,
       held.panels,
       held.dashboards,
       held.duplicates,
@@ -228,6 +264,8 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
       held.mailboxes,
       held.series,
       held.itemFormPresentation,
+      held.whiteboards,
+      held.stageLists,
     ],
     queryFn: async (): Promise<WorkspaceSnapshot> => {
       await held.gate;
@@ -235,6 +273,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         workspace: { id: 'ws-work', tenantId: 'tenant' },
         items: held.items,
         filings: held.filings,
+        children: held.children,
         panels: held.panels,
         dashboards: held.dashboards,
         duplicates: held.duplicates,
@@ -246,8 +285,12 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         agentRuns: held.agentRuns,
         itemFormPresentation: held.itemFormPresentation,
         followUpDays: held.followUpDays,
+        replyDays: held.replyDays,
+        stageLists: held.stageLists,
         // What the Workspace calls each source (issue 927).
         sourceNames: { teams: 'Microsoft Teams', gmail: 'Gmail', twilio: 'Text message', ...held.alsoNamed },
+        ...(held.phoneLinks ? { phoneLinks: held.phoneLinks } : {}),
+        ...(held.whiteboards ? { whiteboards: held.whiteboards } : {}),
         messageLinks: {
           teams: ['teams.microsoft.com', 'teams.live.com', 'teams.cloud.microsoft'].map((host) => ({ host, pathStart: '/l/message/' })),
         },
@@ -277,6 +320,8 @@ function anItem(over: Partial<Item> = {}): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     title: 'Part 11',
     description: null,
@@ -331,7 +376,7 @@ async function theForm(
 let theClient: QueryClient;
 
 const aPanelNamed = (id: string, name: string): Panel =>
-  ({ id, tenantId: 't', dashboardId: 'd1', name, kind: 'items', format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null }) as Panel;
+  ({ id, tenantId: 't', dashboardId: 'd1', name, kind: 'items', neverPropose: false, filter: null, sort: null }) as Panel;
 
 /**
  * What the server would do with a change, so the page can be seen reading it
@@ -440,12 +485,18 @@ beforeEach(() => {
   held.agentRuns = [];
   held.panels = [];
   held.dashboards = [];
+  held.children = [];
+  held.whiteboards = undefined;
+  held.stageLists = [];
+  held.replyDays = 1;
+  held.navigate.mockClear();
   held.duplicates = [];
   held.attachments = [];
   held.additions = [];
   held.conversations = [];
   held.mailboxes = [];
   held.alsoNamed = {};
+  held.phoneLinks = undefined;
   held.series = [];
   held.itemFormPresentation = 'centered';
   held.openItemId = 'item-1';
@@ -463,6 +514,23 @@ const pickStatus = async (user: ReturnType<typeof userEvent.setup>, name: string
   await user.click(statusChip());
   await user.click(await screen.findByRole('menuitemradio', { name }));
 };
+/** *Wait for reply…* on the fields line, which asks how long. */
+const pickWait = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: 'Wait for reply…' }));
+};
+/** The *Waiting since* pill and the entry chosen from it: *Wait again…* or *Stop waiting*. */
+const fromThePill = async (user: ReturnType<typeof userEvent.setup>, name: 'Wait again…' | 'Stop waiting') => {
+  await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+};
+/** What the Status menu lists, once opened: statuses only, the wait being no status (issue 1953). */
+const theStatusMenuEntries = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(statusChip());
+  return entriesOf(await screen.findByRole('menu'));
+};
+/** Every entry of an open menu, whatever its kind, as written. */
+const entriesOf = (menu: HTMLElement) =>
+  [...menu.querySelectorAll('[role^="menuitem"]')].map((entry) => entry.textContent?.replace('✓', ''));
 
 describe('Item editing', () => {
   describe('saving asks only for what changed', () => {
@@ -559,26 +627,26 @@ describe('Item editing', () => {
         asks: {},
       },
       {
-        // One change for the status and the due date it gives (issue 1463).
+        // One change for the wait and the due date it gives (issue 1463); the status is its own.
         situation: 'a wait for a reply chosen',
         stored: { title: 'Part 11', description: '', priority: null, dueDate: '2026-12-01', status: 'to_do' as const, started: false },
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'waiting' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'to_do' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: { wait: 3 },
       },
       {
         situation: 'a wait for a reply chosen, then another due date typed',
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-30', status: 'waiting' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-30', status: 'to_do' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: { wait: 3, dueDate: '2026-10-30' },
       },
       {
         situation: 'a wait for a reply chosen, then the due date cleared back to none',
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: null, status: 'waiting' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: null, status: 'to_do' as const, started: false, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: { wait: 3, dueDate: null },
       },
       {
         situation: 'a wait for a reply already written, chosen alike again',
-        stored: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'waiting' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
-        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'waiting' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
+        stored: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'to_do' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
+        draft: { title: 'Part 11', description: '', priority: null, dueDate: '2026-10-26', status: 'to_do' as const, started: false, waiting: true, wait: { days: 3, dueDate: '2026-10-26' } },
         asks: {},
       },
     ])('$situation', ({ stored, draft, asks }) => {
@@ -1135,8 +1203,8 @@ describe('Item editing', () => {
         { situation: 'a to do item', over: {}, shown: 'To do' },
         { situation: 'an item in progress', over: { startedAt: '2026-09-01T08:00:00.000Z' }, shown: 'In progress' },
         { situation: 'a finished item', over: { completedAt: '2026-09-01T08:00:00.000Z' }, shown: 'Done' },
-        { situation: 'an item waiting for a reply', over: { waitingSince: '2026-09-01T08:00:00.000Z' }, shown: 'Waiting for reply' },
-      ])('shows the one $situation is, among To do, In progress, Waiting for reply and Done in that order', async ({ over, shown }) => {
+        { situation: 'an item waiting for a reply, whose status stays To do', over: { waitingSince: '2026-09-01T08:00:00.000Z' }, shown: 'To do' },
+      ])('shows the one $situation is, among To do, In progress and Done in that order', async ({ over, shown }) => {
         await theForm(anItem(over));
 
         expect(statusChip()).toHaveTextContent(shown);
@@ -1144,7 +1212,6 @@ describe('Item editing', () => {
         expect((await screen.findAllByRole('menuitemradio')).map((option) => option.textContent?.replace('✓', ''))).toEqual([
           'To do',
           'In progress',
-          'Waiting for reply',
           'Done',
         ]);
       });
@@ -1196,9 +1263,147 @@ describe('Item editing', () => {
       });
     });
 
+    /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
+    describe('Status offers the stages of the Panels the Item is filed on, and the stage chosen is the one written', () => {
+      const SCREENING = '018f0000-0000-7000-8000-0000000000a1';
+      const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+      const filedOnJobSearch = () => {
+        held.panels = [{ ...aPanelNamed('p-jobs', 'Job search'), stageListId: 'list-jobs' }];
+        held.filings = [{ panelId: 'p-jobs', itemId: 'item-1', position: 0 }];
+        held.stageLists = [
+          { id: 'list-jobs', stages: [{ id: SCREENING, name: 'Screening', deleted: false }, { id: INTERVIEW, name: 'Interview', deleted: false }] },
+        ];
+      };
+
+      it('names the stage it is at, and offers To do, the stages and Done', async () => {
+        filedOnJobSearch();
+        await theForm(anItem({ startedAt: '2026-11-03T08:00:00.000Z', stageId: INTERVIEW }));
+
+        expect(statusChip()).toHaveTextContent('Interview');
+        await userEvent.setup().click(statusChip());
+        expect((await screen.findAllByRole('menuitemradio')).map((option) => option.textContent?.replace('✓', ''))).toEqual([
+          'To do',
+          'Screening',
+          'Interview',
+          'Done',
+        ]);
+        expect(screen.getByRole('menuitemradio', { name: 'Interview' })).toHaveAttribute('aria-checked', 'true');
+      });
+
+      it('sends a start at the stage chosen on Save', async () => {
+        filedOnJobSearch();
+        const user = await theForm();
+
+        await pickStatus(user, 'Screening');
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+        expect(sent().map((change) => change.name)).toEqual(['set_started']);
+        expect(sent()[0]).toMatchObject({ payload: { started: true, stageId: SCREENING } });
+      });
+
+      it('on a phone, the Status chip names the stage', async () => {
+        filedOnJobSearch();
+        await atWidth(390, async () => {
+          await theEditingPhonePage(anItem({ startedAt: '2026-11-03T08:00:00.000Z', stageId: INTERVIEW }));
+
+          expect(await screen.findByRole('button', { name: 'Interview' })).toBeVisible();
+        });
+      });
+    });
+
+    /** "Endings: closing an Item records nothing about how it ended" (issue 1956). */
+    describe('Done asks how it ended where the Panels the Item is filed on offer endings', () => {
+      const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+      const REJECTED = '018f0000-0000-7000-8000-0000000000e1';
+      const WITHDREW = '018f0000-0000-7000-8000-0000000000e2';
+      const filedOnInterviews = () => {
+        held.panels = [{ ...aPanelNamed('p-jobs', 'Interviews'), stageListId: 'list-jobs' }];
+        held.filings = [{ panelId: 'p-jobs', itemId: 'item-1', position: 0 }];
+        held.stageLists = [
+          {
+            id: 'list-jobs',
+            stages: [{ id: INTERVIEW, name: 'Interviewing', deleted: false }],
+            endings: [{ id: REJECTED, name: 'Rejected', deleted: false }, { id: WITHDREW, name: 'Withdrew', deleted: false }],
+          },
+        ];
+      };
+
+      it('lists the endings under Done in Status', async () => {
+        filedOnInterviews();
+        const user = await theForm();
+
+        await user.click(statusChip());
+
+        expect((await screen.findAllByRole('menuitemradio')).map((option) => option.textContent?.replace('✓', ''))).toEqual([
+          'To do',
+          'Interviewing',
+          'Done',
+          'Rejected',
+          'Withdrew',
+        ]);
+      });
+
+      it('choosing Done asks, and the ending chosen is written with the finish on Save', async () => {
+        filedOnInterviews();
+        const user = await theForm();
+
+        await pickStatus(user, 'Done');
+        const question = await screen.findByRole('dialog', { name: 'How did it end?' });
+        expect(sent()).toEqual([]);
+        await user.click(within(question).getByRole('button', { name: 'Rejected' }));
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+        expect(sent().map((change) => change.name)).toEqual(['set_done']);
+        expect(sent()[0]).toMatchObject({ payload: { done: true, endingId: REJECTED } });
+      });
+
+      it('Escape is Just done, and choosing an ending under Done asks nothing', async () => {
+        filedOnInterviews();
+        const user = await theForm();
+
+        await pickStatus(user, 'Done');
+        await screen.findByRole('dialog', { name: 'How did it end?' });
+        await user.keyboard('{Escape}');
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+        expect(sent()[0]).toMatchObject({ payload: { done: true } });
+        expect(sent()[0]).not.toMatchObject({ payload: { endingId: expect.anything() } });
+      });
+
+      it('picking an ending in Status skips the question', async () => {
+        filedOnInterviews();
+        const user = await theForm();
+
+        await pickStatus(user, 'Withdrew');
+
+        expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+        expect(sent()[0]).toMatchObject({ payload: { done: true, endingId: WITHDREW } });
+      });
+
+      it('undoing a close with an ending names the run it ended, as plain Done does', async () => {
+        const RUN = '018f0000-0000-7000-8000-000000000071';
+        held.agentRuns = [{ id: RUN, itemId: 'item-1' }];
+        filedOnInterviews();
+        held.itemFormPresentation = 'docked';
+        const user = await theForm(anItem(), [], true);
+
+        await pickStatus(user, 'Withdrew');
+        await waitFor(() => expect(sent()[0]).toMatchObject({ payload: { done: true, endingId: WITHDREW } }));
+        const undo = await screen.findByText('Undo');
+        held.send.mockClear();
+        fireEvent.click(undo);
+
+        await waitFor(() => expect(sent()[0]).toMatchObject({ name: 'set_done', payload: { done: false, reopensRunId: RUN } }));
+      });
+    });
+
     /**
      * "Set an Item Waiting for reply, and wait again after chasing" (issue
-     * 1463): the form asks how long from its chip and its Status, shows the
+     * 1463): the form asks how long from its chip, ends the wait from its pill, shows the
      * status and the due date the wait gives, and writes them as one change by
      * its usual rule. The day arithmetic is the server's (`waiting-for-reply.test.ts`).
      */
@@ -1206,13 +1411,13 @@ describe('Item editing', () => {
       const theLine = () => screen.getByRole('group', { name: 'Fields' });
       const dueIn = (days: number) => daysOnFrom(dayOf(new Date()), days);
 
-      it('Waiting for reply on Status asks how long, and Save sends that one wait alone', async () => {
+      it('Wait for reply… on the line asks how long, and Save sends that one wait alone', async () => {
         const user = await theForm(anItem({ dueDate: '2099-01-01' }));
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await screen.findByLabelText('Days to wait');
         await user.click(screen.getByRole('button', { name: '7 days' }));
-        expect(statusChip()).toHaveTextContent('Waiting for reply');
+        expect(statusChip()).toHaveTextContent('To do');
         expect(held.send).not.toHaveBeenCalled();
         await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -1235,11 +1440,12 @@ describe('Item editing', () => {
         expect(sent()[1]).toMatchObject({ payload: { days: 3 } });
       });
 
-      it('a waiting Item offers Wait again…, and a date typed after the wait is sent after it', async () => {
+      it('a waiting Item offers Wait again… from its pill, and a date typed after the wait is sent after it', async () => {
         const user = await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
 
-        expect(statusChip()).toHaveTextContent('Waiting for reply');
-        await user.click(within(theLine()).getByRole('button', { name: 'Wait again…' }));
+        expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
+        expect(within(theLine()).queryByRole('button', { name: 'Wait for reply…' })).toBeNull();
+        await fromThePill(user, 'Wait again…');
         await user.click(await screen.findByRole('button', { name: '14 days' }));
         await user.click(within(theLine()).getByRole('button', { name: 'Tmrw' }));
         await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -1250,7 +1456,7 @@ describe('Item editing', () => {
         expect(sent()[1]).toMatchObject({ payload: { dueDate: dueIn(1) } });
       });
 
-      it('a status chosen after a wait is the status, and the wait is not sent', async () => {
+      it('a status chosen beside a wait is sent beside it: the status leaves the wait alone', async () => {
         const user = await theForm();
 
         await user.click(within(theLine()).getByRole('button', { name: 'Wait for reply…' }));
@@ -1259,14 +1465,73 @@ describe('Item editing', () => {
         await user.click(screen.getByRole('button', { name: 'Save' }));
 
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
-        expect(sent().map((change) => change.name)).toEqual(['set_due_date', 'set_started']);
+        expect(sent().map((change) => change.name)).toEqual(['wait_for_reply', 'set_started']);
+      });
+
+      it.each([
+        { situation: 'centred, not docked', presentation: 'centered' },
+        { situation: 'docked', presentation: 'docked' },
+      ] as const)('Stop waiting from the pill ends the wait at once, due the reply delay from today, its status kept, $situation', async ({ presentation }) => {
+        held.itemFormPresentation = presentation;
+        held.replyDays = 2;
+        const user = await theForm(anItem({ startedAt: '2026-09-01T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
+        expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
+
+        await fromThePill(user, 'Stop waiting');
+
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
+        expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id, replyDays: 2, timeZone: expect.any(String) } });
+        expect(screen.getByLabelText('Due date')).toHaveValue(dueIn(2));
+        expect(statusChip()).toHaveTextContent('In progress');
+        expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
+        // The chip is back where the pill was.
+        expect(within(theLine()).getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+      });
+
+      it('puts the wait and the old due date back when Stop waiting is refused', async () => {
+        held.send.mockImplementation(() => Promise.reject(new Error('That item is locked.')));
+        const user = await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' }));
+
+        await fromThePill(user, 'Stop waiting');
+
+        expect(await screen.findByText('That item is locked.')).toBeVisible();
+        expect(within(theLine()).getByText(/^Waiting since/)).toBeVisible();
+        expect(screen.getByLabelText('Due date')).toHaveValue('2026-09-04');
+      });
+
+      it('shows the pill and no Wait for reply… chip while the Item waits, and the chip and no pill otherwise', async () => {
+        await theForm(anItem({ waitingSince: '2026-09-01T08:00:00.000Z' }));
+        expect(within(theLine()).getByRole('button', { name: /^Waiting since/ })).toBeVisible();
+        expect(within(theLine()).queryByRole('button', { name: 'Wait for reply…' })).toBeNull();
+        cleanup();
+
+        await theForm();
+        expect(within(theLine()).getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+        expect(within(theLine()).queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+      });
+
+      it('offers no pill on a finished Item that kept its wait', async () => {
+        await theForm(anItem({ completedAt: '2026-09-02T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z' }));
+
+        expect(within(theLine()).queryByText(/^Waiting since/)).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+      });
+
+      it.each([
+        { situation: 'a waiting Item', over: { waitingSince: '2026-09-01T08:00:00.000Z' } },
+        { situation: 'an Item that is not waiting', over: {} },
+        { situation: 'a finished Item that kept its wait', over: { completedAt: '2026-09-02T07:00:00.000Z', waitingSince: '2026-09-01T08:00:00.000Z' } },
+      ])('the Status menu of $situation lists statuses and nothing about the wait', async ({ over }) => {
+        const user = await theForm(anItem(over));
+
+        expect(await theStatusMenuEntries(user)).toEqual(['To do', 'In progress', 'Done']);
       });
 
       it('is written at once when docked', async () => {
         held.itemFormPresentation = 'docked';
         const user = await theForm();
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await user.click(await screen.findByRole('button', { name: '3 days' }));
 
         await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['wait_for_reply']));
@@ -1281,7 +1546,7 @@ describe('Item editing', () => {
             ? new Promise((_, reject) => (refuse = reject))
             : Promise.resolve({ ok: true as const, applied: true })) as never);
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await user.click(await screen.findByRole('button', { name: '3 days' }));
         await user.click(within(theLine()).getByRole('button', { name: 'Tmrw' }));
         await waitFor(() => expect(sent().map((change) => change.name)).toContain('wait_for_reply'));
@@ -1296,7 +1561,7 @@ describe('Item editing', () => {
         const user = await theForm(anItem({ dueDate: '2099-01-01' }));
         held.send.mockRejectedValueOnce(new Error('Cockpit does not know the time zone this device is in.'));
 
-        await pickStatus(user, 'Waiting for reply');
+        await pickWait(user);
         await user.click(await screen.findByRole('button', { name: '3 days' }));
         await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -1307,6 +1572,78 @@ describe('Item editing', () => {
 
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
         expect(sent()).toEqual([]);
+      });
+    });
+
+    describe('the wait on a phone', () => {
+      const waiting = { waitingSince: '2026-09-01T08:00:00.000Z', dueDate: '2026-09-04' };
+
+      it('editing a waiting Item draws the pill among the chips and no Wait for reply… chip, and Stop waiting ends the wait at once', async () => {
+        await atWidth(390, async () => {
+          const user = await theEditingPhonePage(anItem(waiting));
+
+          expect(screen.getByRole('button', { name: /^Waiting since/ })).toBeVisible();
+          expect(screen.queryByRole('button', { name: 'Wait for reply…' })).toBeNull();
+          expect(screen.getByRole('button', { name: 'To do' })).not.toHaveTextContent(/waiting since/i);
+
+          await fromThePill(user, 'Stop waiting');
+
+          await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
+          expect(screen.queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+          expect(screen.getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+        });
+      });
+
+      it('editing an Item that is not waiting draws the Wait for reply… chip and no pill', async () => {
+        await atWidth(390, async () => {
+          await theEditingPhonePage();
+
+          expect(screen.getByRole('button', { name: 'Wait for reply…' })).toBeVisible();
+          expect(screen.queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+        });
+      });
+
+      it('the status menu lists statuses and nothing about the wait', async () => {
+        await atWidth(390, async () => {
+          const user = await theEditingPhonePage(anItem(waiting));
+
+          await user.click(screen.getByRole('button', { name: 'To do' }));
+          const menu = await screen.findByRole('menu');
+          expect(entriesOf(menu)).toEqual(['To do', 'In progress', 'Done']);
+        });
+      });
+
+      it('the read-only page, with no Edit tapped, ends the wait from the pill, written at once with the reply delay and the device’s zone', async () => {
+        held.replyDays = 4;
+        await atWidth(390, async () => {
+          const user = await thePhonePage(anItem(waiting));
+
+          await fromThePill(user, 'Stop waiting');
+
+          await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_waiting']));
+          expect(sent()[0]).toMatchObject({ payload: { replyDays: 4, timeZone: expect.any(String) } });
+          expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+        });
+      });
+
+      it('the read-only page asks again from the pill, writing the new due date at once', async () => {
+        await atWidth(390, async () => {
+          const user = await thePhonePage(anItem(waiting));
+
+          await fromThePill(user, 'Wait again…');
+          await user.click(await screen.findByRole('button', { name: '7 days' }));
+
+          await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['wait_for_reply']));
+          expect(sent()[0]).toMatchObject({ payload: { itemId: anItem().id, days: 7 } });
+        });
+      });
+
+      it('the read-only page of a finished Item that kept its wait shows no pill', async () => {
+        await atWidth(390, async () => {
+          await thePhonePage(anItem({ ...waiting, completedAt: '2026-09-02T07:00:00.000Z' }));
+
+          expect(screen.queryByRole('button', { name: /^Waiting since/ })).toBeNull();
+        });
       });
     });
 
@@ -1346,7 +1683,7 @@ describe('Item editing', () => {
 
   describe('Details names no Shown on, and On panels lists the Panels the Item is filed on', () => {
     const aPanelOn = (id: string, name: string, kind: Panel['kind'] = 'items'): Panel =>
-      ({ id, tenantId: 't', dashboardId: 'd1', name, kind, format: 'plain', body: '', readOnly: false, neverPropose: false, filter: null, sort: null }) as Panel;
+      ({ id, tenantId: 't', dashboardId: 'd1', name, kind, neverPropose: false, filter: null, sort: null }) as Panel;
     const FALCON = aPanelOn('p-falcon', 'Falcon');
     const ATLAS = aPanelOn('p-atlas', 'Atlas');
     const onPanels = () => within(screen.getByRole('group', { name: 'On panels' }));
@@ -1359,7 +1696,7 @@ describe('Item editing', () => {
     const lastSent = (at: number) => (held.send.mock.calls as unknown as [{ payload: unknown }][])[at]![0];
     const filedOn = (...panelIds: string[]) => {
       held.dashboards = [{ id: 'd1', name: 'Work' }];
-      held.panels = [FALCON, ATLAS, aPanelOn('p-journal', 'Journal', 'text'), aPanelOn('p-due', 'Due soon', 'filter')];
+      held.panels = [FALCON, ATLAS, aPanelOn('p-due', 'Due soon', 'filter')];
       held.filings = panelIds.map((panelId, position) => ({ panelId, itemId: 'item-1', position }));
     };
     const search = async (user: ReturnType<typeof userEvent.setup>, typed: string) => {
@@ -1417,7 +1754,7 @@ describe('Item editing', () => {
       expect(screen.queryByText('Shown on')).toBeNull();
     });
 
-    it('offers the Panels of its Workspace it is not on, never a Filter or a Panel of text', async () => {
+    it('offers the Panels of its Workspace it is not on, never a Filter', async () => {
       filedOn('p-falcon');
       const user = await theForm();
 
@@ -1426,8 +1763,21 @@ describe('Item editing', () => {
       const offered = within(await screen.findByRole('list', { name: 'Panels to file on' }));
       expect(offered.getByRole('button', { name: /Atlas/ })).toBeVisible();
       expect(offered.queryByRole('button', { name: /Falcon/ })).toBeNull();
-      expect(offered.queryByText('Journal')).toBeNull();
       expect(offered.queryByText('Due soon')).toBeNull();
+    });
+
+    it('closes the list once a Panel is picked, leaving the cursor on Add another Panel…, and a letter opens it again', async () => {
+      filedOn('p-falcon');
+      const user = await theForm();
+
+      await pick(user, 'atl', /Atlas/);
+
+      expect(screen.queryByRole('list', { name: 'Panels to file on' })).toBeNull();
+      const field = screen.getByLabelText('Find a Panel to file on');
+      expect(field).toHaveAttribute('placeholder', 'Add another Panel…');
+      expect(field).toHaveFocus();
+      await user.keyboard('f');
+      expect(await screen.findByRole('searchbox', { name: 'Find a Panel to file on' })).toHaveValue('f');
     });
 
     describe('docked, each change is written at once and offered back', () => {
@@ -2441,6 +2791,26 @@ describe('Item editing', () => {
       );
     });
 
+    /**
+     * "Item Next action: a captured note's next step stays buried in its text"
+     * (issue 1791): a reading carries a title and a description and no Next
+     * action, so choosing one leaves the Next action as it was proposed.
+     */
+    it('leaves a proposed Next action as it is when another reading is chosen', async () => {
+      const user = await theForm(
+        anItem({ title: 'Call Jan', description: 'Mine already', nextAction: 'Confirm 4 Feb to Jan', readings: READINGS }),
+      );
+
+      await user.click(screen.getByRole('button', { name: /Call in January/ }));
+      expect(titleBox()).toHaveValue('Call in January');
+      expect(nextActionBox()).toHaveValue('Confirm 4 Feb to Jan');
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+      expect(sent().map((change) => change.name)).toEqual(['set_title', 'set_description']);
+    });
+
     it('on a phone, a reading chosen while reading opens editing with it in the boxes, still to be saved', async () => {
       await atWidth(390, async () => {
         const user = await thePhonePage(
@@ -2467,6 +2837,80 @@ describe('Item editing', () => {
       await theForm(anItem({ readings: READINGS, textsSettledAt: '2026-08-12T10:00:00.000Z' }));
 
       expect(screen.queryByText('Reads more than one way')).toBeNull();
+    });
+  });
+
+  /**
+   * "Brainstorming: a parent's description goes stale as children join or
+   * leave" (issue 1827): once the description is yours and Claude rewrote it
+   * from the Items the parent holds, the form offers the new version rather
+   * than replacing yours. Whether Claude writes one is the server's
+   * (apps/api/tests/integration/http/story.test.ts); what is asked here is
+   * that the form draws what it is given and sends the answer.
+   */
+  describe('a new version Claude wrote of a description you edited is offered as a Review', () => {
+    const WAITING = { storyProposal: 'Claude’s new version of chapter 3.', storyProposedAt: '2026-11-19T10:00:00.000Z', textsSettledAt: '2026-11-18T10:00:00.000Z' };
+
+    it('says nothing where no new version waits', async () => {
+      await theForm(anItem({ description: 'My own words' }));
+
+      expect(screen.queryByText(/Claude has a new version/)).toBeNull();
+    });
+
+    it('says Claude has a new version, and shows it only once Review is pressed', async () => {
+      const user = await theForm(anItem({ description: 'My own words', ...WAITING }));
+
+      expect(screen.getByText(/Claude has a new version/)).toBeInTheDocument();
+      expect(screen.queryByText(WAITING.storyProposal)).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+
+      expect(screen.getByText(WAITING.storyProposal)).toBeInTheDocument();
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('Use it sends use_story for this Item and puts the new version in the box', async () => {
+      const user = await theForm(anItem({ description: 'My own words', ...WAITING }));
+
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      await user.click(screen.getByRole('button', { name: 'Use it' }));
+
+      await waitFor(() => expect(descriptionBox()).toHaveValue(WAITING.storyProposal));
+      expect(sent()).toEqual([expect.objectContaining({ name: 'use_story', payload: expect.objectContaining({ itemId: 'item-1', story: WAITING.storyProposal }) })]);
+    });
+
+    it('Use it leaves the box alone where the server found no Review waiting', async () => {
+      held.send.mockImplementationOnce(() => Promise.resolve({ ok: true as const, applied: false }));
+      const user = await theForm(anItem({ description: 'My own words', ...WAITING }));
+
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      await user.click(screen.getByRole('button', { name: 'Use it' }));
+
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(descriptionBox()).toHaveValue('My own words');
+    });
+
+    it('Keep mine sends keep_my_story and leaves the box as it was', async () => {
+      const user = await theForm(anItem({ description: 'My own words', ...WAITING }));
+
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      await user.click(screen.getByRole('button', { name: 'Keep mine' }));
+
+      await waitFor(() =>
+        expect(sent()).toEqual([expect.objectContaining({ name: 'keep_my_story', payload: expect.objectContaining({ story: WAITING.storyProposal }) })]),
+      );
+      expect(descriptionBox()).toHaveValue('My own words');
+    });
+
+    it('says why where the answer was refused, and leaves the Review to try again', async () => {
+      held.send.mockRejectedValueOnce(new Error('That could not be saved right now'));
+      const user = await theForm(anItem({ description: 'My own words', ...WAITING }));
+
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      await user.click(screen.getByRole('button', { name: 'Use it' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('That could not be saved right now');
+      expect(screen.getByRole('button', { name: 'Use it' })).toBeInTheDocument();
     });
   });
 
@@ -3240,9 +3684,9 @@ describe('Item editing', () => {
       expect(screen.getByLabelText('Title')).toHaveValue(`${anItem().title} extra`);
     });
 
-    it('moves between the four tabs, in order, with the arrow keys', async () => {
+    it('moves between the tabs, in order, with the arrow keys', async () => {
       const user = await theForm();
-      expect(screen.getAllByRole('tab').map((one) => one.textContent)).toEqual(['Item', 'Attachments', 'Details', 'Suggestions']);
+      expect(screen.getAllByRole('tab').map((one) => one.textContent)).toEqual(['Item', 'Attachments', 'Details', 'Relations', 'Suggestions']);
 
       screen.getByRole('tab', { name: 'Item' }).focus();
       await user.keyboard('{ArrowRight}{ArrowRight}');
@@ -3285,6 +3729,38 @@ describe('Item editing', () => {
       expect(section.getByText('“Thursday is tricky, how about Friday?”')).toBeVisible();
       expect(section.getByText(/^With steven@noels\.be · 4 emails since /)).toBeVisible();
       expect(section.queryByRole('button', { name: /Reply/ })).toBeNull();
+    });
+
+    describe('on a phone the form’s Open in Gmail and the section’s Open go to the conversation on Gmail’s phone website (issue 1837)', () => {
+      const phoneAt = 'https://mail.google.com/mail/mu/mp/?authuser=anna%40example.com#cv/All%20Mail/t-1';
+      const stored = 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-1';
+
+      it.each([
+        { situation: 'on a phone', mobile: true, href: phoneAt },
+        { situation: 'on a computer', mobile: false, href: stored },
+        { situation: 'a held copy saved before the declaration, on a phone', mobile: true, undeclared: true, href: stored },
+      ])('$situation', async ({ mobile, href, undeclared }) => {
+        if (mobile) vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36');
+        if (!undeclared) {
+          held.phoneLinks = {
+            gmail: {
+              host: 'mail.google.com',
+              path: '/mail/mu/mp/',
+              mailboxParam: 'authuser',
+              conversationFragment: 'cv/All Mail/',
+              draftsFragment: 'tl/Drafts',
+              notAConversationPrefix: 'message:',
+            },
+          };
+        }
+        held.conversations = [aConversation()];
+        await theForm(anItem({ source: 'gmail', sender: 'Steven', sourceLink: stored, sourceId: 't-1' }));
+
+        expect(screen.getByRole('link', { name: 'Open in Gmail' })).toHaveAttribute('href', href);
+        const section = within(screen.getByRole('region', { name: 'Conversation' }));
+        expect(section.getByRole('link', { name: 'Open the latest email in Gmail' })).toHaveAttribute('href', href);
+        vi.restoreAllMocks();
+      });
     });
 
     it('says You wrote where your message came last', async () => {
@@ -3330,6 +3806,68 @@ describe('Item editing', () => {
       const asked = await screen.findAllByRole('menuitem');
       expect(screen.getByText('From')).toBeInTheDocument();
       expect(asked.map((one) => one.textContent)).toEqual(['vanhoutte.michael@gmail.comGmail', 'michael@work.exampleOutlook']);
+    });
+  });
+
+  /**
+   * "Email in a new child…: right-click an Item to start a mail in a child of
+   * its own, made with the draft and gone if the draft is" (issue 1925): the
+   * form's button beside Email… or Reply….
+   */
+  describe('Email in a new child… on the form sits beside Email… or Reply…, and asks for the draft in a child', () => {
+    const WORK = { sourceAccountId: 'sa-work', connectorId: 'gmail', name: 'michael@work.example' };
+    const FOLLOWING: Conversation = {
+      itemId: 'item-1',
+      source: 'gmail',
+      conversationId: 't-1',
+      link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-1',
+      lastBy: 'them',
+      lastFrom: 'Steven Noels',
+      lastAt: '2026-11-04T09:00:00.000Z',
+      lastExcerpt: 'Thursday is tricky, how about Friday?',
+      messageCount: 4,
+      startedAt: '2026-11-04T09:00:00.000Z',
+      withWhom: 'steven@noels.be',
+    };
+
+    beforeEach(() => {
+      vi.mocked(makeADraft).mockReset();
+      vi.mocked(makeADraft).mockReturnValue(new Promise<string>(() => undefined));
+      vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, opener: {}, close: vi.fn() } as unknown as Window);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      localStorage.clear();
+    });
+
+    it('is shown beside Email… on an Item following nothing, and asks the mailbox for the draft in a new child of the Item', async () => {
+      held.mailboxes = [WORK];
+      const user = await theForm();
+
+      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Email in a new child…' }));
+
+      await waitFor(() =>
+        expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work', inNewChild: true })),
+      );
+    });
+
+    it('is shown beside Reply… on an Item following a conversation', async () => {
+      held.mailboxes = [WORK];
+      held.conversations = [FOLLOWING];
+      await theForm();
+
+      expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Email in a new child…' })).toBeVisible();
+    });
+
+    it('is not shown on an Item no Workspace holds yet, which has none to make a child in', async () => {
+      held.mailboxes = [WORK];
+      await theForm(anItem({ workspaceDecided: false }));
+
+      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
     });
   });
 
@@ -4157,6 +4695,28 @@ describe('Item editing', () => {
         await waitFor(() => expect(statusChip()).toHaveTextContent('In progress'));
       });
 
+      it('moves an Item to another stage at once, and undoes it back to the stage it was in (issue 1895)', async () => {
+        const SCREENING = '018f0000-0000-7000-8000-0000000000a1';
+        const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
+        held.panels = [{ ...aPanelNamed('p-jobs', 'Job search'), stageListId: 'list-jobs' }];
+        held.filings = [{ panelId: 'p-jobs', itemId: 'item-1', position: 0 }];
+        held.stageLists = [
+          { id: 'list-jobs', stages: [{ id: SCREENING, name: 'Screening', deleted: false }, { id: INTERVIEW, name: 'Interview', deleted: false }] },
+        ];
+        const user = await dockedForm(anItem({ startedAt: '2026-09-01T08:00:00.000Z', stageId: SCREENING }), true);
+
+        await pickStatus(user, 'Interview');
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_started']));
+        expect(sent()[0]).toMatchObject({ payload: { started: true, stageId: INTERVIEW } });
+        const undo = await screen.findByText('Undo');
+        held.send.mockClear();
+        fireEvent.click(undo);
+
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_started']));
+        expect(sent()[0]).toMatchObject({ payload: { started: true, stageId: SCREENING } });
+        await waitFor(() => expect(statusChip()).toHaveTextContent('Screening'));
+      });
+
       it('says the status change failed, and shows the status the item holds, when the second of two is refused', async () => {
         const user = await dockedForm(anItem({ completedAt: '2026-09-01T08:00:00.000Z' }), true);
         held.send
@@ -4263,7 +4823,7 @@ describe('Item editing', () => {
 
 /**
  * "Show what Cockpit changed on the item itself, and name it for what it is"
- * (issue 690): the fourth tab on an item's form, and a note under the tabs. What
+ * (issue 690): the last tab on an item's form, and a note under the tabs. What
  * decides the note from the history and what has been seen is
  * tests/unit/cockpitChanges.test.ts; what is asked here is what the form draws
  * and when it reads.
@@ -4629,9 +5189,6 @@ describe('Item editing', () => {
     dashboardId: 'd1',
     name: 'Falcon',
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -4730,6 +5287,291 @@ describe('Item editing', () => {
           .map((button) => button.textContent),
       ).toEqual(['Cancel', 'Save']);
       expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    });
+  });
+
+  /**
+   * "Move Split… and Email… onto the fields line of an Item's form" (issue
+   * 1935): at a desk the line ends … Wait for reply… · Email… · + Attach · Split…,
+   * and a phone's page while editing has the same four among its chips. What a
+   * press does is the draft's and the window's own tests'; one press of each is
+   * kept here so a miswired handler fails.
+   */
+  describe('Email…, Reply… and Split… are among the fields’ buttons, in the order Wait for reply…, Email…, + Attach, Split…', () => {
+    const GMAIL: Mailbox = { sourceAccountId: 'sa-gmail', connectorId: 'gmail', name: 'anna@example.com' };
+    const followed = (): Conversation => ({
+      itemId: 'item-1',
+      source: 'gmail',
+      conversationId: 't-1',
+      link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-1',
+      lastBy: 'them',
+      lastFrom: 'Steven Noels',
+      lastAt: '2026-11-20T09:00:00.000Z',
+      lastExcerpt: 'Thursday?',
+      messageCount: 2,
+      startedAt: '2026-11-04T09:00:00.000Z',
+      withWhom: 'steven@noels.be',
+    });
+    const NAMES = ['Wait for reply…', 'Email…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…'];
+    /** The buttons of the fields line or chips row that are about mail, attaching or splitting, in the order drawn. */
+    const onTheLine = async () => {
+      const fields = within(await screen.findByRole('group', { name: 'Fields' }));
+      // Fetched behind the form: the line is complete once Split… has arrived.
+      await fields.findByRole('button', { name: 'Split…' });
+      return fields
+        .getAllByRole('button')
+        .map((button) => button.textContent!)
+        .filter((text) => NAMES.includes(text));
+    };
+    const aMailbox = () => {
+      held.mailboxes = [GMAIL];
+    };
+
+    it.each([
+      { situation: 'docked', presentation: 'docked' as const },
+      { situation: 'centered', presentation: 'centered' as const },
+    ])('$situation at a desk, with nothing under the description', async ({ presentation }) => {
+      aMailbox();
+      held.itemFormPresentation = presentation;
+      await theForm();
+      await screen.findByRole('button', { name: 'Email…' });
+
+      expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', 'Email in a new child…', '+ Attach', 'Split…']);
+      const attach = screen.getByRole('button', { name: '+ Attach' });
+      for (const name of ['Email…', 'Split…']) {
+        expect(screen.getByRole('button', { name })).toHaveClass(...attach.className.split(' ').filter(Boolean));
+      }
+    });
+
+    it('puts Reply… in Email…’s place for an Item that follows a conversation, and none by the conversation', async () => {
+      aMailbox();
+      held.conversations = [followed()];
+      await theForm();
+      await screen.findByRole('button', { name: 'Reply…' });
+
+      expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…']);
+      const section = within(screen.getByRole('region', { name: 'Conversation' }));
+      expect(section.getByRole('link', { name: 'Open the latest email in Gmail' })).toBeVisible();
+      expect(section.queryByRole('button', { name: /Reply|Email/ })).toBeNull();
+    });
+
+    /** The parts are fetched behind the form: an absence is only a finding once they have arrived and drawn what they would. */
+    /**
+     * The parts are fetched behind the form: an absence is only a finding once
+     * they have arrived and drawn what they would. The chunks are awaited
+     * themselves (never a sleep), then a control or section that one of them
+     * draws is waited for, since a lazy part draws a render after its chunk.
+     */
+    const theFetchedPartsHaveSettled = async (signal: 'Split…' | 'the Conversation section') => {
+      await Promise.all([
+        import('../../../src/components/ItemFormEmail'),
+        import('../../../src/components/ItemFormSplit'),
+        import('../../../src/components/ItemFormConversation'),
+      ]);
+      if (signal === 'Split…') await screen.findByRole('button', { name: 'Split…' });
+      else await screen.findByRole('region', { name: 'Conversation' });
+    };
+
+    it('offers neither Email… nor Split… for an Item finished with', async () => {
+      aMailbox();
+      held.conversations = [followed()];
+      await theForm(anItem({ completedAt: '2026-11-01T10:00:00.000Z' }));
+
+      // The Conversation section is drawn by the chunk that once held Reply…, so its arrival is the signal.
+      await theFetchedPartsHaveSettled('the Conversation section');
+      expect(screen.getByRole('button', { name: '+ Attach' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Split…' })).toBeNull();
+    });
+
+    it('offers no Email… where no mailbox can make a draft, and Split… all the same', async () => {
+      held.mailboxes = [];
+      await theForm();
+
+      await theFetchedPartsHaveSettled('Split…');
+      expect(await onTheLine()).toEqual(['Wait for reply…', '+ Attach', 'Split…']);
+    });
+
+    it('takes neither Email… nor Split… while a save is in flight, as + Attach is taken', async () => {
+      aMailbox();
+      held.itemFormPresentation = 'centered';
+      const user = await theForm();
+      await screen.findByRole('button', { name: 'Email…' });
+      await screen.findByRole('button', { name: 'Split…' });
+      let letItLand: (() => void) | undefined;
+      held.send.mockImplementation(
+        () =>
+          new Promise((settle) => {
+            letItLand = () => settle({ ok: true as const, applied: true });
+          }),
+      );
+
+      await user.type(screen.getByLabelText('Title'), ' more');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(screen.getByRole('button', { name: '+ Attach' })).toBeDisabled());
+      expect(screen.getByRole('button', { name: 'Email…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Email in a new child…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled();
+      letItLand?.();
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+    });
+
+    it('is not in the form’s header, so the header’s buttons are the ones they were', async () => {
+      onAPanel();
+      await theForm();
+
+      const header = screen.getByRole('button', { name: 'Dock' }).parentElement!;
+      expect(within(header).queryByRole('button', { name: 'Split…' })).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Split…' })).toBeInTheDocument();
+    });
+
+    it('opens the Split window for the Item, naming it', async () => {
+      const user = await theForm();
+
+      await user.click(await screen.findByRole('button', { name: 'Split…' }));
+
+      expect(await screen.findByRole('heading', { name: /^Split “/ })).toBeInTheDocument();
+    });
+
+    it('waits for what is typed and not written, which is not what the window would read', async () => {
+      held.itemFormPresentation = 'centered';
+      const user = await theForm();
+      expect(await screen.findByRole('button', { name: 'Split…' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Split…' })).not.toHaveAttribute('title');
+
+      await user.type(screen.getByLabelText('Title'), ' and more');
+
+      expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Split…' })).toHaveAttribute('title', 'Save your changes first');
+    });
+
+    it('closes the form once the Item is split, as the form holds the words from before', async () => {
+      const user = await theForm(anItem({ description: 'One idea.\n\nAnother idea.' }));
+      await user.click(await screen.findByRole('button', { name: 'Split…' }));
+      await screen.findByRole('heading', { name: /^Split “/ });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Split' })).toBeEnabled());
+
+      await user.click(screen.getByRole('button', { name: 'Split' }));
+
+      expect(held.close).toHaveBeenCalled();
+    });
+
+    describe('Email… asks for a draft and the conversation says Draft started', () => {
+      const answers: ((link: string) => void)[] = [];
+      beforeEach(() => {
+        vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, opener: {}, close: vi.fn() } as unknown as Window);
+        vi.mocked(makeADraft).mockReset();
+        vi.mocked(makeADraft).mockReturnValue(new Promise<string>((resolve) => answers.push(resolve)));
+      });
+      afterEach(async () => {
+        for (const answer of answers.splice(0)) answer('https://mail.google.com/mail/#drafts');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        vi.restoreAllMocks();
+        localStorage.clear();
+      });
+
+      it('from the line', async () => {
+        aMailbox();
+        const user = await theForm();
+
+        await user.click(await screen.findByRole('button', { name: 'Email…' }));
+
+        await waitFor(() => expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-gmail' })));
+        expect(await screen.findByText(/Draft started/)).toBeInTheDocument();
+        // The conversation says so in the button's place; a second press would be dropped.
+        expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
+      });
+    });
+
+    it('offers one Split… and one Reply… where a phone page’s chips could not load, and takes them while a save is in flight', async () => {
+      aMailbox();
+      held.conversations = [followed()];
+      chipsGoneWrong.now = true;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await atPhoneWidth(390, async () => {
+          const user = await thePhonePage();
+          await user.click(screen.getByRole('button', { name: 'Edit' }));
+          expect(await screen.findByText('The fields could not load. Reload Cockpit to try again.')).toBeVisible();
+
+          const section = within(await screen.findByRole('region', { name: 'Conversation' }));
+          expect(await section.findByRole('button', { name: 'Reply…' })).toBeEnabled();
+          expect(screen.getAllByRole('button', { name: 'Split…' })).toHaveLength(1);
+          expect(screen.getAllByRole('button', { name: /^Reply…$/ })).toHaveLength(1);
+
+          let letItLand: (() => void) | undefined;
+          held.send.mockImplementation(
+            () =>
+              new Promise((settle) => {
+                letItLand = () => settle({ ok: true as const, applied: true });
+              }),
+          );
+          await user.type(screen.getByLabelText('Title'), ' more');
+          await user.click(screen.getByRole('button', { name: 'Save' }));
+
+          await waitFor(() => expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled());
+          expect(section.getByRole('button', { name: 'Reply…' })).toBeDisabled();
+          expect(section.getByRole('button', { name: 'Email in a new child…' })).toBeDisabled();
+          letItLand?.();
+        });
+      } finally {
+        chipsGoneWrong.now = false;
+        vi.mocked(console.error).mockRestore();
+      }
+    });
+
+    describe('on a phone’s page', () => {
+      it('while editing, the same buttons are chips after Wait for reply…, each as tall as + Attach', async () => {
+        aMailbox();
+        await atPhoneWidth(390, async () => {
+          await theEditingPhonePage();
+
+          expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', 'Email in a new child…', '+ Attach', 'Split…']);
+          const attach = screen.getByRole('button', { name: '+ Attach' });
+          expect(attach).toHaveClass('h-9');
+          for (const name of ['Email…', 'Split…']) {
+            expect(screen.getByRole('button', { name })).toHaveClass(...attach.className.split(' ').filter(Boolean));
+          }
+        });
+      });
+
+      it('while editing, an Item that follows a conversation has Reply… among the chips and none in the conversation', async () => {
+        aMailbox();
+        held.conversations = [followed()];
+        await atPhoneWidth(390, async () => {
+          await theEditingPhonePage();
+
+          expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…']);
+          expect(within(screen.getByRole('region', { name: 'Conversation' })).queryByRole('button', { name: /Reply/ })).toBeNull();
+        });
+      });
+
+      it('read-only, Split… stays under the description and Reply… by the conversation, with no chips to hold them', async () => {
+        aMailbox();
+        held.conversations = [followed()];
+        await atPhoneWidth(390, async () => {
+          await thePhonePage();
+
+          expect(screen.queryByRole('group', { name: 'Fields' })).toBeNull();
+          expect(await screen.findByRole('button', { name: 'Split…' })).toBeInTheDocument();
+          const section = within(screen.getByRole('region', { name: 'Conversation' }));
+          expect(await section.findByRole('button', { name: 'Reply…' })).toBeInTheDocument();
+          expect(section.getByRole('button', { name: 'Email in a new child…' })).toBeInTheDocument();
+        });
+      });
+
+      it('read-only, an Item that follows none has Email… where it was', async () => {
+        aMailbox();
+        await atPhoneWidth(390, async () => {
+          await thePhonePage();
+
+          expect(await screen.findByRole('button', { name: 'Email…' })).toBeInTheDocument();
+          expect(screen.queryByRole('group', { name: 'Fields' })).toBeNull();
+        });
+      });
     });
   });
 
@@ -4856,6 +5698,164 @@ describe('Item editing', () => {
       } finally {
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
       }
+    });
+  });
+});
+
+describe('Item editing', () => {
+  /**
+   * The POC's Relations tab ("Brainstorming: an Item can't hold other Items",
+   * issue 1825). Which rows the snapshot carries is proved against a real store
+   * (apps/api/tests/integration/http/item-children.test.ts).
+   */
+  describe('Relations lists the Items holding this one and the Items it holds, and each opens', () => {
+    const PEOPLE = anItem({ id: 'item-people', title: 'People' });
+    const MENTOR = anItem({ id: 'item-mentor', title: 'Mentor' });
+
+    beforeEach(() => {
+      held.children = [
+        { parentId: PEOPLE.id, childId: 'item-1', position: 0 },
+        { parentId: 'item-1', childId: MENTOR.id, position: 0 },
+      ];
+      held.open = vi.fn();
+    });
+
+    it('is titled with how many, and lists Parents and Children', async () => {
+      const user = await theForm(anItem({ childrenCount: 2, childrenDone: 0 }), [PEOPLE, MENTOR]);
+
+      await user.click(screen.getByRole('tab', { name: 'Relations · 3' }));
+
+      // Fetched when the tab opens, so it is waited for.
+      const relations = await screen.findByRole('region', { name: 'Relations' });
+      expect(within(relations).getByRole('heading', { name: 'Parents' }).nextElementSibling).toHaveTextContent('People');
+      expect(within(relations).getByRole('heading', { name: 'Children' }).nextElementSibling).toHaveTextContent('Mentor');
+      expect(within(relations).getByText('1 more, finished earlier')).toBeVisible();
+    });
+
+    it.each([
+      { situation: 'a parent', name: 'People', id: 'item-people' },
+      { situation: 'a child', name: 'Mentor', id: 'item-mentor' },
+    ])('opens $situation', async ({ name, id }) => {
+      const user = await theForm(anItem({ childrenCount: 1, childrenDone: 0 }), [PEOPLE, MENTOR]);
+      await user.click(screen.getByRole('tab', { name: /^Relations/ }));
+
+      await user.click(within(await screen.findByRole('region', { name: 'Relations' })).getByRole('button', { name }));
+
+      expect(held.open).toHaveBeenCalledWith(id);
+    });
+
+    it('says there are none, with no count, for an Item in nothing and holding nothing', async () => {
+      held.children = [];
+      const user = await theForm();
+
+      await user.click(screen.getByRole('tab', { name: 'Relations' }));
+
+      expect(await screen.findByText('No parents, children, links or whiteboards yet.')).toBeVisible();
+    });
+  });
+
+  /**
+   * *On whiteboards* ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829), each card on a whiteboard
+   * Panel named by the Panel (issue 1918); which cards the read carries is the API's.
+   */
+  describe('Relations names each whiteboard the Item is on, and the box it is in, and goes to the card', () => {
+    const board = (id: string, dashboardId: string, name = 'Plan'): Panel => ({ ...aPanelNamed(id, name), dashboardId, kind: 'whiteboard' }) as Panel;
+    const card = (id: string, panelId: string, boxId: string | null) => ({ id, panelId, itemId: 'item-1', boxId, x: 0, y: 0 });
+    const box = { id: 'box-people', panelId: 'wb-novel', parentBoxId: null, label: 'People', colour: null, x: 0, y: 0, w: 300, h: 200, collapsed: false };
+
+    it.each([
+      { situation: 'a card on open space', cards: [card('card-1', 'wb-plan', null)], reads: ['Ideas'] },
+      { situation: 'a card in a box', cards: [card('card-1', 'wb-novel', 'box-people')], reads: ['Plan · in People'] },
+      { situation: 'a card in a box and one on another whiteboard of the same Dashboard', cards: [card('card-1', 'wb-novel', 'box-people'), card('card-2', 'wb-plan', null)], reads: ['Plan · in People', 'Ideas'] },
+      { situation: 'a card on a whiteboard Panel deleted', cards: [card('card-1', 'wb-gone', null)], reads: [] },
+      { situation: 'no card', cards: [], reads: [] },
+    ])('lists $situation', async ({ cards, reads }) => {
+      held.dashboards = [
+        { id: 'dash-novel', name: 'Novel' },
+        { id: 'dash-plan', name: 'Plan' },
+      ];
+      held.panels = [board('wb-novel', 'dash-novel', 'Plan'), board('wb-plan', 'dash-novel', 'Ideas')];
+      held.whiteboards = { layouts: [], boxes: [box], cards, lineKinds: [], links: [], lines: [] };
+      const user = await theForm();
+
+      await user.click(screen.getByRole('tab', { name: /^Relations/ }));
+
+      if (reads.length === 0) {
+        expect(await screen.findByText('No parents, children, links or whiteboards yet.')).toBeVisible();
+        return;
+      }
+      const relations = await screen.findByRole('region', { name: 'Relations' });
+      const list = within(relations).getByRole('heading', { name: 'On whiteboards' }).nextElementSibling as HTMLElement;
+      expect(within(list).getAllByRole('button').map((one) => one.textContent)).toEqual(reads);
+    });
+
+    it('goes to the card: its whiteboard Panel opened, with that card asked to be shown', async () => {
+      held.dashboards = [{ id: 'dash-novel', name: 'Novel' }];
+      held.panels = [board('wb-novel', 'dash-novel')];
+      held.whiteboards = { layouts: [], boxes: [box], cards: [card('card-1', 'wb-novel', 'box-people')], lineKinds: [], links: [], lines: [] };
+      const user = await theForm();
+      await user.click(screen.getByRole('tab', { name: /^Relations/ }));
+
+      await user.click(await screen.findByRole('button', { name: 'Plan · in People' }));
+
+      expect(held.navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ to: '/w/$workspaceId/d/$dashboardId/whiteboard/$panelId', params: { workspaceId: 'ws-work', dashboardId: 'dash-novel', panelId: 'wb-novel' } }),
+      );
+      expect(cardWanted('wb-novel')).toBe('card-1');
+    });
+  });
+
+  /** Links by kind ("Brainstorming: the whiteboard can't show how Items connect", issue 1831); which links the read carries is the API's. */
+  describe('Relations groups links by kind and direction, and each opens', () => {
+    const PEOPLE = anItem({ id: 'item-people', title: 'People' });
+    const MENTOR = anItem({ id: 'item-mentor', title: 'Mentor' });
+    const kind = (id: string, name: string, arrow: boolean, role: 'leads_to' | 'related' | null) => ({ id, name, style: 'solid' as const, colour: 'slate' as const, arrow, role });
+    const link = (id: string, fromItemId: string, toItemId: string, kindId: string) => ({ id, fromItemId, toItemId, kindId, label: null });
+
+    beforeEach(() => {
+      held.children = [];
+      held.open = vi.fn();
+      held.whiteboards = {
+        layouts: [],
+        boxes: [],
+        cards: [],
+        lineKinds: [kind('k-leads', 'Leads to', true, 'leads_to'), kind('k-related', 'Related', false, 'related'), kind('k-blocks', 'Blocks', true, null)],
+        links: [
+          link('l1', 'item-1', PEOPLE.id, 'k-leads'),
+          link('l2', MENTOR.id, 'item-1', 'k-leads'),
+          link('l3', PEOPLE.id, 'item-1', 'k-related'),
+          link('l4', MENTOR.id, 'item-1', 'k-blocks'),
+          link('l5', PEOPLE.id, MENTOR.id, 'k-leads'),
+        ],
+        lines: [],
+      };
+    });
+
+    it('lists where it leads, where it comes from, what it is related to, and an added kind each way, the count with them', async () => {
+      const user = await theForm(anItem(), [PEOPLE, MENTOR]);
+
+      await user.click(screen.getByRole('tab', { name: 'Relations · 4' }));
+
+      const relations = await screen.findByRole('region', { name: 'Relations' });
+      const groups = within(relations)
+        .getAllByRole('heading')
+        .map((heading) => [heading.textContent, within(heading.nextElementSibling as HTMLElement).getAllByRole('button').map((one) => one.textContent)]);
+      expect(groups).toEqual([
+        ['Leads to', ['People']],
+        ['Comes from', ['Mentor']],
+        ['Related', ['People']],
+        ['Blocks (from)', ['Mentor']],
+      ]);
+    });
+
+    it('opens the Item a link names', async () => {
+      const user = await theForm(anItem(), [PEOPLE, MENTOR]);
+      await user.click(screen.getByRole('tab', { name: /^Relations/ }));
+
+      const relations = await screen.findByRole('region', { name: 'Relations' });
+      await user.click(within(within(relations).getByRole('heading', { name: 'Comes from' }).nextElementSibling as HTMLElement).getByRole('button', { name: 'Mentor' }));
+
+      expect(held.open).toHaveBeenCalledWith(MENTOR.id);
     });
   });
 });

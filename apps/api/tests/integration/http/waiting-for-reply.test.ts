@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { env, applyD1Migrations } from 'cloudflare:test';
-import { itemStatus, type CommandName, type Filing, type Item } from '@cockpit/shared';
+import { isWaiting, itemStatus, type CommandName, type Filing, type Item } from '@cockpit/shared';
 import { DASHBOARD_ID, OTHER_USER_ID, WORKSPACE_ID, asUser, inTheStore, seedRegister, startFromEmpty } from '../seed.js';
 
 /**
@@ -77,7 +77,8 @@ describe('Triage', () => {
 
       expect(response.status).toBe(200);
       expect(await theItem(itemId)).toMatchObject({ waitingSince: ISSUED, dueDate, dueDateSetAt: ISSUED });
-      expect(itemStatus((await theItem(itemId))!)).toBe('waiting');
+      expect(isWaiting((await theItem(itemId))!)).toBe(true);
+      expect(itemStatus((await theItem(itemId))!)).toBe('to_do');
     });
 
     it('waiting again moves the due date and keeps the day it started waiting', async () => {
@@ -147,30 +148,131 @@ describe('Triage', () => {
     });
   });
 
-  describe('Done ends a wait for a reply without forgetting it, and To do and In progress clear it', () => {
+  describe('Done hides a wait for a reply without forgetting it, and only stopping it or their reply ends it', () => {
     it('undoing Done brings the wait back, waiting since the same day', async () => {
       const itemId = await anItem();
       await wait(itemId, 3);
       await post('set_done', { issuedAt: '2082-10-22T11:00:00.000Z', itemId, done: true });
+      const finished = await theItem(itemId);
+      expect([itemStatus(finished!), isWaiting(finished!)]).toEqual(['done', false]);
       await post('set_done', { issuedAt: '2082-10-22T11:01:00.000Z', itemId, done: false });
 
       const item = await theItem(itemId);
-      expect(itemStatus(item!)).toBe('waiting');
+      expect(isWaiting(item!)).toBe(true);
       expect(item?.waitingSince).toBe(ISSUED);
     });
 
     it.each([
       { situation: 'To do', started: false, status: 'to_do', startedAt: null },
       { situation: 'In progress, started now', started: true, status: 'in_progress', startedAt: '2082-10-22T11:00:00.000Z' },
-    ])('$situation leaves it not waiting', async ({ started, status, startedAt }) => {
+    ])('$situation keeps it waiting since the first day', async ({ started, status, startedAt }) => {
       const itemId = await anItem();
       await wait(itemId, 3);
 
       await post('set_started', { issuedAt: '2082-10-22T11:00:00.000Z', itemId, started });
 
       const item = await theItem(itemId);
-      expect(item).toMatchObject({ waitingSince: null, startedAt });
+      expect(item).toMatchObject({ waitingSince: ISSUED, startedAt });
       expect(itemStatus(item!)).toBe(status);
+    });
+  });
+
+  describe('Stop waiting ends the wait and keeps the status, and moves the due date only where it says how far', () => {
+    const stop = (itemId: string, extra: Record<string, unknown> = {}) =>
+      post('stop_waiting', { issuedAt: '2082-10-23T09:00:00.000Z', itemId, ...extra });
+
+    it('clears the wait of an In progress Item, leaving its status and due date', async () => {
+      const itemId = await anItem();
+      await post('set_started', { issuedAt: '2082-10-21T09:00:00.000Z', itemId, started: true });
+      await wait(itemId, 3);
+
+      const response = await stop(itemId);
+
+      expect(response.status).toBe(200);
+      const item = await theItem(itemId);
+      expect(item).toMatchObject({ waitingSince: null, startedAt: '2082-10-21T09:00:00.000Z', dueDate: '2082-10-25' });
+      expect(itemStatus(item!)).toBe('in_progress');
+    });
+
+    // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952). The date itself is L1 (`items.test.ts`).
+    it('makes the Item due the days it says from today on the device’s calendar, keeping In progress', async () => {
+      const itemId = await anItem();
+      await post('set_started', { issuedAt: '2082-10-21T09:00:00.000Z', itemId, started: true });
+      await wait(itemId, 3);
+
+      const response = await stop(itemId, { replyDays: 2, timeZone: ZONE });
+
+      expect(response.status).toBe(200);
+      const item = await theItem(itemId);
+      expect(item).toMatchObject({ waitingSince: null, dueDate: '2082-10-25' });
+      expect(itemStatus(item!)).toBe('in_progress');
+    });
+
+    it.each([
+      { situation: 'the days without the time zone', extra: { replyDays: 2 } },
+      { situation: 'the time zone without the days', extra: { timeZone: ZONE } },
+      { situation: 'days outside 0 to 365', extra: { replyDays: 366, timeZone: ZONE } },
+    ])('refuses $situation and writes nothing', async ({ extra }) => {
+      const itemId = await anItem();
+      await wait(itemId, 3);
+      const before = await storedRow(itemId);
+
+      const response = await stop(itemId, extra);
+
+      expect(response.status).toBe(400);
+      expect(await storedRow(itemId)).toEqual(before);
+    });
+
+    it.each([
+      { situation: 'a finished Item', end: { name: 'set_done' as const, extra: { done: true } } },
+      { situation: 'a dismissed Item', end: { name: 'set_dismissed' as const, extra: { dismissed: true } } },
+    ])('refuses $situation and writes nothing', async ({ end }) => {
+      const itemId = await anItem();
+      await wait(itemId, 3);
+      await post(end.name, { issuedAt: '2082-10-22T11:00:00.000Z', itemId, ...end.extra });
+      const before = await storedRow(itemId);
+
+      const response = await stop(itemId, { replyDays: 1, timeZone: ZONE });
+
+      expect(response.status).toBe(404);
+      expect(await storedRow(itemId)).toEqual(before);
+    });
+
+    it('writes nothing for an Item not waiting, and sent twice is one change', async () => {
+      const itemId = await anItem();
+      const before = await storedRow(itemId);
+      expect(await stop(itemId)).toMatchObject({ status: 200 });
+      expect(await storedRow(itemId)).toEqual(before);
+
+      await wait(itemId, 3);
+      await stop(itemId);
+      const stopped = await storedRow(itemId);
+      await stop(itemId, { issuedAt: '2082-10-23T09:05:00.000Z' });
+
+      expect(await storedRow(itemId)).toEqual(stopped);
+    });
+
+    it('is refused as stale when older than the Item’s last change, like every Item command', async () => {
+      const itemId = await anItem();
+      await wait(itemId, 3);
+
+      await stop(itemId, { issuedAt: '2082-10-21T09:00:00.000Z' });
+
+      expect((await theItem(itemId))?.waitingSince).toBe(ISSUED);
+    });
+
+    it.each([
+      { situation: "another account's Item", asWho: OTHER_USER_ID },
+      { situation: 'an Item that does not exist', asWho: undefined, itemId: '018f0000-0000-7000-8000-00000000ffff' },
+    ])('refuses $situation and writes nothing', async ({ asWho, itemId: missing }) => {
+      const itemId = await anItem();
+      await wait(itemId, 3);
+      const before = await storedRow(itemId);
+
+      const response = await post('stop_waiting', { issuedAt: '2082-10-23T09:00:00.000Z', itemId: missing ?? itemId }, asWho);
+
+      expect(response.status).toBe(404);
+      expect(await storedRow(itemId)).toEqual(before);
     });
   });
 

@@ -170,7 +170,13 @@ export class GmailWorld {
   replies(
     threadId: string,
     labels: readonly string[] = [],
-    { from, sent = false, text = 'A reply.', sentAt = '2026-10-02T08:30:00Z' }: { from?: string; sent?: boolean; text?: string; sentAt?: string } = {},
+    {
+      from,
+      sent = false,
+      text = 'A reply.',
+      sentAt = '2026-10-02T08:30:00Z',
+      subject,
+    }: { from?: string; sent?: boolean; text?: string; sentAt?: string; subject?: string } = {},
   ): string {
     const thread = this.#thread(threadId);
     const reply = message(threadId, {
@@ -178,6 +184,7 @@ export class GmailWorld {
       sentAt,
       plain: text,
       labelled: false,
+      ...(subject !== undefined ? { subject } : {}),
       ...(sent ? { from: `Anna Peeters <${ADDRESS}>` } : from ? { from } : {}),
     });
     reply.labelIds = [

@@ -1,6 +1,7 @@
 import { panelPlace, panelGathers, panelTakesItems } from './panel.js';
 import type { Filing, Panel } from './panel.js';
 import type { Dashboard, Item } from './item.js';
+import type { ChildRow } from './item-children.js';
 
 /**
  * What a panel holds and what the Inbox holds, derived from one Workspace's
@@ -32,27 +33,50 @@ export function stillOpen(item: Item): boolean {
 }
 
 /**
- * Everything still to deal with that is filed nowhere - the Inbox.
+ * Everything still to deal with that has no parent - the Inbox ("Brainstorming:
+ * a Panel is an Item nobody can open", issue 1846): filed on no live Panel and
+ * inside no open Item, since no list draws a finished one ("An open Item inside
+ * only a finished Item shows in no list", issue 1852). A Panel holds what is
+ * filed on it and is never an Item.
  *
- * The snapshot leaves out the filings of deleted panels, so an item whose only
- * panel has gone is back here without anything on this side knowing that a
- * panel was ever deleted.
+ * The snapshot leaves out the filings of deleted panels and the rows of a
+ * dismissed parent, so an item whose only parent has gone is back here without
+ * anything on this side knowing that a parent was ever deleted.
  */
-export function itemsInTheInbox(items: readonly Item[], filings: readonly Filing[]): Item[] {
-  const filed = new Set(filings.map((filing) => filing.itemId));
-  return items.filter((item) => stillOpen(item) && !filed.has(item.id));
+export function itemsInTheInbox(
+  items: readonly Item[],
+  filings: readonly Filing[],
+  children: readonly ChildRow[] = [],
+): Item[] {
+  const held = withAParent(items, filings, children);
+  return items.filter((item) => stillOpen(item) && !held.has(item.id));
 }
 
 /**
- * Everything still to deal with that is filed somewhere - the complement of
- * `itemsInTheInbox`, built the same direct way from `filings` rather than by
+ * Every Item id with a parent: a Panel it is filed on, or an open Item holding
+ * it. An Item holding it counts only where it is open among `items`: a parent
+ * finished more than a day ago is in no read but still sends its row, and every
+ * open parent is in the read.
+ */
+function withAParent(items: readonly Item[], filings: readonly Filing[], children: readonly ChildRow[]): Set<string> {
+  const open = new Set(items.filter(stillOpen).map((item) => item.id));
+  return new Set([...filings.map((filing) => filing.itemId), ...children.filter((row) => open.has(row.parentId)).map((row) => row.childId)]);
+}
+
+/**
+ * Everything still to deal with that has a parent - the complement of
+ * `itemsInTheInbox`, built the same direct way from the rows rather than by
  * inverting that function's own result, so a caller needing both sides of the
  * partition (`possibleDuplicatesOf`, issue 410) pays for one scan each rather
  * than one twice over.
  */
-export function itemsThatAreFiled(items: readonly Item[], filings: readonly Filing[]): Item[] {
-  const filed = new Set(filings.map((filing) => filing.itemId));
-  return items.filter((item) => stillOpen(item) && filed.has(item.id));
+export function itemsThatAreFiled(
+  items: readonly Item[],
+  filings: readonly Filing[],
+  children: readonly ChildRow[] = [],
+): Item[] {
+  const held = withAParent(items, filings, children);
+  return items.filter((item) => stillOpen(item) && held.has(item.id));
 }
 
 /**
@@ -151,9 +175,9 @@ export function placesFiledOn(
 }
 
 /**
- * What *All items* says in its *Where it is* column: each Panel the item is
- * filed on (`placesFiledOn`), joined with a comma, or *Inbox* for an item never
- * filed.
+ * Where an item is filed, joined with a comma, or *Inbox* for an item filed
+ * nowhere. *All items* says `whereItSits` (held-places.ts), which also names
+ * the Items holding one.
  */
 export function whereItIs(
   item: Item,

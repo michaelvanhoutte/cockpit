@@ -1,8 +1,8 @@
 import { type Page, type Response } from '@playwright/test';
-import { giveADashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
+import { arrange, giveADashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
-  choosePanelAction,
+  openPanelSettings,
   dashboardBar,
   dragItemOnto,
   expect,
@@ -331,8 +331,7 @@ test.describe('Panels', () => {
       // Sorted by Title ("Sort a panel of items by the fields you choose",
       // issue 526): Chase, Read, Renew - and the mark says so.
       const sorted = answerTo(page, 'set_panel_sort');
-      await choosePanelAction(page, panel, 'Sort…', isMobile);
-      const question = page.getByRole('dialog');
+      const question = await openPanelSettings(page, panel, isMobile, 'Sort');
       await press(question.getByText('Sorted', { exact: true }), isMobile);
       await press(question.getByRole('button', { name: '+ Sort by…' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Title' }), isMobile);
@@ -356,7 +355,7 @@ test.describe('Panels', () => {
 
       // Back to Manual: the order you set, untouched by the sort or the drag.
       const manual = answerTo(page, 'set_panel_sort');
-      await choosePanelAction(page, panel, 'Sort…', isMobile);
+      await openPanelSettings(page, panel, isMobile, 'Sort');
       await press(question.getByText('Manual', { exact: true }), isMobile);
       await press(question.getByRole('button', { name: 'Save' }), isMobile);
       expect((await manual).status()).toBe(200);
@@ -380,20 +379,21 @@ test.describe('Panels', () => {
  * are one to a screen, so there is nowhere to drag between.
  */
 test.describe('Panels', () => {
-  test.describe('a drop from one panel onto another asks which it is, and sends what was chosen', () => {
-    test('adds the item to the second panel, leaving it on the first', async ({
+  test.describe('a drop from one panel onto another asks which it is, and sends what was chosen, unless Shift or Ctrl already chose', () => {
+    test('adds the item to the second panel, leaving it on the first; Shift moves and Ctrl adds a row without asking', async ({
       page,
       isMobile,
     }) => {
       test.skip(isMobile, 'two panels are not on one screen here');
       const second = uniqueTitle('Anna');
       const title = uniqueTitle('Belongs on both');
+      const [moved, added] = [uniqueTitle('Moves with Shift'), uniqueTitle('Adds with Ctrl')];
       const { panel } = await ownDashboardWithAPanel(page, isMobile, {
         morePanels: [second],
-        onThePanel: [title],
+        onThePanel: [title, moved, added],
       });
       await expect(page.getByRole('region', { name: second })).toBeVisible();
-      await expect.poll(() => itemsOn(page, panel)).toEqual([title]);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([title, moved, added]);
 
       // Dragged from one panel to the other: both answers are possible, so it
       // asks rather than guessing.
@@ -411,8 +411,32 @@ test.describe('Panels', () => {
 
       // On both at once, which is the whole point of a panel being a view over
       // one shared list rather than a folder.
-      await expect.poll(() => itemsOn(page, panel)).toEqual([title]);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([title, moved, added]);
       await expect.poll(() => itemsOn(page, second)).toEqual([title]);
+
+      // With a key held the question is already answered: Shift moves, Ctrl adds.
+      const dragWith = async (key: 'Shift' | 'Control', label: string) => {
+        const row = await page.getByRole('region', { name: panel }).getByRole('listitem').filter({ hasText: label }).boundingBox();
+        // The strip under the rows of the second panel's list, which is no row's middle half: a drop there files, where one on a row's middle puts inside it.
+        const list = await target.locator('.well').boundingBox();
+        if (!row || !list) throw new Error(`${label} or the second panel is not on screen`);
+        const drop = { x: list.x + list.width / 2, y: list.y + list.height - 6 };
+        await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(drop.x, drop.y, { steps: 12 });
+        // Held as it is let go, which is when the keys are read.
+        await page.keyboard.down(key);
+        await page.mouse.move(drop.x + 2, drop.y, { steps: 2 });
+        await page.mouse.up();
+        await page.keyboard.up(key);
+      };
+      await dragWith('Shift', moved);
+      await expect.poll(() => itemsOn(page, second)).toContain(moved);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([title, added]);
+      await dragWith('Control', added);
+      await expect.poll(() => itemsOn(page, second)).toContain(added);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([title, added]);
+      await expect(question).toHaveCount(0);
     });
   });
 });
@@ -760,6 +784,55 @@ test.describe('Panels', () => {
       await expect.poll(() => itemsOn(page, panel), { timeout: AT_ONCE_MS }).toEqual([second, third, first]);
       expect((await answered).status()).toBe(200);
       await expect.poll(() => itemsOn(page, panel)).toEqual([second, third, first]);
+    });
+  });
+});
+
+/**
+ * "Brainstorming: an Item can't hold other Items" (issue 1825): a parent's
+ * children unfold under its row as full rows, and one can be dragged out like
+ * any other. F3, and only in a browser: the drag is a gesture. That unfolding
+ * folds and never picks, and that a child's menu acts on the child, is
+ * apps/web/tests/unit/components/ItemList.test.tsx; which children the read
+ * carries, apps/api/tests/integration/http/item-children.test.ts.
+ *
+ * Desktop only, for the reason the other drag walks are.
+ */
+test.describe('Panels', () => {
+  test.describe('a parent’s children are rows of their own under it', () => {
+    test('files a child dragged from under its parent onto another Panel', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'two panels are not on one screen here');
+      const dashboard = uniqueTitle('Today');
+      const panel = uniqueTitle('Falcon');
+      const second = uniqueTitle('Anna');
+      const parent = uniqueTitle('Chapter 3');
+      const child = uniqueTitle('Storm scene');
+      await signIn(page, ADA, isMobile);
+      const board = await giveADashboard(page, dashboard, [panel, second]);
+      await giveToAPanel(page, board.panels[0]!, [parent]);
+      const parentId = board.panels[0]!.itemIds[0]!;
+      const [childId] = await giveToTheInbox(page, [child]);
+      await arrange(page, 'add_children', { parentId, childIds: [childId] });
+      await page.reload();
+      await goToTheDashboard(page, dashboard, isMobile);
+      const falcon = page.getByRole('region', { name: panel });
+      await expect(falcon.getByText('· 0 of 1 done')).toBeVisible();
+
+      await press(falcon.getByRole('button', { name: `Unfold ${parent}` }), isMobile);
+      const row = falcon.locator(`[data-child-rows="${parentId}"]`).getByRole('listitem').filter({ hasText: child });
+      await expect(row).toBeVisible();
+      const target = page.getByRole('region', { name: second });
+      const to = await target.boundingBox();
+      if (!to) throw new Error('the second panel is not on screen');
+      await row.dragTo(target, { targetPosition: { x: to.width / 2, y: to.height / 2 } });
+      // Out of its parent onto another Panel asks ("Drag to nest in Panels and the Inbox", issue 1859); Add files it there too.
+      const filed = answerTo(page, 'add_item_to_panel');
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Add it here as well' }).click();
+      await filed;
+
+      await expect(target.getByText(child)).toBeVisible();
+      // Still inside its parent: adding it elsewhere does not take it out.
+      await expect(row).toBeVisible();
     });
   });
 });

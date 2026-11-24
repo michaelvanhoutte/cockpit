@@ -9,7 +9,14 @@
     "./usage-export": "./src/api/usage-export.ts",
     "./claude-calls-feed": "./src/api/claude-calls-feed.ts",
     "./draft": "./src/api/draft.ts",
-    "./sent-emails": "./src/api/sent-emails.ts"
+    "./sent-emails": "./src/api/sent-emails.ts",
+    "./combine-commands": "./src/commands-combine.ts",
+    "./story-commands": "./src/commands-story.ts",
+    "./split-commands": "./src/commands-split.ts",
+    "./board": "./src/board.ts",
+    "./board-commands": "./src/commands-board.ts",
+    "./stages": "./src/stages.ts",
+    "./stages-commands": "./src/commands-stages.ts"
   },
   "scripts": {
     "typecheck": "tsc",

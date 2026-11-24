@@ -526,6 +526,21 @@ describe('Panels', () => {
     });
   });
 
+  describe('which kinds a Panel may have is the product’s, not the store’s', () => {
+    it('stores a kind no release makes yet', async () => {
+      await expect(putPanel({ kind: 'timeline', folded_name: 'kind' })).resolves.toBeUndefined();
+    });
+
+    it.each([
+      { situation: 'a made time that is not a moment', override: { created_at: 'yesterday' } },
+      { situation: 'a deleted time that is not a moment', override: { deleted_at: 'later' } },
+      { situation: 'a read-only flag that is neither', override: { read_only: 2 } },
+      { situation: 'a never-propose flag that is neither', override: { never_propose: 2 } },
+    ])('still refuses $situation', async ({ override }) => {
+      await expect(putPanel(override)).rejects.toThrow();
+    });
+  });
+
   describe('an arrangement only ever holds a place the grid can draw', () => {
     it.each([
       { situation: 'a share bigger than a whole row', override: { span: 13 } },

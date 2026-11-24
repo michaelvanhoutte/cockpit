@@ -84,6 +84,8 @@ function anItem(id: string, title: string, over: Partial<Item> = {}): Item {
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
+    stageId: null,
+    endingId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -108,9 +110,6 @@ function aPanel(id: string, name: string): Panel {
     dashboardId: 'd-today',
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -183,6 +182,7 @@ function theWorkspace(): WorkspaceSnapshot {
     attachments: [],
     itemFormPresentation: presentation,
     followUpDays: 3,
+    replyDays: 1,
     duplicates: [],
     filings: stored.filings,
     agentRuns: [],
@@ -488,6 +488,9 @@ describe('Panels', () => {
       await makeAPanelInTheForm(user, 'Waiting on');
 
       expect(forms().getByRole('button', { name: 'Remove from Waiting on' })).toBeVisible();
+      // The list closes at the click, ahead of the answer.
+      expect(forms().queryByRole('list', { name: 'Panels to file on' })).toBeNull();
+      expect(forms().getByLabelText('Find a Panel to file on')).toHaveFocus();
       expect(titlesIn('Waiting on')).toEqual([expect.stringContaining('Reply to Bart')]);
       expect(waiting.map((request) => request.name)).toEqual(['add_panel']);
       await answerNext();

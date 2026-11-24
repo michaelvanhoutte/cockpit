@@ -20,7 +20,6 @@ const TREE: PlaceTreeWorkspace[] = [
         name: 'Day to day',
         panels: [
           { id: 'admin', name: 'Admin & money', kind: 'items' },
-          { id: 'notes', name: 'Shopping notes', kind: 'text' },
           { id: 'due', name: 'Due soon', kind: 'filter' },
         ],
       },

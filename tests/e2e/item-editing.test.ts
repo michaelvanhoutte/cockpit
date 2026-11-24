@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
-import { ACCOUNT_WIDE, MAX_ATTACHMENT_SIZE } from '@cockpit/shared';
+import { ACCOUNT_WIDE, MAX_ATTACHMENT_SIZE, thumbnailAddress } from '@cockpit/shared';
 import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
   STARTING_WORKSPACE,
+  askFormToWait,
   captureBox,
   closeCapture,
   openCapture,
@@ -16,6 +17,8 @@ import {
   itemsOn,
   openDashboard,
   openFirstWorkspace,
+  openPanelSettings,
+  panelInPicker,
   press,
   saveTheItem,
   setFormDueDate,
@@ -412,26 +415,64 @@ test.describe('Item editing', () => {
 
   /**
    * F3, because this is the capability ("Set an Item Waiting for reply, and wait
-   * again after chasing", issue 1463): a person opens an Item, chooses Waiting
-   * for reply from its Status, says how long, saves, and finds the wait on its
-   * row. What the form sends on Save is apps/web/tests/unit/components/ItemForm.test.tsx
-   * and what the server keeps apps/api/tests/integration/http/waiting-for-reply.test.ts;
-   * neither can say the question opens over a real form on either device.
+   * again after chasing", issue 1463; "Board view: setting an Item waiting takes
+   * it out of In progress", issue 1893): a person opens an Item, chooses *Wait
+   * for reply…* from its fields line, says how long, saves, and finds the wait on its
+   * row beside the status it has - which an In progress Item keeps - and ends it
+   * with *Stop waiting* from the *Waiting since* pill, which a phone's
+   * read-only page carries too ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953),
+   * due tomorrow ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952). What the form sends on Save is
+   * apps/web/tests/unit/components/ItemForm.test.tsx and what the server keeps
+   * apps/api/tests/integration/http/waiting-for-reply.test.ts; neither can say
+   * the question opens over a real form on either device.
    */
-  test.describe('waiting for a reply is asked from the form’s Status, and saved with the form', () => {
-    test('Waiting for reply, 7 days, then Save: the row waits and is due in 7 days', async ({ page, isMobile }) => {
+  test.describe('waiting for a reply is asked from the form’s fields line, saved with the form, and stopped from the Waiting since pill', () => {
+    test('Wait for reply…, 7 days, then Save: the In progress row waits and is due in 7 days, until Stop waiting makes it due tomorrow', async ({ page, isMobile }) => {
       const thought = uniqueTitle('Reply from Jan about the audit trail');
       await openInboxHolding(page, isMobile, [thought]);
       await openItem(page, thought, isMobile);
 
-      await setFormStatus(page, 'waiting', isMobile);
+      await setFormStatus(page, 'in_progress', isMobile);
+      await askFormToWait(page, isMobile);
       await press(page.getByRole('button', { name: '7 days' }), isMobile);
-      await expect(form(page).getByTitle('Status').or(chips(page).nth(0))).toContainText('Waiting for reply');
       await saveTheItem(page, isMobile);
 
       await expect(form(page)).toHaveCount(0);
+      const row = itemRow(page, thought);
+      await expect(row.getByText(/^Waiting since/)).toBeVisible();
+      await expect(row.getByText('In progress', { exact: true })).toBeVisible();
+      await expect(row.getByText('Due in 7d', { exact: true })).toBeVisible();
+
+      await press(row.getByRole('button', { name: /^Waiting since/ }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
+
+      await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
+      await expect(row.getByText('In progress', { exact: true })).toBeVisible();
+      // Due the days to answer a reply, 1 until chosen (issue 1952).
+      await expect(row.getByText('Due tomorrow', { exact: true })).toBeVisible();
+    });
+
+    test('a phone ends the wait from the Waiting since pill on the Item’s page, without tapping Edit', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk’s form is always editing; this is the phone’s read-only page');
+      const thought = uniqueTitle('Reply from Jan about the audit trail');
+      await openFirstWorkspace(page, isMobile);
+      const [itemId] = await giveToTheInbox(page, [thought]);
+      await arrange(page, 'wait_for_reply', { itemId, days: 3, timeZone: 'UTC' });
+      await page.reload();
+      await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
       await expect(itemRow(page, thought).getByText(/^Waiting since/)).toBeVisible();
-      await expect(itemRow(page, thought).getByText('Due in 7d', { exact: true })).toBeVisible();
+
+      await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+      await expect(form(page).getByRole('button', { name: 'Edit' })).toBeVisible();
+      await press(form(page).getByRole('button', { name: /^Waiting since/ }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
+
+      await expect(form(page).getByRole('button', { name: /^Waiting since/ })).toHaveCount(0);
+      await press(form(page).getByRole('button', { name: 'Cancel' }), isMobile);
+      await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
+      // Due the days to answer a reply, 1 until chosen ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
+      await expect(itemRow(page, thought).getByText('Due tomorrow', { exact: true })).toBeVisible();
     });
   });
 
@@ -542,6 +583,142 @@ test.describe('Item editing', () => {
   });
 
   /**
+   * F3, because the pure choice of place and the editor's insertion are proved
+   * in apps/web/tests/unit/itemPanels.test.ts and
+   * apps/web/tests/unit/description/RichDescription.test.tsx, and what the
+   * Panel keeps in apps/api/tests/integration/http/panel-settings.test.ts. None
+   * of them can say that the Notes tab, the form's button and the saved
+   * description meet in a real browser ("Description notebook: today's notes
+   * need a heading typed by hand", issue 1959).
+   */
+  test.describe('New section adds today’s dated heading where the Item’s first Panel says', () => {
+    test.use({ timezoneId: 'Europe/Brussels', locale: 'nl-BE' });
+
+    test('Interviews set to top on its Notes tab: New section, type, Save and reopen shows the dated section first, with the text', async ({
+      page,
+      isMobile,
+    }) => {
+      const dashboardName = uniqueTitle('Hiring');
+      const northwind = uniqueTitle('Northwind Labs');
+      await signIn(page, ADA, isMobile);
+      const board = await giveAnEmptyDashboard(page, dashboardName, ['Interviews']);
+      await giveToAPanel(page, board.panels[0]!, [northwind]);
+      await page.reload();
+      await openDashboard(page, dashboardName, isMobile);
+
+      const settings = await openPanelSettings(page, 'Interviews', isMobile, 'Notes');
+      await press(settings.getByRole('radio', { name: 'At the top' }), isMobile);
+      await press(settings.getByRole('button', { name: 'Save' }), isMobile);
+      await expect(page.getByRole('dialog', { name: 'Panel settings' })).toHaveCount(0);
+
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await descriptionBox(page).fill('Earlier notes');
+      await expect(form(page).getByText('at the top')).toBeVisible();
+      await press(form(page).getByRole('button', { name: '+ New section' }), isMobile);
+      await page.keyboard.type('Call with Dana');
+      await saveTheItem(page, isMobile);
+
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      const today = new Intl.DateTimeFormat('en-BE', { dateStyle: 'medium', timeZone: 'Europe/Brussels' }).format(new Date()); // clock-ok: the heading is dated by the device's own day
+      await expect(descriptionBox(page).getByRole('heading', { level: 2 })).toHaveText(today);
+      await expect(descriptionBox(page)).toHaveText(`${today}Call with DanaEarlier notes`);
+    });
+  });
+
+  /**
+   * F3, because which heading is current and where a click scrolls to are
+   * drawn positions, which jsdom has none of, and the outline's own choices are
+   * in apps/web/tests/unit/description/outline.test.ts and the state of Expand
+   * in apps/web/tests/unit/components/DescriptionBoxExpand.test.tsx ("Description
+   * notebook: a long description has no room to write and no way to jump
+   * between sections", issue 1960). Its own signed-in user and Dashboard, so no
+   * Item lands on a Panel of the starting workspace.
+   */
+  test.describe('a long description is jumped around by its Sections outline, and Expand gives it the window', () => {
+    const FILLER = Array.from({ length: 30 }, (_, line) => `Notes line ${line}`).join('\n\n');
+    const LONG = [
+      '## 23 Nov 2026',
+      FILLER,
+      '## 21 Nov 2026 · Second interview',
+      FILLER,
+      '## 12 Nov 2026 · Intro call',
+      FILLER,
+      '### Recorded notes (pasted)',
+      FILLER,
+    ].join('\n\n');
+
+    async function aLongDescription(page: Page, isMobile: boolean): Promise<string> {
+      const dashboardName = uniqueTitle('Hiring');
+      const northwind = uniqueTitle('Northwind Labs');
+      await signIn(page, ADA, isMobile);
+      const board = await giveAnEmptyDashboard(page, dashboardName, ['Interviews']);
+      await giveToAPanel(page, board.panels[0]!, [northwind]);
+      await page.reload();
+      await openDashboard(page, dashboardName, isMobile);
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await show(page, 'Source', isMobile);
+      await form(page).getByRole('textbox', { name: 'Description' }).fill(LONG);
+      await show(page, 'Formatted', isMobile);
+      return northwind;
+    }
+    const heading = (page: Page, name: string) => descriptionBox(page).getByRole('heading', { name });
+
+    test('desk: the outline lists the headings, a click scrolls to one and marks it, Expand takes the window and Back to form keeps what was typed for Save', async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'a phone has a Sections menu and no Expand');
+      const northwind = await aLongDescription(page, isMobile);
+
+      const outline = form(page).getByRole('navigation', { name: 'Outline' });
+      await expect(outline.getByRole('button')).toHaveText([
+        '23 Nov 2026',
+        '21 Nov 2026 · Second interview',
+        '12 Nov 2026 · Intro call',
+        'Recorded notes (pasted)',
+      ]);
+      await expect(outline.getByRole('button', { name: '23 Nov 2026' })).toHaveAttribute('aria-current', 'location');
+      await expect(heading(page, '12 Nov 2026 · Intro call')).not.toBeInViewport();
+
+      await outline.getByRole('button', { name: '12 Nov 2026 · Intro call' }).click();
+      await expect(heading(page, '12 Nov 2026 · Intro call')).toBeInViewport();
+      await expect(outline.getByRole('button', { name: '12 Nov 2026 · Intro call' })).toHaveAttribute('aria-current', 'location');
+
+      await form(page).getByRole('button', { name: 'Expand description' }).click();
+      const window = page.getByRole('dialog', { name: 'Notebook' });
+      await expect(window).toBeVisible();
+      await expect(window.getByText(northwind)).toBeVisible();
+      await expect(window.getByRole('navigation', { name: 'Outline' }).getByRole('button')).toHaveCount(4);
+      await expect(window.getByRole('button', { name: '+ New section' })).toBeVisible();
+      await window.getByRole('button', { name: '+ New section' }).click();
+      await page.keyboard.type('Typed while expanded');
+      await window.getByRole('button', { name: /Back to form/ }).click();
+      await expect(window).toHaveCount(0);
+
+      await expect(descriptionBox(page)).toContainText('Typed while expanded');
+      await saveTheItem(page, isMobile);
+      await openItem(page, northwind, isMobile);
+      await theEditorIsThere(page);
+      await expect(descriptionBox(page)).toContainText('Typed while expanded');
+    });
+
+    test('phone: the Sections menu above the text scrolls to the heading chosen, and there is no Expand', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk has the outline column');
+      await aLongDescription(page, isMobile);
+
+      await expect(form(page).getByRole('button', { name: 'Expand description' })).toHaveCount(0);
+      await expect(heading(page, '12 Nov 2026 · Intro call')).not.toBeInViewport();
+      await press(form(page).getByRole('button', { name: /^Sections/ }), isMobile);
+      await press(form(page).getByRole('button', { name: '12 Nov 2026 · Intro call' }), isMobile);
+
+      await expect(heading(page, '12 Nov 2026 · Intro call')).toBeInViewport();
+    });
+  });
+
+  /**
    * F3, because storing a file, refusing an oversized or disallowed one, and
    * serving it back are proved against a real R2 bucket and a real database
    * in apps/api/tests/integration/http/attachments.test.ts, and what the
@@ -621,13 +798,68 @@ test.describe('Item editing', () => {
     });
 
     /**
+     * F3, because the small copy is made by a canvas and uploaded by a real
+     * request, which exist only in a browser; what the tab offers is
+     * apps/web/tests/unit/components/ThumbnailsAtOnce.test.tsx and what the
+     * server checks is apps/api/tests/integration/http/item-thumbnails.test.ts
+     * ("Item form: there is no way to mark which image stands for an Item",
+     * issue 1863). The phone's half is that the button is on the screen under
+     * each picture, which jsdom cannot lay out.
+     */
+    test('picks the second picture as the thumbnail, with the button under each picture on the screen, and it wears Thumbnail after a reload', async ({
+      page,
+      isMobile,
+    }) => {
+      const thought = uniqueTitle('Anna (main character)');
+      await openInboxHolding(page, isMobile, [thought]);
+      await openItem(page, thought, isMobile);
+      for (const name of ['front.png', 'side.png']) {
+        const uploaded = uploadResponse(page);
+        await attachmentInput(page).setInputFiles({ name, mimeType: 'image/png', buffer: A_PNG });
+        expect((await uploaded).status()).toBe(201);
+      }
+      await press(form(page).getByRole('tab', { name: /^Attachments/ }), isMobile);
+      const list = form(page).getByRole('tabpanel', { name: /^Attachments/ });
+
+      // The button sits under each picture, inside the screen's width.
+      const buttons = list.getByRole('button', { name: 'Use as thumbnail' });
+      await expect(buttons).toHaveCount(2);
+      const screenWidth = page.viewportSize()!.width;
+      for (const button of await buttons.all()) {
+        const box = (await button.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(screenWidth);
+      }
+
+      const stored = page.waitForResponse(
+        (response) => response.request().method() === 'POST' && /\/attachments\/[^/]+\/thumbnail$/.test(new URL(response.url()).pathname),
+      );
+      await press(buttons.nth(1), isMobile);
+      expect((await stored).status()).toBe(200);
+      await expect(list.getByRole('button', { name: 'Thumbnail', exact: true })).toBeVisible();
+
+      // The form is still open on the Item's address, so it is read again from the server.
+      await page.reload();
+      await startEditingTheItem(page, isMobile);
+      await expect(titleBox(page)).toHaveValue(thought);
+      await press(form(page).getByRole('tab', { name: /^Attachments/ }), isMobile);
+      const after = form(page).getByRole('tabpanel', { name: /^Attachments/ });
+      await expect(after.getByRole('button', { name: 'Thumbnail', exact: true })).toBeVisible();
+      await expect(after.getByRole('button', { name: 'Use as thumbnail' })).toHaveCount(1);
+      // The stored copy opens for this person.
+      const href = (await after.getByRole('link', { name: /side\.png/ }).getAttribute('href'))!;
+      const copy = await page.request.get(thumbnailAddress(href.split('/').pop()!));
+      expect(copy.status()).toBe(200);
+    });
+
+    /**
      * "Give an Item's attachments a tab of their own, and call What Cockpit
-     * changed Suggestions" (issue 1410). Whether four tabs fit one row, and
+     * changed Suggestions" (issue 1410). Whether the tabs fit one row, and
      * whether the description spans the form, exists only in a real layout
      * engine. Docked at a desk, where the form is narrowest, and on a phone
      * 375px wide; centred is the same grid in a wider box.
      */
-    test('lays the form out as four tabs on one row, the description the whole width, and eight files as one line under On panels', async ({
+    test('lays the form out as its tabs on one row, the description the whole width, and eight files as one line under On panels', async ({
       page,
       isMobile,
     }) => {
@@ -653,19 +885,22 @@ test.describe('Item editing', () => {
         await expect(form(page).getByText('Attaching…')).toHaveCount(0);
         await expect(line.getByRole('link')).toHaveCount(4);
 
-        // Four tabs on one row, each on one line, inside the form.
+        // The tabs on one row, each on one line, inside the form: Relations (issue 1825) made them five.
         const tabs = form(page).getByRole('tab');
-        await expect(tabs).toHaveText(['Item', 'Attachments 8', 'Details', 'Suggestions']);
-        const boxes = (await Promise.all([0, 1, 2, 3].map((at) => tabs.nth(at).boundingBox()))).map((box) => box!);
+        await expect(tabs).toHaveText(['Item', 'Attachments 8', 'Details', 'Relations', 'Suggestions']);
+        const boxes = (await Promise.all([0, 1, 2, 3, 4].map((at) => tabs.nth(at).boundingBox()))).map((box) => box!);
         const tops = boxes.map((box) => box.y);
-        expect(Math.max(...tops) - Math.min(...tops), 'the four tabs share a row').toBeLessThan(4);
+        expect(Math.max(...tops) - Math.min(...tops), 'the tabs share a row').toBeLessThan(4);
         expect(Math.max(...boxes.map((box) => box.height)), 'each tab is one line').toBeLessThan(40);
         const strip = (await form(page).getByRole('tablist').boundingBox())!;
-        expect(boxes[3]!.x + boxes[3]!.width, 'the last tab ends inside the form').toBeLessThanOrEqual(strip.x + strip.width + 1);
+        // At a desk they fit; on a phone the five are wider than the page, and the strip scrolls sideways instead.
+        if (!isMobile) {
+          expect(boxes[4]!.x + boxes[4]!.width, 'the last tab ends inside the form').toBeLessThanOrEqual(strip.x + strip.width + 1);
+        }
         expect(
           await form(page).getByRole('tablist').evaluate((element) => element.scrollWidth <= element.clientWidth),
           'the tabs need no scrolling',
-        ).toBe(true);
+        ).toBe(!isMobile);
 
         // The description is the form's whole width, with nothing beside it.
         const description = (await form(page).getByRole('toolbar', { name: 'Formatting' }).boundingBox())!;
@@ -682,6 +917,73 @@ test.describe('Item editing', () => {
         expect(count.x + count.width, 'the count ends inside the form').toBeLessThanOrEqual(strip.x + strip.width + 1);
       } finally {
         // The account is shared by every walk in the run: put it back centred.
+        if (!isMobile) {
+          await arrange(page, 'set_item_form_presentation', { workspaceId: ACCOUNT_WIDE, presentation: 'centered' }).catch(() => {});
+        }
+      }
+    });
+
+    /**
+     * "Move Split… and Email… onto the fields line of an Item's form" (issue
+     * 1935): the fields line's order and what a press does are the form's F1
+     * rules; what only a real layout shows is that the buttons are + Attach's
+     * height, stay inside the form where the line wraps, and leave the
+     * description the rows they used to take. No mailbox is connected here, so
+     * *Email…* is the F1 rules' alone.
+     */
+    test('puts Split… on the fields line at + Attach’s height, inside the form, with nothing between the description and On panels', async ({
+      page,
+      isMobile,
+    }) => {
+      const thought = uniqueTitle('Split from the line');
+      await openInboxHolding(page, isMobile, [thought]);
+      try {
+        if (!isMobile) {
+          await arrange(page, 'set_item_form_presentation', { workspaceId: ACCOUNT_WIDE, presentation: 'docked' });
+          await page.reload();
+          await expect(inbox(page)).toBeVisible();
+        }
+        await openItem(page, thought, isMobile);
+        await theEditorIsThere(page);
+
+        const fields = form(page).getByRole('group', { name: 'Fields' });
+        const attach = fields.getByRole('button', { name: '+ Attach' });
+        const split = fields.getByRole('button', { name: 'Split…' });
+        await expect(split).toBeVisible();
+        const inside = async () => {
+          const bounds = (await form(page).boundingBox())!;
+          for (const button of await fields.getByRole('button').all()) {
+            const box = (await button.boundingBox())!;
+            expect(box.x, 'a button starts inside the form').toBeGreaterThanOrEqual(bounds.x);
+            expect(box.x + box.width, 'a button ends inside the form').toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+          }
+        };
+
+        const attachBox = (await attach.boundingBox())!;
+        const splitBox = (await split.boundingBox())!;
+        // The last on the line: after + Attach, the same height as it.
+        expect(splitBox.y, 'Split… follows + Attach, on its row or a later one').toBeGreaterThanOrEqual(attachBox.y - 1);
+        expect(splitBox.height, 'as tall as + Attach').toBeCloseTo(attachBox.height, 0);
+        if (isMobile) expect(splitBox.height, 'a chip').toBe(36);
+        await inside();
+
+        // Nothing but the form's gap between the description and what is under it.
+        // The description's own box, which holds the toolbar and the editor and takes the height left.
+        const description = (await form(page)
+          .getByRole('toolbar', { name: 'Formatting' })
+          .locator('xpath=ancestor::div[contains(@class, "min-h-0")][1]')
+          .boundingBox())!;
+        const panels = (await form(page).getByRole('group', { name: 'On panels' }).boundingBox())!;
+        expect(panels.y - (description.y + description.height), 'only the gap between').toBeLessThan(48);
+        expect(splitBox.y + splitBox.height, 'Split… is above the description').toBeLessThanOrEqual(description.y + 1);
+
+        if (!isMobile) {
+          // A narrower window wraps the line without clipping a button.
+          await page.setViewportSize({ width: 820, height: 800 });
+          await expect(split).toBeVisible();
+          await inside();
+        }
+      } finally {
         if (!isMobile) {
           await arrange(page, 'set_item_form_presentation', { workspaceId: ACCOUNT_WIDE, presentation: 'centered' }).catch(() => {});
         }
@@ -1552,7 +1854,8 @@ test.describe('Item editing', () => {
         await press(form(page).getByRole('textbox', { name: 'Find a Panel to file on' }), isMobile);
         await page.getByRole('searchbox', { name: 'Find a Panel to file on' }).fill('Panel 1');
         await press(
-          form(page).getByRole('list', { name: 'Panels to file on' }).getByRole('button', { name: /^Panel 1/ }),
+          // Named with its Dashboard, as every Dashboard has a Panel 1 (and `Panel 10` begins the same).
+          form(page).getByRole('list', { name: 'Panels to file on' }).getByRole('button', { name: /^Panel 1\s*(?:.+ ▸ )?Dashboard 1$/ }),
           isMobile,
         );
         await expect(form(page).getByRole('group', { name: 'On panels' }).getByText('Panel 1')).toBeVisible();
@@ -1573,7 +1876,7 @@ test.describe('Item editing', () => {
         await expect(filing).toBeVisible();
         const filed = answeredTo('move_item_to_panel');
         await page.keyboard.press('m');
-        await page.getByRole('dialog', { name: /^Move / }).getByRole('button', { name: 'Panel 1', exact: true }).click();
+        await panelInPicker(page.getByRole('dialog', { name: /^Move / }), 'Dashboard 1', 'Panel 1').click();
         await filed;
         await expect(filing).toHaveCount(0);
         await expect(page.getByRole('region', { name: 'Panel 1' }).getByText(captured)).toBeVisible();

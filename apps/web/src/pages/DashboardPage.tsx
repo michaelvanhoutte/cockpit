@@ -60,6 +60,9 @@ export function DashboardPage() {
           filings={data.filings}
           attachments={data.attachments}
           agentRuns={data.agentRuns}
+          childRows={data.children ?? []}
+          stageLists={data.stageLists}
+          boardCards={data.whiteboards?.cards}
         />
       )}
     </div>

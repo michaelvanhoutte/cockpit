@@ -8,10 +8,13 @@ import { MAX_ATTACHMENT_SIZE } from '@cockpit/shared';
 import { CommandRefused, sendCommand, uploadAttachment } from '../../../src/api/client';
 import {
   CaptureNote,
+  KEEP_BOUND_MS,
+  notKeptInTime,
   NO_WORKSPACE,
   STILL_LISTED,
   pasteKeyFor,
 } from '../../../src/components/CaptureNote';
+import { UndoWhatJustHappened } from '../../../src/undo';
 import { dueDateLabel } from '../../../src/dueDate';
 import {
   CaptureOutbox,
@@ -39,9 +42,13 @@ import {
   DICTATION_KEPT_TO_RETRY,
   DICTATION_TOO_MANY,
   DICTATION_STOPPED_AT_THE_LIMIT,
+  DICTATION_NOTHING_RECORDED,
+  DICTATION_RECORDING_EMPTY,
   type StartRecording,
 } from '../../../src/recording';
 import { aRecorder, aTranscriber } from '../support/recording';
+import { aWakeLock } from '../support/wakeLock';
+import type { WakeLockApi } from '../../../src/wakeLock';
 import { whatArrived, type Arrived } from '../../../src/shares';
 import { aShare, aSharedPhoto } from '../support/shares';
 import { deviceIsIn } from '../support/timeZone';
@@ -78,6 +85,8 @@ const held = vi.hoisted(() => ({
   workspaces: [] as unknown[],
   /** The snapshot each workspace answers with; one left out is a workspace never read, which fails as offline does. */
   snapshots: {} as Record<string, unknown>,
+  /** Each Workspace snapshot read asked for, in order. */
+  snapshotReads: [] as string[],
   /** What a capture is refused with, if it is. */
   refuses: null as Error | null,
   /**
@@ -121,8 +130,10 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
   },
   snapshotQuery: (workspaceId: string) => ({
     queryKey: ['snapshot', workspaceId],
-    queryFn: () =>
-      held.snapshots[workspaceId] ? Promise.resolve(held.snapshots[workspaceId]) : Promise.reject(new Error('offline')),
+    queryFn: () => {
+      held.snapshotReads.push(workspaceId);
+      return held.snapshots[workspaceId] ? Promise.resolve(held.snapshots[workspaceId]) : Promise.reject(new Error('offline'));
+    },
   }),
 }));
 
@@ -130,8 +141,8 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
 const WORK = { id: 'ws-work', tenantId: 'tenant', name: 'Work', color: '#6f62b5' };
 const HOME = { id: 'ws-home', tenantId: 'tenant', name: 'Home', color: '#3f8f78' };
 
-/** What File on can offer: Work has two Dashboards, a Panel of text and a Filter that are never offered; Home has one Panel. */
-const aPanelOf = (id: string, name: string, dashboardId: string, kind: 'items' | 'text' | 'filter' = 'items') => ({
+/** What File on can offer: Work has two Dashboards and a Filter that is never offered; Home has one Panel. */
+const aPanelOf = (id: string, name: string, dashboardId: string, kind: 'items' | 'filter' = 'items') => ({
   id,
   name,
   dashboardId,
@@ -144,7 +155,6 @@ const WORK_SNAPSHOT = {
   ],
   panels: [
     aPanelOf('p-falcon', 'Falcon', 'd-today'),
-    aPanelOf('p-notes', 'Notes', 'd-today', 'text'),
     aPanelOf('p-overdue', 'Overdue', 'd-today', 'filter'),
     aPanelOf('p-reading', 'Reading list', 'd-later'),
   ],
@@ -182,7 +192,9 @@ async function thePage({
   startsOn = null,
   heldMutation = false,
   store = browserOutboxStore(),
+  online = true,
   dictating,
+  wakeLock,
   arrived,
   onPutOn,
   onCaptured,
@@ -223,6 +235,8 @@ async function thePage({
   heldMutation?: boolean;
   /** Where the outbox is kept: the fake IndexedDB, unless a case says storage is unavailable. */
   store?: OutboxStore;
+  /** Whether the outbox may try to send: false for working offline, so what is captured waits. */
+  online?: boolean;
   /** What the browser records with and the Worker transcribes with; no recorder, as in a browser that cannot record. */
   dictating?: {
     record?: StartRecording | null;
@@ -230,6 +244,8 @@ async function thePage({
     transcriber?: boolean;
     limitSeconds?: number;
   };
+  /** The browser's wake lock, or a fake; left out, the browser's own, which jsdom has none of. */
+  wakeLock?: () => WakeLockApi | undefined;
   /** What the share sheet handed over, as the page claimed it. */
   arrived?: Arrived | null;
   onPutOn?: () => void;
@@ -239,6 +255,7 @@ async function thePage({
 } = {}) {
   held.workspaces = [WORK, HOME];
   held.snapshots = { 'ws-work': WORK_SNAPSHOT, 'ws-home': HOME_SNAPSHOT };
+  held.snapshotReads = [];
   held.refuses = null;
   held.pending = false;
   held.settle = () => {};
@@ -269,7 +286,7 @@ async function thePage({
     store,
     sender: serverSender,
     lock: inTabLock(),
-    online: () => true,
+    online: () => online,
     timeoutMs: 500,
   });
   outbox.signedInAs('user-michael');
@@ -281,7 +298,9 @@ async function thePage({
     <QueryClientProvider client={client}>
       <OutboxProvider value={outbox}>
         <KeptRecordingsProvider value={kept}>
-          <CaptureNote shownAs={shownAs} startsIn={startsIn} startsOn={startsOn} dictating={dictating} arrived={arrived} onPutOn={onPutOn} onCaptured={onCaptured} onKept={onKept} onOpenedItem={onOpenedItem} />
+          <UndoWhatJustHappened>
+          <CaptureNote shownAs={shownAs} startsIn={startsIn} startsOn={startsOn} dictating={dictating} wakeLock={wakeLock} arrived={arrived} onPutOn={onPutOn} onCaptured={onCaptured} onKept={onKept} onOpenedItem={onOpenedItem} />
+          </UndoWhatJustHappened>
         </KeptRecordingsProvider>
       </OutboxProvider>
     </QueryClientProvider>,
@@ -569,6 +588,166 @@ describe('Capture', () => {
 
       await waitFor(() => expect(box()).toHaveValue(''));
       await waitFor(() => expect(screen.getByText('2 waiting to send')).toBeVisible());
+    });
+
+    it('keeps a second capture made while the first still waits, with no connection, and reads 2 waiting to send', async () => {
+      const user = await thePage({ online: false });
+
+      await user.type(box(), 'The first one');
+      await user.click(chip('Capture'));
+      await waitFor(() => expect(box()).toHaveValue(''));
+      await user.type(box(), 'The second one');
+      await user.click(chip('Capture'));
+
+      await waitFor(() => expect(box()).toHaveValue(''));
+      await waitFor(() => expect(screen.getByText('2 waiting to send')).toBeVisible());
+      expect(sendCommand).not.toHaveBeenCalled();
+    });
+
+    it('keeps a capture made on a page opened again over a note already waiting, with no connection', async () => {
+      const first = await thePage({ online: false });
+      await first.type(box(), 'The first one');
+      await first.click(chip('Capture'));
+      await screen.findByText('1 waiting to send');
+
+      const user = await reloaded(first, { online: false });
+      await user.type(box(), 'The second one');
+      await user.click(chip('Capture'));
+
+      await waitFor(() => expect(box()).toHaveValue(''));
+      expect(await screen.findByText('2 waiting to send', {}, { timeout: 2_000 })).toBeVisible();
+    });
+
+    /**
+     * A write the browser's storage never answers used to leave every press
+     * returning without a word.
+     */
+    describe('a note the outbox does not keep in time is said not to be, and stays in the box', () => {
+      /** Storage whose writes hang until `release` lets them through. */
+      function hangingStore() {
+        const real = browserOutboxStore();
+        const writes: { entry: Parameters<OutboxStore['put']>[0]; let: () => void }[] = [];
+        return {
+          writes,
+          store: {
+            ...real,
+            put: (entry) =>
+              new Promise<void>((resolve) => {
+                writes.push({ entry, let: () => void real.put(entry).then(resolve) });
+              }),
+          } satisfies OutboxStore,
+        };
+      }
+      const pressed = (note: string) => {
+        fireEvent.change(box(), { target: { value: note } });
+        fireEvent.submit(box().closest('form')!);
+      };
+
+      afterEach(() => vi.useRealTimers());
+
+      it('says so once the write has outlasted the bound, with the note still in the box', async () => {
+        const { store, writes } = hangingStore();
+        const user = await thePage({ store });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+        pressed('The first one');
+        await act(() => vi.advanceTimersByTimeAsync(KEEP_BOUND_MS - 1));
+        expect(screen.queryByRole('alert')).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(1));
+
+        expect(screen.getByRole('alert')).toHaveTextContent(notKeptInTime('store'));
+        expect(box()).toHaveValue('The first one');
+        expect(writes).toHaveLength(1);
+      });
+
+      it('answers a press made after that with another try, under the same entry, never a second note', async () => {
+        const { store, writes } = hangingStore();
+        const user = await thePage({ store });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+        pressed('The first one');
+        await act(() => vi.advanceTimersByTimeAsync(KEEP_BOUND_MS));
+        pressed('The first one');
+        await act(() => vi.advanceTimersByTimeAsync(KEEP_BOUND_MS));
+
+        expect(writes).toHaveLength(2);
+        expect(writes[1]!.entry.id).toBe(writes[0]!.entry.id);
+        expect(screen.getByRole('alert')).toHaveTextContent(notKeptInTime('store'));
+        expect(box()).toHaveValue('The first one');
+      });
+
+      it('gives an Add to this a new entry of its own, never the hung capture\'s', async () => {
+        const real = browserOutboxStore();
+        const ids: string[] = [];
+        let hangNext = false;
+        const store: OutboxStore = {
+          ...real,
+          put: (entry) => {
+            ids.push(entry.id);
+            return hangNext ? new Promise<never>(() => {}) : real.put(entry);
+          },
+        };
+        const user = await thePage({ store });
+        await user.type(box(), 'First');
+        await user.click(chip('Capture'));
+        await screen.findByText(/^Captured “/);
+        hangNext = true;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        pressed('X');
+        await act(() => vi.advanceTimersByTimeAsync(KEEP_BOUND_MS));
+        vi.useRealTimers();
+        fireEvent.click(screen.getByRole('button', { name: /Add to this/ }));
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        fireEvent.submit(box().closest('form')!);
+        await act(() => vi.advanceTimersByTimeAsync(10));
+
+        // The first capture, the capture of X that hung, and the addition: three entries (the first is written again as it lands).
+        expect(new Set(ids).size).toBe(3);
+      });
+
+      it.each([
+        { situation: 'the identical capture', change: () => {}, same: true },
+        { situation: 'a different priority', change: () => fireEvent.click(screen.getByRole('button', { name: /^High/ })), same: false },
+      ])('tries again under $situation as the same entry only when it is $same', async ({ change, same }) => {
+        const { store, writes } = hangingStore();
+        await thePage({ store });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        pressed('X');
+        await act(() => vi.advanceTimersByTimeAsync(KEEP_BOUND_MS));
+
+        change();
+        pressed('X');
+        await act(() => vi.advanceTimersByTimeAsync(10));
+
+        expect(writes).toHaveLength(2);
+        expect(writes[1]!.entry.id === writes[0]!.entry.id).toBe(same);
+      });
+
+      it('takes the note out of the box, and the line away, when the write does finish late', async () => {
+        const { store, writes } = hangingStore();
+        const user = await thePage({ store });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+        pressed('The first one');
+        await act(() => vi.advanceTimersByTimeAsync(KEEP_BOUND_MS));
+        vi.useRealTimers();
+        writes[0]!.let();
+
+        await waitFor(() => expect(box()).toHaveValue(''));
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+
+      it('ignores a second press before the bound, so the one note is not kept twice', async () => {
+        const { store, writes } = hangingStore();
+        const user = await thePage({ store });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+        pressed('The first one');
+        pressed('The first one');
+        await act(() => vi.advanceTimersByTimeAsync(10));
+
+        expect(writes).toHaveLength(1);
+      });
     });
 
     /** Inferred: a private window, or storage refused, still captures - the old way. */
@@ -2267,7 +2446,7 @@ describe('Capture', () => {
   describe('File on searches the right Panels and files the note on those chosen', () => {
     /** Opens the line's search, which is fetched on first focus, and answers it. */
     async function searching(user: Awaited<ReturnType<typeof thePage>>) {
-      await user.click(screen.getByRole('textbox', { name: 'Find a Panel to file on' }));
+      await user.click(screen.getByLabelText('Find a Panel to file on'));
       return screen.findByRole('searchbox', { name: 'Find a Panel to file on' });
     }
     const offered = () =>
@@ -2286,7 +2465,7 @@ describe('Capture', () => {
         choose: 'Any workspace',
         expected: ['FalconWork ▸ Today', 'Reading listWork ▸ Later', 'GardenHome ▸ House'],
       },
-    ])('offers the Panels of Items in scope when $situation, and never a Filter or a Panel of text', async ({ choose, expected }) => {
+    ])('offers the Panels of Items in scope when $situation, and never a Filter', async ({ choose, expected }) => {
       const user = await thePage();
       await user.click(chip(choose));
 
@@ -2304,8 +2483,9 @@ describe('Capture', () => {
 
       expect(chip('Home')).toHaveAttribute('aria-pressed', 'true');
       expect(chip('Any workspace')).toHaveAttribute('aria-pressed', 'false');
-      await waitFor(() => expect(offered()).toEqual([]));
       expect(screen.getByRole('button', { name: 'Do not file on Garden' })).toBeVisible();
+      await searching(user);
+      await waitFor(() => expect(offered()).toEqual([]));
     });
 
     it('adds the top match as a chip on Enter with text typed, and several may be added', async () => {
@@ -2351,8 +2531,8 @@ describe('Capture', () => {
       const user = await thePage();
       await user.click(chip('Work'));
       if (picks.length > 0) {
-        await searching(user);
         for (const name of picks) {
+          await searching(user);
           await user.click(within(await screen.findByRole('list', { name: 'Panels to file on' })).getByRole('button', { name: new RegExp(name) }));
         }
       }
@@ -2373,6 +2553,7 @@ describe('Capture', () => {
       await user.click(screen.getByRole('button', { name: 'Do not file on Falcon' }));
       expect(screen.queryByRole('button', { name: 'Do not file on Falcon' })).toBeNull();
 
+      await searching(user);
       await user.click(within(screen.getByRole('list', { name: 'Panels to file on' })).getByRole('button', { name: /Reading list/ }));
       await user.click(chip('Home'));
 
@@ -2504,6 +2685,386 @@ describe('Capture', () => {
       await user.click(screen.getByRole('button', { name: 'Put back' }));
 
       expect(screen.getByRole('button', { name: 'Do not file on Falcon' })).toBeVisible();
+    });
+  });
+
+  describe('File on closes its list once a Panel is picked, and opens it again on a click or a letter', () => {
+    const field = () => screen.getByLabelText('Find a Panel to file on');
+    /** jsdom reports no window focus, which a blur is read against. */
+    let windowFocused: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      windowFocused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    });
+    afterEach(() => windowFocused.mockRestore());
+    const openList = async (user: Awaited<ReturnType<typeof thePage>>) => {
+      await user.click(field());
+      return screen.findByRole('searchbox', { name: 'Find a Panel to file on' });
+    };
+    const list = () => screen.queryByRole('list', { name: 'Panels to file on' });
+    const pickFrom = async (user: Awaited<ReturnType<typeof thePage>>, name: RegExp) => {
+      await user.click(within(await screen.findByRole('list', { name: 'Panels to file on' })).getByRole('button', { name }));
+    };
+    const closedOnAFiledPanel = async () => {
+      const user = await thePage();
+      await user.click(chip('Work'));
+      await openList(user);
+      await pickFrom(user, /Falcon/);
+      return user;
+    };
+
+    describe('picking a Panel closes the list and leaves the cursor on Add another Panel…', () => {
+      it('closes on a click on a Panel', async () => {
+        await closedOnAFiledPanel();
+
+        expect(screen.getByRole('button', { name: 'Do not file on Falcon' })).toBeVisible();
+        expect(list()).toBeNull();
+        expect(field()).toHaveAttribute('placeholder', 'Add another Panel…');
+        expect(field()).toHaveFocus();
+      });
+
+      it('closes on Enter on the top match', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+
+        await user.type(search, 'falc{Enter}');
+
+        expect(screen.getByRole('button', { name: 'Do not file on Falcon' })).toBeVisible();
+        expect(list()).toBeNull();
+        expect(field()).toHaveFocus();
+      });
+
+      it('closes once + New panel has made the Panel, and not before', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 'Invoices');
+
+        await user.click(await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ }));
+
+        expect(await screen.findByRole('button', { name: 'Do not file on Invoices' })).toBeVisible();
+        expect(list()).toBeNull();
+        expect(field()).toHaveFocus();
+      });
+
+      it('stays open with the text and the refusal where + New panel is refused', async () => {
+        vi.mocked(sendCommand).mockRejectedValueOnce(new CommandRefused(409, 'A panel called Invoices is already on Today'));
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 'Invoices');
+
+        await user.click(await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('A panel called Invoices is already on Today');
+        expect(list()).not.toBeNull();
+        expect(search).toHaveValue('Invoices');
+      });
+    });
+
+    describe('the closed field opens on a click or a typed letter, and focus alone does not open it', () => {
+      it('opens on a click, with nothing typed yet', async () => {
+        const user = await closedOnAFiledPanel();
+
+        const search = await openList(user);
+
+        expect(search).toHaveValue('');
+        await waitFor(() => expect(within(list()!).getAllByRole('button').length).toBeGreaterThan(0));
+      });
+
+      it('opens on a letter, which starts the search and filters the list', async () => {
+        const user = await closedOnAFiledPanel();
+
+        await user.keyboard('r');
+
+        const search = await screen.findByRole('searchbox', { name: 'Find a Panel to file on' });
+        expect(search).toHaveValue('r');
+        const options = within(list()!).getAllByRole('button').map((button) => button.textContent);
+        expect(options).toContain('Reading listLater');
+        expect(options).not.toContain('FalconToday');
+      });
+
+      it('stays closed when the field is reached by Tab', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        await user.click(box());
+
+        for (let presses = 0; presses < 20 && document.activeElement !== field(); presses++) await user.tab();
+        expect(field()).toHaveFocus();
+        await settled();
+
+        expect(list()).toBeNull();
+        expect(list()).toBeNull();
+      });
+
+      it('leaves Enter on the closed field to capture, as it does today', async () => {
+        const user = await closedOnAFiledPanel();
+        await user.type(box(), 'Send the invoice');
+        field().focus();
+
+        await user.keyboard('{Enter}');
+
+        const { payload } = await captured();
+        expect(payload.panelIds).toEqual(['p-falcon']);
+      });
+    });
+
+    describe('leaving the list without a pick closes it and drops what was typed', () => {
+      it('closes on a click outside, and reopens empty', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 're');
+
+        await user.click(box());
+
+        expect(list()).toBeNull();
+        expect(screen.queryByRole('button', { name: /^Do not file on/ })).toBeNull();
+        expect(await openList(user)).toHaveValue('');
+      });
+
+      it('closes on Tab past the last option', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 'a');
+        await waitFor(() => expect(within(list()!).getAllByRole('button').length).toBeGreaterThan(0));
+        const options = within(list()!).getAllByRole('button');
+
+        options[options.length - 1]!.focus();
+        await user.tab();
+
+        expect(list()).toBeNull();
+      });
+
+      it('stays open while focus moves from the search into its own options', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 'a');
+        await waitFor(() => expect(within(list()!).getAllByRole('button').length).toBeGreaterThan(0));
+
+        await user.tab();
+
+        expect(within(list()!).getAllByRole('button')[0]).toHaveFocus();
+        expect(list()).not.toBeNull();
+      });
+    });
+
+    describe('a pick or a refusal that arrives late does not disturb what is on screen', () => {
+      const typeAndMake = async (user: Awaited<ReturnType<typeof thePage>>, text: string) => {
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, text);
+        return search;
+      };
+
+      it('shows no refusal on a list reopened after the refused + New panel arrived late', async () => {
+        let refuse: (error: Error) => void = () => {};
+        vi.mocked(sendCommand).mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+        const user = await thePage();
+        await typeAndMake(user, 'Invoices');
+        await user.click(await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ }));
+        await user.click(box());
+        expect(list()).toBeNull();
+
+        await act(async () => refuse(new CommandRefused(409, 'A panel called Invoices is already on Today')));
+        await openList(user);
+
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+
+      it('does not pull the cursor back from the note when the Panel is made after it was left', async () => {
+        let made: (value: { ok: true; applied: true }) => void = () => {};
+        vi.mocked(sendCommand).mockImplementationOnce(() => new Promise((resolve) => (made = resolve)));
+        const user = await thePage();
+        await typeAndMake(user, 'Invoices');
+        await user.click(await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ }));
+        await user.click(box());
+
+        await act(async () => made({ ok: true, applied: true }));
+
+        expect(await screen.findByRole('button', { name: 'Do not file on Invoices' })).toBeVisible();
+        expect(box()).toHaveFocus();
+      });
+
+      it('chips a Panel made after the list was reopened empty, and leaves the list and the cursor alone', async () => {
+        let made: (value: { ok: true; applied: true }) => void = () => {};
+        vi.mocked(sendCommand).mockImplementationOnce(() => new Promise((resolve) => (made = resolve)));
+        const user = await thePage();
+        await typeAndMake(user, 'Invoices');
+        await user.click(await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ }));
+        await user.click(box());
+        const reopened = await openList(user);
+        await user.type(reopened, 'Gar');
+
+        await act(async () => made({ ok: true, applied: true }));
+
+        expect(await screen.findByRole('button', { name: 'Do not file on Invoices' })).toBeVisible();
+        expect(list()).not.toBeNull();
+        expect(reopened).toHaveValue('Gar');
+        expect(reopened).toHaveFocus();
+      });
+
+      it('says in the undo bar that the Panel was not made when it is refused after the list was left', async () => {
+        let refuse: (error: Error) => void = () => {};
+        vi.mocked(sendCommand).mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+        const user = await thePage();
+        await typeAndMake(user, 'Invoices');
+        await user.click(await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ }));
+        await user.click(box());
+
+        await act(async () => refuse(new CommandRefused(409, 'A panel called Invoices is already on Today')));
+
+        expect(await screen.findByText(/The panel “Invoices” was not added\./)).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Do not file on Invoices' })).toBeNull();
+      });
+
+      it('keeps the list and the text, and still shows the refusal, when + New panel is pressed from the keyboard', async () => {
+        vi.mocked(sendCommand).mockRejectedValueOnce(new CommandRefused(409, 'A panel called Invoices is already on Today'));
+        const user = await thePage();
+        const search = await typeAndMake(user, 'Invoices');
+        const option = await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ });
+        option.focus();
+
+        await user.keyboard('{Enter}');
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('already on Today');
+        expect(list()).not.toBeNull();
+        expect(search).toHaveValue('Invoices');
+      });
+    });
+
+    describe('the list stays open while the window loses focus or its own text is pressed', () => {
+      it('keeps the list and the typed text when the window loses focus', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 're');
+
+        windowFocused.mockReturnValue(false);
+        act(() => search.blur());
+
+        expect(list()).not.toBeNull();
+        expect(search).toHaveValue('re');
+      });
+
+      it('keeps the list when the refusal under it is pressed', async () => {
+        vi.mocked(sendCommand).mockRejectedValueOnce(new CommandRefused(409, 'A panel called Invoices is already on Today'));
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 'Invoices');
+        await user.click(await screen.findByRole('button', { name: /^\+ New panel “Invoices”/ }));
+
+        await user.click(await screen.findByRole('alert'));
+
+        expect(list()).not.toBeNull();
+        expect(search).toHaveValue('Invoices');
+      });
+    });
+
+    describe('the closed field opens on a click without a pointer press, and a typed character, and the options wait while Capture is busy', () => {
+      it('does not open the placeholder or its fallback while Capture is busy', async () => {
+        const user = await thePage({ store: UNAVAILABLE, heldMutation: true });
+        await user.type(box(), 'Send the invoice');
+        fireEvent.click(chip('Capture'));
+        await waitFor(() => expect(screen.getByLabelText('Find a Panel to file on')).toBeDisabled());
+
+        fireEvent.mouseDown(screen.getByLabelText('Find a Panel to file on'));
+        fireEvent.click(screen.getByLabelText('Find a Panel to file on'));
+
+        expect(screen.queryByRole('searchbox', { name: 'Find a Panel to file on' })).toBeNull();
+        act(() => held.settle());
+      });
+
+      it('opens on a click that came without a pointer press, as an assistive technology makes it', async () => {
+        await closedOnAFiledPanel();
+
+        fireEvent.click(field());
+
+        expect(await screen.findByRole('searchbox', { name: 'Find a Panel to file on' })).toBeVisible();
+      });
+
+      it('opens on a character entered into the closed field, as a phone keyboard enters it', async () => {
+        await closedOnAFiledPanel();
+
+        fireEvent.change(field(), { target: { value: 'r' } });
+
+        expect(await screen.findByRole('searchbox', { name: 'Find a Panel to file on' })).toHaveValue('r');
+      });
+
+      it('leaves the Panels in the open list unavailable while Capture is busy', async () => {
+        const user = await thePage({ store: UNAVAILABLE, heldMutation: true });
+        await user.click(chip('Work'));
+        await openList(user);
+        await user.type(box(), 'Send the invoice');
+        await openList(user);
+        // Pressed without moving focus, so the list is still open when Capture goes busy.
+        fireEvent.click(chip('Capture'));
+
+        await waitFor(() => expect(within(list()!).getAllByRole('button')[0]).toHaveAttribute('aria-disabled', 'true'));
+        act(() => held.settle());
+      });
+    });
+
+    describe('Escape works as it did', () => {
+      const whenEscapeReachesTheWindow = () => {
+        const reached = vi.fn();
+        document.addEventListener('keydown', reached);
+        return { reached, stop: () => document.removeEventListener('keydown', reached) };
+      };
+
+      it('clears the typed text first, and does not close Capture', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        const search = await openList(user);
+        await user.type(search, 're');
+        const window = whenEscapeReachesTheWindow();
+        try {
+          await user.keyboard('{Escape}');
+
+          expect(search).toHaveValue('');
+          expect(window.reached).not.toHaveBeenCalled();
+        } finally {
+          window.stop();
+        }
+      });
+
+      it('is left to Capture, which closes, where the search is empty', async () => {
+        const user = await thePage();
+        await user.click(chip('Work'));
+        await openList(user);
+        const window = whenEscapeReachesTheWindow();
+        try {
+          await user.keyboard('{Escape}');
+
+          expect(window.reached).toHaveBeenCalledTimes(1);
+        } finally {
+          window.stop();
+        }
+      });
+    });
+
+    it('reopening the list reads no Workspace again, under Any workspace past the time a read is fresh', async () => {
+      const user = await thePage();
+      await openList(user);
+      await waitFor(() => expect(held.snapshotReads.sort()).toEqual(['ws-home', 'ws-work']));
+      const readsBefore = held.snapshotReads.length;
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(Date.now() + 16_000); // clock-ok: moved on from the real time, past the 15 s a read stays fresh
+        await pickFrom(user, /Garden/);
+
+        await openList(user);
+        await user.keyboard('x');
+        await user.click(box());
+        await openList(user);
+
+        expect(held.snapshotReads.length).toBe(readsBefore);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -2718,6 +3279,7 @@ describe('Capture', () => {
       expect(recorder.current().cancelled).toBe(true);
       expect(mic()).toHaveAttribute('aria-pressed', 'false');
       expect(transcriber.sent()).toBe(0);
+      expect(await screen.findByText(DICTATION_NOTHING_RECORDED)).toBeInTheDocument();
     });
 
     it.each([
@@ -3154,6 +3716,129 @@ describe('Capture', () => {
     });
   });
 
+  describe('a recording under a second is neither kept nor sent, and says so', () => {
+    it.each([
+      { situation: 'the mic is tapped off 0.4 seconds in', lasts: 400, sound: true },
+      { situation: 'the recorder answers no sound after two seconds', lasts: 2000, sound: false },
+    ])('when $situation', async ({ lasts, sound }) => {
+      const { dictating, recorder, transcriber } = dictate();
+      recorder.lasts(lasts);
+      if (!sound) recorder.recordsNoSound();
+      const user = await thePage({ dictating });
+
+      await user.click(mic());
+      await user.click(mic());
+
+      expect(await screen.findByRole('status')).toHaveTextContent(DICTATION_NOTHING_RECORDED);
+      expect(DICTATION_NOTHING_RECORDED).toBe('Nothing was recorded.');
+      expect(transcriber.sent()).toBe(0);
+      expect(await keptOnTheDevice()).toBe(0);
+      expect(retries()).toHaveLength(0);
+      expect(mic()).toBeEnabled();
+    });
+
+    it('clears the line, and starts recording, on the next tap', async () => {
+      const { dictating, recorder } = dictate();
+      recorder.lasts(400);
+      const user = await thePage({ dictating });
+      await user.click(mic());
+      await user.click(mic());
+      await screen.findByText(DICTATION_NOTHING_RECORDED);
+
+      await user.click(mic());
+
+      expect(screen.queryByText(DICTATION_NOTHING_RECORDED)).toBeNull();
+      expect(mic()).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('sends nothing and keeps nothing when the page is hidden 0.3 seconds in', async () => {
+      const { dictating, recorder, transcriber } = dictate();
+      recorder.lasts(300);
+      const user = await thePage({ dictating });
+      await user.click(mic());
+      try {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+
+        expect(await screen.findByText(DICTATION_NOTHING_RECORDED)).toBeInTheDocument();
+        expect(transcriber.sent()).toBe(0);
+        expect(await keptOnTheDevice()).toBe(0);
+      } finally {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+    });
+
+    it('sends and transcribes a recording of exactly one second', async () => {
+      const { dictating, recorder, transcriber } = dictate();
+      recorder.lasts(1000);
+      const user = await thePage({ dictating });
+      await user.click(mic());
+      await user.click(mic());
+
+      await transcriber.answers('buy oat milk');
+
+      expect(box()).toHaveValue('buy oat milk');
+      expect(screen.queryByText(DICTATION_NOTHING_RECORDED)).toBeNull();
+    });
+  });
+
+  describe('a waiting recording the Worker refuses as empty is deleted, and says so', () => {
+    it('on Retry', async () => {
+      const { user, transcriber } = await dictatedAndFailed();
+
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+      await transcriber.isRefusedAsEmpty();
+
+      expect(await screen.findByText(DICTATION_RECORDING_EMPTY)).toBeInTheDocument();
+      expect(DICTATION_RECORDING_EMPTY).toBe('That recording was empty.');
+      await waitFor(() => expect(retries()).toHaveLength(0));
+      expect(await keptOnTheDevice()).toBe(0);
+    });
+
+    it('on a first attempt, never offering it for Retry', async () => {
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({ dictating });
+      await user.click(mic());
+      await user.click(mic());
+
+      await transcriber.isRefusedAsEmpty();
+
+      expect(await screen.findByText(DICTATION_RECORDING_EMPTY)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(retries()).toHaveLength(0);
+      expect(await keptOnTheDevice()).toBe(0);
+    });
+
+    it('on Retry of one under a second kept before, without sending it', async () => {
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({ dictating, waitingRecordings: [aKeptRecording(0, '2026-10-12T09:00:00.000Z')] });
+
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+
+      expect(await screen.findByText(DICTATION_RECORDING_EMPTY)).toBeInTheDocument();
+      await waitFor(() => expect(retries()).toHaveLength(0));
+      expect(await keptOnTheDevice()).toBe(0);
+      expect(transcriber.sent()).toBe(0);
+    });
+
+    it('still says it was empty, throwing nothing, when storage will not delete it', async () => {
+      const dictation = dictate();
+      const user = await thePage({
+        dictating: dictation.dictating,
+        recordingStore: { ...browserRecordingStore(), remove: () => Promise.reject(new Error('storage refused')) },
+      });
+      await user.click(mic());
+      await user.click(mic());
+
+      await dictation.transcriber.isRefusedAsEmpty();
+
+      expect(await screen.findByText(DICTATION_RECORDING_EMPTY)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+      // Still on the device, to be offered again on the next load.
+      expect(await keptOnTheDevice()).toBe(1);
+    });
+  });
+
   describe('a recording cut off mid-way keeps what was recorded, to transcribe', () => {
     it.each([
       {
@@ -3184,6 +3869,169 @@ describe('Capture', () => {
       } finally {
         Reflect.deleteProperty(document, 'visibilityState');
       }
+    });
+  });
+
+  describe('Write keeps the screen on exactly while its mic is recording', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      Reflect.deleteProperty(document, 'visibilityState');
+    });
+
+    const held = (screenLock: ReturnType<typeof aWakeLock>) => screenLock.taken.filter((one) => !one.released).length;
+
+    it.each(['page', 'window'] as const)('holds a screen lock while recording, on the %s', async (shownAs) => {
+      const { dictating } = dictate();
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api, shownAs });
+
+      await user.click(mic());
+
+      await waitFor(() => expect(held(screenLock)).toBe(1));
+      expect(screenLock.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes no lock while the microphone is still being asked for', async () => {
+      const { dictating, recorder } = dictate();
+      recorder.holdsTheNextAsk();
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api });
+
+      await user.click(mic());
+      await settled();
+      expect(screenLock.request).not.toHaveBeenCalled();
+
+      await recorder.allows();
+      await waitFor(() => expect(held(screenLock)).toBe(1));
+    });
+
+    it('lets the screen go once the mic is tapped off, and holds none through Transcribing…', async () => {
+      const { dictating, transcriber } = dictate();
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api });
+      await user.click(mic());
+      await waitFor(() => expect(held(screenLock)).toBe(1));
+
+      await user.click(mic());
+
+      expect(screen.getByText('Transcribing…')).toBeInTheDocument();
+      expect(held(screenLock)).toBe(0);
+      await transcriber.answers('buy oat milk');
+      expect(screenLock.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the screen go at the five-minute limit', async () => {
+      const { dictating } = dictate();
+      const screenLock = aWakeLock();
+      await thePage({ dictating: { ...dictating, limitSeconds: 300 }, wakeLock: screenLock.api });
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] });
+
+      fireEvent.click(mic());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(held(screenLock)).toBe(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300_000);
+      });
+
+      expect(screen.getByText('Transcribing…')).toBeInTheDocument();
+      expect(held(screenLock)).toBe(0);
+    });
+
+    it('lets the screen go when the recorder ends by itself', async () => {
+      const { dictating, recorder } = dictate();
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api });
+      await user.click(mic());
+      await waitFor(() => expect(held(screenLock)).toBe(1));
+
+      await recorder.current().endsByItself();
+
+      expect(held(screenLock)).toBe(0);
+    });
+
+    it('lets the screen go when Capture is closed mid-recording', async () => {
+      const { dictating } = dictate();
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api });
+      await user.click(mic());
+      await waitFor(() => expect(held(screenLock)).toBe(1));
+
+      user.unmount();
+
+      await waitFor(() => expect(held(screenLock)).toBe(0));
+    });
+
+    it('stops with the page hidden and takes no lock when it is shown again', async () => {
+      const { dictating, recorder } = dictate();
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api });
+      await user.click(mic());
+      await waitFor(() => expect(held(screenLock)).toBe(1));
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      // The browser lets go of the lock as it hides the page.
+      screenLock.taken[0]!.takenBack();
+      expect(recorder.current().stopped).toBe(true);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      await settled();
+
+      expect(held(screenLock)).toBe(0);
+      expect(screenLock.request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { situation: 'the microphone is blocked', refuses: 'NotAllowedError' },
+      { situation: 'there is no microphone', refuses: 'NotFoundError' },
+    ])('requests no lock when $situation', async ({ refuses }) => {
+      const { dictating, recorder } = dictate();
+      recorder.refusesWith(refuses);
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api });
+
+      await user.click(mic());
+      await screen.findByRole('alert');
+
+      expect(screenLock.request).not.toHaveBeenCalled();
+    });
+
+    it('holds a fresh lock for a second recording, never two at once', async () => {
+      const { dictating, transcriber } = dictate();
+      const screenLock = aWakeLock();
+      const user = await thePage({ dictating, wakeLock: screenLock.api });
+      await user.click(mic());
+      await waitFor(() => expect(held(screenLock)).toBe(1));
+      await user.click(mic());
+      await transcriber.answers('buy oat milk');
+      expect(held(screenLock)).toBe(0);
+
+      await user.click(mic());
+
+      await waitFor(() => expect(screenLock.taken).toHaveLength(2));
+      expect(held(screenLock)).toBe(1);
+      expect(screenLock.taken[0]!.released).toBe(true);
+    });
+
+    it.each([
+      { situation: 'the browser has no wake lock', screenLock: () => () => undefined },
+      { situation: 'the lock is refused, as under battery saver', screenLock: () => aWakeLock(true).api },
+    ])('dictates as before and says nothing about the screen when $situation', async ({ screenLock }) => {
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({ dictating, wakeLock: screenLock() });
+
+      await user.click(mic());
+      expect(await screen.findByText(/^Listening/)).toBeInTheDocument();
+      await user.click(mic());
+      await transcriber.answers('buy oat milk');
+
+      expect(box()).toHaveValue('buy oat milk');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText(/screen/i)).toBeNull();
     });
   });
 

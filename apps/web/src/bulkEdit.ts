@@ -1,7 +1,8 @@
-import { itemLabel, itemStatus, type Item, type ItemStatus, type Priority } from '@cockpit/shared';
+import { isWaiting, itemLabel, itemStatus, endingOfPick, pickOf, type Item, type Priority, type StatusPick, type StatusState } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import type { CommandArgs } from './api/queries';
-import { fieldWrites, type StatusState } from './itemFieldCommands';
+import { fieldWrites } from './itemFieldCommands';
+import { KeptOnTheWhiteboard, cardsTakenOffBy, putCardsBack } from './whiteboardQuestion';
 
 /**
  * Changing one field of everything a selection holds ("Change the priority, due
@@ -17,7 +18,8 @@ import { fieldWrites, type StatusState } from './itemFieldCommands';
 
 /** The three fields the bar edits; the form's title and description are text. */
 export type BulkField = 'priority' | 'dueDate' | 'status';
-export type BulkValue = Priority | ItemStatus | string | null;
+/** A status is picked as a status or a stage's id (`StatusPick`). */
+export type BulkValue = Priority | StatusPick | string | null;
 
 /** What an Item holds for a field, in the form `fieldWrites` takes it. */
 export function valueOf(item: Item, field: BulkField): BulkValue {
@@ -27,13 +29,13 @@ export function valueOf(item: Item, field: BulkField): BulkValue {
     case 'dueDate':
       return item.dueDate ?? null;
     case 'status':
-      return itemStatus(item);
+      return pickOf(stateOf(item));
   }
 }
 
 /** Where an Item stands, which the status commands are chosen by. */
 export function stateOf(item: Item): StatusState {
-  return { status: itemStatus(item), started: item.startedAt != null, waiting: item.waitingSince != null };
+  return { status: itemStatus(item), started: item.startedAt != null, waiting: item.waitingSince != null, stage: item.stageId ?? null, ending: item.endingId ?? null };
 }
 
 /**
@@ -88,9 +90,21 @@ async function sendAll(sending: Sending, commands: readonly CommandArgs[]): Prom
   }
 }
 
-/** The Items a choice would change: those not already holding the value. */
+/**
+ * The Items a choice would change: those not already holding the value. Plain
+ * In progress is offered only where the picked Items share no stages, so it
+ * starts those not In progress and leaves every stage where it is, rather than
+ * taking Items out of stages their own rows offer ("Board view: an Item's step
+ * in a process can't be recorded", issue 1895).
+ */
 export function needingTheChange(items: readonly Item[], field: BulkField, value: BulkValue): Item[] {
+  if (field === 'status' && value === 'in_progress') return items.filter((item) => itemStatus(item) !== 'in_progress');
   return items.filter((item) => valueOf(item, field) !== value);
+}
+
+/** The value one Item is sent: plain In progress keeps a started Item's stage, so a finished one reopens in it. */
+function valueFor(item: Item, field: BulkField, value: BulkValue): BulkValue {
+  return field === 'status' && value === 'in_progress' && item.startedAt && item.stageId ? item.stageId : value;
 }
 
 /**
@@ -123,12 +137,9 @@ export function editSeveral(
 ): Promise<{ changed: Changed[]; refused: Refused[] }> {
   const { field, value } = options;
   const runs = needingTheChange(options.items, field, value).map((item) => {
-    const writes = fieldWrites(field, sending.envelope(item.id), value, stateOf(item));
+    const writes = fieldWrites(field, sending.envelope(item.id), valueFor(item, field, value), stateOf(item));
     const sends = writes.map((write) => sending.send(write.command));
-    // Awaited one Item at a time below: a refusal met while an earlier Item is
-    // still being waited on must not be reported as unhandled meanwhile.
-    sends.forEach((send) => send.catch(() => {}));
-    const endedRunId = field === 'status' && value === 'done' ? options.runOf(item.id) : undefined;
+    const endedRunId = field === 'status' && (value === 'done' || endingOfPick(String(value)) !== null) ? options.runOf(item.id) : undefined;
     const changing: Changed = {
       item,
       before: valueOf(item, field),
@@ -137,19 +148,35 @@ export function editSeveral(
     };
     return { changing, sends };
   });
-  const answer = answered(runs, options.onProgress);
-  options.onStarted?.(
+  return handedOver(runs, options.onProgress, options.onStarted);
+}
+
+/**
+ * What every run of Items shares: the changes are all handed over before any is
+ * awaited, then answered one Item at a time, and `onStarted` is told the moment
+ * the hand-over is done.
+ */
+function handedOver<T extends { item: Item }>(
+  runs: readonly { changing: T; sends: readonly Promise<{ applied: boolean }>[] }[],
+  onProgress: (at: number, of: number) => void,
+  onStarted?: (changing: T[], answer: Promise<{ changed: T[]; refused: Refused[] }>) => void,
+): Promise<{ changed: T[]; refused: Refused[] }> {
+  // Awaited one Item at a time below: a refusal met while an earlier Item is
+  // still being waited on must not be reported as unhandled meanwhile.
+  runs.forEach((run) => run.sends.forEach((send) => send.catch(() => {})));
+  const answer = answered(runs, onProgress);
+  onStarted?.(
     runs.map((run) => run.changing),
     answer,
   );
   return answer;
 }
 
-async function answered(
-  runs: readonly { changing: Changed; sends: readonly Promise<{ applied: boolean }>[] }[],
+async function answered<T extends { item: Item }>(
+  runs: readonly { changing: T; sends: readonly Promise<{ applied: boolean }>[] }[],
   onProgress: (at: number, of: number) => void,
-): Promise<{ changed: Changed[]; refused: Refused[] }> {
-  const changed: Changed[] = [];
+): Promise<{ changed: T[]; refused: Refused[] }> {
+  const changed: T[] = [];
   const refused: Refused[] = [];
   for (const [at, { changing, sends }] of runs.entries()) {
     onProgress(at + 1, runs.length);
@@ -159,7 +186,8 @@ async function answered(
       }
       changed.push(changing);
     } catch (error) {
-      refused.push({ item: changing.item, why: whyNot(error) });
+      // Kept on a whiteboard at "Take it off there too?": not done, and nothing to say.
+      if (!(error instanceof KeptOnTheWhiteboard)) refused.push({ item: changing.item, why: whyNot(error) });
     }
   }
   return { changed, refused };
@@ -209,9 +237,111 @@ export function whatWasChanged(
   return `${done} on ${on}`;
 }
 
-/** What the bar says of the Items a run could not change. */
-export function saysWhatWasNotChanged(refused: readonly Refused[]): string | null {
+/** What the bar says of the Items a run could not change (or `dismissed`, or whatever the run did): how many, and why. */
+export function saysWhatWasNot(verb: 'changed' | 'dismissed', refused: readonly Refused[]): string | null {
   if (refused.length === 0) return null;
   const reasons = [...new Set(refused.map(({ why }) => why))].join(' ');
-  return `${refused.length} not changed. ${reasons}`;
+  return `${refused.length} not ${verb}. ${reasons}`;
+}
+
+/**
+ * *Stop waiting* on the picked Items ("Board view: setting an Item waiting
+ * takes it out of In progress", issue 1893): one `stop_waiting` for each that
+ * waits, each due `replyDays` from today on the device's calendar ("Waiting for
+ * reply: ending a wait… leaves the wrong due date", issue 1952), the others left
+ * alone. Handed over and answered as `editSeveral` does.
+ * **No undo**: a wait taken back would need its days, which the bar never asked.
+ */
+export function stopWaitingSeveral(
+  sending: Sending,
+  options: {
+    items: readonly Item[];
+    /** The reply delay the Workspace's copy holds, and the device's time zone. */
+    replyDays: number;
+    timeZone: string;
+    onProgress: (at: number, of: number) => void;
+    onStarted?: (stopping: { item: Item }[], answer: Promise<{ changed: { item: Item }[]; refused: Refused[] }>) => void;
+  },
+): Promise<{ changed: { item: Item }[]; refused: Refused[] }> {
+  const runs = options.items.filter(isWaiting).map((item) => ({
+    changing: { item },
+    sends: [
+      sending.send({
+        name: 'stop_waiting',
+        payload: { ...sending.envelope(item.id)(), replyDays: options.replyDays, timeZone: options.timeZone },
+      }),
+    ],
+  }));
+  return handedOver(runs, options.onProgress, options.onStarted);
+}
+
+/** One Item the bar dismissed, and the agent run its dismissal ended, which the Undo names so the server reopens exactly that one. */
+export interface Dismissed {
+  item: Item;
+  endedRunId?: string;
+  /** The cards of the Items it held that *Take off both* took off the whiteboards with it, for the Undo to put back. */
+  cardsTakenOff?: string[];
+}
+
+/**
+ * Dismisses every Item handed in, one `set_dismissed` each - the command one row's
+ * Dismiss sends - in the order given ("Add Dismiss to the selection bar, asking
+ * first", issue 1819). Handed over and answered exactly as `editSeveral` does:
+ * every change before any is awaited, a refusal recorded against its Item while
+ * the run goes on, and `onStarted` told at the moment an Undo can be offered.
+ */
+export function dismissSeveral(
+  sending: Sending,
+  options: {
+    items: readonly Item[];
+    /** The open agent run of an Item, which dismissing it ends. */
+    runOf: (itemId: string) => string | undefined;
+    onProgress: (at: number, of: number) => void;
+    onStarted?: (dismissing: Dismissed[], answer: Promise<{ changed: Dismissed[]; refused: Refused[] }>) => void;
+  },
+): Promise<{ changed: Dismissed[]; refused: Refused[] }> {
+  const runs = options.items.map((item) => {
+    const send = sending.send({ name: 'set_dismissed', payload: { ...sending.envelope(item.id)(), dismissed: true } });
+    const endedRunId = options.runOf(item.id);
+    const changing: Dismissed = { item, ...(endedRunId && { endedRunId }) };
+    send.then(
+      (answer) => {
+        const taken = cardsTakenOffBy(answer);
+        if (taken.length > 0) changing.cardsTakenOff = taken;
+      },
+      () => {},
+    );
+    return { changing, sends: [send] };
+  });
+  return handedOver(runs, options.onProgress, options.onStarted);
+}
+
+/**
+ * Undismisses each Item the run dismissed: the same command with the flag turned
+ * round, naming the run it ended. **Stops at the first refusal and says how far it
+ * got**, as `putBack` does.
+ */
+export async function undismissSeveral(sending: Sending, dismissed: readonly Dismissed[]): Promise<void> {
+  for (const [at, { item, endedRunId }] of dismissed.entries()) {
+    try {
+      await sendAll(sending, [
+        {
+          name: 'set_dismissed',
+          payload: { ...sending.envelope(item.id)(), dismissed: false, ...(endedRunId && { reopensRunId: endedRunId }) },
+        },
+      ]);
+    } catch (error) {
+      throw new Error(`${at} of ${dismissed.length} put back, the rest still dismissed. ${whyNot(error)}`);
+    }
+  }
+  // Then the cards of the Items they held that *Take off both* took off, behind them.
+  const taken = dismissed.flatMap((one) => one.cardsTakenOff ?? []);
+  const first = dismissed[0];
+  if (taken.length > 0 && first) await putCardsBack(sending.send, sending.envelope(first.item.id)().workspaceId, taken);
+}
+
+/** What the offer to undo says happened, worded as one row's Dismiss words it for one Item. */
+export function whatWasDismissed(dismissed: readonly Dismissed[]): string {
+  const only = dismissed.length === 1 ? dismissed[0]!.item : null;
+  return only ? `“${itemLabel(only)}” dismissed` : `${dismissed.length} items dismissed`;
 }

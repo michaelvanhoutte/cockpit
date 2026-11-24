@@ -4,6 +4,7 @@ import type {
   CommandPayload,
   CommandResult,
   ConnectionHistory,
+  ClosedItems,
   FinishedItems,
   MostUsedPanel,
   Item,
@@ -17,21 +18,27 @@ import type {
 } from '@cockpit/shared';
 import {
   ACCOUNT_WIDE,
+  CLOSED_PAGE_SIZE,
+  endingNamed,
   itemIdsWithRun,
+  itemLabel,
+  panelIsBoard,
   panelTakesItems,
   placesFiledOn,
   uuidv7,
   type RememberedSentenceList,
 } from '@cockpit/shared';
+import { liveEndings } from '@cockpit/shared/stages';
 import { derivedUuid } from '../domain/derived-uuid.js';
 import { occurrenceDueAt, type SeriesRow } from '../domain/series.js';
 import { nextOccurrenceDueAt, occurrenceNotBroughtBack } from './occurrences.js';
 import type { Env } from '../env.js';
-import type { AccountSnapshot, Answer } from './answer.js';
-import { inGroupsOf } from '../domain/attachments.js';
+import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
+import { inGroupsOf, thumbnailR2Key } from '../domain/attachments.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { AccountStoreRpc, RestoreReport } from './rpc.js';
-import { accountChanges } from './changes.js';
+import { GUEST_DEMO_SEED, accountChanges, guestDemoFiles } from './changes.js';
+import { runStep } from './rebuild.js';
 import { allowanceSpent } from './allowance.js';
 import { laterOf, type RefreshAsk } from './debounce.js';
 import {
@@ -53,6 +60,9 @@ import {
   CODE_WINDOW_MS,
   admittedCalls,
   admittedFind,
+  admittedGuestCall,
+  givenBackGuestCall,
+  type GuestModelCalls,
   countedCalls,
   type FindCalls,
 } from './call-window.js';
@@ -82,6 +92,7 @@ import {
   savePulledState,
   schedulePulledChecks,
   checkPulledConnectionNow,
+  checkWorkspaceConnectionsNow,
   type CheckedNow,
   type PulledRunBegun,
 } from './pulled.js';
@@ -112,6 +123,8 @@ import {
   AgentRunNotFoundError,
   AgentRunRefusedError,
   AttachmentIdTakenError,
+  AttachmentNotFoundError,
+  ThumbnailRefusedError,
   DashboardNameTakenError,
   DashboardNotFoundError,
   DashboardOrderStaleError,
@@ -128,11 +141,16 @@ import {
   PanelNameTakenError,
   PanelNotFoundError,
   PanelOrderStaleError,
+  ItemInsideItselfError,
+  MergeRefusedError,
+  SplitRefusedError,
+  StoryRefusedError,
   SourceAccountNotFoundError,
   UnknownThemeError,
   WorkspaceNameTakenError,
   WorkspaceNotFoundError,
   WorkspaceOrderStaleError,
+  orderWithItemOnTop,
   runCommand,
 } from './command-service.js';
 import {
@@ -146,23 +164,33 @@ import {
   getAttachment,
   getAttachmentForDownload,
   getItem,
+  mergedIntoTitle,
   getItemFormPresentation,
   getFollowUpDays,
+  getReplyDays,
   getEmailLocalPart,
   getWorkspace,
   isItemFiled,
+  storySources,
+  splitSources,
   claudeProposalContext,
   sendToOfferOn,
   listRememberedSentences,
   openItemsASentenceMayFit,
   type ClaudeProposalContext,
+  type StorySources,
+  type SplitSources,
   type SendToOfferOn,
   itemsToRead,
   judgeableItemsForAccount,
   givenDueDateOf,
+  countClosedLeftOut,
   countFinishedLeftOut,
+  listClosedPage,
+  type ClosedCursor,
   listAssociationsForWorkspace,
   attachmentsOfItems,
+  listAttachmentsOfItem,
   listAttachmentsInWorkspace,
   listAdditionsInWorkspace,
   listConversationsInWorkspace,
@@ -172,6 +200,7 @@ import {
   listDashboards,
   listLayoutsInWorkspace,
   listFilingsInWorkspace,
+  listChildRowsInWorkspace,
   meaningsOfItems,
   listItemsToSearch,
   listOpenItems,
@@ -212,6 +241,11 @@ import {
   type WhatStood,
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
+import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, NotPlaceableError, OnWhiteboardsError, listWhiteboards } from './board.js';
+import { WhiteboardMovedError } from './whiteboard-panels.js';
+import { FixedLineKindError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
+import type { StageList } from '@cockpit/shared/stages';
+import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
 import { bringUpToDate, type Change } from './up-to-date.js';
 import { retireAgents, whyItFailed } from './retire-agents.js';
 
@@ -301,15 +335,24 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       if (!workspace) throw new WorkspaceNotFoundError(workspaceId);
       const finishedAfter = finishedKeptAfter(new Date());
       const ofTheRead = { finishedAfter };
+      const panelsRead = listPanelsInWorkspace(db, accountName, workspaceId);
+      const stageListsRead = listStageLists(db, accountName, workspaceId);
+      // The Panels whose board has a Closed column: of items, drawn as a board, with a list that has endings.
+      const closedBoards = panelsRead
+        .filter((panel) => panelTakesItems(panel) && panelIsBoard(panel))
+        .filter((panel) => stageListsRead.some((list) => list.id === panel.stageListId && liveEndings(list).length > 0))
+        .map((panel) => panel.id);
       return {
         upTo,
         workspace,
         items: listOpenItems(db, accountName, workspaceId, ofTheRead),
         finishedItemsLeftOut: countFinishedLeftOut(db, accountName, workspaceId, finishedAfter),
         dashboards: listDashboards(db, accountName, workspaceId),
-        panels: listPanelsInWorkspace(db, accountName, workspaceId),
+        closedCounts: countClosedLeftOut(db, accountName, workspaceId, closedBoards, finishedAfter),
+        panels: panelsRead,
         layouts: listLayoutsInWorkspace(db, accountName, workspaceId),
         filings: listFilingsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        children: listChildRowsInWorkspace(db, accountName, workspaceId, ofTheRead),
         associations: listAssociationsForWorkspace(db, accountName, workspaceId, ofTheRead),
         attachments: listAttachmentsInWorkspace(db, accountName, workspaceId, ofTheRead),
         additions: listAdditionsInWorkspace(db, accountName, workspaceId, ofTheRead),
@@ -325,12 +368,46 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         series: listSeriesInWorkspace(db, accountName, workspaceId),
         itemFormPresentation: getItemFormPresentation(db, accountName),
         followUpDays: getFollowUpDays(db, accountName),
+        replyDays: getReplyDays(db, accountName),
         // Where this environment receives no mail, none: no panel is drawn.
         emailToCockpit: this.env.EMAIL_DOMAIN
           ? { domain: this.env.EMAIL_DOMAIN, localPart: getEmailLocalPart(db, accountName) }
           : null,
         duplicates: listDuplicatesInWorkspace(db, accountName, workspaceId),
         agentRuns: listOpenAgentRuns(db, accountName, workspaceId),
+        whiteboards: listWhiteboards(db, accountName, workspaceId, ofTheRead),
+        stageLists: stageListsRead,
+      };
+    });
+  }
+
+  /**
+   * One page of what a Panel has closed with one ending, newest first, with the filings and files of those Items
+   * ("Endings: the board's Done column forgets closings after a day", issue 1958): the read an ending row of the board
+   * opens with. `missing` where there is no such Workspace, or no such Panel in it, as `snapshot` and `finishedItems`
+   * answer. Read from the Panel's filings, never the Workspace's Items (`closedPageQuery`).
+   */
+  closedItems(
+    accountName: string,
+    workspaceId: string,
+    panelId: string,
+    endingId: string | null,
+    after: ClosedCursor | null,
+  ): Answer<ClosedItems> {
+    return this.#answer(accountName, (db) => {
+      const upTo = watermark(db, accountName);
+      if (!getWorkspace(db, accountName, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
+      if (workspaceOfPanel(db, accountName, panelId) !== workspaceId) throw new PanelNotFoundError(panelId);
+      const page = listClosedPage(db, accountName, workspaceId, panelId, endingId, after, CLOSED_PAGE_SIZE);
+      const ofTheRead = { itemIds: page.items.map((item) => item.id) };
+      return {
+        upTo,
+        items: page.items,
+        more: page.more,
+        filings: listFilingsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        attachments: listAttachmentsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        additions: listAdditionsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        children: listChildRowsInWorkspace(db, accountName, workspaceId, ofTheRead),
       };
     });
   }
@@ -352,6 +429,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         filings: listFilingsInWorkspace(db, accountName, workspaceId, 'finished'),
         attachments: listAttachmentsInWorkspace(db, accountName, workspaceId, 'finished'),
         additions: listAdditionsInWorkspace(db, accountName, workspaceId, 'finished'),
+        children: listChildRowsInWorkspace(db, accountName, workspaceId, 'finished'),
       };
     });
   }
@@ -559,6 +637,11 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => getItem(db, accountName, itemId));
   }
 
+  /** The title of the Item this one was merged into, or null where it was not merged away. */
+  mergedInto(accountName: string, itemId: string): Answer<string | null> {
+    return this.#answer(accountName, (db) => mergedIntoTitle(db, accountName, itemId));
+  }
+
   /**
    * One attachment by its id, with the R2 key its bytes are stored under -
    * what the download route reads (`apps/api/src/http/app.ts`; "Attach a
@@ -588,11 +671,18 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => getAttachment(db, accountName, attachmentId) !== null);
   }
 
+  /** The files on one Item, oldest first: what `update_item` names a file to remove by ("MCP changes and deletes: add and remove files in create_item and update_item", issue 1813). */
+  attachmentsOfItem(accountName: string, itemId: string): Answer<{ id: string; filename: string }[]> {
+    return this.#answer(accountName, (db) =>
+      listAttachmentsOfItem(db, accountName, itemId).map(({ id, filename }) => ({ id, filename })),
+    );
+  }
+
   /**
    * Every live Panel of one Workspace that takes items - what a routing
    * proposal may choose from ("Propose where a captured note belongs, without
-   * filing it there", issue 298). A Panel of text is excluded here rather
-   * than left to the caller, the same rule `MoveToPicker` applies client-side:
+   * filing it there", issue 298). A Filter is excluded here rather than left
+   * to the caller, the same rule `MoveToPicker` applies client-side:
    * nothing is ever filed on one, so proposing one would be a chip that can
    * never be taken. A Panel flagged Never propose is excluded too ("Keep a
    * Panel out of proposals with Never propose", issue 848), read here at
@@ -668,6 +758,21 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    */
   recentCapturedTimeZones(accountName: string): Answer<string[]> {
     return this.#answer(accountName, (db) => recentCapturedTimeZones(db, accountName));
+  }
+
+  /** How many days after today ending a wait makes an Item due, from Settings › Follow-ups (issue 1952). */
+  replyDays(accountName: string): Answer<number> {
+    return this.#answer(accountName, (db) => getReplyDays(db, accountName));
+  }
+
+  /** What a rewrite of a parent's story is made from ("Keep its story up to date", issue 1827). */
+  storySources(accountName: string, itemId: string, limit: number): Answer<StorySources | null> {
+    return this.#answer(accountName, (db) => storySources(db, accountName, itemId, limit));
+  }
+
+  /** What a Split is proposed from ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828). */
+  splitSources(accountName: string, itemId: string): Answer<SplitSources | null> {
+    return this.#answer(accountName, (db) => splitSources(db, accountName, itemId));
   }
 
   /** Where an Item stands, for proposing what to do with it ("Propose what to do with each item before you look", issue 1161). */
@@ -1024,12 +1129,25 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       const pageIds = page.items.map((item) => item.id);
       const where = placesOfItems(db, accountName, pageIds);
       const files = attachmentsOfItems(db, accountName, pageIds);
+      // Each stage is named from its own Workspace's lists, read only for the Workspaces whose Items on this page sit in one or were closed with an ending.
+      const listsOf = new Map<string, StageList[]>();
+      const listsFor = (workspaceId: string) => {
+        if (!listsOf.has(workspaceId)) listsOf.set(workspaceId, listStageLists(db, accountName, workspaceId));
+        return listsOf.get(workspaceId)!;
+      };
+      const stageOf = (item: Item) => (item.stageId ? stageNameForApp(item.stageId, listsFor(item.workspaceId)) : null);
       return {
         items: page.items.map((item) =>
           foundItem(
             item,
-            placesFiledOn(item, where.filings, where.panels, where.dashboards),
+            [
+              ...placesFiledOn(item, where.filings, where.panels, where.dashboards),
+              // Inside an Item rather than on a Panel ("Brainstorming: an Item can't hold other Items", issue 1825): not in the Inbox either.
+              ...where.parents.filter((parent) => parent.childId === item.id).map((parent) => `inside ${itemLabel(parent)}`),
+            ],
             files.filter((file) => file.itemId === item.id).map(({ id, filename }) => ({ id, filename })),
+            stageOf(item),
+            item.endingId ? endingNamed(item.endingId, listsFor(item.workspaceId)) : null,
           ),
         ),
         next: page.next,
@@ -1053,6 +1171,37 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     const { admitted, calls } = countedCalls(this.#transcriptions, Date.parse(at), TRANSCRIPTIONS_PER_MINUTE);
     this.#transcriptions = calls;
     return admitted ? 'admitted' : 'too-many';
+  }
+
+  /**
+   * The guest account being about to call the model ("Guest demo: the guest
+   * never calls the model…", issue 1971): admitted, or refused once the UTC
+   * day's 300 are spent across every guest. Asked once per call, before it is
+   * made, and never inside the gateway's own retries.
+   *
+   * **In the object's key-value storage, so the nightly reset does not drop it**
+   * (`resetGuest` drops the tables only) and an evicted object wakes holding the
+   * same count. Synchronous, so two calls arriving together are admitted one at
+   * a time and the last one left is given to exactly one of them.
+   */
+  guestModelCallArrived(at: string): 'admitted' | 'refused' {
+    const { admitted, calls } = admittedGuestCall(this.ctx.storage.kv.get<GuestModelCalls>(GUEST_MODEL_CALLS) ?? undefined, Date.parse(at));
+    if (admitted) this.ctx.storage.kv.put(GUEST_MODEL_CALLS, calls);
+    return admitted ? 'admitted' : 'refused';
+  }
+
+  /**
+   * A call admitted by `guestModelCallArrived` that then failed, given back to
+   * the day's count (the guest's model calls, `jobs/guest-model-calls.ts`): only
+   * on the day `at` - the time the call was admitted - falls in, when that is the
+   * day the count is of, and never below none. Which failures are given back is
+   * `answeredBeforeWork`'s to say, not this method's.
+   */
+  guestModelCallFailed(at: string): 'refunded' | 'nothing to give back' {
+    const calls = givenBackGuestCall(this.ctx.storage.kv.get<GuestModelCalls>(GUEST_MODEL_CALLS) ?? undefined, Date.parse(at));
+    if (!calls) return 'nothing to give back';
+    this.ctx.storage.kv.put(GUEST_MODEL_CALLS, calls);
+    return 'refunded';
   }
 
   /**
@@ -1158,6 +1307,71 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
+   * Several commands run back to back in one call - what a connected app's
+   * `update_item` is made of ("MCP changes and deletes: add update_item",
+   * issue 1811) - so it waits on one round trip to the store and the tabs hear
+   * of it as one change.
+   *
+   * **Each command is `applyChange` itself**, so each keeps its own rules, its
+   * own transaction and its own line in the command log, and the alarm and the
+   * pulled-check bring-forward are decided per command exactly as for a tab's.
+   * Nothing else runs on the object between them: what is awaited between two
+   * commands is the object's own storage, which holds every other call until
+   * it is done.
+   *
+   * **A command refused partway stops the list and keeps what applied before
+   * it** (`ChangesApplied.stopped`), which is a value rather than an
+   * exception for the reason `Answer` is one. A command that is logged but not
+   * applied (older than what the Item already reflects) ends the list the same
+   * way, since what follows would be stale by the same clock.
+   */
+  async applyChanges(accountName: string, changes: readonly ChangeToRun[]): Promise<Answer<ChangesApplied>> {
+    const results: ChangesApplied['results'] = [];
+    for (const [at, change] of changes.entries()) {
+      const answer = await this.#applyOne(accountName, change);
+      if (answer.status === 'ok') {
+        results.push(answer.value);
+        if (answer.value.applied) continue;
+        return {
+          status: 'ok',
+          value: { results, stopped: { at, because: 'conflict', what: 'it was changed a moment ago' } },
+        };
+      }
+      if (answer.status === 'conflict' && answer.onWhiteboards) {
+        // Said to a connected app, which has no way to answer the screen's question ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
+        const held = answer.onWhiteboards.map((one) => `"${one.title}"`).join(', ');
+        const what = `${held} would be left in the Inbox while on a whiteboard. Take it off the whiteboard in Cockpit first`;
+        return { status: 'ok', value: { results, stopped: { at, because: 'conflict', what } } };
+      }
+      if (answer.status === 'missing' || answer.status === 'conflict' || answer.status === 'refused') {
+        return { status: 'ok', value: { results, stopped: { at, because: answer.status, what: answer.what } } };
+      }
+      // The store could not be used at all. Before anything applied that is the
+      // call's own answer; after, the caller is told what applied.
+      if (results.length === 0) return answer;
+      return { status: 'ok', value: { results, stopped: { at, because: 'unavailable', what: 'Cockpit could not go on' } } };
+    }
+    return { status: 'ok', value: { results } };
+  }
+
+  /**
+   * One change of `applyChanges`. **A filing on top has its order built here, in
+   * the same turn it is applied**: nothing is awaited between reading the Panel
+   * and the command reading it again to check the order, so no other change can
+   * land between them (issue 1812).
+   */
+  #applyOne(accountName: string, change: ChangeToRun): Promise<Answer<CommandResult>> | Answer<CommandResult> {
+    if (!('onTop' in change)) return this.applyChange(accountName, change.name, change.payload);
+    const built = this.#answer(accountName, (db) =>
+      orderWithItemOnTop(db, accountName, change.payload.panelId, change.payload.itemId),
+    );
+    if (built.status !== 'ok') return built;
+    return change.name === 'add_item_to_panel'
+      ? this.applyChange(accountName, change.name, { ...change.payload, order: built.value })
+      : this.applyChange(accountName, change.name, { ...change.payload, order: built.value });
+  }
+
+  /**
    * Files a delivery a source pushed, attributed to one connection, with the
    * line naming the Item it made in the same transaction (issue 1144).
    */
@@ -1225,13 +1439,32 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
+   * *Check now* on every pulled connection of one Workspace ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835), in one
+   * transaction, and the alarm armed where any check was made due.
+   */
+  async checkWorkspaceConnectionsNow(
+    accountName: string,
+    workspaceId: string,
+  ): Promise<Answer<{ connections: { sourceAccountId: string; status: CheckedNow }[]; at: string }>> {
+    const now = new Date();
+    const answer = this.#answer(accountName, (db) => ({
+      connections: checkWorkspaceConnectionsNow(db, accountName, workspaceId, this.pulledConnectorIds(), now),
+      at: now.toISOString(),
+    }));
+    if (answer.status === 'ok' && answer.value.connections.some((one) => one.status === 'queued')) {
+      await this.#arm(accountName);
+    }
+    return answer;
+  }
+
+  /**
    * *Email…* or *Reply…* pressed (issue 1708): the Item In progress under the
    * click's id and what the Worker needs to ask the source for the draft - or
    * the draft that click already made, or the news that it failed.
    */
   wantDraft(
     accountName: string,
-    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string } & DraftClick,
+    ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
   ): Answer<DraftWantedAnswer> {
     return this.#answer(accountName, (db) => wantDraft(db, accountName, ask, new Date().toISOString()));
   }
@@ -1251,11 +1484,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Answer<null> {
-    return this.#answer(accountName, (db) => {
-      dropDraft(db, accountName, drop, new Date().toISOString());
-      return null;
-    });
+  ): Answer<{ rewriteStoryOf: string[] }> {
+    return this.#answer(accountName, (db) => dropDraft(db, accountName, drop, new Date().toISOString()));
   }
 
   /** Saves a credential the source rotated while a draft was made, while the stored one is still the one opened (issue 1708). */
@@ -1298,7 +1528,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Answer<'dropped' | 'not waited on' | 'disconnected'> {
+  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }> {
     return this.#answer(accountName, (db) =>
       reportPulledDraftGone(db, accountName, sourceAccountId, runId, draft, commandId, new Date().toISOString()),
     );
@@ -1705,7 +1935,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
         for (const change of changes.filter((one) => backup.changesApplied.includes(one.name))) {
           for (const statement of change.statements) {
-            sql.exec(statement.sql, ...(statement.params ?? []));
+            runStep(sql, statement, { replaying: true });
           }
         }
 
@@ -1863,6 +2093,13 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * swallowed, the same as any other orphaned object; the DB-side failure a
    * caller can act on is still thrown, because nothing a caller sent can
    * cause one and the callers log it.
+   *
+   * **The demo's pictures are copied in after those deletes**, each file and
+   * its thumbnail under the keys the seeded attachment rows name
+   * (`guestDemoFiles`), for the same reasons and with the same best-effort: a
+   * copy that fails is logged, the rows stand, and the Item shows its file
+   * missing until the next night's reset. The seed is checked before anything
+   * is dropped, so a demonstration the checks refuse changes nothing.
    */
   async resetGuest(): Promise<Answer<null>> {
     const sql = this.ctx.storage.sql;
@@ -1877,22 +2114,33 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     // Each stored file once, however many rows name it: occurrences brought
     // back before a copy was made from its series each carry a row naming the
     // same file ("Bring a repeating Item back on its day", issue 1407).
+    // The demo's own keys go with the rest, so a copy that fails leaves the
+    // picture missing rather than whatever a guest put under a predictable key.
+    const files = guestDemoFiles();
     const orphanedKeys = accountTables(sql).includes('attachments')
       ? sql
           .exec<{ r2_key: string }>('SELECT DISTINCT r2_key FROM attachments')
           .toArray()
-          .map((row) => row.r2_key)
+          // A picked thumbnail's small copy sits beside its file (`thumbnailR2Key`).
+          .flatMap((row) => [row.r2_key, thumbnailR2Key(row.r2_key)])
       : [];
 
+    // Built before anything is dropped: a demonstration the checks refuse
+    // ("Guest demo: the seed can't hold whiteboards, stages, nesting…", issue
+    // 1972) throws here, with every row still where it was.
+    const changes = accountChanges(GUEST_ACCOUNT_NAME);
+
     this.ctx.storage.transactionSync(() => {
+      // The asks the guest's captures left, one key per Item that nothing else deletes; the day's call count is not among them.
+      for (const key of [...this.ctx.storage.kv.list({ prefix: `refresh-ask:${GUEST_ACCOUNT_NAME}:` })].map(([key]) => key)) {
+        this.ctx.storage.kv.delete(key);
+      }
       dropAccountTables(sql, tablesParentsFirst(sql, accountTables(sql)));
       sql.exec(`DROP TABLE IF EXISTS ${CHANGE_LEDGER}`);
       this.#createLedger();
       // `#apply` straight, not `#bringUpToDate`'s one transaction per change:
       // this whole reset is the one transaction.
-      bringUpToDate(GUEST_ACCOUNT_NAME, accountChanges(GUEST_ACCOUNT_NAME), [], (change) =>
-        this.#apply(change),
-      );
+      bringUpToDate(GUEST_ACCOUNT_NAME, changes, [], (change) => this.#apply(change));
     });
     // Every change there is has just been applied, so there is nothing left
     // for the next call to bring up to date.
@@ -1916,7 +2164,37 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         );
       }
     }
+
+    // The demo's own pictures, last: the rows that name them have committed.
+    await this.#copyDemoPictures(files);
+    // A seeded series is brought back by the account's alarm, which a dropped
+    // store no longer has armed.
+    await this.#arm(GUEST_ACCOUNT_NAME);
     return { status: 'ok', value: null };
+  }
+
+  /**
+   * Copies the demo's pictures into attachment storage, each file and its
+   * thumbnail in a `try` of its own, so one that fails leaves that Item showing
+   * its file missing until the next night's reset rather than failing a reset
+   * (or an account opening) whose rows stand.
+   */
+  async #copyDemoPictures(files: ReturnType<typeof guestDemoFiles>): Promise<void> {
+    for (const file of files) {
+      try {
+        await this.env.ATTACHMENTS.put(file.key, file.bytes, { httpMetadata: { contentType: file.contentType } });
+        await this.env.ATTACHMENTS.put(file.thumbnailKey, file.thumbnail, { httpMetadata: { contentType: file.contentType } });
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            message: 'could not copy a demo picture into the guest account’s storage',
+            cause: error instanceof Error ? error.message : String(error),
+            keys: [file.key, file.thumbnailKey],
+          }),
+        );
+      }
+    }
   }
 
   /**
@@ -1938,16 +2216,24 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     } catch (error) {
       if (
         error instanceof ItemNotFoundError ||
+        error instanceof AttachmentNotFoundError ||
         error instanceof SentenceNotFoundError ||
         error instanceof AgentRunNotFoundError ||
         error instanceof WorkspaceNotFoundError ||
         error instanceof DashboardNotFoundError ||
         error instanceof PanelNotFoundError ||
         error instanceof LayoutNotFoundError ||
-        error instanceof SourceAccountNotFoundError
+        error instanceof SourceAccountNotFoundError ||
+        error instanceof BoxNotFoundError ||
+        error instanceof CardNotFoundError ||
+        error instanceof LinkNotFoundError ||
+        error instanceof LineKindNotFoundError ||
+        error instanceof LineNotFoundError
       ) {
         return { status: 'missing', what: error.message };
       }
+      // Items with cards a change would send to the Inbox, each named for the screen to ask about ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
+      if (error instanceof OnWhiteboardsError) return { status: 'conflict', what: error.message, onWhiteboards: error.onWhiteboards };
       if (
         error instanceof SentenceRefusedError ||
         error instanceof WorkspaceNameTakenError ||
@@ -1967,7 +2253,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof DashboardOrderStaleError ||
         // Same kind of collision one level down: a whole order sent against a
         // panel whose items have moved on.
-        error instanceof PanelOrderStaleError
+        error instanceof PanelOrderStaleError ||
+        // A kind named as one the Workspace has, as a Panel's name can be taken.
+        error instanceof LineKindNameTakenError
       ) {
         return { status: 'conflict', what: error.message };
       }
@@ -1976,13 +2264,32 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // A 400 as well: the Item is there, and the rule asked for is one it cannot take.
         error instanceof RepeatRefusedError ||
         error instanceof WaitRefusedError ||
+        error instanceof ThumbnailRefusedError ||
         error instanceof DraftRefusedError ||
         // A 400 rather than a 404 or a 409: the panel exists and nothing is in
         // the way - it is simply not the kind of panel that takes this.
         error instanceof PanelHoldsSomethingElseError ||
         // Same reason: the panel and the dashboard are both exactly what the
         // request says, and what is wrong is that moving there is not a move.
-        error instanceof PanelAlreadyOnDashboardError
+        error instanceof PanelAlreadyOnDashboardError ||
+        // Same again: every Item is there, and an Item cannot be its own ancestor.
+        error instanceof ItemInsideItselfError ||
+        // A 400 as well: every Item is there, and one from a source is finished at its source.
+        error instanceof MergeRefusedError ||
+        // A 400 as well: the Item is there, and its words are not the ones the blocks named were read from.
+        error instanceof SplitRefusedError ||
+        // A 400 as well: the Item is there, and holds nothing a story could be written from.
+        error instanceof StoryRefusedError ||
+        // A 400 as well: the Item is there, and in the Inbox, so not on any whiteboard.
+        error instanceof NotPlaceableError ||
+        // Same again: every box is there, and a box cannot be inside itself.
+        error instanceof BoxInsideItselfError ||
+        // Same again: the kind is there, and Leads to and Related are every Workspace's.
+        error instanceof FixedLineKindError ||
+        // Same again: the Panel is there, and names stages it cannot share.
+        error instanceof StagesRefusedError ||
+        // A 400 as well: the change names a Dashboard's whiteboard, which a release before this one had.
+        error instanceof WhiteboardMovedError
       ) {
         return { status: 'refused', what: error.message };
       }
@@ -2042,11 +2349,20 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       .toArray()
       .map((row) => row.name);
 
-    bringUpToDate(accountName, accountChanges(accountName), applied, (change) => {
+    const justApplied = bringUpToDate(accountName, accountChanges(accountName), applied, (change) => {
       this.ctx.storage.transactionSync(() => this.#apply(change));
     });
 
     this.#upToDate = true;
+
+    // The guest's first opening writes the seeded attachment rows, and the
+    // files they name are copied in as a reset copies them: nothing waits on it
+    // (this is a synchronous path), and one that fails shows its file missing
+    // until the next reset.
+    if (accountName === GUEST_ACCOUNT_NAME && justApplied.includes(GUEST_DEMO_SEED)) {
+      this.ctx.waitUntil(this.#copyDemoPictures(guestDemoFiles()));
+      this.ctx.waitUntil(this.#arm(accountName));
+    }
   }
 
   /** The record of which changes have run, which nothing but this store can create. */
@@ -2067,7 +2383,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       if (rows > 0) console.warn(JSON.stringify({ level: 'warn', message: because, data: { change: change.name, rows } }));
     }
     for (const statement of change.statements) {
-      this.ctx.storage.sql.exec(statement.sql, ...(statement.params ?? []));
+      runStep(this.ctx.storage.sql, statement);
     }
     this.ctx.storage.sql.exec(
       'INSERT INTO account_changes (name, applied_at) VALUES (?, ?)',
@@ -2121,6 +2437,9 @@ const CHECKS_ACCOUNT = 'gmail-check-account';
 
 /** The time the alarm was last set for, which is what its checks are due by when it fires. */
 const ALARM_SET_FOR = 'alarm-set-for';
+
+/** Where the guest's model calls of the day are kept in the object's key-value storage. */
+const GUEST_MODEL_CALLS = 'guest-model-calls';
 
 /** Where the time one refresh last ran is kept - named for the account for the same reason. */
 function refreshRanKey(accountName: string, refresh: string): string {

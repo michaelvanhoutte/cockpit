@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
-import { createStore, del, get, set, values, type UseStore } from 'idb-keyval';
+import type { UseStore } from 'idb-keyval';
 import { browserLock, type Lock } from './captureOutboxSender';
+import { createDeviceStore, del, get, set, values } from './onDeviceStore';
 
 /**
  * The recordings Write could not transcribe, kept on this device until their
@@ -69,7 +70,7 @@ export interface RecordingStore {
 /** The browser's own, opened on first use so a browser with no IndexedDB fails on the write rather than on load. */
 export function browserRecordingStore(): RecordingStore {
   let store: UseStore | null = null;
-  const open = () => (store ??= createStore('cockpit-kept-recordings', 'recordings'));
+  const open = () => (store ??= createDeviceStore('cockpit-kept-recordings', 'recordings'));
   return {
     all: async () => values(open()),
     has: async (id) => (await get(id, open())) !== undefined,
@@ -174,6 +175,15 @@ export class KeptRecordings {
     });
     await this.changedHere();
     return landing;
+  }
+
+  /** Deletes one recording the Worker refused as empty, under the lock every tab takes. Throws where storage refuses. */
+  async discard(id: string): Promise<void> {
+    try {
+      await this.deps.lock(() => this.deps.store.remove(id));
+    } finally {
+      await this.changedHere();
+    }
   }
 
   /** Deletes every recording of the signed-in person's: the explicit sign-out, confirmed. */

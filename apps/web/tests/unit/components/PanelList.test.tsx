@@ -17,7 +17,7 @@ import type { DashboardFilter } from '@cockpit/shared';
  * remembers it is tests/unit/pages/Layout.test.tsx, and where a jump lands the
  * page is tests/e2e/dashboards.test.ts, which needs a layout engine.
  */
-type Row = [string, number | null, boolean?][];
+type Row = [string, number, boolean?][];
 
 /** A bare string stands for a Section of that title. */
 function aListing(rows: (Row | string)[], jumpTo = vi.fn(), dashboardId = 'today'): PanelListing {
@@ -33,7 +33,7 @@ function aListing(rows: (Row | string)[], jumpTo = vi.fn(), dashboardId = 'today
 }
 
 /** A Dashboard's Panels in order; a bare string stands for a Section of that title. */
-type Titles = ([string, number | null, boolean?] | string)[];
+type Titles = ([string, number, boolean?] | string)[];
 
 /** A Workspace as the list reads it: its Dashboards, each with its Panels. */
 function aWorkspace(
@@ -64,7 +64,7 @@ function aWorkspace(
 const WORK = () =>
   aWorkspace('work', 'Work', [
     ['today', 'Today', [['One', 1], ['Two', 2]]],
-    ['research', 'Research', [['Papers', 4], ['Notes', null]]],
+    ['research', 'Research', [['Papers', 4], ['Notes', 0]]],
   ]);
 const HOME = () => aWorkspace('home', 'Home', [['chores', 'Chores', [['Bins', 0]]]]);
 
@@ -73,6 +73,7 @@ function aReach(over: Partial<Reach> = {}): Reach {
   return {
     workspaceId: 'today-ws',
     dashboardId: 'today',
+    panelsDrawn: true,
     workspaces: [aWorkspace('today-ws', 'Work', [['today', 'Today', [['One', 1]]]])],
     ask: vi.fn(),
     go: vi.fn(),
@@ -573,13 +574,13 @@ describe('Dashboards', () => {
   });
 
   describe('the column draws what the board hands it, a row at a time', () => {
-    it('lists the entries row by row, with a hairline between rows only, and a Panel of text without a count', () => {
-      render(<Held listing={aListing([[['One', 3]], [['Two', 0], ['Notes', null]], [['Three', 12]]])} startsHidden={false} />);
+    it('lists the entries row by row, each with its count, with a hairline between rows only', () => {
+      render(<Held listing={aListing([[['One', 3]], [['Two', 0], ['Notes', 0]], [['Three', 12]]])} startsHidden={false} />);
 
       const rows = screen.getAllByRole('list');
       expect(rows.map((row) => within(row).getAllByRole('button').map((b) => b.textContent))).toEqual([
         ['One3'],
-        ['Two0', 'Notes'],
+        ['Two0', 'Notes0'],
         ['Three12'],
       ]);
       expect(rows.map((row) => row.className.includes('border-b'))).toEqual([true, true, false]);
@@ -624,7 +625,7 @@ describe('Dashboards', () => {
   describe('Go to panel searches the Workspace or every Workspace, and the screen follows the highlight', () => {
     const todays = (jumpTo = vi.fn()) => aListing([[['One', 1], ['Two', 2]]], jumpTo);
     const researchs = (jumpTo = vi.fn(), hiddenPapers = false) =>
-      aListing([[['Papers', 4, hiddenPapers], ['Notes', null]]], jumpTo, 'research');
+      aListing([[['Papers', 4, hiddenPapers], ['Notes', 0]]], jumpTo, 'research');
     const pressed = () =>
       within(screen.getByRole('group', { name: 'Search in' }))
         .getAllByRole('button')
@@ -731,7 +732,7 @@ describe('Dashboards', () => {
           within(research.nextElementSibling as HTMLElement)
             .getAllByRole('button')
             .map((b) => b.textContent),
-        ).toEqual(['Papers4', 'Notes']);
+        ).toEqual(['Papers4', 'Notes0']);
       });
 
       it('draws a pinned heading per Workspace with its colour, above its Dashboards, in All', async () => {
@@ -746,13 +747,13 @@ describe('Dashboards', () => {
         expect(work.className).toContain('uppercase');
         expect(work.firstElementChild).toHaveStyle({ backgroundColor: '#6f62b5' });
         expect(entry('Bins')).toHaveTextContent('0');
-        expect(entry('Notes')).toHaveTextContent(/^Notes$/);
+        expect(entry('Notes')).toHaveTextContent(/^Notes0$/);
       });
     });
 
     describe('the search matches a name at every level of the scope', () => {
       it.each([
-        { situation: 'a Dashboard’s name in Workspace', open: '{Shift>}G{/Shift}', typed: 'research', shown: ['Papers4', 'Notes'] },
+        { situation: 'a Dashboard’s name in Workspace', open: '{Shift>}G{/Shift}', typed: 'research', shown: ['Papers4', 'Notes0'] },
         { situation: 'a Workspace’s name in All', open: 'all', typed: 'home', shown: ['Bins0'] },
         { situation: 'a Panel’s own name in All', open: 'all', typed: 'papers', shown: ['Papers4'] },
       ])('keeps every Panel under $situation', async ({ open, typed, shown }) => {
@@ -820,7 +821,7 @@ describe('Dashboards', () => {
           dashboardId: 'research',
           workspaces: [
             aWorkspace('work', 'Work', [
-              ['research', 'Research', [['Papers', 4], ['Notes', null]]],
+              ['research', 'Research', [['Papers', 4], ['Notes', 0]]],
               ['today', 'Today', [['One', 1]]],
             ]),
             HOME(),
@@ -878,6 +879,40 @@ describe('Dashboards', () => {
         expect(calls(reach.go)).toEqual([['research', 'push'], ['today', 'replace'], ['today', 'back']]);
       });
 
+      it('goes to the Dashboard from one of its whiteboards opened over its Panels, and jumps once its board draws', async () => {
+        const user = userEvent.setup();
+        const reach = wide({ panelsDrawn: false });
+        const jumpTo = vi.fn();
+        const { rerender } = render(<Held listing={null} reach={reach} />);
+
+        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{Enter}');
+        rerender(<Held listing={todays(jumpTo)} reach={{ ...reach, panelsDrawn: true }} />);
+
+        expect(calls(reach.go)).toEqual([['today', 'push']]);
+        expect(jumpTo).toHaveBeenCalledExactlyOnceWith('id-One');
+      });
+
+      it('lists the Dashboard’s Panels on G from one of its whiteboards, and goes to the Dashboard for one', async () => {
+        const user = userEvent.setup();
+        const reach = aReach({
+          panelsDrawn: false,
+          panelsUnderTheBoard: [
+            { panelId: 'id-One', title: 'One', count: 1, hidden: false },
+            { panelId: 'id-Two', title: 'Two', count: 2, hidden: false },
+          ],
+        });
+        const jumpTo = vi.fn();
+        const { rerender } = render(<Held listing={null} reach={reach} />);
+
+        await user.keyboard('g');
+        expect(within(shownList()!).getAllByRole('button', { name: /^(One|Two)/ }).map((one) => one.textContent)).toEqual(['One1', 'Two2']);
+        await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+        rerender(<Held listing={todays(jumpTo)} reach={{ ...reach, panelsDrawn: true, panelsUnderTheBoard: undefined }} />);
+
+        expect(calls(reach.go)).toEqual([['today', 'push']]);
+        expect(jumpTo).toHaveBeenCalledExactlyOnceWith('id-Two');
+      });
+
       it('adds an entry again on the next G', async () => {
         const user = userEvent.setup();
         const reach = wide();
@@ -896,7 +931,7 @@ describe('Dashboards', () => {
           workspaces: [
             aWorkspace('work', 'Work', [
               ['today', 'Today', [['One', 1], ['Two', 2]]],
-              ['research', 'Research', [['Papers', 0, true], ['Notes', null]]],
+              ['research', 'Research', [['Papers', 0, true], ['Notes', 0]]],
             ]),
             HOME(),
           ],
@@ -956,13 +991,13 @@ describe('Dashboards', () => {
           workspaces: [
             aWorkspace('work', 'Work', [
               ['today', 'Today', [['One', 1], ['Two', 2]]],
-              ['research', 'Research', [['Notes', null]]],
+              ['research', 'Research', [['Notes', 0]]],
             ]),
             HOME(),
           ],
         });
         rerender(<Held listing={todays()} reach={withoutPapers} />);
-        expect(highlighted()).toEqual(['Notes']);
+        expect(highlighted()).toEqual(['Notes0']);
 
         const onlyToday = wide({
           workspaces: [aWorkspace('work', 'Work', [['today', 'Today', [['One', 1], ['Two', 2]]]]), HOME()],

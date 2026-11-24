@@ -76,7 +76,8 @@ export const itemTitleSchema = z
   });
 
 /** A description is as long as it needs to be and holds line breaks (architecture.md §4.4). */
-export const itemDescriptionSchema = z.string().trim().max(60_000);
+export const DESCRIPTION_MAX_LENGTH = 60_000;
+export const itemDescriptionSchema = z.string().trim().max(DESCRIPTION_MAX_LENGTH);
 
 /**
  * Where a capture came from, when it came from somewhere else - the
@@ -179,8 +180,20 @@ export const itemSchema = z.object({
   completedAt: z.iso.datetime().nullable(),
   /** When work on this started, cleared by going back to To do and kept by finishing with it ("Mark an item In progress, and see since when", issue 568). See `itemStatus`. */
   startedAt: z.iso.datetime().nullable(),
-  /** When this first started waiting for a reply, cleared by To do and In progress and kept by finishing with it and by waiting again ("Set an Item Waiting for reply, and wait again after chasing", issue 1463). See `itemStatus`. A default, so a saved read from before it still draws. */
+  /** When this first started waiting for a reply: kept by every status change, by Done and by waiting again, and ended only by *Stop waiting* or their reply ("Set an Item Waiting for reply, and wait again after chasing", issue 1463; "Board view: setting an Item waiting takes it out of In progress", issue 1893). See `isWaiting`. A default, so a saved read from before it still draws. */
   waitingSince: z.iso.datetime().nullable().default(null),
+  /**
+   * The stage it is at inside In progress, an id from one of its Workspace's
+   * stage lists, and null for none ("Board view: an Item's step in a process
+   * can't be recorded", issue 1895). Set by choosing a stage, which starts it;
+   * cleared by To do and by plain In progress; kept by Done, so undoing Done
+   * puts it back. A default, so a saved read from before it still draws.
+   */
+  stageId: z.string().nullable().default(null),
+  /**
+   * How it ended, an id from one of its Workspace's stage lists' endings, and null for none ("Endings: closing an Item records nothing about how it ended", issue 1956). Set by closing it with one, kept while it is done and cleared by reopening it. A default, so a saved read from before it still draws.
+   */
+  endingId: z.string().nullable().default(null),
   priority: prioritySchema.nullable(),
   /** When the person first set or cleared `priority` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a priority you say when you capture", issue 1076). */
   prioritySetAt: z.iso.datetime().nullable(),
@@ -191,12 +204,31 @@ export const itemSchema = z.object({
   dueDateChosenAt: z.iso.datetime().nullable(),
   /** The series this Item is an occurrence of, and null for one that has never repeated ("Repeat an Item on a schedule", issue 1405). The rule is the series', in the Workspace snapshot's `series`; a stopped series is still named. */
   seriesId: z.uuid().nullable().default(null),
+  /** The one image attachment of this Item that stands for it, and null while none does ("Item form: there is no way to mark which image stands for an Item", issue 1863). Names an attachment the Item may no longer own after a Merge moved its files, so a reader checks it is among the Item's own. Optional, so a saved read from before it still draws and reads as none. */
+  thumbnailAttachmentId: z.uuid().nullable().optional(),
   unseen: z.boolean(),
   /** Tombstone, never a hard delete (architecture.md §4.2). */
   deletedAt: z.iso.datetime().nullable(),
 
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  /**
+   * How many Items this one holds, and how many of those are done ("Brainstorming: an
+   * Item can't hold other Items", issue 1825): "2 of 3 done", true whatever the
+   * snapshot leaves out. Kept by the store; optional, since a copy saved by an
+   * older release holds none.
+   */
+  childrenCount: z.number().int().nonnegative().optional(),
+  childrenDone: z.number().int().nonnegative().optional(),
+  /**
+   * Whether Claude keeps this Item's description up to date as Items join or
+   * leave it ("Keep its story up to date", issue 1827). Optional, since a copy
+   * saved by an older release holds none, which reads as off.
+   */
+  keepsStory: z.boolean().optional(),
+  /** What Claude rewrote the description to once it was yours, offered as *Review* until you use it or keep yours. Null where nothing waits. */
+  storyProposal: z.string().nullable().optional(),
+  storyProposedAt: z.iso.datetime().nullable().optional(),
 });
 export type Item = z.infer<typeof itemSchema>;
 
@@ -245,23 +277,32 @@ export function itemHasOpenReadings(item: Pick<Item, 'readings' | 'textsSettledA
   return item.textsSettledAt === null && !!item.readings && item.readings.length > 0;
 }
 
-/** The four things an Item can be, in the order they are offered ("Mark an item In progress, and see since when", issue 568; "Set an Item Waiting for reply", issue 1463). */
-export const ITEM_STATUSES = ['to_do', 'in_progress', 'waiting', 'done'] as const;
+/** The three things an Item can be, in the order they are offered ("Mark an item In progress, and see since when", issue 568). Waiting is a flag beside them (`isWaiting`), not a fourth. */
+export const ITEM_STATUSES = ['to_do', 'in_progress', 'done'] as const;
 export const itemStatusSchema = z.enum(ITEM_STATUSES);
 export type ItemStatus = z.infer<typeof itemStatusSchema>;
 
 /**
- * An Item's status, worked out from its three times rather than stored as a
- * fourth ("Mark an item In progress, and see since when", issue 568): finished
- * with wins, then waiting, then started. Finishing with it leaves the other two
- * alone, which is what lets undoing Done return to the status it was marked
- * done from - To do, In progress or Waiting for reply.
+ * An Item's status, worked out from its finish and its start rather than
+ * stored ("Mark an item In progress, and see since when", issue 568): finished
+ * with wins, then started. Finishing with it leaves the start alone, which is
+ * what lets undoing Done return to To do or In progress. **Waiting is read
+ * beside it** (`isWaiting`) and never changes it ("Board view: setting an Item
+ * waiting takes it out of In progress", issue 1893).
  */
-export function itemStatus(item: Pick<Item, 'startedAt' | 'completedAt' | 'waitingSince'>): ItemStatus {
+export function itemStatus(item: Pick<Item, 'startedAt' | 'completedAt'>): ItemStatus {
   if (item.completedAt) return 'done';
-  if (item.waitingSince) return 'waiting';
   if (item.startedAt) return 'in_progress';
   return 'to_do';
+}
+
+/**
+ * Whether an Item is waiting for a reply, as a flag beside its status: any open
+ * Item can be. A finished Item is not shown as waiting, though Done keeps the
+ * wait, so undoing Done brings it back.
+ */
+export function isWaiting(item: Pick<Item, 'completedAt' | 'waitingSince'>): boolean {
+  return !item.completedAt && !!item.waitingSince;
 }
 
 /**
@@ -276,6 +317,16 @@ export const FOLLOW_UP_CHOICES = [1, 3, 7, 14] as const;
 /** The longest wait: a whole number of days from 1 to this. */
 export const MOST_FOLLOW_UP_DAYS = 365;
 export const followUpDaysSchema = z.number().int().min(1).max(MOST_FOLLOW_UP_DAYS);
+
+/**
+ * How many days after today a reply makes an Item due ("Waiting for reply:
+ * ending a wait, or their reply in a followed conversation, leaves the wrong
+ * due date", issue 1952): *Stop waiting*, and their reply in a followed
+ * conversation. 1 for an account that has not chosen in Settings › Follow-ups.
+ */
+export const REPLY_DAYS = 1;
+/** A reply's delay: a whole number of days from 0, today, to `MOST_FOLLOW_UP_DAYS`. */
+export const replyDaysSchema = z.number().int().min(0).max(MOST_FOLLOW_UP_DAYS);
 
 /** What an Association can point at (functional-definition.md §4.2). */
 export const associationKindSchema = z.enum(['person', 'project', 'topic']);

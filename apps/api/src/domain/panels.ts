@@ -9,7 +9,6 @@ import type {
   AddPanelCommand,
   LayoutRow,
   Panel,
-  PanelFormat,
   RowInput,
   SaveLayoutCommand,
   StoredPanelKind,
@@ -58,12 +57,8 @@ export function firstPanelFor(
     name: FIRST_PANEL_NAME,
     foldedName: foldName(FIRST_PANEL_NAME),
     // The panel a dashboard arrives with is the one an item is filed into, so
-    // it is a panel of items - and it holds no text and refuses none, being a
-    // panel that has no text to hold.
+    // it is a panel of items.
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     // Not a Filter: a dashboard arrives with somewhere to file into, and a
     // Filter is the one Panel nothing can be filed onto.
@@ -72,25 +67,35 @@ export function firstPanelFor(
     sortCriteria: null,
     // One list until somebody splits it.
     columns: null,
+    // None until somebody colours it from its menu.
+    colour: null,
+    // No stages until somebody gives it some in its settings.
+    stageListId: null,
+    // A list until somebody switches it to a board.
+    view: null,
+    // The bottom until somebody sets it in the Panel's settings.
+    newSectionsAt: null,
     createdAt: dashboard.createdAt,
     deletedAt: null,
   };
 }
 
 /**
- * The live panel of *this dashboard* already going by this title, or undefined.
+ * The panel of *this dashboard* already going by this title, or undefined.
+ * `taken` is every name the dashboard's unique index holds (`panelNamesTaken`,
+ * repo.ts), a hidden Panel of text's included.
  *
  * The scope is the one thing this differs from dashboards in, and it is one
  * level further down: `live` is the panels of one dashboard, not of the
  * workspace, so two dashboards may each have a Reading list and neither knows
  * about the other's.
  */
-export function panelNamed(
-  live: readonly Panel[],
+export function panelNamed<T extends { id: string; name: string }>(
+  taken: readonly T[],
   name: string,
   except?: string,
-): Panel | undefined {
-  return namedTheSame(live, name, except);
+): T | undefined {
+  return namedTheSame(taken, name, except);
 }
 
 /**
@@ -120,7 +125,7 @@ export function panelNamed(
  * this function checks its length. Room is reserved for the suffix rather
  * than appended past the cap, found in review.
  */
-export function panelNameForMove(target: readonly Panel[], name: string): string {
+export function panelNameForMove(target: readonly { id: string; name: string }[], name: string): string {
   if (!panelNamed(target, name)) return name;
   const stripped = name.replace(/ \(\d+\)$/, '');
   const base = panelNamed(target, stripped) ? stripped : name;
@@ -134,10 +139,9 @@ export function panelNameForMove(target: readonly Panel[], name: string): string
 }
 
 /**
- * One panel as the store holds it, which is not quite what the wire carries: the
- * stored `kind` is one of the two the column may hold (`STORED_PANEL_KINDS`),
- * and what a Filter gathers is the text of a column rather than the shape a
- * reader gets back.
+ * One panel as the store holds it, which is not quite what the wire carries:
+ * what a Filter gathers is the text of a column rather than the shape a reader
+ * gets back.
  */
 export interface PanelRow {
   id: string;
@@ -146,9 +150,6 @@ export interface PanelRow {
   name: string;
   foldedName: string;
   kind: StoredPanelKind;
-  format: PanelFormat;
-  body: string;
-  readOnly: boolean;
   /** Whether proposals leave this Panel of items out. */
   neverPropose: boolean;
   filterConditions: string | null;
@@ -156,6 +157,14 @@ export interface PanelRow {
   sortCriteria: string | null;
   /** The narrowest a column may be, by name, or null for one list. */
   columns: string | null;
+  /** One of the swatches by name, or null for None. */
+  colour: string | null;
+  /** The Workspace's stage list its board draws, or null for none. */
+  stageListId: string | null;
+  /** `board`, or null for the list it always was. */
+  view: string | null;
+  /** `top`, or null for the bottom. */
+  newSectionsAt: string | null;
   createdAt: string;
   deletedAt: string | null;
 }
@@ -169,11 +178,6 @@ export interface PanelRow {
  * afterwards, which is the whole of "decided when it is made and never after"
  * (`panelKindSchema`): there is no command to change it, so there is no code
  * path that could.
- *
- * **A Filter is stored as a panel of items with its conditions set**, which is
- * the one place that translation happens on the way in - and it arrives with no
- * conditions, which is what makes a new one say so rather than gather
- * everything.
  */
 export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelRow {
   return {
@@ -182,28 +186,15 @@ export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelR
     dashboardId: cmd.dashboardId,
     name: cmd.name,
     foldedName: foldName(cmd.name),
-    // The literal rather than `panelGathers`, uniquely here: this is where the
-    // wire's kind is translated into the stored one, so what makes it right is
-    // that the other branch type-checks as a `StoredPanelKind` - a wire kind
-    // added without a home in the column is a compile error at this line, which
-    // a predicate returning a boolean would not catch.
-    kind: cmd.kind === 'filter' ? 'items' : cmd.kind,
+    kind: cmd.kind,
+    // A Filter arrives with no conditions, which is what makes a new one say so rather than gather everything.
     filterConditions: cmd.kind === 'filter' ? panelFilterAsStored([]) : null,
     sortCriteria: null,
     columns: null,
-    // The characters as typed, until somebody asks for formatting: it is what
-    // costs nothing to draw, and a panel with nothing in it has nothing to
-    // format anyway.
-    format: 'plain',
-    body: '',
-    /**
-     * **Open, and it is the one panel of text that arrives so.** Read-only is
-     * what a panel of text settles into - it is a thing to read, and it is how
-     * the rest of them are found - but the panel somebody has just made is the
-     * one place that would be nonsense: an empty box refusing to be written in,
-     * one menu away from the gesture that made it.
-     */
-    readOnly: false,
+    colour: null,
+    stageListId: null,
+    view: null,
+    newSectionsAt: null,
     // Proposed like any other until somebody says otherwise from its menu.
     neverPropose: false,
     createdAt: cmd.issuedAt,

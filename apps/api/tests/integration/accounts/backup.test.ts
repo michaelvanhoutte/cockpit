@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env } from 'cloudflare:test';
 import { accountChanges } from '../../../src/accounts/changes.js';
+import { runStep } from '../../../src/accounts/rebuild.js';
 import {
   ACCOUNT_NAME,
   OTHER_ACCOUNT_NAME,
@@ -264,7 +265,7 @@ describe('Backup', () => {
         );
         for (const change of changes.slice(0, upTo)) {
           for (const statement of change.statements) {
-            sql.exec(statement.sql, ...(statement.params ?? []));
+            runStep(sql, statement);
           }
           sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
         }
@@ -396,7 +397,7 @@ describe('Backup', () => {
         );
         for (const change of changes.slice(0, 1)) {
           for (const statement of change.statements) {
-            sql.exec(statement.sql, ...(statement.params ?? []));
+            runStep(sql, statement);
           }
           sql.exec('INSERT INTO account_changes (name, applied_at) VALUES (?, ?)', change.name, AT);
         }

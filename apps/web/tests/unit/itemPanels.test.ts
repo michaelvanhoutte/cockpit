@@ -4,6 +4,7 @@ import {
   NO_PANEL_EDITS,
   afterAdding,
   afterRemoving,
+  newSectionPlace,
   panelsFiledOn,
   panelsWithEdits,
   type PanelOn,
@@ -24,10 +25,10 @@ describe('Item editing', () => {
       expect(panelsFiledOn('a', [filed('z'), filed('x'), filed('y', 'b')], panels)).toEqual([on('x'), on('z')]);
     });
 
-    it('leaves out a Filter that shows the Item and a Panel of text', () => {
-      const panels = [aPanel('x'), aPanel('f', 'filter'), aPanel('t', 'text')];
+    it('leaves out a Filter that shows the Item', () => {
+      const panels = [aPanel('x'), aPanel('f', 'filter')];
 
-      expect(panelsFiledOn('a', [filed('x'), filed('f'), filed('t')], panels)).toEqual([on('x')]);
+      expect(panelsFiledOn('a', [filed('x'), filed('f')], panels)).toEqual([on('x')]);
     });
 
     it('lists nothing for an Item filed nowhere', () => {
@@ -66,6 +67,24 @@ describe('Item editing', () => {
       const taken = afterRemoving(NO_PANEL_EDITS, held, 'x');
 
       expect(afterRemoving(taken, held, 'x')).toEqual({ added: [], removed: ['x'] });
+    });
+  });
+
+  describe('New section goes where the first of the Item’s Panels says ("Description notebook: today’s notes need a heading typed by hand", issue 1959)', () => {
+    const top = { ...aPanel('x'), newSectionsAt: 'top' } as Panel;
+    const bottom = { ...aPanel('y'), newSectionsAt: null } as Panel;
+    const never = aPanel('z');
+
+    it.each([
+      { situation: 'the first Panel set to top', shown: [on('x')], panels: [top, bottom], place: 'top' },
+      { situation: 'the first Panel unset', shown: [on('z')], panels: [never, top], place: 'bottom' },
+      { situation: 'the first Panel set to the bottom', shown: [on('y')], panels: [top, bottom], place: 'bottom' },
+      { situation: 'no Panel', shown: [], panels: [top], place: 'bottom' },
+      { situation: 'two Panels, top then bottom', shown: [on('x'), on('y')], panels: [top, bottom], place: 'top' },
+      { situation: 'two Panels, bottom then top', shown: [on('y'), on('x')], panels: [top, bottom], place: 'bottom' },
+      { situation: 'a first Panel this read does not hold', shown: [on('gone'), on('x')], panels: [top], place: 'bottom' },
+    ])('puts it at the $place for $situation', ({ shown, panels, place }) => {
+      expect(newSectionPlace(shown, panels)).toBe(place);
     });
   });
 });

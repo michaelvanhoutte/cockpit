@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { swatchSchema } from './swatches.js';
 import { NAME_MAX_LENGTH, isSingleLine, prioritySchema, workspaceNameSchema } from './item.js';
 
 /**
@@ -39,79 +40,72 @@ export const DEFAULT_CELL_SPAN = 12;
 export const panelNameSchema = workspaceNameSchema;
 
 /**
- * What a Panel is made of: the Items filed into it, the text written in it
- * ("Put a panel of text on a dashboard, and write in it", issue 250), or the
- * Items a rule gathers onto it ("Add a Filter panel that shows every filed item
- * due in a window", issue 463). Decided when the Panel is made and never after.
+ * What a Panel is made of: the Items filed into it, the Items a rule gathers
+ * onto it ("Add a Filter panel that shows every filed item due in a window",
+ * issue 463), or a whiteboard of cards, boxes and lines, drawn as a picture and
+ * opened to draw ("Whiteboard Panels: the whiteboard is a pane every Dashboard
+ * carries…", issue 1917). Decided when the Panel is made and never after.
  */
-export const PANEL_KINDS = ['items', 'text', 'filter'] as const;
+export const PANEL_KINDS = ['items', 'filter', 'whiteboard'] as const;
 export const panelKindSchema = z.enum(PANEL_KINDS);
 export type PanelKind = z.infer<typeof panelKindSchema>;
 
 /**
- * The two kinds the store's own `kind` column has ever held, and the only two
- * it may hold.
+ * A Panel's kind as it is stored and read back: one of `PANEL_KINDS`, or one a
+ * later release made that this one cannot draw ("Whiteboard Panels: Panel kinds
+ * are a database rule…", issue 1916). The store holds whatever kind a release
+ * wrote, the contract being the only lock on which kinds are made, so a Panel of
+ * a kind this release has never heard of is read as it is and drawn as an empty
+ * Panel (`panelHoldsRows` answers no) rather than failing the Workspace read.
  *
- * **A Filter is not one of them, and that is the whole shape of issue 463's
- * store change.** Widening the column's CHECK would mean rebuilding `panels`,
- * which filings, placements and an Item's proposed Panel all point at under
- * RESTRICT — the wall "Take the width and the name off a layout, now that its
- * size carries them" (issue 264) hit on `layouts`. So a Filter is a Panel whose
- * `filter_conditions` column is set, its stored `kind` stays `items`, and the
- * read is where the wire's kind becomes `filter`.
+ * **Compare it only inside the predicates below**, each against a
+ * literal checked with `satisfies PanelKind`: any string compiles against this
+ * type, so a mistyped kind compared at a call site would never match and never
+ * fail to compile.
  *
- * It is also what makes rolling the release back survivable: an older release
- * reads a Filter as an empty Panel of items rather than as a kind it has never
- * heard of.
+ * **`text` is never read as a live Panel**: a Panel of text was the third wire
+ * kind until "Dashboards: Panels of text go unused" (issue 1932) deleted every
+ * one (`0124-text-panels-deleted`), and the store's reads hide any an older
+ * release makes after (`panelIsLive`, repo.ts).
  */
-export const STORED_PANEL_KINDS = ['items', 'text'] as const;
-export const storedPanelKindSchema = z.enum(STORED_PANEL_KINDS);
-export type StoredPanelKind = z.infer<typeof storedPanelKindSchema>;
+export type StoredPanelKind = PanelKind | (string & {});
 
 /**
  * Whether a Panel takes Items filed onto it — a Panel of items alone. Nothing
- * is filed onto a Panel of text (issue 250) and nothing onto a Filter, which
- * gathers what is already filed elsewhere (issue 463).
+ * is filed onto a Filter, which gathers what is already filed elsewhere (issue
+ * 463).
  */
-export function panelTakesItems(panel: { kind: PanelKind }): boolean {
-  return panel.kind === 'items';
-}
-
-/**
- * Whether a Panel holds the text written in it (issue 250).
- *
- * Its own function beside `panelTakesItems`, for that one's own reason: the
- * three questions used to be two answers to one comparison, and adding the
- * Filter moved what `panelTakesItems` means out from under
- * `refuseUnlessPanelOfText`, which had been asking it. A named question cannot
- * drift that way.
- */
-export function panelHoldsText(panel: { kind: PanelKind }): boolean {
-  return panel.kind === 'text';
+export function panelTakesItems(panel: { kind: StoredPanelKind }): boolean {
+  return panel.kind === ('items' satisfies PanelKind);
 }
 
 /**
  * Whether a Panel gathers what is filed elsewhere rather than holding what is
  * filed onto it — a Filter ("Add a Filter panel that shows every filed item due
- * in a window", issue 463). The third of the three, for the reason above.
+ * in a window", issue 463). Its own question beside `panelTakesItems`, so
+ * adding a kind cannot move what either means out from under its callers.
  */
-export function panelGathers(panel: { kind: PanelKind }): boolean {
-  return panel.kind === 'filter';
+export function panelGathers(panel: { kind: StoredPanelKind }): boolean {
+  return panel.kind === ('filter' satisfies PanelKind);
 }
 
 /**
- * How a Panel of text's words are drawn: as the characters that were typed, or
- * as what they mean ("Format what a panel says, without making every
- * dashboard pay for an editor", issue 251); architecture.md §4.4 — not a
- * conversion either way, and `'plain'` is the default for performance.
+ * Whether a Panel is a whiteboard (issue 1917): it holds no rows, only the
+ * cards, boxes and free lines placed on it. Its own question beside the others,
+ * so adding a kind cannot move what any means out from under its callers.
  */
-export const PANEL_FORMATS = ['plain', 'rich'] as const;
-export const panelFormatSchema = z.enum(PANEL_FORMATS);
-export type PanelFormat = z.infer<typeof panelFormatSchema>;
+export function panelIsAWhiteboard(panel: { kind: StoredPanelKind }): boolean {
+  return panel.kind === ('whiteboard' satisfies PanelKind);
+}
 
-/** The most a Panel of text holds, matching a Description's own cap (architecture.md §4.4). Not trimmed, unlike a Description. */
-export const PANEL_TEXT_LIMIT = 60_000;
-export const panelTextSchema = z.string().max(PANEL_TEXT_LIMIT);
+/**
+ * Whether a Panel has rows: a Panel of items or a Filter. Not a whiteboard, nor
+ * one of a kind this release cannot draw, which is drawn as an empty Panel with
+ * its name, colour and menu.
+ */
+export function panelHoldsRows(panel: { kind: StoredPanelKind }): boolean {
+  return panelTakesItems(panel) || panelGathers(panel);
+}
 
 /**
  * The windows a Due date condition can ask for ("Add a Filter panel that shows
@@ -196,8 +190,7 @@ export type PriorityCondition = z.infer<typeof priorityConditionSchema>;
  * the one thing a deleted choice must never silently become.
  *
  * **Only an items Panel is ever offered as a value** (`FilterQuestion.tsx`) —
- * never a Filter, which cannot look at itself or another Filter, and never a
- * Panel of text, which nothing is ever filed onto. Matching does not have to
+ * never a Filter, which cannot look at itself or another Filter. Matching does not have to
  * enforce that itself: a Panel's kind is decided when it is made and never
  * after (`panelKindSchema`), so an id once offered stays an items Panel until
  * it is deleted.
@@ -241,36 +234,55 @@ export const dashboardConditionSchema = z.object({
 export type DashboardCondition = z.infer<typeof dashboardConditionSchema>;
 
 /**
- * One condition on a Filter, on whether an Item is To do, In progress or
- * Waiting for reply ("Mark an item In progress, and see since when", issue 568;
- * "Filter by Waiting for reply as a status of its own", issue 1464).
+ * One condition on a Filter, on whether an Item is To do or In progress
+ * ("Mark an item In progress, and see since when", issue 568).
  *
- * **Only the three open statuses are on offer**: a Filter only ever sees an Item
+ * **Only the two open statuses are on offer**: a Filter only ever sees an Item
  * still open (`itemsThatAreFiled`, `packages/shared/src/domain/filing.ts`), which is already
- * To do, In progress or Waiting for reply.
+ * To do or In progress. Waiting is no status ("Board view: setting an Item
+ * waiting takes it out of In progress", issue 1893) and has a condition of its
+ * own (`waitingConditionSchema`).
  */
 export const statusConditionSchema = z.object({
   field: z.literal('status'),
   /**
-   * Which of the three open statuses it asks for ("Include or exclude a Filter
+   * Which of the open statuses it asks for ("Include or exclude a Filter
    * panel condition's values, and filter on To do as well as In progress",
    * issue 908). Done is not a value: a Filter never draws a Done Item, so
-   * asking for it could only ever empty the panel. **A waiting Item matches
-   * only a condition naming `waiting`**, never one set to To do or In
-   * progress. Absent reads as In progress alone (`statusValuesOf`), which is
-   * all a Status condition ever meant before; a Filter saved before `waiting`
-   * existed holds only the other two and parses as it was.
+   * asking for it could only ever empty the panel. Absent reads as In progress
+   * alone (`statusValuesOf`), which is all a Status condition ever meant
+   * before. **A stored `waiting` value is left out when read**
+   * (`panelFilterFrom`), nothing rewritten.
    */
-  values: z.array(z.enum(['to_do', 'in_progress', 'waiting'])).max(3).optional(),
+  values: z.array(z.enum(['to_do', 'in_progress'])).max(2).optional(),
   /** As on the other conditions: leave the values out rather than ask for them. */
   exclude: z.boolean().optional(),
 });
 export type StatusCondition = z.infer<typeof statusConditionSchema>;
 
 /** The statuses a Status condition holds - In progress alone where it was stored without any, as every one saved before it took values was. */
-export function statusValuesOf(condition: StatusCondition): readonly ('to_do' | 'in_progress' | 'waiting')[] {
+export function statusValuesOf(condition: StatusCondition): readonly ('to_do' | 'in_progress')[] {
   return condition.values ?? ['in_progress'];
 }
+
+/**
+ * One condition on a Filter, on whether an Item is waiting for a reply, which
+ * any open Item can be beside its status ("Board view: setting an Item waiting
+ * takes it out of In progress", issue 1893): *Waiting is* keeps the waiting
+ * Items, *Waiting is not* the others.
+ *
+ * **Holds only its field and `exclude`**, as an Agent running condition holds
+ * only its field. **Accepted risk, as for that condition (issue 985):** the
+ * previous release cannot read a Filter holding this kind, so it draws that
+ * Filter with nothing chosen, and a save from that state overwrites its
+ * conditions.
+ */
+export const waitingConditionSchema = z.object({
+  field: z.literal('waiting'),
+  /** As on the other conditions: *is not* where true. */
+  exclude: z.boolean().optional(),
+});
+export type WaitingCondition = z.infer<typeof waitingConditionSchema>;
 
 /**
  * One condition on a Filter, on whether an Item has an agent running on it
@@ -301,6 +313,7 @@ export const filterConditionSchema = z.discriminatedUnion('field', [
   dashboardConditionSchema,
   statusConditionSchema,
   agentConditionSchema,
+  waitingConditionSchema,
 ]);
 export type FilterCondition = z.infer<typeof filterConditionSchema>;
 
@@ -333,6 +346,15 @@ export const filterGroupingSchema = z.enum(FILTER_GROUPINGS);
 export type FilterGrouping = z.infer<typeof filterGroupingSchema>;
 
 /**
+ * What a field read with `.catch` is described as in the API's own document
+ * (`/v1/openapi.json`), whose generator has no description of its own for a
+ * catch and otherwise refuses to build the document at all.
+ */
+function described(type: string | string[]) {
+  return { type };
+}
+
+/**
  * What a Filter shows: its sets, an Item meeting every row of any one of them,
  * each row met by meeting any one of its conditions ("Let a Filter hold sets of
  * rows joined by or", issue 1737) - and what its Items are grouped under
@@ -349,7 +371,7 @@ export type FilterGrouping = z.infer<typeof filterGroupingSchema>;
  */
 export const panelFilterSchema = z.object({
   sets: z.array(z.array(z.array(filterConditionSchema))).default([]),
-  groupBy: filterGroupingSchema.catch('none'),
+  groupBy: filterGroupingSchema.catch('none').meta(described('string')),
 });
 export type PanelFilter = z.infer<typeof panelFilterSchema>;
 
@@ -405,6 +427,10 @@ function asSets(stored: unknown): unknown {
  * row specifically, so a Filter keeps every other condition rather than failing
  * whole, and a row left empty is then dropped with the rest; anything that is
  * not a Filter's shape is passed on for the schema to refuse as before.
+ *
+ * **A Status condition's stored `waiting` value is left out too** ("Board view:
+ * setting an Item waiting takes it out of In progress", issue 1893): Waiting for
+ * reply is no status any more, and the condition keeps its other values.
  */
 function withoutType(stored: unknown): unknown {
   if (typeof stored !== 'object' || stored === null) return stored;
@@ -413,9 +439,9 @@ function withoutType(stored: unknown): unknown {
     Array.isArray(listOfRows)
       ? listOfRows.map((row) =>
           Array.isArray(row)
-            ? row.filter(
-                (one) => !(typeof one === 'object' && one !== null && (one as { field?: unknown }).field === 'type'),
-              )
+            ? row
+                .filter((one) => !(typeof one === 'object' && one !== null && (one as { field?: unknown }).field === 'type'))
+                .map(withoutWaitingValue)
             : row,
         )
       : listOfRows;
@@ -424,6 +450,14 @@ function withoutType(stored: unknown): unknown {
     ...(Array.isArray(rows) ? { rows: withoutTypes(rows) } : {}),
     ...(Array.isArray(sets) ? { sets: sets.map(withoutTypes) } : {}),
   };
+}
+
+/** A Status condition without a `waiting` value; anything else as it came. */
+function withoutWaitingValue(condition: unknown): unknown {
+  if (typeof condition !== 'object' || condition === null) return condition;
+  const { field, values } = condition as { field?: unknown; values?: unknown };
+  if (field !== 'status' || !Array.isArray(values)) return condition;
+  return { ...condition, values: values.filter((value) => value !== 'waiting') };
 }
 
 /** The first condition stored for each field in a row, in order — what `panelFilterFrom` reads a row back as. */
@@ -446,7 +480,7 @@ export function panelFilterAsStored(
 
 /**
  * What a Panel of items can be sorted by ("Sort a panel of items by the fields
- * you choose", issue 526), in the order the Sort question offers them.
+ * you choose", issue 526), in the order Panel settings' Sort tab offers them.
  */
 export const SORT_FIELDS = ['title', 'priority', 'createdAt', 'dueDate'] as const;
 export const sortFieldSchema = z.enum(SORT_FIELDS);
@@ -538,6 +572,28 @@ export type PanelColumns = z.infer<typeof panelColumnsSchema>;
 export const PANEL_COLUMN_GAP = 24;
 
 /**
+ * How a Panel of items or a Filter is drawn: `list`, or `board` with a column
+ * per stage ("Board view: a Panel can only be a list", issue 1896). Stored as
+ * null for the list, which is what every Panel was.
+ */
+export const panelViewSchema = z.enum(['list', 'board']);
+export type PanelView = z.infer<typeof panelViewSchema>;
+
+/**
+ * Where *New section* puts the heading in the description of an Item whose
+ * first Panel this is ("Description notebook: today's notes need a heading
+ * typed by hand", issue 1959): `top` or `bottom`. Stored as `top` or null, null
+ * being the bottom every Panel had.
+ */
+export const panelNewSectionsAtSchema = z.enum(['top', 'bottom']);
+export type PanelNewSectionsAt = z.infer<typeof panelNewSectionsAtSchema>;
+
+/** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never one of a kind this release cannot draw. */
+export function panelIsBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
+  return panel.view === 'board' && panelHoldsRows(panel);
+}
+
+/**
  * A Panel, as it is read back. What a Panel *holds* is not here — a filing is
  * its own shape (`filingSchema` below), because an Item can be filed on
  * several Panels at once ("Panels hold the items filed into them, and the
@@ -548,14 +604,23 @@ export const panelSchema = z.object({
   tenantId: z.string(),
   dashboardId: z.string(),
   name: z.string(),
-  /** Permissive read-back field; `.catch` also covers the field being absent (architecture.md §4.4). */
-  kind: panelKindSchema.catch('items'),
-  /** Whether that text is drawn as characters or as what they mean. Permissive like `kind`. */
-  format: panelFormatSchema.catch('plain'),
-  /** The Markdown of a Panel of text. Empty for a Panel of items. */
-  body: z.string().default(''),
-  /** Whether that text is read rather than written in — a property of the Panel, not of the viewer (architecture.md §4.4). */
-  readOnly: z.boolean().default(false),
+  /**
+   * As stored, whatever it is: a kind a later release made reads as itself, and
+   * is drawn as an empty Panel (`panelHoldsRows`). `.catch` covers the field
+   * being absent (architecture.md, "packages/shared: schema and command rationale").
+   * `text` is the one kind refused, so `.catch` replaces it: the server never
+   * sends one ("Dashboards: Panels of text go unused", issue 1932), and a saved
+   * read holding one is not drawn offline but replaced by the next answer.
+   */
+  kind: (z.string().refine((kind) => kind !== 'text') as z.ZodType<StoredPanelKind, string>).catch('items').meta(described('string')),
+  /**
+   * What every Panel carried while Panels of text existed (issue 1932), and the
+   * server no longer sends: accepted and never read, so a Workspace this device
+   * saved before then is still drawn offline.
+   */
+  body: z.string().optional(),
+  format: z.string().optional(),
+  readOnly: z.boolean().optional(),
   /**
    * Whether a Panel of items is kept out of routing proposals ("Keep a Panel
    * out of proposals with Never propose", issue 848). A copy from before this
@@ -563,26 +628,54 @@ export const panelSchema = z.object({
    */
   neverPropose: z.boolean().default(false),
   /**
-   * What a Filter gathers, and null on every other Panel — the field the wire's
-   * `kind` of `filter` is derived from (`STORED_PANEL_KINDS` above). Permissive
-   * like `kind`: a copy kept by a browser from before this existed reads as a
+   * What a Filter gathers, and null on every other Panel. Permissive like
+   * `kind`: a copy kept by a browser from before this existed reads as a
    * Panel that is not a Filter rather than as no Panel at all.
    */
-  filter: panelFilterSchema.nullable().catch(null).default(null),
+  filter: panelFilterSchema.nullable().catch(null).meta(described(['object', 'null'])).default(null),
   /**
    * How a Panel of items draws its rows, and null for Manual — the order the
    * filings carry ("Sort a panel of items by the fields you choose", issue
    * 526). Permissive like `filter`: a copy from before this existed, or one it
    * cannot read, is a Panel in the order you set.
    */
-  sort: panelSortSchema.nullable().catch(null).default(null),
+  sort: panelSortSchema.nullable().catch(null).meta(described(['object', 'null'])).default(null),
   /**
    * The narrowest a column of this Panel's rows may be, and null for one list
    * ("Split a wide Panel's rows into columns, at a minimum width set in its
    * settings", issue 1207). Permissive like `sort`: a copy from before this
    * existed, or a width this release has never heard of, reads as one list.
    */
-  columns: panelColumnsSchema.nullable().catch(null).default(null),
+  columns: panelColumnsSchema.nullable().catch(null).meta(described(['string', 'null'])).default(null),
+  /**
+   * The Panel's colour, drawn on its header and border in the lists, or null
+   * for *None* ("Brainstorming: Panels can't be told apart at a glance", issue
+   * 1832). Permissive like `columns`: a copy from before this existed, or a
+   * name this release has never heard of, reads as *None*; optional so that a
+   * Panel built without one is one.
+   */
+  colour: swatchSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
+  /**
+   * The Workspace's stage list this Panel's board draws between To do and Done,
+   * or null for none - one In progress column ("Board view: a Panel has no
+   * stages of its own", issue 1894). Panels set *Same as* each other name the
+   * same list. Optional and permissive like `colour`: a copy from before this
+   * existed has none.
+   */
+  stageListId: z.string().nullable().catch(null).meta(described(['string', 'null'])).optional(),
+  /**
+   * Whether the Panel is drawn as a list or a board, a column per stage ("Board
+   * view: a Panel can only be a list", issue 1896); null is the list every
+   * Panel was. Permissive like `columns`: a copy from before this existed, or
+   * a value this release has never heard of, reads as the list.
+   */
+  view: panelViewSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
+  /**
+   * Where *New section* goes in the description of an Item on this Panel, `top`,
+   * or null for the bottom ("Description notebook: today's notes need a heading
+   * typed by hand", issue 1959). Permissive and optional like `view`.
+   */
+  newSectionsAt: panelNewSectionsAtSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
 });
 export type Panel = z.infer<typeof panelSchema>;
 

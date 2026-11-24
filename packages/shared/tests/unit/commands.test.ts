@@ -8,11 +8,13 @@ import {
   moveItemToPanelSchema,
   proposeItemPanelSchema,
   proposeItemTextsSchema,
+  putInsideSchema,
   setConnectionDueInDaysSchema,
   setDuplicateSettledSchema,
   setPanelFilterSchema,
   setPanelSettingsSchema,
   setPanelSortSchema,
+  setReplyDaysSchema,
 } from '../../src/commands.js';
 
 describe('Capture', () => {
@@ -287,16 +289,26 @@ describe('Panels', () => {
       expect(read?.sets).toEqual([[conditions]]);
     });
 
-    it('keeps a Filter saved before Waiting for reply was a Status value exactly as it was, and takes the new value beside the old ones', () => {
-      const before: FilterCondition = { field: 'status', values: ['to_do', 'in_progress'] };
-      const after: FilterCondition = { field: 'status', values: ['to_do', 'in_progress', 'waiting'] };
+    it('keeps a Waiting condition, is and is not, through the schema, the stored text and the read', () => {
+      const conditions: FilterCondition[] = [{ field: 'waiting' }, { field: 'status', values: ['to_do'] }];
+      const saved = save(conditions);
+      expect(saved.success).toBe(true);
+      if (!saved.success) return;
+      expect(panelFilterFrom(panelFilterAsStored(saved.data.sets, saved.data.groupBy))?.sets).toEqual([[conditions]]);
 
-      for (const condition of [before, after]) {
-        const saved = save([condition]);
-        expect(saved.success).toBe(true);
-        if (!saved.success) return;
-        expect(panelFilterFrom(panelFilterAsStored(saved.data.sets, saved.data.groupBy))?.sets).toEqual([[[condition]]]);
-      }
+      const isNot: FilterCondition[] = [{ field: 'waiting', exclude: true }];
+      const savedNot = save(isNot);
+      expect(savedNot.success).toBe(true);
+      if (!savedNot.success) return;
+      expect(panelFilterFrom(panelFilterAsStored(savedNot.data.sets, savedNot.data.groupBy))?.sets).toEqual([[isNot]]);
+    });
+
+    it('reads a Filter stored with Waiting for reply as a Status value with that value left out and its other values kept', () => {
+      const stored = '{"sets":[[[{"field":"status","values":["to_do","waiting"]},{"field":"priority","values":["high"]}]]]}';
+
+      expect(panelFilterFrom(stored)?.sets).toEqual([
+        [[{ field: 'status', values: ['to_do'] }, { field: 'priority', values: ['high'] }]],
+      ]);
     });
 
     it('refuses a Status value of Done, which a Filter never draws', () => {
@@ -436,12 +448,16 @@ describe('Panels', () => {
       { situation: 'a name of nothing but blanks', changes: { name: '   ' }, accepted: false },
       { situation: 'an empty name', changes: { name: '' }, accepted: false },
       { situation: 'Never propose alone', changes: { neverPropose: false }, accepted: true },
-      { situation: 'read-only and formatting alone', changes: { readOnly: true, format: 'rich' }, accepted: true },
-      { situation: 'a way of drawing nothing knows about', changes: { format: 'html' }, accepted: false },
+      { situation: 'Read-only, which no Panel has any more', changes: { readOnly: true }, accepted: false },
+      { situation: 'Show formatting, which no Panel has any more', changes: { format: 'rich' }, accepted: false },
+      { situation: 'a rename from an older tab that also sends Read-only', changes: { name: 'x', readOnly: false }, accepted: false },
       { situation: 'a column width the product offers', changes: { columns: 'wide' }, accepted: true },
       { situation: 'one list, said as null', changes: { columns: null }, accepted: true },
       { situation: 'a column width nothing offers', changes: { columns: 'huge' }, accepted: false },
       { situation: 'a column width in pixels', changes: { columns: 420 }, accepted: false },
+      { situation: 'New sections going to the top, alone', changes: { newSectionsAt: 'top' }, accepted: true },
+      { situation: 'New sections going to the bottom, said as null', changes: { newSectionsAt: null }, accepted: true },
+      { situation: 'New sections going somewhere nothing offers', changes: { newSectionsAt: 'middle' }, accepted: false },
       { situation: 'nothing at all', changes: {}, accepted: false },
     ])('$situation', ({ changes, accepted }) => {
       expect(setPanelSettingsSchema.safeParse({ ...base, ...changes }).success).toBe(accepted);
@@ -479,6 +495,62 @@ describe('Agents', () => {
       { situation: 'an Undo naming none', changes: { reopen: true }, accepted: false },
     ])('$situation', ({ changes, accepted }) => {
       expect(endClaudeRunSchema.safeParse({ ...base, ...changes }).success).toBe(accepted);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a put-inside change that is malformed is refused before it is sent', () => {
+    const [parent, one, two] = [uuidv7(), uuidv7(), uuidv7()];
+    const base = {
+      commandId: uuidv7(),
+      issuedAt: new Date().toISOString(), // clock-ok: a value no rule reads
+      workspaceId: 'ws-work',
+      parentId: parent,
+      childIds: [one, two],
+      order: [one, two],
+      leaves: [] as { itemId: string; parentId?: string; panelId?: string }[],
+    };
+    const many = Array.from({ length: 51 }, () => uuidv7());
+
+    it.each([
+      { situation: 'an Item named twice', put: { ...base, childIds: [one, one], order: [one] } },
+      { situation: 'the parent among the Items', put: { ...base, childIds: [one, parent], order: [one, parent] } },
+      { situation: '51 Items', put: { ...base, childIds: many, order: many } },
+      { situation: 'an order missing one of the Items', put: { ...base, order: [one] } },
+      { situation: 'an Item leaving the parent it goes inside', put: { ...base, leaves: [{ itemId: one, parentId: parent }] } },
+      { situation: 'an Item leaving nowhere in particular', put: { ...base, leaves: [{ itemId: one }] } },
+    ])('refuses $situation', ({ put }) => {
+      expect(putInsideSchema.safeParse(put).success).toBe(false);
+    });
+
+    it.each([
+      { situation: 'the whole order, leaving nothing', put: base },
+      { situation: 'an order that keeps what the parent held', put: { ...base, order: [uuidv7(), one, two] } },
+      {
+        situation: 'Items leaving a parent and a Panel',
+        put: { ...base, leaves: [{ itemId: one, parentId: uuidv7() }, { itemId: two, panelId: uuidv7() }] },
+      },
+    ])('accepts $situation', ({ put }) => {
+      expect(putInsideSchema.safeParse(put).success).toBe(true);
+    });
+  });
+});
+
+// "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+describe('Settings', () => {
+  describe('the days to answer a reply are a whole number from 0 to 365', () => {
+    const base = { commandId: uuidv7(), issuedAt: '2026-11-23T10:00:00.000Z', workspaceId: 'account' };
+
+    it.each([
+      { situation: '0, today', days: 0, accepted: true },
+      { situation: '365', days: 365, accepted: true },
+      { situation: '-1', days: -1, accepted: false },
+      { situation: '366', days: 366, accepted: false },
+      { situation: 'part of a day', days: 1.5, accepted: false },
+      { situation: 'nothing', days: undefined, accepted: false },
+    ])('is $accepted for $situation', ({ days, accepted }) => {
+      expect(setReplyDaysSchema.safeParse({ ...base, days }).success).toBe(accepted);
     });
   });
 });

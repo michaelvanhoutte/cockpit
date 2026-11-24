@@ -3,6 +3,8 @@ import { WORKSPACE_THEMES, attachmentSchema, itemSchema, itemStatus, itemsInTheI
 import type { CommandArgs } from '../../src/api/queries';
 import { createChangeQueue } from '../../src/changeQueue';
 import { DRAWN_AHEAD, drawnAhead, drawnOver, listDrawnOver, noSnapshotYet, type Drawn } from '../../src/drawnAhead';
+// Fetched by a Workspace holding Items in Items; here, loaded with the cases that draw them.
+import '../../src/childrenDrawnAhead';
 import { forgetEndedRuns, rememberEnded } from '../../src/endedRuns';
 import { itemsThatMayBeDuplicates } from '../../src/duplicates';
 
@@ -14,6 +16,9 @@ import { itemsThatMayBeDuplicates } from '../../src/duplicates';
 
 const AT = '2026-10-20T09:00:00.000Z';
 const BART = '11111111-1111-7111-8111-000000000001';
+/** Two stages of a list, as `set_started` names them (issue 1895). */
+const SCREENING = '11111111-1111-7111-8111-0000000000a1';
+const INTERVIEW = '11111111-1111-7111-8111-0000000000a2';
 const LISA = '11111111-1111-7111-8111-000000000002';
 
 function anItem(id: string, over: Partial<Item> = {}): Item {
@@ -72,7 +77,7 @@ describe('Item editing', () => {
         change: { name: 'wait_for_reply', payload: { ...envelope(BART), days: 3, timeZone: 'Europe/Brussels' } } as CommandArgs,
         from: { dueDate: '2026-12-01' },
         shown: (item: Item) => [itemStatus(item), item.waitingSince, item.dueDate],
-        expected: ['waiting', AT, '2026-10-23'],
+        expected: ['to_do', AT, '2026-10-23'],
       },
       {
         situation: 'waiting again, since the day it first waited',
@@ -82,18 +87,69 @@ describe('Item editing', () => {
         expected: ['2026-10-13T09:00:00.000Z', '2026-10-27'],
       },
       {
-        situation: 'taking a waiting Item back to To do',
+        situation: 'taking a waiting Item back to To do, which stays waiting',
         change: { name: 'set_started', payload: { ...envelope(BART), started: false } } as CommandArgs,
-        from: { waitingSince: '2026-10-19T09:00:00.000Z' },
-        shown: (item: Item) => itemStatus(item),
-        expected: 'to_do',
+        from: { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z' },
+        shown: (item: Item) => [itemStatus(item), item.waitingSince],
+        expected: ['to_do', '2026-10-19T09:00:00.000Z'],
       },
       {
-        situation: 'starting a waiting Item',
+        situation: 'starting a waiting Item, which stays waiting',
         change: { name: 'set_started', payload: { ...envelope(BART), started: true } } as CommandArgs,
         from: { waitingSince: '2026-10-19T09:00:00.000Z' },
-        shown: (item: Item) => itemStatus(item),
-        expected: 'in_progress',
+        shown: (item: Item) => [itemStatus(item), item.waitingSince],
+        expected: ['in_progress', '2026-10-19T09:00:00.000Z'],
+      },
+      {
+        situation: 'stopping a wait, drawn not waiting at once',
+        change: { name: 'stop_waiting', payload: { ...envelope(BART) } } as CommandArgs,
+        from: { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z', dueDate: '2026-10-25' },
+        shown: (item: Item) => [itemStatus(item), item.waitingSince, item.dueDate],
+        expected: ['in_progress', null, '2026-10-25'],
+      },
+      // "Waiting for reply: ending a wait… leaves the wrong due date" (issue 1952).
+      {
+        situation: 'stopping a wait with the reply delay, drawn due that many days on at once',
+        change: { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 1, timeZone: 'Europe/Brussels' } } as CommandArgs,
+        from: { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z', dueDate: '2026-10-25' },
+        shown: (item: Item) => [itemStatus(item), item.waitingSince, item.dueDate],
+        expected: ['in_progress', null, '2026-10-21'],
+      },
+      {
+        situation: 'stopping a wait with a reply delay of 0, drawn due today',
+        change: { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 0, timeZone: 'Europe/Brussels' } } as CommandArgs,
+        from: { waitingSince: '2026-10-19T09:00:00.000Z', dueDate: null },
+        shown: (item: Item) => [item.waitingSince, item.dueDate],
+        expected: [null, '2026-10-20'],
+      },
+      // "Board view: an Item's step in a process can't be recorded" (issue 1895).
+      {
+        situation: 'a stage picked',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: true, stageId: INTERVIEW } } as CommandArgs,
+        from: {},
+        shown: (item: Item) => [itemStatus(item), item.stageId],
+        expected: ['in_progress', INTERVIEW],
+      },
+      {
+        situation: 'another stage picked, keeping when it first started',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: true, stageId: INTERVIEW } } as CommandArgs,
+        from: { startedAt: '2026-10-19T09:00:00.000Z', stageId: SCREENING },
+        shown: (item: Item) => [item.startedAt, item.stageId],
+        expected: ['2026-10-19T09:00:00.000Z', INTERVIEW],
+      },
+      {
+        situation: 'plain In progress picked on an Item in a stage',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: true, stageId: null } } as CommandArgs,
+        from: { startedAt: '2026-10-19T09:00:00.000Z', stageId: INTERVIEW },
+        shown: (item: Item) => [itemStatus(item), item.stageId],
+        expected: ['in_progress', null],
+      },
+      {
+        situation: 'To do on an Item in a stage',
+        change: { name: 'set_started', payload: { ...envelope(BART), started: false } } as CommandArgs,
+        from: { startedAt: '2026-10-19T09:00:00.000Z', stageId: INTERVIEW },
+        shown: (item: Item) => [itemStatus(item), item.stageId],
+        expected: ['to_do', null],
       },
       {
         situation: 'a priority',
@@ -155,6 +211,89 @@ describe('Item editing', () => {
       expect(shown(read(copy, BART)!)).not.toEqual(expected);
     });
 
+    it('moves no due date for a stop of a wait on an Item no longer waiting, as the server writes nothing', () => {
+      const copy = workspace([anItem(BART, { waitingSince: null, dueDate: '2026-10-25' }), anItem(LISA)]);
+      const change = { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 1, timeZone: 'Europe/Brussels' } } as CommandArgs;
+
+      expect(read(drawnAhead(copy, change), BART)?.dueDate).toBe('2026-10-25');
+    });
+
+    it.each([
+      { situation: 'with no Panel and no parent left', filed: false, held: false, cardsLeft: 0 },
+      { situation: 'still filed on a Panel', filed: true, held: false, cardsLeft: 1 },
+      { situation: 'still inside an Item', filed: false, held: true, cardsLeft: 1 },
+    ])('takes a finished Item’s card off its board as it is reopened $situation', ({ filed, held, cardsLeft }) => {
+      const copy = {
+        ...workspace([anItem(BART, { completedAt: '2026-10-19T09:00:00.000Z' }), anItem(LISA)]),
+        filings: filed ? [{ itemId: BART, panelId: 'p1', position: 0 }] : [],
+        children: held ? [{ parentId: LISA, childId: BART, position: 0 }] : [],
+        whiteboards: {
+          layouts: [],
+          boxes: [],
+          cards: [
+            { id: 'card-bart', panelId: 'board', itemId: BART, boxId: null, x: 0, y: 0 },
+            { id: 'card-lisa', panelId: 'board', itemId: LISA, boxId: null, x: 0, y: 0 },
+          ],
+          lineKinds: [],
+          links: [],
+          lines: [],
+        },
+      } as unknown as WorkspaceSnapshot;
+
+      const reopened = drawnAhead(copy, { name: 'set_done', payload: { ...envelope(BART), done: false } } as CommandArgs);
+
+      expect(reopened.whiteboards!.cards.filter((card) => card.itemId === BART)).toHaveLength(cardsLeft);
+      expect(reopened.whiteboards!.cards.filter((card) => card.itemId === LISA)).toHaveLength(1);
+    });
+
+    /** "Endings: closing an Item records nothing about how it ended" (issue 1956): drawn as the server writes it. */
+    it('draws the ending it was closed with at once, changes only the ending on a finished Item, and clears it on reopening', () => {
+      const REJECTED = '11111111-1111-7111-8111-0000000000e1';
+      const WITHDREW = '11111111-1111-7111-8111-0000000000e2';
+      const LATER = '2026-10-20T09:00:05.000Z';
+      const closeWith = (copy: WorkspaceSnapshot, endingId?: string, issuedAt = AT) =>
+        drawnAhead(copy, { name: 'set_done', payload: { ...envelope(BART), issuedAt, done: true, ...(endingId && { endingId }) } } as CommandArgs);
+
+      const closed = closeWith(workspace([anItem(BART, { stageId: INTERVIEW, startedAt: AT })]), REJECTED);
+      const changed = closeWith(closed, WITHDREW, LATER);
+      const plain = closeWith(closed, undefined, LATER);
+      const reopened = drawnAhead(closed, { name: 'set_done', payload: { ...envelope(BART), done: false } } as CommandArgs);
+
+      expect(read(closed, BART)).toMatchObject({ completedAt: AT, endingId: REJECTED, stageId: INTERVIEW });
+      expect(read(changed, BART)).toMatchObject({ completedAt: AT, endingId: WITHDREW });
+      expect(read(plain, BART)).toMatchObject({ endingId: REJECTED });
+      expect(read(reopened, BART)).toMatchObject({ completedAt: null, endingId: null, stageId: INTERVIEW });
+    });
+
+    it('moves the done count of the Item holding it as it is finished and reopened', () => {
+      const copy = {
+        ...workspace([anItem(BART), anItem(LISA, { childrenCount: 1, childrenDone: 0 })]),
+        children: [{ parentId: LISA, childId: BART, position: 0 }],
+      };
+
+      const finished = drawnAhead(copy, { name: 'set_done', payload: { ...envelope(BART), done: true } } as CommandArgs);
+      const reopened = drawnAhead(finished, { name: 'set_done', payload: { ...envelope(BART), done: false } } as CommandArgs);
+
+      expect(read(finished, LISA)).toMatchObject({ childrenCount: 1, childrenDone: 1 });
+      expect(read(reopened, LISA)).toMatchObject({ childrenCount: 1, childrenDone: 0 });
+    });
+
+    it('puts what a dismissed parent held back in the Inbox, and counts a dismissed child out of its parent', () => {
+      const CHILD = '11111111-1111-7111-8111-000000000003';
+      const copy = {
+        ...workspace([anItem(BART, { childrenCount: 1, childrenDone: 0 }), anItem(LISA, { childrenCount: 1, childrenDone: 0 }), anItem(CHILD)]),
+        children: [
+          { parentId: BART, childId: CHILD, position: 0 },
+          { parentId: LISA, childId: BART, position: 0 },
+        ],
+      };
+
+      const parentGone = drawnAhead(copy, { name: 'set_dismissed', payload: { ...envelope(BART), dismissed: true } } as CommandArgs);
+
+      expect(itemsInTheInbox(parentGone.items, [], parentGone.children).map((item) => item.id)).toContain(CHILD);
+      expect(read(parentGone, LISA)).toMatchObject({ childrenCount: 0, childrenDone: 0 });
+    });
+
     it('takes a dismissed Item out of the Workspace', () => {
       const copy = workspace([anItem(BART), anItem(LISA)]);
 
@@ -200,6 +339,7 @@ describe('Item editing', () => {
 const WORK = 'ws-work';
 const FALCON = 'p-falcon';
 const ANNA = 'p-anna';
+const PARENT = '11111111-1111-7111-8111-000000000003';
 
 /** A Workspace with these Items and filings, each filing as `[panel, item]` in the order the Panel holds them. */
 const filedWorkspace = (items: Item[], filings: [string, string][], id = WORK): WorkspaceSnapshot =>
@@ -268,6 +408,25 @@ describe('Panels', () => {
       for (const [panelId, order] of Object.entries(expected)) expect(orderOn(drawn, panelId)).toEqual(order);
       // The copy the server sent is as it was.
       expect(copy.filings).toHaveLength(from.length);
+    });
+
+    it.each([
+      { situation: 'a move to the Inbox takes it out of every Item holding it, each counting one fewer', to: null, order: [], held: [], counts: [0, 1] },
+      { situation: 'a move to a Panel leaves it inside them', to: FALCON, order: [BART], held: [BART, BART], counts: [1, 2] },
+    ])('$situation', ({ to, order, held, counts }) => {
+      const copy = {
+        ...filedWorkspace([anItem(BART), anItem(LISA, { childrenCount: 1 }), anItem(PARENT, { childrenCount: 2 })], [[ANNA, BART]]),
+        children: [
+          { parentId: LISA, childId: BART, position: 0 },
+          { parentId: PARENT, childId: BART, position: 0 },
+          { parentId: PARENT, childId: LISA, position: 1 },
+        ],
+      } as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(copy, move(to, order));
+
+      expect(drawn.children!.filter((row) => row.parentId !== PARENT || row.childId !== LISA).map((row) => row.childId)).toEqual(held);
+      expect([read(drawn, LISA)?.childrenCount, read(drawn, PARENT)?.childrenCount]).toEqual(counts);
     });
 
     it('settles an Item that belonged to no Workspace in the Workspace it is filed in', () => {
@@ -439,9 +598,6 @@ const withPanels = (id = WORK): WorkspaceSnapshot => {
     dashboardId,
     name,
     kind: 'items',
-    format: 'plain',
-    body: '',
-    readOnly: false,
     neverPropose: false,
     filter: null,
     sort: null,
@@ -454,7 +610,7 @@ const withPanels = (id = WORK): WorkspaceSnapshot => {
     dashboards: [TODAY, READING].map((dashboardId) => ({ id: dashboardId, tenantId: 'tenant', workspaceId: id, name: dashboardId.slice(2) })),
     panels: [
       panel(PANEL_A, TODAY, 'Falcon'),
-      panel(PANEL_B, TODAY, 'Notes', { kind: 'text' }),
+      panel(PANEL_B, TODAY, 'Notes'),
       panel('p-reading-falcon', READING, 'Falcon'),
     ],
     layouts: [
@@ -476,7 +632,7 @@ const panelEnvelope = (workspaceId = WORK) => ({ commandId: 'c1', issuedAt: AT, 
 const panelOf = (copy: WorkspaceSnapshot, id: string) => copy.panels.find((one) => one.id === id);
 const panelNames = (copy: WorkspaceSnapshot, dashboardId: string) =>
   copy.panels.filter((one) => one.dashboardId === dashboardId).map((one) => one.name);
-const panelAdded = (name: string, kind: 'items' | 'text' | 'filter' = 'items', workspaceId = WORK): CommandArgs => ({
+const panelAdded = (name: string, kind: 'items' | 'filter' = 'items', workspaceId = WORK): CommandArgs => ({
   name: 'add_panel',
   payload: { ...panelEnvelope(workspaceId), dashboardId: TODAY, panelId: 'p-new', name, kind },
 });
@@ -489,14 +645,13 @@ describe('Panels', () => {
       const drawn = drawnAhead(copy, panelAdded('Waiting on'));
 
       expect(panelNames(drawn, TODAY)).toEqual(['Falcon', 'Notes', 'Waiting on']);
-      expect(panelOf(drawn, 'p-new')).toMatchObject({ kind: 'items', filter: null, readOnly: false, format: 'plain' });
+      expect(panelOf(drawn, 'p-new')).toMatchObject({ kind: 'items', filter: null });
       // The Layout is as the server sent it: the board draws a Panel it has never heard of at the foot.
       expect(drawn.layouts).toBe(copy.layouts);
       expect(copy.panels).toHaveLength(3);
     });
 
     it.each([
-      { situation: 'text', kind: 'text' as const, filter: null },
       { situation: 'a Filter that has nothing chosen yet', kind: 'filter' as const, filter: { sets: [], groupBy: 'none' } },
     ])('draws an added Panel of $situation as the kind it was made as', ({ kind, filter }) => {
       const drawn = drawnAhead(withPanels(), panelAdded('Kept', kind));
@@ -540,11 +695,11 @@ describe('Panels', () => {
     it('shows the settings the form changed and no others', () => {
       const drawn = drawnAhead(withPanels(), {
         name: 'set_panel_settings',
-        payload: { ...panelEnvelope(), panelId: PANEL_B, name: 'Waiting on', readOnly: true, format: 'rich' },
+        payload: { ...panelEnvelope(), panelId: PANEL_B, name: 'Waiting on', columns: 'narrow' },
       });
 
-      expect(panelOf(drawn, PANEL_B)).toMatchObject({ name: 'Waiting on', readOnly: true, format: 'rich', neverPropose: false, columns: null });
-      expect(panelOf(drawn, PANEL_A)).toMatchObject({ name: 'Falcon', readOnly: false });
+      expect(panelOf(drawn, PANEL_B)).toMatchObject({ name: 'Waiting on', columns: 'narrow', neverPropose: false });
+      expect(panelOf(drawn, PANEL_A)).toMatchObject({ name: 'Falcon', columns: null });
     });
 
     it('shows Never propose and the columns a Panel of items was given, and one set back to a single list', () => {
@@ -559,6 +714,22 @@ describe('Panels', () => {
 
       expect(panelOf(set, PANEL_A)).toMatchObject({ neverPropose: true, columns: 'wide' });
       expect(panelOf(back, PANEL_A)).toMatchObject({ neverPropose: true, columns: null });
+    });
+
+    it('draws a Panel as a board the moment it is switched, and as a list once switched back ("Board view: a Panel can only be a list", issue 1896)', () => {
+      const board = drawnAhead(withPanels(), { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, view: 'board' } });
+      const list = drawnAhead(board, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, view: 'list' } });
+
+      expect(panelOf(board, PANEL_A)).toMatchObject({ view: 'board' });
+      expect(panelOf(list, PANEL_A)).toMatchObject({ view: 'list' });
+      expect(panelOf(board, PANEL_B)?.view).toBeUndefined();
+    });
+
+    it('draws where New section goes the moment it is set ("Description notebook: today\u2019s notes need a heading typed by hand", issue 1959)', () => {
+      const drawn = drawnAhead(withPanels(), { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, newSectionsAt: 'top' } });
+
+      expect(panelOf(drawn, PANEL_A)).toMatchObject({ newSectionsAt: 'top' });
+      expect(panelOf(drawn, PANEL_B)?.newSectionsAt).toBeUndefined();
     });
 
     it('shows the conditions and the grouping a Filter was given', () => {
@@ -579,6 +750,15 @@ describe('Panels', () => {
 
       expect(panelOf(sorted, PANEL_A)?.sort).toEqual(sort);
       expect(panelOf(manual, PANEL_A)?.sort).toBeNull();
+    });
+
+    it('shows the colour a Panel was given, and none when it is set back, on that Panel alone', () => {
+      const coloured = drawnAhead(withPanels(), { name: 'set_panel_colour', payload: { ...panelEnvelope(), panelId: PANEL_A, colour: 'rose' } });
+      const cleared = drawnAhead(coloured, { name: 'set_panel_colour', payload: { ...panelEnvelope(), panelId: PANEL_A, colour: null } });
+
+      expect(panelOf(coloured, PANEL_A)?.colour).toBe('rose');
+      expect(panelOf(coloured, PANEL_B)?.colour ?? null).toBeNull();
+      expect(panelOf(cleared, PANEL_A)?.colour).toBeNull();
     });
 
     it('takes a deleted Panel off the board with what was filed on it', () => {
@@ -964,6 +1144,46 @@ describe('Item editing', () => {
       expect(drawnOver(inWork(), [uploaded(), removed(SCAN)]).attachments).toEqual([]);
     });
   });
+
+  describe('a thumbnail picked, stopped or taken away with its file shows the moment it is, before the server has answered', () => {
+    const SCAN = '11111111-1111-7111-8111-0000000000a1';
+    const NOTE = '11111111-1111-7111-8111-0000000000a2';
+    const thumbnail = (attachmentId: string | null, over: Record<string, unknown> = {}): Drawn => ({
+      name: 'set_thumbnail',
+      payload: { ...envelope(BART), attachmentId, ...over },
+    });
+    const withThumbnail = (id: string | null) => workspace([anItem(BART, { thumbnailAttachmentId: id })]);
+    const thumbnailOf = (copy: WorkspaceSnapshot) => read(copy, BART)?.thumbnailAttachmentId;
+
+    it('moves the tag to the picture picked, replacing the one before, and to none on Stop using', () => {
+      const first = drawnOver(withThumbnail(null), [thumbnail(SCAN)]);
+      const second = drawnOver(first, [thumbnail(NOTE)]);
+      const stopped = drawnOver(second, [thumbnail(null)]);
+
+      expect([thumbnailOf(first), thumbnailOf(second), thumbnailOf(stopped)]).toEqual([SCAN, NOTE, null]);
+    });
+
+    it('draws nothing for an Item the Workspace does not hold, and leaves the copy it was given as it was', () => {
+      const copy = withThumbnail(null);
+
+      expect(drawnAhead(copy, thumbnail(SCAN, { itemId: LISA }))).toEqual(copy);
+      drawnAhead(copy, thumbnail(SCAN));
+      expect(thumbnailOf(copy)).toBeNull();
+    });
+
+    it('takes the thumbnail away with the file that was it, and keeps it when another file is removed', () => {
+      const removal = (attachmentId: string): CommandArgs =>
+        ({ name: 'remove_attachment', payload: { ...envelope(BART), attachmentId } }) as CommandArgs;
+      const copy = { ...withThumbnail(SCAN), workspace: { id: 'ws-work', tenantId: 'tenant' }, attachments: [] } as unknown as WorkspaceSnapshot;
+
+      expect(thumbnailOf(drawnAhead(copy, removal(SCAN)))).toBeNull();
+      expect(thumbnailOf(drawnAhead(copy, removal(NOTE)))).toBe(SCAN);
+    });
+
+    it('is kept drawn once answered, until a read covers it', () => {
+      expect(DRAWN_AHEAD.has('set_thumbnail')).toBe(true);
+    });
+  });
 });
 
 /**
@@ -1064,6 +1284,244 @@ describe('Agents', () => {
       const copy = withRuns();
 
       expect(drawnAhead(copy, change)).toBe(copy);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a put-inside is drawn at once and leaves when answered', () => {
+    const PARENT = '11111111-1111-7111-8111-0000000000a1';
+    const OLD_PARENT = '11111111-1111-7111-8111-0000000000a2';
+    const SCENES = '11111111-1111-7111-8111-0000000000b1';
+    const put = (childIds: string[], order: string[], leaves: { itemId: string; parentId?: string; panelId?: string }[]): CommandArgs =>
+      ({
+        name: 'put_inside',
+        payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'ws-work', parentId: PARENT, childIds, order, leaves },
+      }) as CommandArgs;
+    const held = (copy: WorkspaceSnapshot, parentId: string) =>
+      (copy.children ?? [])
+        .filter((row) => row.parentId === parentId)
+        .sort((a, b) => a.position - b.position)
+        .map((row) => row.childId);
+    const snapshot = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work' },
+        items: [
+          anItem(PARENT, { childrenCount: 1, childrenDone: 0 }),
+          anItem(OLD_PARENT, { childrenCount: 1, childrenDone: 0 }),
+          anItem(BART),
+          anItem(LISA),
+        ],
+        filings: [{ panelId: SCENES, itemId: BART, position: 0 }],
+        panels: [],
+        children: [
+          { parentId: PARENT, childId: LISA, position: 0 },
+          { parentId: OLD_PARENT, childId: BART, position: 0 },
+        ],
+      }) as unknown as WorkspaceSnapshot;
+
+    it('draws an Item leaving a Panel as a child row in the order carried, off the Panel, with the parent’s count grown', () => {
+      const copy = { ...snapshot(), children: [{ parentId: PARENT, childId: LISA, position: 0 }] } as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(copy, put([BART], [BART, LISA], [{ itemId: BART, panelId: SCENES }]));
+
+      expect(held(drawn, PARENT)).toEqual([BART, LISA]);
+      expect(drawn.filings).toEqual([]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2 });
+    });
+
+    it('draws an Item leaving a parent as gone from the old one, with both parents’ counts moved', () => {
+      const drawn = drawnAhead(snapshot(), put([BART], [LISA, BART], [{ itemId: BART, parentId: OLD_PARENT }]));
+
+      expect(held(drawn, OLD_PARENT)).toEqual([]);
+      expect(held(drawn, PARENT)).toEqual([LISA, BART]);
+      expect(read(drawn, OLD_PARENT)).toMatchObject({ childrenCount: 0 });
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2 });
+    });
+
+    it('draws a reorder of a parent’s children in the new order at once, its counts unchanged', () => {
+      const copy = {
+        ...snapshot(),
+        items: [anItem(PARENT, { childrenCount: 2, childrenDone: 0 }), anItem(BART), anItem(LISA)],
+        children: [
+          { parentId: PARENT, childId: LISA, position: 0 },
+          { parentId: PARENT, childId: BART, position: 1 },
+        ],
+      } as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(copy, put([BART], [BART, LISA], []));
+
+      expect(held(drawn, PARENT)).toEqual([BART, LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2, childrenDone: 0 });
+    });
+
+    it('draws the copy as it was once the change is refused', async () => {
+      const copy = snapshot();
+      let refuse: (error: Error) => void = () => {};
+      const queue = createChangeQueue({
+        send: () => new Promise((_resolve, reject) => (refuse = reject)),
+      });
+      const sent = queue.enqueue(put([BART], [LISA, BART], [{ itemId: BART, parentId: OLD_PARENT }]));
+      sent.catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(held(queue.drawnOver(copy), PARENT)).toEqual([LISA, BART]);
+
+      refuse(new Error('That changed while you were looking at it.'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(queue.drawnOver(copy)).toEqual(copy);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('Items combined under a new parent are drawn at once, the parent where the first one was', () => {
+    const [FIRST, SECOND, OTHER, NEW, HOLDER] = [
+      '11111111-1111-7111-8111-0000000000c1',
+      '11111111-1111-7111-8111-0000000000c2',
+      '11111111-1111-7111-8111-0000000000c3',
+      '11111111-1111-7111-8111-0000000000c4',
+      '11111111-1111-7111-8111-0000000000c5',
+    ];
+    const PANEL = '11111111-1111-7111-8111-0000000000d1';
+    const combine = (leaves: { itemId: string; parentId?: string; panelId?: string }[], panelId: string | null): CommandArgs =>
+      ({
+        name: 'combine_under_new_parent',
+        payload: {
+          commandId: 'c1',
+          issuedAt: AT,
+          workspaceId: 'ws-work',
+          parentId: NEW,
+          title: 'Combined',
+          description: null,
+          childIds: [FIRST, SECOND],
+          panelId,
+          dashboardId: null,
+          leaves,
+        },
+      }) as CommandArgs;
+    const copy = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work', tenantId: 't' },
+        items: [anItem(FIRST), anItem(SECOND), anItem(OTHER), anItem(HOLDER, { childrenCount: 3, childrenDone: 0 })],
+        filings: [
+          { panelId: PANEL, itemId: OTHER, position: 0 },
+          { panelId: PANEL, itemId: FIRST, position: 1 },
+          { panelId: PANEL, itemId: SECOND, position: 2 },
+        ],
+        panels: [],
+        children: [
+          { parentId: HOLDER, childId: OTHER, position: 0 },
+          { parentId: HOLDER, childId: FIRST, position: 1 },
+          { parentId: HOLDER, childId: SECOND, position: 2 },
+        ],
+      }) as unknown as WorkspaceSnapshot;
+    const heldBy = (snapshot: WorkspaceSnapshot, parentId: string) =>
+      (snapshot.children ?? []).filter((row) => row.parentId === parentId).sort((a, b) => a.position - b.position).map((row) => row.childId);
+
+    it('stands in the first one’s place on its Panel, holding both, which leave the Panel', () => {
+      const drawn = drawnAhead(copy(), combine([{ itemId: FIRST, panelId: PANEL }, { itemId: SECOND, panelId: PANEL }], PANEL));
+
+      expect(drawn.filings.sort((a, b) => a.position - b.position).map((filing) => filing.itemId)).toEqual([OTHER, NEW]);
+      expect(heldBy(drawn, NEW)).toEqual([FIRST, SECOND]);
+      expect(read(drawn, NEW)).toMatchObject({ title: 'Combined', childrenCount: 2, keepsStory: true });
+    });
+
+    it('stands in the first one’s place inside the parent they were picked in, with that parent’s count moved', () => {
+      const drawn = drawnAhead(
+        copy(),
+        combine([{ itemId: FIRST, parentId: HOLDER }, { itemId: SECOND, parentId: HOLDER }], null),
+      );
+
+      expect(heldBy(drawn, HOLDER)).toEqual([OTHER, NEW]);
+      expect(heldBy(drawn, NEW)).toEqual([FIRST, SECOND]);
+      expect(read(drawn, HOLDER)).toMatchObject({ childrenCount: 2 });
+    });
+
+    it('stands at the top of the Panel when the first one does not leave it, as the Worker puts it', () => {
+      const drawn = drawnAhead(copy(), combine([{ itemId: SECOND, panelId: PANEL }], PANEL));
+
+      expect(drawn.filings.sort((a, b) => a.position - b.position).map((filing) => filing.itemId)).toEqual([NEW, OTHER, FIRST]);
+    });
+
+    it('stands at the end of the parent they were picked in when the first one does not leave it', () => {
+      const drawn = drawnAhead(copy(), combine([{ itemId: SECOND, parentId: HOLDER }], null));
+
+      expect(heldBy(drawn, HOLDER)).toEqual([OTHER, FIRST, NEW]);
+    });
+
+    it('is drawn once, whether or not a read already holds the new parent', () => {
+      const once = drawnAhead(copy(), combine([], PANEL));
+
+      expect(drawnAhead(once, combine([], PANEL))).toBe(once);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a move naming the parents it leaves is drawn at once', () => {
+    const PARENT = '11111111-1111-7111-8111-0000000000c1';
+    const SCENES = '11111111-1111-7111-8111-0000000000d1';
+    const move = (order: string[], fromParentIds: string[]): CommandArgs =>
+      ({
+        name: 'move_item_to_panel',
+        payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'ws-work', itemId: BART, panelId: SCENES, order, fromPanelIds: [SCENES], fromParentIds },
+      }) as CommandArgs;
+    const snapshot = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work' },
+        items: [anItem(PARENT, { childrenCount: 2, childrenDone: 0 }), anItem(BART), anItem(LISA)],
+        filings: [{ panelId: SCENES, itemId: PARENT, position: 0 }],
+        panels: [],
+        children: [
+          { parentId: PARENT, childId: BART, position: 0 },
+          { parentId: PARENT, childId: LISA, position: 1 },
+        ],
+      }) as unknown as WorkspaceSnapshot;
+
+    it('draws the filing as a move does, the child row gone and the parent’s count shrunk', () => {
+      const drawn = drawnAhead(snapshot(), move([BART, PARENT], [PARENT]));
+
+      expect(drawn.filings.filter((filing) => filing.panelId === SCENES).map((filing) => filing.itemId)).toEqual([BART, PARENT]);
+      expect((drawn.children ?? []).map((row) => row.childId)).toEqual([LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 1 });
+    });
+
+    it('draws a move naming no parent as before, every row kept', () => {
+      const drawn = drawnAhead(snapshot(), move([BART, PARENT], []));
+
+      expect((drawn.children ?? []).map((row) => row.childId)).toEqual([BART, LISA]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 2 });
+    });
+
+    it('draws the copy as it was once the move is refused', async () => {
+      const copy = snapshot();
+      let refuse: (error: Error) => void = () => {};
+      const queue = createChangeQueue({ send: () => new Promise((_resolve, reject) => (refuse = reject)) });
+      const sent = queue.enqueue(move([BART, PARENT], [PARENT]));
+      sent.catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect((queue.drawnOver(copy).children ?? []).map((row) => row.childId)).toEqual([LISA]);
+
+      refuse(new Error('That changed while you were looking at it.'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(queue.drawnOver(copy)).toEqual(copy);
+    });
+  });
+});
+
+// "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
+describe('Settings', () => {
+  describe('a Follow-ups number chosen shows in every Workspace the moment it is chosen, before the server has answered', () => {
+    it.each([
+      { situation: 'the days to answer a reply', name: 'set_reply_days', field: 'replyDays' as const, days: 4 },
+      { situation: 'the days to wait for a reply', name: 'set_follow_up_days', field: 'followUpDays' as const, days: 9 },
+    ])('$situation, drawn over whichever Workspace is held', ({ name, field, days }) => {
+      const change = { name, payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'account', days } } as CommandArgs;
+      const held = { ...workspace([anItem(BART)]), followUpDays: 3, replyDays: 1 } as WorkspaceSnapshot;
+
+      expect(drawnAhead(held, change)[field]).toBe(days);
     });
   });
 });
