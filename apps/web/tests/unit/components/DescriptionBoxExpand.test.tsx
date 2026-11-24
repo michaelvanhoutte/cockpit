@@ -37,6 +37,13 @@ function AForm({
   );
 }
 
+/**
+ * The Expand button, once the editor's chunk has arrived: a run with no transform cache yet (a fresh worktree, as the
+ * merge re-check uses) can take past the default second to load it.
+ */
+const expandButton = () =>
+  screen.findByRole("button", { name: "Expand description" }, { timeout: 10_000 });
+
 describe("Item editing", () => {
   describe("Expand", () => {
     it("shows the title and status, types into the full window, and Escape gives back the form with the text kept and nothing saved", async () => {
@@ -45,7 +52,7 @@ describe("Item editing", () => {
       const user = userEvent.setup();
 
       await user.click(
-        await screen.findByRole("button", { name: "Expand description" }),
+        await expandButton(),
       );
       const window = await screen.findByRole("dialog", { name: "Notebook" });
       expect(window).toHaveTextContent("Northwind Labs");
@@ -69,7 +76,7 @@ describe("Item editing", () => {
       const user = userEvent.setup();
 
       await user.click(
-        await screen.findByRole("button", { name: "Expand description" }),
+        await expandButton(),
       );
       await user.click(
         await screen.findByRole("button", { name: /Back to form/ }),
@@ -77,7 +84,7 @@ describe("Item editing", () => {
 
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(
-        await screen.findByRole("button", { name: "Expand description" }),
+        await expandButton(),
       ).toBeInTheDocument();
     });
 
@@ -85,7 +92,7 @@ describe("Item editing", () => {
       const { rerender } = render(<AForm saved={[]} />);
       const user = userEvent.setup();
       await user.click(
-        await screen.findByRole("button", { name: "Expand description" }),
+        await expandButton(),
       );
       await screen.findByRole("dialog", { name: "Notebook" });
 

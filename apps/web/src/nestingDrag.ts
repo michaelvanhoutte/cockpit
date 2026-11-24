@@ -1,7 +1,7 @@
 import type { ChildRow } from '@cockpit/shared';
 import { ITEM_BEING_DRAGGED } from './dropAt';
 import { itemInTheAir, landItem, panelLiftedFrom, parentLiftedFrom, selectionCarried } from './itemInTheAir';
-import { refusesNesting, whereOnARow } from './nestingAim';
+import { aimAfter, isArmed, refusesNesting, whereOnARow, type Aim } from './nestingAim';
 import type { AmongChildren } from './nesting';
 import type { LetGo } from './rowDrop';
 import { pickedNow } from './selection';
@@ -23,6 +23,11 @@ let preparing: Promise<unknown> | null = null;
 const prepare = () =>
   (preparing ??= Promise.all([import('./components/RowDropOutcome'), import('./childrenDrawnAhead')]).catch(() => {}));
 
+/** The row the pointer is resting on, shared by every list the drag crosses: a list a row is not in leaves it alone. */
+let aim: Aim | null = null;
+// Each drag starts with no rest counted, so one cancelled with Escape leaves nothing to the next.
+if (typeof document !== 'undefined') document.addEventListener('dragstart', () => (aim = null), true);
+
 /** The row of this list under the pointer, never one of a list unfolded inside it, and whether it is on its middle half. */
 function rowUnder(event: React.DragEvent, at: Over): string | null {
   const row = (event.target as Element | null)?.closest?.<HTMLElement>('[data-item-row]');
@@ -39,7 +44,10 @@ function rowUnder(event: React.DragEvent, at: Over): string | null {
  * answers alone, with the row it would go inside, or null where it may not.
  */
 export function overARow(event: React.DragEvent, at: Over): string | null | undefined {
-  const target = rowUnder(event, at);
+  const under = rowUnder(event, at);
+  // The wait is counted from the events themselves: the browser repeats `dragover` while the pointer is still.
+  aim = aimAfter(aim, under, performance.now());
+  const target = isArmed(aim, under, performance.now()) ? under : null;
   if (!target) return undefined;
   void prepare();
   event.stopPropagation();
@@ -83,7 +91,11 @@ export function dropOnARow(
   event: React.DragEvent,
   at: Over & { panelId: string | null; heldBy: string | null },
 ): LetGo | null {
-  const target = rowUnder(event, at);
+  // The same answer the outline was drawn from, as of the last `dragover` that drew it rather than the drop's own
+  // time, which a browser repeating slowly can put past the rest: a row not yet shown as armed is the list's drop.
+  const under = rowUnder(event, at);
+  const target = aim && isArmed(aim, under, aim.seen) ? under : null;
+  aim = null;
   return target ? readDrop(event, target, at, undefined) : null;
 }
 

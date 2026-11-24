@@ -4919,6 +4919,25 @@ describe('Panels', () => {
       await loadNestingDrag();
     });
 
+    // The rest is counted from the events' times ("Drag to nest: nothing shows that a drop between rows files an Item on the Panel", issue 1982),
+    // so the clock is the test's: it only ever moves on, since the aim outlives a test.
+    let clock = 10_000;
+    beforeEach(() => {
+      clock += 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    });
+    afterEach(() => {
+      vi.mocked(performance.now).mockRestore();
+    });
+
+    /** The pointer resting on `row` at `clientY`, as the browser's repeated `dragover` says it, until the half second is up. */
+    function rest(row: HTMLElement, itemId: string, clientY: number) {
+      for (let tick = 0; tick < 6; tick += 1) {
+        drag('dragOver', row, itemId, clientY);
+        clock += 100;
+      }
+    }
+
     /** The row of an Item, with the box it would have: 40 tall, from y = 100. */
     function rowOf(itemId: string): HTMLElement {
       const row = document.querySelector<HTMLElement>(`[data-item-row][data-item-id="${itemId}"]`)!;
@@ -4938,7 +4957,7 @@ describe('Panels', () => {
       await act(async () => {});
       liftItem(itemId, from);
       const row = rowOf(onto);
-      drag('dragOver', row, itemId, clientY);
+      rest(row, itemId, clientY);
       drag('drop', row, itemId, clientY, keys);
       await settle();
     }
@@ -4977,11 +4996,185 @@ describe('Panels', () => {
       await act(async () => {});
       liftItem(BART.id, 'p-falcon');
 
-      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+      rest(rowOf(LISA.id), BART.id, MIDDLE);
 
       expect(rowOf(LISA.id)).toHaveAttribute('data-receiving');
+      expect(within(rowOf(LISA.id)).getByText('Put inside')).toBeInTheDocument();
+      // The row is the only thing outlined: the Panel's own outline, label and line are gone.
+      expect(theListBox()).not.toHaveAttribute('data-filing-here');
+      expect(screen.queryByText('File on Falcon')).toBeNull();
       expect(document.querySelector('li[aria-hidden="true"].bg-accent')).toBeNull();
       landItem();
+    });
+
+    it('outlines the Panel, not the row, until the pointer has rested on the row', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+
+      expect(rowOf(LISA.id)).not.toHaveAttribute('data-receiving');
+      expect(theListBox()).toHaveAttribute('data-filing-here');
+      expect(screen.getByText('File on Falcon')).toBeInTheDocument();
+      landItem();
+    });
+
+    it('outlines the Panel again, and waits afresh, once the pointer leaves the row it rested on', async () => {
+      held.items = [BART, LISA, MAGGIE];
+      held.filings = onFalcon(BART.id, LISA.id, MAGGIE.id);
+      await showList({ items: [BART, LISA, MAGGIE], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+      rest(rowOf(LISA.id), BART.id, MIDDLE);
+      expect(rowOf(LISA.id)).toHaveAttribute('data-receiving');
+
+      drag('dragOver', rowOf(MAGGIE.id), BART.id, MIDDLE);
+
+      expect(rowOf(LISA.id)).not.toHaveAttribute('data-receiving');
+      expect(rowOf(MAGGIE.id)).not.toHaveAttribute('data-receiving');
+      expect(screen.getByText('File on Falcon')).toBeInTheDocument();
+      landItem();
+    });
+
+    describe('a list a drop would file in is outlined and says where', () => {
+      /** BART carried from the Panel it is on over the list's own box, off every row. */
+      async function carryOver(show: () => Promise<unknown>) {
+        held.items = [BART, LISA];
+        held.filings = onFalcon(BART.id, LISA.id);
+        await show();
+        await act(async () => {});
+        liftItem(BART.id, 'p-falcon');
+        const accepted = !drag('dragOver', theListBox(), BART.id, 1);
+        return accepted;
+      }
+
+      it('says File on the Panel for an unsorted Panel, and draws the landing line as it always did', async () => {
+        await carryOver(() => showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' }));
+
+        expect(theListBox()).toHaveAttribute('data-filing-here');
+        expect(screen.getByText('File on Falcon')).toBeInTheDocument();
+        expect(document.querySelector('li[aria-hidden="true"].bg-accent')).not.toBeNull();
+        landItem();
+      });
+
+      it('says File on the Panel for a sorted Panel, with no line', async () => {
+        held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
+        held.items = [BART, LISA];
+        await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon', sorted: true });
+        await act(async () => {});
+        liftItem(BART.id, 'p-anna');
+
+        drag('dragOver', theListBox(), BART.id, 1);
+
+        expect(theListBox()).toHaveAttribute('data-filing-here');
+        expect(screen.getByText('File on Falcon')).toBeInTheDocument();
+        expect(document.querySelector('li[aria-hidden="true"].bg-accent')).toBeNull();
+        landItem();
+      });
+
+      it('says File on the Panel for a Panel in columns', async () => {
+        await carryOver(() => showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon', columns: 'medium' }));
+
+        expect(screen.getByText('File on Falcon')).toBeInTheDocument();
+        landItem();
+      });
+
+      it('says Put in the Inbox for the Inbox, to a row carried from a Panel', async () => {
+        await carryOver(() => showList({ items: [LISA] }));
+
+        expect(screen.getByText('Put in the Inbox')).toBeInTheDocument();
+        landItem();
+      });
+
+      it('outlines nothing in the Inbox for one of its own rows, which has nowhere new to go there', async () => {
+        await showList({ items: [BART, LISA] });
+        await act(async () => {});
+        liftItem(BART.id, null);
+
+        drag('dragOver', theListBox(), BART.id, 1);
+
+        expect(theListBox()).not.toHaveAttribute('data-filing-here');
+        landItem();
+      });
+
+      it('outlines nothing on a Filter panel, which takes no drop', async () => {
+        await carryOver(() => showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon', gathered: true }));
+
+        expect(theListBox()).not.toHaveAttribute('data-filing-here');
+        landItem();
+      });
+
+      it('takes the outline away when the drag leaves the list, ends or drops', async () => {
+        await carryOver(() => showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' }));
+        expect(theListBox()).toHaveAttribute('data-filing-here');
+
+        fireEvent.dragLeave(theListBox(), { relatedTarget: document.body });
+        expect(theListBox()).not.toHaveAttribute('data-filing-here');
+
+        drag('dragOver', theListBox(), BART.id, 1);
+        expect(theListBox()).toHaveAttribute('data-filing-here');
+        fireEvent.dragEnd(document.body);
+        expect(theListBox()).not.toHaveAttribute('data-filing-here');
+        landItem();
+      });
+    });
+
+    it('files the row on the Panel, not inside the row, when let go before the rest', async () => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-anna');
+
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+      drag('drop', rowOf(LISA.id), BART.id, MIDDLE);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(0);
+      // It is the Panel's own question, move or add, that is asked.
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent('Reply to Bart');
+      expect(screen.queryByText('File on Falcon')).toBeNull();
+    });
+
+    it('starts a new drag with no rest counted, even over the row the last one rested on', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+      rest(rowOf(LISA.id), BART.id, MIDDLE);
+      // Cancelled with Escape: the drag ends with no drop.
+      fireEvent.dragEnd(document.body);
+      landItem();
+
+      fireEvent.dragStart(document.body);
+      liftItem(BART.id, 'p-falcon');
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+
+      expect(rowOf(LISA.id)).not.toHaveAttribute('data-receiving');
+      landItem();
+    });
+
+    it('files the row on the Panel when let go after the half second but before a drag-over has shown the row armed', async () => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-anna');
+
+      // A browser repeating drag-over slowly: the last one, at 0.4 s, still drew File on Falcon.
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+      clock += 400;
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE);
+      expect(screen.getByText('File on Falcon')).toBeInTheDocument();
+      clock += 150;
+      drag('drop', rowOf(LISA.id), BART.id, MIDDLE);
+      await settle();
+
+      expect(puttingInside()).toHaveLength(0);
     });
 
     it('sends one put-inside leaving the Panel when a row of the same Panel is let go on the middle of another, asking nothing', async () => {
@@ -5018,6 +5211,7 @@ describe('Panels', () => {
       await act(async () => {});
       liftItem(BART.id, 'p-falcon');
 
+      rest(rowOf(BART.id), BART.id, MIDDLE);
       const accepted = !drag('dragOver', rowOf(BART.id), BART.id, MIDDLE);
 
       expect(accepted).toBe(false);
@@ -5080,7 +5274,7 @@ describe('Panels', () => {
       liftItem(BART.id, null, { ids: [BART.id, MAGGIE.id], scope: inboxScope('ws-work') });
       const row = rowOf(LISA.id);
 
-      drag('dragOver', row, BART.id, MIDDLE);
+      rest(row, BART.id, MIDDLE);
       drag('drop', row, BART.id, MIDDLE);
       await settle();
 
@@ -5377,6 +5571,19 @@ describe('Ordering', () => {
       drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
 
       expect(lineAmongChildren()).not.toBeNull();
+      landItem();
+    });
+
+    it('outlines the parent’s list, Inside it, and no longer the Panel around it', async () => {
+      await unfolded();
+      liftItem(FERRY.id, null, null, CHAPTER.id);
+      // The Panel's own rows first, then in among the children.
+      drag('dragOver', document.querySelector<HTMLElement>('[data-item-row][data-item-id="' + BART.id + '"]')!, FERRY.id, 1);
+      drag('dragOver', childRow(STORM), FERRY.id, ABOVE_STORM);
+
+      expect(document.querySelectorAll('[data-filing-here]')).toHaveLength(1);
+      expect(screen.getByText('Inside Chapter 3')).toBeInTheDocument();
+      expect(screen.queryByText('File on Falcon')).toBeNull();
       landItem();
     });
 
