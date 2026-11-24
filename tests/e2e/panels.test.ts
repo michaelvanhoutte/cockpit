@@ -254,7 +254,7 @@ async function dragRowInto(page: Page, dragged: Locator, target: Locator): Promi
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(middle.x, middle.y, { steps: 8 });
-  for (let until = Date.now() + 10_000, nudge = 0; Date.now() < until; nudge += 1) {
+  for (let until = Date.now() + 10_000, nudge = 0; Date.now() < until; nudge += 1) { // clock-ok: the browser's rest is counted on its real clock, which the walk cannot inject
     await page.mouse.move(middle.x, middle.y - 1 + (nudge % 3));
     if (nudge % 8 === 7 && (await target.evaluate((row) => row.hasAttribute('data-receiving')))) break;
   }
@@ -697,7 +697,7 @@ test.describe('Panels', () => {
         await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
         await page.mouse.down();
         await page.mouse.move(middle.x, middle.y, { steps: 8 });
-        for (let until = Date.now() + (held === 'until armed' ? 10_000 : held), nudge = 0; Date.now() < until; nudge += 1) {
+        for (let until = Date.now() + (held === 'until armed' ? 10_000 : held), nudge = 0; Date.now() < until; nudge += 1) { // clock-ok: the browser's rest is counted on its real clock, which the walk cannot inject
           await page.mouse.move(middle.x, middle.y - 1 + (nudge % 3));
           if (held === 'until armed' && nudge % 8 === 7 && (await over.evaluate((row) => row.hasAttribute('data-receiving')))) break;
         }
