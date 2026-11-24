@@ -1,6 +1,6 @@
 /**
  * The length a title is written towards - shared with the prompt
- * (`clean-up-a-note.v19.ts`, which re-exports it) so the guidance line built
+ * (`clean-up-a-note.v20.ts`, which re-exports it) so the guidance line built
  * from it can never read a different number than the one actually sent to
  * the model.
  */
@@ -8,7 +8,7 @@ export const TITLE_TARGET = 50;
 
 /**
  * The sentences the note-cleanup prompt is built from, each a named constant
- * `clean-up-a-note.v19.ts` imports and interpolates into the spot in the system
+ * `clean-up-a-note.v20.ts` imports and interpolates into the spot in the system
  * prompt it occupies.
  *
  * **Named constants, not an array read by position.** A reorder, insertion or
@@ -23,6 +23,10 @@ export const GUIDANCE_NO_HEDGE =
 export const GUIDANCE_NO_TALKING_ABOUT_THE_NOTE = 'Neither text talks about the note.';
 export const GUIDANCE_TITLE_NAMES_THE_WORK =
   'The title names the work in the fewest words that could only be this note.';
+export const GUIDANCE_NO_UNSTATED_ACTION =
+  'In the title and the message, never add an action the note does not state. A note that only names a thing - a category, a topic, a piece of content - is titled with that name ("Categorie: Natuur" stays "Categorie: Natuur", never "Categorie Natuur aanmaken"). A note that states work, or asks for something to be found out, decided or answered, keeps naming that work ("bel jan morgen" is still "Jan bellen"). A next step the note states is still given as its next action.';
+export const GUIDANCE_NOT_ABOUT_SAVING =
+  'Words asking for the note itself to be saved - "leg vast", "vastleggen", "voeg toe", "maak aan", "zet in Cockpit", "add to cockpit", "save this", "note this" - are not the work, because capturing it already did that: leave them out of the title, the message and the next action. A verb that is the actual work ("maak een afspraak bij de tandarts") stays.';
 export const GUIDANCE_TITLE_LENGTH_TARGET = `Keep it to ${TITLE_TARGET} characters or fewer, and go well under that wherever the note carries less - a title is never padded out to reach a length.`;
 export const GUIDANCE_MESSAGE_PURPOSE =
   'The message says what to do about the note, written out in full sentences so it makes sense again in two weeks.';

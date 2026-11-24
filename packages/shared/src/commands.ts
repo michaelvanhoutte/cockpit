@@ -418,6 +418,15 @@ export const captureItemSchema = commandEnvelopeSchema.extend({
    */
   title: itemTitleSchema.min(1).optional(),
   /**
+   * Whether that title is the caller's own and stays: the Item is made with its
+   * texts already settled, as a split child's typed title is, so the reading
+   * proposes none and keeps the title and the message as given ("Capture reading:
+   * a note that names a thing, like "Categorie: Natuur", is retitled as a task…",
+   * issue 1984). Only the MCP route sends it; a mail's subject, also a given
+   * title, is left out so the reading still retitles it.
+   */
+  titleKept: z.boolean().optional(),
+  /**
    * What the Capture form's strip chose ("Set a priority and a due date while
    * capturing", issue 611): the same two values `set_priority` and
    * `set_due_date` change later. Left out by every other front door, which then

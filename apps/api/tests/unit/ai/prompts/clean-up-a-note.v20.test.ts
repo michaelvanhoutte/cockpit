@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER } from '../../../../src/ai/prompts/clean-up-a-note.v19.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER } from '../../../../src/ai/prompts/clean-up-a-note.v20.js';
 import type { DecisionHistoryEntry } from '../../../../src/domain/decision-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../../../../src/domain/text-corrections.js';
 
@@ -397,6 +397,33 @@ describe('Capture', () => {
    * (tests/unit/ai/note-texts.test.ts). Held here is that the rules every
    * account shares tell the model what that first line is.
    */
+  describe('the reading adds no action the note does not state, and takes words about saving the note as no part of the work', () => {
+    const empty = { panels: [], history: [], recentlyCaptured: [] };
+    const instructionsFor = (one: string) => buildCleanUpANote(empty, [], null, null).system.instructions.includes(one);
+
+    it('says so in the rules every account shares, beside the title rule ("Capture reading: a note that names a thing, like Categorie: Natuur, is retitled as a task", issue 1984)', () => {
+      const { instructions } = buildCleanUpANote(empty, [], null, null).system;
+
+      expect(instructions).toContain('never add an action the note does not state');
+      expect(instructions).toContain('"Categorie: Natuur" stays "Categorie: Natuur"');
+      expect(instructions).toContain('"bel jan morgen" is still "Jan bellen"');
+      expect(instructions).toContain('Words asking for the note itself to be saved');
+      expect(instructions).toContain('"zet in Cockpit"');
+      expect(instructions).toContain('leave them out of the title, the message and the next action');
+      expect(instructions).toContain('"maak een afspraak bij de tandarts") stays');
+    });
+
+    it('keeps both sentences out of what an account or a note changes', () => {
+      const withOwn = buildCleanUpANote({ panels: [{ id: 'p', name: 'Quiz' }], history: [], recentlyCaptured: ['x'] }, [], null, null);
+
+      for (const sentence of ['never add an action the note does not state', 'Words asking for the note itself to be saved']) {
+        expect(instructionsFor(sentence)).toBe(true);
+        expect(withOwn.system.stable).not.toContain(sentence);
+        expect(withOwn.system.recent).not.toContain(sentence);
+      }
+    });
+  });
+
   describe("the reading knows an email's first line is its subject", () => {
     it("says the subject is the sender's own name for the email, read with the text, in the rules every account shares", () => {
       const { instructions } = buildCleanUpANote({ panels: [], history: [], recentlyCaptured: [] }, [], null, null).system;

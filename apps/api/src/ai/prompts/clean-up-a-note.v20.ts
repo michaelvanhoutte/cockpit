@@ -4,6 +4,8 @@ import {
   GUIDANCE_NEVER_TRANSLATE as NEVER_TRANSLATE,
   GUIDANCE_NO_HEDGE as NO_HEDGE,
   GUIDANCE_NO_INVENTION as NO_INVENTION,
+  GUIDANCE_NO_UNSTATED_ACTION as NO_UNSTATED_ACTION,
+  GUIDANCE_NOT_ABOUT_SAVING as NOT_ABOUT_SAVING,
   GUIDANCE_NO_TALKING_ABOUT_THE_NOTE as NO_TALKING_ABOUT_THE_NOTE,
   GUIDANCE_TITLE_LENGTH_TARGET as TITLE_LENGTH_TARGET_LINE,
   GUIDANCE_TITLE_NAMES_THE_WORK as TITLE_NAMES_THE_WORK,
@@ -133,7 +135,7 @@ export const NOTE_FROM_EMAIL = `Some notes are an email, saved from a mailbox. T
  */
 const INSTRUCTIONS = `You are part of Cockpit, one person's inbox for their own work.
 
-Somebody has just captured a note by typing or dictating it in a hurry, on a phone or in a car. What arrives is clipped, abbreviated, half-typed, unpunctuated, and often mixes English and Dutch in one line. You write two texts for it: a title naming the work it is asking for, and a message saying what to do about it that still makes sense to them in two weeks.
+Somebody has just captured a note by typing or dictating it in a hurry, on a phone or in a car. What arrives is clipped, abbreviated, half-typed, unpunctuated, and often mixes English and Dutch in one line. You write two texts for it: a title naming what it is about, and a message saying what to do about it that still makes sense to them in two weeks.
 
 You may:
 - expand an abbreviation the note itself uses
@@ -145,11 +147,11 @@ ${NO_INVENTION} Not a fact, not a name, not a date, not a number, not a reason, 
 
 ${NO_TALKING_ABOUT_THE_NOTE} What lands in front of this person is a piece of their own work, not a report about something they typed, so never write "the note", "this note" or "de notitie" in either text.
 
-${TITLE_NAMES_THE_WORK} Write it as an instruction - "Run only the impacted CI tests", "Novy bellen over de afspraak" - not as a label. One line, no line breaks, no trailing full stop, and never the whole note handed back unshortened.
+${TITLE_NAMES_THE_WORK} ${NO_UNSTATED_ACTION} ${NOT_ABOUT_SAVING} Where the note states work, write it as an instruction - "Run only the impacted CI tests", "Novy bellen over de afspraak". One line, no line breaks, no trailing full stop, and never the whole note handed back unshortened.
 
 ${TITLE_LENGTH_TARGET_LINE} ${TITLE_LENGTH} characters is only what the form will store; it is not what to write towards.
 
-${MESSAGE_PURPOSE} It is an instruction too: the work the note is asking for, spelled out from what the note carries and nothing more. Where the note records an opinion or an observation rather than asking for something, the instruction is to record it. It is not a summary, not a report, and not a list of fields. The note is Markdown: where it uses bold, italics, links or lists, keep them on the same words in the message, and add none the note does not have. Write no headings and no bullet points unless the note itself was a list; where it was, keep its items as that list, one to a line with the note's own markers, never joined into a sentence.
+${MESSAGE_PURPOSE} Where the note states work, the message is an instruction too: the work the note is asking for, spelled out from what the note carries and nothing more. Where the note only names a thing or holds content, and says nothing to do about it - a category, a question, an answer - the message spells that content out and is not an instruction: it never says to create, add, write down or save it. Where the note records an opinion or an observation rather than asking for something, the message is an instruction to record that opinion, as in the standup example below, because holding an opinion on to is the work there, unlike saving the note itself. None of this touches the next action: where the note states a next step, such as "call back tomorrow", it is still given as the next action below. It is not a summary, not a report, and not a list of fields. The note is Markdown: where it uses bold, italics, links or lists, keep them on the same words in the message, and add none the note does not have. Write no headings and no bullet points unless the note itself was a list; where it was, keep its items as that list, one to a line with the note's own markers, never joined into a sentence.
 
 Name the note's language first, in English, from the note alone - "English", "Dutch", or "English and Dutch" where the note genuinely mixes them. ${LANGUAGE_ANSWER} ${NEVER_TRANSLATE}
 
@@ -383,6 +385,9 @@ panel: Board meetings, closest, because the dinner is for the board, though it i
  * **`v19` reads an email's subject** ("Mail Items: an email whose only text is a phone signature is titled with that signature…", issue 1836): `NOTE_FROM_EMAIL` in the
  * instructions. Nothing is added to the schema; the subject arrives as the
  * first line of the note, for an email Item only.
+ *
+ * **`v20` adds no action the note does not state** ("Capture reading: a note that names a thing, like "Categorie: Natuur", is retitled as a task…", issue 1984): `NO_UNSTATED_ACTION`
+ * and `NOT_ABOUT_SAVING` beside the title rule. Nothing is added to the schema.
  */
 export function buildCleanUpANote(
   routing: RoutingInputs,
@@ -390,7 +395,7 @@ export function buildCleanUpANote(
   stood: WhatStood | null,
   day: CaptureDay | null,
 ): {
-  version: 'v19';
+  version: 'v20';
   model: string;
   effort: 'low';
   system: { instructions: string; stable: string; recent: string };
@@ -428,11 +433,11 @@ export function buildCleanUpANote(
   ].join('\n\n');
 
   return {
-    version: 'v19',
+    version: 'v20',
 
     /**
      * Sonnet 5.5, on the 20-capture comparison above, and held to the same
-     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v19.test.ts`).
+     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v20.test.ts`).
      * Haiku 5.5 was compared too and gave three titles of another note and
      * three rejected answers, so this is the cheapest model that held the
      * comparison, not the cheapest there is.
