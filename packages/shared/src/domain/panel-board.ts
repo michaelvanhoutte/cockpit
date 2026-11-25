@@ -3,6 +3,7 @@ import { childrenOf } from './held-places.js';
 import type { Item } from './item.js';
 import { itemStatus } from './item.js';
 import type { Panel } from './panel.js';
+import { panelGathers } from './panel.js';
 import type { StageList } from './stages.js';
 import { endingPick, type StatusPick } from './status-steps.js';
 import { endingNamed } from './stage-choices.js';
@@ -82,7 +83,8 @@ export interface ClosedInput {
 }
 
 export interface BoardInput {
-  panel: Pick<Panel, 'id' | 'stageListId'>;
+  /** A Filter panel (its `kind`) has no stages of its own, whatever list it still names: it draws To do, In progress and Done. */
+  panel: Pick<Panel, 'id' | 'stageListId'> & Partial<Pick<Panel, 'kind'>>;
   /** The Workspace's live Panels, which name the Panel whose stage an Item is in when it is not this one's. */
   panels: readonly Pick<Panel, 'id' | 'name' | 'stageListId'>[];
   stageLists: readonly StageList[] | undefined;
@@ -101,7 +103,7 @@ export interface BoardInput {
 /** The columns of a board, in order, Unsupported only while it holds a card. */
 export function boardColumns(input: BoardInput): BoardColumn[] {
   const { panel, panels, stageLists, rows, finished, items, children, now, closed } = input;
-  const list = panel.stageListId ? stageLists?.find((one) => one.id === panel.stageListId) : undefined;
+  const list = panel.stageListId && !(panel.kind !== undefined && panelGathers({ kind: panel.kind })) ? stageLists?.find((one) => one.id === panel.stageListId) : undefined;
   const stages = (list?.stages ?? []).filter((stage) => !stage.deleted);
   const hasStages = stages.length > 0;
 

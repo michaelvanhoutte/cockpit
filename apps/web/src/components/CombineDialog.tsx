@@ -22,6 +22,8 @@ import { leavesOfAPick, wasBeforeLeaving, type PickedIn } from '../nesting';
 import { useUndo } from '../undo';
 import { cancelUnfold, unfoldWhenDrawn } from '../boardFocus';
 import { unfoldAll, unfoldedNow } from '../unfoldedParents';
+import { afterAsking } from '../stageQuestion';
+import { andTheirStages, lossesOf, stageLossLine } from '../stageLoss';
 import { ParentPicker, addAsChildren } from './AddAsChildOf';
 
 type Choice = 'merge' | 'new-parent' | 'existing-parent';
@@ -85,7 +87,16 @@ export default function CombineDialog({
   // Only one still open and not among the Items going in.
   const parent = pickedParent && byId.has(pickedParent.id) && !chosen.includes(byId.get(pickedParent.id)!) ? byId.get(pickedParent.id)! : null;
 
+  /** Combines what is chosen: first asking, where putting them inside a new parent clears a stage ("One flow per Item", issue 1993). */
   const combine = () => {
+    if (!data) return;
+    if (choice !== 'new-parent') return combineNow();
+    const title = combinedTitle(chosen);
+    const losses = lossesOf(data, chosen.map((item) => item.id), { kind: 'inside', parent: `“${title}”` });
+    afterAsking(stageLossLine(losses, { kind: 'inside', parent: `“${title}”` }), combineNow);
+  };
+
+  const combineNow = () => {
     if (!data) return;
     const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
     const childIds = chosen.map((item) => item.id);
@@ -168,14 +179,19 @@ export default function CombineDialog({
         ...(decides
           ? {}
           : {
-              undo: async () => {
-                await (await fetchedChunk(() => import('../puttingBack'))).putBackFromACombine(
-                  { workspaceId, send, latest },
-                  { ...was, target: parentId },
-                );
-                // Once each is back where it was, so none is in the Inbox when its card comes back.
-                if (cardsTakenOff.length > 0) await send({ name: 'put_cards_back', payload: { ...envelope(), cardIds: cardsTakenOff } });
-              },
+              undo: andTheirStages(
+                async () => {
+                  await (await fetchedChunk(() => import('../puttingBack'))).putBackFromACombine(
+                    { workspaceId, send, latest },
+                    { ...was, target: parentId },
+                  );
+                  // Once each is back where it was, so none is in the Inbox when its card comes back.
+                  if (cardsTakenOff.length > 0) await send({ name: 'put_cards_back', payload: { ...envelope(), cardIds: cardsTakenOff } });
+                },
+                send,
+                workspaceId,
+                lossesOf(data, childIds, { kind: 'inside', parent: `“${title}”` }),
+              ),
             }),
       });
     } else if (parent) {

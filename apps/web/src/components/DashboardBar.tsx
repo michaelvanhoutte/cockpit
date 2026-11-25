@@ -13,6 +13,7 @@ import { dashboardScope, pickAll, shownOn } from '../selection';
 import { filtersUsingDashboard, joinedBy } from '../filters';
 import { useSendCommand, whyNotDone as whyNot } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
+import { lossesOf, onDashboard, stageLossLine } from '../stageLoss';
 import { useDashboardFilter, useFilterBarOpen, useFilteredDashboardIds } from '../dashboardFilter';
 import { usePanelsCollapsed } from '../panelsCollapsed';
 import { useScreenWidth } from '../panels/useScreenWidth';
@@ -626,7 +627,12 @@ export function DashboardBar({
       {beingDeleted && (
         <DeleteQuestion
           open
-          question={deleteQuestion(beingDeleted.name, panelsGoingWithIt, filtersUsingDashboard(beingDeleted.id, data?.panels ?? [], dashboards))}
+          question={deleteQuestion(
+            beingDeleted.name,
+            panelsGoingWithIt,
+            filtersUsingDashboard(beingDeleted.id, data?.panels ?? [], dashboards),
+            stagesLostWith(data, beingDeleted.id),
+          )}
           confirmLabel={`Yes, delete ${beingDeleted.name}`}
           returnFocusTo={askedFrom.current}
           onCancel={() => setDeleting(null)}
@@ -1017,6 +1023,24 @@ function WhatItHolds({
   );
 }
 
+/** The question deleting asks: what goes with it, then the stages its Items lose, where any do. */
+function deleteQuestion(
+  name: string,
+  panels: number,
+  filters: readonly { filter: { name: string }; leftEmpty: boolean }[],
+  loses: string | null = null,
+): string {
+  const question = withFilters(name, panels, filters);
+  return loses ? `${question} ${loses}` : question;
+}
+
+/** The line naming the Items whose stage goes with the Dashboard's Panels ("One flow per Item", issue 1993), or null where none does. */
+function stagesLostWith(data: ReturnType<typeof useSnapshot>['data'], dashboardId: string): string | null {
+  if (!data) return null;
+  const { panelIds, itemIds } = onDashboard(data, dashboardId);
+  return stageLossLine(lossesOf(data, itemIds, { kind: 'panel-gone', panelIds }), { kind: 'panel-gone' });
+}
+
 /**
  * What deleting takes with it, in the words a person would use.
  *
@@ -1028,7 +1052,7 @@ function WhatItHolds({
  * from the same snapshot the tabs are drawn from, so a tab on screen always has
  * its panels in hand and there is nothing to wait for.
  */
-function deleteQuestion(
+function withFilters(
   name: string,
   panels: number,
   filters: readonly { filter: { name: string }; leftEmpty: boolean }[],

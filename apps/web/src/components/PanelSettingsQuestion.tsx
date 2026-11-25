@@ -15,6 +15,7 @@ import type { PanelStages, StageList } from '@cockpit/shared/stages';
 import { columnsThatFit } from '../panelColumns';
 import { PanelColourSection } from './PanelColour';
 import { PanelSortSection, sameSort, sortAtOpen, sortOfState, sortProblem } from './PanelSort';
+import { afterAsking } from '../stageQuestion';
 import { PanelStagesSection, stagesAtOpen, stagesChange, stagesProblem } from './PanelStages';
 import '../stagesDrawn';
 
@@ -56,7 +57,8 @@ const TAB_LABELS: Record<TabKey, string> = {
 function tabsOf(panel: Panel): TabKey[] {
   // A whiteboard, or a kind a later release made, has nothing here but its colour.
   if (!panelHoldsRows(panel)) return ['colour'];
-  return ['look', 'sort', 'colour', 'stages', ...(panelTakesItems(panel) ? (['inbox', 'notes'] as const) : [])];
+  // A Filter panel has no stages: it gathers Items that follow their own Panels' ("One flow per Item", issue 1993).
+  return ['look', 'sort', 'colour', ...(panelGathers(panel) ? [] : (['stages'] as const)), ...(panelTakesItems(panel) ? (['inbox', 'notes'] as const) : [])];
 }
 
 /** Which kind of Panel this is, said in a line under the title. */
@@ -98,6 +100,7 @@ function PanelSettingsQuestion({
   drawnWidth = null,
   panelsInWorkspace = [],
   stageLists = [],
+  stageLossLine,
 }: {
   panel: Panel;
   open: boolean;
@@ -110,6 +113,11 @@ function PanelSettingsQuestion({
   panelsInWorkspace?: readonly Panel[];
   /** The Workspace's stage lists. */
   stageLists?: readonly StageList[] | undefined;
+  /**
+   * What saving these stages would clear, as the line Save asks before it goes on ("One flow per Item", issue 1993); null where it clears none.
+   * Asked here rather than after, so *Cancel* keeps the form open.
+   */
+  stageLossLine?: ((stages: PanelStages) => string | null) | undefined;
 }) {
   // Every field, stages, sort and colour included, is compared with the Panel as
   // the form opened on it, not the Panel now, which the board keeps live: a
@@ -163,7 +171,7 @@ function PanelSettingsQuestion({
     if (colour !== colourOpened) changes.colour = colour;
     if (items && newSectionsAt !== newSectionsAtOpened) changes.newSectionsAt = newSectionsAt === 'top' ? 'top' : null;
     if (Object.keys(changes).length === 0) onCancel();
-    else onSave(changes);
+    else afterAsking((stagesNow && stageLossLine?.(stagesNow)) || null, () => onSave(changes));
   };
 
   const tabId = (tab: TabKey) => `${ids}-tab-${tab}`;

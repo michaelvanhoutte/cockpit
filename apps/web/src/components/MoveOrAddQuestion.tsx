@@ -31,9 +31,12 @@ export function MoveOrAddQuestion({
   busy = false,
   leaves,
   several,
+  loses,
 }: {
   /** How many rows were let go together, where it is a selection: one answer for all of them (issue 1217). */
   several?: number;
+  /** The stage the move clears, said in its line (*Offsite leaves Beslist on Quiz.*), where it clears one ("One flow per Item", issue 1993). */
+  loses?: string | null | undefined;
   /**
    * The Panel the row was dropped from, which moving it takes it off and adding it leaves - or, for a
    * selection carried across a Dashboard switch, the Dashboard it was picked on (issue 1218). Absent where that is not known.
@@ -70,6 +73,7 @@ export function MoveOrAddQuestion({
                 ? `Moving it takes it off ${leaves}; adding it leaves it there.`
                 : 'Adding it leaves it on the panels it is on now.'}
           </p>
+          {loses && <p className="pt-2 text-sm font-medium text-ink">{loses}</p>}
 
           {refusal && (
             <p role="alert" className="pt-3 text-sm text-over-ink">

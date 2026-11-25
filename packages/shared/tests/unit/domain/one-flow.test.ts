@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listHoldingStage, offeredListIdsOf, oneFlowClears, panelsAnAutomaticFilingKeeps, secondListRefusal, stageRefusal, type FlowPanel, type OneFlowFacts } from '../../../src/domain/one-flow.js';
+import { listHoldingStage, offeredListIdsOf, oneFlowClears, panelsAnAutomaticFilingKeeps, secondListRefusal, stageLosses, stageRefusal, type FlowPanel, type OneFlowFacts, type StageChange } from '../../../src/domain/one-flow.js';
 
 const facts = (over: Partial<OneFlowFacts>): OneFlowFacts => ({ stageId: 'beslist', stageListId: 'quiz-list', parents: [], offeredListIds: ['quiz-list'], ...over });
 
@@ -92,6 +92,66 @@ describe('Panels', () => {
       const answer = panelsAnAutomaticFilingKeeps([panel('Psycholoog', 'psy'), panel('Quiz', 'quiz')], [panel('Quiz', 'quiz')]);
       expect(answer.kept.map((one) => one.name)).toEqual(['Quiz']);
       expect(answer.skipped.map((one) => one.name)).toEqual(['Psycholoog']);
+    });
+  });
+
+  describe('a change that would clear an Item’s stage is found before it is sent', () => {
+    const lists = [
+      { id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }], endings: [] },
+      { id: 'doing-list', stages: [{ id: 'doing', name: 'Doing', deleted: false }], endings: [] },
+    ];
+    const panels: FlowPanel[] = [
+      { id: 'quiz', name: 'Quiz', kind: 'items', stageListId: 'quiz-list' },
+      { id: 'twin', name: 'Twin', kind: 'items', stageListId: 'quiz-list' },
+      { id: 'plain', name: 'Plain', kind: 'items', stageListId: null },
+      { id: 'other', name: 'Other', kind: 'items', stageListId: 'doing-list' },
+    ];
+    const staged: { id: string; title: string; stageId: string | null; startedAt: string | null; completedAt: string | null } = { id: 'offsite', title: 'Offsite', stageId: 'beslist', startedAt: '2026-11-22T10:00:00Z', completedAt: null };
+    const unstaged: typeof staged = { id: 'free', title: 'Free', stageId: null, startedAt: null, completedAt: null };
+    const base = { items: [staged, unstaged], filings: [{ itemId: 'offsite', panelId: 'quiz' }], panels, stageLists: lists, children: [] as { parentId: string; childId: string }[] };
+    const losing = (change: StageChange, over: Partial<typeof base> = {}, itemIds = ['offsite']) =>
+      stageLosses({ ...base, ...over, itemIds, change }).map((loss) => `${loss.label}:${loss.stage}:${loss.panel}`);
+
+    it.each<{ situation: string; change: StageChange; over?: Partial<typeof base>; loses: string[] }>([
+      { situation: 'put inside a parent', change: { kind: 'inside', parent: 'Natuur' }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'moved to a Panel without stages', change: { kind: 'filing', leaves: ['quiz'], arrives: ['plain'] }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'moved to the Inbox', change: { kind: 'filing', leaves: 'every' }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'moved to a Panel sharing its list', change: { kind: 'filing', leaves: ['quiz'], arrives: ['twin'] }, loses: [] },
+      { situation: 'taken off one of two Panels sharing its list', change: { kind: 'filing', leaves: ['quiz'] }, over: { filings: [{ itemId: 'offsite', panelId: 'quiz' }, { itemId: 'offsite', panelId: 'twin' }] }, loses: [] },
+      { situation: 'taken off its last Panel of the list', change: { kind: 'filing', leaves: ['quiz'] }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'its Panel deleted', change: { kind: 'panel-gone', panelIds: ['quiz'] }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'a Panel it is on that has other Panels of the list deleted', change: { kind: 'panel-gone', panelIds: ['twin'] }, loses: [] },
+      { situation: 'every Panel of its list deleted together, as a Dashboard goes', change: { kind: 'panel-gone', panelIds: ['quiz', 'twin'] }, over: { filings: [{ itemId: 'offsite', panelId: 'quiz' }, { itemId: 'offsite', panelId: 'twin' }] }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'its Panel switched to another list', change: { kind: 'panel-stages', panelId: 'quiz', stageListId: 'doing-list' }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'its Panel switched to no stages', change: { kind: 'panel-stages', panelId: 'quiz', stageListId: null }, loses: ['Offsite:Beslist:Quiz'] },
+      { situation: 'its Panel kept on the same list', change: { kind: 'panel-stages', panelId: 'quiz', stageListId: 'quiz-list' }, loses: [] },
+      { situation: 'a Panel it is not on switched', change: { kind: 'panel-stages', panelId: 'other', stageListId: null }, loses: [] },
+    ])('$situation', ({ change, over, loses }) => {
+      expect(losing(change, over)).toEqual(loses);
+    });
+
+    it('asks nothing of an Item with no stage', () => {
+      expect(losing({ kind: 'inside', parent: 'Natuur' }, {}, ['free'])).toEqual([]);
+    });
+
+    it('asks nothing of a finished Item, whose stage is only where it left from', () => {
+      expect(losing({ kind: 'inside', parent: 'Natuur' }, { items: [{ ...staged, completedAt: '2026-11-23T10:00:00Z' }] })).toEqual([]);
+    });
+
+    it('asks nothing of an Item already inside a parent', () => {
+      expect(losing({ kind: 'inside', parent: 'Natuur' }, { children: [{ parentId: 'x', childId: 'offsite' }] })).toEqual([]);
+    });
+
+    it('names every Item that loses one, once, in the order given', () => {
+      const second = { id: 'plan', title: 'Plan', stageId: 'doing', startedAt: '2026-11-22T10:00:00Z', completedAt: null };
+      const answer = stageLosses({
+        ...base,
+        items: [staged, second, unstaged],
+        filings: [...base.filings, { itemId: 'plan', panelId: 'other' }],
+        itemIds: ['plan', 'offsite', 'free', 'plan'],
+        change: { kind: 'inside', parent: 'Natuur' },
+      });
+      expect(answer.map((loss) => loss.label)).toEqual(['Plan', 'Offsite']);
     });
   });
 });

@@ -1715,8 +1715,10 @@ function TheForm({
     if (commit) void commitFields(['status']);
   };
   /** The stages its Status offers, from the Panels it is filed on, and the name of the one it is at (issue 1895). */
-  const stageChoices = stageChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
-  const stageName = stageNamed(draft?.stage, data?.stageLists);
+  // An Item inside another has its own status and no stage ("One flow per Item", issue 1993).
+  const insideAnother = (data?.children ?? []).some((row) => row.childId === itemId);
+  const stageChoices = insideAnother ? [] : stageChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
+  const stageName = insideAnother ? null : stageNamed(draft?.stage, data?.stageLists);
   /** The attachments as chips, on the Attachments tab, above its + Add. */
   const attachmentChips =
     anyFiles ? (

@@ -68,6 +68,7 @@ import { SectionBand } from './SectionBand';
 import { dashboardTabAt } from '../panels/dashboardDrop';
 import type { TabRect } from '../panels/dashboardDrop';
 import { DeleteQuestion } from './DeleteQuestion';
+import { lossesOf, stageListAfterSaving, stageLossLine } from '../stageLoss';
 import type { PanelSettingsChanges } from './PanelSettingsQuestion';
 import type { StageList } from '@cockpit/shared/stages';
 import { anchored } from '../panels/anchoring';
@@ -446,6 +447,9 @@ export function PanelBoard({
   const beingMoved = panels.find((panel) => panel.id === movingPanel);
   const beingFiltered = panels.find((panel) => panel.id === filtering);
   const beingSet = panels.find((panel) => panel.id === settling);
+  /** What the rule reads of the Workspace, to say which stages a change to a Panel would clear ("One flow per Item", issue 1993). */
+  const held = { items, filings, panels: panelsInWorkspace, children: childRows, stageLists };
+  const filedItemIds = (panelId: string) => filings.filter((filing) => filing.panelId === panelId).map((filing) => filing.itemId);
 
   /**
    * The day it is where this person is looking, read once for the whole board
@@ -1681,6 +1685,12 @@ export function PanelBoard({
               drawnWidth={settlingWidth}
               panelsInWorkspace={panelsInWorkspace}
               stageLists={stageLists}
+              stageLossLine={(stages) =>
+                stageLossLine(
+                  lossesOf(held, filedItemIds(beingSet.id), { kind: 'panel-stages', panelId: beingSet.id, stageListId: stageListAfterSaving(stages, panelsInWorkspace) }),
+                  { kind: 'panel-stages', panel: beingSet.name },
+                )
+              }
             />
           </Suspense>
         </WhateverTheQuestionDoes>
@@ -1693,7 +1703,11 @@ export function PanelBoard({
           // (the Deleting rule - "naming what is going and what goes with
           // it"; "Filter a Filter panel by panel, and name the Filters a
           // panel's deletion affects", issue 465).
-          question={deletePanelQuestion(beingDeleted, panelsInWorkspace)}
+          question={deletePanelQuestion(
+            beingDeleted,
+            panelsInWorkspace,
+            stageLossLine(lossesOf(held, filedItemIds(beingDeleted.id), { kind: 'panel-gone', panelIds: [beingDeleted.id] }), { kind: 'panel-gone' }),
+          )}
           confirmLabel={`Yes, delete ${beingDeleted.name}`}
           returnFocusTo={askedFrom.current}
           onCancel={() => {
@@ -1736,12 +1750,14 @@ export function PanelBoard({
  * still holding another live Panel goes on working, and one left with none is
  * about to go quiet, which is the one distinction that matters here.
  */
-function deletePanelQuestion(panel: Panel, panelsInWorkspace: readonly Panel[]): string {
+function deletePanelQuestion(panel: Panel, panelsInWorkspace: readonly Panel[], loses: string | null): string {
   const goesWith = panelIsAWhiteboard(panel)
     ? 'Its cards, boxes and lines go too, and it goes from every layout of this dashboard.'
     : 'It goes from every layout of this dashboard.';
   const affected = filtersUsingPanel(panel.id, panelsInWorkspace);
-  if (affected.length === 0) return `Delete ${panel.name}? ${goesWith}`;
+  // The Items that lose their stage with it, said last ("One flow per Item", issue 1993).
+  const stagesGo = loses ? ` ${loses}` : '';
+  if (affected.length === 0) return `Delete ${panel.name}? ${goesWith}${stagesGo}`;
   const uses = affected.length === 1 ? 'uses' : 'use';
   const names = joinedBy(
     affected.map((one) => one.filter.name),
@@ -1750,7 +1766,7 @@ function deletePanelQuestion(panel: Panel, panelsInWorkspace: readonly Panel[]):
   const emptied = affected.filter((one) => one.leftEmpty).map((one) => one.filter.name);
   const emptyClause =
     emptied.length > 0 ? ` ${joinedBy(emptied, 'and')} will then show nothing.` : '';
-  return `Delete ${panel.name}? ${goesWith} ${names} ${uses} it as a Panel condition.${emptyClause}`;
+  return `Delete ${panel.name}? ${goesWith} ${names} ${uses} it as a Panel condition.${emptyClause}${stagesGo}`;
 }
 
 /**
