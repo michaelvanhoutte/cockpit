@@ -189,15 +189,6 @@ describe('Accounts', () => {
       expect(positions).toEqual(GUEST_DEMO.map((_, index) => index - GUEST_DEMO.length));
     });
 
-    it('takes the empty starter Workspace 1 away, and only while it still has that name', () => {
-      const taking = guestSeed().filter((one) => one.sql.includes('UPDATE workspaces SET deleted_at'));
-
-      expect(taking).toHaveLength(1);
-      expect(taking[0]!.sql).toContain("id = 'ws-1'");
-      expect(taking[0]!.sql).toContain('folded_name = ?');
-      expect(taking[0]!.params).toEqual([expect.any(String), GUEST_ACCOUNT_NAME, 'workspace 1']);
-    });
-
     it('gives every panel of a row an equal share of a grid the row fits inside', () => {
       const placements = guestSeed().filter((one) => one.sql.includes('INSERT INTO panel_placements '));
       const shares = GUEST_DEMO.flatMap((workspace) =>

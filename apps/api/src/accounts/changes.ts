@@ -7238,8 +7238,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
   const statements: Statement[] = [];
   // The starter *Workspace 1* `0015-first-workspace` gave the account is gone: the demonstration is two Workspaces
   // ("Guest demo: 94 Items over three Workspaces land on a list of errands: cut to 40 over two and land on the cutover
-  // storyline", issue 1974). Tombstoned the way `delete_workspace` does it, and only while it is still the empty
-  // starter by name, so a Workspace a guest made and renamed to something else is never taken.
+  // storyline", issue 1974). Tombstoned the way `delete_workspace` does it. Guarded by its id and name only: the
+  // reset rebuilds the store before this runs, so nothing a guest made can be in it yet.
   statements.push({
     sql: `UPDATE workspaces SET deleted_at = ? WHERE id = '${FIRST_WORKSPACE_ID}' AND tenant_id = ? AND folded_name = ? AND deleted_at IS NULL`,
     params: [at, accountId, foldName(FIRST_WORKSPACE_NAME)],
