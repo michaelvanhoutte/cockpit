@@ -8,6 +8,7 @@ import {
   type Workspace,
   type WorkspaceSnapshot,
   filingsThatFile,
+  additionsOf,
 } from '@cockpit/shared';
 import { FileOnLine, type FiledOn } from './FileOnLine';
 import { announce, offerCapture, takeKeptCapture } from '../keptCapture';
@@ -22,7 +23,7 @@ import { browserStore, workspaceToCaptureFrom } from '../lastVisited';
 import { useCapture } from '../capture';
 import { stateOf, whatGoesBack, type OutboxEntry } from '../captureOutbox';
 import { fileOf, useOutbox, type KeepingStep, useWaitingCaptures } from '../captureOutboxSender';
-import { useWorkspaceHolding } from '../api/useWorkspaceHolding';
+import { useHeldCopy, useWorkspaceHolding } from '../api/useWorkspaceHolding';
 import { useDockedItem, useOpenItem } from '../itemForm';
 import { possibleDuplicatesOf, whenCaptured } from '../duplicates';
 import type { Arrived } from '../shares';
@@ -303,9 +304,30 @@ export function CaptureNote({
   // outbox or before the read that brings it has landed (issue 1639).
   const held = useWorkspaceHolding(last?.id, last?.workspaceId);
   const opensItem = last !== null && held !== undefined && !waiting.some((entry) => entry.id === last.id);
+  // The Item as the tab holds it, for the Adding to panel: read from the held copy only, never fetched.
+  const heldCopy = useHeldCopy(held);
+  const heldItem = heldCopy?.items.find((item) => item.id === last?.id);
+  const heldAdditions = last ? additionsOf(heldCopy?.additions, last.id) : [];
+  const [showAll, setShowAll] = useState(false);
+  // Show all is for this round of adding: the next opens capped again.
+  useEffect(() => {
+    if (!adding) setShowAll(false);
+  }, [adding]);
+  /**
+   * The panel opens above the box, which pushes the button that sends, and Stop
+   * adding beside it, down by its height; where that leaves them below what the
+   * window or page shows, they are scrolled just into view, so the way to send
+   * and the way out are never out of sight.
+   */
+  const sendRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (adding) sendRow.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [adding]);
   const said = !last
     ? ''
-    : last.added
+    : adding
+      ? `Adding to “${plainWords(last.message)}”`
+      : last.added
       ? `Added to “${plainWords(last.message)}”`
       : `Captured “${plainWords(last.message)}” → ${last.filed.length > 0 ? last.filed.map((one) => one.name).join(', ') : 'Inbox'}`;
   const repeats =
@@ -876,7 +898,7 @@ export function CaptureNote({
       const keptAt = new Date().toISOString();
       setLast((was) =>
         was?.id === target.id
-          ? { ...was, added: true, additions: [...(was.additions ?? []), { text: trimmed, at: keptAt }] }
+          ? { ...was, added: true, additions: [...(was.additions ?? []), { id: additionId, text: trimmed, at: keptAt }] }
           : was,
       );
       setAdding(false);
@@ -1077,21 +1099,36 @@ export function CaptureNote({
               if (window.getSelection()?.toString()) return;
               theNote()?.focus();
             }}
-            className="m-2.5 mb-0 flex max-h-28 shrink-0 flex-col gap-1.5 overflow-y-auto rounded-md bg-shade/5 px-3 py-2.5 text-sm text-ink-soft"
+            className={`m-2.5 mb-0 flex shrink-0 flex-col gap-1.5 overflow-y-auto rounded-md bg-shade/5 px-3 py-2.5 text-sm text-ink-soft ${
+              // A quarter at a desk, where the Capture window's box is already tall and the send button has to stay in view.
+              showAll ? '' : 'max-h-[40vh] sm:max-h-[25vh]'
+            }`}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold tracking-[0.08em] text-ink-faint uppercase">Adding to</span>
-              <button
-                type="button"
-                aria-label="Stop adding to this Item"
-                onClick={() => setAdding(false)}
-                className="rounded px-1 text-sm text-ink-faint hover:text-ink"
-              >
-                ✕
-              </button>
+              <span className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAll((was) => !was)}
+                  className="rounded px-1.5 text-xs text-ink-faint hover:text-ink"
+                >
+                  {showAll ? 'Show less' : 'Show all'}
+                </button>
+              </span>
             </div>
+            {heldItem?.title && heldItem.title !== last.message && <p className="font-semibold break-words text-ink">{heldItem.title}</p>}
+            {heldItem?.description && heldItem.description !== last.message && (
+              <p className="whitespace-pre-wrap break-words">{heldItem.description}</p>
+            )}
+            {heldItem && (heldItem.title !== last.message || (heldItem.description ?? last.message) !== last.message) && (
+              <span className="text-[11px] font-semibold tracking-[0.08em] text-ink-faint uppercase">Captured</span>
+            )}
             <p className="whitespace-pre-wrap break-words">{last.message}</p>
-            {(last.additions ?? []).map((one, at) => (
+            {/* The tab's copy where it has caught up, then any kept here it does not hold yet. */}
+            {[
+              ...heldAdditions.map((one) => ({ text: one.message, at: one.createdAt })),
+              ...(last.additions ?? []).filter((mine) => !heldAdditions.some((one) => one.id === mine.id)),
+            ].map((one, at) => (
               <p key={at} className="whitespace-pre-wrap break-words">
                 <span className="text-[11px] text-ink-faint">Added {addedLabel(one.at, last.capturedAt)} · </span>
                 {one.text}
@@ -1323,13 +1360,13 @@ export function CaptureNote({
       {/* Directly under the note on a phone, so it stays above the on-screen
           keyboard and the browser's toolbars; below the Where row, beside the
           note's own hint, at a desk. */}
-      <div className="order-2 mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2 sm:order-none sm:mt-[22px]">
+      <div ref={sendRow} className="order-2 mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2 sm:order-none sm:mt-[22px]">
         <button
           type="submit"
           disabled={busy}
           className="milled min-h-13 w-full rounded-md bg-accent text-[17px] font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50 sm:min-h-0 sm:w-auto sm:flex-none sm:rounded-md sm:px-[22px] sm:py-[11px] sm:text-[15px]"
         >
-          Capture
+          {adding && last ? 'Add to this Item' : 'Capture'}
         </button>
         {last ? (
           <div className="flex min-w-0 max-w-full flex-col gap-1">
@@ -1361,7 +1398,7 @@ export function CaptureNote({
               )}
               {/* Undo of an addition takes back the addition alone, which a
                   later change brings; until then the line offers none. */}
-              {!last.added && (
+              {!last.added && !adding && (
                 <button
                   type="button"
                   disabled={undoing}
@@ -1374,19 +1411,25 @@ export function CaptureNote({
               {/* Here rather than in the strip, so it is never easier to reach
                   than a capture of its own (issue 1638). Lit while the next
                   capture is to go on this Item. */}
-              <button
-                type="button"
-                aria-pressed={adding}
-                disabled={undoing}
-                onClick={() => setAdding((was) => !was)}
-                className={`shrink-0 rounded-md border px-2 py-0.5 text-sm disabled:opacity-50 ${
-                  adding
-                    ? 'border-accent bg-accent-tint text-accent-deep'
-                    : 'border-shade/10 text-ink-soft hover:border-accent hover:bg-accent-tint hover:text-accent-deep'
-                }`}
-              >
-                Add to this
-              </button>
+              {/* While adding, the way out sits right under the button that sends. */}
+              {adding ? (
+                <button
+                  type="button"
+                  onClick={() => setAdding(false)}
+                  className="shrink-0 rounded-md border border-shade/20 px-2.5 py-1 text-sm font-medium text-ink hover:border-accent hover:bg-accent-tint"
+                >
+                  Stop adding · new Item
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={undoing}
+                  onClick={() => setAdding(true)}
+                  className="shrink-0 rounded-md border border-shade/10 px-2 py-0.5 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
+                >
+                  Add to this
+                </button>
+              )}
             </p>
           </div>
         ) : (
@@ -1657,7 +1700,7 @@ interface Captured {
    * (issue 1799): what the *Adding to* panel lists under the note. Empty for a
    * new capture, and gone with the line.
    */
-  additions?: { text: string; at: string }[];
+  additions?: { id: string; text: string; at: string }[];
   /** When it was kept, so an addition on another day is headed with its date, as Details heads it. */
   capturedAt: string;
 }

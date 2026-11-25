@@ -196,7 +196,7 @@ test.describe('Capture', () => {
       await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
       await expect(capturedLine(page, thought)).toBeVisible();
 
-      const addToThis = page.getByRole('button', { name: 'Add to this' });
+      const addToThis = page.getByRole('button', { name: 'Add to this', exact: true });
       // The window scrolls its own contents once they outgrow a short screen, and
       // they do where earlier walks left a second Workspace (its *Where* row
       // adds a line): reached by that scroll is reached, so scroll to the foot first.
@@ -205,27 +205,36 @@ test.describe('Capture', () => {
       await expect(capturedLine(page, thought).getByRole('button', { name: 'Undo' })).toBeInViewport();
       await expectNoSidewaysScroll(page);
       await press(addToThis, isMobile);
-      const added = uniqueTitle(`about the boiler ${'and the radiators upstairs '.repeat(15)}`.trim());
+      const added = uniqueTitle(`about the boiler ${'and the radiators upstairs '.repeat(60)}`.trim());
       await captureBox(page).fill(added);
       const landed = page.waitForResponse((response) => response.url().endsWith('/v1/commands/append_to_item'));
-      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
+      // While adding, the big button is the one way to send (issue 1983).
+      await expect(page.getByRole('button', { name: 'Capture', exact: true })).toHaveCount(0);
+      await press(page.getByRole('button', { name: 'Add to this Item', exact: true }), isMobile);
       await expect(page.getByText(`Added to “${thought}”`)).toBeVisible();
       expect((await landed).status()).toBe(200);
+      await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeVisible();
 
-      // Lit again, the Adding to panel holds the note and the long addition
-      // (issue 1799). Only a real layout shows it capped and scrolling within
-      // itself, with the box and Capture still in view; its content is
-      // CaptureNote.test.tsx's.
+      // Adding again, the Adding to panel holds the note and the long addition
+      // (issues 1799 and 1983). Only a real layout shows it capped at 40% of the
+      // screen and scrolling within itself, with the box and the send button
+      // still in view; its content is CaptureNote.test.tsx's.
       await press(addToThis, isMobile);
       const panel = page.getByRole('group', { name: 'Adding to' });
       await expect(panel).toBeVisible();
       const { client, scroll } = await panel.evaluate((node) => ({ client: node.clientHeight, scroll: node.scrollHeight }));
-      expect(client).toBeLessThanOrEqual(130);
+      const screenHeight = page.viewportSize()!.height;
+      expect(client).toBeLessThanOrEqual(screenHeight * (isMobile ? 0.4 : 0.25) + 1);
       expect(scroll).toBeGreaterThan(client);
+      await expect(panel.getByText(thought, { exact: true })).toBeVisible();
+      // Capped lower at a desk, so the box and the send button stay in view there too.
+      await expect(page.getByRole('button', { name: 'Add to this Item', exact: true })).toBeInViewport();
+      await expect(page.getByRole('button', { name: 'Stop adding · new Item' })).toBeInViewport();
       await expect(captureBox(page)).toBeInViewport();
-      await expect(page.getByRole('button', { name: 'Capture' })).toBeInViewport();
       await expectNoSidewaysScroll(page);
-      await press(page.getByRole('button', { name: 'Stop adding to this Item' }), isMobile);
+      await press(panel.getByRole('button', { name: 'Show all' }), isMobile);
+      await expect(panel.getByRole('button', { name: 'Show less' })).toBeVisible();
+      await press(page.getByRole('button', { name: 'Stop adding · new Item' }), isMobile);
       await expect(panel).toHaveCount(0);
       await closeCapture(page, isMobile);
 

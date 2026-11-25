@@ -1213,7 +1213,7 @@ describe('Capture', () => {
       await waitFor(() => expect(lineButton()).not.toBeNull());
       await user.click(addToThis());
       await user.type(box(), 'about the boiler');
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
 
       const line = await screen.findByRole('button', { name: 'Added to “Ring the plumber”' });
       await user.click(line);
@@ -1280,8 +1280,6 @@ describe('Capture', () => {
 
       await captureFirst(user, 'Ring the plumber');
 
-      expect(addToThis()).toBeVisible();
-      expect(addToThis()).toHaveAttribute('aria-pressed', 'false');
       expect(undoButton()).toBeVisible();
     });
 
@@ -1291,17 +1289,18 @@ describe('Capture', () => {
       const itemId = (await captured()).payload.itemId;
 
       await user.click(addToThis());
-      expect(addToThis()).toHaveAttribute('aria-pressed', 'true');
+      expect(chip('Add to this Item')).toBeVisible();
       await user.type(box(), 'about the boiler');
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
 
       await waitFor(() => expect(additionsSent()).toHaveLength(1));
       expect(additionsSent()[0]).toMatchObject({ itemId, message: 'about the boiler' });
       expect(capturedCalls()).toHaveLength(1);
       await waitFor(() => expect(box()).toHaveValue(''));
       expect(screen.getByText('Added to “Ring the plumber”')).toBeVisible();
-      // One addition per press: pressed again for the one after.
-      expect(addToThis()).toHaveAttribute('aria-pressed', 'false');
+      // One addition per press: Add to this again for the one after.
+      expect(addToThis()).toBeVisible();
+      expect(chip('Capture')).toBeVisible();
     });
 
     it('can be pressed again for the one after, onto the same Item', async () => {
@@ -1311,7 +1310,7 @@ describe('Capture', () => {
       for (const note of ['about the boiler', 'and the tap']) {
         await user.click(addToThis());
         await user.type(box(), note);
-        await user.click(chip('Capture'));
+        await user.click(chip('Add to this Item'));
         await waitFor(() => expect(box()).toHaveValue(''));
       }
 
@@ -1333,7 +1332,7 @@ describe('Capture', () => {
       fireEvent.drop(box(), carrying(aPhoto()));
       await screen.findByText('photo.png');
       await user.type(box(), 'about the boiler');
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
 
       await waitFor(() => expect(additionsSent()).toHaveLength(1));
       expect(additionsSent()[0]).toMatchObject({ priority: 'high' });
@@ -1346,11 +1345,11 @@ describe('Capture', () => {
       await captureFirst(user, 'Ring the plumber');
 
       await user.click(addToThis());
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
       await settled();
 
       expect(additionsSent()).toEqual([]);
-      expect(addToThis()).toHaveAttribute('aria-pressed', 'true');
+      expect(chip('Stop adding · new Item')).toBeVisible();
     });
 
     it('is gone once the window is opened again', async () => {
@@ -1371,7 +1370,7 @@ describe('Capture', () => {
 
       await user.click(addToThis());
       await user.type(box(), 'about the boiler');
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
 
       expect(await screen.findByText('1 waiting to send')).toBeVisible();
     });
@@ -1385,7 +1384,7 @@ describe('Capture', () => {
       await captureFirst(user, 'Ring the plumber');
       await user.click(addToThis());
       await user.type(box(), 'about the boiler');
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
 
       expect(await screen.findByText('1 not sent')).toBeVisible();
       expect(screen.getByText(because)).toBeVisible();
@@ -1406,7 +1405,7 @@ describe('Capture', () => {
       fireEvent.drop(box(), carrying(aPhoto()));
       await screen.findByText('photo.png');
       await user.type(box(), 'about the boiler');
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
 
       expect(await screen.findByText('1 not sent')).toBeVisible();
       await user.click(screen.getByRole('button', { name: 'Put back' }));
@@ -1424,7 +1423,7 @@ describe('Capture', () => {
 
       await user.click(addToThis());
       await user.type(box(), 'about the boiler');
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
 
       expect(await screen.findByRole('alert')).toHaveTextContent("You're working offline");
       expect(box()).toHaveValue('about the boiler');
@@ -1447,9 +1446,9 @@ describe('Capture', () => {
     async function addOne(user: Awaited<ReturnType<typeof thePage>>, note: string) {
       await user.click(addToThis());
       await user.type(box(), note);
-      await user.click(chip('Capture'));
+      await user.click(chip('Add to this Item'));
       await waitFor(() => expect(box()).toHaveValue(''));
-      await waitFor(() => expect(addToThis()).toHaveAttribute('aria-pressed', 'false'));
+      await waitFor(() => expect(chip('Capture')).toBeVisible());
     }
 
     describe('it lists the captured note and each addition made from this window, oldest first', () => {
@@ -1523,7 +1522,7 @@ describe('Capture', () => {
         expect(panel()).toBeNull();
 
         await user.click(addToThis());
-        await user.click(addToThis());
+        await user.click(chip('Stop adding · new Item'));
 
         expect(panel()).toBeNull();
       });
@@ -1543,42 +1542,31 @@ describe('Capture', () => {
       });
     });
 
-    describe('it goes whenever adding ends, and ✕ ends it as pressing the lit button again does', () => {
+    describe('it goes whenever adding ends, and Stop adding ends it with nothing sent', () => {
       it('goes once the addition is kept, and the line reads Added to', async () => {
         const user = await thePage();
         await captureFirst(user, 'Call the plumber about the leak');
         await user.click(addToThis());
         await user.type(box(), 'about the boiler');
-        await user.click(chip('Capture'));
+        await user.click(chip('Add to this Item'));
 
         await waitFor(() => expect(panel()).toBeNull());
         expect(screen.getByText('Added to “Call the plumber about the leak”')).toBeVisible();
-        expect(addToThis()).toHaveAttribute('aria-pressed', 'false');
+        expect(addToThis()).toBeVisible();
       });
 
-      it('goes with ✕, unlights the button, and the next capture makes a new Item', async () => {
+      it('goes with Stop adding, offers Add to this again, and the next capture makes a new Item', async () => {
         const user = await thePage();
         await captureFirst(user, 'Call the plumber about the leak');
         await user.click(addToThis());
 
-        await user.click(screen.getByRole('button', { name: 'Stop adding to this Item' }));
+        await user.click(chip('Stop adding · new Item'));
 
         expect(panel()).toBeNull();
-        expect(addToThis()).toHaveAttribute('aria-pressed', 'false');
+        expect(addToThis()).toBeVisible();
         await user.type(box(), 'A different thing');
         await user.click(chip('Capture'));
         await waitFor(() => expect(capturedCalls()).toHaveLength(2));
-      });
-
-      it('goes with the lit button pressed again, as with ✕', async () => {
-        const user = await thePage();
-        await captureFirst(user, 'Call the plumber about the leak');
-        await user.click(addToThis());
-
-        await user.click(addToThis());
-
-        expect(panel()).toBeNull();
-        expect(addToThis()).toHaveAttribute('aria-pressed', 'false');
       });
 
       it('goes with the line when the Item is gone and the addition is put back', async () => {
@@ -1591,7 +1579,7 @@ describe('Capture', () => {
         await captureFirst(user, 'Call the plumber about the leak');
         await user.click(addToThis());
         await user.type(box(), 'about the boiler');
-        await user.click(chip('Capture'));
+        await user.click(chip('Add to this Item'));
         expect(await screen.findByText('1 not sent')).toBeVisible();
         await user.click(addToThis());
         expect(panel()).not.toBeNull();
@@ -1600,6 +1588,294 @@ describe('Capture', () => {
 
         await waitFor(() => expect(panel()).toBeNull());
         expect(screen.queryByRole('button', { name: 'Add to this' })).toBeNull();
+      });
+    });
+  });
+
+  /**
+   * "Capture: make Add to this readable and its way out plain" (issue 1983).
+   * The button, the line and the panel are the form's own memory plus the copy
+   * of the Workspace this tab already holds, so nothing here is read from the
+   * server; the walk is tests/e2e/capture.test.ts.
+   */
+  describe('while adding, one button sends, one button stops, and the panel shows the Item as the tab holds it', () => {
+    const panel = () => screen.queryByRole('group', { name: 'Adding to' });
+    const addToThis = () => screen.getByRole('button', { name: 'Add to this' });
+    const stopAdding = () => screen.queryByRole('button', { name: 'Stop adding · new Item' });
+    const additionsSent = () => vi.mocked(sendCommand).mock.calls.filter(([name]) => name === 'append_to_item');
+    async function captureFirst(user: Awaited<ReturnType<typeof thePage>>, note: string) {
+      await user.type(box(), note);
+      await user.click(chip('Capture'));
+      await waitFor(() => expect(captureLine()).toHaveTextContent(note));
+      await settled();
+    }
+    async function addOne(user: Awaited<ReturnType<typeof thePage>>, note: string) {
+      await user.click(addToThis());
+      await user.type(box(), note);
+      await user.click(chip('Add to this Item'));
+      await waitFor(() => expect(box()).toHaveValue(''));
+    }
+    /** The tab's copy of the Workspace holding the Item just captured, as the read after the landing leaves it. */
+    const heldCopyHolds = (
+      user: Awaited<ReturnType<typeof thePage>>,
+      item: { title: string; description?: string | null },
+      additions: { id: string; message: string; createdAt: string }[] = [],
+    ) => {
+      const itemId = capturedCalls()[0]!.payload.itemId as string;
+      user.client.setQueryData(['snapshot', 'ws-home'], {
+        ...HOME_SNAPSHOT,
+        items: [{ id: itemId, nextAction: null, completedAt: null, createdAt: new Date().toISOString(), description: null, ...item }],
+        additions: additions.map((one) => ({ ...one, tenantId: 't', itemId })),
+      });
+      return itemId;
+    };
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+
+    describe('R1: the line and the button', () => {
+      it('reads Add to this Item and Adding to, with Stop adding, and offers neither Add to this nor Undo', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+
+        await user.click(addToThis());
+
+        expect(chip('Add to this Item')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Capture' })).toBeNull();
+        expect(screen.getByText('Adding to “Book the car service”')).toBeVisible();
+        expect(stopAdding()).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Add to this' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+      });
+
+      it('reads Capture and Captured, with Undo and Add to this, until Add to this is pressed', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+
+        expect(chip('Capture')).toBeVisible();
+        expect(captureLine()).toHaveTextContent('Captured “Book the car service”');
+        expect(undoButton()).toBeVisible();
+        expect(addToThis()).toBeVisible();
+        expect(stopAdding()).toBeNull();
+      });
+
+      it('holds Show all in the panel corner and no ✕', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await user.click(addToThis());
+
+        expect(within(panel()!).getByRole('button', { name: 'Show all' })).toBeVisible();
+        expect(within(panel()!).queryByText('✕')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Stop adding to this Item' })).toBeNull();
+      });
+    });
+
+    describe('R2: adding ends with each addition and starts again in one press', () => {
+      it('goes back to Capture, Added to and Add to this without Undo or the panel, once an addition is sent', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'Ask about the tyres');
+
+        await waitFor(() => expect(panel()).toBeNull());
+        expect(chip('Capture')).toBeVisible();
+        expect(screen.getByText('Added to “Book the car service”')).toBeVisible();
+        expect(addToThis()).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+      });
+
+      it('makes a new Item of the next note, which names it', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'Ask about the tyres');
+
+        await user.type(box(), 'Order paper');
+        await user.click(chip('Capture'));
+
+        await waitFor(() => expect(capturedCalls()).toHaveLength(2));
+        expect(captureLine()).toHaveTextContent('Captured “Order paper”');
+      });
+
+      it('lists the note and the addition when Add to this is pressed after an addition', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'Ask about the tyres');
+
+        await user.click(addToThis());
+
+        expect(panel()).toHaveTextContent('Book the car service');
+        expect(panel()).toHaveTextContent('Ask about the tyres');
+      });
+
+      it('leaves the text in the box and sends nothing when Stop adding is pressed', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await user.click(addToThis());
+        await user.type(box(), 'half a thought');
+
+        await user.click(stopAdding()!);
+        await settled();
+
+        expect(box()).toHaveValue('half a thought');
+        expect(chip('Capture')).toBeVisible();
+        expect(panel()).toBeNull();
+        expect(additionsSent()).toEqual([]);
+        expect(capturedCalls()).toHaveLength(1);
+      });
+
+      it('sends an addition with Ctrl+Enter as the big button does', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await user.click(addToThis());
+        await user.type(box(), 'Ask about the tyres{Control>}{Enter}{/Control}');
+
+        await waitFor(() => expect(additionsSent()).toHaveLength(1));
+        await waitFor(() => expect(screen.getByText('Added to “Book the car service”')).toBeVisible());
+        expect(panel()).toBeNull();
+      });
+    });
+
+    describe('R3: the panel shows the Item as the tab holds it', () => {
+      it('shows the held title and description, a Captured heading, the note, then the additions oldest first', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'car service');
+        heldCopyHolds(user, { title: 'Book the car service', description: 'Garage on Elm Street' }, [
+          { id: 'a2', message: 'second held', createdAt: later(2) },
+          { id: 'a1', message: 'first held', createdAt: later(1) },
+        ]);
+
+        await user.click(addToThis());
+
+        const text = panel()!.textContent!;
+        const at = (what: string) => text.indexOf(what);
+        expect(at('Book the car service')).toBeGreaterThan(-1);
+        expect(at('Book the car service')).toBeLessThan(at('Garage on Elm Street'));
+        expect(at('Garage on Elm Street')).toBeLessThan(at('Captured'));
+        expect(at('Captured')).toBeLessThan(at('first held'));
+        expect(at('first held')).toBeLessThan(at('second held'));
+      });
+
+      it('shows only the note, with no Captured heading, where the held title and description equal it', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        heldCopyHolds(user, { title: 'Book the car service', description: 'Book the car service' });
+
+        await user.click(addToThis());
+
+        expect(panel()).toHaveTextContent('Book the car service');
+        expect(within(panel()!).queryByText('Captured')).toBeNull();
+      });
+
+      it('shows the note and this window’s additions from its own memory where the tab holds no copy', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'kept here');
+
+        await user.click(addToThis());
+
+        expect(panel()).toHaveTextContent('Book the car service');
+        expect(panel()).toHaveTextContent('kept here');
+        expect(within(panel()!).queryByText('Captured')).toBeNull();
+      });
+
+      it('lists an addition kept here once where the held copy has it too', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'Ask about the tyres');
+        await settled();
+        await waitFor(() => expect(additionsSent()).toHaveLength(1));
+        const sentId = (additionsSent()[0]![1] as { additionId: string }).additionId;
+        heldCopyHolds(user, { title: 'Book the car service' }, [{ id: sentId, message: 'Ask about the tyres', createdAt: later(1) }]);
+
+        await user.click(addToThis());
+
+        expect(within(panel()!).getAllByText(/Ask about the tyres/)).toHaveLength(1);
+      });
+
+      it('lists an addition kept here whose words match a different one the held copy has', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'call back');
+        await settled();
+        heldCopyHolds(user, { title: 'Book the car service' }, [{ id: 'from-elsewhere', message: 'call back', createdAt: later(1) }]);
+
+        await user.click(addToThis());
+
+        expect(within(panel()!).getAllByText(/call back/)).toHaveLength(2);
+      });
+
+      it('lists an addition kept here that the held copy lacks after the ones it has', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await addOne(user, 'only here');
+        await settled();
+        heldCopyHolds(user, { title: 'Book the car service' }, [{ id: 'a1', message: 'from another window', createdAt: later(5) }]);
+
+        await user.click(addToThis());
+
+        const text = panel()!.textContent!;
+        expect(text).toContain('only here');
+        expect(text.indexOf('from another window')).toBeGreaterThan(-1);
+        expect(text.indexOf('from another window')).toBeLessThan(text.indexOf('only here'));
+      });
+    });
+
+    describe('R4: the panel never causes a Workspace read', () => {
+      it('requests no read when Add to this is pressed over a held copy older than its freshness window', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        heldCopyHolds(user, { title: 'Book the car service', description: 'Garage on Elm Street' });
+        await settled();
+        const reads = held.snapshotReads.length;
+
+        await user.click(addToThis());
+        await settled();
+
+        expect(panel()).toHaveTextContent('Garage on Elm Street');
+        expect(held.snapshotReads).toHaveLength(reads);
+      });
+
+      it('draws the panel while offline with nothing requested', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        heldCopyHolds(user, { title: 'Book the car service', description: 'Garage on Elm Street' });
+        await settled();
+        held.snapshots = {};
+        const reads = held.snapshotReads.length;
+        const asked = everythingAsked().length;
+
+        await user.click(addToThis());
+        await settled();
+
+        expect(panel()).toHaveTextContent('Garage on Elm Street');
+        expect(held.snapshotReads).toHaveLength(reads);
+        expect(everythingAsked()).toHaveLength(asked);
+      });
+    });
+
+    describe('R5: the cap and Show all', () => {
+      it('turns Show all into Show less and lifts the cap, and back', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await user.click(addToThis());
+        expect(panel()!.className).toContain('max-h-[40vh]');
+
+        await user.click(within(panel()!).getByRole('button', { name: 'Show all' }));
+
+        expect(within(panel()!).getByRole('button', { name: 'Show less' })).toBeVisible();
+        expect(panel()!.className).not.toContain('max-h-[40vh]');
+        await user.click(within(panel()!).getByRole('button', { name: 'Show less' }));
+        expect(panel()!.className).toContain('max-h-[40vh]');
+      });
+
+      it('opens capped again the next time, after Show all was pressed and adding ended', async () => {
+        const user = await thePage();
+        await captureFirst(user, 'Book the car service');
+        await user.click(addToThis());
+        await user.click(within(panel()!).getByRole('button', { name: 'Show all' }));
+        await user.click(stopAdding()!);
+
+        await user.click(addToThis());
+
+        expect(within(panel()!).getByRole('button', { name: 'Show all' })).toBeVisible();
+        expect(panel()!.className).toContain('max-h-[40vh]');
       });
     });
   });
