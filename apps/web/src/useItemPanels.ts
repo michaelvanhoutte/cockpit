@@ -20,6 +20,9 @@ import { askAboutStages } from './stageQuestion';
 import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
 import { KeptOnTheWhiteboard, putCardsBackAfter } from './whiteboardQuestion';
 
+/** What Save answers when *Cancel* is pressed on the stage question: kept as it was, with nothing failed. */
+const KEPT_FOR_ITS_STAGE = 'Kept as it was: it keeps its stage.';
+
 const failureOf = (error: unknown) =>
   error instanceof Error ? error.message : 'That did not reach the server. Try again.';
 
@@ -34,9 +37,6 @@ const failureOf = (error: unknown) =>
  * which one failed. Each is built on the Panel as it stands by then, since an
  * order has to name what the Panel holds.
  */
-/** What Save answers when *Cancel* is pressed on the stage question: kept as it was, with nothing failed. */
-const KEPT_FOR_ITS_STAGE = 'Kept as it was: it keeps its stage.';
-
 export function useItemPanels({
   item,
   workspaceId,
@@ -252,7 +252,10 @@ export function useItemPanels({
       for (const panelId of [...editsRef.current.removed]) {
         try {
           // *Cancel* is the person's answer, not a failure: nothing more is sent, and this removal stays held.
-          if ((await takeOff(panelId)) === 'declined') return KEPT_FOR_ITS_STAGE;
+          if ((await takeOff(panelId)) === 'declined') {
+            setRefusal(KEPT_FOR_ITS_STAGE);
+            return KEPT_FOR_ITS_STAGE;
+          }
         } catch (error) {
           const name = heldRef.current.find((one) => one.panelId === panelId)?.name ?? 'a Panel';
           const why = `It was not taken off “${name}”. ${failureOf(error)}`;
