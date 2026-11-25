@@ -13,6 +13,13 @@ export interface Alongside {
   back: () => Promise<unknown>;
 }
 
+/** What a command waiting on a drop's stage change is refused with where that change was refused, which said why itself. */
+class StageRefused extends Error {
+  constructor() {
+    super('the stage change was refused');
+  }
+}
+
 /**
  * Sends what letting a row go among a Panel's category headings changes ("Item
  * categories: a Panel can't be grouped by category", issue 1998): the Panel's
@@ -49,16 +56,20 @@ export function sendHeadingDrop(args: {
     ({ name: 'add_item_to_panel', payload: { ...envelope(), panelId, order: [...order] } }) as Extract<CommandArgs, { name: 'add_item_to_panel' }>;
   // **Behind the status or stage change, which was stamped first**: an Item's changes are last-write-wins by the time they are stamped, so
   // one sent after a later-stamped change is dropped as stale, and the Item would take the category and stay in its column.
-  // A refused stage change rejects it, so what waits on it is not sent: the Item would take the category and stay in its column.
+  // A refused stage change rejects it (StageRefused), so what waits on it is not sent.
   const behind = alongside?.landed.then((landed) => {
-    if (!landed) throw new Error('the stage change was refused');
+    if (!landed) throw new StageRefused();
   });
   behind?.catch(() => {}); // Said by the stage change itself; this only keeps it from going unhandled.
   const filing = reorders ? (args.file ? args.file(orderCommand(drop.order)) : send(orderCommand(drop.order), behind)) : null;
   const categorising = recategorises
     ? send({ name: 'set_item_category', payload: { ...envelope(), category: drop.category ?? null } }, behind)
     : null;
-  categorising?.catch((failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” kept its category. ${whyNotDone(failure)}` }));
+  // The stage change has said why it was refused; the category waiting behind it adds nothing.
+  categorising?.catch((failure: unknown) => {
+    if (failure instanceof StageRefused) return;
+    offerToUndo({ what: `“${itemLabel(item)}” kept its category. ${whyNotDone(failure)}` });
+  });
   const landedAs = (answer: Promise<unknown> | null) => (answer ? answer.then((value) => value !== false, () => false) : Promise.resolve(false));
   const filedLanded = landedAs(filing);
   const categoryLanded = landedAs(categorising);

@@ -1628,7 +1628,7 @@ export function ItemList({
             // Only a row of this Panel's own is promised a place, as drop takes it; one from elsewhere is filed as any is.
             const carried = itemInTheAir();
             const from = carried === null ? null : panelLiftedFrom(carried);
-            const ofHere = carried !== null && items.some((item) => item.id === carried) && (from === null || from === panelId);
+            const ofHere = carried !== null && selectionCarried() === null && items.some((item) => item.id === carried) && (from === null || from === panelId);
             setLandingIn(ofHere ? aimUnder(event.clientY, carried) : null);
           }
         }}

@@ -1483,18 +1483,27 @@ describe('Panels', () => {
       });
 
       it('sends the category and the order nowhere where the stage change was refused', async () => {
-        held.send.mockImplementation(((args?: { name?: string }) =>
-          args?.name === 'set_started' ? Promise.reject(new Error('That stage is gone.')) : Promise.resolve({ ok: true, applied: true })) as never);
+        // As the queue answers: what waits behind a refused change is refused with it.
+        held.send.mockImplementation(((args?: { name?: string }, behind?: Promise<unknown>) =>
+          args?.name === 'set_started'
+            ? Promise.reject(new CommandRefused(409, 'That stage is gone.'))
+            : behind
+              ? behind.then(() => ({ ok: true, applied: true }))
+              : Promise.resolve({ ok: true, applied: true })) as never);
         await showBoard(alone);
         layOut('Interview');
 
         await dragTo('Breuken', 'Interview', 40);
 
-        await waitFor(() => expect(sent()).toHaveLength(3));
+        expect(await screen.findByText(/“Breuken” was not moved to Interview/)).toBeVisible();
+        await act(async () => {});
+        // The stage change said why; the category and the order behind it say nothing more.
+        expect(screen.queryByText(/kept its category/)).toBeNull();
         const behindOf = (name: string) => held.send.mock.calls.find(([args]) => (args as { name: string }).name === name)![1] as Promise<unknown>;
         await expect(behindOf('set_item_category')).rejects.toThrow();
         await expect(behindOf('add_item_to_panel')).rejects.toThrow();
       });
+
       it('puts the stage, the category and the order back with one Undo', async () => {
         await showBoard(alone);
         layOut('Interview');
