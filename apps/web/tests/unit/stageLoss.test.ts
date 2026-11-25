@@ -94,6 +94,10 @@ describe('Panels', () => {
       expect(stageOf(withStagesSettled(snapshot(over), new Set(['offsite'])))).toBeNull();
     });
 
+    it('leaves a copy that holds no stage lists alone', () => {
+      expect(stageOf(withStagesSettled(snapshot({ filings: [], stageLists: undefined }), new Set(['offsite'])))).toBe('beslist');
+    });
+
     it('leaves an Item the change did not touch alone', () => {
       expect(stageOf(withStagesSettled(snapshot({ filings: [] }), new Set(['someone else'])))).toBe('beslist');
     });

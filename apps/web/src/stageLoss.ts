@@ -162,9 +162,10 @@ export function stageLossLine(
  * inside the change that put an Item inside another or took it off a Panel. Drawn after such a change.
  */
 export function withStagesSettled(snapshot: WorkspaceSnapshot, itemIds: ReadonlySet<string>): WorkspaceSnapshot {
-  if (itemIds.size === 0 || !snapshot.items.some((item) => itemIds.has(item.id) && item.stageId)) return snapshot;
+  // A copy saved before stage lists were sent knows no list to hold a stage in: nothing to settle, as `lossesOf` reads it.
+  if (!snapshot.stageLists || itemIds.size === 0 || !snapshot.items.some((item) => itemIds.has(item.id) && item.stageId)) return snapshot;
   const panels = new Map(snapshot.panels.map((panel) => [panel.id, panel]));
-  const lists = snapshot.stageLists ?? [];
+  const lists = snapshot.stageLists;
   const items = snapshot.items.map((item) => {
     if (!itemIds.has(item.id) || !item.stageId) return item;
     const filedOn = snapshot.filings.filter((filing) => filing.itemId === item.id).flatMap((filing) => panels.get(filing.panelId) ?? []);
