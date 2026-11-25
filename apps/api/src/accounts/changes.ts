@@ -232,6 +232,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_NEW_SECTIONS_AT,
     STAGE_LIST_ENDINGS,
     ITEM_ENDING,
+    WHITEBOARD_DASHBOARD_COLUMNS_DROPPED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2895,6 +2896,54 @@ const STAGE_LIST_ENDINGS: Change = {
 const ITEM_ENDING: Change = {
   name: '0128-item-ending',
   statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `ending_id` text' }],
+};
+
+/**
+ * The contract half of `0123-whiteboards-belong-to-panels` ("Whiteboard
+ * Panels: five columns stay behind once boards belong to Panels…", issue
+ * 1919): `dashboard_id` on `board_cards`, `board_boxes` and `board_lines`, and
+ * `layout_view` and `split_share` on `dashboards`, which no code has named
+ * since "Whiteboard Panels: stop naming a board's Dashboard and a Dashboard's
+ * view and divider…" (pull request 1963).
+ *
+ * **A plain `DROP COLUMN` each, not a table rebuild.** SQLite refuses to drop a
+ * column carried by an index, a key, a foreign key or a CHECK, and none of the
+ * five is: `0123-whiteboards-belong-to-panels` rebuilt the three board tables
+ * with `dashboard_id` under no rule, and `0114-whiteboards` added the two
+ * `dashboards` columns bare.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored** but the five columns'
+ *   values, which nothing reads; every row stays.
+ * - **If it stops halfway:** the five drops and the record that they ran
+ *   commit in one transaction (store.ts), so a failure leaves all five columns.
+ * - **Runs twice:** it cannot; a failed change is not recorded and runs again
+ *   on the next opening.
+ * - **Rows already breaking the rule:** none possible; the columns hold no
+ *   rule, and any non-empty Dashboard, view or divider value is discarded,
+ *   unused by design.
+ * - **What is in each environment:** real Dashboards and boards in staging and
+ *   production; `pnpm backup:export` runs before the deploy, and the count of
+ *   non-null values in the five is read before promoting it (deployment,
+ *   "Migrations and rollback").
+ * - **The windows it can be interrupted in:** before the change, the columns
+ *   are present and unread; after its commit they are gone.
+ * - **Rolled back after it has run:** every release from pull request 1963 on
+ *   declares none of the five, so re-promoting one is safe, and production ran
+ *   one before this change was promoted; a release older than 1963 selects
+ *   them, so going back past it needs a restore.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so the columns come back with its rows and this drop runs again
+ *   the next time the account is opened.
+ */
+const WHITEBOARD_DASHBOARD_COLUMNS_DROPPED: Change = {
+  name: '0129-whiteboard-dashboard-columns-dropped',
+  statements: [
+    { sql: 'ALTER TABLE `board_cards` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `board_boxes` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `board_lines` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `dashboards` DROP COLUMN `layout_view`' },
+    { sql: 'ALTER TABLE `dashboards` DROP COLUMN `split_share`' },
+  ],
 };
 
 /** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */

@@ -39,6 +39,8 @@ const AT = '2026-09-01T10:00:00.000Z';
 const PANELS_REBUILT = '0122-panels-without-kind-rules';
 /** The change after it, which no backup from before it can have run either. */
 const WHITEBOARDS_ON_PANELS = '0123-whiteboards-belong-to-panels';
+/** The drop of the columns that change left unused, which no backup from before that change can have run either. */
+const WHITEBOARD_COLUMNS_DROPPED = '0129-whiteboard-dashboard-columns-dropped';
 
 /** A Panel row as a backup from before that change holds it: a Filter, and a whiteboard (the shipped guest demo holds one), stored as `items`. */
 function kindAsBefore<T extends Record<string, unknown>>(row: T): T {
@@ -503,13 +505,16 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0128-item-ending` adds `items.ending_id`; the guest's demonstration adds rows only, and only to the guest.
-    items: ['ending_id'],
+    // `0129-whiteboard-dashboard-columns-dropped` adds none; the guest's demonstration adds rows only, and only to the guest.
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0128-item-ending` drops none; the guest's demonstration adds rows only.
+    // `0129-whiteboard-dashboard-columns-dropped` drops five, every one null since nothing writes them; the guest's demonstration adds rows only.
+    dashboards: { layout_view: null, split_share: null },
+    board_cards: { dashboard_id: null },
+    board_boxes: { dashboard_id: null },
+    board_lines: { dashboard_id: null },
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -640,7 +645,9 @@ describe('Backup', () => {
       const taken = await backUp(ACCOUNT_NAME);
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => name !== '0089-panel-columns' && name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS),
+        changesApplied: taken.changesApplied.filter(
+          (name) => !['0089-panel-columns', PANELS_REBUILT, WHITEBOARDS_ON_PANELS, WHITEBOARD_COLUMNS_DROPPED].includes(name),
+        ),
         tables: {
           ...taken.tables,
           panels: taken.tables.panels!.map(({ columns: _columns, ...row }) => kindAsBefore(row)),
@@ -670,8 +677,10 @@ describe('Backup', () => {
       expect(taken.tables.panels!.some((row) => row.kind === 'filter')).toBe(true);
       const older: AccountFile = {
         ...taken,
-        // `0126-panel-new-sections-at` came after the rebuild, so a backup from before it has neither the record nor the column.
-        changesApplied: taken.changesApplied.filter((name) => name !== PANELS_REBUILT && name !== WHITEBOARDS_ON_PANELS && name !== '0126-panel-new-sections-at'),
+        // `0126-panel-new-sections-at` and the whiteboard columns' drop came after the rebuild, so a backup from before it has neither record, nor the column the first adds.
+        changesApplied: taken.changesApplied.filter(
+          (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', WHITEBOARD_COLUMNS_DROPPED].includes(name),
+        ),
         // The demo's whiteboard rows are keyed by Panel, which is the shape this backup predates: it held none.
         tables: { ...taken.tables, board_boxes: [], board_cards: [], panels: taken.tables.panels!.map(({ new_sections_at: _at, ...row }) => kindAsBefore(row)) },
       };
