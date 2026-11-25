@@ -135,6 +135,7 @@ export function ItemRow({
   onAcceptRouting,
   onAcceptSelection,
   inProposalGroup = false,
+  underCategoryHeading = false,
   landing,
   onFileGroup,
   mayBeADuplicate,
@@ -306,6 +307,8 @@ export function ItemRow({
    * under a header per proposed Panel", issue 1166).
    */
   inProposalGroup?: boolean;
+  /** Drawn under a heading that names its category, which a label would say again (issue 1998). */
+  underCategoryHeading?: boolean;
   /**
    * That a dragged row would land before this one, or after it when this is the
    * last, in a Panel drawn in columns - shown as an accent edge on this row,
@@ -1765,7 +1768,7 @@ export function ItemRow({
           <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-ink-faint">
             {/* Its category, a small label of the Item's own wherever it is drawn ("Item categories: an Item can't be
                 given a category", issue 1997). Square-cornered, so it does not read as one of the status pills. */}
-            {item.category && (
+            {item.category && !underCategoryHeading && (
               <span className="max-w-40 shrink-0 truncate rounded-sm border border-accent/40 px-1 text-accent-deep" title={`Category: ${item.category}`}>
                 {item.category}
               </span>

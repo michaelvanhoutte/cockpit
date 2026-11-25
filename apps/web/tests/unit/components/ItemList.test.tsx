@@ -25,6 +25,7 @@ import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { UndoWhatJustHappened } from '../../../src/undo';
+import { A_PHONE, onAScreen } from '../onAScreen';
 import { settleTheShowRequest, useShowRequest } from '../../../src/showItem';
 
 /**
@@ -297,6 +298,8 @@ async function showList({
   panelId = null as string | null,
   gathered = false,
   sorted = false,
+  categoryHeaded = false,
+  amongHeadings = false,
   groups = undefined as FilterGroup[] | undefined,
   groupByProposal = false,
   columns = null as PanelColumns | null,
@@ -310,6 +313,8 @@ async function showList({
   panelId?: string | null;
   gathered?: boolean;
   sorted?: boolean;
+  categoryHeaded?: boolean;
+  amongHeadings?: boolean;
   groups?: FilterGroup[] | undefined;
 } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -324,6 +329,8 @@ async function showList({
           panelId={panelId}
           gathered={gathered}
           sorted={sorted}
+          categoryHeaded={categoryHeaded}
+          amongHeadings={amongHeadings}
           groups={groups}
           groupByProposal={groupByProposal}
           columns={columns}
@@ -6051,6 +6058,209 @@ describe('Ordering', () => {
 });
 
 describe('Panels', () => {
+  describe('a Panel sorted by Category first is drawn under a heading per category, and only then', () => {
+    const inCategory = (id: string, title: string, category: string | null): Item => ({ ...anItem(id, title), category });
+    const WISKUNDE = inCategory('11111111-1111-7111-8111-0000000000a1', 'Breuken', 'Wiskunde');
+    const NATUUR = inCategory('11111111-1111-7111-8111-0000000000a2', 'Hagel', 'Natuur');
+    const NATUUR_AGAIN = inCategory('11111111-1111-7111-8111-0000000000a3', 'Regen', 'natuur');
+    const NONE = inCategory('11111111-1111-7111-8111-0000000000a4', 'Gewoon', null);
+    /** What each heading says, with its count, and the rows under it. */
+    const headings = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-category-heading]')].map((heading) => [
+        heading.textContent,
+        [...heading.parentElement!.querySelectorAll<HTMLElement>('[data-item-row]')].map((row) => row.dataset.itemId),
+      ]);
+
+    it('heads each category with its count and its rows, the spelling of the first Item, and a grey No category last', async () => {
+      await showList({ items: [NATUUR, NATUUR_AGAIN, WISKUNDE, NONE], panelId: 'p-falcon', openDashboardId: TODAY.id, sorted: true, categoryHeaded: true });
+
+      expect(headings()).toEqual([
+        ['Natuur2', [NATUUR.id, NATUUR_AGAIN.id]],
+        ['Wiskunde1', [WISKUNDE.id]],
+        ['No category1', [NONE.id]],
+      ]);
+      expect(document.querySelector('[data-category-heading=""]')).toHaveClass('border-shade/15');
+      expect(document.querySelector('[data-category-heading="wiskunde"]')).toHaveClass('border-accent-deep/55');
+    });
+
+    it('says nothing of a row’s own category under its heading', async () => {
+      await showList({ items: [NATUUR], panelId: 'p-falcon', sorted: true, categoryHeaded: true });
+
+      expect(screen.queryByTitle('Category: Natuur')).toBeNull();
+    });
+
+    it.each([
+      { situation: 'Category is not the first criterion', rows: [WISKUNDE, NATUUR] },
+      { situation: 'the Panel is not sorted by Category at all', rows: [WISKUNDE, NATUUR, NONE] },
+    ])('draws no heading, and a label on each row, where $situation', async ({ rows }) => {
+      await showList({ items: rows, panelId: 'p-falcon', sorted: true, categoryHeaded: false });
+
+      expect(document.querySelector('[data-category-heading]')).toBeNull();
+      expect(screen.getByTitle('Category: Natuur')).toBeVisible();
+    });
+
+    it('draws no heading where no row has a category', async () => {
+      await showList({ items: [NONE, anItem('11111111-1111-7111-8111-0000000000a5', 'Ook gewoon')], panelId: 'p-falcon', sorted: true, categoryHeaded: true });
+
+      expect(document.querySelector('[data-category-heading]')).toBeNull();
+    });
+
+    it('draws the same headings in the one list on a phone', async () => {
+      onAScreen(A_PHONE);
+      try {
+        await showList({ items: [NATUUR, WISKUNDE, NONE], panelId: 'p-falcon', sorted: true, categoryHeaded: true });
+
+        expect(headings().map(([heading]) => heading)).toEqual(['Natuur1', 'Wiskunde1', 'No category1']);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('draws every heading of thirty categories, in order, in one list that scrolls', async () => {
+      const many = Array.from({ length: 30 }, (_, at) => inCategory(`11111111-1111-7111-8111-0000000001${String(at).padStart(2, '0')}`, `Item ${at}`, `Cat ${String(at).padStart(2, '0')}`));
+      await showList({ items: many, panelId: 'p-falcon', sorted: true, categoryHeaded: true });
+
+      expect(headings().map(([heading]) => heading)).toEqual(many.map((one) => `${one.category}1`));
+    });
+  });
+
+  describe('sorted by Category alone, a row is dragged among the headings, and a drop under another gives it that category', () => {
+    const inCategory = (id: string, title: string, category: string | null): Item => ({ ...anItem(id, title), category });
+    const BREUKEN = inCategory('11111111-1111-7111-8111-0000000000b1', 'Breuken', 'Wiskunde');
+    const HAGEL = inCategory('11111111-1111-7111-8111-0000000000b2', 'Hagel', 'Natuur');
+    const MACHT = inCategory('11111111-1111-7111-8111-0000000000b3', 'Machten', 'Wiskunde');
+    const LOS = inCategory('11111111-1111-7111-8111-0000000000b4', 'Gewoon', null);
+    /** As the list draws them: Natuur, Wiskunde, No category. */
+    const DRAWN = [HAGEL, BREUKEN, MACHT, LOS];
+    const SET_ORDER = [BREUKEN.id, HAGEL.id, MACHT.id, LOS.id];
+
+    beforeEach(landItem);
+
+    /** Lays the headings 30 tall and the rows 40 down the page, in the order they are drawn, which jsdom does not. */
+    function layOut() {
+      let top = 0;
+      document.querySelectorAll<HTMLElement>('[data-category-heading],[data-item-row]').forEach((element) => {
+        const height = element.hasAttribute('data-category-heading') ? 30 : 40;
+        const from = top;
+        top += height;
+        element.getBoundingClientRect = () => ({ top: from, height }) as DOMRect;
+      });
+    }
+    // Natuur 0-30, Hagel 30-70, Wiskunde 70-100, Breuken 100-140, Machten 140-180, No category 180-210, Gewoon 210-250.
+
+    async function show(options: { amongHeadings?: boolean; sort?: boolean } = {}) {
+      held.items = DRAWN;
+      held.filings = SET_ORDER.map((itemId, position) => ({ panelId: 'p-falcon', itemId, position }));
+      await showList({
+        items: DRAWN,
+        panelId: 'p-falcon',
+        openDashboardId: TODAY.id,
+        sorted: true,
+        categoryHeaded: true,
+        amongHeadings: options.amongHeadings ?? true,
+      });
+      layOut();
+    }
+
+    /** A row let go at a height, which jsdom does not carry through a drop on its own. */
+    async function letGoAt(itemId: string, y: number) {
+      await act(async () => {});
+      liftItem(itemId);
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => itemId, setData: vi.fn(), dropEffect: '' };
+      const box = document.querySelector('[data-category-group]')!.closest('ul')!.parentElement!;
+      const taken = !fireEvent.dragOver(box, { dataTransfer });
+      const drop = createEvent.drop(box, { dataTransfer });
+      Object.defineProperty(drop, 'clientY', { value: y });
+      fireEvent(box, drop);
+      return taken;
+    }
+    const categories = () => held.send.mock.calls.map(([args]) => args as { name: string; payload: { category?: string | null } }).filter((one) => one.name === 'set_item_category');
+    const orders = () => held.mutate.mock.calls.map(([args]) => args as { name: string; payload: { order: string[] } }).filter((one) => one.name === 'add_item_to_panel');
+
+    it('reorders a row dropped among its own heading’s rows, and leaves its category alone', async () => {
+      await show();
+
+      expect(await letGoAt(BREUKEN.id, 170)).toBe(true);
+
+      expect(orders().map((one) => one.payload.order)).toEqual([[HAGEL.id, MACHT.id, BREUKEN.id, LOS.id]]);
+      expect(categories()).toEqual([]);
+    });
+
+    it('gives a row dropped among another heading’s rows that category, placed there', async () => {
+      await show();
+
+      await letGoAt(BREUKEN.id, 65);
+
+      expect(categories().map((one) => one.payload.category)).toEqual(['Natuur']);
+      expect(orders().map((one) => one.payload.order)).toEqual([[HAGEL.id, BREUKEN.id, MACHT.id, LOS.id]]);
+    });
+
+    it('clears the category of a row dropped under No category', async () => {
+      await show();
+
+      await letGoAt(HAGEL.id, 300);
+
+      expect(categories().map((one) => one.payload.category)).toEqual([null]);
+    });
+
+    it('puts the category and the order back with one Undo', async () => {
+      await show();
+      await letGoAt(BREUKEN.id, 65);
+      held.send.mockClear();
+
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Undo' }));
+
+      expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name).sort()).toEqual(['add_item_to_panel', 'set_item_category']);
+      expect(categories().map((one) => one.payload.category)).toEqual(['Wiskunde']);
+      expect(held.send.mock.calls.map(([args]) => args as { name: string; payload: { order?: string[] } }).find((one) => one.name === 'add_item_to_panel')!.payload.order).toEqual(SET_ORDER);
+    });
+
+    it('refuses a row dragged within a Panel sorted by anything after Category', async () => {
+      await show({ amongHeadings: false });
+
+      // Not prevented is the pointer saying no.
+      expect(await letGoAt(BREUKEN.id, 65)).toBe(false);
+
+      expect(held.mutate).not.toHaveBeenCalled();
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('draws a landing line for a row of this Panel and none for one lifted from another Panel, which is filed as any arriving row is', async () => {
+      await show();
+      await act(async () => {});
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => BREUKEN.id, setData: vi.fn(), dropEffect: '' };
+      const box = document.querySelector('[data-category-group]')!.closest('ul')!.parentElement!;
+      const hover = () => {
+        const over = createEvent.dragOver(box, { dataTransfer });
+        Object.defineProperty(over, 'clientY', { value: 65 });
+        fireEvent(box, over);
+      };
+      const line = () => document.querySelector('li[aria-hidden="true"].bg-accent');
+
+      liftItem(BREUKEN.id, 'p-falcon');
+      hover();
+      expect(line()).not.toBeNull();
+
+      liftItem(BREUKEN.id, 'p-other');
+      hover();
+      expect(line()).toBeNull();
+    });
+
+    it('sends the category back with its reason where it is refused after the filing was accepted, and keeps the filing', async () => {
+      held.send.mockImplementation((args?: unknown) =>
+        (args as { name?: string } | undefined)?.name === 'set_item_category'
+          ? Promise.reject(new CommandRefused(409, 'this Item changed while you were looking at it'))
+          : Promise.resolve(),
+      );
+      await show();
+
+      await letGoAt(BREUKEN.id, 65);
+
+      expect(await screen.findByText(/“Breuken” kept its category\./)).toBeVisible();
+      expect(orders()).toHaveLength(1);
+    });
+  });
+
   describe('moving a selection takes stages off the Items that leave the last Panel of their list, asked once ("One flow per Item", issue 1993)', () => {
     const OFFSITE = { ...anItem('11111111-1111-7111-8111-000000000041', 'Offsite'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
     const PLAN = { ...anItem('11111111-1111-7111-8111-000000000042', 'Plan'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;

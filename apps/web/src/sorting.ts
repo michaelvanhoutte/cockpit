@@ -18,6 +18,7 @@ export const SORT_FIELD_LABELS: Record<SortField, string> = {
   priority: 'Priority',
   createdAt: 'Created',
   dueDate: 'Due date',
+  category: 'Category',
 };
 
 /** What each direction means for each field, which hovering the direction says. */
@@ -26,6 +27,7 @@ export const SORT_DIRECTION_MEANS: Record<SortField, Record<SortDirection, strin
   priority: { asc: 'Low to High', desc: 'High to Low' },
   createdAt: { asc: 'Oldest first', desc: 'Newest first' },
   dueDate: { asc: 'Soonest first', desc: 'Latest first' },
+  category: { asc: 'A to Z', desc: 'Z to A' },
 };
 
 /**

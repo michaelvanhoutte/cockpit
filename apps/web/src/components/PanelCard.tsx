@@ -13,6 +13,8 @@ import {
   type Item,
   type Panel,
   sortOf,
+  groupsByCategory,
+  categoryAlone,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
@@ -219,6 +221,9 @@ export function PanelCard({
    */
   const sort = sortOf(panel);
   const sortedAs = sort ? saysHowItIsSorted(sort) : null;
+  /** Whether its rows go under a heading per category, and whether a row can still be dragged among those headings (issue 1998). A Filter files nothing, so it draws none. */
+  const headed = filter === null && groupsByCategory(sort);
+  const amongHeadings = headed && categoryAlone(sort) && !dashboardFiltered;
   /** Where and when the press on this header that might be a tap began. */
   const pressed = useRef<{ at: number; x: number; y: number } | null>(null);
   /** The colour it is drawn in on its header and border, and nowhere else; none is the accent as before. */
@@ -259,6 +264,8 @@ export function PanelCard({
       // A sorted Panel's rows go where the sort puts them, so none is
       // dragged to a new place in it.
       sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+      categoryHeaded={headed}
+      amongHeadings={amongHeadings}
       emptyMessage={
         filter
           ? filter.sets.length === 0
@@ -746,6 +753,8 @@ export function PanelCard({
                 workspaceId={workspaceId}
                 rows={items}
                 sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+                categoryHeaded={headed}
+                amongHeadings={amongHeadings}
                 gathered={filter !== null}
                 hidden={collapsed}
                 contents={contents}

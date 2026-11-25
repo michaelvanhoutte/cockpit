@@ -1,3 +1,4 @@
+import { categoryKey } from './item.js';
 import type { Item, Priority } from './item.js';
 import type { Panel, PanelSort, SortField } from './panel.js';
 
@@ -38,6 +39,7 @@ function titlesIn(locale: string | undefined): Intl.Collator {
  */
 function valueOf(item: Item, field: SortField): string | number | null {
   if (field === 'title') return item.title.trim() || null;
+  if (field === 'category') return item.category?.trim() || null;
   if (field === 'priority') return item.priority ? PRIORITY_RANK[item.priority] : null;
   if (field === 'createdAt') return item.createdAt;
   return item.dueDate ?? null;
@@ -49,7 +51,7 @@ function compareValues(
   other: string | number,
   locale: string | undefined,
 ): number {
-  if (field === 'title') return titlesIn(locale).compare(one as string, other as string);
+  if (field === 'title' || field === 'category') return titlesIn(locale).compare(one as string, other as string);
   if (one === other) return 0;
   return one < other ? -1 : 1;
 }
@@ -90,4 +92,48 @@ export function inSortOrder(items: readonly Item[], sort: PanelSort | null, loca
  */
 export function sortOf(panel: Panel): PanelSort | null {
   return panel.sort;
+}
+
+/**
+ * One heading of a Panel sorted by Category first, and the rows under it ("Item
+ * categories: a Panel can't be grouped by category", issue 1998): a decision over
+ * rows already in order, so the list and every board column draw the same headings.
+ */
+export interface CategoryGroup {
+  /** The category with capitals and surrounding spaces ignored (`categoryKey`), or null for the Items with none. */
+  key: string | null;
+  /** What the heading says: the spelling of the first Item drawn in it, or null for *No category*. */
+  name: string | null;
+  /** In the order they arrived, which is the order the sort gave them. */
+  items: Item[];
+}
+
+/** Whether a sort groups its Panel under headings: Category is its first criterion. */
+export function groupsByCategory(sort: PanelSort | null): boolean {
+  return sort !== null && sort[0]?.field === 'category';
+}
+
+/** Whether a sort leaves the order inside each heading to the person, so rows can be dragged among the headings: Category is all of it. */
+export function categoryAlone(sort: PanelSort | null): boolean {
+  return sort !== null && sort.length === 1 && sort[0]!.field === 'category';
+}
+
+/**
+ * Rows sorted by Category first, under a heading per category in the order they
+ * come, the Items with no category last under their own. **Two spellings that
+ * differ only in capitals or surrounding spaces are one heading**, named as the
+ * first Item drawn in it spells it. Null where no row has a category, since a
+ * lone *No category* heading groups nothing: the rows are then drawn plain.
+ */
+export function groupedByCategory(rows: readonly Item[]): CategoryGroup[] | null {
+  const groups = new Map<string | null, CategoryGroup>();
+  for (const item of rows) {
+    const name = item.category?.trim() || null;
+    const key = name === null ? null : categoryKey(name);
+    const held = groups.get(key);
+    if (held) held.items.push(item);
+    else groups.set(key, { key, name, items: [item] });
+  }
+  if (groups.size === 0 || (groups.size === 1 && groups.has(null))) return null;
+  return [...groups.values()];
 }
