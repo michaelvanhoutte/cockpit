@@ -868,8 +868,9 @@ export default function StageBoard({
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === active.key ? null : now));
             }}
             onDrop={(event) => dropOn(active, event)}
-            className={`flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over?.key === active.key && over.at === null ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
+            className={`relative flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over?.key === active.key && over.at === null ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
           >
+            {over ? outLabelOn(over.key) : null}
             {active.kind === 'closed' ? closedOf(active, rowFor) : cardsOf(active, rowFor)}
             {!noDrag && active.cards.length > 0 && columns.length > 1 && (
               <p className="shrink-0 px-0.5 text-[11px] text-ink-faint">Drag a card onto a tab to move it to that stage.</p>

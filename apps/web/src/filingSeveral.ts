@@ -152,7 +152,7 @@ export async function fileOnto(
     // A drop of rows every one of which the Panel already holds is a reorder:
     // they gather at the landing line and leave every other Panel alone.
     // The parents each one is taken out of: only those this copy still shows it inside, as a drag out of a row names them.
-    const insideNow = (itemId: string) => landing?.outOf?.get(itemId)?.filter((parentId) => parentIdsOf(drawn.children ?? [], itemId).includes(parentId)) ?? [];
+    const insideNow = (itemId: string) => landing?.outOf?.get(itemId)?.filter((parentId) => !drawn.children || parentIdsOf(drawn.children, itemId).includes(parentId)) ?? [];
     const leaving = target !== null && chosen.some((item) => insideNow(item.id).length > 0);
     const reordering = landing !== undefined && target !== null && !leaving && chosen.every((item) => held.includes(item.id));
     // A move leaves the Panels of the Dashboard the rows were picked on, which is
