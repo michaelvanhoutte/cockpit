@@ -102,10 +102,10 @@ const HeldRows = lazy(() => import('./HeldRows'));
 const SendToClaudeWindow = lazy(() => import('./SendToClaudeWindow'));
 
 /** A proposal group's header in the Inbox, and the Other heading after the groups, which must read as the same kind of header. */
-/** What a row offers for Status where it has no stage to: To do, In progress and Done alone. */
-const NO_STAGES = { choices: [] as readonly StageGroup[], named: null };
 const PROPOSAL_HEADER =
   'sticky top-0 z-[1] flex items-baseline gap-2 border-b border-shade/10 bg-surface px-4 pb-1 pt-2.5 text-xs text-ink-faint';
+/** What a row offers for Status where it has no stage to: To do, In progress and Done alone. */
+const NO_STAGES = { choices: [] as readonly StageGroup[], named: null };
 
 /** The keys held as a row was let go: Shift moves it, Ctrl (Option on a Mac) also adds it, each without asking (issue 1830). */
 interface DropKeys {
@@ -306,9 +306,9 @@ export function ItemList({
       ),
     [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today, beyond],
   );
-  /** Each Item's filings, grouped once for the list so a row's stage choices ("Board view: an Item's step in a process can't be recorded", issue 1895) scan its own, not the Workspace's. */
   /** The Items that are inside another, whose status is their own. */
   const insideAParent = useMemo(() => new Set((data?.children ?? []).map((row) => row.childId)), [data?.children]);
+  /** Each Item's filings, grouped once for the list so a row's stage choices ("Board view: an Item's step in a process can't be recorded", issue 1895) scan its own, not the Workspace's. */
   const filingsByItem = useMemo(() => {
     const by = new Map<string, Filing[]>();
     for (const filing of [...(data?.filings ?? []), ...beyond.filings]) {
@@ -1794,7 +1794,14 @@ export function ItemList({
               // line above the rows that are still picked.
               onMove={() => {
                 void filingSeveral
-                  .dropOnto(stillPickedOf(askingSeveral), panelId, { ...askingSeveral, confirmed: true })
+                  .dropOnto(stillPickedOf(askingSeveral), panelId, {
+                    ...askingSeveral,
+                    // The line the question showed; the filing asks again if its own differs.
+                    confirmed: stageLossLine(
+                      selectionLosses(data, stillPickedOf(askingSeveral), panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId),
+                      { kind: 'leaves' },
+                    ),
+                  })
                   .finally(() => leaveAfterAsking(askingSeveral));
                 setAskingSeveral(null);
               }}

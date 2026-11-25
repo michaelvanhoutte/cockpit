@@ -113,8 +113,8 @@ export async function fileOnto(
     scope?: string;
     andThen?: AndThen;
     also?: AlsoChanged;
-    /** That the question asked before this already said which stages it clears, so none is asked again ("One flow per Item", issue 1993). */
-    confirmed?: boolean;
+    /** The stage line the question asked before this showed ("One flow per Item", issue 1993): not asked again while it is still the line this filing would show, asked again where it has changed. */
+    confirmed?: string | null;
   },
 ): Promise<boolean> {
   if (running || chosen.length === 0) return false;
@@ -168,7 +168,7 @@ export async function fileOnto(
             : lossesOf(drawn, [item.id], { kind: 'filing', leaves: sent.fromPanelIds ?? 'every', arrives: target ? [target] : [] });
         });
     const line = stageLossLine(lost, { kind: 'leaves' });
-    if (line !== null && !landing?.confirmed && !(await askAboutStages(line))) return false;
+    if (line !== null && landing?.confirmed !== line && !(await askAboutStages(line))) return false;
     const orders = target
       ? ordersForFilingSeveral(
           held,
@@ -405,4 +405,3 @@ function whatMoved(moved: readonly Item[], asked: number, target: string, reorde
 export function countedItems(done: number, asked: number): string {
   return done === asked ? `${done} ${done === 1 ? 'item' : 'items'}` : `${done} of ${asked} items`;
 }
-

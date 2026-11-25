@@ -137,14 +137,18 @@ export function putStagesBack(
   workspaceId: string,
   losses: readonly StageLoss[],
 ): Promise<unknown> {
-  return Promise.all(
+  return Promise.allSettled(
     losses.map((loss) =>
       send({
         name: 'set_started',
         payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: loss.itemId, started: true, stageId: loss.stageId },
       }),
     ),
-  );
+  ).then((results) => {
+    // Each is tried whatever the others answer; those refused (a stage deleted since) are counted in what the Undo says.
+    const refused = results.filter((result) => result.status === 'rejected').length;
+    if (refused > 0) throw new Error(`Undone, but ${refused === 1 ? 'a stage was' : `${refused} stages were`} not set again.`);
+  });
 }
 
 /** An Undo that puts the change back, then the stages it cleared; the Undo itself where none was lost. */

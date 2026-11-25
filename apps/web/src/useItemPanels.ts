@@ -34,6 +34,9 @@ const failureOf = (error: unknown) =>
  * which one failed. Each is built on the Panel as it stands by then, since an
  * order has to name what the Panel holds.
  */
+/** What Save answers when *Cancel* is pressed on the stage question: kept as it was, with nothing failed. */
+const KEPT_FOR_ITS_STAGE = 'Kept as it was: it keeps its stage.';
+
 export function useItemPanels({
   item,
   workspaceId,
@@ -120,10 +123,11 @@ export function useItemPanels({
   };
 
   /** Takes the Item off one Panel and waits for the server. */
-  const takeOff = async (panelId: string): Promise<void> => {
+  const takeOff = async (panelId: string): Promise<'done' | 'declined'> => {
     // Asked before it is sent, where it takes the stage off the Item's last Panel of its list ("One flow per Item", issue 1993).
-    if (!(await keepsGoing(panelId))) throw new Error('Kept as it was: it keeps its stage.');
+    if (!(await keepsGoing(panelId))) return 'declined';
     await (await startTakeOff(panelId))?.answer;
+    return 'done';
   };
 
   /** What taking the Item off this Panel clears, as the screen holds it now. */
@@ -247,7 +251,8 @@ export function useItemPanels({
       }
       for (const panelId of [...editsRef.current.removed]) {
         try {
-          await takeOff(panelId);
+          // *Cancel* is the person's answer, not a failure: nothing more is sent, and this removal stays held.
+          if ((await takeOff(panelId)) === 'declined') return KEPT_FOR_ITS_STAGE;
         } catch (error) {
           const name = heldRef.current.find((one) => one.panelId === panelId)?.name ?? 'a Panel';
           const why = `It was not taken off “${name}”. ${failureOf(error)}`;
