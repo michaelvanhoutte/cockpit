@@ -205,8 +205,11 @@ export function MenuContent({
       <DropdownMenu.Content
         align={align}
         sideOffset={4}
+        // Never taller than the room on the side it opens to: a row's menu on a short screen scrolls rather than
+        // running off it, where its first entries could not be reached.
+        collisionPadding={8}
         onCloseAutoFocus={onCloseAutoFocus}
-        className={`z-floating min-w-44 rounded-md border border-shade/10 bg-surface p-1 shadow-lg${long ? ' max-h-[60vh] overflow-y-auto' : ''}`}
+        className={`z-floating min-w-44 overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg ${long ? 'max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))]' : 'max-h-(--radix-dropdown-menu-content-available-height)'}`}
       >
         {children}
       </DropdownMenu.Content>
@@ -233,8 +236,10 @@ export function ContextMenuContent({
     <ContextMenu.Portal>
       <ContextMenu.Content
         aria-label={label}
+        // As `MenuContent`: scrolls on a short screen rather than running off it.
+        collisionPadding={8}
         onCloseAutoFocus={onCloseAutoFocus}
-        className="z-floating min-w-44 rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+        className="z-floating max-h-(--radix-context-menu-content-available-height) min-w-44 overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
       >
         {children}
       </ContextMenu.Content>
