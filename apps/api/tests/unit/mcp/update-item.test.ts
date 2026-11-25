@@ -637,7 +637,7 @@ describe('MCP connections', () => {
       expect(tool.name).toBe('update_item');
       expect(tool.inputSchema.required).toEqual(['id']);
       expect(Object.keys(tool.inputSchema.properties)).toEqual([
-        'id', 'title', 'next_action', 'description', 'priority', 'due_date', 'status', 'stage', 'wait', 'stop_waiting',
+        'id', 'title', 'next_action', 'description', 'priority', 'category', 'due_date', 'status', 'stage', 'wait', 'stop_waiting',
         'add_panels', 'remove_panels', 'move_to_panel', 'add_files', 'remove_files',
       ]);
       expect(tool.inputSchema.additionalProperties).toBe(false);

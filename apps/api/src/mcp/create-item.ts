@@ -1,4 +1,5 @@
 import {
+  CATEGORY_LENGTH,
   MOST_FOLLOW_UP_DAYS,
   NEXT_ACTION_LENGTH,
   TITLE_LENGTH,
@@ -84,7 +85,7 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
     description: [
       "Capture a note into the user's Cockpit, the way they would type it into its capture box.",
       'Cockpit proposes a title and a fuller description from the message itself; give title and it is kept as given, and the message becomes the description. Title the content, not the act of saving it: no "vastleggen" or "save" in it.',
-      'Every field the capture box sets can be given: title, next_action, priority (low, normal or high), due_date (YYYY-MM-DD), status (to_do, in_progress or done), wait (how many days to wait for a reply: waiting is a flag beside the status, not a status), panels and add_files (files to attach, as base64, at most 10 MB together).',
+      `Every field the capture box sets can be given: title, next_action, priority (low, normal or high), category (one line of at most ${CATEGORY_LENGTH} characters, which a Panel can sort and group by), due_date (YYYY-MM-DD), status (to_do, in_progress or done), wait (how many days to wait for a reply: waiting is a flag beside the status, not a status), panels and add_files (files to attach, as base64, at most 10 MB together).`,
       `Workspaces: ${named(workspaceNames)}. Leave workspace out when it is unclear, and the item waits in every Inbox for the user to decide; with panels it is filed on them, on top, in the Panels' workspace.`,
       `Panels that take items: ${describePanels(catalogue)}. A Panel is named as above, in any case, within the workspace; where several share a name, write Dashboard ▸ Panel.`,
     ].join(' '),
@@ -113,6 +114,7 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
           description: `What to do next, one line of at most ${NEXT_ACTION_LENGTH} characters.`,
         },
         priority: { type: 'string', enum: [...prioritySchema.options], description: 'low, normal or high.' },
+        category: { type: 'string', maxLength: CATEGORY_LENGTH, description: `The category, one line of at most ${CATEGORY_LENGTH} characters.` },
         due_date: { type: 'string', description: 'The due date as YYYY-MM-DD.' },
         status: {
           type: 'string',
@@ -153,6 +155,7 @@ export type ReadCapture =
       title?: string;
       nextAction?: string;
       priority?: Priority;
+      category?: string;
       dueDate?: string;
       /** A status other than to do, which the capture is followed by the steps to. */
       status?: NonNullable<UpdateFields['status']>;
@@ -171,6 +174,7 @@ const ARGUMENTS = [
   'title',
   'next_action',
   'priority',
+  'category',
   'due_date',
   'status',
   'wait',
@@ -238,7 +242,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
 
   const form = readFieldArgs(given);
   if (!form.ok) return form;
-  const { title, nextAction, priority, dueDate, status, wait } = form.fields;
+  const { title, nextAction, priority, category, dueDate, status, wait } = form.fields;
 
   const files = readAddFiles(given.add_files);
   if (!files.ok) return files;
@@ -282,6 +286,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
     ...(title ? { title } : {}),
     ...(nextAction ? { nextAction } : {}),
     ...(priority ? { priority } : {}),
+    ...(category ? { category } : {}),
     ...(dueDate ? { dueDate } : {}),
     ...(status && status.to !== 'to_do' ? { status } : {}),
     ...(wait !== undefined ? { wait } : {}),
@@ -302,7 +307,7 @@ export function stepsAfterCapture(
   issuedAt: string,
   timeZone: string,
 ): CommandToRun[] {
-  if (!read.status && read.wait === undefined) return [];
+  if (!read.status && read.wait === undefined && !read.category) return [];
   const fresh = { status: 'to_do' as const, started: false, waiting: false };
   const first = read.status ? statusSteps(fresh, read.status.to) : [];
   const steps: StatusStep[] = [...first, ...(read.wait === undefined ? [] : waitSteps(first.reduce(afterStep, fresh), read.wait))];
@@ -311,6 +316,7 @@ export function stepsAfterCapture(
   if (read.wait !== undefined && read.dueDate) {
     commands.push({ name: 'set_due_date', payload: { ...e(), dueDate: read.dueDate } });
   }
+  if (read.category) commands.push({ name: 'set_item_category', payload: { ...e(), category: read.category } });
   return commands;
 }
 
