@@ -503,13 +503,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0128-item-ending` adds `items.ending_id`; the guest's demonstration adds rows only, and only to the guest.
-    items: ['ending_id'],
+    // `0129-item-category` adds `items.category`; the guest's demonstration adds rows only, and only to the guest.
+    items: ['category'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0128-item-ending` drops none; the guest's demonstration adds rows only.
+    // `0129-item-category` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */

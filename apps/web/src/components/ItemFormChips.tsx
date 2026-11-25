@@ -9,6 +9,7 @@ import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
 import { MenuContent, menuItemSplitClass } from './Menu';
 import { WaitChip, WaitPopover, type WaitChoice } from './WaitForReply';
 import { WaitingPill } from './WaitingPill';
+import { CategoryChip, type CategoryChoice } from './CategoryPicker';
 
 /**
  * The Item's fields on a phone's page, as a wrapping row of chips ("Edit an
@@ -55,6 +56,8 @@ export interface ItemFormChipsProps {
   /** *Email…* or *Reply…* before + Attach, and *Split…* after it, each given the class that draws it as a chip ("Item form: Split… and Email… take a row each under the description, squeezing it — move them onto the fields line beside Wait for reply… and + Attach", issue 1935). */
   email?: ((className: string) => ReactNode) | undefined;
   split?: ((className: string) => ReactNode) | undefined;
+  /** The Category chip after Status, as on the desk's line ("Item categories", issue 1997). */
+  category?: CategoryChoice | undefined;
 }
 
 function Ticked({ on }: { on: boolean }) {
@@ -105,6 +108,15 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
           )}
         </MenuContent>
       </DropdownMenu.Root>
+
+      {props.category && (
+        <CategoryChip
+          disabled={disabled}
+          arrow={false}
+          className={(set) => `${CHIP} ${set ? `${SET} bg-accent-tint text-accent-deep` : UNSET}`}
+          {...props.category}
+        />
+      )}
 
       <DropdownMenu.Root>
         <DropdownMenu.Trigger

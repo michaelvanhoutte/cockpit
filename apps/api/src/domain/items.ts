@@ -20,6 +20,7 @@ import {
   type SetDueDateCommand,
   type SetNextActionCommand,
   type SetPriorityCommand,
+  type SetItemCategoryCommand,
   type SetStartedCommand,
   type SetTitleCommand,
   type Source,
@@ -146,6 +147,7 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     waitingSince: null,
     stageId: null,
     endingId: null,
+    category: null,
     priority: cmd.priority ?? null,
     // A capture that carried a priority is the person's own choice, which the
     // note's reading never replaces ("Read a priority you say when you
@@ -351,6 +353,17 @@ export function applySetPriority(item: Item, cmd: SetPriorityCommand): Item | nu
     prioritySetAt: item.prioritySetAt ?? cmd.issuedAt,
     updatedAt: cmd.issuedAt,
   };
+}
+
+/**
+ * An Item's category, set or cleared ("Item categories: an Item can't be given
+ * a category", issue 1997): the later of two writes wins, as for a priority.
+ * The command's contract has already trimmed it and refused an empty or
+ * over-long one.
+ */
+export function applySetItemCategory(item: Item, cmd: SetItemCategoryCommand): Item | null {
+  if (isStale(item, cmd.issuedAt)) return null;
+  return { ...item, category: cmd.category, updatedAt: cmd.issuedAt };
 }
 
 /** Whether a reading of the note may still set the priority: the person has not set or cleared it, and it holds none. */

@@ -6,7 +6,8 @@ import { MenuContent, menuItemSplitClass } from './Menu';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { WaitChoice } from './WaitForReply';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
-import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
+import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON, categoryChipClass } from './StripChoices';
+import type { CategoryChoice } from './CategoryPicker';
 
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */
 const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitChip })));
@@ -14,13 +15,17 @@ const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default
 /** The same question opened from the *Waiting since* pill, fetched with it. */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 
+/** The Category chip and its picker, fetched behind the line as *Wait for reply…* is ("Item categories", issue 1997). */
+const CategoryChip = lazy(() => import('./CategoryPicker').then((loaded) => ({ default: loaded.CategoryChip })));
+
 /** + Attach's look, shared by *Email…* and *Split…* beside it. */
 const LINE_BUTTON = `${STRIP_BUTTON} ${QUIET_BUTTON} text-ink-soft`;
 
 /**
  * The Item form's status, priority and due date on one line at a desk, docked
  * and modal alike ("Set status, priority and due date on one line in the Item
- * form at a desk", issue 1102): a Status chip, then the flags and Due chips as
+ * form at a desk", issue 1102): a Status chip, the Category chip ("Item
+ * categories", issue 1997), then the flags and Due chips as
  * Capture's strip draws them. What a choice does is the form's - written at
  * once when docked, held until Save in the modal - so this only reports it.
  * *Wait for reply…* follows the Due chips, then *Email…* or *Reply…*, then + Attach
@@ -47,7 +52,10 @@ export function ItemFormLine({
   onAttach,
   email,
   split,
+  category,
 }: {
+  /** The Category chip right after Status, and what its picker reports ("Item categories", issue 1997); absent where the form has no Item to suggest from. */
+  category?: CategoryChoice | undefined;
   /** The status picked, a stage's id where it is In progress at one. */
   status: StatusPick;
   /** The stages of the Panels the Item is filed on (`stageChoicesOf`), and the name of the one it is at, offered and said as the row's Status does ("Board view: an Item's step in a process can't be recorded", issue 1895). */
@@ -72,6 +80,7 @@ export function ItemFormLine({
   split?: ((className: string) => ReactNode) | undefined;
 }) {
   const [waitFailed, setWaitFailed] = useState(false);
+  const [categoryFailed, setCategoryFailed] = useState(false);
   const [waitOpen, setWaitOpen] = useState(false);
   /** The pill the question opens beside, once the Item waits. */
   const pill = useRef<HTMLButtonElement>(null);
@@ -116,6 +125,25 @@ export function ItemFormLine({
           )}
         </MenuContent>
       </DropdownMenu.Root>
+      {category &&
+        (categoryFailed ? (
+          <span role="alert" className="text-sm text-over-ink">
+            Category could not load. Reload Cockpit to try again.
+          </span>
+        ) : (
+          <WhateverTheQuestionDoes onFailure={() => setCategoryFailed(true)}>
+            {/* Its own look while it loads, so the line does not jump. */}
+            <Suspense
+              fallback={
+                <span className={categoryChipClass(category.category !== null)}>
+                  {category.category ?? 'Category'} <span aria-hidden="true">▾</span>
+                </span>
+              }
+            >
+              <CategoryChip disabled={disabled} {...category} />
+            </Suspense>
+          </WhateverTheQuestionDoes>
+        ))}
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />
       <DueChips due={dueDate} onDue={onDueDate} disabled={disabled} />
       {wait?.waitingSince && onStopWaiting ? (

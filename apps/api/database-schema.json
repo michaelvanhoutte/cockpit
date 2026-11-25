@@ -4472,6 +4472,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "endingId"
+            },
+            {
+              "name": "category",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "category"
             }
           ],
           "indexes": [

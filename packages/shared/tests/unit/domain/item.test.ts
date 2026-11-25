@@ -404,6 +404,13 @@ describe('Capture', () => {
     ])('reads back an item with $situation', ({ over }) => {
       expect(itemSchema.safeParse(anItem(over)).success).toBe(true);
     });
+
+    // A read saved before an Item could have a category carries none ("Item categories", issue 1997).
+    it('reads back an item saved before it could have a category, with no category', () => {
+      const parsed = itemSchema.parse(anItem());
+      expect(parsed.category).toBeNull();
+      expect(parsed).toEqual({ ...anItem(), waitingSince: null, stageId: null, endingId: null, category: null, seriesId: null });
+    });
   });
 });
 

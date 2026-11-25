@@ -75,6 +75,33 @@ export const itemTitleSchema = z
     message: 'a title is a single line, without tabs or line breaks',
   });
 
+/** How long a category may be: a word or a short phrase. A product number, not a storage one. */
+export const CATEGORY_LENGTH = 40;
+
+/** What a category longer than `CATEGORY_LENGTH` is refused with, worded for the person who typed it. */
+export const CATEGORY_TOO_LONG = `A category is at most ${CATEGORY_LENGTH} characters.`;
+
+/**
+ * An Item's category as it is set ("Item categories: an Item can't be given a
+ * category", issue 1997): one line, trimmed, 1 to `CATEGORY_LENGTH`
+ * characters. Empty is refused rather than read as none, since *No category*
+ * is how one is cleared, and a typed blank is more likely a slip than a choice.
+ */
+export const itemCategorySchema = z
+  .string()
+  .trim()
+  .min(1, { message: 'A category needs at least one letter. Choose No category to clear it.' })
+  .max(CATEGORY_LENGTH, { message: CATEGORY_TOO_LONG })
+  .refine((category) => isSingleLine(category), { message: 'A category is a single line, without tabs or line breaks.' });
+
+/**
+ * Whether two categories are the same one: compared trimmed and ignoring
+ * capitals, so *natuur* and *Natuur* are one.
+ */
+export function categoryKey(category: string): string {
+  return category.trim().toLocaleLowerCase();
+}
+
 /** A description is as long as it needs to be and holds line breaks (architecture.md §4.4). */
 export const DESCRIPTION_MAX_LENGTH = 60_000;
 export const itemDescriptionSchema = z.string().trim().max(DESCRIPTION_MAX_LENGTH);
@@ -194,6 +221,12 @@ export const itemSchema = z.object({
    * How it ended, an id from one of its Workspace's stage lists' endings, and null for none ("Endings: closing an Item records nothing about how it ended", issue 1956). Set by closing it with one, kept while it is done and cleared by reopening it. A default, so a saved read from before it still draws.
    */
   endingId: z.string().nullable().default(null),
+  /**
+   * The word or short phrase the person filed it under, and null for none ("Item categories: an Item can't be given a
+   * category", issue 1997). Permissive here, checked on the way in (`itemCategorySchema`). A default, so a saved read
+   * from before it still draws, every Item with no category.
+   */
+  category: z.string().nullable().default(null),
   priority: prioritySchema.nullable(),
   /** When the person first set or cleared `priority` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a priority you say when you capture", issue 1076). */
   prioritySetAt: z.iso.datetime().nullable(),

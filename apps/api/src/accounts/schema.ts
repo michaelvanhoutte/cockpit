@@ -1103,6 +1103,15 @@ export const items = sqliteTable(
      */
     endingId: text('ending_id'),
     /**
+     * The word or short phrase the Item is filed under, as typed and trimmed,
+     * and NULL for none ("Item categories: an Item can't be given a category",
+     * issue 1997). Written by `set_item_category` alone. **No index**, since no
+     * store query filters or sorts by it: grouping, sorting and suggestions run
+     * on the device. **No CHECK** on its length, which is the product's to tune,
+     * so the command's contract (`itemCategorySchema`) is the lock.
+     */
+    category: text('category'),
+    /**
      * The one image attachment of this Item that stands for it ("Item form:
      * there is no way to mark which image stands for an Item", issue 1863),
      * and null while none does. Carries no index, no foreign key and no CHECK:

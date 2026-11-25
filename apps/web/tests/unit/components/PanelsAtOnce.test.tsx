@@ -99,6 +99,7 @@ function anItem(id: string, title: string, priority: Item['priority'] = null): I
     waitingSince: null,
     stageId: null,
     endingId: null,
+    category: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,

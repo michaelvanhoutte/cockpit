@@ -59,6 +59,7 @@ function anItem(overrides: Partial<Item> = {}): Item {
     waitingSince: null,
     stageId: null,
     endingId: null,
+    category: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -1104,6 +1105,7 @@ describe('Item editing', () => {
         '---',
         'Wait for reply…',
         expect.stringMatching(/^Status/),
+        'Category…',
         '---',
         'Dismiss',
       ]);
@@ -1124,6 +1126,7 @@ describe('Item editing', () => {
         '---',
         'Wait for reply…',
         expect.stringMatching(/^Status/),
+        'Category…',
         '---',
         'Dismiss',
       ]);
@@ -1176,7 +1179,7 @@ describe('Item editing', () => {
       const menu = await menuTopToBottom();
       const at = menu.indexOf('Not a duplicate');
 
-      expect(menu.slice(at - 2, at + 5)).toEqual([expect.stringMatching(/^Status/), '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
+      expect(menu.slice(at - 3, at + 5)).toEqual([expect.stringMatching(/^Status/), 'Category…', '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
     });
 
     it('calls Add to… “Also show on…”, and opens the same picker', async () => {
@@ -4040,6 +4043,73 @@ describe('Panels', () => {
       aRow({ item: anItem({ dueDate: '2026-09-15' }) });
 
       expect(screen.getByText('Overdue 2d').className).toContain('shrink-0');
+    });
+  });
+});
+
+/**
+ * "Item categories: an Item can't be given a category" (issue 1997): *Category…* on a row's and a card's menu opens
+ * the picker, and the row or card wears its category as a label. What the picker suggests is
+ * tests/unit/categories.test.ts; that the change is drawn at once is tests/unit/drawnAhead.test.ts.
+ */
+describe('Item editing', () => {
+  describe('Category… on a row’s or a card’s menu sends the category picked, or none', () => {
+    it.each([
+      { situation: 'a row', extra: {} },
+      { situation: 'a board card', extra: { card: true } },
+    ])('$situation sends Natuur, typed and picked with Enter', async ({ extra }) => {
+      const user = userEvent.setup();
+      const { send, mutate } = aRow({ extra });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
+      await user.type(await screen.findByLabelText('Category'), 'Natuur{Enter}');
+
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({
+        name: 'set_item_category',
+        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', category: 'Natuur' }),
+      });
+      expect(screen.queryByLabelText('Category')).toBeNull();
+    });
+
+    it('No category sends none', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ item: anItem({ category: 'Natuur' }) });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
+      await user.click(await screen.findByRole('button', { name: 'No category' }));
+
+      expect(send).toHaveBeenCalledWith({ name: 'set_item_category', payload: expect.objectContaining({ category: null }) });
+    });
+
+    it('a category of 41 characters is refused there, saying why, and nothing is sent', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow();
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
+      await user.type(await screen.findByLabelText('Category'), `${'x'.repeat(41)}{Enter}`);
+
+      expect(screen.getByRole('alert')).toHaveTextContent('A category is at most 40 characters.');
+      expect(screen.queryByRole('button', { name: /^\+ New category/ })).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a row or card shows its category as a label', () => {
+    it.each([
+      { situation: 'a row with Natuur', category: 'Natuur', extra: {}, label: true },
+      { situation: 'a board card with Natuur', category: 'Natuur', extra: { card: true }, label: true },
+      { situation: 'a row with none', category: null, extra: {}, label: false },
+      { situation: 'a board card with none', category: null, extra: { card: true }, label: false },
+    ])('$situation: label $label', ({ category, extra, label }) => {
+      aRow({ item: anItem({ category }), extra });
+
+      if (label) expect(screen.getByTitle('Category: Natuur')).toHaveTextContent('Natuur');
+      else expect(screen.queryByTitle(/^Category:/)).toBeNull();
     });
   });
 });

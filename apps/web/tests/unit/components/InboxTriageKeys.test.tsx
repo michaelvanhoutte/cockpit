@@ -129,6 +129,7 @@ function anItem(title: string, proposedPanelId: string | null = null): Item {
     waitingSince: null,
     stageId: null,
     endingId: null,
+    category: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
