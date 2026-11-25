@@ -11,21 +11,23 @@ vi.mock('../../../src/components/StageLossQuestion', () => {
 const said = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/undo', () => ({ useUndo: () => said }));
 
-describe('the stage question whose dialog does not arrive', () => {
-  afterEach(() => {
-    forgetStageQuestion();
-    vi.restoreAllMocks();
-  });
-
-  it('answers Cancel, so the change is not sent, and says so', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(<StageQuestionHost />);
-    let answer: Promise<boolean>;
-    act(() => {
-      answer = askAboutStages('Offsite leaves Beslist on Quiz.');
+describe('Panels', () => {
+  describe('the stage question whose dialog does not arrive', () => {
+    afterEach(() => {
+      forgetStageQuestion();
+      vi.restoreAllMocks();
     });
-    await expect(answer!).resolves.toBe(false);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(said).toHaveBeenCalledWith({ what: 'That change was not made: this page is out of date. Reload it and try again.' });
+
+    it('answers Cancel, so the change is not sent, and says so', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<StageQuestionHost />);
+      let answer: Promise<boolean>;
+      act(() => {
+        answer = askAboutStages('Offsite leaves Beslist on Quiz.');
+      });
+      await expect(answer!).resolves.toBe(false);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(said).toHaveBeenCalledWith({ what: 'That change was not made: this page is out of date. Reload it and try again.' });
+    });
   });
 });
