@@ -16,6 +16,7 @@ import {
   closeSettings,
   pastCapture,
   press,
+  switchTo,
   test,
   uniqueTitle,
 } from './support/app';
@@ -231,6 +232,8 @@ test.describe('Agents', () => {
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
+      // The tariff mail is in Personal, and a guest lands on Halcyon Health.
+      await switchTo(page, 'Personal', isMobile);
       await expect(inbox(page)).toBeVisible();
       const kept = await page.request.post('/v1/commands/remember_sentence', {
         data: {
@@ -282,6 +285,8 @@ test.describe('Agents', () => {
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
+      // The tariff mail is in Personal, and a guest lands on Halcyon Health.
+      await switchTo(page, 'Personal', isMobile);
       await expect(inbox(page)).toBeVisible();
 
       const title = 'Look into a cheaper energy tariff';

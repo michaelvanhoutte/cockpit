@@ -1683,7 +1683,9 @@ test.describe('Panels', () => {
       await switchTo(page, 'Halcyon Health', isMobile);
       const proposed = inbox(page)
         .getByRole('listitem')
-        .filter({ hasText: 'Clinic in Ghent reports slow logins since Monday' });
+        .filter({ hasText: 'Clinic in Ghent reports slow logins since Monday' })
+        // The row inside its proposal group's own list item: the group's item holds the row's text too.
+        .last();
       await press(proposed.getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Send to Claude…' }), isMobile);
       const review = page.getByRole('dialog', { name: /Send “Clinic in Ghent reports slow logins since Monday” to Claude/ });

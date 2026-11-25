@@ -6,6 +6,7 @@ import {
   captureBox,
   chooseTabAction,
   dashboardBar,
+  dashboardTab,
   expect,
   inbox,
   itemRow,
@@ -19,6 +20,7 @@ import {
   uniqueTitle,
   workspaceTab,
   whatTheBrowserStillHolds,
+  workspaceTabs,
 } from './support/app';
 
 /**
@@ -161,6 +163,26 @@ test.describe('Sign-in', () => {
         .waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
 
+      // At desk width the first screen is the storyline ("Guest demo: 94 Items
+      // over three Workspaces land on a list of errands: cut to 40 over two and
+      // land on the cutover storyline", issue 1974): Halcyon Health's Platform
+      // migration, the whiteboard across the top and the board under it. A
+      // phone lands on Capture, which `pastCapture` has left.
+      if (!isMobile) {
+        await expect(dashboardTab(page, 'Platform migration')).toHaveClass(/(^|\s)active(\s|$)/);
+        const storyline = page.getByRole('region', { name: 'Cutover storyline' });
+        const priorities = page.getByRole('region', { name: "This week's priorities" });
+        await expect(storyline).toBeVisible();
+        await expect(priorities).toBeVisible();
+        const [above, below] = [(await storyline.boundingBox())!, (await priorities.boundingBox())!];
+        expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
+        await expect(priorities.getByText('Building', { exact: true })).toBeVisible();
+        await expect(priorities.getByText('In review', { exact: true })).toBeVisible();
+        await expect(priorities.getByText('Unsupported')).toHaveCount(0);
+      }
+      expect(await workspaceTabs(page)).toEqual(['Halcyon Health', 'Personal']);
+
+      await switchTo(page, 'Personal', isMobile);
       await expect(itemRow(page, 'Reply to Mum about the weekend').getByText('Needs you ↗')).toBeVisible();
       await expect(page.getByRole('toolbar', { name: 'Agents' })).toHaveCount(0);
 

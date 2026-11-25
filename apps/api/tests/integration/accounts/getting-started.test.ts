@@ -337,13 +337,14 @@ describe('Onboarding', () => {
         .getSetCookie()
         .map((one) => one.split(';')[0]!)
         .find((one) => one.startsWith('cockpit_session='))!;
-      const res = await SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`, {
-        headers: { cookie },
-      });
+      // The first read brings the account up to date and writes the demonstration.
+      const res = await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } });
       expect(res.status).toBe(200);
-      const starter = (await res.json()) as WorkspaceSnapshot;
 
-      expect(starter.panels.map((one) => one.name)).toEqual(['Panel 1']);
+      // The starter's Panel 1 is still a row, under a Workspace the demonstration takes away, and no guide is beside it.
+      const panels = await inStoreAsItIs('tenant-guest', (sql) => sql.exec<{ name: string }>('SELECT name FROM panels').toArray());
+      expect(panels.map((one) => one.name)).toContain('Panel 1');
+      expect(panels.map((one) => one.name)).not.toContain('Getting started');
       const held = await inStoreAsItIs('tenant-guest', (sql) =>
         sql.exec<{ title: string }>('SELECT title FROM items').toArray(),
       );
