@@ -2,6 +2,8 @@ import {
   MOST_FOLLOW_UP_DAYS,
   REPLY_DAYS,
   NEXT_ACTION_LENGTH,
+  UNTITLED,
+  secondListRefusal,
   TITLE_LENGTH,
   afterStep,
   asNextAction,
@@ -132,7 +134,7 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
       'Give a field empty or null to clear it, except status, stage, wait and stop_waiting, where null is the same as leaving it out.',
       'A title, next action or description you set becomes the user\'s own text, and Cockpit stops proposing one.',
       'Setting a pulled Gmail or Outlook item to done or to do puts its label or star back or takes it off at the source.',
-      'Panels: add_panels files it on more Panels, remove_panels takes it off some, and move_to_panel takes it off every Panel and puts it on one, or "Inbox" takes it off every Panel and out of every item holding it; each puts it on top. Do not combine move_to_panel with the other two.',
+      'Panels: add_panels files it on more Panels, remove_panels takes it off some (add_panels beside remove_panels swaps them in one step, even across stage lists), and move_to_panel takes it off every Panel and puts it on one, or "Inbox" takes it off every Panel and out of every item holding it; each puts it on top. Do not combine move_to_panel with the other two.',
       `Panels that take items: ${describePanels(catalogue)}. A Panel is named as above, in any case, within the item's workspace; where several share a name, write Dashboard ▸ Panel. An item no workspace has been chosen for may go on a Panel of any workspace, which then becomes its workspace.`,
       'Files: add_files attaches files, each with its contents as base64 (at most 10 MB together per call), and remove_files takes files off by the names find_items shows; a name two files share is refused, and the user removes one in the app.',
       'A dismissed item must be restored with restore_item first.',
@@ -527,6 +529,14 @@ export function resolveUpdatePanels(
   }
 
   const landing = [...add.panels, ...(moveTo && moveTo !== 'inbox' ? [moveTo] : [])];
+  // Panels of two stage lists are refused whole, before any is filed ("One flow per Item", issue 1992); the store checks the
+  // Panels the Item is on already, as each filing is written.
+  const stageList = (choice: PanelChoice) => {
+    const panel = catalogue.flatMap((one) => one.panels).find((one) => one.id === choice.id);
+    return { id: choice.id, name: choice.name, kind: panel?.kind ?? ('items' as const), stageListId: panel?.stageListId ?? null };
+  };
+  const crossing = secondListRefusal(item.title.trim() || UNTITLED, [], landing.map(stageList));
+  if (crossing) return { ok: false, refusal: crossing };
   const workspaces = [...new Set(landing.map((panel) => panel.workspace))];
   if (workspaces.length > 1) {
     return {
@@ -734,16 +744,24 @@ export function planUpdate(
       } else same('panels');
     } else if (panels.moveTo) {
       write('panels', { name: 'move_item_to_panel', onTop: true, payload: { ...own(panels.moveTo), panelId: panels.moveTo.id } });
-      said.push(`moved on top of ${place(panels.moveTo)}`);
+      said.push(`moved on top of ${place(panels.moveTo)}, off every other Panel it was on`);
     }
-    for (const panel of panels.add) {
-      write('panels', { name: 'add_item_to_panel', onTop: true, payload: { ...own(panel), panelId: panel.id } });
-    }
+    // A swap (add beside remove) is one move for the first Panel added, naming the Panels it leaves, so the store sees the
+    // Item leave one list as it joins another ("One flow per Item", issue 1992); a separate add would be refused first.
+    const swap = !panels.moveTo && panels.add.length > 0 && panels.remove.length > 0;
+    panels.add.forEach((panel, index) => {
+      if (swap && index === 0) {
+        const fromPanelIds = panels.remove.map((one) => one.id);
+        write('panels', { name: 'move_item_to_panel', onTop: true, payload: { ...own(panel), panelId: panel.id, fromPanelIds } });
+      } else write('panels', { name: 'add_item_to_panel', onTop: true, payload: { ...own(panel), panelId: panel.id } });
+    });
     if (panels.add.length) said.push(`filed on top of ${list(panels.add.map(place))}`);
     // Taken off last, once it is on every Panel it lands on: a step leaving it on none would put it in the Inbox, which
     // an Item on a whiteboard is refused ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
-    for (const panel of panels.remove) {
-      write('panels', { name: 'remove_item_from_panel', payload: { ...own(panel), panelId: panel.id } });
+    if (!swap) {
+      for (const panel of panels.remove) {
+        write('panels', { name: 'remove_item_from_panel', payload: { ...own(panel), panelId: panel.id } });
+      }
     }
     panelsSaid = said.length ? said.join('; ') : null;
   }

@@ -201,7 +201,10 @@ describe('Panels', () => {
 
     it('lists an Item filed on two Panels on both Panels’ rows, and not one taken off the Panel', async () => {
       const one = await aBoard(['Rejected']);
-      const two = await aBoard(['Rejected']);
+      // Sharing the first board's list, since an Item is filed on staged Panels of one list at most (issue 1992).
+      const two = { panelId: nextId() };
+      expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: two.panelId, name: 'Twin board', kind: 'items' })).status).toBe(200);
+      expect((await send('set_panel_stages', { panelId: two.panelId, stages: { use: 'same', panelId: one.panelId } })).status).toBe(200);
       const both = await closed(one.panelId, one.endingIds[0]!, daysAgo(3));
       expect((await send('add_item_to_panel', { itemId: both, panelId: two.panelId, order: [both] })).status).toBe(200);
       const gone = await closed(two.panelId, one.endingIds[0]!, daysAgo(4));

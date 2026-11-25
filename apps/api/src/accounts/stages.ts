@@ -5,7 +5,7 @@ import { stageSchema, type Stage, type StageList, type StageSent } from '@cockpi
 import type { AccountDb } from './client.js';
 import { commands, panelItems, panels, stageLists } from './schema.js';
 import { panelTheChangeIsAbout } from './command-service.js';
-import { itemsFiledOnPanels, settleOneFlow } from './one-flow.js';
+import { filingsTheSaveTakesOff, itemsFiledOnPanels, settleOneFlow, type FilingOffTheList } from './one-flow.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 type Db = AccountDb | InATransaction;
@@ -150,20 +150,29 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
   if (!panelTakesItems(panel)) {
     throw new StagesRefusedError(`${panel.name} has no stages`);
   }
-  const pointAt = (tx: InATransaction, stageListId: string | null) => {
+  const named = cmd.takesOff ?? [];
+  // Decided before the transaction opens, so a refused change writes nothing ("One flow per Item", issue 1992).
+  const taking = (stageListId: string | null): FilingOffTheList[] => (stageListId === panel.stageListId ? [] : filingsTheSaveTakesOff(db, tenantId, panel, stageListId, named));
+  const pointAt = (tx: InATransaction, stageListId: string | null, takesOff: readonly FilingOffTheList[]) => {
+    // The filings that would leave an Item on two lists, taken off in the same change.
+    for (const filing of takesOff) {
+      tx.delete(panelItems)
+        .where(and(eq(panelItems.tenantId, tenantId), eq(panelItems.panelId, filing.panelId), eq(panelItems.itemId, filing.itemId)))
+        .run();
+    }
     tx.update(panels)
       .set({ stageListId })
       .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panel.id)))
       .run();
     // An Item whose stage this Panel no longer offers loses it in the same change ("One flow per Item", issue 1991).
-    settleOneFlow(tx, tenantId, itemsFiledOnPanels(tx, tenantId, [panel.id]));
+    settleOneFlow(tx, tenantId, [...itemsFiledOnPanels(tx, tenantId, [panel.id]), ...takesOff.map((filing) => filing.itemId)]);
   };
   const { stages } = cmd;
   switch (stages.use) {
     case 'none':
       // The list stays, for any other Panel that points at it.
       db.transaction((tx) => {
-        pointAt(tx, null);
+        pointAt(tx, null, []);
         tx.insert(commands).values(commandRow).run();
       });
       return true;
@@ -173,8 +182,9 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
       if (other.id === panel.id) throw new StagesRefusedError(`${panel.name} can't use the same stages as itself`);
       const listId = other.stageListId ?? null;
       if (listId === null) throw new StagesRefusedError(`${other.name} has no stages to use`);
+      const takesOff = taking(listId);
       db.transaction((tx) => {
-        pointAt(tx, listId);
+        pointAt(tx, listId, takesOff);
         tx.insert(commands).values(commandRow).run();
       });
       return true;
@@ -198,6 +208,7 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
         throw new StagesRefusedError('Those endings were saved by a newer version of Cockpit, so this one can’t change them');
       }
       const endingsWritten = stages.endings === undefined ? undefined : stagesAsStored(stagesAfterSave(endingsBefore ?? [], stages.endings));
+      const takesOff = taking(stages.listId);
       db.transaction((tx) => {
         // The whole list, over whatever is there: the later save stands, as a Panel's sort does.
         if (held) {
@@ -210,7 +221,7 @@ export function runStageCommand(db: AccountDb, tenantId: string, payload: Comman
             .values({ id: stages.listId, tenantId, workspaceId: cmd.workspaceId, stages: written, endings: endingsWritten ?? '[]', createdAt: cmd.issuedAt, updatedAt: cmd.issuedAt })
             .run();
         }
-        pointAt(tx, stages.listId);
+        pointAt(tx, stages.listId, takesOff);
         tx.insert(commands).values(commandRow).run();
       });
       return true;

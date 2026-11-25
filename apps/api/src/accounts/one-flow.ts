@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { itemLabel, listHoldingStage, offeredListIdsOf, oneFlowClears, stageRefusal, type OneFlowFacts, type StoredPanelKind } from '@cockpit/shared';
+import { flowListOf, itemLabel, listHoldingStage, offeredListIdsOf, oneFlowClears, secondListRefusal, stageRefusal, type FlowPanel, type OneFlowFacts, type StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { StagesRefusedError, listStageLists } from './stages.js';
 
@@ -73,4 +73,90 @@ export function itemsFiledOnPanels(db: Db, tenantId: string, panelIds: readonly 
 export function refuseUnlessStageFollowsOneFlow(db: Db, tenantId: string, item: { id: string; title: string; workspaceId: string }, stageId: string): void {
   const refusal = stageRefusal(itemLabel(item), factsOf(db, tenantId, item.workspaceId, item.id, stageId));
   if (refusal) throw new StagesRefusedError(refusal);
+}
+
+/** The live Panels an Item is filed on, on live Dashboards, the one it was filed on first coming first. */
+export function panelsFiledOn(db: Db, tenantId: string, itemId: string): FlowPanel[] {
+  return db
+    .all<{ id: string; name: string; kind: StoredPanelKind; stage_list_id: string | null }>(
+      sql`SELECT p.id, p.name, p.kind, p.stage_list_id FROM panel_items f
+            JOIN panels p ON p.id = f.panel_id AND p.tenant_id = f.tenant_id
+            JOIN dashboards d ON d.id = p.dashboard_id AND d.tenant_id = p.tenant_id
+           WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
+             AND p.deleted_at IS NULL AND d.deleted_at IS NULL
+           ORDER BY f.created_at, p.id`,
+    )
+    .map((row) => ({ id: row.id, name: row.name, kind: row.kind, stageListId: row.stage_list_id }));
+}
+
+/**
+ * Why filing an Item on these Panels would put it on staged Panels of two lists,
+ * or null where it would not ("One flow per Item", issue 1992). `leaving` are
+ * the Panels the same change takes it off: `'every'` one it is on, or those named.
+ */
+export function secondListReason(
+  db: Db,
+  tenantId: string,
+  item: { id: string; title: string },
+  arriving: readonly FlowPanel[],
+  leaving: 'every' | readonly string[],
+): string | null {
+  const held = leaving === 'every' ? [] : panelsFiledOn(db, tenantId, item.id).filter((panel) => !leaving.includes(panel.id));
+  return secondListRefusal(itemLabel(item), held, arriving);
+}
+
+/** Refuses whole a filing that would put an Item on two lists, with the reason. */
+export function refuseASecondList(
+  db: Db,
+  tenantId: string,
+  item: { id: string; title: string },
+  arriving: readonly FlowPanel[],
+  leaving: 'every' | readonly string[],
+): void {
+  const reason = secondListReason(db, tenantId, item, arriving, leaving);
+  if (reason) throw new StagesRefusedError(reason);
+}
+
+/** A filing a Panel's new stage list leaves the Item on two lists with: the Item, and the other Panel it is on. */
+export interface FilingOffTheList {
+  itemId: string;
+  label: string;
+  panelId: string;
+  panelName: string;
+}
+
+/**
+ * The filings giving `panelId` the list `listId` would leave on a second list:
+ * each Item filed on the Panel that is also on a staged Panel following another
+ * list ("One flow per Item", issue 1992). None where the Panel is to have no list.
+ */
+export function filingsOffTheList(db: Db, tenantId: string, panelId: string, listId: string | null): FilingOffTheList[] {
+  if (listId === null) return [];
+  return itemsFiledOnPanels(db, tenantId, [panelId]).flatMap((itemId) => {
+    const item = db.get<{ title: string }>(sql`SELECT title FROM items WHERE tenant_id = ${tenantId} AND id = ${itemId}`);
+    if (!item) return [];
+    return panelsFiledOn(db, tenantId, itemId)
+      .filter((other) => other.id !== panelId && flowListOf(other) !== null && flowListOf(other) !== listId)
+      .map((other) => ({ itemId, label: itemLabel(item), panelId: other.id, panelName: other.name }));
+  });
+}
+
+/**
+ * The filings to take off for this save, or a refusal where one is left unnamed:
+ * the change names the filings it takes off, as put-inside names what it leaves,
+ * so the store never takes one off the person did not see.
+ */
+export function filingsTheSaveTakesOff(
+  db: Db,
+  tenantId: string,
+  panel: { id: string; name: string },
+  listId: string | null,
+  named: readonly { itemId: string; panelId: string }[],
+): FilingOffTheList[] {
+  const offenders = filingsOffTheList(db, tenantId, panel.id, listId);
+  const unnamed = offenders.find((filing) => !named.some((one) => one.itemId === filing.itemId && one.panelId === filing.panelId));
+  if (unnamed) {
+    throw new StagesRefusedError(`${unnamed.label} is also on ${unnamed.panelName}, which follows other stages than ${panel.name} would. Take it off ${unnamed.panelName} first.`);
+  }
+  return offenders;
 }

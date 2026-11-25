@@ -245,7 +245,11 @@ describe('MCP connections', () => {
       const { token } = await connected();
       const jobs = await aPanelWithStages('Job search', ['Screening', 'Interview']);
       const hiring = await aPanelWithStages('Hiring', ['Interview', 'Onsite']);
-      const itemId = await anItemOn('Acme', [jobs.panelId, hiring.panelId]);
+      const itemId = await anItemOn('Acme', [jobs.panelId]);
+      // Filed on both lists as an Item could be before the rule (issue 1992), which only a row written directly can still be.
+      await inStoreAsItIs(accountOf(USER_ID), (sql) =>
+        sql.exec("INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, 0, '2026-01-01T00:00:00.000Z')", accountOf(USER_ID), hiring.panelId, itemId),
+      );
       const before = await commandsLogged();
 
       const ambiguous = await updateItem(token, { id: itemId, stage: 'Interview' });

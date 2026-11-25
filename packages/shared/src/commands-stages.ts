@@ -18,6 +18,14 @@ import { panelStagesSchema } from './domain/stages.js';
 export const setPanelStagesSchema = commandEnvelopeSchema.extend({
   panelId: z.uuid(),
   stages: panelStagesSchema,
+  /**
+   * The filings the save takes off ("One flow per Item: an Item can sit on two
+   * boards with different stages", issue 1992): an Item filed on this Panel and
+   * on another of a different list, where the save gives this Panel a list the
+   * other does not follow. Each names the other Panel, which the Item leaves.
+   * A save that would leave an Item on two lists without naming it is refused.
+   */
+  takesOff: z.array(z.object({ itemId: z.uuid(), panelId: z.uuid() })).max(1000).optional(),
 });
 export type SetPanelStagesCommand = z.infer<typeof setPanelStagesSchema>;
 
