@@ -278,7 +278,7 @@ async function capture(
     const filesFrom = 1 + afterStatus.length;
     const attached = applied.results.slice(filesFrom).filter((result) => result.applied).length;
     return {
-      refusal: `Captured "${title}" ${where}, but ${applied.stopped.at >= filesFrom ? 'a file could not be attached' : 'its status could not be set'}: ${applied.stopped.what}.${stored.length ? ` ${attached} of ${stored.length} files were attached.` : ''} Open it: ${link.href}`,
+      refusal: `Captured "${title}" ${where}, but ${applied.stopped.at >= filesFrom ? 'a file could not be attached' : 'a change after the capture could not be applied'}: ${applied.stopped.what}.${stored.length ? ` ${attached} of ${stored.length} files were attached.` : ''} Open it: ${link.href}`,
     };
   }
   return { reply: `Captured "${title}" ${where}${stored.length ? `, with ${describeAdded(stored)}` : ''}. Open it: ${link.href}` };

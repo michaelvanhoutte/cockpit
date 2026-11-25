@@ -80,6 +80,8 @@ export interface FoundItem {
   /** When it began waiting for a reply, a flag beside the status; null where it is not waiting. */
   waitingSince: string | null;
   priority: Item['priority'];
+  /** The word or phrase it is grouped under, or null for none ("Item categories", issue 1997). */
+  category: string | null;
   dueDate: string | null;
   sender: string | null;
   changedAt: string;
@@ -167,6 +169,7 @@ export function foundItem(item: Item, places: string[], attachments: FoundAttach
     ending: itemStatus(item) === 'done' ? ending : null,
     waitingSince: isWaiting(item) ? item.waitingSince : null,
     priority: item.priority,
+    category: item.category,
     dueDate: item.dueDate,
     sender: item.sender,
     changedAt: item.updatedAt,

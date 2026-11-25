@@ -280,6 +280,7 @@ describe('MCP connections', () => {
       ending: null,
       waitingSince: null,
       priority: 'high',
+      category: null,
       dueDate: '2026-10-24',
       sender: 'Claude',
       changedAt: '2026-10-19T08:00:07.123Z',

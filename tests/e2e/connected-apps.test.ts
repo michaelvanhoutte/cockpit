@@ -160,12 +160,18 @@ test.describe('MCP connections', () => {
       await expect(row).toBeVisible();
     });
 
-    test('Claude changes the title and priority and the row shows both', async ({ page, context, isMobile }) => {
+    test('Claude changes the title, priority and category and the row shows all three, then clears the category', async ({ page, context, isMobile }) => {
       const { token, said, itemId, row } = await connectedWithACapture(page, context, isMobile);
       // The new title still holds the old words, so `row` still finds it.
-      await callTool(page, token, 'update_item', { id: itemId, title: `${said} on Friday`, priority: 'high' });
+      await callTool(page, token, 'update_item', { id: itemId, title: `${said} on Friday`, priority: 'high', category: 'Natuur' });
       await expect(row).toContainText('on Friday');
       await expect(row.getByLabel('High priority')).toBeVisible();
+      await expect(row.getByTitle('Category: Natuur')).toBeVisible();
+      // What Claude set, it reads back from find_items; clearing it takes the label off the row.
+      expect(await callTool(page, token, 'find_items', { text: said })).toContain('Category: Natuur');
+      await callTool(page, token, 'update_item', { id: itemId, category: null });
+      await expect(row.getByTitle('Category: Natuur')).toBeHidden();
+      expect(await callTool(page, token, 'find_items', { text: said })).toContain('Category: none');
     });
 
     test('Claude adds a small PDF while the Item’s form is open, and the chip appears there and opens the file', async ({
