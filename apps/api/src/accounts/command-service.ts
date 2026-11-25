@@ -181,6 +181,7 @@ import {
   applySetDueDate,
   applySetNextAction,
   applySetPriority,
+  applySetItemCategory,
   applySetTitle,
   appendToItem,
   asStored,
@@ -3461,6 +3462,21 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
+      break;
+    }
+    case 'set_item_category': {
+      const cmd = payload as CommandPayload<'set_item_category'>;
+      // An Item of another Workspace reads as not there, as a filing's does; one the Inbox has not placed is in every Workspace's view.
+      const existing = getItem(db, tenantId, cmd.itemId);
+      if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+      const updated = applySetItemCategory(existing, cmd);
+      db.transaction((tx) => {
+        // Stale by last-write-wins: logged, and nothing changed.
+        if (updated) storeItem(tx, tenantId, updated);
+        tx.insert(commands).values(commandRow).run();
+      });
+      if (!updated) applied = false;
       break;
     }
     case 'set_started': {

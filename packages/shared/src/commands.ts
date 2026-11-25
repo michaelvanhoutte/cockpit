@@ -11,6 +11,7 @@ import {
   captureTimeZoneSchema,
   dashboardNameSchema,
   followUpDaysSchema,
+  itemCategorySchema,
   itemDescriptionSchema,
   itemReadingSchema,
   itemTitleSchema,
@@ -815,6 +816,18 @@ export const setPrioritySchema = commandEnvelopeSchema.extend({
 });
 export type SetPriorityCommand = z.infer<typeof setPrioritySchema>;
 
+/**
+ * set_item_category ("Item categories: an Item can't be given a category",
+ * issue 1997) - the word or short phrase an Item is filed under, trimmed, or
+ * `null` for *No category*. The later of two writes wins, as for a priority;
+ * refused for an Item of another Workspace.
+ */
+export const setItemCategorySchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  category: itemCategorySchema.nullable(),
+});
+export type SetItemCategoryCommand = z.infer<typeof setItemCategorySchema>;
+
 export const setDueDateSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   dueDate: z.iso.date().nullable(),
@@ -1512,6 +1525,7 @@ export const commandSchemas = {
   associate: associateSchema,
   set_next_action: setNextActionSchema,
   set_priority: setPrioritySchema,
+  set_item_category: setItemCategorySchema,
   set_due_date: setDueDateSchema,
   set_repeat: setRepeatSchema,
   create_recurring_item: createRecurringItemSchema,

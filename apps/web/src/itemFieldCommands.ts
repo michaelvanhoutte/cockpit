@@ -35,10 +35,12 @@ export interface Draft extends StatusState {
   dueDate: string | null;
   /** *Wait for reply…* or *Wait again…* as chosen here, written as one change with the due date it gives; `null` where none was chosen. */
   wait: Wait | null;
+  /** The category chosen in its picker, already trimmed and within the limit, or `null` for none ("Item categories", issue 1997). */
+  category: string | null;
 }
 
 /** The fields the item's form edits, in the order they are sent: a wait before the due date, so a date typed after choosing one lands over it. */
-export const FIELDS = ['title', 'nextAction', 'description', 'priority', 'wait', 'dueDate', 'status'] as const;
+export const FIELDS = ['title', 'nextAction', 'description', 'priority', 'wait', 'dueDate', 'status', 'category'] as const;
 export type Field = (typeof FIELDS)[number];
 
 /** What each field is called where a person is told it changed. */
@@ -50,6 +52,7 @@ export const FIELD_NAMES: Record<Field, string> = {
   wait: 'wait for a reply',
   dueDate: 'due date',
   status: 'status',
+  category: 'category',
 };
 
 /** Where a wait goes back to when it is undone: the status and due date it replaced. */
@@ -164,6 +167,8 @@ export function fieldWrites(
       return one((e) => ({ name: 'set_priority', payload: { ...e, priority: value as Priority | null } }));
     case 'dueDate':
       return one((e) => ({ name: 'set_due_date', payload: { ...e, dueDate: value as string | null } }));
+    case 'category':
+      return one((e) => ({ name: 'set_item_category', payload: { ...e, category: value as string | null } }));
     case 'status':
       return stepped(pickSteps(from, value as StatusPick));
     case 'wait': {

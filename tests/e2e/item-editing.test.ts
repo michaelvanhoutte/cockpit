@@ -73,7 +73,7 @@ const priorityGroup = (page: Page) => form(page).getByRole('group', { name: 'Pri
 const priorityFlag = (page: Page, level: string) =>
   form(page).getByRole('button', { name: `${level} priority` });
 const dueDateBox = (page: Page) => form(page).getByLabel('Due date', { exact: true });
-/** On a phone's page the short fields are one row of chips: Status, Priority, Due, + Attach. */
+/** On a phone's page the short fields are one row of chips: Status, Category, Priority, Due, + Attach. */
 const chips = (page: Page) => form(page).getByRole('group', { name: 'Fields' }).getByRole('button');
 
 /** A level toggled, as the device draws it: the flag at a desk, the Priority chip and its picker on a phone. */
@@ -82,19 +82,19 @@ async function togglePriority(page: Page, level: string, isMobile: boolean): Pro
     await priorityFlag(page, level).click();
     return;
   }
-  await press(chips(page).nth(1), isMobile);
+  await press(chips(page).nth(2), isMobile);
   await press(page.getByRole('menuitemradio', { name: level, exact: true }), isMobile);
 }
 
 /** Priority set to none, as the device draws it: the lit flag pressed again at a desk, *No priority* in the chip's picker on a phone. */
 async function clearPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
   if (!isMobile) return togglePriority(page, level, isMobile);
-  await press(chips(page).nth(1), isMobile);
+  await press(chips(page).nth(2), isMobile);
   await press(page.getByRole('menuitemradio', { name: 'No priority', exact: true }), isMobile);
 }
 
 async function expectPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
-  if (isMobile) await expect(chips(page).nth(1)).toHaveAccessibleName(`${level} priority`);
+  if (isMobile) await expect(chips(page).nth(2)).toHaveAccessibleName(`${level} priority`);
   else await expect(priorityFlag(page, level)).toHaveAttribute('aria-pressed', 'true');
 }
 
@@ -379,11 +379,11 @@ test.describe('Item editing', () => {
       await expect(itemRow(page, marked).getByText('Due Sep 30, 2099')).toBeVisible();
 
       await openItem(page, marked, isMobile);
-      if (isMobile) await expect(chips(page).nth(2)).toHaveText('Due Sep 30, 2099');
+      if (isMobile) await expect(chips(page).nth(3)).toHaveText('Due Sep 30, 2099');
       else await expect(dueDateBox(page)).toHaveValue('2099-09-30');
       await clearPriority(page, 'High', isMobile);
       if (isMobile) {
-        await press(chips(page).nth(2), isMobile);
+        await press(chips(page).nth(3), isMobile);
         await press(page.getByRole('button', { name: 'Clear' }), isMobile);
       } else {
         await form(page).getByRole('button', { name: 'Clear the due date' }).click();

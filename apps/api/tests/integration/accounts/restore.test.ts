@@ -505,16 +505,14 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0129-whiteboard-dashboard-columns-dropped` adds none; the guest's demonstration adds rows only, and only to the guest.
+    // `0129-item-category` adds `items.category`; the guest's demonstration adds rows only, and only to the guest.
+    items: ['category'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0129-whiteboard-dashboard-columns-dropped` drops five, every one null since nothing writes them; the guest's demonstration adds rows only.
-    dashboards: { layout_view: null, split_share: null },
-    board_cards: { dashboard_id: null },
-    board_boxes: { dashboard_id: null },
-    board_lines: { dashboard_id: null },
+    // `0129-item-category` drops none (the five columns `0129-whiteboard-dashboard-columns-dropped` drops are gone
+    // before it, so a backup taken here never had them); the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */

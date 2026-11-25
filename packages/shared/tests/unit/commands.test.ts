@@ -14,6 +14,7 @@ import {
   setPanelFilterSchema,
   setPanelSettingsSchema,
   setPanelSortSchema,
+  setItemCategorySchema,
   setReplyDaysSchema,
 } from '../../src/commands.js';
 
@@ -551,6 +552,38 @@ describe('Settings', () => {
       { situation: 'nothing', days: undefined, accepted: false },
     ])('is $accepted for $situation', ({ days, accepted }) => {
       expect(setReplyDaysSchema.safeParse({ ...base, days }).success).toBe(accepted);
+    });
+  });
+});
+
+/**
+ * L1: which categories are taken, and as what, is the contract's schema alone ("Item categories: an Item can't be
+ * given a category", issue 1997). That one set is what the next read of the Workspace says, and that an Item of
+ * another Workspace is refused, need the store: apps/api/tests/integration/http/item-categories.test.ts.
+ */
+describe('Item editing', () => {
+  describe('an Item’s category is what was set, trimmed, of 1 to 40 characters, or none', () => {
+    const base = { commandId: uuidv7(), issuedAt: '2026-11-25T10:00:00.000Z', workspaceId: 'ws-work', itemId: uuidv7() };
+
+    it.each([
+      { situation: 'a word', given: 'Natuur', kept: 'Natuur' },
+      { situation: 'a word with spaces around it', given: ' Natuur  ', kept: 'Natuur' },
+      { situation: 'exactly 40 characters', given: 'x'.repeat(40), kept: 'x'.repeat(40) },
+      { situation: 'none', given: null, kept: null },
+    ])('takes $situation', ({ given, kept }) => {
+      const parsed = setItemCategorySchema.safeParse({ ...base, category: given });
+      expect(parsed.success && parsed.data.category).toBe(kept);
+    });
+
+    it.each([
+      { situation: '41 characters', given: 'x'.repeat(41), says: 'A category is at most 40 characters.' },
+      // *No category* is how one is cleared, so a typed blank is refused rather than read as none.
+      { situation: 'only spaces', given: '   ', says: 'A category needs at least one letter. Choose No category to clear it.' },
+      { situation: 'two lines', given: 'Natuur\nWiskunde', says: 'A category is a single line, without tabs or line breaks.' },
+    ])('refuses $situation, saying why', ({ given, says }) => {
+      const parsed = setItemCategorySchema.safeParse({ ...base, category: given });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([says]);
     });
   });
 });

@@ -81,6 +81,8 @@ const Unfolder = lazy(() => import('./HeldRows').then((loaded) => ({ default: lo
 const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 /** The *Wait for reply…* question, fetched the first time a row asks it (WaitForReply.tsx; "Set an Item Waiting for reply", issue 1463). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
+/** The *Category…* picker, fetched the first time a row asks it ("Item categories", issue 1997). */
+const CategoryPopover = lazy(() => import('./CategoryPicker').then((loaded) => ({ default: loaded.CategoryPopover })));
 
 /** What the item menu is drawn with: Radix's dropdown menu and context menu share these parts. */
 type MenuPrimitive = Pick<
@@ -403,6 +405,8 @@ export function ItemRow({
    * all (found in review).
    */
   const [menuOpen, setMenuOpen] = useState(false);
+  /** Whether the *Category…* picker is open, beside the row's ⋯ ("Item categories: an Item can't be given a category", issue 1997). */
+  const [categoryAsked, setCategoryAsked] = useState(false);
   // Synced rather than left to spring back: forcing `open` shut below closes
   // the menu on screen without this, but leaves `menuOpen` itself still true -
   // so the moment the selection that suspended it ends, `open` reads that
@@ -414,6 +418,7 @@ export function ItemRow({
       setPillMenuOpen(false);
       setWaitAsked(false);
       setWaitFromPill(false);
+      setCategoryAsked(false);
     }
   }, [selecting?.revealed]);
 
@@ -513,6 +518,13 @@ export function ItemRow({
     // The question takes the focus itself, as the pickers do.
     opening.current = true;
     setWaitAsked(true);
+  };
+
+  /** A category chosen or cleared: drawn at once with no undo bar, as a wait is; a refusal puts it back and the bar says why. */
+  const setCategory = (category: string | null) => {
+    send({ name: 'set_item_category', payload: { ...envelope(), category } }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” kept its category. ${whyNotDone(failure)}` }),
+    );
   };
 
   /** What a key pressed on this row could not do, said beside it until the next key (issue 1111). */
@@ -1254,6 +1266,18 @@ export function ItemRow({
             </M.SubContent>
           </M.Portal>
         </M.Sub>,
+        // After Status, as the form's chip is ("Item categories", issue 1997).
+        <M.Item
+          key="category"
+          className={menuItemClass}
+          onSelect={() => {
+            // The picker takes the focus itself, as the others do.
+            opening.current = true;
+            setCategoryAsked(true);
+          }}
+        >
+          Category…
+        </M.Item>,
       ],
       // Suggestions - what Cockpit changed is on the item's own form, not here.
       [
@@ -1739,6 +1763,13 @@ export function ItemRow({
               source no room, rather than squeezing it to nothing: a waiting Item
               keeps its In progress mark beside its wait (issue 1893). */}
           <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-ink-faint">
+            {/* Its category, a small label of the Item's own wherever it is drawn ("Item categories: an Item can't be
+                given a category", issue 1997). Square-cornered, so it does not read as one of the status pills. */}
+            {item.category && (
+              <span className="max-w-40 shrink-0 truncate rounded-sm border border-accent/40 px-1 text-accent-deep" title={`Category: ${item.category}`}>
+                {item.category}
+              </span>
+            )}
             {/* The one thing worth saying about status on a row that already
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
@@ -2031,6 +2062,28 @@ export function ItemRow({
                   setWaitFromPill(false);
                 }}
                 onWait={waitForReply}
+              />
+            </Suspense>
+          </WhateverTheQuestionDoes>
+        )}
+        {categoryAsked && (
+          // A chunk that never arrives closes the picker and says so on the row.
+          <WhateverTheQuestionDoes
+            onFailure={() => {
+              setCategoryAsked(false);
+              setRowNotice('Category could not load. Reload Cockpit to try again.');
+              trigger.current?.focus();
+            }}
+          >
+            <Suspense fallback={null}>
+              <CategoryPopover
+                anchor={trigger}
+                workspaceId={workspaceId}
+                itemId={item.id}
+                label={label}
+                category={item.category ?? null}
+                onClose={() => setCategoryAsked(false)}
+                onCategory={setCategory}
               />
             </Suspense>
           </WhateverTheQuestionDoes>

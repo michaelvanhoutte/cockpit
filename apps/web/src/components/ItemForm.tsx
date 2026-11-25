@@ -162,6 +162,7 @@ const draftOf = (from: Item): Draft => ({
   stage: from.stageId ?? null,
   ending: from.endingId ?? null,
   wait: null,
+  category: from.category ?? null,
 });
 
 /**
@@ -239,6 +240,7 @@ export function whatChanged(
   dueDate?: string | null;
   status?: StatusPick;
   wait?: number;
+  category?: string | null;
 } {
   const changed: {
     title?: string;
@@ -248,6 +250,7 @@ export function whatChanged(
     dueDate?: string | null;
     status?: StatusPick;
     wait?: number;
+    category?: string | null;
   } = {};
   const title = now.title.trim();
   const description = now.description.trim();
@@ -267,6 +270,8 @@ export function whatChanged(
   if (waits ? now.dueDate !== now.wait!.dueDate : now.dueDate !== was.dueDate) changed.dueDate = now.dueDate;
   // Compared as the status chosen - a stage's id where one is - never the start time it may keep.
   if (pickOf(now) !== pickOf(was)) changed.status = pickOf(now);
+  // Already trimmed by its picker, so compared as it is.
+  if (now.category !== was.category) changed.category = now.category;
   return changed;
 }
 
@@ -1602,6 +1607,24 @@ function TheForm({
       }
     : undefined;
   /**
+   * The Category chip after Status ("Item categories: an Item can't be given a
+   * category", issue 1997): a choice is drawn in the chip and written by the
+   * form's usual rule, at once docked and on Save otherwise, as Status is.
+   */
+  const categoryChoice =
+    draft && item
+      ? {
+          workspaceId,
+          itemId: item.id,
+          label: itemLabel(item),
+          category: draft.category,
+          onCategory: (category: string | null) => {
+            setDraft({ ...draft, category });
+            if (docked) void commitFields(['category']);
+          },
+        }
+      : undefined;
+  /**
    * The wait asked again from the pill on a phone's read-only page, where nothing
    * is held for Save: written at once, as a row's is (issue 1953).
    */
@@ -2431,6 +2454,7 @@ function TheForm({
                           disabled={saving}
                           endings={endingChoices}
                           onStatus={(status) => pickStatus(status, docked)}
+                          category={categoryChoice}
                           onPriority={(priority) => {
                             setDraft({ ...draft, priority });
                             if (docked) void commitFields(['priority']);
@@ -2453,6 +2477,7 @@ function TheForm({
                             editing!.was.status === 'in_progress' && editing!.was.stage
                               ? (stageNamed(editing!.was.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
                               : STATUS_LABELS[editing!.was.status],
+                            editing!.was.category,
                             editing!.was.priority ? `${PRIORITY_LABELS[editing!.was.priority]} priority` : null,
                             dueDateLabel(editing!.was.dueDate) ? `Due ${dueDateLabel(editing!.was.dueDate)}` : null,
                           ]
@@ -2513,6 +2538,7 @@ function TheForm({
                             disabled={saving}
                             endings={endingChoices}
                             onStatus={(status) => pickStatus(status, false)}
+                            category={categoryChoice && { ...categoryChoice, onCategory: (category: string | null) => setDraft({ ...draft, category }) }}
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}

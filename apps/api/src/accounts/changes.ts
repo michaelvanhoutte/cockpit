@@ -233,6 +233,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     STAGE_LIST_ENDINGS,
     ITEM_ENDING,
     WHITEBOARD_DASHBOARD_COLUMNS_DROPPED,
+    ITEM_CATEGORY,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2944,6 +2945,28 @@ const WHITEBOARD_DASHBOARD_COLUMNS_DROPPED: Change = {
     { sql: 'ALTER TABLE `dashboards` DROP COLUMN `layout_view`' },
     { sql: 'ALTER TABLE `dashboards` DROP COLUMN `split_share`' },
   ],
+};
+
+/**
+ * An Item's category ("Item categories: an Item can't be given a category",
+ * issue 1997): `items.category`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as having no category, which is what each had. Nothing is
+ *   backfilled.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again; a failed
+ *   attempt leaves no column and runs again on the next open.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a category set is not drawn there, and is kept for when the release
+ *   comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_CATEGORY: Change = {
+  name: '0129-item-category',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `category` text' }],
 };
 
 /** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */

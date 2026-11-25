@@ -165,6 +165,21 @@ describe('Item editing', () => {
         shown: (item: Item) => item.priority,
         expected: null,
       },
+      // "Item categories: an Item can't be given a category" (issue 1997).
+      {
+        situation: 'a category',
+        change: { name: 'set_item_category', payload: { ...envelope(BART), category: 'Natuur' } } as CommandArgs,
+        from: {},
+        shown: (item: Item) => item.category,
+        expected: 'Natuur',
+      },
+      {
+        situation: 'no category',
+        change: { name: 'set_item_category', payload: { ...envelope(BART), category: null } } as CommandArgs,
+        from: { category: 'Natuur' },
+        shown: (item: Item) => item.category,
+        expected: null,
+      },
       {
         situation: 'a due date',
         change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-21' } } as CommandArgs,

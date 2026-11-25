@@ -579,6 +579,7 @@ function anItem(over: Partial<Item> = {}): Item {
     waitingSince: null,
     stageId: null,
     endingId: null,
+    category: null,
     sourceResolvedAt: null,
     title: 'Part 11',
     description: null,

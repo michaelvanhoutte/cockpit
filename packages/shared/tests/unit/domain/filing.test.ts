@@ -36,6 +36,7 @@ function anItem(id: string, completedAt: string | null = null): Item {
     waitingSince: null,
     stageId: null,
     endingId: null,
+    category: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt,

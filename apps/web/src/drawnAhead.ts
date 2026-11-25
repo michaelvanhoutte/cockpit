@@ -165,6 +165,8 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
     case 'set_due_date':
       return withItem(snapshot, change.payload.itemId, { dueDate: change.payload.dueDate });
+    case 'set_item_category':
+      return withItem(snapshot, change.payload.itemId, { category: change.payload.category });
     case 'write_recurring_item':
     case 'delete_recurring_item':
       return recurringItemDrawn(snapshot, change);
@@ -688,6 +690,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_reply_days',
   'set_priority',
   'set_due_date',
+  'set_item_category',
   'write_recurring_item',
   'delete_recurring_item',
   'set_title',

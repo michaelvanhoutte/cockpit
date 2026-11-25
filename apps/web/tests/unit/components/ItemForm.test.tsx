@@ -322,6 +322,7 @@ function anItem(over: Partial<Item> = {}): Item {
     waitingSince: null,
     stageId: null,
     endingId: null,
+    category: null,
     sourceResolvedAt: null,
     title: 'Part 11',
     description: null,
@@ -651,7 +652,7 @@ describe('Item editing', () => {
       },
     ])('$situation', ({ stored, draft, asks }) => {
       // Nothing waits unless the case says so.
-      const nothingWaits = { waiting: false, wait: null, nextAction: '' };
+      const nothingWaits = { waiting: false, wait: null, nextAction: '', category: null };
       expect(
         whatChanged(
           { ...nothingWaits, ...(stored ?? { title: 'Part 11', description: '', priority: null, dueDate: null, status: 'to_do' as const, started: false }) },
@@ -4816,6 +4817,100 @@ describe('Item editing', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent(said);
         // Offered at the gesture, so it is taken back when the answer is the refusal.
         await waitFor(() => expect(screen.queryByText('Undo')).toBeNull());
+      });
+    });
+  });
+
+  /**
+   * "Item categories: an Item can't be given a category" (issue 1997): the chip right after Status, opening the
+   * picker. What the picker suggests is tests/unit/categories.test.ts; what is asked here is what the chip says and
+   * when its choice is sent.
+   */
+  describe('the Category chip after Status says the category and sends what is picked, at once docked and on Save otherwise', () => {
+    const categoryChip = (name: string) => screen.findByRole('button', { name });
+    const pickTyped = async (user: ReturnType<typeof userEvent.setup>, chip: string, typed: string) => {
+      await user.click(await categoryChip(chip));
+      await user.type(await screen.findByLabelText('Category'), `${typed}{Enter}`);
+    };
+
+    it.each([
+      { situation: 'no category', category: null, reads: 'Category', look: 'text-ink-faint' },
+      { situation: 'Natuur', category: 'Natuur', reads: 'Natuur', look: 'text-accent-deep' },
+    ])('with $situation it reads $reads, right after Status', async ({ category, reads, look }) => {
+      await theForm(anItem({ category }));
+
+      const chip = await categoryChip(reads);
+      expect(chip).toHaveTextContent(`${reads}▾`);
+      expect(chip).toHaveClass(look);
+      const line = within(screen.getByRole('group', { name: 'Fields' })).getAllByRole('button');
+      expect(line.indexOf(chip)).toBe(line.findIndex((button) => button.getAttribute('title') === 'Status') + 1);
+    });
+
+    it('in the modal, holds Natuur until Save, as Status is', async () => {
+      const user = await theForm(anItem());
+
+      await pickTyped(user, 'Category', 'Natuur');
+      expect(await categoryChip('Natuur')).toBeVisible();
+      expect(held.send).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+      expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_category', payload: expect.objectContaining({ itemId: 'item-1', category: 'Natuur' }) })]);
+    });
+
+    it('docked, sends Natuur at once', async () => {
+      held.itemFormPresentation = 'docked';
+      const user = await theForm(anItem());
+
+      await pickTyped(user, 'Category', 'Natuur');
+
+      await waitFor(() =>
+        expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_category', payload: expect.objectContaining({ category: 'Natuur' }) })]),
+      );
+    });
+
+    it('No category sends none', async () => {
+      const user = await theForm(anItem({ category: 'Natuur' }));
+
+      await user.click(await categoryChip('Natuur'));
+      await user.click(await screen.findByRole('button', { name: 'No category' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+      expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_category', payload: expect.objectContaining({ category: null }) })]);
+    });
+
+    it('suggests the categories of the Items on its Panels, from what the tab holds', async () => {
+      held.dashboards = [{ id: 'd1', name: 'Work' }];
+      held.panels = [aPanelNamed('p-quiz', 'Quiz')];
+      const other = anItem({ id: 'item-2', title: 'Hoeken van een driehoek', category: 'Wiskunde' });
+      held.filings = [
+        { panelId: 'p-quiz', itemId: 'item-1', position: 0 },
+        { panelId: 'p-quiz', itemId: 'item-2', position: 1 },
+      ];
+      const user = await theForm(anItem(), [other]);
+
+      await user.click(await categoryChip('Category'));
+      await user.click(await screen.findByRole('button', { name: /^Wiskunde/ }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+      expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_category', payload: expect.objectContaining({ category: 'Wiskunde' }) })]);
+    });
+
+    it('on a phone, sits among the chips, right after Status, and is sent on Save', async () => {
+      await atWidth(390, async () => {
+        const user = await theEditingPhonePage(anItem());
+
+        const chip = await categoryChip('Category');
+        const chips = within(screen.getByRole('group', { name: 'Fields' })).getAllByRole('button');
+        expect(chips.indexOf(chip)).toBe(1);
+        await pickTyped(user, 'Category', 'Natuur');
+        expect(held.send).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+
+        await screen.findByRole('button', { name: 'Edit' });
+        expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_category', payload: expect.objectContaining({ category: 'Natuur' }) })]);
       });
     });
   });

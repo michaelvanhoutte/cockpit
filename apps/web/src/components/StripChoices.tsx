@@ -25,6 +25,11 @@ export const QUIET_BUTTON =
   'border-shade/10 bg-field text-ink-faint hover:border-accent hover:bg-accent-tint hover:text-ink';
 export const LIT_BUTTON = 'border-accent bg-accent-tint font-medium text-accent-deep';
 
+/** The form's Category chip at a desk ("Item categories", issue 1997): lit with a category, grey and quiet without one. */
+export function categoryChipClass(set: boolean): string {
+  return `${STRIP_BUTTON} gap-1 max-w-48 ${set ? `${LIT_BUTTON} font-semibold` : QUIET_BUTTON}`;
+}
+
 /** Three flags; the level's name is each one's hover title rather than a word beside it. */
 export function PriorityFlags({
   priority,

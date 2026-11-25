@@ -379,6 +379,8 @@
         "apps/web/src/components/RecurringMark.tsx",
         "apps/web/src/itemFieldCommands.ts",
         "apps/web/src/thumbnailCopy.ts",
+        "apps/web/src/categories.ts",
+        "apps/web/src/components/CategoryPicker.tsx",
         "packages/shared/src/domain/series.ts",
         "apps/api/src/domain/series.ts",
         "packages/shared/src/domain/attachment.ts",
