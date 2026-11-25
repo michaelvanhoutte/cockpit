@@ -134,7 +134,7 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
       'Give a field empty or null to clear it, except status, stage, wait and stop_waiting, where null is the same as leaving it out.',
       'A title, next action or description you set becomes the user\'s own text, and Cockpit stops proposing one.',
       'Setting a pulled Gmail or Outlook item to done or to do puts its label or star back or takes it off at the source.',
-      'Panels: add_panels files it on more Panels, remove_panels takes it off some, and move_to_panel takes it off every Panel and puts it on one, or "Inbox" takes it off every Panel and out of every item holding it; each puts it on top. Do not combine move_to_panel with the other two.',
+      'Panels: add_panels files it on more Panels, remove_panels takes it off some (add_panels beside remove_panels swaps them in one step, even across stage lists), and move_to_panel takes it off every Panel and puts it on one, or "Inbox" takes it off every Panel and out of every item holding it; each puts it on top. Do not combine move_to_panel with the other two.',
       `Panels that take items: ${describePanels(catalogue)}. A Panel is named as above, in any case, within the item's workspace; where several share a name, write Dashboard ▸ Panel. An item no workspace has been chosen for may go on a Panel of any workspace, which then becomes its workspace.`,
       'Files: add_files attaches files, each with its contents as base64 (at most 10 MB together per call), and remove_files takes files off by the names find_items shows; a name two files share is refused, and the user removes one in the app.',
       'A dismissed item must be restored with restore_item first.',

@@ -49,13 +49,6 @@ export function offeredListIdsOf(filedOn: readonly { kind: StoredPanelKind; stag
   return [...new Set(filedOn.flatMap((panel) => (panelTakesItems(panel) && panel.stageListId ? [panel.stageListId] : [])))];
 }
 
-/**
- * The second half of the rule ("One flow per Item: an Item can sit on two
- * boards with different stages", issue 1992): **an Item is filed on staged
- * Panels of one list at most.** Panels sharing a list count as one, and a Panel
- * without stages is no flow.
- */
-
 /** What the rule needs to know about a Panel an Item is, or is to be, filed on. */
 export interface FlowPanel {
   id: string;
@@ -70,15 +63,21 @@ export function flowListOf(panel: { kind: StoredPanelKind; stageListId?: string 
 }
 
 /**
+ * The second half of the rule ("One flow per Item: an Item can sit on two
+ * boards with different stages", issue 1992): **an Item is filed on staged
+ * Panels of one list at most.** Panels sharing a list count as one, and a Panel
+ * without stages is no flow.
+ *
  * Why filing an Item on `arriving` is refused, in words a person or an agent can
  * act on, or null where it keeps the Item on one list. `held` are the Panels it
  * stays on. Names both Panels, and says to move where the Item is already on one.
  */
 export function secondListRefusal(label: string, held: readonly FlowPanel[], arriving: readonly FlowPanel[]): string | null {
   const first = held.find((panel) => flowListOf(panel) !== null);
+  const heldLists = held.map(flowListOf);
   if (first) {
     // A Panel it is on already is no arrival: a reorder on it, or filing it there again, changes no list.
-    const other = arriving.find((panel) => !held.some((one) => one.id === panel.id) && flowListOf(panel) !== null && flowListOf(panel) !== flowListOf(first));
+    const other = arriving.find((panel) => !held.some((one) => one.id === panel.id) && flowListOf(panel) !== null && !heldLists.includes(flowListOf(panel)));
     if (other) return `${label} follows ${first.name}'s stages, and an Item can be on one board with stages only. Move it to ${other.name} instead.`;
   }
   const staged = arriving.filter((panel) => flowListOf(panel) !== null);
