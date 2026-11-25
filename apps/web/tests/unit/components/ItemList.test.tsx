@@ -1923,9 +1923,47 @@ describe('Panels', () => {
         (held.send.mock.calls as unknown as [{ name: string; payload: Record<string, unknown> }][]).map(([call]) => [call.name, call.payload.itemId, call.payload.fromPanelIds]),
       ).toEqual([
         ['move_item_to_panel', STAGED.id, ['p-falcon']],
+        ['set_started', STAGED.id, undefined],
         ['move_item_to_panel', second.id, ['p-falcon']],
       ]);
       endSelection();
+    });
+
+    const todoSent = () =>
+      (held.send.mock.calls as unknown as [{ name: string; payload: Record<string, unknown> }][])
+        .map(([call]) => call)
+        .filter((call) => call.name === 'set_started');
+
+    it.each([
+      { how: 'a drop', go: async (user: Awaited<ReturnType<typeof showList>>) => {
+        liftItem(STAGED.id, 'p-falcon');
+        await dropOnto(STAGED.id);
+        await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Move it here' }));
+      } },
+      { how: 'Shift', go: async (user: Awaited<ReturnType<typeof showList>>) => {
+        liftItem(STAGED.id, 'p-falcon');
+        await dropOnto(STAGED.id, 1, { shiftKey: true });
+        await user.click(await screen.findByRole('button', { name: 'Continue' }));
+      } },
+      { how: 'the Move to… picker', go: async (user: Awaited<ReturnType<typeof showList>>) => {
+        const dialog = await openThePicker(user);
+        await user.click(within(dialog).getByRole('button', { name: 'Tasks' }));
+        await user.click(await screen.findByRole('button', { name: 'Continue' }));
+      } },
+    ])('puts the Item at To do on moving it across lists with $how, and one Undo puts the stage back', async ({ go }) => {
+      onTwoLists();
+      held.mutate = vi.fn();
+      held.send = vi.fn((_args?: unknown) => Promise.resolve());
+      const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+
+      await go(user);
+
+      await waitFor(() => expect(todoSent()).toHaveLength(1));
+      expect(todoSent()[0]!.payload).toEqual(expect.objectContaining({ itemId: STAGED.id, started: false }));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+      // Its own status back, then the stage the move cleared (the same one, set once more where the first was refused).
+      await waitFor(() => expect(todoSent()).toHaveLength(3));
+      expect(todoSent().at(-1)!.payload).toEqual(expect.objectContaining({ itemId: STAGED.id, started: true, stageId: 'beslist' }));
     });
 
     it('leaves Panels of another list out of Also show on…', async () => {

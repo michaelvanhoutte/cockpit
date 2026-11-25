@@ -80,6 +80,7 @@ import {
 import { askToShow } from '../showItem';
 import { useUndo } from '../undo';
 import { afterAsking } from '../stageQuestion';
+import { andItsStatus, takesStatus } from '../takesStatus';
 import type { AlsoChanged, AndThen } from '../filingSeveral';
 import { addGreyedFor, andTheirStages, cannotAddOn, leavingWithOtherLists, lossesOf, otherListPanelIds, selectionLosses, stageLossLine } from '../stageLoss';
 import { putCardsBackAfter } from '../whiteboardQuestion';
@@ -597,6 +598,11 @@ export function ItemList({
               : {}),
       },
     });
+    // Leaving Panels of another stage list it takes To do, drawn ahead and put back by the same Undo ("One flow per Item", issue 1994).
+    const toDo =
+      panelId !== null && otherListPanelIds(data, item.id, panelId).length > 0
+        ? takesStatus({ send, workspaceId: inWorkspace, offerToUndo }, 'to_do', 'To do')(item, answer)
+        : null;
     // To the Inbox is out of every Item holding it as well, which the move does
     // itself ("Brainstorming: an Item can't hold other Items", issue 1825):
     // each parent with its whole order as it stands now, for Undo to put it back where it was.
@@ -634,7 +640,7 @@ export function ItemList({
         ? {}
         : {
             // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
-            undo: andTheirStages(putCardsBackAfter(send, inWorkspace, [answer], () =>
+            undo: andItsStatus(andTheirStages(putCardsBackAfter(send, inWorkspace, [answer], () =>
               wasInside.length > 0
                 ? // Inside its parents first, then off only the Panel it landed on: never through the Inbox.
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
@@ -652,7 +658,7 @@ export function ItemList({
                     loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
                   ),
               ]),
-            ), send, inWorkspace, lost),
+            ), send, inWorkspace, lost), toDo),
           }),
       // Onto a panel only: a move to the Inbox has nowhere to show and
       // nothing to also show on ("Show and Also show on… in the undo

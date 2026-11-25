@@ -12,6 +12,7 @@ import {
   type HowToFileSelected,
 } from './filing';
 import { browserStore } from './lastVisited';
+import { takesStatus } from './takesStatus';
 import { askAboutStages } from './stageQuestion';
 import { addGreyedFor, lossesOf, otherListPanelIds, putStagesBack, stageLossLine } from './stageLoss';
 import { putSeveralBack, putSeveralBackInParents, takeOffAgain, type LeftParent, type Putting, type WasOn } from './puttingBack';
@@ -186,6 +187,7 @@ export async function fileOnto(
     // which must not offer an undo of nothing.
     if (reordering && orders[orders.length - 1]!.join() === held.join()) return false;
 
+    const toDo = takesStatus({ send: d.send, workspaceId: d.workspaceId, offerToUndo: d.offerToUndo }, 'to_do', 'To do');
     const thenBack = new Map<string, Then>();
     const sends = chosen.map((item, at) => {
       const sent = how.get(item.id)!;
@@ -211,7 +213,8 @@ export async function fileOnto(
               },
             });
       // Queued straight behind its own move, so each Item's two changes go in that order.
-      const then = landing?.andThen?.(item, moved);
+      // Where the Item leaves Panels of another stage list it takes To do, as a board's column gives it its own ("One flow per Item", issue 1994).
+      const then = (landing?.andThen ?? (sent.how !== 'add' && otherListPanelIds(drawn, item.id, target).length > 0 ? toDo : undefined))?.(item, moved);
       if (then) thenBack.set(item.id, then);
       return moved;
     });
