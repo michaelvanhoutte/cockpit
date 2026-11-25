@@ -74,6 +74,13 @@ export interface Change {
    * Gmail Items under their connector id", issue 926).
    */
   readonly leavesAlone?: { readonly count: Statement; readonly because: string };
+  /**
+   * How many rows the change rewrites or removes, for an operator to read after
+   * a deploy: each statement answers as `n`, read before the statements run,
+   * and the counts are logged as `message` once they have, where any is above 0
+   * ("One flow per Item: existing children hold stages…", issue 1996).
+   */
+  readonly reports?: { readonly message: string; readonly counts: Readonly<Record<string, Statement>> };
 }
 
 /**

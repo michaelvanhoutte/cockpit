@@ -634,6 +634,17 @@ describe('Accounts', () => {
       expect(() => checkedGuestDemo(GUEST_DEMO)).not.toThrow();
     });
 
+    it('files every Item it writes on one Panel, so none can follow two stage lists', () => {
+      // "One flow per Item: existing children hold stages…" (issue 1996): each Panel lists Items of its own, so the seed has no way to put one Item on two
+      // boards; this holds the statements to it rather than the shape.
+      const filed = guestSeed()
+        .filter((one) => one.sql.includes('INSERT INTO panel_items '))
+        .map((one) => one.params![2]);
+
+      expect(filed.length).toBeGreaterThan(0);
+      expect(new Set(filed).size).toBe(filed.length);
+    });
+
     it('stores every Filter of the demonstration as rows', () => {
       // The demonstration is written by this release, never migrated
       // ("Store every Filter as rows, and save the All / Any choice as rows",
@@ -736,6 +747,22 @@ describe('Accounts', () => {
           delete (itemsOfStudio(demo).find((one) => one.title === 'Wire the form') as { started?: number }).started;
         },
         says: '"Wire the form" is in the stage "Building" and is not started',
+      },
+      {
+        why: 'an Item inside another is in a stage, which a child never is',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Plan the launch')!.inside![0]!, { started: 1, stage: 'Building' });
+        },
+        says: '"Book the venue" is inside "Plan the launch", and an Item inside another has no stage',
+      },
+      {
+        why: 'a Filter has stages, which a Filter never takes',
+        edit: (demo) => {
+          studio(demo).dashboards[0]!.rows.push({
+            panels: [{ name: 'Due soon', filter: { groupBy: 'none', sets: [[[{ field: 'dueDate', window: 'week', orOverdue: true }]]] }, stages: ['Building'] } as never],
+          });
+        },
+        says: 'the Filter "Due soon" has stages, and a Filter takes none',
       },
       {
         why: 'an Item of the Inbox is in a stage',
