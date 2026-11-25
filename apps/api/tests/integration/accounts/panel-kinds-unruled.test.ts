@@ -155,6 +155,7 @@ function filled(sql: SqlStorage): void {
  * The three whiteboard tables as the release before made them, empty, and the change that made them belong to a Panel
  * unrecorded ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917): it came after this
  * one, so no store from before this one has run it, and its tables point at `panels` in a way a rebuild does not carry.
+ * The drop of the columns it left unused came later still, so it is unrecorded too and the Dashboards' two are back.
  */
 function whiteboardsBeforeTheirPanels(sql: SqlStorage): void {
   for (const index of ['board_cards_panel_live_item', 'board_cards_tenant_panel', 'board_boxes_tenant_panel', 'board_lines_tenant_panel']) {
@@ -167,7 +168,9 @@ function whiteboardsBeforeTheirPanels(sql: SqlStorage): void {
     .filter((step): step is Statement => 'sql' in step && /`board_(cards|boxes|lines)`/.test(step.sql))) {
     sql.exec(statement.sql);
   }
-  sql.exec(`DELETE FROM account_changes WHERE name = '0123-whiteboards-belong-to-panels'`);
+  sql.exec('ALTER TABLE dashboards ADD COLUMN layout_view text');
+  sql.exec('ALTER TABLE dashboards ADD COLUMN split_share real');
+  sql.exec(`DELETE FROM account_changes WHERE name IN ('0123-whiteboards-belong-to-panels', '0129-whiteboard-dashboard-columns-dropped')`);
 }
 
 /** `panels` as the release before left it, and the change unrecorded, with no copy of the store in memory believing itself up to date. */

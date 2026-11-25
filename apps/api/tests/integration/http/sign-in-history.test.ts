@@ -76,21 +76,24 @@ function post(cookie: string, command: string, body: object): Promise<Response> 
   });
 }
 
+/** The Workspace a guest works in: the demonstration's first, since the starter is gone from the guest account. */
+const GUEST_WORKSPACE_ID = 'guest-ws-halcyon-health';
+
 let captures = 0;
-function aCapture() {
+function aCapture(workspaceId = GUEST_WORKSPACE_ID) {
   captures += 1;
   const n = String(captures).padStart(4, '0');
   return {
     commandId: `018f0000-0000-7000-8000-0000000a${n}`,
     issuedAt: '2026-08-12T10:00:00.000Z',
-    workspaceId: WORKSPACE_ID,
+    workspaceId,
     itemId: `018f0000-0000-7000-8000-0000000b${n}`,
     message: 'Something the guest thought of',
   };
 }
 
-function snapshotOf(cookie: string): Promise<Response> {
-  return SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`, {
+function snapshotOf(cookie: string, workspaceId = GUEST_WORKSPACE_ID): Promise<Response> {
+  return SELF.fetch(`http://cockpit.test/v1/workspaces/${workspaceId}/snapshot`, {
     headers: { cookie },
   });
 }
@@ -257,10 +260,10 @@ describe('Sign-in', () => {
 
     it('counts nothing for a named user', async () => {
       const cookie = sessionIn(await signInWithGoogle('michael@example.com'))!;
-      const capture = aCapture();
+      const capture = aCapture(WORKSPACE_ID);
 
       expect((await post(cookie, 'capture_item', capture)).status).toBe(200);
-      expect((await snapshotOf(cookie)).status).toBe(200);
+      expect((await snapshotOf(cookie, WORKSPACE_ID)).status).toBe(200);
 
       expect(await rows()).toMatchObject([{ items_captured: 0, dashboards_opened: 0 }]);
     });

@@ -90,9 +90,11 @@ function itemsWritten(statements: readonly Statement[]): WrittenItem[] {
 const panelsOf = (workspace: SeedWorkspace): SeedPanel[] =>
   workspace.dashboards.flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels));
 
+/** Every Item written beside a Panel's own: the Items inside them are in no Panel and are written all the same. */
 const filedItems: SeedItem[] = GUEST_DEMO.flatMap((workspace) =>
-  panelsOf(workspace).flatMap((panel) => (itemsFiledOn(panel))),
+  panelsOf(workspace).flatMap((panel) => itemsFiledOn(panel)),
 );
+const insideItems = filedItems.flatMap((item) => item.inside ?? []);
 const inboxItems: SeedInboxItem[] = GUEST_DEMO.flatMap((workspace) => workspace.inbox);
 
 const dayIn = (days: number) => new Date(MIDNIGHT + days * 86_400_000).toISOString().slice(0, 10);
@@ -136,7 +138,7 @@ describe('Accounts', () => {
       const written = itemsWritten(statements);
       const filed = new Set(boundBy(statements, 'panel_items'));
 
-      expect(written).toHaveLength(filedItems.length + inboxItems.length);
+      expect(written).toHaveLength(filedItems.length + insideItems.length + inboxItems.length);
       for (const item of filedItems) {
         const one = written.find((w) => w.title === item.title)!;
         expect(filed.has(one.id), `${item.title} is not filed`).toBe(true);
@@ -219,8 +221,8 @@ describe('Accounts', () => {
    * "Seed Gmail and Teams in the guest demo, with fewer items" (issue 773): the
    * demonstration is for reading at a glance, and a Panel of thirteen is not.
    */
-  describe('the demo stays readable: no panel holds more than five items, and every dashboard has one from Gmail or Teams or sent to Claude', () => {
-    const MOST_ITEMS = 5;
+  describe('the demo stays readable: no panel holds more than four items, and every dashboard has one from Gmail or Teams or sent to Claude', () => {
+    const MOST_ITEMS = 4;
 
     /**
      * Whether a Filter could show this Item on some day the demo is opened -
@@ -245,7 +247,7 @@ describe('Accounts', () => {
       return filter.sets.some((set) => set.every((row) => row.some(holds)));
     }
 
-    it('shows five items or fewer on every panel of every workspace, filters included', () => {
+    it('shows four items or fewer on every panel of every workspace, filters included', () => {
       for (const workspace of GUEST_DEMO) {
         const everyItem = panelsOf(workspace).flatMap((panel) => (itemsFiledOn(panel)));
         for (const panel of panelsOf(workspace)) {
@@ -271,15 +273,90 @@ describe('Accounts', () => {
       }
     });
 
-    it('trims Halcyon Health’s day to day to a short To answer panel in place of the busy Needs attention filter', () => {
-      const halcyon = GUEST_DEMO.find((one) => one.name === 'Halcyon Health')!;
-      const dayToDay = halcyon.dashboards.find((one) => one.name === 'Day to day')!;
-      const panels = dayToDay.rows.flatMap((row) => row.panels);
+  });
 
-      expect(panels.map((panel) => panel.name)).not.toContain('Needs attention');
-      const toAnswer = panels.find((panel) => panel.name === 'To answer')!;
-      expect(isFilter(toAnswer)).toBe(false);
-      expect(isFilter(toAnswer) || isWhiteboard(toAnswer) ? [] : toAnswer.items.every((item) => item.via)).toEqual(true);
+  /**
+   * "Guest demo: 94 Items over three Workspaces land on a list of errands: cut
+   * to 40 over two and land on the cutover storyline" (issue 1974): the limits
+   * are a property of the seed's data alone.
+   */
+  describe('the demo stays within its limits, and lands on the storyline', () => {
+    const everyItem = (workspace: SeedWorkspace): SeedItem[] =>
+      panelsOf(workspace).flatMap((panel) => itemsFiledOn(panel).flatMap((item) => [item, ...(item.inside ?? [])]));
+    /** An Inbox as it shows: its Workspace's own Items and the ones shown in every Workspace. */
+    const inboxShownIn = (workspace: SeedWorkspace) => [
+      ...workspace.inbox,
+      ...GUEST_DEMO.filter((other) => other !== workspace).flatMap((other) => other.inbox.filter((item) => item.anyWorkspace)),
+    ];
+
+    it('holds at most 40 Items, 4 Dashboards and 2 Workspaces, Halcyon Health first and Personal after it', () => {
+      const items = GUEST_DEMO.reduce((sum, workspace) => sum + workspace.inbox.length + everyItem(workspace).length, 0);
+
+      expect(items).toBeLessThanOrEqual(40);
+      expect(GUEST_DEMO.flatMap((workspace) => workspace.dashboards).length).toBeLessThanOrEqual(4);
+      expect(GUEST_DEMO.map((workspace) => workspace.name)).toEqual(['Halcyon Health', 'Personal']);
+    });
+
+    it('shows at most 3 Items in each Inbox, and at most 4 in each Panel of Items', () => {
+      for (const workspace of GUEST_DEMO) {
+        expect(inboxShownIn(workspace).length, `${workspace.name}'s Inbox`).toBeLessThanOrEqual(3);
+        for (const panel of panelsOf(workspace)) {
+          expect(itemsFiledOn(panel).length, `${workspace.name} / ${panel.name}`).toBeLessThanOrEqual(4);
+        }
+      }
+    });
+
+    it('puts every started Item of a Panel with stages in one of them, so no Unsupported column shows', () => {
+      const staged = GUEST_DEMO.flatMap(panelsOf).filter((panel) => !isFilter(panel) && !isWhiteboard(panel) && panel.stages);
+      expect(staged.length).toBeGreaterThan(0);
+
+      for (const panel of staged) {
+        const stages = (panel as { stages: readonly string[] }).stages;
+        for (const item of itemsFiledOn(panel).filter((one) => one.started !== undefined)) {
+          expect(stages, `${panel.name} / ${item.title}`).toContain(item.stage);
+        }
+      }
+    });
+
+    it('lands on Halcyon Health’s Platform migration: the storyline across the top, the priorities as a board under it, then the workstreams, about 12 Items in all', () => {
+      const landing = GUEST_DEMO[0]!.dashboards[0]!;
+      const [storyline, priorities, ...workstreams] = landing.rows;
+
+      expect(landing.name).toBe('Platform migration');
+      expect(storyline!.panels.map((panel) => panel.name)).toEqual(['Cutover storyline']);
+      const whiteboard = storyline!.panels[0] as SeedWhiteboardPanel;
+      expect(isWhiteboard(whiteboard)).toBe(true);
+      expect(whiteboard.whiteboard.boxes.map((box) => box.label)).toEqual(['Prepare', 'Move the data', 'Switch traffic', 'Go live']);
+      expect(whiteboard.whiteboard.links!.every((link) => link.kind === 'leads_to')).toBe(true);
+      expect(priorities!.panels.map((panel) => panel.name)).toEqual(["This week's priorities"]);
+      expect((priorities!.panels[0] as unknown as { stages: string[] }).stages).toEqual(['Building', 'In review']);
+      expect(workstreams.length).toBeGreaterThan(0);
+      const held = landing.rows.flatMap((row) => row.panels.flatMap((panel) => itemsFiledOn(panel).flatMap((item) => [item, ...(item.inside ?? [])])));
+      expect(held.length).toBeGreaterThanOrEqual(10);
+      expect(held.length).toBeLessThanOrEqual(14);
+    });
+
+    it('shows on every Dashboard other than the landing something the landing does not', () => {
+      const shows = (items: SeedItem[], panels: SeedPanel[]) =>
+        new Set([
+          ...panels.flatMap((panel) => (isWhiteboard(panel) ? ['whiteboard'] : isFilter(panel) ? ['filter'] : (panel.stages ? ['stages'] : []))),
+          ...(items.some((item) => item.inside) ? ['nesting'] : []),
+          ...(items.some((item) => item.waiting) ? ['waiting'] : []),
+          ...(items.some((item) => item.finished) ? ['finished'] : []),
+          ...(items.some((item) => item.repeats) ? ['repeating'] : []),
+          ...(items.some((item) => item.image) ? ['attachment'] : []),
+          ...(items.some((item) => item.sections) ? ['sections'] : []),
+        ]);
+      const dashboards = GUEST_DEMO.flatMap((workspace) => workspace.dashboards);
+      const showing = (dashboard: (typeof dashboards)[number]) => {
+        const panels = dashboard.rows.flatMap((row) => row.panels);
+        return shows(panels.flatMap((panel) => itemsFiledOn(panel)), panels);
+      };
+      const [landing, ...others] = dashboards;
+
+      for (const dashboard of others) {
+        expect([...showing(dashboard)].filter((one) => !showing(landing!).has(one)).length, dashboard.name).toBeGreaterThan(0);
+      }
     });
   });
 
@@ -397,7 +474,9 @@ describe('Accounts', () => {
 
       for (const item of [...filedItems, ...inboxItems]) {
         const one = written.find((w) => w.title === item.title)!;
-        expect(one.dueDate, item.title).toBe(item.due === undefined ? null : dayIn(item.due));
+        // A waiting Item is due the days its wait gives, counted from the day before this one.
+        const due = item.waiting ? dayIn(item.waiting.days - 1) : item.due === undefined ? null : dayIn(item.due);
+        expect(one.dueDate, item.title).toBe(due);
       }
     });
 

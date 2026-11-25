@@ -20,6 +20,8 @@ import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, inTheS
  */
 
 const CHANGE = '0123-whiteboards-belong-to-panels';
+/** The drop of the columns this change leaves unused, which no store from before it has run either. */
+const COLUMNS_DROPPED = '0129-whiteboard-dashboard-columns-dropped';
 const AT = '2026-11-20T10:00:00.000Z';
 const GONE = '2026-11-21T10:00:00.000Z';
 const OTHER_DASHBOARD = 'dash-plot';
@@ -68,7 +70,10 @@ function aLine(sql: SqlStorage, id: string, dashboardId: string): void {
   insert(sql, 'board_lines', { id, tenant_id: ACCOUNT_NAME, dashboard_id: dashboardId, x1: 0, y1: 0, x2: 50, y2: 60, label: 'leads', created_at: AT });
 }
 
-/** The three tables as the release before left them, empty, and the change unrecorded, with no copy of the store in memory believing itself up to date. */
+/**
+ * The three tables as the release before left them, empty, the Dashboards' view and divider back, and the change and
+ * the later drop unrecorded, with no copy of the store in memory believing itself up to date.
+ */
 async function asBeforeTheChange(arrange: (sql: SqlStorage) => void = () => undefined): Promise<void> {
   await inTheStore((sql) => {
     for (const index of ['board_cards_panel_live_item', 'board_cards_tenant_panel', 'board_boxes_tenant_panel', 'board_lines_tenant_panel']) {
@@ -76,7 +81,9 @@ async function asBeforeTheChange(arrange: (sql: SqlStorage) => void = () => unde
     }
     for (const table of ['board_cards', 'board_lines', 'board_boxes']) sql.exec(`DROP TABLE ${table}`);
     for (const statement of tablesBefore()) sql.exec(statement.sql);
-    sql.exec('DELETE FROM account_changes WHERE name = ?', CHANGE);
+    sql.exec('ALTER TABLE dashboards ADD COLUMN layout_view text');
+    sql.exec('ALTER TABLE dashboards ADD COLUMN split_share real');
+    sql.exec('DELETE FROM account_changes WHERE name IN (?, ?)', CHANGE, COLUMNS_DROPPED);
     arrange(sql);
   });
   await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => state.storage.put('kept-beside', 1));
@@ -138,10 +145,10 @@ describe('Whiteboard', () => {
       ]);
       expect(whiteboards.cards).toEqual([{ id: 'c-acme', panelId: plan!.id, itemId: 'i-acme', boxId: 'b-people', x: 30, y: 40 }]);
       expect(whiteboards.lines).toEqual([{ id: 'l-leads', panelId: plan!.id, x1: 0, y1: 0, x2: 50, y2: 60, label: 'leads' }]);
-      // Every row kept as it was, the card taken off included for its Undo, now naming the Panel.
+      // Every row kept as it was, the card taken off included for its Undo, now naming the Panel instead of the Dashboard.
       const after = await boardRows();
       for (const table of Object.keys(before)) {
-        expect(after[table], table).toEqual(before[table]!.map((row) => ({ ...row, panel_id: plan!.id })));
+        expect(after[table], table).toEqual(before[table]!.map(({ dashboard_id: _dashboard, ...row }) => ({ ...row, panel_id: plan!.id })));
       }
       const arranged = await inStoreAsItIs(ACCOUNT_NAME, (sql) => ({
         cells: sql

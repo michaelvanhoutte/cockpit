@@ -386,26 +386,26 @@ test.describe('Triage', () => {
 /**
  * "Draw the Inbox's other rows under an Other heading" (issue 1769). In the
  * guest's account, the one that arrives with proposals (no model is reached in
- * this tier): Oakline Retail's Inbox holds two rows proposed for one Panel and
- * three that are not. What the heading says and when it is drawn is
+ * this tier): Halcyon Health's Inbox holds two rows proposed for one Panel and
+ * the one that is shown in every Workspace, proposed for none. What the heading says and when it is drawn is
  * apps/web/tests/unit/components/ItemList.test.tsx; layout and stickiness
  * need a real browser, at both widths.
  */
 test.describe('Triage', () => {
   test.describe('the Other heading separates the last proposal group from the rows after it, and stays pinned', () => {
-    test('pins Other · 3 at the top of the Inbox once the list is scrolled past the group', async ({ page, isMobile }) => {
+    test('pins Other · 1 at the top of the Inbox once the list is scrolled past the group', async ({ page, isMobile }) => {
       await page.goto('/signin');
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
-      await switchTo(page, 'Oakline Retail', isMobile);
+      await switchTo(page, 'Halcyon Health', isMobile);
       if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
       const other = inbox(page).getByRole('heading', { level: 4, name: /^Other/ });
-      await expect(other).toHaveText(/Other\s*·\s*3/);
+      await expect(other).toHaveText(/Other\s*·\s*1/);
       await expect(inbox(page).getByRole('button', { name: 'File all' })).toHaveCount(1);
 
-      // Short enough that the four rows no longer fit, so there is something to scroll past.
-      await page.setViewportSize({ width: page.viewportSize()!.width, height: 240 });
+      // Short enough that the three rows no longer fit, and the one after Other can scroll that heading to the top.
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 160 });
       const seen = await other.evaluate(async (heading) => {
         const group = [...document.querySelectorAll('h4')].find((h) => h.querySelector('[title="Select this group"]'))!;
         let scroller: Element | null = heading.parentElement;

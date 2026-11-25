@@ -82,12 +82,12 @@ describe('Panels', () => {
       expect(listOf(snapshot, jobs)?.stages).toEqual(stages.map((stage) => ({ ...stage, deleted: false })));
     });
 
-    it('a Filter panel takes stages as a Panel of items does', async () => {
+    it('a Filter panel takes no stages, and a refused change writes nothing', async () => {
       const due = await aPanel('Due soon', 'filter');
 
-      expect((await ownStages(due, nextId(), stagesNamed('Drafting', 'Review'))).status).toBe(200);
+      expect((await ownStages(due, nextId(), stagesNamed('Drafting', 'Review'))).status).toBe(400);
 
-      expect(namesOf(listOf(await read(), due))).toEqual(['Drafting', 'Review']);
+      expect((await read()).panels.find((panel) => panel.id === due)?.stageListId ?? null).toBeNull();
     });
 
     it('Same as another Panel names the same list, an edit from either changes it for both, and unlinking copies it', async () => {

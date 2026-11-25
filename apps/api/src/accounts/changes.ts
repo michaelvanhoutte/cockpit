@@ -20,6 +20,7 @@ import {
   boxSizeSchema,
   fixedLineKindId,
   lineLabelSchema,
+  swatchSchema,
 } from '@cockpit/shared/board';
 import { STAGES_AT_MOST, stageNameSchema } from '@cockpit/shared/stages';
 import type { AssociationKind } from '@cockpit/shared';
@@ -231,6 +232,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_NEW_SECTIONS_AT,
     STAGE_LIST_ENDINGS,
     ITEM_ENDING,
+    WHITEBOARD_DASHBOARD_COLUMNS_DROPPED,
     ITEM_CATEGORY,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -2895,6 +2897,54 @@ const STAGE_LIST_ENDINGS: Change = {
 const ITEM_ENDING: Change = {
   name: '0128-item-ending',
   statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `ending_id` text' }],
+};
+
+/**
+ * The contract half of `0123-whiteboards-belong-to-panels` ("Whiteboard
+ * Panels: five columns stay behind once boards belong to Panels…", issue
+ * 1919): `dashboard_id` on `board_cards`, `board_boxes` and `board_lines`, and
+ * `layout_view` and `split_share` on `dashboards`, which no code has named
+ * since "Whiteboard Panels: stop naming a board's Dashboard and a Dashboard's
+ * view and divider…" (pull request 1963).
+ *
+ * **A plain `DROP COLUMN` each, not a table rebuild.** SQLite refuses to drop a
+ * column carried by an index, a key, a foreign key or a CHECK, and none of the
+ * five is: `0123-whiteboards-belong-to-panels` rebuilt the three board tables
+ * with `dashboard_id` under no rule, and `0114-whiteboards` added the two
+ * `dashboards` columns bare.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored** but the five columns'
+ *   values, which nothing reads; every row stays.
+ * - **If it stops halfway:** the five drops and the record that they ran
+ *   commit in one transaction (store.ts), so a failure leaves all five columns.
+ * - **Runs twice:** it cannot; a failed change is not recorded and runs again
+ *   on the next opening.
+ * - **Rows already breaking the rule:** none possible; the columns hold no
+ *   rule, and any non-empty Dashboard, view or divider value is discarded,
+ *   unused by design.
+ * - **What is in each environment:** real Dashboards and boards in staging and
+ *   production; `pnpm backup:export` runs before the deploy, and the count of
+ *   non-null values in the five is read before promoting it (deployment,
+ *   "Migrations and rollback").
+ * - **The windows it can be interrupted in:** before the change, the columns
+ *   are present and unread; after its commit they are gone.
+ * - **Rolled back after it has run:** every release from pull request 1963 on
+ *   declares none of the five, so re-promoting one is safe, and production ran
+ *   one before this change was promoted; a release older than 1963 selects
+ *   them, so going back past it needs a restore.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so the columns come back with its rows and this drop runs again
+ *   the next time the account is opened.
+ */
+const WHITEBOARD_DASHBOARD_COLUMNS_DROPPED: Change = {
+  name: '0129-whiteboard-dashboard-columns-dropped',
+  statements: [
+    { sql: 'ALTER TABLE `board_cards` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `board_boxes` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `board_lines` DROP COLUMN `dashboard_id`' },
+    { sql: 'ALTER TABLE `dashboards` DROP COLUMN `layout_view`' },
+    { sql: 'ALTER TABLE `dashboards` DROP COLUMN `split_share`' },
+  ],
 };
 
 /**
@@ -7091,6 +7141,7 @@ function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace
       wrong(`"${panel.name}" has a box whose label the app cannot read, or two called "${box.label}"`);
     }
     labels.add(foldName(box.label));
+    if (box.colour !== undefined && !swatchSchema.safeParse(box.colour).success) wrong(`the box "${box.label}" of "${panel.name}" has a colour the app does not offer`);
     if (!boardCoordinateSchema.safeParse(box.x).success || !boardCoordinateSchema.safeParse(box.y).success || !boxSizeSchema.safeParse(box.w).success || !boxSizeSchema.safeParse(box.h).success) {
       wrong(`the box "${box.label}" of "${panel.name}" has no size or place the app can draw`);
     }
@@ -7257,6 +7308,14 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
   const taskType = taskTypeId(accountId);
   const noteType = noteTypeId(accountId);
   const statements: Statement[] = [];
+  // The starter *Workspace 1* `0015-first-workspace` gave the account is gone: the demonstration is two Workspaces
+  // ("Guest demo: 94 Items over three Workspaces land on a list of errands: cut to 40 over two and land on the cutover
+  // storyline", issue 1974). Tombstoned the way `delete_workspace` does it. Guarded by its id and name only: the
+  // reset rebuilds the store before this runs, so nothing a guest made can be in it yet.
+  statements.push({
+    sql: `UPDATE workspaces SET deleted_at = ? WHERE id = '${FIRST_WORKSPACE_ID}' AND tenant_id = ? AND folded_name = ? AND deleted_at IS NULL`,
+    params: [at, accountId, foldName(FIRST_WORKSPACE_NAME)],
+  });
 
   let layoutsSoFar = 0;
   let panelsSoFar = 0;
@@ -7583,10 +7642,10 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
         boxIds.set(foldName(box.label), boxId);
         statements.push({
           sql: `INSERT INTO board_boxes (id, tenant_id, panel_id, parent_box_id, label, colour, x, y, w, h, collapsed, created_at)
-                  SELECT ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, 0, ?
+                  SELECT ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, ?
                   WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
                     AND NOT EXISTS (SELECT 1 FROM board_boxes WHERE id = ?)`,
-          params: [boxId, accountId, panelId, box.label, box.x, box.y, box.w, box.h, placedAt, panelId, accountId, boxId],
+          params: [boxId, accountId, panelId, box.label, box.colour ?? null, box.x, box.y, box.w, box.h, placedAt, panelId, accountId, boxId],
         });
       }
       for (const card of cards) {

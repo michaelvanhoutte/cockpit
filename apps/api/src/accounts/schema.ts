@@ -91,11 +91,6 @@ type StoredSource = (typeof STORED_SOURCES)[number];
  */
 export const DEAD_STATUS_VALUE = 'to_process';
 
-/** Why a board's Dashboard and a Dashboard's view and divider stay in the store one more release. */
-const KEPT_FOR_THE_RELEASE_BEFORE =
-  'Named by no code since "Whiteboard Panels: five columns stay behind once boards belong to Panels…" (issue 1919), but the release before still declares it, writing NULL on every insert and reading it in every bare select, so it is dropped no earlier than the release after.';
-const BOARD_DASHBOARD = `A board belonged to a Dashboard before it belonged to a whiteboard Panel. ${KEPT_FOR_THE_RELEASE_BEFORE}`;
-
 /**
  * What the store still holds and nothing uses, with why: a column name to its
  * reason, or a whole table's reason. The architecture page draws each struck
@@ -118,13 +113,6 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
     format: 'Said whether a Panel of text was drawn formatted, and no live Panel of text is read.',
     read_only: 'Said whether a Panel of text was written in, and no live Panel of text is read.',
   },
-  dashboards: {
-    layout_view: `Said which of four layouts the Dashboard bar drew. ${KEPT_FOR_THE_RELEASE_BEFORE}`,
-    split_share: `Said where the divider between the Panels and the whiteboard was let go. ${KEPT_FOR_THE_RELEASE_BEFORE}`,
-  },
-  board_cards: { dashboard_id: BOARD_DASHBOARD },
-  board_boxes: { dashboard_id: BOARD_DASHBOARD },
-  board_lines: { dashboard_id: BOARD_DASHBOARD },
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',
   pinned_text_examples: 'Nothing reads or writes it since the two learning settings screens were removed.',
