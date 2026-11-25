@@ -2663,16 +2663,21 @@ test.describe('Panels', () => {
   test.describe('a Panel switched to a board shows a column per stage, and a card dragged onto a column is moved by it', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
 
-    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, and is a board after a reload', async ({ page, isMobile }) => {
+    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, is a board after a reload, and sorted by Category drags a card to another column under its own category’s heading', async ({ page, isMobile }) => {
       // Wide enough for three Panels side by side and every column of a board in its own.
       await page.setViewportSize({ width: 3600, height: 900 });
       const [jobs, list, quiz, title, other, across] = [uniqueTitle('Job search'), uniqueTitle('List'), uniqueTitle('Quiz'), uniqueTitle('Acme'), uniqueTitle('Plain'), uniqueTitle('Katrol')];
+      const [hagel, spiegel, gewoon] = [uniqueTitle('Hagel'), uniqueTitle('Spiegel'), uniqueTitle('Gewoon')];
+      let jobsPanel: { id: string; itemIds: string[] } | undefined;
+      let applied = '';
       const name = await ownDashboard(page, isMobile, [jobs, list, quiz], async (board) => {
         const panel = board.panels[0]!;
+        jobsPanel = panel;
         const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        applied = stages[0]!.id;
         await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
         await arrange(page, 'set_panel_stages', { panelId: board.panels[2]!.id, stages: { use: 'own', listId: randomUUID(), stages: [{ id: randomUUID(), name: 'Beslist' }] } });
-        await giveToAPanel(page, panel, [title, across]);
+        await giveToAPanel(page, panel, [title, across, hagel, spiegel, gewoon]);
         await giveToAPanel(page, board.panels[1]!, [other]);
       });
       const region = page.getByRole('region', { name: jobs });
@@ -2726,6 +2731,33 @@ test.describe('Panels', () => {
       await openDashboard(page, name, isMobile);
       await expect(card('Done')).toBeVisible();
       await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
+
+      // Sorted by Category alone, a card dragged to another column takes that column's stage and lands under its own category's heading
+      // there (issue 1998): what the drop decides is F1, but only a browser moves a card with a pointer, and the commands must reach the server in an order it keeps.
+      const [hagelId, spiegelId] = jobsPanel!.itemIds.slice(2);
+      for (const itemId of [hagelId, spiegelId]) {
+        await arrange(page, 'set_item_category', { itemId, category: 'Natuur' });
+        await arrange(page, 'set_started', { itemId, started: true, stageId: applied });
+      }
+      await arrange(page, 'set_panel_sort', { panelId: jobsPanel!.id, sort: [{ field: 'category', direction: 'asc' }] });
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      const row = (inColumn: string, text: string) => column(inColumn).locator('[data-card]', { hasText: text });
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Natuur\s*2$/]);
+      // To do holds one card with no category, so it draws no heading.
+      await expect(column('To do').locator('[data-category-heading]')).toHaveCount(0);
+      const [from, to] = [await row('Applied', hagel).boundingBox(), await row('To do', gewoon).boundingBox()];
+      if (!from || !to) throw new Error('the card or the column is not on screen');
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height + 40, { steps: 12 });
+      await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height + 40, { steps: 2 });
+      await page.mouse.up();
+      // It moved alone: To do heads Hagel's own Natuur above No category, and Applied keeps its Natuur over Spiegel.
+      await expect(column('To do').locator('[data-category-heading]')).toHaveText([/^Natuur\s*1$/, /^No category\s*1$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Natuur\s*1$/]);
+      await expect(row('Applied', spiegel)).toBeVisible();
+      await expect(row('To do', hagel)).toBeVisible();
     });
   });
   /**
