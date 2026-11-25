@@ -42,9 +42,9 @@ const WHITEBOARDS_ON_PANELS = '0123-whiteboards-belong-to-panels';
 /** The drop of the columns that change left unused, which no backup from before that change can have run either. */
 const WHITEBOARD_COLUMNS_DROPPED = '0129-whiteboard-dashboard-columns-dropped';
 
-/** A Panel row as a backup from before that change holds it: a Filter stored as `items`. */
+/** A Panel row as a backup from before that change holds it: a Filter, and a whiteboard (the shipped guest demo holds one), stored as `items`. */
 function kindAsBefore<T extends Record<string, unknown>>(row: T): T {
-  return row.kind === 'filter' ? { ...row, kind: 'items' } : row;
+  return row.kind === 'filter' || row.kind === 'whiteboard' ? { ...row, kind: 'items' } : row;
 }
 
 let seq = 0;
@@ -681,7 +681,8 @@ describe('Backup', () => {
         changesApplied: taken.changesApplied.filter(
           (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', WHITEBOARD_COLUMNS_DROPPED].includes(name),
         ),
-        tables: { ...taken.tables, panels: taken.tables.panels!.map(({ new_sections_at: _at, ...row }) => kindAsBefore(row)) },
+        // The demo's whiteboard rows are keyed by Panel, which is the shape this backup predates: it held none.
+        tables: { ...taken.tables, board_boxes: [], board_cards: [], panels: taken.tables.panels!.map(({ new_sections_at: _at, ...row }) => kindAsBefore(row)) },
       };
 
       // Over the account as it stands, which the restore drops whole first.
@@ -690,7 +691,10 @@ describe('Backup', () => {
 
       const now = await backUp(GUEST_ACCOUNT_NAME);
       expect(now.changesApplied).toContain(PANELS_REBUILT);
-      expect(now.tables.panels!.map((row) => [row.id, row.kind])).toEqual(taken.tables.panels!.map((row) => [row.id, row.kind]));
+      // Filters come back as Filters; the whiteboard this backup was cut down from was never one in the older shape, so it stays a Panel of items.
+      expect(now.tables.panels!.map((row) => [row.id, row.kind])).toEqual(
+        taken.tables.panels!.map((row) => [row.id, row.kind === 'whiteboard' ? 'items' : row.kind]),
+      );
     });
 
     /**

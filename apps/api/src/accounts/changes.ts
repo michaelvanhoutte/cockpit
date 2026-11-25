@@ -20,6 +20,7 @@ import {
   boxSizeSchema,
   fixedLineKindId,
   lineLabelSchema,
+  swatchSchema,
 } from '@cockpit/shared/board';
 import { STAGES_AT_MOST, stageNameSchema } from '@cockpit/shared/stages';
 import type { AssociationKind } from '@cockpit/shared';
@@ -7117,6 +7118,7 @@ function checkTheWhiteboard(panel: SeedWhiteboardPanel, workspace: SeedWorkspace
       wrong(`"${panel.name}" has a box whose label the app cannot read, or two called "${box.label}"`);
     }
     labels.add(foldName(box.label));
+    if (box.colour !== undefined && !swatchSchema.safeParse(box.colour).success) wrong(`the box "${box.label}" of "${panel.name}" has a colour the app does not offer`);
     if (!boardCoordinateSchema.safeParse(box.x).success || !boardCoordinateSchema.safeParse(box.y).success || !boxSizeSchema.safeParse(box.w).success || !boxSizeSchema.safeParse(box.h).success) {
       wrong(`the box "${box.label}" of "${panel.name}" has no size or place the app can draw`);
     }
@@ -7283,6 +7285,14 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
   const taskType = taskTypeId(accountId);
   const noteType = noteTypeId(accountId);
   const statements: Statement[] = [];
+  // The starter *Workspace 1* `0015-first-workspace` gave the account is gone: the demonstration is two Workspaces
+  // ("Guest demo: 94 Items over three Workspaces land on a list of errands: cut to 40 over two and land on the cutover
+  // storyline", issue 1974). Tombstoned the way `delete_workspace` does it. Guarded by its id and name only: the
+  // reset rebuilds the store before this runs, so nothing a guest made can be in it yet.
+  statements.push({
+    sql: `UPDATE workspaces SET deleted_at = ? WHERE id = '${FIRST_WORKSPACE_ID}' AND tenant_id = ? AND folded_name = ? AND deleted_at IS NULL`,
+    params: [at, accountId, foldName(FIRST_WORKSPACE_NAME)],
+  });
 
   let layoutsSoFar = 0;
   let panelsSoFar = 0;
@@ -7609,10 +7619,10 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
         boxIds.set(foldName(box.label), boxId);
         statements.push({
           sql: `INSERT INTO board_boxes (id, tenant_id, panel_id, parent_box_id, label, colour, x, y, w, h, collapsed, created_at)
-                  SELECT ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, 0, ?
+                  SELECT ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, ?
                   WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
                     AND NOT EXISTS (SELECT 1 FROM board_boxes WHERE id = ?)`,
-          params: [boxId, accountId, panelId, box.label, box.x, box.y, box.w, box.h, placedAt, panelId, accountId, boxId],
+          params: [boxId, accountId, panelId, box.label, box.colour ?? null, box.x, box.y, box.w, box.h, placedAt, panelId, accountId, boxId],
         });
       }
       for (const card of cards) {

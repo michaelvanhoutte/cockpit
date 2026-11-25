@@ -39,9 +39,10 @@ async function aPanelWithStages(names: string[], workspaceId = WORKSPACE_ID): Pr
   return { panelId, listId, stageIds: stages.map((stage) => stage.id) };
 }
 
-async function anItem(): Promise<string> {
+/** An Item, filed on these Panels: a stage is held only where a Panel the Item is on offers it (issue 1991). */
+async function anItem(panelIds: string[] = []): Promise<string> {
   const itemId = nextId();
-  expect((await send('capture_item', { itemId, message: 'Acme — Director of Product' })).status).toBe(200);
+  expect((await send('capture_item', { itemId, message: 'Acme — Director of Product', panelIds })).status).toBe(200);
   return itemId;
 }
 
@@ -77,9 +78,9 @@ describe('Triage', () => {
       { situation: 'Done, then undo', then: [{ command: 'set_done', body: { done: true } }, { command: 'set_done', body: { done: false } }], started: true, inStage: true },
       { situation: 'To do', then: [{ command: 'set_started', body: { started: false } }], started: false, inStage: false },
     ])('$situation', async ({ then, started, inStage }) => {
-      const { stageIds } = await aPanelWithStages(['Screening', 'Interview']);
+      const { panelId, stageIds } = await aPanelWithStages(['Screening', 'Interview']);
       const interview = stageIds[1]!;
-      const itemId = await anItem();
+      const itemId = await anItem([panelId]);
 
       expect((await send('set_started', { itemId, started: true, stageId: interview })).status).toBe(200);
       for (const { command, body } of then) expect((await send(command, { itemId, ...body })).status).toBe(200);
@@ -91,8 +92,8 @@ describe('Triage', () => {
 
   describe('a stage on a waiting Item puts it in the stage, still waiting', () => {
     it('keeps the wait and records the stage', async () => {
-      const { stageIds } = await aPanelWithStages(['Screening', 'Interview']);
-      const itemId = await anItem();
+      const { panelId, stageIds } = await aPanelWithStages(['Screening', 'Interview']);
+      const itemId = await anItem([panelId]);
       expect((await send('wait_for_reply', { itemId, days: 3, timeZone: 'Europe/Brussels' })).status).toBe(200);
 
       expect((await send('set_started', { itemId, started: true, stageId: stageIds[1] })).status).toBe(200);
@@ -145,8 +146,8 @@ describe('Triage', () => {
     });
 
     it('the same change sent twice is one change', async () => {
-      const { stageIds } = await aPanelWithStages(['Applied', 'Interview']);
-      const itemId = await anItem();
+      const { panelId, stageIds } = await aPanelWithStages(['Applied', 'Interview']);
+      const itemId = await anItem([panelId]);
       const commandId = nextId();
 
       expect((await send('set_started', { itemId, started: true, stageId: stageIds[0] }, WORKSPACE_ID, commandId)).status).toBe(200);

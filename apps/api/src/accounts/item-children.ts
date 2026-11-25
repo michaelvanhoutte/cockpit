@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { AccountDb } from './client.js';
+import { settleOneFlow } from './one-flow.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 
@@ -61,6 +62,8 @@ export function putInside(tx: InATransaction, tenantId: string, parentId: string
     position += 1;
   }
   recount(tx, tenantId, parentId);
+  // A child has no stage ("One flow per Item", issue 1991): going inside clears it, in this same change.
+  settleOneFlow(tx, tenantId, childIds);
 }
 
 /**
@@ -126,6 +129,7 @@ export function writeChildrenInOrder(
                   deleted_at = NULL`);
   });
   recount(tx, tenantId, parentId);
+  settleOneFlow(tx, tenantId, order);
 }
 
 /** One Item taken out of one parent, which keeps the places of the rest, and the parent counted again. */

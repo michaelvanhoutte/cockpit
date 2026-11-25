@@ -6,6 +6,7 @@ import {
   type RepeatFrequency,
   type WorkspaceTint,
 } from '@cockpit/shared';
+import type { Swatch } from '@cockpit/shared/board';
 import type { GuestDemoImageName } from './guest-demo-images.js';
 
 /**
@@ -168,9 +169,10 @@ export interface SeedItemsPanel {
   readonly stages?: readonly string[];
 }
 
-/** A box on a whiteboard, by the label its cards name it with; `x` and `y` are on the board. No colour, and none inside another. */
+/** A box on a whiteboard, by the label its cards name it with; `x` and `y` are on the board. None inside another; no colour unless it names one. */
 export interface SeedBox {
   readonly label: string;
+  readonly colour?: Swatch;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -261,12 +263,265 @@ export function itemsFiledOn(panel: SeedPanel): readonly SeedItem[] {
 }
 
 /**
- * Three Workspaces: the contractor's own life, the customer they are with on
- * Monday to Wednesday, and the customer they are CTO for on Thursday and
- * Friday. Which is the shape the multi-workspace boundary exists for, said in
- * content rather than in a caption.
+ * Two Workspaces ("Guest demo: 94 Items over three Workspaces land on a list of
+ * errands: cut to 40 over two and land on the cutover storyline", issue 1974):
+ * the customer the contractor is with, which a guest lands on, and their own
+ * life. At most 40 Items and 4 Dashboards between them, each Inbox at most 3
+ * Items (the one shown in every Workspace counts in each) and each Panel at most
+ * 4, so that the whole demonstration reads at a glance.
+ *
+ * **The landing, Halcyon Health > Platform migration, tells one story**: a
+ * cutover storyline on a whiteboard, the week's priorities as a board under it,
+ * and the workstreams below, every Item of it part of that story. **Every other
+ * Dashboard shows what the landing does not**, so that between the three the
+ * demonstration holds a whiteboard, a board with stages, Items inside an Item
+ * with a story, Waiting for reply, finished Items, a repeating Item, a picture
+ * attached, a description in sections, and Items from Gmail and Teams and sent
+ * to Claude.
  */
 export const GUEST_DEMO: readonly SeedWorkspace[] = [
+  {
+    name: 'Halcyon Health',
+    tint: '#c06a45',
+    inbox: [
+      {
+        title: "Sara: can we move Thursday's sync to Friday?",
+        people: ['Sara Okafor'],
+        via: { source: 'teams', sender: 'Sara Okafor' },
+        suggest: { panel: 'Rollout & communications', why: 'A question about the week of the switch.' },
+        forClaude: [
+          {
+            destination: 'cowork',
+            label: 'Draft the reply to Sara',
+            folder: '',
+            prompt:
+              "Draft a short Teams reply to Sara Okafor, who asks to move Thursday's sync to Friday. Look at my calendar for Friday and offer two times that are free. Leave it for me to send.",
+          },
+        ],
+      },
+      {
+        title: 'Clinic in Ghent reports slow logins since Monday',
+        priority: 'high',
+        via: { source: 'gmail', sender: 'Els Maes' },
+        suggest: { panel: 'Rollout & communications', why: 'A clinic is asking before the switch.' },
+        forClaude: [
+          {
+            destination: 'code',
+            label: 'Find why Ghent logins are slow',
+            folder: 'C:\\Code\\halcyon-booking',
+            prompt:
+              'In the Halcyon booking service, find why logging in has been slow at the clinic in Ghent since Monday. Check what changed around then and where the time goes during a login, and propose a fix with tests. Hand back what you found and the fix on a branch.',
+          },
+          {
+            destination: 'cowork',
+            label: 'Draft the reply to Els',
+            folder: '',
+            prompt:
+              'Draft a short reply to Els Maes at Halcyon Health, who reports slow logins at the Ghent clinic since Monday: we are looking into it and will come back with the cause. Ask me when she can expect an update before you write that part. Leave it for me to send.',
+          },
+        ],
+      },
+    ],
+    dashboards: [
+      {
+        // The landing: the storyline across the top, the week's priorities as a board, then the workstreams.
+        name: 'Platform migration',
+        project: 'Platform migration',
+        rows: [
+          {
+            panels: [
+              {
+                name: 'Cutover storyline',
+                whiteboard: {
+                  boxes: [
+                    { label: 'Prepare', colour: 'sky', x: 0, y: 0, w: 300, h: 240 },
+                    { label: 'Move the data', colour: 'teal', x: 360, y: 0, w: 300, h: 330 },
+                    { label: 'Switch traffic', colour: 'amber', x: 720, y: 0, w: 300, h: 330 },
+                    { label: 'Go live', colour: 'green', x: 1080, y: 0, w: 300, h: 240 },
+                  ],
+                  cards: [
+                    { item: 'Write the Terraform module for the new network', box: 'Prepare', x: 20, y: 44 },
+                    { item: 'Set up the private link to the on-premise network', box: 'Prepare', x: 20, y: 134 },
+                    { item: 'Map the legacy patient identifiers onto the new schema', box: 'Move the data', x: 20, y: 44 },
+                    { item: "Dry-run the bulk export against last month's snapshot", box: 'Move the data', x: 20, y: 134 },
+                    { item: 'Row counts differ by 412 between the two systems', box: 'Move the data', x: 20, y: 224 },
+                    { item: 'Feature flag for routing traffic to the new service', box: 'Switch traffic', x: 20, y: 44 },
+                    { item: 'Contract tests against the new booking API', box: 'Switch traffic', x: 20, y: 134 },
+                    { item: 'Rollback plan for the first cutover window', box: 'Switch traffic', x: 20, y: 224 },
+                    { item: 'Cutover runbook, hour by hour', box: 'Go live', x: 20, y: 44 },
+                    { item: 'Tell the clinics two weeks before the switch', box: 'Go live', x: 20, y: 134 },
+                  ],
+                  links: [
+                    { from: 'Write the Terraform module for the new network', to: 'Set up the private link to the on-premise network', kind: 'leads_to' },
+                    { from: 'Set up the private link to the on-premise network', to: 'Map the legacy patient identifiers onto the new schema', kind: 'leads_to' },
+                    { from: 'Map the legacy patient identifiers onto the new schema', to: "Dry-run the bulk export against last month's snapshot", kind: 'leads_to' },
+                    { from: "Dry-run the bulk export against last month's snapshot", to: 'Feature flag for routing traffic to the new service', kind: 'leads_to' },
+                    { from: 'Feature flag for routing traffic to the new service', to: 'Rollback plan for the first cutover window', kind: 'leads_to' },
+                    { from: 'Contract tests against the new booking API', to: 'Rollback plan for the first cutover window', kind: 'leads_to' },
+                    { from: 'Rollback plan for the first cutover window', to: 'Cutover runbook, hour by hour', kind: 'leads_to' },
+                    { from: 'Cutover runbook, hour by hour', to: 'Tell the clinics two weeks before the switch', kind: 'leads_to' },
+                  ],
+                },
+              },
+            ],
+          },
+          {
+            panels: [
+              {
+                name: "This week's priorities",
+                stages: ['Building', 'In review'],
+                items: [
+                  {
+                    title: 'Map the legacy patient identifiers onto the new schema',
+                    description:
+                      'Blocking the first dry run - nothing else in the migration can move until the mapping is agreed.',
+                    due: -3,
+                    priority: 'high',
+                    people: ['Sara Okafor'],
+                    started: 6,
+                    stage: 'Building',
+                  },
+                  { title: "Dry-run the bulk export against last month's snapshot", due: 4, priority: 'normal' },
+                  {
+                    title: 'Feature flag for routing traffic to the new service',
+                    due: 6,
+                    started: 2,
+                    stage: 'Building',
+                  },
+                  {
+                    title: 'Rollback plan for the first cutover window',
+                    due: 0,
+                    priority: 'high',
+                    started: 1,
+                    stage: 'In review',
+                    sent: { to: 'cowork', stage: 'needs_you', note: 'Is the first cutover window Saturday night or Sunday morning?' },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            panels: [
+              {
+                name: 'Infrastructure & cloud',
+                items: [
+                  { title: 'Write the Terraform module for the new network' },
+                  { title: 'Set up the private link to the on-premise network', due: 15 },
+                ],
+              },
+              {
+                name: 'Data migration',
+                items: [
+                  {
+                    title: 'Sign-off from the data protection officer on the mapping',
+                    via: { source: 'gmail', sender: 'Hanne Claes' },
+                    waiting: { days: 3 },
+                  },
+                  { title: 'Row counts differ by 412 between the two systems', note: true },
+                ],
+              },
+              {
+                name: 'API & service cutover',
+                items: [
+                  {
+                    title: 'Contract tests against the new booking API',
+                    people: ['Tom Delrue'],
+                    via: { source: 'teams', sender: 'Tom Delrue' },
+                  },
+                ],
+              },
+              {
+                name: 'Rollout & communications',
+                items: [
+                  {
+                    title: 'Cutover runbook, hour by hour',
+                    due: 12,
+                    priority: 'high',
+                    story:
+                      'Two things are left before the runbook can be read out loud: the status-page notice for the window, and who is on standby over the weekend of the cutover.',
+                    inside: [
+                      { title: 'Draft the status-page notice for the window' },
+                      { title: 'Standby rota for the weekend of the cutover', people: ['Sara Okafor'] },
+                    ],
+                  },
+                  {
+                    title: 'Tell the clinics two weeks before the switch',
+                    due: -1,
+                    priority: 'normal',
+                    via: { source: 'gmail', sender: 'Els Maes' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'ISO 27001 certification',
+        project: 'ISO 27001 certification',
+        rows: [
+          {
+            panels: [
+              {
+                name: 'Risk assessment',
+                items: [
+                  {
+                    title: 'Finish the risk register for the clinical systems',
+                    description: 'Ines needs it before she can start the readiness review.',
+                    sections: [
+                      { heading: 'Scope', body: 'The booking service, the patient portal and the imaging link.' },
+                      { heading: 'Still open', body: 'The impact analysis is missing two departments.' },
+                    ],
+                    due: 1,
+                    priority: 'high',
+                    people: ['Ines Verbeek'],
+                    started: 5,
+                    via: { source: 'teams', sender: 'Ines Verbeek' },
+                  },
+                  { title: 'Agree the risk appetite statement with the board', due: 18 },
+                  { title: 'Threat model for the patient portal', topics: ['Security'] },
+                ],
+              },
+              {
+                name: 'Access control & security',
+                items: [
+                  {
+                    title: 'Quarterly access review for the production systems',
+                    due: 3,
+                    priority: 'normal',
+                    topics: ['Security'],
+                    repeats: { frequency: 'quarterly', next: 20, dueAfter: 14 },
+                  },
+                  {
+                    title: 'Remove the shared service account from the database',
+                    priority: 'high',
+                    sent: { to: 'code', stage: 'needs_you', note: 'Two nightly jobs still sign in with it. Move them first?', folder: 'C:\\Code\\platform' },
+                  },
+                  { title: "Turn off the VPN accounts of last year's contractors", finished: 2 },
+                ],
+              },
+              {
+                name: 'Internal audit',
+                items: [
+                  {
+                    title: 'Book the internal audit for next month',
+                    due: 10,
+                    via: { source: 'gmail', sender: 'Vantage Audit' },
+                  },
+                  {
+                    title: 'Evidence pack for the change-management control',
+                    due: 5,
+                    priority: 'normal',
+                    sent: { to: 'cowork', stage: 'ready', note: 'The pack is assembled from the last three changes, ready for you to read.' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     name: 'Personal',
     tint: '#3a72c8',
@@ -299,11 +554,6 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
         ],
       },
       {
-        title: 'Weekend in the Ardennes in October?',
-        note: true,
-        forClaude: [{ destination: 'nothing', why: 'A thought to come back to, not yet something to hand over.' }],
-      },
-      {
         title: 'Call the accountant back about the invoice numbering',
         description: 'Could be the business or the personal account - not decided which.',
         anyWorkspace: true,
@@ -324,7 +574,6 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
                 name: 'Errands',
                 items: [
                   { title: 'Book the car in for its service', due: 3, priority: 'normal' },
-                  { title: 'Renew the gym membership before it lapses', due: 0, priority: 'low' },
                   {
                     title: 'Reply to Mum about the weekend',
                     via: { source: 'gmail', sender: 'Mum' },
@@ -335,7 +584,6 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
                     description: 'Closes at six, and they only hold it for a week.',
                     due: -1,
                     via: { source: 'gmail', sender: 'ParcelPoint' },
-                    // The one picture the demo ships so far, so a reset has a file to copy.
                     image: { file: 'parcel-slip', filename: 'parcel-slip.png' },
                   },
                   { title: 'Ask the dentist about a night guard', note: true },
@@ -359,24 +607,9 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
                   },
                 ],
               },
-            ],
-          },
-        ],
-      },
-      {
-        name: 'Volleyball club',
-        rows: [
-          {
-            panels: [
               {
-                name: 'Committee',
+                name: 'Volleyball committee',
                 items: [
-                  {
-                    title: 'Send Fien the sponsorship invoices',
-                    due: 4,
-                    priority: 'normal',
-                    people: ['Fien Coppens'],
-                  },
                   {
                     title: 'Draw up the agenda for the committee meeting',
                     people: ['Bram Willems'],
@@ -387,443 +620,6 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
                     people: ['Bram Willems'],
                     via: { source: 'teams', sender: 'Bram Willems' },
                   },
-                  { title: 'Minutes from the June meeting are still unpublished', note: true },
-                  {
-                    title: "Renew the club's insurance with the federation",
-                    due: 13,
-                    priority: 'high',
-                    people: ['Fien Coppens'],
-                  },
-                ],
-              },
-              {
-                name: 'Season prep',
-                items: [
-                  { title: 'Order new match balls for the first team', due: 11, priority: 'normal' },
-                  { title: 'Book the sports hall for the Christmas tournament', due: 24 },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  },
-  {
-    name: 'Halcyon Health',
-    tint: '#c06a45',
-    inbox: [
-      {
-        title: "Sara: can we move Thursday's sync to Friday?",
-        people: ['Sara Okafor'],
-        via: { source: 'teams', sender: 'Sara Okafor' },
-        suggest: { panel: 'Today', why: 'A question from Sara about this week.' },
-        forClaude: [
-          {
-            destination: 'cowork',
-            label: 'Draft the reply to Sara',
-            folder: '',
-            prompt:
-              "Draft a short Teams reply to Sara Okafor, who asks to move Thursday's sync to Friday. Look at my calendar for Friday and offer two times that are free. Leave it for me to send.",
-          },
-        ],
-      },
-      {
-        title: 'Clinic in Ghent reports slow logins since Monday',
-        priority: 'high',
-        via: { source: 'gmail', sender: 'Els Maes' },
-        suggest: { panel: 'API & service cutover', why: 'Logins go through the new booking service.' },
-        forClaude: [
-          {
-            destination: 'code',
-            label: 'Find why Ghent logins are slow',
-            folder: 'C:\\Code\\halcyon-booking',
-            prompt:
-              'In the Halcyon booking service, find why logging in has been slow at the clinic in Ghent since Monday. Check what changed around then and where the time goes during a login, and propose a fix with tests. Hand back what you found and the fix on a branch.',
-          },
-          {
-            destination: 'cowork',
-            label: 'Draft the reply to Els',
-            folder: '',
-            prompt:
-              'Draft a short reply to Els Maes at Halcyon Health, who reports slow logins at the Ghent clinic since Monday: we are looking into it and will come back with the cause. Ask me when she can expect an update before you write that part. Leave it for me to send.',
-          },
-        ],
-      },
-      {
-        title: 'Security questionnaire arrived from the imaging supplier',
-        via: { source: 'gmail', sender: 'Lumen Imaging' },
-        suggest: { panel: 'Vendor & third-party review', why: 'Another supplier answering for the audit.' },
-        forClaude: [
-          {
-            destination: 'cowork',
-            label: 'Review the questionnaire',
-            folder: '',
-            prompt:
-              "Lumen Imaging sent their answers to Halcyon Health's security questionnaire. Read them against the questions and list every answer that is missing, vague or a risk, with what to ask them back. Ask me for the questionnaire if it is not attached.",
-          },
-        ],
-      },
-      { title: 'Check whether the pen test window clashes with the release freeze' },
-      { title: "Tom's notes from the clinic visit", note: true, people: ['Tom Delrue'] },
-      {
-        title: 'Renew the parking permit for the Antwerp office',
-        suggest: { panel: 'Admin & expenses', why: 'Office admin, like the building badge.' },
-      },
-    ],
-    dashboards: [
-      {
-        name: 'Day to day',
-        rows: [
-          {
-            panels: [
-              {
-                name: 'To answer',
-                items: [
-                  {
-                    title: 'Reply to Els about the slow logins in Ghent',
-                    priority: 'high',
-                    via: { source: 'gmail', sender: 'Els Maes' },
-                    sent: { to: 'cowork', stage: 'ready', note: 'The reply is drafted in Gmail, ready for you to send.' },
-                  },
-                  {
-                    title: 'Sara needs a yes or no on Friday for the sync',
-                    people: ['Sara Okafor'],
-                    via: { source: 'teams', sender: 'Sara Okafor' },
-                  },
-                  {
-                    title: 'Send the imaging supplier our answers',
-                    via: { source: 'gmail', sender: 'Lumen Imaging' },
-                    sent: { to: 'cowork', stage: 'on_it' },
-                  },
-                ],
-              },
-              {
-                name: 'Today',
-                items: [
-                  {
-                    title: 'Review the pull request for the appointments service',
-                    due: 0,
-                    priority: 'normal',
-                    people: ['Sara Okafor'],
-                    started: 0,
-                  },
-                  { title: 'Write up the incident notes from Tuesday', topics: ['Security'] },
-                  {
-                    title: 'Pair with Sara on the scheduling bug',
-                    people: ['Sara Okafor'],
-                    sent: { to: 'code', stage: 'on_it', folder: 'C:\\Code\\appointments' },
-                  },
-                  { title: 'Answer the clinic leads about the new booking hours', due: 0 },
-                ],
-              },
-              {
-                name: 'Waiting on others',
-                items: [
-                  { title: 'Tom to confirm the wording on the consent screen', people: ['Tom Delrue'] },
-                  {
-                    title: 'Access to the staging logs still has not come through',
-                    priority: 'high',
-                    topics: ['Security'],
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            panels: [
-              {
-                name: 'Halcyon team',
-                items: [
-                  { title: 'Onboarding notes for the new backend developer', note: true },
-                  { title: 'Book the Q4 planning session with Sara', due: 8, people: ['Sara Okafor'] },
-                  {
-                    title: 'Handover doc for the days I am not in',
-                    description: 'Three days a week here means somebody else has to be able to pick it up.',
-                    note: true,
-                  },
-                ],
-              },
-              {
-                name: 'Admin & expenses',
-                items: [{ title: 'Submit last month\'s timesheet', due: -2, priority: 'high' }],
-              },
-            ],
-          },
-        ],
-      },
-      {
-        name: 'Platform migration',
-        project: 'Platform migration',
-        rows: [
-          {
-            panels: [
-              {
-                name: "This week's priorities",
-                filter: {
-                  groupBy: 'none',
-                  sets: [[[{ field: 'dueDate', window: 'week', orOverdue: true }], [{ field: 'priority', values: ['high'] }]]],
-                },
-              },
-              {
-                name: 'Infrastructure & cloud',
-                items: [
-                  { title: 'Write the Terraform module for the new network' },
-                  { title: 'Decide which region the EU workloads run in', due: 1, priority: 'normal' },
-                  { title: 'Set up the private link to the on-premise network', due: 15 },
-                  { title: 'Cost estimate for the month of running both', note: true },
-                ],
-              },
-              {
-                name: 'Data migration',
-                items: [
-                  {
-                    title: 'Map the legacy patient identifiers onto the new schema',
-                    description:
-                      'Blocking the first dry run - nothing else in this panel can move until the mapping is agreed.',
-                    due: -3,
-                    priority: 'high',
-                    people: ['Sara Okafor'],
-                    started: 6,
-                  },
-                  { title: "Dry-run the bulk export against last month's snapshot", due: 4, priority: 'normal' },
-                  { title: 'Decide what happens to records with no consent flag' },
-                  {
-                    title: 'Sign-off from the data protection officer on the mapping',
-                    due: 11,
-                    via: { source: 'gmail', sender: 'Hanne Claes' },
-                  },
-                  { title: 'Row counts differ by 412 between the two systems', note: true },
-                ],
-              },
-              {
-                name: 'API & service cutover',
-                items: [
-                  { title: 'Version the appointments endpoint before the switch' },
-                  { title: 'Feature flag for routing traffic to the new service', due: 6 },
-                  { title: 'Retire the old bridge once nothing calls it', priority: 'low' },
-                  { title: 'Contract tests against the new booking API', people: ['Tom Delrue'] },
-                  {
-                    title: 'Rollback plan for the first cutover window',
-                    due: 0,
-                    priority: 'high',
-                    sent: { to: 'cowork', stage: 'needs_you', note: 'Is the first cutover window Saturday night or Sunday morning?' },
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            panels: [
-              {
-                name: 'Testing & QA',
-                items: [
-                  { title: 'Regression pack for the referral journey', priority: 'normal' },
-                  { title: 'Load test at three times the Monday-morning peak', due: 2, priority: 'normal' },
-                  {
-                    title: 'Sign-off checklist with the Halcyon test lead',
-                    people: ['Tom Delrue'],
-                    via: { source: 'teams', sender: 'Tom Delrue' },
-                  },
-                  {
-                    title: 'Penetration test booked for the week before go-live',
-                    due: 19,
-                    priority: 'high',
-                    topics: ['Security'],
-                  },
-                  { title: 'Defects from the first round of user testing are triaged', note: true },
-                ],
-              },
-              {
-                name: 'Rollout & communications',
-                items: [
-                  {
-                    title: 'Cutover runbook, hour by hour',
-                    description: 'Who does what, in what order, and who says stop.',
-                    due: 12,
-                    priority: 'high',
-                  },
-                  {
-                    title: 'Tell the clinics two weeks before the switch',
-                    due: -1,
-                    priority: 'normal',
-                    via: { source: 'gmail', sender: 'Els Maes' },
-                  },
-                  { title: 'Draft the status-page notice for the window' },
-                  { title: 'Train the front-desk staff on the new screens', people: ['Tom Delrue'] },
-                  { title: 'Standby rota for the weekend of the cutover', people: ['Sara Okafor'] },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      {
-        name: 'ISO 27001 certification',
-        project: 'ISO 27001 certification',
-        rows: [
-          {
-            panels: [
-              {
-                name: 'In progress',
-                filter: { groupBy: 'none', sets: [[[{ field: 'status' }]]] },
-              },
-              {
-                name: 'Risk assessment',
-                items: [
-                  {
-                    title: 'Finish the risk register for the clinical systems',
-                    description: 'Ines needs it before she can start the readiness review.',
-                    due: 1,
-                    priority: 'high',
-                    people: ['Ines Verbeek'],
-                    started: 5,
-                    via: { source: 'teams', sender: 'Ines Verbeek' },
-                  },
-                  { title: 'Agree the risk appetite statement with the board', due: 18 },
-                  { title: 'Threat model for the patient portal', topics: ['Security'] },
-                  { title: 'The impact analysis is still missing two departments', note: true },
-                ],
-              },
-              {
-                name: 'Policies & documentation',
-                items: [
-                  {
-                    title: 'Statement of applicability against every control',
-                    due: 7,
-                    priority: 'high',
-                    started: 4,
-                  },
-                  { title: 'Incident response plan still to be signed', due: 21 },
-                ],
-              },
-              {
-                name: 'Access control & security',
-                items: [
-                  {
-                    title: 'Quarterly access review for the production systems',
-                    due: 3,
-                    priority: 'normal',
-                    topics: ['Security'],
-                  },
-                  { title: 'Enforce hardware keys on the administrator accounts', priority: 'normal', topics: ['Security'] },
-                  {
-                    title: 'Remove the shared service account from the database',
-                    priority: 'high',
-                    sent: { to: 'code', stage: 'needs_you', note: 'Two nightly jobs still sign in with it. Move them first?', folder: 'C:\\Code\\platform' },
-                  },
-                  { title: 'Turn off the VPN accounts of last year\'s contractors', due: -4 },
-                  { title: 'Encryption at rest confirmed for every store', note: true, topics: ['Security'] },
-                ],
-              },
-            ],
-          },
-          {
-            panels: [
-              {
-                name: 'Internal audit',
-                items: [
-                  {
-                    title: 'Book the internal audit for next month',
-                    due: 10,
-                    via: { source: 'gmail', sender: 'Vantage Audit' },
-                  },
-                  { title: 'Audit programme covering every control area', people: ['Ines Verbeek'] },
-                  { title: 'Evidence pack for the change-management control', due: 5, priority: 'normal' },
-                  { title: 'Non-conformities from the readiness review', note: true, people: ['Ines Verbeek'] },
-                  { title: 'Track the corrective actions through to closure' },
-                ],
-              },
-              {
-                name: 'Vendor & third-party review',
-                items: [
-                  { title: 'Collect a data-processing agreement from every processor', priority: 'high' },
-                  { title: 'Publish the sub-processor list on the website', priority: 'low' },
-                  { title: 'Exit plan for the legacy analytics vendor', note: true },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  },
-  {
-    name: 'Oakline Retail',
-    tint: '#3f8f78',
-    inbox: [
-      {
-        title: 'Priya: the till update failed in two stores overnight',
-        priority: 'high',
-        people: ['Priya Shah'],
-        via: { source: 'teams', sender: 'Priya Shah' },
-        suggest: { panel: 'This week', why: 'A store problem to deal with this week.' },
-      },
-      {
-        title: 'Recruiter sent three CVs for the data engineer role',
-        topics: ['Hiring'],
-        via: { source: 'gmail', sender: 'Jolien at TalentBridge' },
-        suggest: { panel: 'Leadership', why: 'Hiring sits with the other Leadership work.' },
-      },
-      { title: 'Read the analyst note on composable commerce', note: true },
-      {
-        title: 'Liam wants a view on the loyalty vendor shortlist',
-        due: 2,
-        people: ['Liam Novak'],
-        via: { source: 'gmail', sender: 'Liam Novak' },
-        suggest: { panel: 'This week', why: 'Due in two days, and it is the loyalty decision.' },
-      },
-    ],
-    dashboards: [
-      {
-        name: 'Day to day',
-        rows: [
-          {
-            panels: [
-              {
-                name: 'Today',
-                filter: { groupBy: 'none', sets: [[[{ field: 'dueDate', window: 'today', orOverdue: true }]]] },
-              },
-              {
-                name: 'This week',
-                items: [
-                  {
-                    title: 'Sign off the Black Friday capacity plan',
-                    description: 'Last year the tills queued for eleven minutes at the peak.',
-                    due: 0,
-                    priority: 'high',
-                    started: 1,
-                    sent: { to: 'cowork', stage: 'on_it' },
-                  },
-                  { title: 'Review the warehouse integration spike', priority: 'normal' },
-                  {
-                    title: 'Walk the new checkout flow with Priya',
-                    due: 1,
-                    people: ['Priya Shah'],
-                    via: { source: 'teams', sender: 'Priya Shah' },
-                  },
-                  {
-                    title: 'Decide build or buy for the loyalty scheme',
-                    due: 4,
-                    priority: 'high',
-                    sent: { to: 'cowork', stage: 'ready', note: 'A one-page comparison of three vendors against building it.' },
-                  },
-                  { title: 'Store managers are asking for offline mode on the tills', note: true, people: ['Priya Shah'] },
-                ],
-              },
-              {
-                name: 'Leadership',
-                items: [
-                  {
-                    title: "Next year's technology budget over to Liam",
-                    due: -1,
-                    priority: 'high',
-                    people: ['Liam Novak'],
-                    via: { source: 'gmail', sender: 'Liam Novak' },
-                  },
-                  { title: 'Second interviews for the data engineer role', priority: 'normal', topics: ['Hiring'] },
-                  { title: 'Architecture slide for the quarterly board pack', due: 16, people: ['Liam Novak'] },
-                  { title: 'The ops handover ritual with Priya is not working', note: true, people: ['Priya Shah'] },
                 ],
               },
             ],
