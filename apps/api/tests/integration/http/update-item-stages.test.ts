@@ -204,6 +204,21 @@ describe('MCP connections', () => {
       expect(await read(itemId)).toMatchObject({ stageId: null, priority: null });
     });
 
+    it('refuses a stage on an item inside another, naming the parent, and says what else in the call applied', async () => {
+      const { token } = await connected();
+      const { panelId } = await aPanelWithStages('Job search', ['Screening', 'Interview']);
+      const itemId = await anItemOn('Quizantwoord', [panelId]);
+      const parentId = await anItemOn('Categorie: Natuur', []);
+      expect((await send('add_children', { parentId, childIds: [itemId] })).status).toBe(200);
+
+      const refused = await updateItem(token, { id: itemId, priority: 'high', stage: 'Interview' });
+
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain('Quizantwoord is inside Categorie: Natuur, and an Item inside another has no stage.');
+      expect(textOf(refused)).toContain('Changed priority');
+      expect(await read(itemId)).toMatchObject({ stageId: null, priority: 'high' });
+    });
+
     it('refuses a stage for an item filed on no Panel with stages', async () => {
       const { token } = await connected();
       await aPanelWithStages('Job search', ['Screening', 'Interview']);

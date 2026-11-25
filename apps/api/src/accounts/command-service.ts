@@ -7,6 +7,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
+import { itemsFiledOnPanels, refuseUnlessStageFollowsOneFlow, settleOneFlow } from './one-flow.js';
 import { isStageCommand, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
@@ -1511,6 +1512,7 @@ export function runCommand<N extends CommandName>(
           .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.id, cmd.dashboardId)))
           .run();
         keepNoCardInTheInbox(tx, tenantId, filedThere, takeCardsOff, cmd.issuedAt);
+        settleOneFlow(tx, tenantId, filedThere);
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -1730,6 +1732,7 @@ export function runCommand<N extends CommandName>(
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
           .run();
         keepNoCardInTheInbox(tx, tenantId, filedThere, takeCardsOff, cmd.issuedAt);
+        settleOneFlow(tx, tenantId, filedThere);
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -2019,6 +2022,8 @@ export function runCommand<N extends CommandName>(
         for (const parentId of leftParents) takeOut(tx, tenantId, parentId, cmd.itemId, cmd.issuedAt);
         // After the take-out, so an Item with cards is asked about as the Inbox Item it now is.
         keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
+        // A stage no Panel it is on offers any more goes with the Panel it left ("One flow per Item", issue 1991).
+        settleOneFlow(tx, tenantId, [cmd.itemId]);
         tx.insert(commands).values(commandRow).run();
       });
       for (const parentId of storiesLeft) storyOfItems.add(parentId);
@@ -2059,6 +2064,7 @@ export function runCommand<N extends CommandName>(
           )
           .run();
         keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
+        settleOneFlow(tx, tenantId, [cmd.itemId]);
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -3437,7 +3443,11 @@ export function runCommand<N extends CommandName>(
 
       const updated = applySetStarted(existing, cmd);
       // A stage only of the Item's own Workspace, live ("Board view: an Item's step in a process can't be recorded", issue 1895); a stale command changes nothing, so is logged rather than refused.
-      if (updated !== null && cmd.stageId) refuseUnlessLiveStage(db, tenantId, existing.workspaceId, cmd.stageId);
+      if (updated !== null && cmd.stageId) {
+        refuseUnlessLiveStage(db, tenantId, existing.workspaceId, cmd.stageId);
+        // And only one the Item may hold: not inside another Item, and offered by a Panel it is filed on ("One flow per Item", issue 1991).
+        refuseUnlessStageFollowsOneFlow(db, tenantId, existing, cmd.stageId);
+      }
       if (updated === null) {
         // Stale by last-write-wins: log the command, change nothing.
         db.insert(commands).values(commandRow).run();
