@@ -497,6 +497,8 @@ describe('Sign-in', () => {
      * resetting daily is what makes that safe, and is its own piece of work.
      */
     it('shows one guest what another guest filed', async () => {
+      // The demonstration's first Workspace: the starter is gone from the guest account.
+      const GUEST_WORKSPACE_ID = 'guest-ws-halcyon-health';
       const filed = await continueAsGuest();
       const reading = await continueAsGuest();
       const itemId = '018f0000-0000-7000-8000-00000000035a';
@@ -509,7 +511,7 @@ describe('Sign-in', () => {
           body: JSON.stringify({
             commandId: '018f0000-0000-7000-8000-00000000035b',
             issuedAt: AT,
-            workspaceId: WORKSPACE_ID,
+            workspaceId: GUEST_WORKSPACE_ID,
             itemId,
             message: 'Left behind by the guest before you',
           }),
@@ -520,7 +522,7 @@ describe('Sign-in', () => {
       });
 
       const seen = await SELF.fetch(
-        `http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`,
+        `http://cockpit.test/v1/workspaces/${GUEST_WORKSPACE_ID}/snapshot`,
         carrying(sessionIn(reading)!),
       );
       expect(seen.status).toBe(200);

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
-import { FIRST_WORKSPACE_NAME } from '@cockpit/shared';
+import { FIRST_WORKSPACE_NAME, isWaiting } from '@cockpit/shared';
 import type { SourceAccount, Workspace, WorkspaceSnapshot } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
 import { runStep } from '../../../src/accounts/rebuild.js';
@@ -85,22 +85,16 @@ beforeEach(async () => {
 
 describe('Accounts', () => {
   describe('a guest opens on work somebody has already done, not on an empty starter', () => {
-    it('holds several workspaces, and gives the ones with work in them more than one dashboard', async () => {
+    it('holds two workspaces, and gives the one a guest lands on more than one dashboard', async () => {
       const cookie = await continueAsGuest();
 
       const workspaces = await workspacesOf(cookie);
 
-      expect(workspaces.map((one) => one.name)).toEqual(
-        expect.arrayContaining(['Personal', 'Halcyon Health', 'Oakline Retail']),
-      );
+      expect(workspaces.map((one) => one.name)).toEqual(expect.arrayContaining(['Halcyon Health', 'Personal']));
       const personal = await snapshotOf(cookie, named(workspaces, 'Personal').id);
       const halcyon = await snapshotOf(cookie, named(workspaces, 'Halcyon Health').id);
-      expect(personal.dashboards.map((one) => one.name)).toEqual(['Day to day', 'Volleyball club']);
-      expect(halcyon.dashboards.map((one) => one.name)).toEqual([
-        'Day to day',
-        'Platform migration',
-        'ISO 27001 certification',
-      ]);
+      expect(personal.dashboards.map((one) => one.name)).toEqual(['Day to day']);
+      expect(halcyon.dashboards.map((one) => one.name)).toEqual(['Platform migration', 'ISO 27001 certification']);
     });
 
     it('arranges a dashboard with its panels across more than one row', async () => {
@@ -111,14 +105,15 @@ describe('Accounts', () => {
       const layout = halcyon.layouts.find((one) => one.dashboardId === migration.id);
 
       expect(layout, 'the dashboard was seeded with no arrangement at all').toBeDefined();
-      expect(layout!.rows).toHaveLength(2);
+      expect(layout!.rows).toHaveLength(3);
       expect(
         layout!.rows.map((row) =>
           row.cells.map((cell) => halcyon.panels.find((panel) => panel.id === cell.panelId)?.name),
         ),
       ).toEqual([
-        ["This week's priorities", 'Infrastructure & cloud', 'Data migration', 'API & service cutover'],
-        ['Testing & QA', 'Rollout & communications'],
+        ['Cutover storyline'],
+        ["This week's priorities"],
+        ['Infrastructure & cloud', 'Data migration', 'API & service cutover', 'Rollout & communications'],
       ]);
     });
 
@@ -148,17 +143,12 @@ describe('Accounts', () => {
      * (`somewhereThatWorks`, apps/web/src/router.tsx), so what is being asked
      * here is what the ordinary read puts first.
      */
-    it('hands the demonstration back ahead of the empty starter, so that is where a guest lands', async () => {
+    it('hands the demonstration back with Halcyon Health first and no empty starter, so that is where a guest lands', async () => {
       const cookie = await continueAsGuest();
 
       const workspaces = await workspacesOf(cookie);
 
-      expect(workspaces.map((one) => one.name)).toEqual([
-        'Personal',
-        'Halcyon Health',
-        'Oakline Retail',
-        FIRST_WORKSPACE_NAME,
-      ]);
+      expect(workspaces.map((one) => one.name)).toEqual(['Halcyon Health', 'Personal']);
     });
 
     /**
@@ -172,13 +162,13 @@ describe('Accounts', () => {
       const halcyon = await snapshotOf(cookie, named(await workspacesOf(cookie), 'Halcyon Health').id);
       const migration = halcyon.dashboards.find((one) => one.name === 'Platform migration')!;
       const layout = halcyon.layouts.find((one) => one.dashboardId === migration.id)!;
-      // The first row's panels, the first two of them swapped - a drag, said
+      // The last row's panels, the first two of them swapped - a drag, said
       // the way the client says it.
-      const [first, ...rest] = layout.rows;
-      const swapped = [
-        { height: first!.height, cells: [first!.cells[1]!, first!.cells[0]!, ...first!.cells.slice(2)] },
-        ...rest.map((row) => ({ height: row.height, cells: row.cells })),
-      ];
+      const swapped = layout.rows.map((row, at) => ({
+        height: row.height,
+        cells: at === layout.rows.length - 1 ? [row.cells[1]!, row.cells[0]!, ...row.cells.slice(2)] : row.cells,
+      }));
+      const last = swapped.length - 1;
 
       const saved = await send('save_layout', cookie, {
         workspaceId: halcyon.workspace.id,
@@ -190,8 +180,8 @@ describe('Accounts', () => {
       expect(saved.status, await saved.clone().text()).toBe(200);
       const now = await snapshotOf(cookie, halcyon.workspace.id);
       const again = now.layouts.find((one) => one.dashboardId === migration.id)!;
-      expect(again.rows[0]!.cells.map((cell) => cell.panelId)).toEqual(
-        swapped[0]!.cells.map((cell) => cell.panelId),
+      expect(again.rows[last]!.cells.map((cell) => cell.panelId)).toEqual(
+        swapped[last]!.cells.map((cell) => cell.panelId),
       );
     });
 
@@ -224,12 +214,14 @@ describe('Accounts', () => {
       const cookie = await continueAsGuest();
       const workspaces = await workspacesOf(cookie);
 
-      for (const name of ['Personal', 'Halcyon Health', 'Oakline Retail']) {
+      for (const name of ['Halcyon Health', 'Personal']) {
         const snapshot = await snapshotOf(cookie, named(workspaces, name).id);
         const filed = new Set(snapshot.filings.map((one) => one.itemId));
-        const inbox = snapshot.items.filter((item) => !filed.has(item.id));
+        const inside = new Set((snapshot.children ?? []).map((row) => row.childId));
+        const inbox = snapshot.items.filter((item) => !filed.has(item.id) && !inside.has(item.id));
 
-        expect(inbox.length, `${name}'s inbox`).toBeGreaterThanOrEqual(3);
+        expect(inbox.length, `${name}'s inbox`).toBeGreaterThanOrEqual(2);
+        expect(inbox.length, `${name}'s inbox`).toBeLessThanOrEqual(3);
         const suggested = inbox.flatMap((item) => (item.proposedPanelId ? [item.proposedPanelId] : []));
         expect(suggested.length, `${name}'s suggestions`).toBeGreaterThan(0);
         for (const panelId of suggested) {
@@ -264,18 +256,16 @@ describe('Accounts', () => {
       const cookie = await continueAsGuest();
       const halcyon = await snapshotOf(cookie, named(await workspacesOf(cookie), 'Halcyon Health').id);
 
-      const filters = halcyon.panels.filter((panel) => panel.kind === 'filter');
+      const personal = await snapshotOf(cookie, named(await workspacesOf(cookie), 'Personal').id);
+      const filters = personal.panels.filter((panel) => panel.kind === 'filter');
 
-      expect(filters.map((panel) => panel.name).sort()).toEqual(
-        ['In progress', "This week's priorities"].sort(),
-      );
-      expect(filters.find((panel) => panel.name === "This week's priorities")!.filter).toEqual({
+      expect(halcyon.panels.filter((panel) => panel.kind === 'filter')).toEqual([]);
+      expect(filters.map((panel) => panel.name)).toEqual(['Due this week']);
+      expect(filters[0]!.filter).toEqual({
         groupBy: 'none',
-        sets: [[[{ field: 'dueDate', window: 'week', orOverdue: true }], [{ field: 'priority', values: ['high'] }]]],
+        sets: [[[{ field: 'dueDate', window: 'week', orOverdue: true }]]],
       });
-      expect(halcyon.filings.some((one) => filters.some((panel) => panel.id === one.panelId))).toBe(
-        false,
-      );
+      expect(personal.filings.some((one) => filters.some((panel) => panel.id === one.panelId))).toBe(false);
     });
   });
 
@@ -290,8 +280,8 @@ describe('Accounts', () => {
       const cookie = await continueAsGuest();
       const halcyon = await snapshotOf(cookie, named(await workspacesOf(cookie), 'Halcyon Health').id);
 
-      const reply = halcyon.items.find((item) => item.title === 'Reply to Els about the slow logins in Ghent')!;
-      const sara = halcyon.items.find((item) => item.title === 'Sara needs a yes or no on Friday for the sync')!;
+      const reply = halcyon.items.find((item) => item.title === 'Tell the clinics two weeks before the switch')!;
+      const sara = halcyon.items.find((item) => item.title === 'Contract tests against the new booking API')!;
 
       expect([reply.source, reply.sender, reply.sourceLink]).toEqual([
         'gmail',
@@ -300,7 +290,7 @@ describe('Accounts', () => {
       ]);
       expect([sara.source, sara.sender, sara.sourceLink]).toEqual([
         'teams',
-        'Sara Okafor',
+        'Tom Delrue',
         'https://demo.cockpit.invalid/teams',
       ]);
     });
@@ -308,7 +298,7 @@ describe('Accounts', () => {
     it('lists Gmail and Teams as connected in every workspace, no Claude Code routine, and none failing', async () => {
       const cookie = await continueAsGuest();
       const seeded = (await workspacesOf(cookie)).filter((one) => one.name !== FIRST_WORKSPACE_NAME);
-      expect(seeded.length).toBe(3);
+      expect(seeded.length).toBe(2);
 
       for (const workspace of seeded) {
         const { sourceAccounts } = await read<{ sourceAccounts: SourceAccount[] }>(
@@ -324,14 +314,20 @@ describe('Accounts', () => {
 
     /**
      * The nightly job re-arms the check of every account holding a pulled
-     * connection, and the guest holds three Gmail ones. Checked, each would
+     * connection, and the guest holds two Gmail ones. Checked, each would
      * ask Google about a mailbox that does not exist and mark the row failing -
-     * so what is asked is that the night leaves the guest's alarm unarmed and
-     * the rows as they were, and that an alarm fired on the guest anyway
-     * queues no check.
+     * so what is asked is that the night arms the guest's alarm for its one
+     * repeating Item's day and for no check, leaves the rows as they were, and
+     * that an alarm fired on the guest anyway queues no check.
      */
     it('never checks the guest’s seeded connections, so its rows never fail', async () => {
-      await continueAsGuest();
+      const cookie = await continueAsGuest();
+      const series = (
+        await Promise.all((await workspacesOf(cookie)).map(async (one) => (await snapshotOf(cookie, one.id)).series))
+      ).flat();
+      expect(series).toHaveLength(1);
+      // What the one seeded series asks for, and the most the alarm may ever be armed for.
+      const seriesDay = Date.parse(`${series[0]!.nextOn}T00:00:00.000Z`);
       const queued: unknown[] = [];
       const realQueue = env.ENRICHMENT;
       env.ENRICHMENT = {
@@ -343,7 +339,7 @@ describe('Accounts', () => {
 
       try {
         await handleScheduled({} as never, env);
-        expect(await alarmOf()).toBeNull();
+        expect(await alarmOf()).toBe(seriesDay);
 
         // An alarm that fires anyway, with the account named.
         await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), async (_instance, state) => {
@@ -356,7 +352,7 @@ describe('Accounts', () => {
       }
 
       expect(queued.filter((job) => (job as { kind: string }).kind === 'check-a-pulled-connection')).toEqual([]);
-      expect(await alarmOf()).toBeNull();
+      expect(await alarmOf()).toBe(seriesDay);
       const failing = await inStoreAsItIs(
         GUEST_ACCOUNT_NAME,
         (sql) => sql.exec('SELECT COUNT(*) AS n FROM connection_failures').one().n,
@@ -416,17 +412,52 @@ describe('Accounts', () => {
         'ws-theirs',
       ]);
       // Everything that does not hang off the taken name is still there.
-      expect(workspaces.map((one) => one.name)).toEqual(
-        expect.arrayContaining(['Halcyon Health', 'Oakline Retail']),
-      );
+      expect(workspaces.map((one) => one.name)).toEqual(expect.arrayContaining(['Halcyon Health']));
       const halcyon = await snapshotOf(cookie, named(workspaces, 'Halcyon Health').id);
-      expect(halcyon.dashboards).toHaveLength(3);
+      expect(halcyon.dashboards).toHaveLength(2);
       expect(halcyon.items.length).toBeGreaterThan(10);
       // And the workspace that was skipped took its whole subtree with it
       // rather than leaving dashboards nothing owns.
       const theirs = await snapshotOf(cookie, 'ws-theirs');
       expect(theirs.dashboards).toEqual([]);
       expect(theirs.items).toEqual([]);
+    });
+  });
+
+  /**
+   * "Guest demo: 94 Items over three Workspaces land on a list of errands: cut
+   * to 40 over two and land on the cutover storyline" (issue 1974): every
+   * capability the demonstration promises is reachable from it once it has
+   * been reset, which is a read of the reset's result.
+   */
+  describe('after a reset the demo holds one of each capability it promises', () => {
+    it('holds a whiteboard, a staged board, a parent with children, a waiting Item, a finished Item, a repeating Item, an attachment, a sectioned description, a Gmail row, a Teams row and a Claude run', async () => {
+      const cookie = await continueAsGuest();
+      const reset = await SELF.fetch('http://cockpit.test/v1/operator/guest/reset', {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-operator-secret' },
+      });
+      expect(reset.status, await reset.clone().text()).toBe(200);
+      const workspaces = (await workspacesOf(cookie)).filter((one) => one.name !== FIRST_WORKSPACE_NAME);
+      const snapshots = await Promise.all(workspaces.map((one) => snapshotOf(cookie, one.id)));
+      const finished = (
+        await Promise.all(
+          workspaces.map((one) => read<{ items: WorkspaceSnapshot['items'] }>(`http://cockpit.test/v1/workspaces/${one.id}/finished-items`, cookie)),
+        )
+      ).flatMap((one) => one.items);
+      const items = snapshots.flatMap((one) => one.items);
+
+      expect(snapshots.flatMap((one) => one.panels).some((panel) => panel.kind === 'whiteboard')).toBe(true);
+      expect(snapshots.flatMap((one) => one.panels).some((panel) => panel.view === 'board' && panel.stageListId)).toBe(true);
+      expect(snapshots.flatMap((one) => one.children ?? []).length).toBeGreaterThan(0);
+      expect(items.some((item) => isWaiting(item))).toBe(true);
+      expect(finished.length).toBeGreaterThan(0);
+      expect(snapshots.flatMap((one) => one.series).length).toBeGreaterThan(0);
+      expect(snapshots.flatMap((one) => one.attachments).length).toBeGreaterThan(0);
+      expect(items.some((item) => item.description?.includes('\n## '))).toBe(true);
+      expect(items.some((item) => item.source === 'gmail')).toBe(true);
+      expect(items.some((item) => item.source === 'teams')).toBe(true);
+      expect(snapshots.flatMap((one) => one.agentRuns).length).toBeGreaterThan(0);
     });
   });
 });
