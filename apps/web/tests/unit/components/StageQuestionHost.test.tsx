@@ -8,7 +8,7 @@ vi.mock('../../../src/components/StageLossQuestion', () => {
   throw new Error('Failed to fetch dynamically imported module');
 });
 
-const said = vi.fn();
+const said = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/undo', () => ({ useUndo: () => said }));
 
 describe('the stage question whose dialog does not arrive', () => {
