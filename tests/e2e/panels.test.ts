@@ -2764,6 +2764,53 @@ test.describe('Panels', () => {
       await expect(row('Applied', spiegel)).toBeVisible();
       await expect(row('To do', hagel)).toBeVisible();
     });
+
+    /**
+     * "One flow per Item" (issue 1995): a child dragged out of its card onto a column. What the drop decides is F1
+     * (StageBoard.test.tsx), what the store does with the two changes is its own; only a browser drags with a pointer
+     * and shows the column's label while it is held.
+     */
+    test('a child dragged out of its card onto a column is labelled while held, leaves its parent and takes the stage, and is a card there after a reload', async ({ page, isMobile }) => {
+      await page.setViewportSize({ width: 2400, height: 900 });
+      const [jobs, parent, kid] = [uniqueTitle('Job search'), uniqueTitle('Categorie'), uniqueTitle('Dodelijke planten')];
+      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
+        const panel = board.panels[0]!;
+        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
+        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, panel, [parent]);
+        const children = await giveToTheInbox(page, [kid]);
+        await arrange(page, 'add_children', { parentId: panel.itemIds[0]!, childIds: children });
+      });
+      const region = page.getByRole('region', { name: jobs });
+      await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
+      const interview = region.getByRole('region', { name: 'Interview', exact: true });
+      const card = region.locator('[data-card]', { hasText: parent });
+      const child = card.locator('[data-child-rows] [data-item-row]', { hasText: kid });
+      if ((await child.count()) === 0) await press(page.getByRole('button', { name: `Unfold ${parent}` }), isMobile);
+      await expect(child).toBeVisible();
+
+      const [from, to] = [await child.boundingBox(), await interview.boundingBox()];
+      if (!from || !to) throw new Error('the child or the column is not on screen');
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 2, to.y + 120, { steps: 12 });
+      await page.mouse.move(to.x + to.width / 2 + 2, to.y + 120, { steps: 2 });
+      await expect(interview.getByText(`Interview · out of ${parent}`)).toBeVisible();
+      const [moved, staged] = [answerTo(page, 'move_item_to_panel'), answerTo(page, 'set_started')];
+      await page.mouse.up();
+      expect((await moved).status()).toBe(200);
+      expect((await staged).status()).toBe(200);
+
+      const arrived = interview.locator('[data-card]', { hasText: kid });
+      await expect(arrived).toBeVisible();
+      await expect(card.locator('[data-child-rows] [data-item-row]', { hasText: kid })).toHaveCount(0);
+      await expect(interview.getByText('out of')).toHaveCount(0);
+
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(interview.locator('[data-card]', { hasText: kid })).toBeVisible();
+      await expect(region.locator('[data-card]', { hasText: parent }).locator('[data-item-row]', { hasText: kid })).toHaveCount(0);
+    });
   });
   /**
    * "Board view: a board in a narrow Panel or on a phone has no room for its

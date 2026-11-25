@@ -946,16 +946,187 @@ describe('Panels', () => {
 
         expect(sent()).toEqual([]);
       });
+    });
 
-      it('is not taken from a parent’s unfolded rows, whose drop is the list’s', async () => {
-        await showBoard({ elsewhere: [KATROL] });
-        liftItem('katrol', null, null, 'some-parent');
-        const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'katrol', setData: vi.fn(), dropEffect: '' };
+    /**
+     * "One flow per Item" (issue 1995): a child dragged out of its card and let go on a column leaves its parent, becomes
+     * a card there and takes the column. What the store does with the two changes is settled by its own tests.
+     */
+    describe('a child let go on a column leaves its parent and takes the column', () => {
+      const PARENT = anItem('northwind', 'Categorie: Natuur', { childrenCount: 2, childrenDone: 0 });
+      const KID = anItem('kid', 'Dodelijke planten', { startedAt: '2026-11-20T09:00:00.000Z' });
+      const KID_TWO = anItem('kid-two', 'Giftige dieren');
+      const inside = (...ids: string[]) => ids.map((childId, position) => ({ parentId: 'northwind', childId, position }) as ChildRow);
+      const carriedAs = (id: string) => ({ types: [ITEM_BEING_DRAGGED], getData: () => id, setData: vi.fn(), dropEffect: '' });
 
-        fireEvent.drop(column('Interview'), { dataTransfer: carried, clientY: 1 });
+      /** The child picked up from its parent's unfolded rows, over a column and let go. */
+      async function dragOut(onto: string | HTMLElement, id = 'kid', carrying: string[] = []) {
+        liftItem(id, null, carrying.length > 1 ? { ids: carrying, scope: SCOPE } : null, 'northwind');
+        if (carrying.length > 1) updateSelection(SCOPE, () => ({ picked: new Set(carrying), reachingFrom: null }));
+        const carried = carriedAs(id);
+        const target = typeof onto === 'string' ? column(onto) : onto;
+        fireEvent.dragOver(target, { dataTransfer: carried, clientY: 1 });
+        fireEvent.drop(target, { dataTransfer: carried, clientY: 1 });
         await act(async () => {});
+      }
+      async function showParent() {
+        held.children = inside('kid', 'kid-two');
+        await showBoard({ rows: [PARENT], items: [PARENT, KID, KID_TWO] });
+      }
+      afterEach(() => {
+        held.children = [];
+      });
+
+      it.each([
+        { onto: 'Interview', then: ['set_started', 'kid', 'interview'] },
+        { onto: 'To do', then: ['set_started', 'kid', false] },
+        { onto: 'Done', then: ['set_done', 'kid', true] },
+      ])('onto $onto: filed on the Panel naming the parent it leaves, then the column’s change, never asked', async ({ onto, then }) => {
+        await showParent();
+
+        await dragOut(onto);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(summary()).toEqual([['move_item_to_panel', 'kid', 'jobs-panel'], then]);
+        expect(sent()[0]!.payload).toMatchObject({ fromParentIds: ['northwind'], fromPanelIds: ['jobs-panel'] });
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+
+      it('onto an ending of the Closed column, finishes it with that ending', async () => {
+        held.endings = [{ id: 'hired', name: 'Hired', deleted: false }];
+        await showParent();
+
+        await dragOut(column('Closed').querySelector<HTMLElement>('[data-column="ending:hired"]')!);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(sent()[0]!.payload).toMatchObject({ fromParentIds: ['northwind'] });
+        expect(sent()[1]).toMatchObject({ name: 'set_done', payload: { itemId: 'kid', done: true, endingId: 'hired' } });
+      });
+
+      it('onto another board’s column, it is the move of unit 4: asked, Add greyed, and Move names the parent too', async () => {
+        // The child is also filed on a Panel that follows another stage list.
+        held.children = inside('kid', 'kid-two');
+        await showBoard({ rows: [PARENT], items: [PARENT, KID_TWO], elsewhere: [KID], elsewhereList: 'psy' });
+
+        await dragOut('Interview');
+
+        const question = await screen.findByRole('alertdialog');
+        expect(within(question).getByRole('button', { name: 'Add it here as well' })).toBeDisabled();
+        expect(sent()).toEqual([]);
+        await userEvent.click(within(question).getByRole('button', { name: 'Move it here' }));
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        expect(sent()[0]!.payload).toMatchObject({ fromParentIds: ['northwind'], fromPanelIds: ['jobs-panel', 'list-panel'] });
+      });
+
+      it('onto Unsupported takes nothing', async () => {
+        held.children = inside('kid');
+        await showBoard({ rows: [PARENT, LOOSE], items: [PARENT, LOOSE, KID] });
+
+        await dragOut('Unsupported');
 
         expect(sent()).toEqual([]);
+      });
+
+      it('is not taken by a Filter’s board, which holds nothing of its own', async () => {
+        held.children = inside('kid');
+        await showBoard({ rows: [PARENT], items: [PARENT, KID], gathered: true });
+
+        await dragOut('Interview');
+
+        expect(sent()).toEqual([]);
+      });
+
+      describe('while held over a column', () => {
+        it('lights the column with where the child comes out of, and clears it when the drag leaves', async () => {
+          await showParent();
+          liftItem('kid', null, null, 'northwind');
+          const carried = carriedAs('kid');
+
+          fireEvent.dragOver(column('Interview'), { dataTransfer: carried, clientY: 1 });
+
+          expect(column('Interview').className).toContain('outline-dashed');
+          expect(within(column('Interview')).getByText('Interview · out of Categorie: Natuur')).toBeVisible();
+          fireEvent.dragLeave(column('Interview'), { dataTransfer: carried });
+          expect(screen.queryByText(/out of Categorie: Natuur/)).toBeNull();
+          fireEvent.dragOver(column('Interview'), { dataTransfer: carried, clientY: 1 });
+          fireEvent.dragEnd(document, { dataTransfer: carried });
+          expect(screen.queryByText(/out of Categorie: Natuur/)).toBeNull();
+        });
+
+        it('is gone once it is let go', async () => {
+          await showParent();
+
+          await dragOut('Interview');
+
+          expect(screen.queryByText(/out of Categorie: Natuur/)).toBeNull();
+        });
+
+        it('a card of this board, dragged between columns, carries no such label', async () => {
+          await showBoard({ rows: [NORTHWIND, ACME] });
+          const card = rowOf('Northwind');
+          const carried = dataTransfer();
+          fireEvent.dragStart(card, { dataTransfer: carried });
+
+          fireEvent.dragOver(column('Interview'), { dataTransfer: carried, clientY: 1 });
+
+          expect(screen.queryByText(/out of/)).toBeNull();
+        });
+      });
+
+      describe('a selection holding children', () => {
+        it('takes each child out of its parent and into the column, as cards: every move, then every change', async () => {
+          await showParent();
+
+          await dragOut('Interview', 'kid', ['kid', 'kid-two']);
+          await waitFor(() => expect(sent()).toHaveLength(4));
+
+          expect(summary()).toEqual([
+            ['move_item_to_panel', 'kid', 'jobs-panel'],
+            ['set_started', 'kid', 'interview'],
+            ['move_item_to_panel', 'kid-two', 'jobs-panel'],
+            ['set_started', 'kid-two', 'interview'],
+          ]);
+          expect(sent().filter(({ name }) => name === 'move_item_to_panel').map(({ payload }) => payload.fromParentIds)).toEqual([['northwind'], ['northwind']]);
+        });
+
+        it('is labelled with the parent they come out of', async () => {
+          await showParent();
+          liftItem('kid', null, { ids: ['kid', 'kid-two'], scope: SCOPE }, 'northwind');
+          updateSelection(SCOPE, () => ({ picked: new Set(['kid', 'kid-two']), reachingFrom: null }));
+
+          fireEvent.dragOver(column('Interview'), { dataTransfer: carriedAs('kid'), clientY: 1 });
+
+          expect(within(column('Interview')).getByText('Interview · out of Categorie: Natuur')).toBeVisible();
+        });
+
+        it('one Undo puts every child back inside its parent', async () => {
+          await showParent();
+          await dragOut('Interview', 'kid', ['kid', 'kid-two']);
+          await waitFor(() => expect(sent()).toHaveLength(4));
+          held.send.mockClear();
+
+          await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+          await waitFor(() => expect(sent().filter(({ name }) => name === 'put_inside')).toHaveLength(2));
+
+          expect(sent().filter(({ name }) => name === 'put_inside').map(({ payload }) => [payload.parentId, payload.childIds])).toEqual([
+            ['northwind', ['kid']],
+            ['northwind', ['kid-two']],
+          ]);
+        });
+      });
+
+      it('Undo puts the child back inside at its old place, before it leaves the Panel, and restores its status', async () => {
+        await showParent();
+        await dragOut('Done');
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(sent().length).toBeGreaterThanOrEqual(2));
+
+        const put = sent().find(({ name }) => name === 'put_inside')!;
+        expect(put.payload).toMatchObject({ parentId: 'northwind', childIds: ['kid'], order: ['kid', 'kid-two'], leaves: [] });
+        expect(sent().find(({ name }) => name === 'set_done')!.payload).toMatchObject({ itemId: 'kid', done: false });
       });
     });
 

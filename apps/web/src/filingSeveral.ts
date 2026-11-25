@@ -14,7 +14,7 @@ import {
 import { browserStore } from './lastVisited';
 import { takesStatus } from './takesStatus';
 import { askAboutStages } from './stageQuestion';
-import { addGreyedFor, lossesOf, otherListPanelIds, putStagesBack, stageLossLine } from './stageLoss';
+import { addGreyedFor, leavingWithOtherLists, lossesOf, otherListPanelIds, putStagesBack, stageLossLine } from './stageLoss';
 import { putSeveralBack, putSeveralBackInParents, takeOffAgain, type LeftParent, type Putting, type WasOn } from './puttingBack';
 import { rememberRecentPanel } from './recentPanels';
 import { dashboardOfScope, updateSelection } from './selection';
@@ -117,6 +117,8 @@ export async function fileOnto(
     also?: AlsoChanged;
     /** The stage line the question asked before this showed ("One flow per Item", issue 1993): not asked again while it is still the line this filing would show, asked again where it has changed. */
     confirmed?: string | null;
+    /** The parents each Item is dragged out of onto a board's column, which the same move takes it out of ("One flow per Item", issue 1995): it comes off no Panel but the one it lands on and those of another stage list. */
+    outOf?: ReadonlyMap<string, readonly string[]>;
   },
 ): Promise<boolean> {
   if (running || chosen.length === 0) return false;
@@ -131,6 +133,8 @@ export async function fileOnto(
     reordering: boolean;
     /** The Items each one was taken out of on its way to the Inbox. */
     leftParents: ReadonlyMap<string, readonly LeftParent[]>;
+    /** The parents each was dragged out of onto a column, which Undo goes back into before it leaves that Panel. */
+    leftOut: ReadonlyMap<string, readonly LeftParent[]>;
     /** The moves themselves, whose answers say which cards *Take off both* took with them. */
     sends: readonly Promise<unknown>[];
     /** What each took on landing, which Undo puts back. */
@@ -147,7 +151,10 @@ export async function fileOnto(
     const held = target ? filedOrderOnPanel(drawn.filings, target) : [];
     // A drop of rows every one of which the Panel already holds is a reorder:
     // they gather at the landing line and leave every other Panel alone.
-    const reordering = landing !== undefined && target !== null && chosen.every((item) => held.includes(item.id));
+    // The parents each one is taken out of: only those this copy still shows it inside, as a drag out of a row names them.
+    const insideNow = (itemId: string) => landing?.outOf?.get(itemId)?.filter((parentId) => parentIdsOf(drawn.children ?? [], itemId).includes(parentId)) ?? [];
+    const leaving = target !== null && chosen.some((item) => insideNow(item.id).length > 0);
+    const reordering = landing !== undefined && target !== null && !leaving && chosen.every((item) => held.includes(item.id));
     // A move leaves the Panels of the Dashboard the rows were picked on, which is
     // not the one on screen when the drag switched Dashboard on the way.
     const pickedOn = (landing?.scope ? dashboardOfScope(landing.scope) : null) ?? d.openDashboardId;
@@ -159,9 +166,11 @@ export async function fileOnto(
     const how = new Map<string, HowToFileSelected>(
       chosen.map((item) => [
         item.id,
-        landing?.alsoShow || reordering
-          ? { how: 'add' }
-          : howToFileSelected(drawn.filings, drawn.panels, pickedOn, target, item.id, otherListPanelIds(drawn, item.id, target)),
+        target !== null && insideNow(item.id).length > 0
+          ? { how: 'move', fromPanelIds: leavingWithOtherLists(drawn, item.id, target, [target])! }
+          : landing?.alsoShow || reordering
+            ? { how: 'add' }
+            : howToFileSelected(drawn.filings, drawn.panels, pickedOn, target, item.id, otherListPanelIds(drawn, item.id, target)),
       ]),
     );
     // A move that takes an Item off the last Panel of its stage list clears the stage, said before anything is sent.
@@ -210,6 +219,7 @@ export async function fileOnto(
                 // The Inbox has no order - it is by age - so filing there sends none.
                 order: target ? orders[at]! : [],
                 ...(sent.fromPanelIds ? { fromPanelIds: sent.fromPanelIds } : {}),
+                ...(target !== null && insideNow(item.id).length > 0 ? { fromParentIds: insideNow(item.id) } : {}),
               },
             });
       // Queued straight behind its own move, so each Item's two changes go in that order.
@@ -229,7 +239,16 @@ export async function fileOnto(
           ])
         : [],
     );
-    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, sends, thenBack };
+    // Each parent a drag out leaves with its whole order as it stands now, for Undo to put the Item back inside first.
+    const leftOut = new Map<string, readonly LeftParent[]>(
+      target === null
+        ? []
+        : chosen.flatMap((item) => {
+            const parents = insideNow(item.id);
+            return parents.length === 0 ? [] : [[item.id, parents.map((parentId) => ({ parentId, was: childIdsOf(drawn.children ?? [], parentId) }))] as const];
+          }),
+    );
+    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, leftOut, sends, thenBack };
   } catch (error) {
     d.setRefusal(refusalFrom({ error }));
   } finally {
@@ -245,7 +264,7 @@ export async function fileOnto(
     d.closeQuestion();
   }
   if (!handedOver) return false;
-  const { answered, wasOn, reordering, leftParents, sends, thenBack } = handedOver;
+  const { answered, wasOn, reordering, leftParents, leftOut, sends, thenBack } = handedOver;
   const selectionScope = landing?.scope ?? d.scope;
   const where = d.nameOf(target);
 
@@ -297,6 +316,8 @@ export async function fileOnto(
             undo: putCardsBackAfter(d.send, d.workspaceId, [...sends], async () => {
               const { landed } = await answered;
               // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+              // Inside its parents again first, so the Panel it landed on is left with it inside, never through the Inbox.
+              await putSeveralBackInParents(d, landed.flatMap((item) => (leftOut.has(item.id) ? [{ childId: item.id, parents: leftOut.get(item.id)! }] : [])));
               const offPanels = landed.filter((item) => (wasOn.get(item.id) ?? []).length > 0 || (leftParents.get(item.id) ?? []).length === 0);
               await Promise.all([
                 putSeveralBack({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, offPanels, wasOn),
