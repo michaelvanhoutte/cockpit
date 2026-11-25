@@ -599,7 +599,7 @@ export default function StageBoard({
   };
 
   /** A column's cards and what it says about itself: the same list wide and one at a time. */
-  const cardsOf = (column: BoardColumn, rowFor: (item: Item) => React.ReactNode) => {
+  const cardsOf = (column: BoardColumn, rowFor: (item: Item, headed?: boolean) => React.ReactNode) => {
     const headed = headingsOf(column);
     return (
     <>
@@ -632,7 +632,7 @@ export default function StageBoard({
                     if (item.id !== moving) seen += 1;
                     return (
                       <CardFrame key={item.id} item={item} has={card.has} done={false} phone={onAPhone} lineAbove={line} category={key}>
-                        {rowFor(item)}
+                        {rowFor(item, true)}
                       </CardFrame>
                     );
                   })}

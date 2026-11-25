@@ -173,7 +173,7 @@ export function ItemList({
   /**
    * Draws the rows as a board's cards instead of as the list ("Board view: a card hides the row's flag, next action, source and age", issue 1928): handed `rowFor`, which draws one Item's row with everything a list's row has, its children under it, it returns the board that places them. `items` is then the cards that can be picked, in the order the board shows them; a card of an Item that is finished is drawn the same and picked by nothing. The list's own drop targets are not drawn - the board's columns are its own (`StageBoard`) - while the menu's pickers, the selection and its keys are the list's.
    */
-  arranged?: ((rowFor: (item: Item) => React.ReactNode, drops: ArrangedDrops) => React.ReactNode) | undefined;
+  arranged?: ((rowFor: (item: Item, headed?: boolean) => React.ReactNode, drops: ArrangedDrops) => React.ReactNode) | undefined;
   /**
    * The parent these rows are drawn under, unfolded from its row ("Brainstorming:
    * an Item can't hold other Items", issue 1825): each row can be taken out of
@@ -996,7 +996,8 @@ export function ItemList({
   /** Whether a row of its own can be let go among the headings: Category alone, in one column, where the pointer is a mouse's. */
   const headingsDraggable = amongHeadings && sorted && byCategory !== null && columnCount === 1 && panelId !== null;
   /** Where a row dragged among the headings would land, drawn as the line between rows. */
-  const [landingIn, setLandingIn] = useState<Aim | null>(null);  // A drop on the middle half of a row puts the row in the air inside it (issue 1857).
+  const [landingIn, setLandingIn] = useState<Aim | null>(null);
+  // A drop on the middle half of a row puts the row in the air inside it (issue 1857).
   const nesting = useNestingDrop({ workspaceId, panelId, heldBy, gathered, inColumns: columns !== null, list: rows });
   /**
    * That a sorted Panel already holds the row in the air, from whichever list
@@ -1309,6 +1310,8 @@ export function ItemList({
     alsoNotIn: string | null = null,
     group?: readonly Item[],
     landing?: 'before' | 'after',
+    /** Drawn under a heading of its category, which then says it, so the row does not. */
+    headed = false,
   ) => {
     const row = (
     <>
@@ -1317,7 +1320,7 @@ export function ItemList({
       card={arranged !== undefined}
       {...(landing ? { landing } : {})}
       inProposalGroup={group !== undefined}
-      underCategoryHeading={categoryHeaded}
+      underCategoryHeading={headed}
       {...(group ? { onFileGroup: () => acceptEach(group) } : {})}
       sourceNames={data?.sourceNames}
       messageLinks={data?.messageLinks}
@@ -1550,7 +1553,7 @@ export function ItemList({
       {nesting.outcome}
 
       {arranged ? (
-        arranged((item) => rowFor(item), {
+        arranged((item, headed) => rowFor(item, null, undefined, undefined, headed === true), {
           dropOnto: filingSeveral.dropOnto,
           nesting,
           list: holdRows,
@@ -1622,8 +1625,11 @@ export function ItemList({
             setLandingAt(over.gap);
             setLandingAfter(over.after);
           } else if (headingsDraggable) {
+            // Only a row of this Panel's own is promised a place, as drop takes it; one from elsewhere is filed as any is.
             const carried = itemInTheAir();
-            setLandingIn(carried === null ? null : aimUnder(event.clientY, carried));
+            const from = carried === null ? null : panelLiftedFrom(carried);
+            const ofHere = carried !== null && items.some((item) => item.id === carried) && (from === null || from === panelId);
+            setLandingIn(ofHere ? aimUnder(event.clientY, carried) : null);
           }
         }}
         onDragOverCapture={(event) => {
@@ -1782,14 +1788,14 @@ export function ItemList({
                         return (
                           <Fragment key={item.id}>
                             {line && <Landing />}
-                            {rowFor(item)}
+                            {rowFor(item, null, undefined, undefined, true)}
                           </Fragment>
                         );
                       })}
                       {landingIn.gap >= seen && <Landing />}
                     </ul>
                   ) : (
-                    drawnInColumns(group.items, (item) => rowFor(item))
+                    drawnInColumns(group.items, (item) => rowFor(item, null, undefined, undefined, true))
                   )}
                 </li>
               );

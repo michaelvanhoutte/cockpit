@@ -5843,6 +5843,27 @@ describe('Panels', () => {
       expect(held.send).not.toHaveBeenCalled();
     });
 
+    it('draws a landing line for a row of this Panel and none for one lifted from another Panel, which is filed as any arriving row is', async () => {
+      await show();
+      await act(async () => {});
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => BREUKEN.id, setData: vi.fn(), dropEffect: '' };
+      const box = document.querySelector('[data-category-group]')!.closest('ul')!.parentElement!;
+      const hover = () => {
+        const over = createEvent.dragOver(box, { dataTransfer });
+        Object.defineProperty(over, 'clientY', { value: 65 });
+        fireEvent(box, over);
+      };
+      const line = () => document.querySelector('li[aria-hidden="true"].bg-accent');
+
+      liftItem(BREUKEN.id, 'p-falcon');
+      hover();
+      expect(line()).not.toBeNull();
+
+      liftItem(BREUKEN.id, 'p-other');
+      hover();
+      expect(line()).toBeNull();
+    });
+
     it('sends the category back with its reason where it is refused after the filing was accepted, and keeps the filing', async () => {
       held.send.mockImplementation((args?: unknown) =>
         (args as { name?: string } | undefined)?.name === 'set_item_category'

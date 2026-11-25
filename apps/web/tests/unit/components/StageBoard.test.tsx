@@ -1425,6 +1425,12 @@ describe('Panels', () => {
       expect(sent().map(({ name, payload }) => [name, payload.itemId])).toEqual([['set_started', 'breuken']]);
     });
 
+    it('keeps a card’s own category on it where its column draws no heading, as Done does', async () => {
+      const FINISHED = anItem('klaar', 'Klaar', { category: 'Natuur', completedAt: '2026-11-22T08:00:00.000Z' });
+      await showBoard({ ...headed, finished: [FINISHED] });
+
+      expect(within(cardOf('Klaar')).getByTitle('Category: Natuur')).toBeVisible();
+    });
     describe('with Category alone, a card is dropped among a column’s headings', () => {
       /** Lays the headings 30 tall and the cards 40 down a column, which jsdom does not. */
       function layOut(name: string) {
@@ -1476,6 +1482,19 @@ describe('Panels', () => {
         expect(behindOf('add_item_to_panel')).toBeInstanceOf(Promise);
       });
 
+      it('sends the category and the order nowhere where the stage change was refused', async () => {
+        held.send.mockImplementation(((args?: { name?: string }) =>
+          args?.name === 'set_started' ? Promise.reject(new Error('That stage is gone.')) : Promise.resolve({ ok: true, applied: true })) as never);
+        await showBoard(alone);
+        layOut('Interview');
+
+        await dragTo('Breuken', 'Interview', 40);
+
+        await waitFor(() => expect(sent()).toHaveLength(3));
+        const behindOf = (name: string) => held.send.mock.calls.find(([args]) => (args as { name: string }).name === name)![1] as Promise<unknown>;
+        await expect(behindOf('set_item_category')).rejects.toThrow();
+        await expect(behindOf('add_item_to_panel')).rejects.toThrow();
+      });
       it('puts the stage, the category and the order back with one Undo', async () => {
         await showBoard(alone);
         layOut('Interview');

@@ -59,7 +59,7 @@ export interface HeadingDrop {
 /**
  * What letting a row go at `aim` changes: the category of the heading it is over
  * (cleared under *No category*, left alone where it was already under that
- * heading, moving.key being the heading its category is under), and the place it takes in the order the Panel holds, which is
+ * heading, which `moving.key` says), and the place it takes in the order the Panel holds, which is
  * immediately before the row of that heading it was dropped above, or after the
  * heading's last row where it was dropped below them all. `held` is the filed
  * order, which can hold Items that are not drawn.
