@@ -109,6 +109,17 @@ describe('MCP connections', () => {
       expect(await categoryOf(itemId)).toBeNull();
     });
 
+    it('keeps the spelling the Item has when an update asks for the same category in other capitals', async () => {
+      const { token } = await connected();
+      const itemId = await anItem('Breuken oefenen');
+      await call(token, 'update_item', { id: itemId, category: 'Natuur' });
+
+      const again = await call(token, 'update_item', { id: itemId, category: 'natuur' });
+
+      expect(again.isError).toBeFalsy();
+      expect(await categoryOf(itemId)).toBe('Natuur');
+    });
+
     it('refuses 41 characters naming the limit, and writes nothing', async () => {
       const { token } = await connected();
       const itemId = await anItem('Breuken oefenen');

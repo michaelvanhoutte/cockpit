@@ -4,6 +4,7 @@ import {
   NEXT_ACTION_LENGTH,
   UNTITLED,
   CATEGORY_LENGTH,
+  categoryKey,
   itemCategorySchema,
   secondListRefusal,
   TITLE_LENGTH,
@@ -720,7 +721,7 @@ export function planUpdate(
   }
 
   if (fields.category !== undefined) {
-    if ((item.category?.trim() || null) === fields.category) same('category');
+    if (item.category?.trim() && fields.category !== null ? categoryKey(item.category) === categoryKey(fields.category) : (item.category?.trim() || null) === fields.category) same('category');
     else write('category', { name: 'set_item_category', payload: { ...envelope(), itemId: item.id, category: fields.category } });
   }
 
