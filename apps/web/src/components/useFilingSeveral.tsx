@@ -217,7 +217,7 @@ export function useFilingSeveral({
   const fileOnto = async (
     chosen: readonly Item[],
     target: string | null,
-    landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen; also?: AlsoChanged; confirmed?: string | null },
+    landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen; also?: AlsoChanged; confirmed?: string | null; outOf?: ReadonlyMap<string, readonly string[]> },
   ) => {
     // Held back by the state, and by the module's own flag once it has loaded: a
     // drop is handled by the Panel it lands on, whose hook is not the one a run began in.

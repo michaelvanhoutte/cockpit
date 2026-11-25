@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   DONE_COLUMN_MS,
+  ancestorIdsOf,
   boardColumns,
   endingOfPick,
   finishedRows,
@@ -12,6 +13,7 @@ import {
   itemStatus,
   orderAfterColumnDrop,
   panelGathers,
+  parentIdsOf,
   pickForColumn,
   pickOf,
   stillOpen,
@@ -140,7 +142,8 @@ export default function StageBoard({
   const send = useSendCommand();
   const latest = useLatestSnapshot();
   const offerToUndo = useUndo();
-  const [over, setOver] = useState<{ key: string; at: number | null; aim?: Aim | null } | null>(null);
+  /** `out` is the line a child's drop is labelled with, where what is held is taken out of its parent ("One flow per Item", issue 1995). */
+  const [over, setOver] = useState<{ key: string; at: number | null; aim?: Aim | null; out?: string } | null>(null);
   /** What the list hands its board to take a drop with (`arranged`), read by the drops below. */
   const drops = useRef<ArrangedDrops | null>(null);
   // The drag ends with no drop, or with one the source row is not there to hear of: no column stays outlined.
@@ -391,14 +394,13 @@ export default function StageBoard({
 
   /**
    * Whether what is in the air may be let go on this column, and if it would change anything: nothing on Unsupported, which
-   * takes no drop, nor a child row dragged out of its parent (a list's to take), nor a row onto a Filter's board, which
-   * holds nothing of its own; and not what is already in the column, unless it is one card in a Panel in manual order,
+   * takes no drop, nor a row onto a Filter's board, which holds nothing of its own (a child dragged out of its parent is
+   * taken as a row from a list is, and leaves the parent); and not what is already in the column, unless it is one card in a Panel in manual order,
    * where it is a reorder.
    */
-  const takesDrop = (column: BoardColumn): { ids: string[]; foreign: boolean; within: boolean } | null => {
+  const takesDrop = (column: BoardColumn): { ids: string[]; foreign: boolean; within: boolean; out: string | null } | null => {
     const ids = carriedNow();
-    const grabbed = itemInTheAir();
-    if (ids.length === 0 || column.kind === 'unsupported' || (grabbed !== null && parentLiftedFrom(grabbed) !== null)) return null;
+    if (ids.length === 0 || column.kind === 'unsupported') return null;
     const open = new Set((data?.items ?? []).filter(stillOpen).map((item) => item.id));
     // What comes from elsewhere has to be open: a finished card of another board is not filed here.
     const foreign = ids.some((id) => !onBoard(id) && open.has(id));
@@ -411,7 +413,36 @@ export default function StageBoard({
       column.kind === 'closed' ? (column.rows ?? []).some((row) => row.cards.some((card) => card.item.id === id)) : column.cards.some((card) => card.item.id === id);
     const within = ids.length === 1 && !foreign && column.cards.some((card) => card.item.id === ids[0]);
     if (!foreign && acted.every(here) && !(within && reorderable && !isClosedKind(column.kind))) return null;
-    return { ids, foreign, within };
+    return { ids, foreign, within, out: outLabel(ids.filter((id) => open.has(id))) };
+  };
+
+  /**
+   * The parents each of these is taken out of when let go on a column ("One flow per Item", issue 1995): the one a child
+   * was dragged out of, and for the rest of a selection the parents it is inside here, in a card or deeper. Cards are
+   * not inside anything of the board's, so they leave nothing.
+   */
+  const leavesOf = (ids: readonly string[], lifted: { id: string; parent: string } | null): Map<string, string[]> => {
+    const rows = data?.children ?? [];
+    const leaves = new Map<string, string[]>();
+    for (const id of ids) {
+      if (onBoard(id)) continue;
+      const parents =
+        lifted?.id === id
+          ? [lifted.parent]
+          : parentIdsOf(rows, id).filter((parentId) => onBoard(parentId) || [...ancestorIdsOf(rows, parentId)].some(onBoard));
+      if (parents.length > 0) leaves.set(id, parents);
+    }
+    return leaves;
+  };
+
+  /** What the pointer over a column says of a child's drop: *Beslist · out of Categorie: Natuur*, or null where nothing leaves a parent. */
+  const outLabel = (ids: readonly string[]): string | null => {
+    const grabbed = itemInTheAir();
+    const lifted = grabbed !== null && parentLiftedFrom(grabbed) !== null ? { id: grabbed, parent: parentLiftedFrom(grabbed)! } : null;
+    const parents = [...new Set([...leavesOf(ids, lifted).values()].flat())];
+    if (parents.length === 0) return null;
+    const names = parents.map((id) => data?.items.find((one) => one.id === id)).map((parent) => (parent ? itemLabel(parent) : 'its parent'));
+    return `out of ${parents.length === 1 ? names[0] : `${parents.length} parents`}`;
   };
 
   /**
@@ -462,7 +493,7 @@ export default function StageBoard({
     if (!isRows(event)) return;
     const itemId = event.dataTransfer.getData(ITEM_BEING_DRAGGED);
     if (!itemId || column.kind === 'unsupported') return;
-    const outOfParent = parentLiftedFrom(itemId) !== null;
+    const liftedFrom = parentLiftedFrom(itemId);
     // Read before the drop ends the drag: what is still picked when let go, not what was picked up.
     const selection = selectionCarried();
     const carrying = selection?.ids.includes(itemId) ? selection : null;
@@ -471,7 +502,6 @@ export default function StageBoard({
     const across = selectionCarriedAcross() !== null;
     const y = event.clientY;
     landItem();
-    if (outOfParent) return;
     event.preventDefault();
     event.stopPropagation();
 
@@ -508,11 +538,14 @@ export default function StageBoard({
     const open = new Map((data?.items ?? []).filter(stillOpen).map((item) => [item.id, item]));
     const coming = gathered ? [] : ids.filter((id) => !onBoard(id)).flatMap((id) => open.get(id) ?? []);
     if (coming.length === 0) return offerForOwn();
+    // A child let go here leaves the parent it is inside, and a selection's children each theirs.
+    const outOf = leavesOf(coming.map((item) => item.id), liftedFrom !== null ? { id: itemId, parent: liftedFrom } : null);
     void drops.current
       ?.dropOnto(coming, panel.id, {
         at: 0,
         ...(carrying ? { scope: carrying.scope } : {}),
         andThen: takesColumn(column),
+        ...(outOf.size > 0 ? { outOf } : {}),
         ...(takes.length > 0 ? { also: { count: takes.length, landed: ownLanded, back: putBack } } : {}),
       })
       // The filing's offer covers the cards of this board too; where it made none (a filing already running, the code not loading, an Item that belongs to no Workspace yet), they are offered alone.
@@ -545,7 +578,8 @@ export default function StageBoard({
       if (over?.key !== column.key || over.aim?.key !== aim.key || over.aim.gap !== aim.gap) setOver({ key: column.key, at: 0, aim });
       return;
     }
-    if (over?.key !== column.key || over.at !== at || over.aim) setOver({ key: column.key, at });
+    const out = taking.out ? `${column.name} · ${taking.out}` : undefined;
+    if (over?.key !== column.key || over.at !== at || over.aim || over.out !== out) setOver({ key: column.key, at, ...(out ? { out } : {}) });
   };
 
   /** What is in the air let go on a tab: the column's change, or the move here and then that. */
@@ -557,8 +591,17 @@ export default function StageBoard({
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    if (over?.key !== column.key || over.at !== null) setOver({ key: column.key, at: null });
+    const out = taking.out ? `${column.name} · ${taking.out}` : undefined;
+    if (over?.key !== column.key || over.at !== null || over.out !== out) setOver({ key: column.key, at: null, ...(out ? { out } : {}) });
   };
+
+  /** The label a column holds at its top right while a child is over it: where it comes out of (`takesDrop`). */
+  const outLabelOn = (key: string) =>
+    over?.key === key && over.at === null && over.out ? (
+      <span data-drop-label className="pointer-events-none absolute right-1 top-1 z-20 max-w-[90%] truncate rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-white shadow">
+        {over.out}
+      </span>
+    ) : null;
 
   /** A column's cards and what it says about itself: the same list wide and one at a time. */
   const cardsOf = (column: BoardColumn, rowFor: (item: Item, headed?: boolean) => React.ReactNode) => {
@@ -651,8 +694,9 @@ export default function StageBoard({
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === row.key ? null : now));
             }}
             onDrop={(event) => dropOn(row, event)}
-            className={`rounded-md ${dropping ? 'bg-accent-tint outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
+            className={`relative rounded-md ${dropping ? 'bg-accent-tint outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
           >
+            {outLabelOn(row.key)}
             {column.today ? (
               <h5 className={`flex items-baseline gap-1.5 px-1.5 text-ink ${onAPhone ? 'py-2.5 text-sm' : 'py-1.5 text-[13px]'} font-semibold`}>
                 <span className="min-w-0 flex-1 truncate">{row.name}</span>{' '}
@@ -824,8 +868,9 @@ export default function StageBoard({
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === active.key ? null : now));
             }}
             onDrop={(event) => dropOn(active, event)}
-            className={`flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over?.key === active.key && over.at === null ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
+            className={`relative flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over?.key === active.key && over.at === null ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
           >
+            {over ? outLabelOn(over.key) : null}
             {active.kind === 'closed' ? closedOf(active, rowFor) : cardsOf(active, rowFor)}
             {!noDrag && active.cards.length > 0 && columns.length > 1 && (
               <p className="shrink-0 px-0.5 text-[11px] text-ink-faint">Drag a card onto a tab to move it to that stage.</p>
@@ -856,8 +901,9 @@ export default function StageBoard({
                 if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now?.key === column.key ? null : now));
               }}
               onDrop={(event) => dropOn(column, event)}
-              className={`flex min-h-0 min-w-0 flex-col gap-2 rounded-sm ${column.kind === 'closed' ? 'bg-shade/[0.06] p-1.5' : ''} ${over?.key === column.key && over.at === null ? 'outline-2 outline-dashed outline-accent' : ''}`}
+              className={`relative flex min-h-0 min-w-0 flex-col gap-2 rounded-sm ${column.kind === 'closed' ? 'bg-shade/[0.06] p-1.5' : ''} ${over?.key === column.key && over.at === null ? 'outline-2 outline-dashed outline-accent' : ''}`}
             >
+              {outLabelOn(column.key)}
               <div
                 className={
                   column.kind === 'unsupported'

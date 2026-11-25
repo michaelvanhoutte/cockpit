@@ -1031,7 +1031,7 @@ export function ItemList({
     /** That the drag switched Dashboard on the way, so the selection ends with the answer. */
     across: boolean;
     /** A card let go on a board's column, which takes the column's stage once moved (`andThen`) and is asked as one Item. */
-    board?: { andThen?: AndThen; also?: AlsoChanged };
+    board?: { andThen?: AndThen; also?: AlsoChanged; outOf?: ReadonlyMap<string, readonly string[]> };
   } | null>(null);
   /** The element holding every row of the list, which in columns is the one the columns are measured on and the rows are found under. */
   const rows = useRef<HTMLElement | null>(null);
@@ -1242,7 +1242,7 @@ export function ItemList({
   const dropOntoBoard: typeof filingSeveral.dropOnto = (chosen, target, landing) => {
     if (!target || !landing || landing.alsoShow || !addGreyedFor(data, chosen, target)) return filingSeveral.dropOnto(chosen, target, landing);
     setFailure(null);
-    setAskingSeveral({ items: [...chosen], at: landing.at, scope: landing.scope ?? scope, across: false, board: { ...(landing.andThen ? { andThen: landing.andThen } : {}), ...(landing.also ? { also: landing.also } : {}) } });
+    setAskingSeveral({ items: [...chosen], at: landing.at, scope: landing.scope ?? scope, across: false, board: { ...(landing.andThen ? { andThen: landing.andThen } : {}), ...(landing.also ? { also: landing.also } : {}), ...(landing.outOf ? { outOf: landing.outOf } : {}) } });
     return Promise.resolve(false);
   };
 
