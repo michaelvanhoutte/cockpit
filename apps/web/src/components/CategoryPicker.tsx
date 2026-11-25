@@ -1,10 +1,10 @@
 import { useState, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery } from '@tanstack/react-query';
-import { CATEGORY_TOO_LONG, categoryKey } from '@cockpit/shared';
+import { categoryKey } from '@cockpit/shared';
 import { changes } from '../api/changes';
 import { snapshotQuery } from '../api/queries';
-import { categoryChoices } from '../categories';
+import { categoryChoices, enterPicks } from '../categories';
 import { categoryChipClass } from './StripChoices';
 
 /**
@@ -41,10 +41,9 @@ export function CategoryChoices({ workspaceId, itemId, label, category, onCatego
   const choices = categoryChoices(held ?? { items: [], filings: [], panels: [] }, itemId, typed);
   /** Every line Enter and the arrow keys move over: the suggestions, then the new one. */
   const lines = [...choices.suggestions.map((one) => one.name), ...(choices.offerNew ? [choices.offerNew] : [])];
-  const current = category === null ? -1 : lines.findIndex((line) => categoryKey(line) === categoryKey(category));
   const [moved, setMoved] = useState<number | null>(null);
-  /** The line Enter picks: the one the arrows moved to, else the current category while nothing is typed, else the first. */
-  const active = lines.length === 0 ? -1 : moved !== null ? Math.min(moved, lines.length - 1) : typed.trim() === '' && current >= 0 ? current : 0;
+  /** The line Enter picks: the one the arrows moved to, else what is typed or the current category (`enterPicks`). */
+  const active = lines.length === 0 ? -1 : moved !== null ? Math.min(moved, lines.length - 1) : enterPicks(lines, typed, category);
   const choose = onCategory;
   return (
     <div className="flex flex-col gap-2">
@@ -55,7 +54,7 @@ export function CategoryChoices({ workspaceId, itemId, label, category, onCatego
           autoFocus
           value={typed}
           placeholder="Type a category"
-          aria-invalid={choices.tooLong}
+          aria-invalid={choices.refused !== null}
           onChange={(event) => {
             setTyped(event.target.value);
             setMoved(null);
@@ -65,19 +64,21 @@ export function CategoryChoices({ workspaceId, itemId, label, category, onCatego
               event.preventDefault();
               if (lines.length === 0) return;
               const step = event.key === 'ArrowDown' ? 1 : -1;
-              setMoved((active + step + lines.length) % lines.length);
+              // From no line, Down goes to the first and Up to the last.
+              setMoved(active < 0 ? (step > 0 ? 0 : lines.length - 1) : (active + step + lines.length) % lines.length);
               return;
             }
-            if (event.key !== 'Enter') return;
+            // An Enter that only confirms a word an input method is composing picks nothing.
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (active >= 0) choose(lines[active]!);
           }}
           className="rounded-md border border-shade/10 bg-field px-2 py-1.5 text-sm font-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
         />
       </label>
-      {choices.tooLong && (
+      {choices.refused !== null && (
         <p role="alert" className="text-sm text-over-ink">
-          {CATEGORY_TOO_LONG}
+          {choices.refused}
         </p>
       )}
       {choices.suggestions.length > 0 && (

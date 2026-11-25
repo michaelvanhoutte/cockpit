@@ -4097,6 +4097,33 @@ describe('Item editing', () => {
       expect(screen.queryByRole('button', { name: /^\+ New category/ })).toBeNull();
       expect(send).not.toHaveBeenCalled();
     });
+
+    it('an Enter that only confirms a word an input method is composing picks nothing', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow();
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
+      const box = await screen.findByLabelText('Category');
+      await user.type(box, 'Natuur');
+      fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+
+      expect(send).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Category')).toBeInTheDocument();
+    });
+
+    it('closes when a selection starts while it is open, a single-row action being suspended then', async () => {
+      const user = userEvent.setup();
+      const held = { picked: false, revealed: true, held: true, onPickAlone: () => {}, onPick: () => {}, onEndSelection: () => {} };
+      const { rerenderSelecting } = aRow({ selecting: { ...held, revealed: false, held: false } });
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
+      await screen.findByLabelText('Category');
+
+      rerenderSelecting(held);
+
+      await waitFor(() => expect(screen.queryByLabelText('Category')).toBeNull());
+    });
   });
 
   describe('a row or card shows its category as a label', () => {

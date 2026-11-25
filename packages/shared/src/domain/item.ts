@@ -96,10 +96,11 @@ export const itemCategorySchema = z
 
 /**
  * Whether two categories are the same one: compared trimmed and ignoring
- * capitals, so *natuur* and *Natuur* are one.
+ * capitals, so *natuur* and *Natuur* are one. Not the device's locale, so a
+ * Turkish one does not make *Insect* and *insect* two.
  */
 export function categoryKey(category: string): string {
-  return category.trim().toLocaleLowerCase();
+  return category.trim().toLowerCase();
 }
 
 /** A description is as long as it needs to be and holds line breaks (architecture.md §4.4). */

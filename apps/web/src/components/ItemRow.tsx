@@ -405,6 +405,8 @@ export function ItemRow({
    * all (found in review).
    */
   const [menuOpen, setMenuOpen] = useState(false);
+  /** Whether the *Category…* picker is open, beside the row's ⋯ ("Item categories: an Item can't be given a category", issue 1997). */
+  const [categoryAsked, setCategoryAsked] = useState(false);
   // Synced rather than left to spring back: forcing `open` shut below closes
   // the menu on screen without this, but leaves `menuOpen` itself still true -
   // so the moment the selection that suspended it ends, `open` reads that
@@ -416,6 +418,7 @@ export function ItemRow({
       setPillMenuOpen(false);
       setWaitAsked(false);
       setWaitFromPill(false);
+      setCategoryAsked(false);
     }
   }, [selecting?.revealed]);
 
@@ -517,8 +520,6 @@ export function ItemRow({
     setWaitAsked(true);
   };
 
-  /** Whether the *Category…* picker is open, beside the row's ⋯ ("Item categories: an Item can't be given a category", issue 1997). */
-  const [categoryAsked, setCategoryAsked] = useState(false);
   /** A category chosen or cleared: drawn at once with no undo bar, as a wait is; a refusal puts it back and the bar says why. */
   const setCategory = (category: string | null) => {
     send({ name: 'set_item_category', payload: { ...envelope(), category } }).catch((failure: unknown) =>

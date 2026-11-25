@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Filing, Item, Panel } from '@cockpit/shared';
-import { categoryChoices } from '../../src/categories';
+import { categoryChoices, enterPicks } from '../../src/categories';
 
 /**
  * F1: what the category picker offers is worked out from what the tab holds ("Item categories: an Item can't be given
@@ -109,14 +109,38 @@ describe('Item editing', () => {
       expect(categoryChoices({ ...held, filings: [...held.filings, filed('hagel', 'p-thuis')] }, 'hagel', '').panels).toEqual(['Quiz', 'Thuis']);
     });
 
+    it('counts no filing left on a Filter panel, which files nothing', () => {
+      const dueSoon = { id: 'p-due', name: 'Due soon', kind: 'filter' } as Panel;
+      const on = { ...held, panels: [...held.panels, dueSoon], filings: [...held.filings, filed('hagel', 'p-due'), filed('soep', 'p-due')] };
+
+      const choices = categoryChoices(on, 'hagel', '');
+
+      expect(choices.panels).toEqual(['Quiz']);
+      expect(choices.suggestions.map((one) => one.name)).not.toContain('Koken');
+    });
+
     it.each([
-      { situation: '40 characters', typed: 'x'.repeat(40), tooLong: false, offerNew: 'x'.repeat(40) },
-      { situation: '41 characters', typed: 'x'.repeat(41), tooLong: true, offerNew: null },
-    ])('offers $situation typed as new only within the limit', ({ typed, tooLong, offerNew }) => {
+      { situation: '40 characters', typed: 'x'.repeat(40), refused: null, offerNew: 'x'.repeat(40) },
+      { situation: '41 characters', typed: 'x'.repeat(41), refused: 'A category is at most 40 characters.', offerNew: null },
+      { situation: 'a pasted tab', typed: 'Natuur\tWiskunde', refused: 'A category is a single line, without tabs or line breaks.', offerNew: null },
+      { situation: 'only spaces', typed: '   ', refused: null, offerNew: null },
+    ])('offers $situation typed as new only where the server would take it', ({ typed, refused, offerNew }) => {
       const choices = categoryChoices(held, 'hagel', typed);
 
-      expect(choices.tooLong).toBe(tooLong);
+      expect(choices.refused).toBe(refused);
       expect(choices.offerNew).toBe(offerNew);
+    });
+  });
+
+  describe('Enter picks what is typed, or the category the Item carries, and never a category the typing only appears inside', () => {
+    it.each([
+      { situation: '“Art” typed beside Smart home', lines: ['Smart home', 'Art'], typed: 'Art', current: null, picks: 1 },
+      { situation: '“natuur” typed, naming Natuur in other capitals', lines: ['Natuur'], typed: 'natuur', current: null, picks: 0 },
+      { situation: 'nothing typed, the Item carrying Wiskunde', lines: ['Natuur', 'Wiskunde'], typed: '', current: 'Wiskunde', picks: 1 },
+      { situation: 'nothing typed, the Item carrying none', lines: ['Natuur', 'Wiskunde'], typed: '', current: null, picks: -1 },
+      { situation: 'too long to offer, matching nothing exactly', lines: [], typed: 'x'.repeat(41), current: null, picks: -1 },
+    ])('$situation: line $picks', ({ lines, typed, current, picks }) => {
+      expect(enterPicks(lines, typed, current)).toBe(picks);
     });
   });
 });
