@@ -77,7 +77,8 @@ export function flowListOf(panel: { kind: StoredPanelKind; stageListId?: string 
 export function secondListRefusal(label: string, held: readonly FlowPanel[], arriving: readonly FlowPanel[]): string | null {
   const first = held.find((panel) => flowListOf(panel) !== null);
   if (first) {
-    const other = arriving.find((panel) => flowListOf(panel) !== null && flowListOf(panel) !== flowListOf(first));
+    // A Panel it is on already is no arrival: a reorder on it, or filing it there again, changes no list.
+    const other = arriving.find((panel) => !held.some((one) => one.id === panel.id) && flowListOf(panel) !== null && flowListOf(panel) !== flowListOf(first));
     if (other) return `${label} follows ${first.name}'s stages, and an Item can be on one board with stages only. Move it to ${other.name} instead.`;
   }
   const staged = arriving.filter((panel) => flowListOf(panel) !== null);

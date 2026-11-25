@@ -67,6 +67,7 @@ describe('Panels', () => {
       { situation: 'added to a Panel without stages', held: [panel('Quiz', 'quiz')], arriving: [panel('Plain', null)], refusal: null },
       { situation: 'added to a Filter panel that has a list left over', held: [panel('Quiz', 'quiz')], arriving: [panel('Soon', 'tasks', 'filter')], refusal: null },
       { situation: 'on a Panel without stages, added to a staged one', held: [panel('Plain', null)], arriving: [panel('Tasks', 'tasks')], refusal: null },
+      { situation: 'on two lists already, reordered on the second', held: [panel('Quiz', 'quiz'), panel('Tasks', 'tasks')], arriving: [panel('Tasks', 'tasks')], refusal: null },
       { situation: 'on no Panel, naming two lists', held: [], arriving: [panel('Quiz', 'quiz'), panel('Tasks', 'tasks')], refusal: 'Quiz and Tasks follow different stages, and an Item can be on one board with stages only. Name one of them.' },
       { situation: 'on no Panel, naming a staged and a plain Panel', held: [], arriving: [panel('Quiz', 'quiz'), panel('Plain', null)], refusal: null },
     ])('$situation', ({ held, arriving, refusal }) => {

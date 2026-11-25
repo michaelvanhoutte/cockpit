@@ -430,5 +430,17 @@ describe('MCP connections', () => {
       expect(textOf(answer)).toContain('off every other Panel it was on');
       expect(await filedOn(item)).toEqual([tasks.panelId]);
     });
+
+    it('add_panels beside remove_panels swaps the Item onto another list', async () => {
+      const { token } = await connected();
+      const quiz = await aPanel('Quiz', ['Beslist']);
+      const tasks = await aPanel('Tasks', ['Open']);
+      const item = await anItem('Offsite', [quiz.panelId]);
+
+      const answer = await call(token, 'update_item', { id: item, add_panels: ['Tasks'], remove_panels: ['Quiz'] });
+
+      expect(answer.isError).toBeFalsy();
+      expect(await filedOn(item)).toEqual([tasks.panelId]);
+    });
   });
 });

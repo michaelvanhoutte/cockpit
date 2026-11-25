@@ -746,14 +746,22 @@ export function planUpdate(
       write('panels', { name: 'move_item_to_panel', onTop: true, payload: { ...own(panels.moveTo), panelId: panels.moveTo.id } });
       said.push(`moved on top of ${place(panels.moveTo)}, off every other Panel it was on`);
     }
-    for (const panel of panels.add) {
-      write('panels', { name: 'add_item_to_panel', onTop: true, payload: { ...own(panel), panelId: panel.id } });
-    }
+    // A swap (add beside remove) is one move for the first Panel added, naming the Panels it leaves, so the store sees the
+    // Item leave one list as it joins another ("One flow per Item", issue 1992); a separate add would be refused first.
+    const swap = !panels.moveTo && panels.add.length > 0 && panels.remove.length > 0;
+    panels.add.forEach((panel, index) => {
+      if (swap && index === 0) {
+        const fromPanelIds = panels.remove.map((one) => one.id);
+        write('panels', { name: 'move_item_to_panel', onTop: true, payload: { ...own(panel), panelId: panel.id, fromPanelIds } });
+      } else write('panels', { name: 'add_item_to_panel', onTop: true, payload: { ...own(panel), panelId: panel.id } });
+    });
     if (panels.add.length) said.push(`filed on top of ${list(panels.add.map(place))}`);
     // Taken off last, once it is on every Panel it lands on: a step leaving it on none would put it in the Inbox, which
     // an Item on a whiteboard is refused ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
-    for (const panel of panels.remove) {
-      write('panels', { name: 'remove_item_from_panel', payload: { ...own(panel), panelId: panel.id } });
+    if (!swap) {
+      for (const panel of panels.remove) {
+        write('panels', { name: 'remove_item_from_panel', payload: { ...own(panel), panelId: panel.id } });
+      }
     }
     panelsSaid = said.length ? said.join('; ') : null;
   }

@@ -171,7 +171,6 @@ export interface FilingTarget {
   stageListId?: string | null | undefined;
 }
 
-
 /** A Panel a move names to take the Item off, as loaded. */
 export interface FilingSource {
   id: string;
@@ -343,13 +342,12 @@ export interface CaptureTarget extends FilingTarget {
  * Workspace where it files at all, and one filing per Panel, each at the top.
  *
  * **Never refuses.** A Panel that takes no Items is skipped, and with none left
- * the capture is the Inbox's, unchanged. So is every Panel after the first list
- * named, which `skipped` returns for the caller to say ("One flow per Item",
- * issue 1992): a person's own capture is refused before it gets here, so this
- * is a filing nobody typed (a pull, Merge, Combine).
- *
- * The decision-history entry is the first filing's alone, as for any Item leaving the Inbox, and records no proposal
- * because a new Item has none. A capture a source made files as `bySource` says.
+ * the capture is the Inbox's, unchanged. Every Panel after the first list named
+ * is skipped too, and `skipped` returns them for the caller to say ("One flow
+ * per Item", issue 1992): a person's own capture is refused before it gets
+ * here, so this is a filing nobody typed (a pull, Merge, Combine). The
+ * decision-history entry is the first filing's alone, as for any Item leaving
+ * the Inbox, and records no proposal because a new Item has none. A capture a source made files as `bySource` says.
  */
 export function decideCaptureFiling(
   item: Item,
