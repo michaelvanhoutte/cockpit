@@ -2975,7 +2975,10 @@ const ITEM_CATEGORY: Change = {
  * live Dashboard: the filings the one-flow rule counts (`flowListOf`, shared).
  * A filing on a deleted Panel or Dashboard, or of a deleted Item, is not one.
  * `filed` is when the Item landed on the Panel: `filed_at`, which every rewrite
- * of the Panel's order carries, else `created_at`, which each one resets.
+ * of the Panel's order carries, else `created_at`, which each one resets. So
+ * where `filed_at` is null (a filing made before `0105-panel-items-filed-at`, or
+ * by a source or a recurring Item) "filed on first" is the best the rows say:
+ * the Panel whose order was rewritten least recently.
  */
 const STAGED_FILINGS = `staged AS (
   SELECT f.item_id, f.panel_id, p.stage_list_id AS list_id, coalesce(f.filed_at, f.created_at) AS filed

@@ -2350,7 +2350,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       .map((row) => row.name);
 
     const justApplied = bringUpToDate(accountName, accountChanges(accountName), applied, (change) => {
-      this.ctx.storage.transactionSync(() => this.#apply(change));
+      const report = this.ctx.storage.transactionSync(() => this.#apply(change));
+      // Logged once the change has committed, so a line never claims rows a rollback put back.
+      if (report) console.info(report);
     });
 
     this.#upToDate = true;
@@ -2375,14 +2377,15 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     );
   }
 
-  #apply(change: Change): void {
+  /** Applies one change and records it; returns the line its `reports` counts make, where any is above 0, for the caller to log once committed. */
+  #apply(change: Change): string | null {
     if (change.leavesAlone) {
       const { count, because } = change.leavesAlone;
       const rows = this.ctx.storage.sql.exec<{ n: number }>(count.sql, ...(count.params ?? [])).one().n;
       // The count alone: nothing a row holds belongs in a log.
       if (rows > 0) console.warn(JSON.stringify({ level: 'warn', message: because, data: { change: change.name, rows } }));
     }
-    // Read before the statements change the rows they count, logged only once they have all run.
+    // Read before the statements change the rows they count.
     const counts = Object.entries(change.reports?.counts ?? {}).map(
       ([name, count]) => [name, this.ctx.storage.sql.exec<{ n: number }>(count.sql, ...(count.params ?? [])).one().n] as const,
     );
@@ -2395,9 +2398,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       new Date().toISOString(),
     );
     // The counts alone, as for `leavesAlone`: nothing a row holds belongs in a log.
-    if (change.reports && counts.some(([, n]) => n > 0)) {
-      console.info(JSON.stringify({ level: 'info', message: change.reports.message, data: { change: change.name, ...Object.fromEntries(counts) } }));
-    }
+    if (!change.reports || !counts.some(([, n]) => n > 0)) return null;
+    return JSON.stringify({ level: 'info', message: change.reports.message, data: { change: change.name, ...Object.fromEntries(counts) } });
   }
 }
 
