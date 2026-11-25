@@ -20,8 +20,9 @@ import {
  * `0130-one-flow-per-item` ("One flow per Item: existing children hold stages
  * and Items sit on two stage lists: fix every account once", issue 1996).
  * Integration level, because the rule only holds against the real store
- * bringing itself up to date: since issues 1991 and 1992 no request can write a
- * child with a stage or an Item on two lists, so each case arranges what it can
+ * bringing itself up to date: since "One flow per Item: a child keeps a stage…"
+ * (issue 1991) and "…an Item can sit on two boards…" (issue 1992) no request can
+ * write a child with a stage or an Item on two lists, so each case arranges what it can
  * through the app, writes the rest into the store as an older release left it,
  * and takes the change off the account's record of what it has applied, which
  * is the account as the release meets it. Which stage an Item may keep is the
@@ -152,6 +153,35 @@ describe('Panels', () => {
           return async () => {
             expect(await stageOf(child)).toBeNull();
             expect(await panelsOf(child)).toEqual([quiz.panelId]);
+          };
+        },
+      },
+      {
+        situation: 'a child in Beslist whose parent is dismissed has no stage, since the parent brought back holds it again',
+        arrange: async ({ quiz }) => {
+          const child = await anItem('Dodelijke planten', [quiz.panelId], quiz.stageIds[1]);
+          const parent = await anItem('Categorie: Natuur', []);
+          await send('set_dismissed', { itemId: parent, dismissed: true });
+          await asTheReleaseFindsIt((sql) => older.putInside(sql, child, parent));
+          return async () => {
+            expect(await stageOf(child)).toBeNull();
+          };
+        },
+      },
+      {
+        situation: 'an Item with no stage, filed on Psycholoog first and on Quiz after, stays on Psycholoog once Psycholoog’s order was rewritten',
+        arrange: async ({ quiz, psycholoog }) => {
+          const item = await anItem('Offsite', [psycholoog.panelId]);
+          await asTheReleaseFindsIt((sql) => {
+            // Filed on Psycholoog on the 1st, on Quiz on the 10th, and Psycholoog's order rewritten on the 30th.
+            sql.exec('UPDATE panel_items SET filed_at = ?, created_at = ? WHERE item_id = ? AND panel_id = ?', EARLIER, LATER, item, psycholoog.panelId);
+            sql.exec(
+              'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at, filed_at) VALUES (?, ?, ?, 0, ?, ?)',
+              ACCOUNT_NAME, quiz.panelId, item, '2026-11-10T00:00:00.000Z', '2026-11-10T00:00:00.000Z',
+            );
+          });
+          return async () => {
+            expect(await panelsOf(item)).toEqual([psycholoog.panelId]);
           };
         },
       },

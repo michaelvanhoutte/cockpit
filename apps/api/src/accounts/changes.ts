@@ -2974,9 +2974,11 @@ const ITEM_CATEGORY: Change = {
  * Every live filing of a live Item on a live Panel of items with stages, on a
  * live Dashboard: the filings the one-flow rule counts (`flowListOf`, shared).
  * A filing on a deleted Panel or Dashboard, or of a deleted Item, is not one.
+ * `filed` is when the Item landed on the Panel: `filed_at`, which every rewrite
+ * of the Panel's order carries, else `created_at`, which each one resets.
  */
 const STAGED_FILINGS = `staged AS (
-  SELECT f.item_id, f.panel_id, p.stage_list_id AS list_id, f.created_at
+  SELECT f.item_id, f.panel_id, p.stage_list_id AS list_id, coalesce(f.filed_at, f.created_at) AS filed
     FROM panel_items f
     JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
     JOIN panels p ON p.id = f.panel_id AND p.tenant_id = f.tenant_id
@@ -2984,9 +2986,12 @@ const STAGED_FILINGS = `staged AS (
    WHERE i.deleted_at IS NULL AND p.deleted_at IS NULL AND d.deleted_at IS NULL
      AND p.kind = 'items' AND p.stage_list_id IS NOT NULL)`;
 
-/** That the Item `i` is inside a live Item. */
-const isInside = (i: string) => `EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id
-   WHERE c.tenant_id = ${i}.tenant_id AND c.child_id = ${i}.id AND c.deleted_at IS NULL AND p.deleted_at IS NULL)`;
+/**
+ * That the Item `i` is inside another, dismissed or not, as `factsOf` (one-flow.ts)
+ * counts it: a dismissed parent keeps its children, and brought back holds them again.
+ */
+const isInside = (i: string) => `EXISTS (SELECT 1 FROM item_children c
+   WHERE c.tenant_id = ${i}.tenant_id AND c.child_id = ${i}.id AND c.deleted_at IS NULL)`;
 
 /**
  * The list of the Item `i`'s Workspace holding its stage, a deleted stage
@@ -3002,14 +3007,14 @@ const listOfStage = (i: string) => `(SELECT l.id FROM stage_lists l, json_each(C
 /**
  * The filings an Item on staged Panels of more than one list is taken off: the
  * list it keeps is the one holding its stage, else the one of the Panel it was
- * filed on first (`panelsFiledOn`, one-flow.ts, orders them so), and every
- * other list's filings go. Panels without stages are no list and keep it.
+ * filed on first, and every other list's filings go. Panels without stages are
+ * no list and keep it.
  */
 const SECOND_LIST_FILINGS = `WITH ${STAGED_FILINGS},
   spread AS (SELECT item_id FROM staged GROUP BY item_id HAVING count(DISTINCT list_id) > 1),
   kept AS (SELECT i.id AS item_id,
                   coalesce((SELECT s.list_id FROM staged s WHERE s.item_id = i.id AND s.list_id = ${listOfStage('i')} LIMIT 1),
-                           (SELECT s.list_id FROM staged s WHERE s.item_id = i.id ORDER BY s.created_at, s.panel_id LIMIT 1)) AS list_id
+                           (SELECT s.list_id FROM staged s WHERE s.item_id = i.id ORDER BY s.filed, s.panel_id LIMIT 1)) AS list_id
              FROM items i WHERE i.id IN (SELECT item_id FROM spread)),
   off AS (SELECT s.panel_id, s.item_id FROM staged s JOIN kept k ON k.item_id = s.item_id WHERE s.list_id <> k.list_id)`;
 
@@ -3025,7 +3030,7 @@ const childWithAStage = (i: string) => `${i}.stage_id IS NOT NULL AND ${i}.delet
 const strayStage = (i: string) => `${i}.stage_id IS NOT NULL AND ${i}.deleted_at IS NULL AND NOT ${isInside(i)}
    AND NOT coalesce(${listOfStage(i)} IN (SELECT s.list_id FROM staged s WHERE s.item_id = ${i}.id), 0)`;
 
-/** A live Filter panel with stages, which a Filter does not take (issue 1991). */
+/** A live Filter panel with stages, which a Filter does not take ("One flow per Item: a child keeps a stage…", issue 1991). */
 const FILTER_WITH_STAGES = `kind = 'filter' AND stage_list_id IS NOT NULL AND deleted_at IS NULL`;
 
 /**
@@ -7123,11 +7128,11 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
       ...workspace.inbox,
       ...filedItems.flatMap((item) => [item, ...(item.inside ?? [])]),
     ];
-    // One flow per Item (issue 1996): a child has no stage. The type leaves `stage` off a child, so this is a
+    // "One flow per Item: existing children hold stages…" (issue 1996): a child has no stage. The type leaves `stage` off a child, so this is a
     // cast or a plain-JavaScript edit, which the rows would quietly drop rather than show.
     for (const parent of filedItems) {
       for (const child of parent.inside ?? []) {
-        if ('stage' in child) wrong(`"${child.title}" is inside "${parent.title}", and an Item inside another has no stage`);
+        if ('stage' in child && child.stage !== undefined) wrong(`"${child.title}" is inside "${parent.title}", and an Item inside another has no stage`);
       }
     }
     for (const item of items) {
@@ -7176,8 +7181,9 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
           panelNames.add(folded);
           if (!isFilter(panel) && !isWhiteboard(panel)) checkTheStages(panel, wrong);
           if (isWhiteboard(panel)) checkTheWhiteboard(panel, workspace, demo, linked, wrong);
-          // A Filter takes no stages (issue 1991); its type has none, so this too is a cast the rows would drop.
-          if (isFilter(panel) && 'stages' in panel) wrong(`the Filter "${panel.name}" has stages, and a Filter takes none`);
+          // A Filter takes no stages ("One flow per Item: a child keeps a stage…", issue 1991); its type has none, so
+          // this too is a cast the rows would drop.
+          if (isFilter(panel) && 'stages' in panel && panel.stages !== undefined) wrong(`the Filter "${panel.name}" has stages, and a Filter takes none`);
           // A Filter the app cannot read draws as one with nothing chosen
           // (`panelFilterFrom`), one with no sets - or an empty set or row -
           // demonstrates nothing, a field twice in a row is read as its first,

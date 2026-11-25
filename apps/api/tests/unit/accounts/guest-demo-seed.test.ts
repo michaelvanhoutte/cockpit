@@ -635,7 +635,7 @@ describe('Accounts', () => {
     });
 
     it('files every Item it writes on one Panel, so none can follow two stage lists', () => {
-      // One flow per Item (issue 1996): each Panel lists Items of its own, so the seed has no way to put one Item on two
+      // "One flow per Item: existing children hold stages…" (issue 1996): each Panel lists Items of its own, so the seed has no way to put one Item on two
       // boards; this holds the statements to it rather than the shape.
       const filed = guestSeed()
         .filter((one) => one.sql.includes('INSERT INTO panel_items '))
