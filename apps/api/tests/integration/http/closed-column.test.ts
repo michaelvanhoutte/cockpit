@@ -45,7 +45,7 @@ async function send(command: string, body: Record<string, unknown>, workspaceId:
 }
 
 /** A Panel drawn as a board with Steps and Endings of its own. */
-async function aBoard(endings: string[], kind: 'items' | 'filter' = 'items', view: 'board' | 'list' = 'board') {
+async function aBoard(endings: string[], kind: 'items' = 'items', view: 'board' | 'list' = 'board') {
   const panelId = nextId();
   const listId = nextId();
   const ends = endings.map((name) => ({ id: nextId(), name }));
@@ -129,14 +129,17 @@ describe('Panels', () => {
       expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: plain, name: 'Plain', kind: 'items' })).status).toBe(200);
       expect((await send('set_panel_settings', { panelId: plain, view: 'board' })).status).toBe(200);
       const list = await aBoard(['Rejected'], 'items', 'list');
-      const filter = await aBoard(['Rejected'], 'filter');
+      // A Filter panel takes no stages or endings (issue 1991), so it is a plain one drawn as a board.
+      const filter = nextId();
+      expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: filter, name: 'Filter', kind: 'filter' })).status).toBe(200);
+      expect((await send('set_panel_settings', { panelId: filter, view: 'board' })).status).toBe(200);
       await closed(plain, null, daysAgo(4));
       await closed(list.panelId, list.endingIds[0]!, daysAgo(4));
-      await closed(filter.panelId, filter.endingIds[0]!, daysAgo(4));
+      await closed(filter, null, daysAgo(4));
 
       const read = await snapshot();
 
-      expect([empty.panelId, plain, list.panelId, filter.panelId].flatMap((id) => (read.closedCounts ?? []).filter((row) => row.panelId === id))).toEqual([]);
+      expect([empty.panelId, plain, list.panelId, filter].flatMap((id) => (read.closedCounts ?? []).filter((row) => row.panelId === id))).toEqual([]);
     });
 
     it("never counts another Workspace's closings", async () => {

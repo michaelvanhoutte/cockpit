@@ -1,10 +1,11 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { endingChoicesOf, endingIsOffered, panelHoldsRows, type CommandPayload, type Panel } from '@cockpit/shared';
+import { endingChoicesOf, endingIsOffered, panelTakesItems, type CommandPayload, type Panel } from '@cockpit/shared';
 import { stageSchema, type Stage, type StageList, type StageSent } from '@cockpit/shared/stages';
 import type { AccountDb } from './client.js';
 import { commands, panelItems, panels, stageLists } from './schema.js';
 import { panelTheChangeIsAbout } from './command-service.js';
+import { itemsFiledOnPanels, settleOneFlow } from './one-flow.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 type Db = AccountDb | InATransaction;
@@ -145,15 +146,18 @@ export function isStageCommand(name: string): name is 'set_panel_stages' {
 export function runStageCommand(db: AccountDb, tenantId: string, payload: CommandPayload<'set_panel_stages'>, commandRow: CommandRow): boolean {
   const cmd = payload;
   const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
-  // Only items and Filters have Items to put in a stage; not a kind this release cannot draw.
-  if (!panelHoldsRows(panel)) {
+  // Only a Panel of items has Items to put in a stage: a Filter takes none ("One flow per Item", issue 1991), nor does a kind this release cannot draw.
+  if (!panelTakesItems(panel)) {
     throw new StagesRefusedError(`${panel.name} has no stages`);
   }
-  const pointAt = (tx: InATransaction, stageListId: string | null) =>
+  const pointAt = (tx: InATransaction, stageListId: string | null) => {
     tx.update(panels)
       .set({ stageListId })
       .where(and(eq(panels.tenantId, tenantId), eq(panels.id, panel.id)))
       .run();
+    // An Item whose stage this Panel no longer offers loses it in the same change ("One flow per Item", issue 1991).
+    settleOneFlow(tx, tenantId, itemsFiledOnPanels(tx, tenantId, [panel.id]));
+  };
   const { stages } = cmd;
   switch (stages.use) {
     case 'none':
