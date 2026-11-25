@@ -1,5 +1,6 @@
 import type { StoredPanelKind } from './panel.js';
 import { panelTakesItems } from './panel.js';
+import { itemLabel } from './item.js';
 import type { StageList } from './stages.js';
 
 /**
@@ -107,4 +108,92 @@ export function panelsAnAutomaticFilingKeeps<P extends { kind: StoredPanelKind; 
     } else skipped.push(panel);
   }
   return { kept, skipped };
+}
+
+/**
+ * The third part of the rule's first half ("One flow per Item: children on a
+ * board look as if they follow its stages", issue 1993): **what a change would
+ * clear, worked out before it is sent**, so the app asks first and draws the
+ * stage gone at once, as the store will clear it (`oneFlowClears`).
+ */
+
+/** One Item that loses its stage to a change, and the stage and Panel it loses it on. */
+export interface StageLoss {
+  itemId: string;
+  label: string;
+  stageId: string;
+  /** The stage's name. */
+  stage: string;
+  /** The Panel it was following the stage on, or null where none is named. */
+  panel: string | null;
+}
+
+/** A change to filings, parents or Panels, as far as it moves a stage. */
+export type StageChange =
+  /** Put inside a parent, or given one. */
+  | { kind: 'inside'; parent: string }
+  /** Taken off `leaves` ('every' for all of them) and put on `arrives`. */
+  | { kind: 'filing'; leaves: readonly string[] | 'every'; arrives?: readonly string[] }
+  /** A Panel given another list, or none. */
+  | { kind: 'panel-stages'; panelId: string; stageListId: string | null }
+  /** Panels deleted: one, or every Panel of a Dashboard that is. */
+  | { kind: 'panel-gone'; panelIds: readonly string[] };
+
+/** What `stageLosses` reads, all of it from the Workspace the screen holds. */
+export interface StageLossInput {
+  /** The Items the change touches. */
+  itemIds: readonly string[];
+  items: readonly { id: string; title: string; stageId?: string | null; startedAt?: string | null; completedAt?: string | null }[];
+  filings: readonly { itemId: string; panelId: string }[];
+  panels: readonly FlowPanel[];
+  stageLists: readonly StageList[];
+  /** The parent links, as the Workspace holds them. */
+  children: readonly { parentId: string; childId: string }[];
+  change: StageChange;
+}
+
+/**
+ * The open Items among `itemIds` that lose the stage they hold to this change,
+ * in the order given. A finished Item is not asked about: its stage is only the
+ * step an ending says it left from.
+ */
+export function stageLosses(input: StageLossInput): StageLoss[] {
+  const { change } = input;
+  const byId = new Map(input.items.map((item) => [item.id, item]));
+  const panels = new Map(input.panels.map((panel) => [panel.id, panel]));
+  const losses: StageLoss[] = [];
+  for (const itemId of new Set(input.itemIds)) {
+    const item = byId.get(itemId);
+    if (!item?.stageId || item.completedAt) continue;
+    const parents = input.children.filter((row) => row.childId === itemId).map((row) => row.parentId);
+    const before = input.filings.filter((filing) => filing.itemId === itemId).flatMap((filing) => panels.get(filing.panelId) ?? []);
+    let after: FlowPanel[] = before;
+    if (change.kind === 'filing') {
+      after = change.leaves === 'every' ? [] : before.filter((panel) => !(change.leaves as readonly string[]).includes(panel.id));
+      for (const arriving of change.arrives ?? []) {
+        const panel = panels.get(arriving);
+        if (panel && !after.some((one) => one.id === panel.id)) after = [...after, panel];
+      }
+    } else if (change.kind === 'panel-gone') {
+      after = before.filter((panel) => !change.panelIds.includes(panel.id));
+    } else if (change.kind === 'panel-stages') {
+      after = before.map((panel) => (panel.id === change.panelId ? { ...panel, stageListId: change.stageListId } : panel));
+      if (!before.some((panel) => panel.id === change.panelId)) continue;
+    }
+    const stageListId = listHoldingStage(item.stageId, input.stageLists);
+    const facts = (filedOn: readonly FlowPanel[], inside: readonly string[]): OneFlowFacts => ({
+      stageId: item.stageId!,
+      stageListId,
+      parents: inside,
+      offeredListIds: offeredListIdsOf(filedOn.map((panel) => ({ kind: panel.kind, stageListId: panel.stageListId ?? null }))),
+    });
+    const now = oneFlowClears(facts(before, parents));
+    const next = oneFlowClears(facts(after, change.kind === 'inside' ? [...parents, change.parent] : parents));
+    // Already without a stage the store would keep: not this change's to ask about.
+    if (!next || now) continue;
+    const stage = input.stageLists.flatMap((list) => list.stages).find((one) => one.id === item.stageId);
+    const on = before.find((panel) => flowListOf(panel) !== null && flowListOf(panel) === stageListId);
+    losses.push({ itemId, label: itemLabel(item), stageId: item.stageId, stage: stage?.name ?? 'its stage', panel: on?.name ?? null });
+  }
+  return losses;
 }

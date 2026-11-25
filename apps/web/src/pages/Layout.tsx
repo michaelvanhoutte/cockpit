@@ -31,6 +31,9 @@ const SavingMark = lazy(() => import('../components/SavingMark'));
 // "Take it off there too?" (`whiteboardQuestion.ts`), fetched when first asked.
 const TakeOffQuestion = lazy(() => import('../components/TakeOffQuestion'));
 import { useWhiteboardQuestion } from '../whiteboardQuestion';
+// The stages a change would clear (`stageQuestion.ts`), fetched when first asked.
+const StageLossQuestion = lazy(() => import('../components/StageLossQuestion'));
+import { useStageQuestion } from '../stageQuestion';
 import { DashboardBar } from '../components/DashboardBar';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
@@ -127,6 +130,7 @@ export function Layout() {
 function TheShell() {
   useServerEvents();
   const whiteboardQuestion = useWhiteboardQuestion();
+  const stageQuestion = useStageQuestion();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data } = useWorkspaces();
@@ -1276,6 +1280,13 @@ function TheShell() {
       {whiteboardQuestion && (
         <Suspense fallback={null}>
           <TakeOffQuestion />
+        </Suspense>
+      )}
+
+      {/* The stages a change would clear, asked before it is sent. */}
+      {stageQuestion !== null && (
+        <Suspense fallback={null}>
+          <StageLossQuestion />
         </Suspense>
       )}
 

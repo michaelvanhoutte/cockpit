@@ -127,9 +127,9 @@ describe('Panels', () => {
       expect(placed(columns)['Done']).toEqual(['recent', 'edge']);
     });
 
-    it('is a Filter panel’s own stage list that groups its cards', () => {
+    it('draws a Filter panel as To do, In progress and Done, whatever list it still names, each Item in In progress whatever its stage', () => {
       const columns = boardColumns({
-        panel: { id: 'filter', stageListId: 'writing' },
+        panel: { id: 'filter', stageListId: 'writing', kind: 'filter' },
         panels: [...panels, { id: 'filter', name: 'Everything', stageListId: 'writing' }],
         stageLists: [JOBS, WRITING],
         rows: [started('a', 'draft'), started('b', 'interview')],
@@ -138,7 +138,8 @@ describe('Panels', () => {
         children: [],
         now: NOW,
       });
-      expect(placed(columns)).toMatchObject({ Draft: ['a'], Unsupported: ['b'] });
+      expect(names(columns)).toEqual(['To do', 'In progress', 'Done']);
+      expect(placed(columns)['In progress']).toEqual(['a', 'b']);
     });
   });
 

@@ -15,6 +15,8 @@ import { fetchedChunk } from '../filing';
 import { leavesOfAPick, planPuttingInside, wasBeforeLeaving, type PickedIn } from '../nesting';
 import type { Undoable } from '../undo';
 import { unfoldAll, unfoldedNow } from '../unfoldedParents';
+import { afterAsking } from '../stageQuestion';
+import { andTheirStages, lossesOf, stageLossLine } from '../stageLoss';
 // What these send is drawn ahead by it (`ChildrenDrawn`, drawnAhead.ts).
 import '../childrenDrawnAhead';
 
@@ -176,7 +178,7 @@ export function addAsChildren(
     send: (change: CommandArgs) => Promise<unknown>;
     latest: (workspaceId: string) => Promise<WorkspaceSnapshot>;
     offerToUndo: (change: Undoable) => void;
-    data: Pick<WorkspaceSnapshot, 'children' | 'filings' | 'panels'>;
+    data: Pick<WorkspaceSnapshot, 'children' | 'filings' | 'panels' | 'items' | 'stageLists'>;
     where: PickedIn;
   },
   chosen: readonly Item[],
@@ -188,6 +190,10 @@ export function addAsChildren(
   const batches = planPuttingInside({ carried, target: parent.id, rows, leaves });
   if (batches.length === 0) return;
   const arriving = chosen.filter((item) => batches.some((batch) => batch.childIds.includes(item.id)));
+  // Put inside a parent a stage is cleared: said first, and set again by Undo ("One flow per Item", issue 1993).
+  const losses = lossesOf(d.data, arriving.map((item) => item.id), { kind: 'inside', parent: itemLabel(parent) });
+  afterAsking(stageLossLine(losses, { kind: 'inside', parent: itemLabel(parent) }), () => putInside());
+  function putInside() {
   const sent = batches.map((batch) =>
     d.send({
       name: 'put_inside',
@@ -221,10 +227,16 @@ export function addAsChildren(
     ...(decides
       ? {}
       : {
-          undo: async () => {
-            const { putBackFromARowDrop } = await fetchedChunk(() => import('../puttingBack'));
-            for (const one of was) await putBackFromARowDrop({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, one);
-          },
+          undo: andTheirStages(
+            async () => {
+              const { putBackFromARowDrop } = await fetchedChunk(() => import('../puttingBack'));
+              for (const one of was) await putBackFromARowDrop({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, one);
+            },
+            d.send,
+            d.workspaceId,
+            losses,
+          ),
         }),
   });
+  }
 }

@@ -1,10 +1,11 @@
-import { itemLabel, stillOpen, uuidv7, workspaceIsDecided, childIdsOf, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
+import { itemLabel, stillOpen, uuidv7, workspaceIsDecided, childIdsOf, type Item, type StageLoss, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { refusalFrom } from './api/queries';
 import { fetchedChunk, filedOrderOnPanel } from './filing';
 import { planDropOntoARow, leavesAnswered, type AmongChildren, type RowDropPlan } from './nesting';
 import type { RowDropWas } from './puttingBack';
 import { dashboardOfScope } from './selection';
+import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
 import type { Undoable } from './undo';
 import { unfoldAll } from './unfoldedParents';
 
@@ -28,6 +29,10 @@ export interface Asking {
   leaves: string;
   label: string;
   decides: boolean;
+  /** The stages going inside the parent clears, which an Undo sets again. */
+  losses: StageLoss[];
+  /** What it says before it is made (*Putting Offsite inside Categorie: Natuur clears its stage Beslist.*), or null where it clears none. */
+  line: string | null;
 }
 
 /** What the drop read while it was still a drop: the browser forgets all of it once the event returns. */
@@ -91,6 +96,8 @@ export function settleRowDrop(d: RowDropDeps, letGo: LetGo): Asking | { refused:
   ];
   const itemsLeaving = (key: 'parentId' | 'panelId', place: string) =>
     plan.leaves.filter((one) => one[key] === place).map((one) => one.itemId);
+  // Put inside a parent a stage is cleared, whatever the answer to what is left.
+  const losses = lossesOf(data, plan.childIds, { kind: 'inside', parent: labelIn(data, letGo.target) });
   const nameOfPanel = (id: string) => data?.panels.find((panel) => panel.id === id)?.name ?? 'that Panel';
   return {
     plan,
@@ -117,6 +124,8 @@ export function settleRowDrop(d: RowDropDeps, letGo: LetGo): Asking | { refused:
     ].join(', '),
     label: labelIn(data, letGo.target),
     decides: moved.some((item) => !workspaceIsDecided(item)),
+    losses,
+    line: stageLossLine(losses, { kind: 'inside', parent: labelIn(data, letGo.target) }),
   };
 }
 
@@ -153,11 +162,17 @@ export function performRowDrop(d: RowDropDeps, asked: Asking, answer: 'move' | '
     ...(asked.decides
       ? {}
       : {
-          undo: async () =>
-            (await fetchedChunk(() => import('./puttingBack'))).putBackFromARowDrop(
-              { workspaceId: d.workspaceId, send: d.send, latest: d.latest },
-              left,
-            ),
+          // And the stages it cleared, set again behind it.
+          undo: andTheirStages(
+            async () =>
+              (await fetchedChunk(() => import('./puttingBack'))).putBackFromARowDrop(
+                { workspaceId: d.workspaceId, send: d.send, latest: d.latest },
+                left,
+              ),
+            d.send,
+            d.workspaceId,
+            asked.losses,
+          ),
         }),
   });
 }

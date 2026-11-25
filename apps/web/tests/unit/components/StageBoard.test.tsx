@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NO_DASHBOARD_FILTER, type AgentRun, type ChildRow, type Filing, type Item, type Panel, type PanelContents, type WorkspaceSnapshot } from '@cockpit/shared';
 import StageBoard from '../../../src/components/StageBoard';
+import StageLossQuestion from '../../../src/components/StageLossQuestion';
+import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -667,24 +669,58 @@ describe('Panels', () => {
       expect(await screen.findByText(/“Northwind” was not moved\./)).toBeTruthy();
     });
 
-    it('offers a Filter panel’s own stages in Status, for an Item filed on a Panel with none', async () => {
+    it('draws a Filter panel as To do, In progress and Done, whatever list it still names, each card’s pill naming its stage ("One flow per Item", issue 1993)', async () => {
       const filter = { ...JOBS_PANEL, id: 'due', name: 'Due soon', kind: 'filter', filter: { sets: [], groupBy: 'none' } } as unknown as Panel;
-      held.items = [NORTHWIND];
-      held.filings = [{ itemId: 'northwind', panelId: 'plain', position: 0 } as Filing];
-      held.panels = [{ ...JOBS_PANEL, id: 'plain', name: 'Plain', stageListId: null, view: 'list' } as Panel, filter];
+      const staged = anItem('staged', 'Offsite', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'applied' });
+      held.items = [NORTHWIND, staged];
+      held.filings = [
+        { itemId: 'northwind', panelId: 'plain', position: 0 } as Filing,
+        { itemId: 'staged', panelId: 'jobs-panel', position: 0 } as Filing,
+      ];
+      held.panels = [{ ...JOBS_PANEL, id: 'plain', name: 'Plain', stageListId: null, view: 'list' } as Panel, JOBS_PANEL, filter];
       render(
         <QueryClientProvider client={new QueryClient()}>
           <UndoWhatJustHappened>
-            <StageBoard panel={filter} workspaceId="ws-work" rows={[NORTHWIND]} sorted={false} gathered contents={contentsOf(filter, [NORTHWIND])} />
+            <StageBoard panel={filter} workspaceId="ws-work" rows={[NORTHWIND, staged]} sorted={false} gathered contents={contentsOf(filter, [NORTHWIND, staged])} />
           </UndoWhatJustHappened>
         </QueryClientProvider>,
       );
-      await screen.findByRole('region', { name: 'Applied' });
+      await screen.findByRole('region', { name: 'In progress' });
 
-      // A Filter's own board: its Item is filed on a Panel with no stages, yet Status offers the Filter's.
-      await chooseStatus('Northwind', 'Interview');
+      expect(screen.getAllByRole('region').map((one) => one.getAttribute('aria-label'))).toEqual(['To do', 'In progress', 'Done']);
+      // The stage is the pill's, since it is where the card is, not a column of this board.
+      expect(await within(column('In progress')).findByText(/Applied since/)).toBeTruthy();
+      // Status offers the stages of the Panels the card is filed on, as its row does in a list: none for one filed on a Panel without.
+      await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+      expect((await screen.findAllByRole('menuitemradio')).map((one) => one.textContent)).toEqual(['To do✓', 'In progress', 'Done']);
+      await userEvent.keyboard('{Escape}{Escape}');
+      await userEvent.click(within(cardOf('Offsite')).getByRole('button', { name: 'Item actions' }));
+      const own = await screen.findByRole('menuitem', { name: /^Status/ });
+      own.focus();
+      await userEvent.keyboard('{ArrowRight}');
+      expect((await screen.findAllByRole('menuitemradio')).map((one) => one.textContent)).toEqual(['To do', 'Applied✓', 'Interview', 'Done']);
+    });
 
-      expect(asked().map(({ name, payload }) => [name, payload.itemId, payload.started, payload.stageId])).toEqual([['set_started', 'northwind', true, 'interview']]);
+    it('shows a child inside a card its own status, never a stage, and offers it no stage in Status ("One flow per Item", issue 1993)', async () => {
+      // A child that kept a stage from before it was put inside (issue 1989): the card shows its own status.
+      const child = anItem('child', 'Sub task', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'applied' });
+      const parent = anItem('northwind', 'Northwind', { childrenCount: 1, childrenDone: 0 });
+      held.children = [{ parentId: 'northwind', childId: 'child', position: 0 } as ChildRow];
+      await showBoard({ rows: [parent], items: [parent, child] });
+      await userEvent.click(await screen.findByRole('button', { name: 'Unfold Northwind' }));
+
+      const row = within(cardOf('Northwind')).getByText('Sub task').closest('[data-item-row]') as HTMLElement;
+      expect(within(row).getByText('In progress')).toBeTruthy();
+      expect(within(row).queryByText(/Applied/)).toBeNull();
+      await userEvent.click(within(row).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+      expect((await screen.findAllByRole('menuitemradio')).map((one) => one.textContent)).toEqual(['To do', 'In progress✓', 'Done']);
+      held.children = [];
     });
 
     it('reopens a finished card chosen another status, which set_started would refuse', async () => {
@@ -1174,6 +1210,97 @@ describe('Panels', () => {
         expect(sent().filter(({ name }) => name === 'put_inside').map(({ payload }) => [payload.parentId, payload.childIds])).toEqual([['b', ['a']]]);
         // Not also a status change for the column it was let go over.
         expect(names()).not.toContain('set_started');
+      });
+
+      describe('a staged card let go on another card says what it costs first ("One flow per Item", issue 1993)', () => {
+        beforeEach(() => forgetStageQuestion());
+        const STAGED = anItem('offsite', 'Offsite', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'applied' });
+        const NATUUR = anItem('natuur', 'Categorie: Natuur');
+        const QUIET = anItem('quiet', 'Quiet', { startedAt: '2026-11-20T09:00:00.000Z' });
+
+        /** Lets `from` go on the middle of `onto`, resting there long enough for it to take a drop inside, and settles what that drop comes to. */
+        async function letGoInside(from: string, onto: string, keys: { shiftKey?: boolean } = {}) {
+          await loadNestingDrag();
+          const carried = dataTransfer();
+          rowOf(onto).getBoundingClientRect = () => ({ top: 100, height: 40, left: 0, width: 300 }) as DOMRect;
+          const aimed = (kind: 'dragOver' | 'drop') => {
+            const event = createEvent[kind](rowOf(onto), { dataTransfer: carried, ...keys });
+            Object.defineProperty(event, 'clientY', { value: 120 });
+            Object.defineProperty(event, 'clientX', { value: 150 });
+            fireEvent(rowOf(onto), event);
+          };
+          fireEvent.dragStart(rowOf(from), { dataTransfer: carried });
+          let clock = 10_000;
+          const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+          for (let tick = 0; tick < 6; tick += 1) {
+            aimed('dragOver');
+            clock += 100;
+          }
+          aimed('drop');
+          now.mockRestore();
+          await act(async () => {
+            await import('../../../src/components/RowDropOutcome');
+            for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+          });
+        }
+        const names = () => sent().map(({ name }) => name);
+        const showWithQuestion = async (rows: Item[]) => {
+          await showBoard({ rows });
+          render(<StageLossQuestion />);
+        };
+
+        it('asks Continue or Cancel, naming the stage, and sends nothing until Continue', async () => {
+          await showWithQuestion([STAGED, NATUUR]);
+
+          await letGoInside('Offsite', 'Categorie: Natuur');
+
+          expect(await screen.findByText('Putting Offsite inside Categorie: Natuur clears its stage Applied.')).toBeTruthy();
+          expect(sent()).toEqual([]);
+          await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+          await waitFor(() => expect(sent().filter(({ name }) => name === 'put_inside')).toHaveLength(1));
+        });
+
+        it('sends nothing after Cancel', async () => {
+          await showWithQuestion([STAGED, NATUUR]);
+
+          await letGoInside('Offsite', 'Categorie: Natuur');
+          await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+          await act(async () => {});
+
+          expect(sent()).toEqual([]);
+        });
+
+        it('asks with Shift held too, which moves without asking where nothing is lost', async () => {
+          await showWithQuestion([STAGED, NATUUR]);
+
+          await letGoInside('Offsite', 'Categorie: Natuur', { shiftKey: true });
+
+          expect(await screen.findByText(/clears its stage Applied/)).toBeTruthy();
+          expect(sent()).toEqual([]);
+        });
+
+        it('asks nothing of a card with no stage', async () => {
+          await showWithQuestion([QUIET, NATUUR]);
+
+          await letGoInside('Quiet', 'Categorie: Natuur');
+
+          expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+          expect(sent().filter(({ name }) => name === 'put_inside')).toHaveLength(1);
+        });
+
+        it('Undo takes it out again and sets the stage again', async () => {
+          await showWithQuestion([STAGED, NATUUR]);
+          await letGoInside('Offsite', 'Categorie: Natuur');
+          await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+          await waitFor(() => expect(sent().filter(({ name }) => name === 'put_inside')).toHaveLength(1));
+          held.send.mockClear();
+
+          await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+          await waitFor(() => expect(names()).toContain('set_started'));
+
+          expect(names().indexOf('set_started')).toBeGreaterThan(names().indexOf('put_inside'));
+          expect(sent().find(({ name }) => name === 'set_started')).toMatchObject({ payload: { itemId: 'offsite', started: true, stageId: 'applied' } });
+        });
       });
     });
   });

@@ -83,6 +83,8 @@ import {
 } from '../selection';
 import { askToShow } from '../showItem';
 import { useUndo } from '../undo';
+import { afterAsking } from '../stageQuestion';
+import { andTheirStages, lossesOf, selectionLosses, stageLossLine } from '../stageLoss';
 import { putCardsBackAfter } from '../whiteboardQuestion';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
@@ -106,6 +108,8 @@ const SendToClaudeWindow = lazy(() => import('./SendToClaudeWindow'));
 /** A proposal group's header in the Inbox, and the Other heading after the groups, which must read as the same kind of header. */
 const PROPOSAL_HEADER =
   'sticky top-0 z-[1] flex items-baseline gap-2 border-b border-shade/10 bg-surface px-4 pb-1 pt-2.5 text-xs text-ink-faint';
+/** What a row offers for Status where it has no stage to: To do, In progress and Done alone. */
+const NO_STAGES = { choices: [] as readonly StageGroup[], named: null };
 
 /** The keys held as a row was let go: Shift moves it, Ctrl (Option on a Mac) also adds it, each without asking (issue 1830). */
 interface DropKeys {
@@ -319,6 +323,8 @@ export function ItemList({
       ),
     [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today, beyond],
   );
+  /** The Items that are inside another, whose status is their own. */
+  const insideAParent = useMemo(() => new Set((data?.children ?? []).map((row) => row.childId)), [data?.children]);
   /** Each Item's filings, grouped once for the list so a row's stage choices ("Board view: an Item's step in a process can't be recorded", issue 1895) scan its own, not the Workspace's. */
   const filingsByItem = useMemo(() => {
     const by = new Map<string, Filing[]>();
@@ -503,6 +509,14 @@ export function ItemList({
   const putItBackOn = async (item: Item, panels: { panelId: string; order: string[] }[]) =>
     (await fetchedChunk(() => import('../puttingBack'))).putItBackOn({ workspaceId, send, latest: latestSnapshot }, item, panels);
 
+  /** The stages a move of `item` onto `panelId` (null: the Inbox) takes off, from the Panel it leaves or, naming none, every one it is on. */
+  const movingLoses = (item: Item, panelId: string | null, leaving?: string) =>
+    lossesOf(data, [item.id], { kind: 'filing', leaves: leaving ? [leaving] : 'every', arrives: panelId === null ? [] : [panelId] });
+  /** Files an item as `moveNow` does, first asking where that takes its stage off the last Panel of its list ("One flow per Item", issue 1993). */
+  const move: typeof moveNow = (item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf) =>
+    afterAsking(stageLossLine(movingLoses(item, panelId, leaving), { kind: 'leaves' }), () =>
+      moveNow(item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf),
+    );
   /**
    * Files an item, at a place counted among the rows the target panel *draws*.
    *
@@ -511,7 +525,7 @@ export function ItemList({
    * mapping to the order the panel holds is `placeAmongHeld`, and it is not the
    * same list - a filing outlives its item being finished.
    */
-  const move = (
+  const moveNow = (
     item: Item,
     panelId: string | null,
     atAmongDrawn = 0,
@@ -529,6 +543,8 @@ export function ItemList({
     outOf: readonly string[] = [],
   ) => {
     const before = whereItIs(item);
+    // The stage it takes off its Panel, which an Undo sets again once it is back ("One flow per Item", issue 1993).
+    const lost = movingLoses(item, panelId, leaving);
     // Which workspace the move is made in - this one, unless the picker chose
     // another workspace's Inbox for an item that belongs to none ("Capture
     // something before you know which workspace it belongs to", issue 165).
@@ -624,7 +640,7 @@ export function ItemList({
         ? {}
         : {
             // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
-            undo: putCardsBackAfter(send, inWorkspace, [answer], () =>
+            undo: andTheirStages(putCardsBackAfter(send, inWorkspace, [answer], () =>
               wasInside.length > 0
                 ? // Inside its parents first, then off only the Panel it landed on: never through the Inbox.
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
@@ -642,7 +658,7 @@ export function ItemList({
                     loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
                   ),
               ]),
-            ),
+            ), send, inWorkspace, lost),
           }),
       // Onto a panel only: a move to the Inbox has nowhere to show and
       // nothing to also show on ("Show and Also show on… in the undo
@@ -901,8 +917,12 @@ export function ItemList({
    * This panel stops showing the item; every other panel holding it carries on,
    * and one that was its only panel leaves it back in the Inbox.
    */
-  const removeFromHere = (item: Item, panelId: string) => {
+  const removeFromHere = (item: Item, panelId: string) =>
+    afterAsking(stageLossLine(lossesOf(data, [item.id], { kind: 'filing', leaves: [panelId] }), { kind: 'leaves' }), () => removeNow(item, panelId));
+  const removeNow = (item: Item, panelId: string) => {
     const before = filedOrderOnPanel(data?.filings ?? [], panelId);
+    // The stage it leaves with the Panel, which an Undo sets again once it is back.
+    const lost = lossesOf(data, [item.id], { kind: 'filing', leaves: [panelId] });
     const answer = file({
       name: 'remove_item_from_panel',
       payload: {
@@ -919,18 +939,23 @@ export function ItemList({
       // Back on, in the order the panel was in - which still names it,
       // because that order was read before it was taken off; then any cards
       // *Take off both* took with it.
-      undo: putCardsBackAfter(send, workspaceId, [answer], () =>
-        send({
-          name: 'add_item_to_panel',
-          payload: {
-            commandId: uuidv7(),
-            issuedAt: new Date().toISOString(),
-            workspaceId,
-            itemId: item.id,
-            panelId,
-            order: before,
-          },
-        }),
+      undo: andTheirStages(
+        putCardsBackAfter(send, workspaceId, [answer], () =>
+          send({
+            name: 'add_item_to_panel',
+            payload: {
+              commandId: uuidv7(),
+              issuedAt: new Date().toISOString(),
+              workspaceId,
+              itemId: item.id,
+              panelId,
+              order: before,
+            },
+          }),
+        ),
+        send,
+        workspaceId,
+        lost,
       ),
     });
   };
@@ -1372,10 +1397,15 @@ export function ItemList({
       onMoveHere={() => move(item, null, 0, workspaceId)}
       alsoIn={alsoShownOn(item.id, alsoInByItem, data?.panels ?? [], panelId, alsoNotIn)}
       // From the Panels it is filed on, wherever it is drawn (issue 1895).
-      stages={{
-        choices: boardStages ?? stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
-        named: stageNamed(item.stageId, data?.stageLists),
-      }}
+      // An Item inside another shows its own status and offers no stage, on whichever board it is drawn ("One flow per Item", issue 1993).
+      stages={
+        heldBy || insideAParent.has(item.id)
+          ? NO_STAGES
+          : {
+              choices: boardStages ?? stageChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
+              named: stageNamed(item.stageId, data?.stageLists),
+            }
+      }
       // The endings closing it asks about, from the same Panels (issue 1956).
       endings={{
         choices: endingChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
@@ -1897,11 +1927,22 @@ export function ItemList({
               }
               itemTitle=""
               panelName={nameOf(panelId)}
+              loses={stageLossLine(
+                selectionLosses(data, stillPickedOf(askingSeveral), panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId),
+                { kind: 'leaves' },
+              )}
               // Closed on the press: the filing says why it stopped in its own
               // line above the rows that are still picked.
               onMove={() => {
                 void filingSeveral
-                  .dropOnto(stillPickedOf(askingSeveral), panelId, askingSeveral)
+                  .dropOnto(stillPickedOf(askingSeveral), panelId, {
+                    ...askingSeveral,
+                    // The line the question showed; the filing asks again if its own differs.
+                    confirmed: stageLossLine(
+                      selectionLosses(data, stillPickedOf(askingSeveral), panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId),
+                      { kind: 'leaves' },
+                    ),
+                  })
                   .finally(() => leaveAfterAsking(askingSeveral));
                 setAskingSeveral(null);
               }}
@@ -1927,9 +1968,10 @@ export function ItemList({
               open
               itemTitle={itemLabel(asking.item)}
               panelName={nameOf(panelId)}
+              loses={stageLossLine(movingLoses(asking.item, panelId, asking.from ?? undefined), { kind: 'leaves' })}
               // Closed by the press, like the picker: the filing is drawn at once, and
               // a refusal is said above the rows once it is back.
-              onMove={() => move(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [])}
+              onMove={() => moveNow(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [])}
               {...(asking.outOf
                 ? (() => {
                     // Read each render, so a parent renamed or gone while it asks is said as it is now.

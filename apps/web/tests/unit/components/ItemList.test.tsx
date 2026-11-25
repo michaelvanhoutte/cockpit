@@ -20,6 +20,8 @@ import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingASinglePick } from '../../../src/selection';
 import { ItemList } from '../../../src/components/ItemList';
+import StageLossQuestion from '../../../src/components/StageLossQuestion';
+import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -133,6 +135,7 @@ vi.mock('../../../src/api/queries', async () => {
     duplicates: held.duplicates,
       filings: held.filings,
       children: held.children,
+      stageLists: held.stageLists,
       generatedAt: '2026-08-31T09:00:00.000Z',
     }),
     snapshotQuery: (workspaceId: string) => ({
@@ -334,6 +337,7 @@ async function showList({
           onTakeOffTheWhiteboard={onTakeOffTheWhiteboard}
           emptyMessage="Nothing to deal with."
         />
+        <StageLossQuestion />
       </UndoWhatJustHappened>
     </QueryClientProvider>,
   );
@@ -1793,6 +1797,100 @@ describe('Panels', () => {
       expect(held.mutate).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'add_item_to_panel' }),
       );
+    });
+  });
+
+  describe('a change that would clear a stage says so first ("One flow per Item", issue 1993)', () => {
+    const STAGED = { ...BART, startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+
+    /** Falcon follows Quiz's stages and Anna has none, with the Item in Beslist on Falcon. */
+    function staged() {
+      held.stageLists = [{ id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }] }];
+      held.panels = [{ ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'quiz-list' } as Panel, aPanel('p-anna', TODAY.id, 'Anna')];
+      held.items = [STAGED];
+      held.filings = [{ panelId: 'p-falcon', itemId: STAGED.id, position: 0 }];
+    }
+    beforeEach(() => forgetStageQuestion());
+    afterEach(() => {
+      held.stageLists = [];
+      landItem();
+    });
+
+    it('carries the line in the move-or-add question, and sends the move on Move it here without asking again', async () => {
+      staged();
+      held.mutate = vi.fn();
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-anna' });
+      liftItem(STAGED.id, 'p-falcon');
+
+      await dropOnto(STAGED.id);
+
+      const question = await screen.findByRole('alertdialog');
+      expect(within(question).getByText('Reply to Bart leaves Beslist on Falcon.')).toBeVisible();
+      await user.click(within(question).getByRole('button', { name: 'Move it here' }));
+      expect(screen.queryByText('Reply to Bart leaves Beslist on Falcon.')).toBeNull();
+      expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'move_item_to_panel' }));
+    });
+
+    it('says nothing where the move keeps the stage: onto a Panel that follows the same list', async () => {
+      staged();
+      held.panels = [...held.panels, { ...aPanel('p-twin', TODAY.id, 'Twin'), stageListId: 'quiz-list' } as Panel];
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-twin' });
+      liftItem(STAGED.id, 'p-falcon');
+
+      await dropOnto(STAGED.id);
+
+      const question = await screen.findByRole('alertdialog');
+      expect(within(question).queryByText(/leaves Beslist/)).toBeNull();
+    });
+
+    it('asks Continue or Cancel with Shift held, which moves without the other question', async () => {
+      staged();
+      held.mutate = vi.fn();
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-anna' });
+      liftItem(STAGED.id, 'p-falcon');
+
+      await dropOnto(STAGED.id, 1, { shiftKey: true });
+
+      expect(await screen.findByText('Reply to Bart leaves Beslist on Falcon.')).toBeVisible();
+      expect(held.mutate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'move_item_to_panel' }));
+    });
+
+    it('asks before taking the Item off its last Panel of the list, sends nothing on Cancel, and Undo sets the stage again', async () => {
+      staged();
+      held.mutate = vi.fn();
+      held.send = vi.fn((_args?: unknown) => Promise.resolve());
+      const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Remove from this panel' }));
+      expect(await screen.findByText('Reply to Bart leaves Beslist on Falcon.')).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(held.mutate).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Remove from this panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Continue' }));
+      expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_item_from_panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_started' })));
+      expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name)).toEqual(['add_item_to_panel', 'set_started']);
+      expect(held.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ itemId: STAGED.id, started: true, stageId: 'beslist' }) }),
+      );
+    });
+
+    it('asks nothing of an Item with no stage', async () => {
+      held.mutate = vi.fn();
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Remove from this panel' }));
+
+      expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+      expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_item_from_panel' }));
     });
   });
 
@@ -4561,6 +4659,89 @@ describe('Panels', () => {
     });
   });
 
+  describe('putting staged Items inside a parent says which stages it clears first, once for all of them ("One flow per Item", issue 1993)', () => {
+    const CHAPTER = anItem('11111111-1111-7111-8111-000000000030', 'Chapter 3');
+    const OFFSITE = { ...anItem('11111111-1111-7111-8111-000000000041', 'Offsite'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+    const PLAN = { ...anItem('11111111-1111-7111-8111-000000000042', 'Plan'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+    beforeEach(() => {
+      forgetStageQuestion();
+      held.stageLists = [{ id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }] }];
+      held.panels = [{ ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'quiz-list' } as Panel];
+      held.filings = [OFFSITE, PLAN].map((item) => ({ panelId: 'p-falcon', itemId: item.id, position: 0 }));
+      held.items = [OFFSITE, PLAN, CHAPTER];
+      held.send = vi.fn((_args?: unknown) => Promise.resolve());
+    });
+    afterEach(() => {
+      held.stageLists = [];
+    });
+
+    it('Add as child of… asks, names the stage, sends nothing on Cancel and the change on Continue', async () => {
+      const user = await showList({ items: [OFFSITE, CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      const row = screen.getByText('Offsite').closest('li')!;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+      expect(await screen.findByText('Putting Offsite inside Chapter 3 clears its stage Beslist.')).toBeVisible();
+      expect(held.send).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('goes on after Continue, and Undo sets the stage again behind taking it out', async () => {
+      const user = await showList({ items: [OFFSITE, CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      const row = screen.getByText('Offsite').closest('li')!;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+      await user.click(await screen.findByRole('button', { name: 'Continue' }));
+      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'put_inside' }));
+      held.send.mockClear();
+
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_started' })));
+      const names = held.send.mock.calls.map(([args]) => (args as { name: string }).name);
+      expect(names.at(-1)).toBe('set_started');
+      expect(held.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ itemId: OFFSITE.id, started: true, stageId: 'beslist' }) }),
+      );
+    });
+
+    it('asks once for several picked, naming them both', async () => {
+      const user = await showList({ items: [OFFSITE, PLAN, CHAPTER] });
+      await tick(user, OFFSITE);
+      await tick(user, PLAN);
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+      expect(await screen.findByText('Putting Offsite and Plan inside Chapter 3 clears their stages (Beslist).')).toBeVisible();
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('asks nothing of an Item with no stage', async () => {
+      held.stageLists = [];
+      const user = await showList({ items: [BART, CHAPTER] });
+      held.items = [BART, CHAPTER];
+      const row = screen.getByText('Reply to Bart').closest('li')!;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+      expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'put_inside' }));
+    });
+  });
+
   describe('Add as child of… puts the chosen Items inside the Item picked, with Undo', () => {
     const CHAPTER = anItem('11111111-1111-7111-8111-000000000030', 'Chapter 3');
 
@@ -5876,6 +6057,51 @@ describe('Panels', () => {
 
       expect(await screen.findByText(/“Breuken” kept its category\./)).toBeVisible();
       expect(orders()).toHaveLength(1);
+    });
+  });
+
+  describe('moving a selection takes stages off the Items that leave the last Panel of their list, asked once ("One flow per Item", issue 1993)', () => {
+    const OFFSITE = { ...anItem('11111111-1111-7111-8111-000000000041', 'Offsite'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+    const PLAN = { ...anItem('11111111-1111-7111-8111-000000000042', 'Plan'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+    beforeEach(() => {
+      forgetStageQuestion();
+      held.stageLists = [{ id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }] }];
+      held.panels = [{ ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'quiz-list' } as Panel, aPanel('p-anna', TODAY.id, 'Anna')];
+      held.filings = [OFFSITE, PLAN].map((item) => ({ panelId: 'p-falcon', itemId: item.id, position: 0 }));
+      held.items = [OFFSITE, PLAN];
+      held.send = vi.fn((_args?: unknown) => Promise.resolve());
+    });
+    afterEach(() => {
+      held.stageLists = [];
+    });
+
+    it('names both Items, sends nothing on Cancel, and files both on Continue', async () => {
+      const user = await showList({ items: [OFFSITE, PLAN], openDashboardId: TODAY.id });
+      await tick(user, OFFSITE);
+      await tick(user, PLAN);
+
+      await fileWhatIsPicked(user, 'Anna');
+
+      expect(await screen.findByText('Offsite and Plan leave their stages (Beslist).')).toBeVisible();
+      expect(filingsSent()).toEqual([]);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(filingsSent()).toEqual([]);
+
+      await fileWhatIsPicked(user, 'Anna');
+      await user.click(await screen.findByRole('button', { name: 'Continue' }));
+      await waitFor(() => expect(filingsSent().map((one) => one.itemId)).toEqual([OFFSITE.id, PLAN.id]));
+    });
+
+    it('asks nothing where the selection keeps its stages: moved to a Panel of the same list', async () => {
+      held.panels = [...held.panels, { ...aPanel('p-twin', TODAY.id, 'Twin'), stageListId: 'quiz-list' } as Panel];
+      const user = await showList({ items: [OFFSITE, PLAN], openDashboardId: TODAY.id });
+      await tick(user, OFFSITE);
+      await tick(user, PLAN);
+
+      await fileWhatIsPicked(user, 'Twin');
+
+      expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+      await waitFor(() => expect(filingsSent()).toHaveLength(2));
     });
   });
 });

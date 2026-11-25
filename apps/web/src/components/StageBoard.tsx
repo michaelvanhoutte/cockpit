@@ -11,6 +11,7 @@ import {
   itemLabel,
   itemStatus,
   orderAfterColumnDrop,
+  panelGathers,
   pickForColumn,
   pickOf,
   stillOpen,
@@ -149,7 +150,7 @@ export default function StageBoard({
   }, []);
   const now = Date.now();
   /** The Panel's list, which says whether the board has a Closed column: it has endings. */
-  const list = panel.stageListId ? data?.stageLists?.find((one) => one.id === panel.stageListId) : undefined;
+  const list = panel.stageListId && !panelGathers(panel) ? data?.stageLists?.find((one) => one.id === panel.stageListId) : undefined;
   const hasEndings = (list?.endings ?? []).some((ending) => !ending.deleted);
   /** Only the last day's closings, and the board says so: a Filter's, whose Items conditions pick on the device, and one a Dashboard filter narrows. */
   const today = gathered || isFiltering(contents.filter);
@@ -780,7 +781,8 @@ export default function StageBoard({
       <ItemList
         workspaceId={workspaceId}
         items={pickable}
-        boardStages={columnStages}
+        // A Filter panel has no stage columns, so each card offers the stages of the Panels it is filed on, as its row does in a list.
+        boardStages={gathered && columnStages.length === 0 ? undefined : columnStages}
         alsoRead={readByRows}
         openDashboardId={panel.dashboardId}
         panelId={panel.id}

@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   Dashboard,
+  Filing,
   FilterCondition,
+  Item,
   Layout,
   Panel,
   PossibleDuplicate,
@@ -39,6 +41,9 @@ const held = vi.hoisted(() => ({
   dashboards: [] as Dashboard[],
   panels: [] as Panel[],
   layouts: [] as Layout[],
+  items: [] as Item[],
+  filings: [] as Filing[],
+  stageLists: [] as unknown[],
   duplicates: [] as PossibleDuplicate[],
   /**
    * Which dashboard the address names, so the stand-in `Link` below can mark
@@ -115,7 +120,8 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
           ground: '#e3e1f2',
           header: '#d2cdea',
         },
-        items: [],
+        items: held.items,
+        stageLists: held.stageLists,
         dashboards: held.dashboards,
         panels: held.panels,
         layouts: held.layouts,
@@ -126,7 +132,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         followUpDays: 3,
         replyDays: 1,
         duplicates: held.duplicates,
-        filings: [],
+        filings: held.filings,
         agentRuns: [],
         generatedAt: '2026-09-01T09:00:00.000Z',
       } as WorkspaceSnapshot),
@@ -186,6 +192,9 @@ function showBar(
     openDashboardId?: string | null;
     panels?: Panel[];
     layouts?: Layout[];
+    items?: Item[];
+    filings?: Filing[];
+    stageLists?: unknown[];
     /** What a Save comes back with, the form sending its own change. */
     sendFails?: Error;
     /** Draws the filter bar beneath, which the page does in the board's own place. */
@@ -197,6 +206,9 @@ function showBar(
   held.dashboards = names.map(aDashboard);
   held.panels = answer.panels ?? [];
   held.layouts = answer.layouts ?? [];
+  held.items = answer.items ?? [];
+  held.filings = answer.filings ?? [];
+  held.stageLists = answer.stageLists ?? [];
   held.openDashboardId = answer.openDashboardId ?? null;
   held.allItemsOpen = answer.allItemsOpen ?? false;
   wentTo.calls = [];
@@ -582,6 +594,31 @@ describe('Dashboards', () => {
       await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
 
       expect(await screen.findByRole('alertdialog', { name: row.asks })).toBeVisible();
+    });
+
+    describe('the stages that go with its Panels are named ("One flow per Item", issue 1993)', () => {
+      const QUIZ_LIST = { id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }], endings: [] };
+      const staged = { id: 'offsite', title: 'Offsite', startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist', completedAt: null } as unknown as Item;
+      const quiz = { ...aPanel('Quiz', 'ws-work-research'), stageListId: 'quiz-list' } as Panel;
+      const filed = [{ itemId: 'offsite', panelId: 'quiz', position: 0 }] as unknown as Filing[];
+      const asking = async (over: Parameters<typeof showBar>[1]) => {
+        const { user } = showBar(['Dashboard 1', 'Research'], { stageLists: [QUIZ_LIST], ...over });
+        fireEvent.contextMenu(await screen.findByRole('link', { name: 'Research' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      };
+
+      it('names the Item that loses its stage in the question', async () => {
+        await asking({ panels: [quiz], items: [staged], filings: filed });
+
+        expect(await screen.findByRole('alertdialog', { name: 'Delete Research? Its one panel goes with it. Offsite loses its stage Beslist.' })).toBeVisible();
+      });
+
+      it('says nothing of stages where the Item keeps its stage on a Panel of its list elsewhere', async () => {
+        const twin = { ...aPanel('Twin', 'ws-work-dashboard 1'), stageListId: 'quiz-list' } as Panel;
+        await asking({ panels: [quiz, twin], items: [staged], filings: [...filed, { itemId: 'offsite', panelId: 'twin', position: 0 } as unknown as Filing] });
+
+        expect(await screen.findByRole('alertdialog', { name: 'Delete Research? Its one panel goes with it.' })).toBeVisible();
+      });
     });
 
     describe('the Filters whose Dashboard condition holds it are named', () => {

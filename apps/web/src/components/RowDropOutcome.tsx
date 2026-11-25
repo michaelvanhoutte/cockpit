@@ -3,6 +3,7 @@ import { useSendCommand, useLatestSnapshot } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import { performRowDrop, settleRowDrop, type Asking, type LetGo, type RowDropDeps } from '../rowDrop';
 import { useUndo } from '../undo';
+import { afterAsking } from '../stageQuestion';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 
 /** Asked once a drop asks it, as the question between Panels is. */
@@ -33,7 +34,8 @@ export default function RowDropOutcome({ workspaceId, letGo }: { workspaceId: st
     if (!outcome) return;
     if ('refused' in outcome) setRefusal(outcome.refused);
     else if (outcome.plan.answer === 'ask') setAsking(outcome);
-    else performRowDrop(deps, outcome, outcome.plan.answer);
+    // Shift (move) and Ctrl or Option (add) answer the question already, which still says what a stage costs.
+    else afterAsking(outcome.line, () => performRowDrop(deps, outcome, outcome.plan.answer as 'move' | 'add'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- settled once, with the copy of the moment
   }, [data]);
 
@@ -52,6 +54,7 @@ export default function RowDropOutcome({ workspaceId, letGo }: { workspaceId: st
               itemTitle={asking.title}
               panelName={asking.label}
               leaves={asking.leaves}
+              loses={asking.line}
               {...(asking.several ? { several: asking.several } : {})}
               onMove={() => {
                 setAsking(null);
