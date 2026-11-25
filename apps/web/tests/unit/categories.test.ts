@@ -138,7 +138,7 @@ describe('Item editing', () => {
       { situation: '“natuur” typed, naming Natuur in other capitals', lines: ['Natuur'], typed: 'natuur', current: null, picks: 0 },
       { situation: 'nothing typed, the Item carrying Wiskunde', lines: ['Natuur', 'Wiskunde'], typed: '', current: 'Wiskunde', picks: 1 },
       { situation: 'nothing typed, the Item carrying none', lines: ['Natuur', 'Wiskunde'], typed: '', current: null, picks: -1 },
-      { situation: 'too long to offer, matching nothing exactly', lines: [], typed: 'x'.repeat(41), current: null, picks: -1 },
+      { situation: 'too long to offer, matching nothing exactly', lines: ['xxxx'], typed: 'x'.repeat(41), current: null, picks: -1 },
     ])('$situation: line $picks', ({ lines, typed, current, picks }) => {
       expect(enterPicks(lines, typed, current)).toBe(picks);
     });

@@ -4,6 +4,7 @@ import {
   UNTITLED,
   asNextAction,
   capturedFromSchema,
+  categoryKey,
   itemDescriptionSchema,
   itemHasOpenReadings,
   itemLabel,
@@ -78,6 +79,20 @@ describe('Workspace management', () => {
  * apps/web/tests/unit/components/ItemRow.test.tsx.
  */
 describe('Item editing', () => {
+  // "Item categories: an Item can't be given a category" (issue 1997): two spellings are one category where they differ
+  // only in capitals, surrounding spaces or how an accent is encoded, on any device.
+  describe('two categories differing only in capitals, spaces or how an accent is encoded are one', () => {
+    it.each([
+      { situation: 'capitals and spaces', a: ' Natuur ', b: 'natuur', same: true },
+      { situation: 'a capital I, on any locale', a: 'Insect', b: 'insect', same: true },
+      { situation: 'a dotted capital İ', a: 'İstanbul', b: 'istanbul', same: true },
+      { situation: 'an accent typed apart from its letter', a: 'Café', b: 'Café', same: true },
+      { situation: 'two different words', a: 'Natuur', b: 'Wiskunde', same: false },
+    ])('$situation: one $same', ({ a, b, same }) => {
+      expect(categoryKey(a) === categoryKey(b)).toBe(same);
+    });
+  });
+
   describe('everything that names an Item names it by its title, else Untitled', () => {
     const texts = (over: Partial<Item>) => ({
       nextAction: null,

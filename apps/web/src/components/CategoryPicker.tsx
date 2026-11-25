@@ -18,6 +18,9 @@ import { categoryChipClass } from './StripChoices';
  * only reports it.
  */
 
+/** Whether a choice is the category the Item already carries, in whatever spelling, so picking it writes nothing. */
+const sameCategory = (a: string | null, b: string | null) => (a === null || b === null ? a === b : categoryKey(a) === categoryKey(b));
+
 const CATEGORY_POPOVER =
   'z-floating w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-shade/10 bg-surface p-3 text-sm text-ink shadow-lg';
 
@@ -154,7 +157,7 @@ export function CategoryChip({
             {...choice}
             onCategory={(category) => {
               setOpen(false);
-              if (category !== choice.category) choice.onCategory(category);
+              if (!sameCategory(category, choice.category)) choice.onCategory(category);
             }}
           />
         </Popover.Content>
@@ -195,7 +198,7 @@ export function CategoryPopover({
             {...choice}
             onCategory={(category) => {
               onClose();
-              if (category !== choice.category) choice.onCategory(category);
+              if (!sameCategory(category, choice.category)) choice.onCategory(category);
             }}
           />
         </Popover.Content>

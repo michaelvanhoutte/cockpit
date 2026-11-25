@@ -96,11 +96,13 @@ export const itemCategorySchema = z
 
 /**
  * Whether two categories are the same one: compared trimmed and ignoring
- * capitals, so *natuur* and *Natuur* are one. Not the device's locale, so a
- * Turkish one does not make *Insect* and *insect* two.
+ * capitals, so *natuur* and *Natuur* are one. Not by the device's locale, so a
+ * Turkish one does not make *Insect* and *insect* two; *İ* lowercases to an i
+ * with a dot over it, which is folded to plain i, and an accent typed apart from
+ * its letter (*Café* pasted from a Mac) is joined to it first.
  */
 export function categoryKey(category: string): string {
-  return category.trim().toLowerCase();
+  return category.trim().normalize('NFC').toLowerCase().replace(/i̇/g, 'i');
 }
 
 /** A description is as long as it needs to be and holds line breaks (architecture.md §4.4). */

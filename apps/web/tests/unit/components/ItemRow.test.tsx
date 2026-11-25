@@ -4098,6 +4098,18 @@ describe('Item editing', () => {
       expect(send).not.toHaveBeenCalled();
     });
 
+    it('the category it carries, in other capitals, sends nothing', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ item: anItem({ category: 'Natuur' }) });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
+      await user.type(await screen.findByLabelText('Category'), 'natuur{Enter}');
+
+      expect(send).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText('Category')).toBeNull();
+    });
+
     it('an Enter that only confirms a word an input method is composing picks nothing', async () => {
       const user = userEvent.setup();
       const { send } = aRow();
