@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Priority } from '../../../src/domain/item.js';
 import type { PanelSort } from '../../../src/domain/panel.js';
-import { inSortOrder } from '../../../src/domain/sorting.js';
+import { categoryAlone, groupedByCategory, groupsByCategory, inSortOrder } from '../../../src/domain/sorting.js';
 
 /**
  * L1: the order a sorted Panel draws its rows in is worked out from what it
@@ -21,6 +21,7 @@ function anItem(
     dueDate?: string | null;
     priority?: Priority | null;
     createdAt?: string;
+    category?: string | null;
   } = {},
 ): Item {
   return {
@@ -47,7 +48,7 @@ function anItem(
     waitingSince: null,
     stageId: null,
     endingId: null,
-    category: null,
+    category: holding.category ?? null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -167,4 +168,93 @@ describe('Panels', () => {
       expect(ids(inSortOrder(items, [{ field, direction: 'desc' }]))).toEqual(['late', 'soon', 'none']);
     });
   });
-});
+
+  describe('sorted by Category first, the rows run A to Z by category, no category last, then by the next criterion, then the order you set', () => {
+    const rows = [
+      anItem('natuur', { category: 'Natuur' }),
+      anItem('none', { category: null }),
+      anItem('wiskunde-later', { category: 'Wiskunde', dueDate: '2026-10-05' }),
+      anItem('muziek', { category: 'Muziek' }),
+      anItem('wiskunde-friday', { category: 'Wiskunde', dueDate: '2026-09-04' }),
+    ];
+    const category = (direction: 'asc' | 'desc') => ({ field: 'category' as const, direction });
+
+    it.each([
+      { situation: 'ascending', direction: 'asc' as const, ordered: ['muziek', 'natuur', 'wiskunde-later', 'wiskunde-friday', 'none'] },
+      { situation: 'descending', direction: 'desc' as const, ordered: ['wiskunde-later', 'wiskunde-friday', 'natuur', 'muziek', 'none'] },
+    ])('$situation, the Items with no category still last', ({ direction, ordered }) => {
+      expect(ids(inSortOrder(rows, [category(direction)]))).toEqual(ordered);
+    });
+
+    it('inside a category, goes by the next criterion', () => {
+      const sorted = inSortOrder(rows, [category('asc'), { field: 'dueDate', direction: 'asc' }]);
+      expect(ids(sorted)).toEqual(['muziek', 'natuur', 'wiskunde-friday', 'wiskunde-later', 'none']);
+    });
+
+    it('inside a category, leaves the order you set when Category is all of the sort', () => {
+      expect(ids(inSortOrder(rows, [category('asc')])).filter((id) => id.startsWith('wiskunde'))).toEqual(['wiskunde-later', 'wiskunde-friday']);
+    });
+
+    it('reads “natuur” and “Natuur” as one category', () => {
+      const spelt = [anItem('big', { category: 'Natuur' }), anItem('wiskunde', { category: 'Wiskunde' }), anItem('small', { category: 'natuur' })];
+      expect(ids(inSortOrder(spelt, [category('asc')]))).toEqual(['big', 'small', 'wiskunde']);
+    });
+
+    it('only breaks ties as a later criterion: by date first, category inside a date', () => {
+      const dated = [
+        anItem('wiskunde-late', { category: 'Wiskunde', dueDate: '2026-09-20' }),
+        anItem('natuur-soon', { category: 'Natuur', dueDate: '2026-09-04' }),
+        anItem('muziek-late', { category: 'Muziek', dueDate: '2026-09-20' }),
+      ];
+      const sort: PanelSort = [{ field: 'dueDate', direction: 'asc' }, category('asc')];
+      expect(ids(inSortOrder(dated, sort))).toEqual(['natuur-soon', 'muziek-late', 'wiskunde-late']);
+    });
+  });
+
+  describe('a sort that begins with Category draws headings, and one that only ends with it does not', () => {
+    it.each([
+      { situation: 'Category first', sort: [{ field: 'category', direction: 'asc' }] as PanelSort, headed: true, alone: true },
+      {
+        situation: 'Category, then Due date',
+        sort: [
+          { field: 'category', direction: 'desc' },
+          { field: 'dueDate', direction: 'asc' },
+        ] as PanelSort,
+        headed: true,
+        alone: false,
+      },
+      {
+        situation: 'Due date, then Category',
+        sort: [
+          { field: 'dueDate', direction: 'asc' },
+          { field: 'category', direction: 'asc' },
+        ] as PanelSort,
+        headed: false,
+        alone: false,
+      },
+      { situation: 'Manual', sort: null, headed: false, alone: false },
+    ])('reads $situation', ({ sort, headed, alone }) => {
+      expect([groupsByCategory(sort), categoryAlone(sort)]).toEqual([headed, alone]);
+    });
+
+    it('heads each category with its Items, the spelling of the first, and No category last', () => {
+      const groups = groupedByCategory([
+        anItem('a', { category: 'Natuur' }),
+        anItem('b', { category: ' natuur ' }),
+        anItem('c', { category: 'Wiskunde' }),
+        anItem('d'),
+      ]);
+      expect(groups?.map((group) => [group.name, ids(group.items)])).toEqual([
+        ['Natuur', ['a', 'b']],
+        ['Wiskunde', ['c']],
+        [null, ['d']],
+      ]);
+    });
+
+    it.each([
+      { situation: 'no Item at all', rows: [] as Item[] },
+      { situation: 'every Item without a category', rows: [anItem('a'), anItem('b')] },
+    ])('draws no heading for $situation', ({ rows }) => {
+      expect(groupedByCategory(rows)).toBeNull();
+    });
+  });});

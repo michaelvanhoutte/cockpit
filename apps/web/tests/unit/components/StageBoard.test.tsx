@@ -7,6 +7,7 @@ import StageBoard from '../../../src/components/StageBoard';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { UndoWhatJustHappened } from '../../../src/undo';
+import { CommandRefused } from '../../../src/api/client';
 import { dashboardScope, endSelection, updateSelection } from '../../../src/selection';
 import { landItem, liftItem, panelLiftedFrom } from '../../../src/itemInTheAir';
 import { loadNestingDrag } from '../../../src/components/useNestingDrop';
@@ -176,7 +177,7 @@ const KATROL = anItem('katrol', 'Katrol', { startedAt: '2026-11-20T09:00:00.000Z
 const SLOOP = anItem('sloop', 'Sloop');
 const BRUG = anItem('brug', 'Brug', { startedAt: '2026-11-20T09:00:00.000Z' });
 
-async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[] } = {}) {
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; amongHeadings?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[] } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
   const elsewhere = over.elsewhere ?? [];
   held.items = [...(over.items ?? rows), ...elsewhere];
@@ -191,6 +192,8 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           workspaceId="ws-work"
           rows={shown}
           sorted={over.sorted ?? false}
+          categoryHeaded={over.categoryHeaded ?? false}
+          amongHeadings={over.amongHeadings ?? false}
           gathered={gathered}
           contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
@@ -234,7 +237,8 @@ const screenOf = (width: number) => {
 };
 
 beforeEach(() => {
-  held.send.mockClear();
+  held.send.mockReset();
+  held.send.mockImplementation(() => Promise.resolve({ ok: true, applied: true }));
   held.mutate.mockClear();
   held.refuses = null;
   held.answer = null;
@@ -1365,6 +1369,175 @@ describe('Panels', () => {
       const groups = [...today.querySelectorAll('h5')].map((heading) => heading.textContent);
       expect(groups).toEqual(['Done 1', 'Rejected 1', 'Withdrew 1']);
       expect(within(today).getByText('Brightwave')).toBeTruthy();
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a board sorted by Category first draws, in each column, a heading for each category that column holds', () => {
+    const started = '2026-11-20T09:00:00.000Z';
+    const inCategory = (id: string, title: string, category: string | null, stageId = 'applied') => anItem(id, title, { category, startedAt: started, stageId });
+    const HAGEL = inCategory('hagel', 'Hagel', 'Natuur');
+    const REGEN = inCategory('regen', 'Regen', 'natuur');
+    const BREUKEN = inCategory('breuken', 'Breuken', 'Wiskunde');
+    const LOS = inCategory('los', 'Gewoon', null);
+    const STORM = inCategory('storm', 'Storm', 'Natuur', 'interview');
+    /** As the Panel's sort puts them, which each column keeps. */
+    const SORTED = [HAGEL, REGEN, STORM, BREUKEN, LOS];
+    const headingsOf = (name: string) => [...column(name).querySelectorAll<HTMLElement>('[data-category-heading]')].map((one) => one.textContent);
+    const headed = { rows: SORTED, sorted: true, categoryHeaded: true };
+
+    it('heads each column with only the categories it holds, No category last, and a column with no card with none', async () => {
+      await showBoard(headed);
+
+      expect(headingsOf('Applied')).toEqual(['Natuur2', 'Wiskunde1', 'No category1']);
+      expect(headingsOf('Interview')).toEqual(['Natuur1']);
+      expect(headingsOf('To do')).toEqual([]);
+    });
+
+    it('draws no heading where Category is not the first criterion, and each card says its own category', async () => {
+      await showBoard({ rows: SORTED, sorted: true });
+
+      expect(document.querySelector('[data-category-heading]')).toBeNull();
+      expect(within(cardOf('Hagel')).getByTitle('Category: Natuur')).toBeVisible();
+    });
+
+    it('draws no heading where no card has a category', async () => {
+      await showBoard({ rows: [NORTHWIND, ACME], sorted: true, categoryHeaded: true });
+
+      expect(document.querySelector('[data-category-heading]')).toBeNull();
+    });
+
+    it('draws the chosen tab’s cards under their headings on a phone, one column a tab', async () => {
+      screenOf(600);
+      await showBoard({ ...headed, oneColumn: true });
+
+      await userEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
+
+      expect([...document.querySelectorAll('[data-category-heading]')].map((one) => one.textContent)).toEqual(['Natuur2', 'Wiskunde1', 'No category1']);
+    });
+
+    it('moves only the card dragged between columns, which keeps its category where the sort does not let it be dropped among headings', async () => {
+      await showBoard(headed);
+
+      await drag('Breuken', 'Interview');
+
+      expect(sent().map(({ name, payload }) => [name, payload.itemId])).toEqual([['set_started', 'breuken']]);
+    });
+
+    describe('with Category alone, a card is dropped among a column’s headings', () => {
+      /** Lays the headings 30 tall and the cards 40 down a column, which jsdom does not. */
+      function layOut(name: string) {
+        let top = 0;
+        column(name).querySelectorAll<HTMLElement>('[data-category-heading],[data-card]').forEach((element) => {
+          const height = element.hasAttribute('data-category-heading') ? 30 : 40;
+          const from = top;
+          top += height;
+          element.getBoundingClientRect = () => ({ top: from, height }) as DOMRect;
+        });
+      }
+      async function dragTo(title: string, onto: string, y: number) {
+        const card = rowOf(title);
+        const carried = dataTransfer();
+        fireEvent.dragStart(card, { dataTransfer: carried });
+        const over = createEvent.dragOver(column(onto), { dataTransfer: carried });
+        Object.defineProperty(over, 'clientY', { value: y });
+        fireEvent(column(onto), over);
+        const drop = createEvent.drop(column(onto), { dataTransfer: carried });
+        Object.defineProperty(drop, 'clientY', { value: y });
+        fireEvent(column(onto), drop);
+        fireEvent.dragEnd(card, { dataTransfer: carried });
+        await act(async () => {});
+      }
+      const alone = { ...headed, amongHeadings: true };
+
+      it('takes the other column’s stage and the category of the heading it lands under, placed there', async () => {
+        await showBoard(alone);
+        layOut('Interview');
+
+        await dragTo('Breuken', 'Interview', 40);
+
+        await waitFor(() => expect(sent().map(({ name }) => name).sort()).toEqual(['add_item_to_panel', 'set_item_category', 'set_started']));
+        expect(sent().find(({ name }) => name === 'set_started')!.payload).toMatchObject({ itemId: 'breuken', started: true, stageId: 'interview' });
+        expect(sent().find(({ name }) => name === 'set_item_category')!.payload).toMatchObject({ itemId: 'breuken', category: 'Natuur' });
+        expect(sent().find(({ name }) => name === 'add_item_to_panel')!.payload).toMatchObject({ order: ['hagel', 'regen', 'breuken', 'storm', 'los'] });
+      });
+
+      it('sends the category behind the column’s change, which was stamped first, so the server does not drop it as stale', async () => {
+        await showBoard(alone);
+        layOut('Interview');
+
+        await dragTo('Breuken', 'Interview', 40);
+
+        await waitFor(() => expect(sent()).toHaveLength(3));
+        const behindOf = (name: string) => held.send.mock.calls.find(([args]) => (args as { name: string }).name === name)![1];
+        expect(behindOf('set_started')).toBeDefined();
+        expect(behindOf('set_item_category')).toBeInstanceOf(Promise);
+        expect(behindOf('add_item_to_panel')).toBeInstanceOf(Promise);
+      });
+
+      it('puts the stage, the category and the order back with one Undo', async () => {
+        await showBoard(alone);
+        layOut('Interview');
+        await dragTo('Breuken', 'Interview', 40);
+        await waitFor(() => expect(sent()).toHaveLength(3));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(sent()).toHaveLength(3));
+
+        expect(sent().find(({ name }) => name === 'set_started')!.payload).toMatchObject({ itemId: 'breuken', started: true, stageId: 'applied' });
+        expect(sent().find(({ name }) => name === 'set_item_category')!.payload).toMatchObject({ itemId: 'breuken', category: 'Wiskunde' });
+        expect(sent().find(({ name }) => name === 'add_item_to_panel')!.payload).toMatchObject({ order: SORTED.map((one) => one.id) });
+      });
+
+      it('reorders a card dropped among its own heading’s cards in the same column, the category left alone', async () => {
+        await showBoard(alone);
+        layOut('Applied');
+
+        // Natuur 0-30, Hagel 30-70, Regen 70-110: below Regen's middle, still under Natuur.
+        await dragTo('Hagel', 'Applied', 100);
+
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ name: 'add_item_to_panel', payload: { order: ['regen', 'hagel', 'storm', 'breuken', 'los'] } });
+      });
+
+      it('clears the category of a card dropped under No category, in its own column', async () => {
+        await showBoard(alone);
+        layOut('Applied');
+
+        // Natuur 0-30, Hagel 30-70, Regen 70-110, Wiskunde 110-140, Breuken 140-180, No category 180-210, Gewoon 210-250.
+        await dragTo('Hagel', 'Applied', 300);
+
+        await waitFor(() => expect(sent().map(({ name }) => name).sort()).toEqual(['add_item_to_panel', 'set_item_category']));
+        expect(sent().find(({ name }) => name === 'set_item_category')!.payload).toMatchObject({ itemId: 'hagel', category: null });
+      });
+
+      it('says why the category was refused after the stage was accepted, and keeps the stage', async () => {
+        held.send.mockImplementation(((args?: { name?: string }) =>
+          args?.name === 'set_item_category'
+            ? Promise.reject(new CommandRefused(409, 'this Item changed while you were looking at it'))
+            : Promise.resolve({ ok: true, applied: true })) as never);
+        await showBoard(alone);
+        layOut('Interview');
+
+        await dragTo('Breuken', 'Interview', 40);
+
+        expect(await screen.findByText(/“Breuken” kept its category\./)).toBeVisible();
+        expect(sent().some(({ name }) => name === 'set_started')).toBe(true);
+      });
+    });
+
+    it('refuses a card dragged within its column where the sort has a criterion after Category, and sends nothing', async () => {
+      await showBoard(headed);
+      const carried = dataTransfer();
+
+      fireEvent.dragStart(rowOf('Hagel'), { dataTransfer: carried });
+      fireEvent.dragOver(column('Applied'), { dataTransfer: carried, clientY: 5 });
+      fireEvent.drop(column('Applied'), { dataTransfer: carried, clientY: 5 });
+      await act(async () => {});
+
+      expect(sent()).toEqual([]);
     });
   });
 });

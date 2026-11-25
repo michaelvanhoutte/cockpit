@@ -24,6 +24,8 @@ import {
   endingNamed,
   stageChoicesOf,
   stageNamed,
+  groupedByCategory,
+  categoryKey,
 } from '@cockpit/shared';
 import type { Filing, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
@@ -55,6 +57,8 @@ import {
 } from '../itemInTheAir';
 import { columnsThatFit, dealt, landingOnRow, STACK_STYLE, STACKS_STYLE, type RowBox } from '../panelColumns';
 import { fetchedChunk, filedOrderOnPanel, orderWithItemAt } from '../filing';
+import { aimAmongHeadings, whatAHeadingDropDecides, type Aim } from '../categoryDrop';
+import { sendHeadingDrop } from '../categoryDropCommands';
 import { alsoShownOn } from '../filters';
 import { useFilteredDashboardIds } from '../dashboardFilter';
 import { useOpenItem } from '../itemForm';
@@ -150,6 +154,8 @@ export function ItemList({
   onTakeOffTheWhiteboard,
   hidden = false,
   sorted = false,
+  categoryHeaded = false,
+  amongHeadings = false,
   groups,
   /** What the list says when it holds nothing. */
   emptyMessage,
@@ -233,6 +239,17 @@ export function ItemList({
    * top of the order you set, and drawn where the sort puts it.
    */
   sorted?: boolean;
+  /**
+   * That Category is the Panel's first criterion ("Item categories: a Panel can't be grouped by category", issue
+   * 1998): the rows are drawn under a heading per category, and a row says nothing of its own category. `items`
+   * are already in that order.
+   */
+  categoryHeaded?: boolean;
+  /**
+   * That Category is all of the sort, so the order you set decides inside each heading: a row of its own is dragged
+   * among the headings, a drop under another one giving it that category, with one Undo. Only with `sorted`.
+   */
+  amongHeadings?: boolean;
   /**
    * A gathered list's rows under a heading each, in the order given ("Group a
    * Filter panel's items by the Dashboard or Panel they are filed on", issue
@@ -974,7 +991,12 @@ export function ItemList({
   /** How many columns the list is drawn in: what its width holds at the minimum chosen, or one before it is measured. */
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const columnCount = columns === null || measuredWidth === null ? 1 : columnsThatFit(measuredWidth, PANEL_COLUMN_WIDTHS[columns]);
-  // A drop on the middle half of a row puts the row in the air inside it (issue 1857).
+  /** The rows under a heading per category, where the Panel is sorted by Category first and holds any. */
+  const byCategory = categoryHeaded && !gathered && !heldBy && !arranged ? groupedByCategory(items) : null;
+  /** Whether a row of its own can be let go among the headings: Category alone, in one column, where the pointer is a mouse's. */
+  const headingsDraggable = amongHeadings && sorted && byCategory !== null && columnCount === 1 && panelId !== null;
+  /** Where a row dragged among the headings would land, drawn as the line between rows. */
+  const [landingIn, setLandingIn] = useState<Aim | null>(null);  // A drop on the middle half of a row puts the row in the air inside it (issue 1857).
   const nesting = useNestingDrop({ workspaceId, panelId, heldBy, gathered, inColumns: columns !== null, list: rows });
   /**
    * That a sorted Panel already holds the row in the air, from whichever list
@@ -996,7 +1018,66 @@ export function ItemList({
     if (!sorted || carried === null || !items.some((item) => item.id === carried)) return false;
     // One lifted from another Panel is asked, move or add, so it is taken.
     const from = panelLiftedFrom(carried);
-    return from === null || from === panelId;
+    const here = from === null || from === panelId;
+    // Sorted by Category alone, a row of its own is let go among the headings, which is a drop to take.
+    return here && !headingsDraggable;
+  };
+
+  /**
+   * Where a row dragged over this list is among its category headings: the heading the pointer is in and the gap
+   * among that heading's rows (`aimAmongHeadings`), read off the screen as `landingUnder` reads the rows.
+   */
+  const aimUnder = (y: number, movingId: string): Aim | null => {
+    const list = rows.current;
+    if (!list) return null;
+    const headings = [...list.querySelectorAll<HTMLElement>('[data-category-heading]')].map((heading) => ({
+      key: heading.dataset.categoryHeading || null,
+      top: heading.getBoundingClientRect().top,
+    }));
+    const boxes = [...list.querySelectorAll<HTMLElement>('[data-item-row]')]
+      .filter((row) => {
+        const under = row.closest('[data-child-rows]');
+        return under === null || !list.contains(under);
+      })
+      .map((row) => {
+        const box = row.getBoundingClientRect();
+        return {
+          id: row.dataset.itemId ?? '',
+          key: row.closest<HTMLElement>('[data-category-group]')?.dataset.categoryGroup || null,
+          middle: box.top + box.height / 2,
+        };
+      });
+    return aimAmongHeadings(headings, boxes, y, movingId);
+  };
+
+  /**
+   * A row of this Panel let go among the headings: it takes the category of the one the pointer is in, and the place
+   * it was aimed at among that heading's rows, with one Undo for both (`sendHeadingDrop`).
+   */
+  const dropAmongHeadings = (item: Item, y: number) => {
+    const aim = panelId && byCategory ? aimUnder(y, item.id) : null;
+    if (!panelId || !byCategory || !aim) return;
+    const before = filedOrderOnPanel(data?.filings ?? [], panelId);
+    const drop = whatAHeadingDropDecides(
+      before,
+      byCategory.map((group) => ({ key: group.key, name: group.name, ids: group.items.map((one) => one.id) })),
+      { id: item.id, key: item.category?.trim() ? categoryKey(item.category) : null },
+      aim,
+    );
+    if (drop.category === undefined && drop.order.join() === before.join()) return;
+    const heading = byCategory.find((group) => group.key === aim.key);
+    const named = heading?.name ?? 'No category';
+    sendHeadingDrop({
+      send,
+      offerToUndo,
+      workspaceId,
+      panelId,
+      item,
+      drop,
+      before,
+      file,
+      what: drop.category === undefined ? `“${itemLabel(item)}” moved in ${nameOf(panelId)}` : `“${itemLabel(item)}” moved under ${named}`,
+    });
   };
 
   /**
@@ -1137,6 +1218,7 @@ export function ItemList({
   const drop = (event: React.DragEvent) => {
     const itemId = event.dataTransfer.getData(ITEM_BEING_DRAGGED);
     setLandingAt(null);
+    setLandingIn(null);
     if (!itemId) return;
     const carrying = selectionCarried();
     const keys = { move: event.shiftKey, add: event.ctrlKey || event.altKey };
@@ -1165,6 +1247,11 @@ export function ItemList({
     // reorder but a move or an add, so it is asked (issue 923).
     const cameFrom = panelLiftedFrom(itemId);
     const fromAnotherPanel = panelId !== null && cameFrom !== null && cameFrom !== panelId;
+    if (headingsDraggable && wasAt !== -1 && !fromAnotherPanel) {
+      setLandingIn(null);
+      dropAmongHeadings(items[wasAt]!, event.clientY);
+      return;
+    }
     if (sorted && wasAt !== -1 && !fromAnotherPanel) return;
     const gap = sorted ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt);
 
@@ -1230,6 +1317,7 @@ export function ItemList({
       card={arranged !== undefined}
       {...(landing ? { landing } : {})}
       inProposalGroup={group !== undefined}
+      underCategoryHeading={categoryHeaded}
       {...(group ? { onFileGroup: () => acceptEach(group) } : {})}
       sourceNames={data?.sourceNames}
       messageLinks={data?.messageLinks}
@@ -1370,7 +1458,7 @@ export function ItemList({
   // Measured on whichever element holds the rows, which is another element in
   // each shape the list is drawn in (and whether it is in columns), so it is
   // measured again as the shape changes, and as the Panel is resized.
-  const shape = `${columns === null}|${items.length === 0 ? 'empty' : proposalGroups ? 'proposals' : groups && groups.length > 0 ? 'groups' : 'plain'}`;
+  const shape = `${columns === null}|${items.length === 0 ? 'empty' : proposalGroups ? 'proposals' : byCategory ? 'headings' : groups && groups.length > 0 ? 'groups' : 'plain'}`;
   useLayoutEffect(() => {
     const list = rows.current;
     if (columns === null || !list) {
@@ -1533,6 +1621,9 @@ export function ItemList({
             const over = landingUnder(event.clientX, event.clientY);
             setLandingAt(over.gap);
             setLandingAfter(over.after);
+          } else if (headingsDraggable) {
+            const carried = itemInTheAir();
+            setLandingIn(carried === null ? null : aimUnder(event.clientY, carried));
           }
         }}
         onDragOverCapture={(event) => {
@@ -1549,6 +1640,7 @@ export function ItemList({
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
             setLandingAt(null);
+            setLandingIn(null);
             setFilingHere(false);
             nesting.leave();
           }
@@ -1659,6 +1751,49 @@ export function ItemList({
                 </ul>
               </li>
             )}
+          </ul>
+        ) : byCategory ? (
+          // One heading per category, in the order the sort gave them, *No category* last and grey. The heading sits inside
+          // its group so it is bounded by it as a Filter's is, and a row is drawn as it is anywhere, less its own label.
+          <ul ref={holdRows}>
+            {byCategory.map((group) => {
+              const key = group.key ?? '';
+              const lineHere = landingIn !== null && landingIn.key === group.key;
+              const moving = lineHere ? itemInTheAir() : null;
+              let seen = 0;
+              return (
+                <li key={key} data-category-group={key}>
+                  <h4
+                    data-category-heading={key}
+                    className={`sticky top-0 z-[1] flex items-baseline gap-1.5 border-b bg-surface px-4 pb-[3px] pt-3 text-[11px] text-ink-soft ${
+                      group.key === null ? 'border-shade/15' : 'border-accent-deep/55'
+                    }`}
+                  >
+                    <span className={`min-w-0 truncate font-semibold uppercase tracking-[0.07em] ${group.key === null ? 'text-ink-soft' : 'text-accent-deep'}`}>
+                      {group.name ?? 'No category'}
+                    </span>
+                    <span className="shrink-0 tabular-nums">{group.items.length}</span>
+                  </h4>
+                  {lineHere ? (
+                    <ul role="list">
+                      {group.items.map((item) => {
+                        const line = item.id !== moving && landingIn.gap === seen;
+                        if (item.id !== moving) seen += 1;
+                        return (
+                          <Fragment key={item.id}>
+                            {line && <Landing />}
+                            {rowFor(item)}
+                          </Fragment>
+                        );
+                      })}
+                      {landingIn.gap >= seen && <Landing />}
+                    </ul>
+                  ) : (
+                    drawnInColumns(group.items, (item) => rowFor(item))
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : groups && groups.length > 0 ? (
           // Rows that land under no heading still draw, flat, rather than

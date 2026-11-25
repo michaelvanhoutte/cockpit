@@ -251,6 +251,7 @@ describe('Panels', () => {
     const TITLE = { field: 'title', direction: 'asc' } as const;
     const PRIORITY = { field: 'priority', direction: 'desc' } as const;
     const TYPE = { field: 'type', direction: 'asc' } as const;
+    const CATEGORY = { field: 'category', direction: 'desc' } as const;
     const stored = (criteria: unknown[]) => JSON.stringify({ criteria });
 
     it.each([
@@ -258,6 +259,8 @@ describe('Panels', () => {
       { situation: 'Title, then Type, then Priority', stored: stored([TITLE, TYPE, PRIORITY]), reads: [TITLE, PRIORITY] },
       { situation: 'Type alone', stored: stored([TYPE]), reads: null },
       { situation: 'Title, then a field no release knows', stored: stored([TITLE, { field: 'colour', direction: 'asc' }]), reads: null },
+      { situation: 'Title, then Category, as saved', stored: panelSortAsStored([TITLE, CATEGORY]), reads: [TITLE, CATEGORY] },
+      { situation: 'Category, then a field no release knows (what a release before Category reads Category as)', stored: stored([CATEGORY, { field: 'colour', direction: 'asc' }]), reads: null },
       { situation: 'Title and Priority, as saved', stored: panelSortAsStored([TITLE, PRIORITY]), reads: [TITLE, PRIORITY] },
     ])('reads $situation as the criteria it keeps', ({ stored, reads }) => {
       expect(panelSortFrom(stored)).toEqual(reads);
