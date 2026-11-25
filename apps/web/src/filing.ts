@@ -170,6 +170,8 @@ export function howToFileSelected(
   dashboardId: string | null,
   target: string | null,
   itemId: string,
+  /** The Panels it is on that follow another stage list than the target: a move leaves them wherever they are, and an add is no answer ("One flow per Item", issue 1994). */
+  otherLists: readonly string[] = [],
 ): HowToFileSelected {
   if (target === null || dashboardId === null) return { how: 'move' };
   const mine = filings.filter((filing) => filing.itemId === itemId);
@@ -182,5 +184,6 @@ export function howToFileSelected(
       mine.map((filing) => filing.panelId).filter((id) => id !== target && here.has(id)),
     ),
   ];
-  return sources.length > 0 ? { how: 'move', fromPanelIds: sources } : { how: 'add' };
+  const leaves = [...new Set([...sources, ...otherLists])];
+  return leaves.length > 0 ? { how: 'move', fromPanelIds: leaves } : { how: 'add' };
 }

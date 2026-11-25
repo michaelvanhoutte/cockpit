@@ -10,6 +10,7 @@ import { browserStore } from '../lastVisited';
 import { recentPanelsIn } from '../recentPanels';
 import { inShownOrder } from '../selection';
 import { askToShow } from '../showItem';
+import { cannotAddOn } from '../stageLoss';
 import { useUndo, type Undoable } from '../undo';
 import { FetchedPicker } from './FetchedPicker';
 import type { AlsoChanged, AndThen } from '../filingSeveral';
@@ -310,6 +311,8 @@ export function useFilingSeveral({
           busy={filing}
           // The panels every one of them is on, where adding would change nothing.
           alreadyOn={inAll(addingSeveral.map((item) => whereItIs(item).map((at) => at.panelId)))}
+          // Left out where any one of them follows another stage list than the Panel does ("One flow per Item", issue 1994).
+          cannotTake={[...new Set(addingSeveral.flatMap((item) => cannotAddOn(data, item.id)))]}
         />
       )}
     </>

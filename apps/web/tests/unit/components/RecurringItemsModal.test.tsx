@@ -433,6 +433,38 @@ describe('Workspace management', () => {
     });
   });
 
+  describe('Panels of two stage lists cannot be saved, and Save says why ("One flow per Item", issue 1994)', () => {
+    const OTHER = '018f0000-0000-7000-8000-0000000000a2';
+    const withLists = (first: string, second: string | null) =>
+      vi.mocked(fetchSnapshot).mockResolvedValue({
+        ...SNAPSHOT,
+        panels: [
+          { id: PANEL, tenantId: 'tenant', dashboardId: 'd-chores', name: 'Panel 1', kind: 'items', stageListId: first },
+          { id: OTHER, tenantId: 'tenant', dashboardId: 'd-chores', name: 'Panel 2', kind: 'items', stageListId: second },
+        ],
+      } as unknown as WorkspaceSnapshot);
+
+    it('disables Save and says why while the Panels follow two lists', async () => {
+      withLists('quiz-list', 'tasks-list');
+      const user = await show([aRecurringItem({ id: '018f0000-0000-7000-8000-000000000004', title: 'Both', panelIds: [PANEL, OTHER] })]);
+
+      await user.click(screen.getByRole('button', { name: 'Both' }));
+
+      expect(await screen.findByText('Panel 1 and Panel 2 follow different stages, and an Item can be on one board with stages only. Name one of them.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('saves where the Panels share a list, or one has none', async () => {
+      withLists('quiz-list', null);
+      const user = await show([aRecurringItem({ id: '018f0000-0000-7000-8000-000000000004', title: 'Both', panelIds: [PANEL, OTHER] })]);
+
+      await user.click(screen.getByRole('button', { name: 'Both' }));
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+      expect(screen.queryByText(/follow different stages/)).toBeNull();
+    });
+  });
+
   describe('a read that fails is said, and tried again from the modal', () => {
     it('says the Workspace could not be read, and reads it again on Try again', async () => {
       held.items = [REVIEW];

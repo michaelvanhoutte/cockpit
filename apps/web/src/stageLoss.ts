@@ -1,5 +1,9 @@
 import {
+  addGreyedReason,
+  itemLabel,
   listHoldingStage,
+  panelsAddWouldRefuse,
+  panelsOfOtherLists,
   offeredListIdsOf,
   oneFlowClears,
   stageLosses,
@@ -50,9 +54,49 @@ export function lossesOf(held: Held | undefined, itemIds: readonly string[], cha
 export function selectionLosses(held: Held | undefined, chosen: readonly { id: string }[], target: string | null, pickedOn: string | null): StageLoss[] {
   if (!held) return [];
   return chosen.flatMap((item) => {
-    const how = howToFileSelected(held.filings, held.panels, pickedOn, target, item.id);
+    const how = howToFileSelected(held.filings, held.panels, pickedOn, target, item.id, otherListPanelIds(held, item.id, target));
     return how.how === 'add' ? [] : lossesOf(held, [item.id], { kind: 'filing', leaves: how.fromPanelIds ?? 'every', arrives: target ? [target] : [] });
   });
+}
+
+/** The Panels an Item is filed on, as this copy holds them. */
+function panelsOf(held: Pick<Held, 'filings' | 'panels'>, itemId: string) {
+  const filedOn = new Set(held.filings.filter((filing) => filing.itemId === itemId).map((filing) => filing.panelId));
+  return held.panels.filter((panel) => filedOn.has(panel.id));
+}
+
+/** The Panels *Also show on…* leaves out for an Item: those following another list than the one it is on. */
+export function cannotAddOn(held: Pick<Held, 'filings' | 'panels'> | undefined, itemId: string): string[] {
+  return held ? panelsAddWouldRefuse(panelsOf(held, itemId), held.panels) : [];
+}
+
+/** The Panels an Item is on that follow another list than `target`: a move onto it leaves them, whichever Dashboard they are on ("One flow per Item", issue 1994). */
+export function otherListPanelIds(held: Pick<Held, 'filings' | 'panels'> | undefined, itemId: string, target: string | null): string[] {
+  const to = target && held ? held.panels.find((panel) => panel.id === target) : undefined;
+  return held && to ? panelsOfOtherLists(panelsOf(held, itemId), to).map((panel) => panel.id) : [];
+}
+
+/**
+ * The Panels a move of an Item onto `target` takes it off: those named in `leaving`, and every Panel it is on that follows
+ * another list than `target`. Absent where `leaving` is, which takes it off every Panel already.
+ */
+export function leavingWithOtherLists(held: Held | undefined, itemId: string, target: string | null, leaving: readonly string[] | undefined): string[] | undefined {
+  if (!leaving) return undefined;
+  return [...new Set([...leaving, ...otherListPanelIds(held, itemId, target)])];
+}
+
+/**
+ * Why *Add* is not offered for these Items dropped on `target`, naming the first it applies to; null where it is offered
+ * for every one of them.
+ */
+export function addGreyedFor(held: Held | undefined, items: readonly { id: string; title: string }[], target: string): string | null {
+  const to = held?.panels.find((panel) => panel.id === target);
+  if (!held || !to) return null;
+  for (const item of items) {
+    const reason = addGreyedReason(itemLabel(item), panelsOf(held, item.id), to);
+    if (reason) return reason;
+  }
+  return null;
 }
 
 /** The Panels of a Dashboard, and the Items filed on them: what its deletion takes the stage from, drawn and asked about alike. */
@@ -120,14 +164,17 @@ export function stageLossLine(
 export function withStagesSettled(snapshot: WorkspaceSnapshot, itemIds: ReadonlySet<string>): WorkspaceSnapshot {
   if (itemIds.size === 0 || !snapshot.items.some((item) => itemIds.has(item.id) && item.stageId)) return snapshot;
   const panels = new Map(snapshot.panels.map((panel) => [panel.id, panel]));
-  const lists = snapshot.stageLists ?? [];
+  // A copy saved before stage lists were sent knows no list a stage is held in: only being inside a parent is then known to clear it.
+  const lists = snapshot.stageLists;
   const items = snapshot.items.map((item) => {
     if (!itemIds.has(item.id) || !item.stageId) return item;
     const filedOn = snapshot.filings.filter((filing) => filing.itemId === item.id).flatMap((filing) => panels.get(filing.panelId) ?? []);
+    const parents = (snapshot.children ?? []).filter((row) => row.childId === item.id).map((row) => row.parentId);
+    if (!lists) return parents.length > 0 ? { ...item, stageId: null } : item;
     const clears = oneFlowClears({
       stageId: item.stageId,
       stageListId: listHoldingStage(item.stageId, lists),
-      parents: (snapshot.children ?? []).filter((row) => row.childId === item.id).map((row) => row.parentId),
+      parents,
       offeredListIds: offeredListIdsOf(filedOn.map((panel) => ({ kind: panel.kind, stageListId: panel.stageListId ?? null }))),
     });
     return clears ? { ...item, stageId: null } : item;

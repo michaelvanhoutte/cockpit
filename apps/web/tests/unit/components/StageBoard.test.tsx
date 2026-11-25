@@ -86,6 +86,7 @@ vi.mock('../../../src/api/queries', async () => {
           ],
           endings: held.endings,
         },
+        { id: 'psy', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }], endings: [] },
       ],
       closedCounts: held.closedCounts,
       agentRuns: held.runs,
@@ -179,12 +180,12 @@ const KATROL = anItem('katrol', 'Katrol', { startedAt: '2026-11-20T09:00:00.000Z
 const SLOOP = anItem('sloop', 'Sloop');
 const BRUG = anItem('brug', 'Brug', { startedAt: '2026-11-20T09:00:00.000Z' });
 
-async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; amongHeadings?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[] } = {}) {
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; amongHeadings?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[]; elsewhereList?: string } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
   const elsewhere = over.elsewhere ?? [];
   held.items = [...(over.items ?? rows), ...elsewhere];
   held.filings = [...fileOn(...rows.map((row) => row.id)), ...elsewhere.map((one, position) => ({ itemId: one.id, panelId: LIST_PANEL.id, position }) as Filing)];
-  held.panels = [JOBS_PANEL, LIST_PANEL];
+  held.panels = [JOBS_PANEL, over.elsewhereList ? ({ ...LIST_PANEL, stageListId: over.elsewhereList } as Panel) : LIST_PANEL];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const board = (shown: Item[], gathered = over.gathered ?? false) => (
     <QueryClientProvider client={client}>
@@ -890,6 +891,34 @@ describe('Panels', () => {
         expect(sent()[0]!.payload).toMatchObject({ fromPanelIds: ['list-panel'] });
         // At the top of the Panel, as Move to… files.
         expect((sent()[0]!.payload.order as string[])[0]).toBe('katrol');
+      });
+
+      describe('a card from a Panel of another stage list asks first, Add greyed with the reason ("One flow per Item", issue 1994)', () => {
+        it('names the Panel it leaves, sends nothing before the answer, and on Move sends the move naming it and then the column', async () => {
+          await showBoard({ elsewhere: [KATROL], elsewhereList: 'psy' });
+
+          await letGoOn('Interview', ['katrol']);
+
+          const question = await screen.findByRole('alertdialog');
+          expect(sent()).toEqual([]);
+          expect(within(question).getByRole('button', { name: 'Add it here as well' })).toBeDisabled();
+          expect(within(question).getByText("Katrol follows Reading's stages, and an Item can be on one board with stages only.")).toBeVisible();
+          expect(within(question).getByText('Moving it takes it off Reading.')).toBeVisible();
+          await userEvent.click(within(question).getByRole('button', { name: 'Move it here' }));
+          await waitFor(() => expect(sent()).toHaveLength(2));
+
+          expect(summary()).toEqual([['move_item_to_panel', 'katrol', 'jobs-panel'], ['set_started', 'katrol', 'interview']]);
+          expect(sent()[0]!.payload).toMatchObject({ fromPanelIds: ['list-panel'] });
+        });
+
+        it('sends nothing on Cancel', async () => {
+          await showBoard({ elsewhere: [KATROL], elsewhereList: 'psy' });
+
+          await letGoOn('Interview', ['katrol']);
+          await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+
+          expect(sent()).toEqual([]);
+        });
       });
 
       it('queues the column’s change behind its own move, so a refused move sends it nowhere', async () => {

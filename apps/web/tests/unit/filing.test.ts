@@ -259,6 +259,13 @@ describe('Panels', () => {
       expect(howToFileSelected(filings, panels, 'here', onto, 'i')).toEqual(expected);
     });
 
+    it('moves, taking it off the Panels of other stage lists wherever they are, where an add would be refused', () => {
+      const filings = [filed('x', 'i', 0)];
+
+      expect(howToFileSelected(filings, panels, 'here', 'd', 'i', ['x'])).toEqual({ how: 'move', fromPanelIds: ['x'] });
+      expect(howToFileSelected([filed('a', 'i', 0), filed('x', 'i', 0)], panels, 'here', 'd', 'i', ['x'])).toEqual({ how: 'move', fromPanelIds: ['a', 'x'] });
+    });
+
     it('moves a selection held in the inbox as before', () => {
       expect(howToFileSelected([filed('x', 'i', 0)], panels, null, 'd', 'i')).toEqual({ how: 'move' });
     });

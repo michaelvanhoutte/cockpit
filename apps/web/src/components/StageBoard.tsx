@@ -28,6 +28,7 @@ import { filedOrderOnPanel } from '../filing';
 import { aimAmongHeadings, whatAHeadingDropDecides, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
 import { fieldWrites } from '../itemFieldCommands';
+import { takesStatus } from '../takesStatus';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { browserStore } from '../lastVisited';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
@@ -317,49 +318,9 @@ export default function StageBoard({
     }
   };
 
-  /**
-   * What an Item moved here by a drop takes from the column it landed in, queued behind its own move: not sent if the move
-   * was refused, and said as its own when it alone was ("Board view: a card only drags between its own board's columns",
-   * issue 1930). Its `back` puts the status or stage as it was, for the Undo of the move.
-   */
-  const takesColumn =
-    (column: BoardColumn): AndThen =>
-    (item, moved) => {
-      const pick = pickForColumn(column)!;
-      const from = stateOf(item);
-      const zone = deviceTimeZone() ?? 'UTC';
-      const writes = fieldWrites('status', envelopeFor(item.id), pick, from, zone);
-      if (writes.length === 0) return null;
-      const endedRunId = pick === 'done' || endingOfPick(pick) !== null ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
-      const sent = writes.map((write) => send(write.command, moved));
-      Promise.all(sent).catch(async (failure: unknown) => {
-        // A refused move is said once, by the filing; this is the Item on its new Panel in its old column.
-        if (await moved.then(() => true, () => false)) {
-          offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${column.name}. ${whyNotDone(failure)}` });
-        }
-      });
-      const answered = Promise.allSettled(sent);
-      return {
-        landed: answered.then((results) => results.some((result) => result.status === 'fulfilled')),
-        // Only what was sent and answered is put back: from where the last write that landed left the Item.
-        back: async () => {
-          const results = await answered;
-          const landed = results.findIndex((result) => result.status !== 'fulfilled');
-          const count = landed === -1 ? results.length : landed;
-          if (count === 0) return;
-          const now = writes[count - 1]!.held ?? from;
-          await Promise.all(
-            fieldWrites('status', envelopeFor(item.id), pickOf(from), now, zone).map((write) =>
-              send(
-                write.command.name === 'set_done' && !write.command.payload.done && endedRunId
-                  ? { ...write.command, payload: { ...write.command.payload, reopensRunId: endedRunId } }
-                  : write.command,
-              ),
-            ),
-          );
-        },
-      };
-    };
+  /** What an Item moved here by a drop takes from the column it landed in (`takesStatus`). */
+  const takesColumn = (column: BoardColumn): AndThen =>
+    takesStatus({ send, workspaceId, offerToUndo, runOf: (itemId) => data?.agentRuns?.find((run) => run.itemId === itemId)?.id }, pickForColumn(column)!, column.name);
 
   /** A card dropped among its own column's cards on a Panel in manual order: the Panel's order changes. */
   const reorder = async (item: Item, column: BoardColumn, at: number) => {

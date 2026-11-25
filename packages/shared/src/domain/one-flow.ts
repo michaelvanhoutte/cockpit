@@ -89,6 +89,91 @@ export function secondListRefusal(label: string, held: readonly FlowPanel[], arr
 }
 
 /**
+ * What the app asks before it sends ("One flow per Item: dropping an Item on
+ * another stage list can't say why Add isn't offered", issue 1994): the Panels of
+ * `held` that follow another list than `target` does, which a move onto `target`
+ * must take it off and an add may not keep. None where `target` is no flow.
+ */
+export function panelsOfOtherLists<P extends { kind: StoredPanelKind; stageListId?: string | null | undefined }>(held: readonly P[], target: { kind: StoredPanelKind; stageListId?: string | null | undefined }): P[] {
+  const list = flowListOf(target);
+  if (list === null) return [];
+  return held.filter((panel) => {
+    const own = flowListOf(panel);
+    return own !== null && own !== list;
+  });
+}
+
+/**
+ * Why *Add* is not offered for an Item dropped on `target`, in words under the
+ * greyed button, or null where it is: *Offsite follows Quiz's stages, and an
+ * Item can be on one board with stages only.* `held` are the Panels it is on.
+ */
+export function addGreyedReason(label: string, held: readonly FlowPanel[], target: FlowPanel): string | null {
+  const other = panelsOfOtherLists(held, target)[0];
+  return other ? `${label} follows ${other.name}'s stages, and an Item can be on one board with stages only.` : null;
+}
+
+/**
+ * The ids of the Panels, among `panels`, that an Item filed on `held` may not be
+ * added to: those following another list than the one it is already on. None for
+ * an Item on no staged Panel.
+ */
+export function panelsAddWouldRefuse(held: readonly FlowPanel[], panels: readonly FlowPanel[]): string[] {
+  const own = held.map(flowListOf).find((list) => list !== null) ?? null;
+  if (own === null) return [];
+  return panels.filter((panel) => flowListOf(panel) !== null && flowListOf(panel) !== own).map((panel) => panel.id);
+}
+
+/** A filing a Panel's new stage list would leave an Item on two lists with: the Item, and the other Panel it is on. */
+export interface FilingOffTheList {
+  itemId: string;
+  label: string;
+  panelId: string;
+  panelName: string;
+}
+
+/**
+ * The filings that giving `panelId` the list `stageListId` would leave on a second
+ * list ("One flow per Item", issue 1994, as the store works them out for the save
+ * in issue 1992): each Item filed on the Panel that is also on a staged Panel
+ * following another list. None where the Panel is to have no list. Read from the
+ * Workspace the screen holds, so the save can ask first and name them.
+ */
+export function filingsOffTheListOf(input: {
+  panelId: string;
+  stageListId: string | null;
+  filings: readonly { itemId: string; panelId: string }[];
+  panels: readonly FlowPanel[];
+  items: readonly { id: string; title: string }[];
+}): FilingOffTheList[] {
+  if (input.stageListId === null) return [];
+  const panels = new Map(input.panels.map((panel) => [panel.id, panel]));
+  const titles = new Map(input.items.map((item) => [item.id, itemLabel(item)]));
+  const here = new Set(input.filings.filter((filing) => filing.panelId === input.panelId).map((filing) => filing.itemId));
+  return input.filings.flatMap((filing) => {
+    const other = panels.get(filing.panelId);
+    if (!here.has(filing.itemId) || !other || other.id === input.panelId) return [];
+    const list = flowListOf(other);
+    if (list === null || list === input.stageListId) return [];
+    return [{ itemId: filing.itemId, label: titles.get(filing.itemId) ?? 'An Item', panelId: other.id, panelName: other.name }];
+  });
+}
+
+/**
+ * The question Save asks before it takes filings off: *4 Items here also follow
+ * Psycholoog's stages. Take them off Psycholoog?* Null where there are none.
+ */
+export function takesOffQuestion(filings: readonly FilingOffTheList[]): string | null {
+  if (filings.length === 0) return null;
+  const items = [...new Map(filings.map((one) => [one.itemId, one.label])).entries()];
+  const panels = [...new Set(filings.map((one) => one.panelName))];
+  const they = items.length === 1;
+  const whose = panels.length === 1 ? `${panels[0]}'s stages` : `the stages of ${panels.slice(0, -1).join(', ')} and ${panels.at(-1)}`;
+  const off = panels.length === 1 ? panels[0]! : `${panels.slice(0, -1).join(', ')} and ${panels.at(-1)}`;
+  return `${they ? items[0]![1] : `${items.length} Items`} here also ${they ? 'follows' : 'follow'} ${whose}. Take ${they ? 'it' : 'them'} off ${off}?`;
+}
+
+/**
  * The Panels a filing nobody typed keeps (a connector's pull, a repeat's new
  * copy, Merge, enrichment's filing): the staged Panels of the first list named,
  * in order, and every Panel without stages. Never refused, so the Panels left

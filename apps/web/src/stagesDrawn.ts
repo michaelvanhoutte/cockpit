@@ -12,7 +12,9 @@ import { drawInChunkWith, type Drawn } from './drawnAhead';
  */
 export function stagesDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapshot {
   if (change.name !== 'set_panel_stages' || change.payload.workspaceId !== snapshot.workspace.id) return snapshot;
-  const { panelId, stages } = change.payload;
+  const { panelId, stages, takesOff } = change.payload;
+  // The filings it names are off the other Panels, as the store takes them off in the same change.
+  const taken = new Set((takesOff ?? []).map((one) => `${one.itemId}|${one.panelId}`));
   const lists = snapshot.stageLists ?? [];
   let stageListId: string | null = null;
   let stageLists = lists;
@@ -38,6 +40,7 @@ export function stagesDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wo
   }
   return {
     ...snapshot,
+    filings: taken.size === 0 ? snapshot.filings : snapshot.filings.filter((filing) => !taken.has(`${filing.itemId}|${filing.panelId}`)),
     stageLists,
     panels: snapshot.panels.map((panel) => (panel.id === panelId ? { ...panel, stageListId } : panel)),
   };
