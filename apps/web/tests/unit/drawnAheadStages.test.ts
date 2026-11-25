@@ -37,6 +37,7 @@ const snapshot = (over: Record<string, unknown> = {}) =>
     ...over,
   }) as unknown as WorkspaceSnapshot;
 
+const TWO = [{ id: 'd' }, { id: 'elsewhere' }];
 const stageOf = (copy: WorkspaceSnapshot) => copy.items.find((one) => one.id === OFFSITE)?.stageId ?? null;
 const draw = (copy: WorkspaceSnapshot, change: unknown) => drawnAhead(copy, change as CommandArgs);
 
@@ -69,6 +70,12 @@ describe('Panels', () => {
       expect(stageOf(draw(snapshot(), { name: 'delete_panel', payload: { ...envelope, panelId: QUIZ } }))).toBeNull();
     });
 
+    it('when the Dashboard its only Panel of the list is on is deleted', () => {
+      const drawn = draw(snapshot({ dashboards: TWO, layouts: [] }), { name: 'delete_dashboard', payload: { ...envelope, dashboardId: 'd' } });
+
+      expect(stageOf(drawn)).toBeNull();
+    });
+
     it('when the Panel it is on is given no stages', () => {
       const drawn = draw(snapshot(), { name: 'set_panel_stages', payload: { ...envelope, panelId: QUIZ, stages: { use: 'none' } } });
 
@@ -95,6 +102,10 @@ describe('Panels', () => {
       });
 
       expect(stageOf(draw(copy, { name: 'remove_item_from_panel', payload: { ...envelope, itemId: OFFSITE, panelId: QUIZ } }))).toBe(BESLIST);
+    });
+
+    it('when another Dashboard is deleted', () => {
+      expect(stageOf(draw(snapshot({ dashboards: TWO, layouts: [] }), { name: 'delete_dashboard', payload: { ...envelope, dashboardId: 'elsewhere' } }))).toBe(BESLIST);
     });
 
     it('when a Panel it is not on is deleted', () => {

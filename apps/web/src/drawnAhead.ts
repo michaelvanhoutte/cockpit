@@ -101,7 +101,7 @@ export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Workspac
 
 /**
  * The Items whose stage the store may clear inside this change ("One flow per Item", issue 1993): the ones put inside a
- * parent or taken off a Panel, and those on a Panel that goes or is given other stages. Read from the copy before the
+ * parent or taken off a Panel, and those on a Panel (or a Dashboard's Panels) that goes or is given other stages. Read from the copy before the
  * change, which still holds the Panel's filings. Null for every change that moves none.
  */
 function stagesTouchedBy(snapshot: WorkspaceSnapshot, change: Drawn): ReadonlySet<string> | null {
@@ -116,6 +116,10 @@ function stagesTouchedBy(snapshot: WorkspaceSnapshot, change: Drawn): ReadonlySe
     case 'delete_panel':
     case 'set_panel_stages':
       return new Set(snapshot.filings.filter((filing) => filing.panelId === change.payload.panelId).map((filing) => filing.itemId));
+    case 'delete_dashboard': {
+      const going = new Set(snapshot.panels.filter((panel) => panel.dashboardId === change.payload.dashboardId).map((panel) => panel.id));
+      return new Set(snapshot.filings.filter((filing) => going.has(filing.panelId)).map((filing) => filing.itemId));
+    }
     default:
       return null;
   }

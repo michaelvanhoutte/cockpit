@@ -1706,7 +1706,7 @@ export function PanelBoard({
           question={deletePanelQuestion(
             beingDeleted,
             panelsInWorkspace,
-            stageLossLine(lossesOf(held, filedItemIds(beingDeleted.id), { kind: 'panel-gone', panelId: beingDeleted.id }), { kind: 'panel-gone' }),
+            stageLossLine(lossesOf(held, filedItemIds(beingDeleted.id), { kind: 'panel-gone', panelIds: [beingDeleted.id] }), { kind: 'panel-gone' }),
           )}
           confirmLabel={`Yes, delete ${beingDeleted.name}`}
           returnFocusTo={askedFrom.current}

@@ -136,8 +136,8 @@ export type StageChange =
   | { kind: 'filing'; leaves: readonly string[] | 'every'; arrives?: readonly string[] }
   /** A Panel given another list, or none. */
   | { kind: 'panel-stages'; panelId: string; stageListId: string | null }
-  /** A Panel deleted. */
-  | { kind: 'panel-gone'; panelId: string };
+  /** Panels deleted: one, or every Panel of a Dashboard that is. */
+  | { kind: 'panel-gone'; panelIds: readonly string[] };
 
 /** What `stageLosses` reads, all of it from the Workspace the screen holds. */
 export interface StageLossInput {
@@ -175,7 +175,7 @@ export function stageLosses(input: StageLossInput): StageLoss[] {
         if (panel && !after.some((one) => one.id === panel.id)) after = [...after, panel];
       }
     } else if (change.kind === 'panel-gone') {
-      after = before.filter((panel) => panel.id !== change.panelId);
+      after = before.filter((panel) => !change.panelIds.includes(panel.id));
     } else if (change.kind === 'panel-stages') {
       after = before.map((panel) => (panel.id === change.panelId ? { ...panel, stageListId: change.stageListId } : panel));
       if (!before.some((panel) => panel.id === change.panelId)) continue;
