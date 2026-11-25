@@ -1883,16 +1883,6 @@
               "queriedAs": "panelId"
             },
             {
-              "name": "dashboard_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": null,
-              "noLongerUsed": "A board belonged to a Dashboard before it belonged to a whiteboard Panel. Named by no code since \"Whiteboard Panels: five columns stay behind once boards belong to Panels…\" (issue 1919), but the release before still declares it, writing NULL on every insert and reading it in every bare select, so it is dropped no earlier than the release after."
-            },
-            {
               "name": "parent_box_id",
               "type": "TEXT",
               "required": false,
@@ -2032,16 +2022,6 @@
               "queriedAs": "panelId"
             },
             {
-              "name": "dashboard_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": null,
-              "noLongerUsed": "A board belonged to a Dashboard before it belonged to a whiteboard Panel. Named by no code since \"Whiteboard Panels: five columns stay behind once boards belong to Panels…\" (issue 1919), but the release before still declares it, writing NULL on every insert and reading it in every bare select, so it is dropped no earlier than the release after."
-            },
-            {
               "name": "item_id",
               "type": "TEXT",
               "required": true,
@@ -2169,16 +2149,6 @@
                 "onDelete": "RESTRICT"
               },
               "queriedAs": "panelId"
-            },
-            {
-              "name": "dashboard_id",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": null,
-              "noLongerUsed": "A board belonged to a Dashboard before it belonged to a whiteboard Panel. Named by no code since \"Whiteboard Panels: five columns stay behind once boards belong to Panels…\" (issue 1919), but the release before still declares it, writing NULL on every insert and reading it in every bare select, so it is dropped no earlier than the release after."
             },
             {
               "name": "x1",
@@ -2961,26 +2931,6 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "position"
-            },
-            {
-              "name": "layout_view",
-              "type": "TEXT",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": null,
-              "noLongerUsed": "Said which of four layouts the Dashboard bar drew. Named by no code since \"Whiteboard Panels: five columns stay behind once boards belong to Panels…\" (issue 1919), but the release before still declares it, writing NULL on every insert and reading it in every bare select, so it is dropped no earlier than the release after."
-            },
-            {
-              "name": "split_share",
-              "type": "REAL",
-              "required": false,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": null,
-              "noLongerUsed": "Said where the divider between the Panels and the whiteboard was let go. Named by no code since \"Whiteboard Panels: five columns stay behind once boards belong to Panels…\" (issue 1919), but the release before still declares it, writing NULL on every insert and reading it in every bare select, so it is dropped no earlier than the release after."
             }
           ],
           "indexes": [
