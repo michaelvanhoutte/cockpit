@@ -1655,6 +1655,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * not where a person made the texts their own first. Read off the same
  * atomic call for the reason `settledRouting` is.
  *
+ * `panelsSkipped` names the Panels a filing nobody typed left unfiled, since they
+ * follow another stage list than the first one it named (a Merge, a Combine, a
+ * pull, a repeat's new copy; "One flow per Item", issue 1992). Absent where none.
+ *
  * All absent, not `false`, everywhere else - every other command answers
  * `applied` alone, exactly as before any of them existed.
  */
@@ -1668,6 +1672,7 @@ export const commandResultSchema = z.object({
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),
+  panelsSkipped: z.array(z.string()).optional(),
   fieldsSet: z
     .object({
       priority: prioritySchema.optional(),

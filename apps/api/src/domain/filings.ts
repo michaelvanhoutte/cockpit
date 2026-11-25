@@ -1,4 +1,4 @@
-import { panelGathers, panelTakesItems } from '@cockpit/shared';
+import { panelGathers, panelTakesItems, panelsAnAutomaticFilingKeeps } from '@cockpit/shared';
 import type {
   AddItemToPanelCommand,
   Filing,
@@ -167,7 +167,10 @@ export interface FilingTarget {
   id: string;
   name: string;
   kind: StoredPanelKind;
+  /** The stage list it offers, which the one-flow rule reads; absent reads as none. */
+  stageListId?: string | null | undefined;
 }
+
 
 /** A Panel a move names to take the Item off, as loaded. */
 export interface FilingSource {
@@ -340,8 +343,12 @@ export interface CaptureTarget extends FilingTarget {
  * Workspace where it files at all, and one filing per Panel, each at the top.
  *
  * **Never refuses.** A Panel that takes no Items is skipped, and with none left
- * the capture is the Inbox's, unchanged. The decision-history entry is the first
- * filing's alone, as for any Item leaving the Inbox, and records no proposal
+ * the capture is the Inbox's, unchanged. So is every Panel after the first list
+ * named, which `skipped` returns for the caller to say ("One flow per Item",
+ * issue 1992): a person's own capture is refused before it gets here, so this
+ * is a filing nobody typed (a pull, Merge, Combine).
+ *
+ * The decision-history entry is the first filing's alone, as for any Item leaving the Inbox, and records no proposal
  * because a new Item has none. A capture a source made files as `bySource` says.
  */
 export function decideCaptureFiling(
@@ -349,9 +356,9 @@ export function decideCaptureFiling(
   cmd: { commandId: string; issuedAt: string; workspaceId: string },
   targets: readonly CaptureTarget[],
   bySource = false,
-): { item: Item; filings: FilingDecided[] } {
-  const usable = targets.filter((target) => whyNothingIsFiledOn(target) === null);
-  if (usable.length === 0) return { item, filings: [] };
+): { item: Item; filings: FilingDecided[]; skipped: CaptureTarget[] } {
+  const { kept: usable, skipped } = panelsAnAutomaticFilingKeeps(targets.filter((target) => whyNothingIsFiledOn(target) === null));
+  if (usable.length === 0) return { item, filings: [], skipped };
   const filed: Item = item.workspaceDecided ? item : { ...item, workspaceDecided: true };
   const filings = usable.map((target, index) => {
     const decided = decideAddToPanel(
@@ -379,7 +386,7 @@ export function decideCaptureFiling(
     if (decided.refusal) throw new Error(`a capture's own filing was refused: ${decided.refusal}`);
     return decided;
   });
-  return { item: filed, filings };
+  return { item: filed, filings, skipped };
 }
 
 /** A Panel a note named, as loaded when the filing is written: null where it has gone or is not in the Item's Workspace. */
@@ -391,6 +398,8 @@ export interface NamedPanel extends FilingTarget {
 /** What filing a note on the Panels it named writes: each Panel's whole order, and the one decision it settles. */
 export interface FiledWhereSaid {
   panels: { panelId: string; rows: FilingRow[] }[];
+  /** Panels left unfiled because they follow another list than the first named ("One flow per Item", issue 1992). */
+  skipped: NamedPanel[];
   decision: DecisionHistoryRow;
 }
 
@@ -421,14 +430,16 @@ export function decideFilingWhereSaid(
 ): FiledWhereSaid | null {
   if (alreadyFiled || item.deletedAt !== null || item.completedAt !== null || !item.workspaceDecided) return null;
   const seen = new Set<string>();
-  const panels = named.filter((panel): panel is NamedPanel => {
+  const takers = named.filter((panel): panel is NamedPanel => {
     if (panel === null || !panelTakesItems(panel) || seen.has(panel.id)) return false;
     seen.add(panel.id);
     return true;
   });
+  const { kept: panels, skipped } = panelsAnAutomaticFilingKeeps(takers);
   const first = panels[0];
   if (!first) return null;
   return {
+    skipped,
     panels: panels.map((panel) => ({
       panelId: panel.id,
       rows: filingRows(

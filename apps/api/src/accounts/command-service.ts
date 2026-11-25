@@ -7,7 +7,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
-import { refuseUnlessStageFollowsOneFlow, settleOneFlow } from './one-flow.js';
+import { refuseASecondList, refuseUnlessStageFollowsOneFlow, secondListReason, settleOneFlow } from './one-flow.js';
 import { isStageCommand, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
@@ -118,6 +118,8 @@ import {
   panelGathers,
   panelHoldsRows,
   panelTakesItems,
+  panelsAnAutomaticFilingKeeps,
+  secondListRefusal,
 } from '@cockpit/shared';
 import { foldName } from '../domain/names.js';
 import { decideSourceConnection } from '../domain/connections.js';
@@ -867,7 +869,7 @@ function filingFactsFor(
   return {
     item,
     workspaceExists: !!getWorkspace(db, tenantId, cmd.workspaceId),
-    panel: panel ? { id: panel.id, name: panel.name, kind: panel.kind } : null,
+    panel: panel ? { id: panel.id, name: panel.name, kind: panel.kind, stageListId: panel.stageListId ?? null } : null,
     held: panel ? listFilingsOnPanel(db, tenantId, panel.id) : [],
     bySource,
     // As of the store's clock now, as the Workspace's read is made: an order
@@ -978,7 +980,7 @@ function panelNamedFor(db: AccountDb, tenantId: string, workspaceId: string, pan
   if (!getWorkspace(db, tenantId, workspaceId)) return null;
   const panel = getPanel(db, tenantId, panelId);
   if (!panel || !getDashboard(db, tenantId, workspaceId, panel.dashboardId)) return null;
-  return { id: panel.id, name: panel.name, kind: panel.kind, held: listFilingsOnPanel(db, tenantId, panel.id) };
+  return { id: panel.id, name: panel.name, kind: panel.kind, stageListId: panel.stageListId ?? null, held: listFilingsOnPanel(db, tenantId, panel.id) };
 }
 
 /**
@@ -1026,6 +1028,8 @@ type OccurrenceBrought =
       workspaceId: string | null;
       item: Item;
       panels: { panelId: string; rows: FilingRow[] }[];
+      /** The Panels it was not filed on, as they follow another stage list than the first one named. */
+      skipped: string[];
     };
 
 /**
@@ -1079,15 +1083,19 @@ function decideOccurrence(db: AccountDb, tenantId: string, cmd: CommandPayload<'
     at: cmd.issuedAt,
     today: today.date,
   });
-  const panels = masterPanelIdsOf(db, tenantId, own.id).flatMap((panelId) => {
+  const named = masterPanelIdsOf(db, tenantId, own.id).flatMap((panelId) => {
     const panel = panelNamedFor(db, tenantId, workspaceId, panelId);
-    if (!panel || !panelTakesItems(panel)) return [];
+    return panel && panelTakesItems(panel) ? [panel] : [];
+  });
+  // Saved settings from before one flow per Item may name two lists: the first one named files, the rest are said (issue 1992).
+  const { kept, skipped } = panelsAnAutomaticFilingKeeps(named);
+  const panels = kept.map((panel) => {
     const order = [copied.id, ...panel.held.map((filing) => filing.itemId)];
     // The recurring item's own filing, not a person's: the copy's row is not counted as a Panel used.
     const rows = filingRows(tenantId, { itemId: copied.id, panelId: panel.id, order, issuedAt: cmd.issuedAt }, panel.held, null);
-    return [{ panelId: panel.id, rows }];
+    return { panelId: panel.id, rows };
   });
-  return { kind: 'writes', nextOn, anchorOn, workspaceId: toldIn, item: copied, panels };
+  return { kind: 'writes', nextOn, anchorOn, workspaceId: toldIn, item: copied, panels, skipped: skipped.map((panel) => panel.name) };
 }
 
 /**
@@ -1315,6 +1323,8 @@ export function runCommand<N extends CommandName>(
   // the same Item in between ("Re-propose the rest of the inbox the moment
   // you file one", issue 300).
   let settledRouting = false;
+  // The Panels a filing nobody typed left unfiled, as they follow another stage list than the first named (issue 1992).
+  const panelsSkipped: string[] = [];
   // Set only by `set_title`/`set_description`, and only where a
   // `text_corrections` row was actually inserted or updated below - the same
   // signal the HTTP layer needs to know a correction was genuinely recorded
@@ -1956,9 +1966,14 @@ export function runCommand<N extends CommandName>(
       const targets = named.flatMap((id) => {
         const panel = getPanel(db, tenantId, id);
         if (!panel || !getDashboard(db, tenantId, cmd.workspaceId, panel.dashboardId)) return [];
-        return [{ id: panel.id, name: panel.name, kind: panel.kind, held: listFilingsOnPanel(db, tenantId, panel.id) }];
+        return [{ id: panel.id, name: panel.name, kind: panel.kind, stageListId: panel.stageListId ?? null, held: listFilingsOnPanel(db, tenantId, panel.id) }];
       });
-      const { item, filings } = decideCaptureFiling(captureItem(cmd, tenantId), cmd, targets, fromTheSource);
+      const captured = captureItem(cmd, tenantId);
+      // A person's capture naming Panels of two stage lists is refused whole, and nothing is captured; a source's files on
+      // the first list named ("One flow per Item", issue 1992).
+      if (!fromTheSource) refuseASecondList(db, tenantId, captured, targets, 'every');
+      const { item, filings, skipped } = decideCaptureFiling(captured, cmd, targets, fromTheSource);
+      panelsSkipped.push(...skipped.map((panel) => panel.name));
       // An item belonging to no workspace shows in every workspace's Inbox, so
       // every workspace's snapshot is now stale - not only the one it was
       // captured from ("Capture something before you know which workspace it
@@ -1998,7 +2013,13 @@ export function runCommand<N extends CommandName>(
       // Loaded here, decided in the domain (`decideMoveToPanel`): every refusal,
       // what settles the Item's Workspace and whether a routing is recorded.
       const named = cmd.panelId === null ? [] : (cmd.fromPanelIds ?? []);
-      const decided = refusedOrFiling(decideMoveToPanel(cmd, filingFactsFor(db, tenantId, cmd, named)));
+      const facts = filingFactsFor(db, tenantId, cmd, named);
+      const decided = refusedOrFiling(decideMoveToPanel(cmd, facts));
+      // The Panels it leaves must take it off every list but the one it lands on ("One flow per Item", issue 1992): a
+      // move naming too few of them is refused whole, so it never ends on two.
+      if (facts.panel) {
+        refuseASecondList(db, tenantId, facts.item!, [{ ...facts.panel, stageListId: facts.panel.stageListId ?? null }], decided.takesItOffPanels ? (decided.fromPanelIds ?? 'every') : []);
+      }
       // The parents it leaves, which must be this Workspace's Items as put_inside's are; asked after the filing's own
       // refusals, and before anything is written, so a refused change leaves it inside them ("Drag to nest in Panels
       // and the Inbox", issue 1859). One it is not inside is left alone.
@@ -2035,7 +2056,21 @@ export function runCommand<N extends CommandName>(
       // Reachable from every workspace while it belongs to none, and settled by
       // landing on a panel - exactly as a move, because putting an item on a
       // panel is putting it on a panel whichever of the two commands says so.
-      const decided = refusedOrFiling(decideAddToPanel(cmd, filingFactsFor(db, tenantId, cmd, [], fromTheSource)));
+      const facts = filingFactsFor(db, tenantId, cmd, [], fromTheSource);
+      const decided = refusedOrFiling(decideAddToPanel(cmd, facts));
+      // One list at most ("One flow per Item", issue 1992): refused whole, but never where a source filed it, which
+      // keeps the list the Item is on and says the Panel it skipped.
+      if (fromTheSource) {
+        const reason = secondListReason(db, tenantId, facts.item!, facts.panel ? [{ ...facts.panel, stageListId: facts.panel.stageListId ?? null }] : [], []);
+        if (reason) {
+          panelsSkipped.push(facts.panel!.name);
+          db.insert(commands).values(commandRow).run();
+          applied = false;
+          break;
+        }
+      } else if (facts.panel) {
+        refuseASecondList(db, tenantId, facts.item!, [{ ...facts.panel, stageListId: facts.panel.stageListId ?? null }], []);
+      }
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);
@@ -2193,11 +2228,12 @@ export function runCommand<N extends CommandName>(
       if (originals.some((original) => !original.workspaceDecided)) everyWorkspaceSees(commandRow);
       // Filed wherever any of them was, at the top as a capture's File on files it.
       const targets = panelsHeldBy(db, tenantId, cmd.originalIds).flatMap((id) => panelNamedFor(db, tenantId, cmd.workspaceId, id) ?? []);
-      const { item, filings } = decideCaptureFiling(
+      const { item, filings, skipped } = decideCaptureFiling(
         captureItem({ commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.itemId, message: cmd.description, title: cmd.title }, tenantId),
         cmd,
         targets,
       );
+      panelsSkipped.push(...skipped.map((panel) => panel.name));
       // Inside what held them, unless that is one of the originals, which is dismissed with them.
       const parents = itemParentsHolding(db, tenantId, cmd.originalIds).filter((id) => !cmd.originalIds.includes(id));
       // What they held, the new Item holds: their children would otherwise fall back to the Inbox. Never one that
@@ -2533,11 +2569,12 @@ export function runCommand<N extends CommandName>(
       // never an Item.
       const nested = cmd.panelId === null ? null : panelNamedFor(db, tenantId, cmd.workspaceId, cmd.panelId);
       if (cmd.panelId !== null && !nested) throw new PanelNotFoundError(cmd.panelId);
-      const { item, filings } = decideCaptureFiling(
+      const { item, filings, skipped } = decideCaptureFiling(
         captureItem({ commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.parentId, message: story, title: cmd.title }, tenantId),
         cmd,
         nested ? [nested] : [],
       );
+      panelsSkipped.push(...skipped.map((panel) => panel.name));
       // On a Panel it takes the first Item's place there, not the top: the Panel's whole order is written with it (issue 1876).
       for (const decided of filings) {
         // Only where the first Item leaves it: one that stays keeps its place, and the new parent goes where it always went.
@@ -2885,6 +2922,7 @@ export function runCommand<N extends CommandName>(
               cmd.fileOnPanelIds.map((panelId) => panelNamedFor(db, tenantId, settledItem.workspaceId, panelId)),
               isItemFiled(db, tenantId, cmd.itemId),
             );
+      if (filed !== null) panelsSkipped.push(...filed.skipped.map((panel) => panel.name));
       if (proposed === null && filed === null) {
         // Logged all the same, so a redelivery is a replay.
         db.insert(commands).values(commandRow).run();
@@ -3885,6 +3923,13 @@ export function runCommand<N extends CommandName>(
       }
       const filedOn = recurringPanelsOf(db, tenantId, cmd.workspaceId, cmd.panelIds);
       if (filedOn === null) throw new RepeatRefusedError(RECURRING_REFUSALS.panelGone);
+      // Panels of two stage lists are refused at save, with the reason: each copy is one Item, on one list at most (issue 1992).
+      const crossing = secondListRefusal(
+        cmd.title,
+        [],
+        filedOn.map((id) => getPanel(db, tenantId, id)!),
+      );
+      if (crossing) throw new RepeatRefusedError(crossing);
       const decision = decideRepeat(own, cmd, tenantId);
       if (decision.kind === 'refused') throw new RepeatRefusedError(decision.why);
       if (decision.kind !== 'write') {
@@ -3970,6 +4015,7 @@ export function runCommand<N extends CommandName>(
           .run();
         tx.insert(commands).values(commandRow).run();
       });
+      if (brought.kind === 'writes') panelsSkipped.push(...brought.skipped);
       if (brought.kind === 'stops') {
         console.warn(
           JSON.stringify({
@@ -4306,6 +4352,9 @@ export function runCommand<N extends CommandName>(
     }
   }
 
+  if (panelsSkipped.length > 0) {
+    console.warn(JSON.stringify({ level: 'warn', message: 'a filing nobody typed skipped Panels of another stage list', data: { change: name, panels: panelsSkipped } }));
+  }
   // No explicit broadcast: SSE connections derive invalidations from the
   // command log itself (see events.ts for why in-memory fan-out can't work).
   return {
@@ -4320,5 +4369,6 @@ export function runCommand<N extends CommandName>(
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),
     ...(textsWritten !== null ? { textsWritten } : {}),
+    ...(panelsSkipped.length > 0 ? { panelsSkipped } : {}),
   };
 }

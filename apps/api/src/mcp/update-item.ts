@@ -2,6 +2,8 @@ import {
   MOST_FOLLOW_UP_DAYS,
   REPLY_DAYS,
   NEXT_ACTION_LENGTH,
+  UNTITLED,
+  secondListRefusal,
   TITLE_LENGTH,
   afterStep,
   asNextAction,
@@ -527,6 +529,14 @@ export function resolveUpdatePanels(
   }
 
   const landing = [...add.panels, ...(moveTo && moveTo !== 'inbox' ? [moveTo] : [])];
+  // Panels of two stage lists are refused whole, before any is filed ("One flow per Item", issue 1992); the store checks the
+  // Panels the Item is on already, as each filing is written.
+  const stageList = (choice: PanelChoice) => {
+    const panel = catalogue.flatMap((one) => one.panels).find((one) => one.id === choice.id);
+    return { id: choice.id, name: choice.name, kind: panel?.kind ?? ('items' as const), stageListId: panel?.stageListId ?? null };
+  };
+  const crossing = secondListRefusal(item.title.trim() || UNTITLED, [], landing.map(stageList));
+  if (crossing) return { ok: false, refusal: crossing };
   const workspaces = [...new Set(landing.map((panel) => panel.workspace))];
   if (workspaces.length > 1) {
     return {
@@ -734,7 +744,7 @@ export function planUpdate(
       } else same('panels');
     } else if (panels.moveTo) {
       write('panels', { name: 'move_item_to_panel', onTop: true, payload: { ...own(panels.moveTo), panelId: panels.moveTo.id } });
-      said.push(`moved on top of ${place(panels.moveTo)}`);
+      said.push(`moved on top of ${place(panels.moveTo)}, off every other Panel it was on`);
     }
     for (const panel of panels.add) {
       write('panels', { name: 'add_item_to_panel', onTop: true, payload: { ...own(panel), panelId: panel.id } });

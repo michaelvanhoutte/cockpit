@@ -428,6 +428,17 @@ describe('Capture', () => {
       );
     });
 
+    it('files on the first stage list named and skips the Panels of another, saying which (issue 1992)', () => {
+      const quiz = { ...named(), id: 'quiz', name: 'Quiz', stageListId: 'quiz-list' };
+      const psycholoog = { ...named(), id: 'psycholoog', name: 'Psycholoog', stageListId: 'psy-list' };
+      const plain = { ...named(), id: 'plain', name: 'Plain', stageListId: null };
+
+      const outcome = decideFilingWhereSaid(anItem(), SAID, [quiz, psycholoog, plain], false);
+
+      expect(outcome?.panels.map((panel) => panel.panelId)).toEqual(['quiz', 'plain']);
+      expect(outcome?.skipped.map((panel) => panel.name)).toEqual(['Psycholoog']);
+    });
+
     it('records the one routing it settles with no proposal, whatever was proposed', () => {
       const item = anItem({ proposedPanelId: 'heron', proposedPanelReason: 'looked like one', proposedPanelFit: 'closest' });
 

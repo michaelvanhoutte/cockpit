@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listHoldingStage, offeredListIdsOf, oneFlowClears, stageRefusal, type OneFlowFacts } from '../../../src/domain/one-flow.js';
+import { listHoldingStage, offeredListIdsOf, oneFlowClears, panelsAnAutomaticFilingKeeps, secondListRefusal, stageRefusal, type FlowPanel, type OneFlowFacts } from '../../../src/domain/one-flow.js';
 
 const facts = (over: Partial<OneFlowFacts>): OneFlowFacts => ({ stageId: 'beslist', stageListId: 'quiz-list', parents: [], offeredListIds: ['quiz-list'], ...over });
 
@@ -53,6 +53,44 @@ describe('Panels', () => {
       const lists = [{ id: 'a', stages: [{ id: 's', name: 'S', deleted: true }], endings: [] }];
       expect(listHoldingStage('s', lists)).toBe('a');
       expect(listHoldingStage('x', lists)).toBeNull();
+    });
+  });
+});
+
+const panel = (name: string, stageListId: string | null, kind: FlowPanel['kind'] = 'items'): FlowPanel => ({ id: name.toLowerCase(), name, kind, stageListId });
+
+describe('Panels', () => {
+  describe('an Item is filed on staged Panels of one list at most', () => {
+    it.each([
+      { situation: 'added to another list while on one', held: [panel('Quiz', 'quiz')], arriving: [panel('Tasks', 'tasks')], refusal: "Offsite follows Quiz's stages, and an Item can be on one board with stages only. Move it to Tasks instead." },
+      { situation: 'added to a Panel sharing its list', held: [panel('Quiz', 'quiz')], arriving: [panel('Twin', 'quiz')], refusal: null },
+      { situation: 'added to a Panel without stages', held: [panel('Quiz', 'quiz')], arriving: [panel('Plain', null)], refusal: null },
+      { situation: 'added to a Filter panel that has a list left over', held: [panel('Quiz', 'quiz')], arriving: [panel('Soon', 'tasks', 'filter')], refusal: null },
+      { situation: 'on a Panel without stages, added to a staged one', held: [panel('Plain', null)], arriving: [panel('Tasks', 'tasks')], refusal: null },
+      { situation: 'on no Panel, naming two lists', held: [], arriving: [panel('Quiz', 'quiz'), panel('Tasks', 'tasks')], refusal: 'Quiz and Tasks follow different stages, and an Item can be on one board with stages only. Name one of them.' },
+      { situation: 'on no Panel, naming a staged and a plain Panel', held: [], arriving: [panel('Quiz', 'quiz'), panel('Plain', null)], refusal: null },
+    ])('$situation', ({ held, arriving, refusal }) => {
+      expect(secondListRefusal('Offsite', held, arriving)).toBe(refusal);
+    });
+  });
+
+  describe('a filing nobody typed keeps the first stage list named and every Panel without stages', () => {
+    it.each([
+      { situation: 'two lists and a plain Panel', panels: [panel('Quiz', 'quiz'), panel('Psycholoog', 'psy'), panel('Plain', null)], kept: ['Quiz', 'Plain'], skipped: ['Psycholoog'] },
+      { situation: 'two Panels sharing a list', panels: [panel('Quiz', 'quiz'), panel('Twin', 'quiz')], kept: ['Quiz', 'Twin'], skipped: [] },
+      { situation: 'only plain Panels', panels: [panel('A', null), panel('B', null)], kept: ['A', 'B'], skipped: [] },
+      { situation: 'none', panels: [], kept: [], skipped: [] },
+      { situation: 'a plain Panel ahead of two lists', panels: [panel('Plain', null), panel('Psycholoog', 'psy'), panel('Quiz', 'quiz')], kept: ['Plain', 'Psycholoog'], skipped: ['Quiz'] },
+    ])('$situation', ({ panels, kept, skipped }) => {
+      const answer = panelsAnAutomaticFilingKeeps(panels);
+      expect(answer.kept.map((one) => one.name)).toEqual(kept);
+      expect(answer.skipped.map((one) => one.name)).toEqual(skipped);
+    });
+
+    it('puts the list the Item is on already before any named', () => {
+      const answer = panelsAnAutomaticFilingKeeps([panel('Psycholoog', 'psy'), panel('Quiz', 'quiz')], [panel('Quiz', 'quiz')]);
+      expect(answer.kept.map((one) => one.name)).toEqual(['Quiz']);
+      expect(answer.skipped.map((one) => one.name)).toEqual(['Psycholoog']);
     });
   });
 });

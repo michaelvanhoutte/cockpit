@@ -48,3 +48,63 @@ export function listHoldingStage(stageId: string, lists: readonly StageList[]): 
 export function offeredListIdsOf(filedOn: readonly { kind: StoredPanelKind; stageListId: string | null }[]): string[] {
   return [...new Set(filedOn.flatMap((panel) => (panelTakesItems(panel) && panel.stageListId ? [panel.stageListId] : [])))];
 }
+
+/**
+ * The second half of the rule ("One flow per Item: an Item can sit on two
+ * boards with different stages", issue 1992): **an Item is filed on staged
+ * Panels of one list at most.** Panels sharing a list count as one, and a Panel
+ * without stages is no flow.
+ */
+
+/** What the rule needs to know about a Panel an Item is, or is to be, filed on. */
+export interface FlowPanel {
+  id: string;
+  name: string;
+  kind: StoredPanelKind;
+  stageListId?: string | null | undefined;
+}
+
+/** The list a Panel's filing follows: its own, where it takes Items and has stages; null where it is no flow. */
+export function flowListOf(panel: { kind: StoredPanelKind; stageListId?: string | null | undefined }): string | null {
+  return panelTakesItems(panel) ? (panel.stageListId ?? null) : null;
+}
+
+/**
+ * Why filing an Item on `arriving` is refused, in words a person or an agent can
+ * act on, or null where it keeps the Item on one list. `held` are the Panels it
+ * stays on. Names both Panels, and says to move where the Item is already on one.
+ */
+export function secondListRefusal(label: string, held: readonly FlowPanel[], arriving: readonly FlowPanel[]): string | null {
+  const first = held.find((panel) => flowListOf(panel) !== null);
+  if (first) {
+    const other = arriving.find((panel) => flowListOf(panel) !== null && flowListOf(panel) !== flowListOf(first));
+    if (other) return `${label} follows ${first.name}'s stages, and an Item can be on one board with stages only. Move it to ${other.name} instead.`;
+  }
+  const staged = arriving.filter((panel) => flowListOf(panel) !== null);
+  const one = staged[0];
+  const two = one ? staged.find((panel) => flowListOf(panel) !== flowListOf(one)) : undefined;
+  if (one && two) return `${one.name} and ${two.name} follow different stages, and an Item can be on one board with stages only. Name one of them.`;
+  return null;
+}
+
+/**
+ * The Panels a filing nobody typed keeps (a connector's pull, a repeat's new
+ * copy, Merge, enrichment's filing): the staged Panels of the first list named,
+ * in order, and every Panel without stages. Never refused, so the Panels left
+ * are returned for the caller to say. `held` are the Panels the Item is already
+ * on, whose list comes before any named.
+ */
+export function panelsAnAutomaticFilingKeeps<P extends { kind: StoredPanelKind; stageListId?: string | null | undefined }>(panels: readonly P[], held: readonly { kind: StoredPanelKind; stageListId?: string | null | undefined }[] = []): { kept: P[]; skipped: P[] } {
+  let list = held.map(flowListOf).find((id) => id !== null) ?? null;
+  const kept: P[] = [];
+  const skipped: P[] = [];
+  for (const panel of panels) {
+    const own = flowListOf(panel);
+    if (own === null) kept.push(panel);
+    else if (list === null || list === own) {
+      list = own;
+      kept.push(panel);
+    } else skipped.push(panel);
+  }
+  return { kept, skipped };
+}
