@@ -1,4 +1,4 @@
-import { childIdsOf, itemLabel, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item } from '@cockpit/shared';
+import { childIdsOf, itemLabel, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item, type StageLoss } from '@cockpit/shared';
 import { refusalFrom, type CommandArgs } from './api/queries';
 import { putCardsBackAfter } from './whiteboardQuestion';
 import {
@@ -11,6 +11,8 @@ import {
   type HowToFileSelected,
 } from './filing';
 import { browserStore } from './lastVisited';
+import { askAboutStages } from './stageQuestion';
+import { lossesOf, putStagesBack, stageLossLine } from './stageLoss';
 import { putSeveralBack, putSeveralBackInParents, takeOffAgain, type LeftParent, type Putting, type WasOn } from './puttingBack';
 import { rememberRecentPanel } from './recentPanels';
 import { dashboardOfScope, updateSelection } from './selection';
@@ -105,12 +107,22 @@ export async function fileOnto(
   d: FilingSeveral,
   chosen: readonly Item[],
   target: string | null,
-  landing?: { at: number; alsoShow?: boolean; scope?: string; andThen?: AndThen; also?: AlsoChanged },
+  landing?: {
+    at: number;
+    alsoShow?: boolean;
+    scope?: string;
+    andThen?: AndThen;
+    also?: AlsoChanged;
+    /** That the question asked before this already said which stages it clears, so none is asked again ("One flow per Item", issue 1993). */
+    confirmed?: boolean;
+  },
 ): Promise<boolean> {
   if (running || chosen.length === 0) return false;
   running = true;
   d.setFiling(true);
   d.setRefusal(null);
+  /** The stages this filing clears, which Undo sets again. */
+  let lost: StageLoss[] = [];
   let handedOver: {
     answered: Answered<Item>;
     wasOn: ReadonlyMap<string, WasOn[]>;
@@ -145,6 +157,18 @@ export async function fileOnto(
           : howToFileSelected(drawn.filings, drawn.panels, pickedOn, target, item.id),
       ]),
     );
+    // A move that takes an Item off the last Panel of its stage list clears the stage, said before anything is sent.
+    // An Item that takes a board column's stage in the same drop (`andThen`) is given another.
+    lost = landing?.andThen
+      ? []
+      : chosen.flatMap((item) => {
+          const sent = how.get(item.id)!;
+          return sent.how === 'add'
+            ? []
+            : lossesOf(drawn, [item.id], { kind: 'filing', leaves: sent.fromPanelIds ?? 'every', arrives: target ? [target] : [] });
+        });
+    const line = stageLossLine(lost, { kind: 'leaves' });
+    if (line !== null && !landing?.confirmed && !(await askAboutStages(line))) return false;
     const orders = target
       ? ordersForFilingSeveral(
           held,
@@ -273,6 +297,8 @@ export async function fileOnto(
                 // And what the same drop changed on cards that were already on the board.
                 ...(also ? [also.back()] : []),
               ]);
+              // The stages the move cleared, set again once each is back on its Panels.
+              await putStagesBack(d.send, d.workspaceId, lost.filter((one) => landed.some((item) => item.id === one.itemId)));
             }),
           }),
       // A reorder shows nothing new and adds to no other Panel: Undo alone.
@@ -379,3 +405,4 @@ function whatMoved(moved: readonly Item[], asked: number, target: string, reorde
 export function countedItems(done: number, asked: number): string {
   return done === asked ? `${done} ${done === 1 ? 'item' : 'items'}` : `${done} of ${asked} items`;
 }
+

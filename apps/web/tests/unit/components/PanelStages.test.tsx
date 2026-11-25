@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import type { Panel } from '@cockpit/shared';
 import { STAGES_AT_MOST, type PanelStages, type StageList } from '@cockpit/shared/stages';
 import PanelSettingsQuestion from '../../../src/components/PanelSettingsQuestion';
+import StageLossQuestion from '../../../src/components/StageLossQuestion';
+import { forgetStageQuestion } from '../../../src/stageQuestion';
 
 /**
  * F1: *Stages* in Panel settings ("Board view: a Panel has no stages of its
@@ -51,10 +53,13 @@ function columns(section: HTMLElement) {
   );
 }
 
-function ask(panel: Panel, panels: Panel[], lists: StageList[] = [JOBS_LIST, LEADS_LIST]) {
+function ask(panel: Panel, panels: Panel[], lists: StageList[] = [JOBS_LIST, LEADS_LIST], stageLossLine?: (stages: PanelStages) => string | null) {
   const onSave = vi.fn<(changes: { stages?: PanelStages }) => void>();
   render(
-    <PanelSettingsQuestion panel={panel} open onSave={onSave} onCancel={vi.fn()} panelsInWorkspace={panels} stageLists={lists} />,
+    <>
+      <PanelSettingsQuestion panel={panel} open onSave={onSave} onCancel={vi.fn()} panelsInWorkspace={panels} stageLists={lists} stageLossLine={stageLossLine} />
+      <StageLossQuestion />
+    </>,
   );
   // The form opens on its first tab, so Stages is switched to.
   fireEvent.click(screen.getByRole('tab', { name: 'Stages' }));
@@ -72,13 +77,58 @@ function ask(panel: Panel, panels: Panel[], lists: StageList[] = [JOBS_LIST, LEA
 
 describe('Panels', () => {
   describe('Stages in Panel settings: none, a list of its own, or the same as another Panel', () => {
-    it.each([
-      { situation: 'a Panel of items', panel: plain, shows: true },
-      { situation: 'a Filter panel', panel: aPanel('due', 'Due soon', { kind: 'filter' }), shows: true },
-    ])('the section shows on $situation: $shows', ({ panel, shows }) => {
-      ask(panel, [panel]);
+    it('the section shows on a Panel of items', () => {
+      ask(plain, [plain]);
 
-      expect(screen.queryByRole('region', { name: 'Stages' }) !== null).toBe(shows);
+      expect(screen.getByRole('region', { name: 'Stages' })).toBeVisible();
+    });
+
+    it('a Filter panel has no Stages tab: it draws To do, In progress and Done ("One flow per Item", issue 1993)', () => {
+      const filter = aPanel('due', 'Due soon', { kind: 'filter' });
+      render(<PanelSettingsQuestion panel={filter} open onSave={vi.fn()} onCancel={vi.fn()} panelsInWorkspace={[filter]} stageLists={[JOBS_LIST]} />);
+
+      expect(screen.queryByRole('tab', { name: 'Stages' })).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Stages' })).toBeNull();
+    });
+
+    describe('Save asks first where the stages it saves would clear an Item’s stage ("One flow per Item", issue 1993)', () => {
+      const clears = vi.fn((_stages: PanelStages): string | null => 'Saving these Stages clears the stages of 3 Items on Job search (Applied).');
+
+      it('names the count, keeps the form open on Cancel and saves nothing', async () => {
+        forgetStageQuestion();
+        const { onSave, user } = ask(jobs, [jobs], [JOBS_LIST], clears);
+        await user.click(screen.getByRole('radio', { name: 'None — one In progress column' }));
+
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+
+        expect(await screen.findByText('Saving these Stages clears the stages of 3 Items on Job search (Applied).')).toBeVisible();
+        await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+        expect(onSave).not.toHaveBeenCalled();
+        expect(screen.getByRole('tab', { name: 'Stages' })).toBeVisible();
+      });
+
+      it('saves on Continue', async () => {
+        forgetStageQuestion();
+        const { onSave, user } = ask(jobs, [jobs], [JOBS_LIST], clears);
+        await user.click(screen.getByRole('radio', { name: 'None — one In progress column' }));
+
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        await user.click(await screen.findByRole('button', { name: 'Continue' }));
+
+        expect(onSave).toHaveBeenCalledOnce();
+        expect(onSave.mock.calls[0]![0].stages).toEqual({ use: 'none' });
+      });
+
+      it('asks nothing where the stages clear none', async () => {
+        forgetStageQuestion();
+        const { onSave, user } = ask(jobs, [jobs], [JOBS_LIST], () => null);
+        await user.click(screen.getByRole('radio', { name: 'None — one In progress column' }));
+
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+
+        expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+        expect(onSave).toHaveBeenCalledOnce();
+      });
     });
 
     it('a Panel with no stages opens on None, and saving it sends no stages', async () => {

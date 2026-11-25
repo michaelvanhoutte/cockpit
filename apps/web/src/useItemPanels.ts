@@ -16,6 +16,8 @@ import {
 import { browserStore } from './lastVisited';
 import { rememberRecentPanel } from './recentPanels';
 import { useUndo } from './undo';
+import { askAboutStages } from './stageQuestion';
+import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
 import { KeptOnTheWhiteboard, putCardsBackAfter } from './whiteboardQuestion';
 
 const failureOf = (error: unknown) =>
@@ -119,7 +121,18 @@ export function useItemPanels({
 
   /** Takes the Item off one Panel and waits for the server. */
   const takeOff = async (panelId: string): Promise<void> => {
+    // Asked before it is sent, where it takes the stage off the Item's last Panel of its list ("One flow per Item", issue 1993).
+    if (!(await keepsGoing(panelId))) throw new Error('Kept as it was: it keeps its stage.');
     await (await startTakeOff(panelId))?.answer;
+  };
+
+  /** What taking the Item off this Panel clears, as the screen holds it now. */
+  const stagesLeft = async (panelId: string) =>
+    lossesOf(await latestSnapshot(workspaceId), [itemId], { kind: 'filing', leaves: [panelId] });
+  /** Whether to go on: yes where the stage is kept, else as the person answers *Continue* or *Cancel*. */
+  const keepsGoing = async (panelId: string): Promise<boolean> => {
+    const line = stageLossLine(await stagesLeft(panelId), { kind: 'leaves' });
+    return line === null || askAboutStages(line);
   };
 
   const putOn = (panelId: string, order: string[]) =>
@@ -152,6 +165,9 @@ export function useItemPanels({
   const writeRemove = async (one: PanelOn) => {
     if (!item) return;
     setRefusal(null);
+    // A Panel it leaves with its stage is asked about first; *Cancel* leaves the chip where it is.
+    if (!(await keepsGoing(one.panelId))) return;
+    const lost = await stagesLeft(one.panelId);
     // Kept on a whiteboard at "Take it off there too?" is nothing to say: the chip simply stays.
     const failed = (error: unknown) =>
       error instanceof KeptOnTheWhiteboard ? undefined : setRefusal(`It was not taken off “${one.name}”. ${failureOf(error)}`);
@@ -168,7 +184,7 @@ export function useItemPanels({
     offerToUndo({
       what: `“${itemLabel(item)}” removed from ${one.name}`,
       unlessRefused: sent.answer,
-      undo: putCardsBackAfter(send, workspaceId, [sent.answer], () => putOn(one.panelId, before)),
+      undo: andTheirStages(putCardsBackAfter(send, workspaceId, [sent.answer], () => putOn(one.panelId, before)), send, workspaceId, lost),
     });
     sent.answer.catch(failed);
   };

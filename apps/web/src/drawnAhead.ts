@@ -28,6 +28,7 @@ import {
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { endedRun } from './endedRuns';
+import { withStagesSettled } from './stageLoss';
 
 /**
  * A change a window makes with a request of its own rather than a command ("Show a
@@ -93,6 +94,34 @@ export type Drawn = CommandArgs | { name: 'add_attachment'; payload: CommandPayl
  * it.
  */
 export function drawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapshot {
+  const drawn = drawnOnce(snapshot, change);
+  const touched = stagesTouchedBy(snapshot, change);
+  return touched === null ? drawn : withStagesSettled(drawn, touched);
+}
+
+/**
+ * The Items whose stage the store may clear inside this change ("One flow per Item", issue 1993): the ones put inside a
+ * parent or taken off a Panel, and those on a Panel that goes or is given other stages. Read from the copy before the
+ * change, which still holds the Panel's filings. Null for every change that moves none.
+ */
+function stagesTouchedBy(snapshot: WorkspaceSnapshot, change: Drawn): ReadonlySet<string> | null {
+  switch (change.name) {
+    case 'put_inside':
+    case 'add_children':
+    case 'combine_under_new_parent':
+      return new Set(change.payload.childIds);
+    case 'move_item_to_panel':
+    case 'remove_item_from_panel':
+      return new Set([change.payload.itemId]);
+    case 'delete_panel':
+    case 'set_panel_stages':
+      return new Set(snapshot.filings.filter((filing) => filing.panelId === change.payload.panelId).map((filing) => filing.itemId));
+    default:
+      return null;
+  }
+}
+
+function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapshot {
   switch (change.name) {
     case 'end_claude_run':
       return runEndedAhead(snapshot, change.payload);

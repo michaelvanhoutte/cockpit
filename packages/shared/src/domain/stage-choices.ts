@@ -28,8 +28,10 @@ export function stageChoicesOf(
   filings: readonly Pick<Filing, 'itemId' | 'panelId'>[],
   panels: readonly Pick<Panel, 'id' | 'name' | 'kind' | 'stageListId'>[],
   lists: readonly StageList[],
+  /** The Items that are inside another Item, which has no stage to choose ("One flow per Item", issue 1993). */
+  inside?: ReadonlySet<string>,
 ): StageGroup[] {
-  if (lists.length === 0) return [];
+  if (lists.length === 0 || inside?.has(itemId)) return [];
   const filedOn = new Set(filings.filter((filing) => filing.itemId === itemId).map((filing) => filing.panelId));
   const seen = new Set<string>();
   const groups: StageGroup[] = [];

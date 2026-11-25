@@ -22,7 +22,10 @@ import type {
   Panel,
   PanelSort,
 } from '@cockpit/shared';
+import type { StageList } from '@cockpit/shared/stages';
 import { PanelBoard } from '../../../src/components/PanelBoard';
+import StageLossQuestion from '../../../src/components/StageLossQuestion';
+import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { CaptureOpenerContext, type OpenCaptureOn } from '../../../src/captureOpener';
 import { readDashboardFilter, writeDashboardFilter } from '../../../src/dashboardFilter';
 import { askToShow } from '../../../src/showItem';
@@ -247,6 +250,8 @@ function showBoard({
   opensCapture,
   /** Draws the undo bar, for a case about what it says. */
   withUndoBar = false,
+  /** The Workspace's stage lists, which Panel settings and the questions about stages read. */
+  stageLists,
 }: {
   panels?: Panel[];
   panelsInWorkspace?: Panel[];
@@ -261,6 +266,7 @@ function showBoard({
   error?: Error;
   opensCapture?: OpenCaptureOn;
   withUndoBar?: boolean;
+  stageLists?: StageList[];
 } = {}) {
   // The board never waits on the answer: a refusal comes back as a rejection, which it says in the undo bar.
   const mutate = vi.fn(async (_args, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => {
@@ -294,6 +300,7 @@ function showBoard({
           agentRuns={drawnRuns}
           filings={filings}
           childRows={childRows}
+          stageLists={stageLists}
           boardCards={boardCards}
         />
       </CaptureOpenerContext.Provider>
@@ -822,6 +829,48 @@ describe('Panels', () => {
       const [asked] = mutate.mock.calls[0]!;
       expect(asked.name).toBe('delete_panel');
       expect(asked.payload.panelId).toBe('reading');
+    });
+
+    describe('says which stages going or changing a Panel clears ("One flow per Item", issue 1993)', () => {
+      const QUIZ_LIST = { id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }], endings: [] };
+      const staged = { ...anItem('offsite', 'Offsite'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+      const quiz = { ...aPanel('quiz', 'Quiz'), stageListId: 'quiz-list' } as Panel;
+      const filed = [{ itemId: 'offsite', panelId: 'quiz', position: 0 }] as Filing[];
+
+      it('names the Item that loses its stage in the question before the Panel is deleted', async () => {
+        const { user } = showBoard({ panels: [quiz], items: [staged], filings: filed, stageLists: [QUIZ_LIST] });
+
+        await choose(user, 'Quiz', 'Delete');
+
+        expect(screen.getByText('Delete Quiz? It goes from every layout of this dashboard. Offsite loses its stage Beslist.')).toBeVisible();
+      });
+
+      it('says nothing of stages where none is lost', async () => {
+        const { user } = showBoard({ panels: [quiz], items: [{ ...staged, stageId: null, startedAt: null } as Item], filings: filed, stageLists: [QUIZ_LIST] });
+
+        await choose(user, 'Quiz', 'Delete');
+
+        expect(screen.getByText('Delete Quiz? It goes from every layout of this dashboard.')).toBeVisible();
+      });
+
+      it('asks when Save would switch the Stages off, keeps the form open on Cancel, and sends the stages on Continue', async () => {
+        forgetStageQuestion();
+        const { user, mutate } = showBoard({ panels: [quiz], items: [staged], filings: filed, stageLists: [QUIZ_LIST] });
+        render(<StageLossQuestion />);
+        const form = await openSettings(user, 'Quiz', 'Stages');
+        await user.click(within(form).getByRole('radio', { name: 'None — one In progress column' }));
+
+        await user.click(within(form).getByRole('button', { name: 'Save' }));
+        const question = await screen.findByRole('alertdialog');
+        expect(within(question).getByText('Saving these Stages clears the stage Beslist of Offsite on Quiz.')).toBeVisible();
+        await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+        expect(mutate).not.toHaveBeenCalled();
+        expect(screen.getByRole('dialog', { name: 'Panel settings' })).toBeVisible();
+
+        await user.click(within(form).getByRole('button', { name: 'Save' }));
+        await user.click(await screen.findByRole('button', { name: 'Continue' }));
+        expect(mutate.mock.calls.map(([asked]) => asked.name)).toEqual(['set_panel_stages']);
+      });
     });
 
     it('names the board when the panel going is a whiteboard', async () => {
@@ -1819,7 +1868,7 @@ describe('Panels', () => {
         situation: 'a filter',
         panel: aFilter('due', 'Due soon'),
         says: 'A filter panel: it collects items from every panel in this workspace that match its rules.',
-        tabs: ['How it looks', 'Sort', 'Colour', 'Stages'],
+        tabs: ['How it looks', 'Sort', 'Colour'],
       },
       {
         situation: 'a whiteboard, whose one group, Colour, has no tab bar',
