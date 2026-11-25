@@ -28,7 +28,7 @@ import {
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { endedRun } from './endedRuns';
-import { withStagesSettled } from './stageLoss';
+import { onDashboard, withStagesSettled } from './stageLoss';
 
 /**
  * A change a window makes with a request of its own rather than a command ("Show a
@@ -116,10 +116,8 @@ function stagesTouchedBy(snapshot: WorkspaceSnapshot, change: Drawn): ReadonlySe
     case 'delete_panel':
     case 'set_panel_stages':
       return new Set(snapshot.filings.filter((filing) => filing.panelId === change.payload.panelId).map((filing) => filing.itemId));
-    case 'delete_dashboard': {
-      const going = new Set(snapshot.panels.filter((panel) => panel.dashboardId === change.payload.dashboardId).map((panel) => panel.id));
-      return new Set(snapshot.filings.filter((filing) => going.has(filing.panelId)).map((filing) => filing.itemId));
-    }
+    case 'delete_dashboard':
+      return new Set(onDashboard(snapshot, change.payload.dashboardId).itemIds);
     default:
       return null;
   }

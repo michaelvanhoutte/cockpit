@@ -13,7 +13,7 @@ import { dashboardScope, pickAll, shownOn } from '../selection';
 import { filtersUsingDashboard, joinedBy } from '../filters';
 import { useSendCommand, whyNotDone as whyNot } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
-import { lossesOf, stageLossLine } from '../stageLoss';
+import { lossesOf, onDashboard, stageLossLine } from '../stageLoss';
 import { useDashboardFilter, useFilterBarOpen, useFilteredDashboardIds } from '../dashboardFilter';
 import { usePanelsCollapsed } from '../panelsCollapsed';
 import { useScreenWidth } from '../panels/useScreenWidth';
@@ -1023,17 +1023,7 @@ function WhatItHolds({
   );
 }
 
-/**
- * What deleting takes with it, in the words a person would use.
- *
- * Panels are what a dashboard holds ("Panels on a dashboard, with
- * per-screen-size layouts", issue 33), so the count is the whole of the answer
- * and a dashboard with none says so rather than saying "0 panels".
- *
- * The count is never missing the way a workspace's item count can be. It comes
- * from the same snapshot the tabs are drawn from, so a tab on screen always has
- * its panels in hand and there is nothing to wait for.
- */
+/** The question deleting asks: what goes with it, then the stages its Items lose, where any do. */
 function deleteQuestion(
   name: string,
   panels: number,
@@ -1047,11 +1037,21 @@ function deleteQuestion(
 /** The line naming the Items whose stage goes with the Dashboard's Panels ("One flow per Item", issue 1993), or null where none does. */
 function stagesLostWith(data: ReturnType<typeof useSnapshot>['data'], dashboardId: string): string | null {
   if (!data) return null;
-  const going = data.panels.filter((panel) => panel.dashboardId === dashboardId).map((panel) => panel.id);
-  const filedThere = [...new Set(data.filings.filter((filing) => going.includes(filing.panelId)).map((filing) => filing.itemId))];
-  return stageLossLine(lossesOf(data, filedThere, { kind: 'panel-gone', panelIds: going }), { kind: 'panel-gone' });
+  const { panelIds, itemIds } = onDashboard(data, dashboardId);
+  return stageLossLine(lossesOf(data, itemIds, { kind: 'panel-gone', panelIds }), { kind: 'panel-gone' });
 }
 
+/**
+ * What deleting takes with it, in the words a person would use.
+ *
+ * Panels are what a dashboard holds ("Panels on a dashboard, with
+ * per-screen-size layouts", issue 33), so the count is the whole of the answer
+ * and a dashboard with none says so rather than saying "0 panels".
+ *
+ * The count is never missing the way a workspace's item count can be. It comes
+ * from the same snapshot the tabs are drawn from, so a tab on screen always has
+ * its panels in hand and there is nothing to wait for.
+ */
 function withFilters(
   name: string,
   panels: number,

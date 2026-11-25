@@ -55,6 +55,13 @@ export function selectionLosses(held: Held | undefined, chosen: readonly { id: s
   });
 }
 
+/** The Panels of a Dashboard, and the Items filed on them: what its deletion takes the stage from, drawn and asked about alike. */
+export function onDashboard(held: Pick<Held, 'filings' | 'panels'>, dashboardId: string): { panelIds: string[]; itemIds: string[] } {
+  const panelIds = held.panels.filter((panel) => panel.dashboardId === dashboardId).map((panel) => panel.id);
+  const itemIds = [...new Set(held.filings.filter((filing) => panelIds.includes(filing.panelId)).map((filing) => filing.itemId))];
+  return { panelIds, itemIds };
+}
+
 /** The list a Panel follows once these stages are saved on it: none, the one a list of its own is written over, or the one another Panel names. */
 export function stageListAfterSaving(stages: PanelStages, panels: readonly { id: string; stageListId?: string | null | undefined }[]): string | null {
   if (stages.use === 'own') return stages.listId;
