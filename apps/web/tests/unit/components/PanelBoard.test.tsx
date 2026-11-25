@@ -2330,6 +2330,7 @@ describe('Panels', () => {
       expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual([
         'Created',
         'Due date',
+        'Category',
       ]);
       await user.keyboard('{Escape}');
 
@@ -2346,12 +2347,30 @@ describe('Panels', () => {
       ]);
     });
 
+    it('offers Category once, starts it on Ascending, and says it runs A to Z', async () => {
+      const { user, mutate } = showBoard();
+
+      await openSettings(user, 'Project Falcon', 'Sort');
+      await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
+      await addCriterion(user, 'Category');
+
+      const category = screen.getByRole('radiogroup', { name: 'Category direction' });
+      expect(within(category).getByRole('radio', { name: 'Ascending' })).toBeChecked();
+      expect(within(category).getByText('Descending').closest('label')).toHaveAttribute('title', 'Z to A');
+      await user.click(screen.getByRole('button', { name: '+ Then by…' }));
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).not.toContain('Category');
+      await user.keyboard('{Escape}');
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(sentSort(mutate)).toEqual([{ field: 'category', direction: 'asc' }]);
+    });
+
     it('stops offering to add once every field has a row', async () => {
       const { user } = showBoard();
 
       await openSettings(user, 'Project Falcon', 'Sort');
       await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
-      for (const field of ['Title', 'Priority', 'Created', 'Due date']) await addCriterion(user, field);
+      for (const field of ['Title', 'Priority', 'Created', 'Due date', 'Category']) await addCriterion(user, field);
 
       expect(screen.queryByRole('button', { name: '+ Then by…' })).toBeNull();
     });

@@ -482,13 +482,13 @@ export function panelFilterAsStored(
  * What a Panel of items can be sorted by ("Sort a panel of items by the fields
  * you choose", issue 526), in the order Panel settings' Sort tab offers them.
  */
-export const SORT_FIELDS = ['title', 'priority', 'createdAt', 'dueDate'] as const;
+export const SORT_FIELDS = ['title', 'priority', 'createdAt', 'dueDate', 'category'] as const;
 export const sortFieldSchema = z.enum(SORT_FIELDS);
 export type SortField = z.infer<typeof sortFieldSchema>;
 
 /**
- * Which way one criterion runs. Ascending is A→Z, Low→High, oldest first,
- * soonest first; an Item with no value goes last
+ * Which way one criterion runs. Ascending is A→Z (Title, Category), Low→High,
+ * oldest first, soonest first; an Item with no value goes last
  * either way (`packages/shared/src/domain/sorting.ts`).
  */
 export const SORT_DIRECTIONS = ['asc', 'desc'] as const;
