@@ -67,6 +67,7 @@ function MoveToPicker({
   busy = false,
   returnFocusTo,
   alreadyOn,
+  cannotTake,
   onAddPanel,
   filteredDashboardIds,
 }: {
@@ -90,6 +91,11 @@ function MoveToPicker({
    * Absent for a selection of several, which can mix the two, so all is offered.
    */
   alreadyOn?: readonly string[];
+  /**
+   * The panels adding is not offered on, since they follow another stage list than the Item does and an Item is on one
+   * board with stages only ("One flow per Item", issue 1994). Left out of *Also show on…* alone: a move leaves them.
+   */
+  cannotTake?: readonly string[];
   /**
    * What is being moved, so the question says what it is about: one row's
    * title, or how many were picked out of the list ("Select several items, and
@@ -205,7 +211,7 @@ function MoveToPicker({
   // come to disagree - and so the three call sites that hand this its panels
   // cannot each forget separately.
   const takesItems = panels.filter(panelTakesItems);
-  const pointless = new Set(alreadyOn ?? []);
+  const pointless = new Set([...(alreadyOn ?? []), ...(adding ? (cannotTake ?? []) : [])]);
   const offerable = takesItems.filter((panel) => !pointless.has(panel.id));
   const needle = query.trim().toLowerCase();
   const matches = (text: string) => needle === '' || text.toLowerCase().includes(needle);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listHoldingStage, offeredListIdsOf, oneFlowClears, panelsAnAutomaticFilingKeeps, secondListRefusal, stageLosses, stageRefusal, type FlowPanel, type OneFlowFacts, type StageChange } from '../../../src/domain/one-flow.js';
+import { addGreyedReason, filingsOffTheListOf, listHoldingStage, panelsAddWouldRefuse, panelsOfOtherLists, takesOffQuestion, offeredListIdsOf, oneFlowClears, panelsAnAutomaticFilingKeeps, secondListRefusal, stageLosses, stageRefusal, type FlowPanel, type OneFlowFacts, type StageChange } from '../../../src/domain/one-flow.js';
 
 const facts = (over: Partial<OneFlowFacts>): OneFlowFacts => ({ stageId: 'beslist', stageListId: 'quiz-list', parents: [], offeredListIds: ['quiz-list'], ...over });
 
@@ -152,6 +152,56 @@ describe('Panels', () => {
         change: { kind: 'inside', parent: 'Natuur' },
       });
       expect(answer.map((loss) => loss.label)).toEqual(['Plan', 'Offsite']);
+    });
+  });
+  describe('Add is not offered, and a save asks first, where an Item would be on two lists ("One flow per Item", issue 1994)', () => {
+    const quiz: FlowPanel = { id: 'quiz', name: 'Quiz', kind: 'items', stageListId: 'quiz-list' };
+    const twin: FlowPanel = { id: 'twin', name: 'Twin', kind: 'items', stageListId: 'quiz-list' };
+    const tasks: FlowPanel = { id: 'tasks', name: 'Tasks', kind: 'items', stageListId: 'tasks-list' };
+    const plain: FlowPanel = { id: 'plain', name: 'Plain', kind: 'items', stageListId: null };
+    const filter: FlowPanel = { id: 'filter', name: 'Filter', kind: 'filter', stageListId: 'tasks-list' };
+
+    it.each([
+      { situation: 'another list', held: [quiz], target: tasks, says: "Offsite follows Quiz's stages, and an Item can be on one board with stages only." },
+      { situation: 'a Panel sharing its list', held: [quiz], target: twin, says: null },
+      { situation: 'a Panel without stages', held: [quiz], target: plain, says: null },
+      { situation: 'a Filter, which is no flow', held: [quiz], target: filter, says: null },
+      { situation: 'an Item on no staged Panel', held: [plain], target: tasks, says: null },
+    ])('says why Add is greyed onto $situation, or nothing', ({ held, target, says }) => {
+      expect(addGreyedReason('Offsite', held, target)).toBe(says);
+    });
+
+    it('names the Panels of other lists a move leaves, and the Panels adding would be refused on', () => {
+      expect(panelsOfOtherLists([quiz, plain, tasks], twin).map((one) => one.id)).toEqual(['tasks']);
+      expect(panelsAddWouldRefuse([quiz], [twin, tasks, plain, filter])).toEqual(['tasks']);
+      expect(panelsAddWouldRefuse([plain], [tasks])).toEqual([]);
+    });
+
+    const items = [
+      { id: 'a', title: 'Offsite' },
+      { id: 'b', title: 'Plan' },
+    ];
+
+    it('finds the filings a Panel taking another list would leave on two lists, and none where it takes none', () => {
+      const filings = [
+        { itemId: 'a', panelId: 'twin' },
+        { itemId: 'a', panelId: 'tasks' },
+        { itemId: 'b', panelId: 'twin' },
+        { itemId: 'b', panelId: 'plain' },
+      ];
+      const input = { panelId: 'twin', filings, panels: [twin, tasks, plain], items };
+
+      expect(filingsOffTheListOf({ ...input, stageListId: 'tasks-list' })).toEqual([]);
+      expect(filingsOffTheListOf({ ...input, stageListId: 'quiz-list' }).map((one) => [one.itemId, one.panelId])).toEqual([['a', 'tasks']]);
+      expect(filingsOffTheListOf({ ...input, stageListId: null })).toEqual([]);
+    });
+
+    it('asks, naming the count and the other Panel', () => {
+      const off = (itemId: string, label: string, panelName: string) => ({ itemId, label, panelId: panelName, panelName });
+      expect(takesOffQuestion([])).toBeNull();
+      expect(takesOffQuestion([off('a', 'Offsite', 'Psycholoog')])).toBe("Offsite here also follows Psycholoog's stages. Take it off Psycholoog?");
+      expect(takesOffQuestion(['a', 'b', 'c', 'd'].map((id) => off(id, id, 'Psycholoog')))).toBe("4 Items here also follow Psycholoog's stages. Take them off Psycholoog?");
+      expect(takesOffQuestion([off('a', 'A', 'Psycholoog'), off('b', 'B', 'Quiz')])).toBe('2 Items here also follow the stages of Psycholoog and Quiz. Take them off Psycholoog and Quiz?');
     });
   });
 });

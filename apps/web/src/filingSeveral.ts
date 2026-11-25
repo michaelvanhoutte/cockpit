@@ -1,4 +1,5 @@
 import { childIdsOf, itemLabel, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item, type StageLoss } from '@cockpit/shared';
+import { CommandRefused } from './api/client';
 import { refusalFrom, type CommandArgs } from './api/queries';
 import { putCardsBackAfter } from './whiteboardQuestion';
 import {
@@ -12,7 +13,7 @@ import {
 } from './filing';
 import { browserStore } from './lastVisited';
 import { askAboutStages } from './stageQuestion';
-import { lossesOf, putStagesBack, stageLossLine } from './stageLoss';
+import { addGreyedFor, lossesOf, otherListPanelIds, putStagesBack, stageLossLine } from './stageLoss';
 import { putSeveralBack, putSeveralBackInParents, takeOffAgain, type LeftParent, type Putting, type WasOn } from './puttingBack';
 import { rememberRecentPanel } from './recentPanels';
 import { dashboardOfScope, updateSelection } from './selection';
@@ -149,12 +150,17 @@ export async function fileOnto(
     // A move leaves the Panels of the Dashboard the rows were picked on, which is
     // not the one on screen when the drag switched Dashboard on the way.
     const pickedOn = (landing?.scope ? dashboardOfScope(landing.scope) : null) ?? d.openDashboardId;
+    // An add onto another list's Panel is no answer: said, with nothing sent ("One flow per Item", issue 1994).
+    if (landing?.alsoShow && target) {
+      const why = addGreyedFor(drawn, chosen, target);
+      if (why) throw new CommandRefused(422, why);
+    }
     const how = new Map<string, HowToFileSelected>(
       chosen.map((item) => [
         item.id,
         landing?.alsoShow || reordering
           ? { how: 'add' }
-          : howToFileSelected(drawn.filings, drawn.panels, pickedOn, target, item.id),
+          : howToFileSelected(drawn.filings, drawn.panels, pickedOn, target, item.id, otherListPanelIds(drawn, item.id, target)),
       ]),
     );
     // A move that takes an Item off the last Panel of its stage list clears the stage, said before anything is sent.

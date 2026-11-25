@@ -80,7 +80,8 @@ import {
 import { askToShow } from '../showItem';
 import { useUndo } from '../undo';
 import { afterAsking } from '../stageQuestion';
-import { andTheirStages, lossesOf, selectionLosses, stageLossLine } from '../stageLoss';
+import type { AlsoChanged, AndThen } from '../filingSeveral';
+import { addGreyedFor, andTheirStages, cannotAddOn, leavingWithOtherLists, lossesOf, otherListPanelIds, selectionLosses, stageLossLine } from '../stageLoss';
 import { putCardsBackAfter } from '../whiteboardQuestion';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
@@ -494,7 +495,11 @@ export function ItemList({
 
   /** The stages a move of `item` onto `panelId` (null: the Inbox) takes off, from the Panel it leaves or, naming none, every one it is on. */
   const movingLoses = (item: Item, panelId: string | null, leaving?: string) =>
-    lossesOf(data, [item.id], { kind: 'filing', leaves: leaving ? [leaving] : 'every', arrives: panelId === null ? [] : [panelId] });
+    lossesOf(data, [item.id], {
+      kind: 'filing',
+      leaves: leavingWithOtherLists(data, item.id, panelId, leaving ? [leaving] : undefined) ?? 'every',
+      arrives: panelId === null ? [] : [panelId],
+    });
   /** Files an item as `moveNow` does, first asking where that takes its stage off the last Panel of its list ("One flow per Item", issue 1993). */
   const move: typeof moveNow = (item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf) =>
     afterAsking(stageLossLine(movingLoses(item, panelId, leaving), { kind: 'leaves' }), () =>
@@ -583,7 +588,13 @@ export function ItemList({
         itemId: item.id,
         panelId,
         order,
-        ...(panelId === null ? {} : outOf.length > 0 ? { fromPanelIds: [leaving ?? panelId], fromParentIds: leftInside } : leaving ? { fromPanelIds: [leaving] } : {}),
+        ...(panelId === null
+          ? {}
+          : outOf.length > 0
+            ? { fromPanelIds: leavingWithOtherLists(data, item.id, panelId, [leaving ?? panelId])!, fromParentIds: leftInside }
+            : leaving
+              ? { fromPanelIds: leavingWithOtherLists(data, item.id, panelId, [leaving])! }
+              : {}),
       },
     });
     // To the Inbox is out of every Item holding it as well, which the move does
@@ -853,6 +864,12 @@ export function ItemList({
    * whose inverse is simply taking it off again, since nothing else changed.
    */
   const add = (item: Item, panelId: string, atAmongDrawn: number) => {
+    // Another list's Panel is no place to add it: said, with nothing sent, and a question about it stays open ("One flow per Item", issue 1994).
+    const notHere = addGreyedFor(data, [item], panelId);
+    if (notHere) {
+      setFailure({ itemId: item.id, why: notHere });
+      return;
+    }
     // Adding it where it already is changes nothing — and the undo would take
     // it off a panel it was legitimately on, which is worse than doing nothing.
     if ([...(data?.filings ?? []), ...beyond.filings].some((f) => f.itemId === item.id && f.panelId === panelId)) {
@@ -990,6 +1007,8 @@ export function ItemList({
     scope: string;
     /** That the drag switched Dashboard on the way, so the selection ends with the answer. */
     across: boolean;
+    /** A card let go on a board's column, which takes the column's stage once moved (`andThen`) and is asked as one Item. */
+    board?: { andThen?: AndThen; also?: AlsoChanged };
   } | null>(null);
   /** The element holding every row of the list, which in columns is the one the columns are measured on and the rows are found under. */
   const rows = useRef<HTMLElement | null>(null);
@@ -1128,16 +1147,28 @@ export function ItemList({
     void filingSeveral.dropOnto(chosen, panelId, { at, scope: carrying.scope }).finally(leave);
   };
 
+  /**
+   * What a board's column takes a drop with: filed as the list files it, except where an Item is on Panels of another stage
+   * list than this Panel's, which asks the move-or-add question with *Add* greyed ("One flow per Item", issue 1994).
+   */
+  const dropOntoBoard: typeof filingSeveral.dropOnto = (chosen, target, landing) => {
+    if (!target || !landing || landing.alsoShow || !addGreyedFor(data, chosen, target)) return filingSeveral.dropOnto(chosen, target, landing);
+    setFailure(null);
+    setAskingSeveral({ items: [...chosen], at: landing.at, scope: landing.scope ?? scope, across: false, board: { ...(landing.andThen ? { andThen: landing.andThen } : {}), ...(landing.also ? { also: landing.also } : {}) } });
+    return Promise.resolve(false);
+  };
+
   /** The end of a selection that crossed to this Dashboard, once its question is answered or dismissed. */
   const leaveAfterAsking = (asked: { scope: string; across: boolean }) => {
     if (asked.across) endSelection(asked.scope);
   };
 
   /** What of a question's rows is still picked and open when it is answered, not when it was asked. */
-  const stillPickedOf = (asked: { items: Item[]; scope: string }) => {
-    const stillPicked = pickedNow(asked.scope);
+  const stillPickedOf = (asked: { items: Item[]; scope: string; board?: object }) => {
+    // A card let go on a column was carried by hand, not picked: it is asked about as it was dropped.
+    const stillPicked = asked.board ? null : pickedNow(asked.scope);
     const open = new Set((data?.items ?? []).filter(stillOpen).map((item) => item.id));
-    return asked.items.filter((item) => stillPicked.has(item.id) && open.has(item.id));
+    return asked.items.filter((item) => (!stillPicked || stillPicked.has(item.id)) && open.has(item.id));
   };
 
   /** A child let go among this list's rows, out of the parent it was picked up in (issue 1859): `droppedOutOf`. */
@@ -1493,7 +1524,7 @@ export function ItemList({
 
       {arranged ? (
         arranged((item) => rowFor(item), {
-          dropOnto: filingSeveral.dropOnto,
+          dropOnto: dropOntoBoard,
           nesting,
           list: holdRows,
           scope,
@@ -1776,31 +1807,36 @@ export function ItemList({
           <Suspense fallback={null}>
             <MoveOrAddQuestion
               open
-              several={askingSeveral.items.length}
+              // A card let go on a column is one Item asked as one, and the column's stage replaces the stage it leaves.
+              {...(askingSeveral.board && askingSeveral.items.length === 1 ? {} : { several: askingSeveral.items.length })}
+              addBlocked={addGreyedFor(data, stillPickedOf(askingSeveral), panelId)}
               // A selection that crossed leaves the Panels of the Dashboard it was
               // picked on, which is not the one on screen.
               leaves={
                 askingSeveral.across
                   ? data?.dashboards.find((d) => d.id === dashboardOfScope(askingSeveral.scope))?.name
-                  : undefined
+                  : askingSeveral.board && askingSeveral.items.length === 1
+                    ? otherListPanelIds(data, askingSeveral.items[0]!.id, panelId).map(nameOf).join(', ') || undefined
+                    : undefined
               }
-              itemTitle=""
+              itemTitle={askingSeveral.items.length === 1 ? itemLabel(askingSeveral.items[0]!) : ''}
               panelName={nameOf(panelId)}
-              loses={stageLossLine(
-                selectionLosses(data, stillPickedOf(askingSeveral), panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId),
-                { kind: 'leaves' },
-              )}
+              loses={
+                askingSeveral.board
+                  ? null
+                  : stageLossLine(selectionLosses(data, stillPickedOf(askingSeveral), panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId), { kind: 'leaves' })
+              }
               // Closed on the press: the filing says why it stopped in its own
               // line above the rows that are still picked.
               onMove={() => {
                 void filingSeveral
                   .dropOnto(stillPickedOf(askingSeveral), panelId, {
                     ...askingSeveral,
+                    ...askingSeveral.board,
                     // The line the question showed; the filing asks again if its own differs.
-                    confirmed: stageLossLine(
-                      selectionLosses(data, stillPickedOf(askingSeveral), panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId),
-                      { kind: 'leaves' },
-                    ),
+                    confirmed: askingSeveral.board
+                      ? null
+                      : stageLossLine(selectionLosses(data, stillPickedOf(askingSeveral), panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId), { kind: 'leaves' }),
                   })
                   .finally(() => leaveAfterAsking(askingSeveral));
                 setAskingSeveral(null);
@@ -1828,6 +1864,7 @@ export function ItemList({
               itemTitle={itemLabel(asking.item)}
               panelName={nameOf(panelId)}
               loses={stageLossLine(movingLoses(asking.item, panelId, asking.from ?? undefined), { kind: 'leaves' })}
+              addBlocked={addGreyedFor(data, [asking.item], panelId)}
               // Closed by the press, like the picker: the filing is drawn at once, and
               // a refusal is said above the rows once it is back.
               onMove={() => moveNow(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [])}
@@ -1838,8 +1875,10 @@ export function ItemList({
                     return parent ? { leaves: itemLabel(parent) } : {};
                   })()
                 : asking.from
-                  ? { leaves: nameOf(asking.from) }
-                  : {})}
+                  ? { leaves: (leavingWithOtherLists(data, asking.item.id, panelId, [asking.from]) ?? [asking.from]).map(nameOf).join(', ') }
+                  : otherListPanelIds(data, asking.item.id, panelId).length > 0
+                    ? { leaves: otherListPanelIds(data, asking.item.id, panelId).map(nameOf).join(', ') }
+                    : {})}
               onAdd={() => add(asking.item, panelId, asking.at)}
               onCancel={() => {
                 // Reset as well as close, for the reason the picker below does: a
@@ -1890,6 +1929,7 @@ export function ItemList({
           refusal={refusalFor(adding)}
           returnFocusTo={openedFrom.current}
           alreadyOn={whereItIs(adding).map((at) => at.panelId)}
+          cannotTake={cannotAddOn(data, adding.id)}
         />
       )}
 

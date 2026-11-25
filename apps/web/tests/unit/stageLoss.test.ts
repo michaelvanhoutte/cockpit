@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { StageLoss, WorkspaceSnapshot } from '@cockpit/shared';
-import { andTheirStages, lossesOf, putStagesBack, selectionLosses, stageLossLine, stageListAfterSaving, withStagesSettled } from '../../src/stageLoss';
+import { addGreyedFor, andTheirStages, cannotAddOn, leavingWithOtherLists, lossesOf, putStagesBack, selectionLosses, stageLossLine, stageListAfterSaving, withStagesSettled } from '../../src/stageLoss';
 import { afterAsking, answerAboutStages, askAboutStages, forgetStageQuestion } from '../../src/stageQuestion';
 
 /**
@@ -226,6 +226,47 @@ describe('Panels', () => {
 
       expect(await first).toBe(false);
       expect(await second).toBe(true);
+    });
+  });
+
+  describe('Add is greyed for an Item dropped on a Panel of another stage list ("One flow per Item", issue 1994)', () => {
+    const item = (id: string, title: string) => ({ id, title });
+    const held = {
+      items: [item('offsite', 'Offsite'), item('plan', 'Plan')] as never,
+      filings: [
+        { itemId: 'offsite', panelId: 'quiz' },
+        { itemId: 'plan', panelId: 'tasks' },
+      ] as never,
+      panels: [
+        { id: 'quiz', name: 'Quiz', kind: 'items', stageListId: 'quiz-list' },
+        { id: 'tasks', name: 'Tasks', kind: 'items', stageListId: 'tasks-list' },
+        { id: 'twin', name: 'Twin', kind: 'items', stageListId: 'quiz-list' },
+        { id: 'plain', name: 'Plain', kind: 'items', stageListId: null },
+      ] as never,
+    };
+
+    it.each([
+      { onto: 'tasks', says: "Offsite follows Quiz's stages, and an Item can be on one board with stages only." },
+      { onto: 'twin', says: null },
+      { onto: 'plain', says: null },
+      { onto: 'quiz', says: null },
+    ])('Offsite dropped on $onto', ({ onto, says }) => {
+      expect(addGreyedFor(held, [item('offsite', 'Offsite')], onto)).toBe(says);
+    });
+
+    it('names the first Item of a selection it applies to', () => {
+      expect(addGreyedFor(held, [item('plan', 'Plan'), item('offsite', 'Offsite')], 'twin')).toBe("Plan follows Tasks's stages, and an Item can be on one board with stages only.");
+    });
+
+    it('adds every Panel of another list to what a move leaves, and nothing where no Panel to leave was named', () => {
+      expect(leavingWithOtherLists(held, 'offsite', 'tasks', ['plain'])).toEqual(['plain', 'quiz']);
+      expect(leavingWithOtherLists(held, 'offsite', 'tasks', undefined)).toBeUndefined();
+      expect(leavingWithOtherLists(held, 'offsite', 'twin', ['quiz'])).toEqual(['quiz']);
+    });
+
+    it('leaves out of Also show on… the Panels of the other list, and nothing for an Item on no staged Panel', () => {
+      expect(cannotAddOn(held, 'offsite')).toEqual(['tasks']);
+      expect(cannotAddOn({ ...held, filings: [] }, 'offsite')).toEqual([]);
     });
   });
 

@@ -874,6 +874,57 @@ describe('Panels', () => {
       });
     });
 
+    describe('Save asks to take Items off the Panels of another list ("One flow per Item", issue 1994)', () => {
+      const lists = [
+        { id: 'tasks-list', stages: [{ id: 'doing', name: 'Doing', deleted: false }], endings: [] },
+        { id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }], endings: [] },
+        { id: 'psy-list', stages: [{ id: 'intake', name: 'Intake', deleted: false }], endings: [] },
+      ];
+      const tasks = { ...aPanel('tasks', 'Tasks'), stageListId: 'tasks-list' } as Panel;
+      const quiz = { ...aPanel('quiz', 'Quiz'), stageListId: 'quiz-list' } as Panel;
+      const psy = { ...aPanel('psy', 'Psycholoog'), stageListId: 'psy-list' } as Panel;
+      const names = ['Offsite', 'Plan', 'Quiz night', 'Intake'].map((title, at) => anItem(`i${at}`, title));
+      const filings = names.flatMap((item, at) => [
+        { itemId: item.id, panelId: 'tasks', position: at },
+        { itemId: item.id, panelId: 'psy', position: at },
+      ]) as Filing[];
+
+      it('names the count and the other Panel, keeps the form open on Cancel, and sends the stages naming the filings on Continue', async () => {
+        forgetStageQuestion();
+        const { user, mutate } = showBoard({ panels: [tasks], panelsInWorkspace: [tasks, quiz, psy], items: names, filings, stageLists: lists });
+        render(<StageLossQuestion />);
+        const form = await openSettings(user, 'Tasks', 'Stages');
+        await user.click(within(form).getByRole('radio', { name: 'Same as' }));
+        await user.selectOptions(within(form).getByLabelText('Same stages as'), 'quiz');
+
+        await user.click(within(form).getByRole('button', { name: 'Save' }));
+        const question = await screen.findByRole('alertdialog');
+        expect(within(question).getByText("4 Items here also follow Psycholoog's stages. Take them off Psycholoog?")).toBeVisible();
+        await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+        expect(mutate).not.toHaveBeenCalled();
+        expect(screen.getByRole('dialog', { name: 'Panel settings' })).toBeVisible();
+
+        await user.click(within(form).getByRole('button', { name: 'Save' }));
+        await user.click(await screen.findByRole('button', { name: 'Continue' }));
+        const [sent] = mutate.mock.calls.map(([asked]) => asked);
+        expect(sent.name).toBe('set_panel_stages');
+        expect(sent.payload.takesOff).toEqual(names.map((item) => ({ itemId: item.id, panelId: 'psy' })));
+      });
+
+      it('asks nothing where the new list is the one the other Panel follows', async () => {
+        forgetStageQuestion();
+        const { user, mutate } = showBoard({ panels: [tasks], panelsInWorkspace: [tasks, quiz, psy], items: names, filings, stageLists: lists });
+        const form = await openSettings(user, 'Tasks', 'Stages');
+        await user.click(within(form).getByRole('radio', { name: 'Same as' }));
+        await user.selectOptions(within(form).getByLabelText('Same stages as'), 'psy');
+
+        await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(mutate.mock.calls.map(([asked]) => asked.payload.takesOff)).toEqual([undefined]);
+      });
+    });
+
     it('names the board when the panel going is a whiteboard', async () => {
       const { user } = showBoard({ panels: [aWhiteboard('plan', 'Plan')] });
 

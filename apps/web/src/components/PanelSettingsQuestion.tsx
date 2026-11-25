@@ -33,6 +33,8 @@ export interface PanelSettingsChanges {
   colour?: Swatch | null;
   /** Where *New section* goes in the description of an Item on it: `top`, or null for the bottom. */
   newSectionsAt?: 'top' | null;
+  /** The filings the stages save takes off other Panels, named so the store takes only those ("One flow per Item", issue 1994). Sent with the stages. */
+  takesOff?: { itemId: string; panelId: string }[];
 }
 
 /** The widths offered, each with the kind of title it suits. */
@@ -101,6 +103,7 @@ function PanelSettingsQuestion({
   panelsInWorkspace = [],
   stageLists = [],
   stageLossLine,
+  takesOffFor,
 }: {
   panel: Panel;
   open: boolean;
@@ -118,6 +121,11 @@ function PanelSettingsQuestion({
    * Asked here rather than after, so *Cancel* keeps the form open.
    */
   stageLossLine?: ((stages: PanelStages) => string | null) | undefined;
+  /**
+   * The filings these stages would leave an Item on two lists with, which Save asks to take off ("One flow per Item", issue 1994):
+   * the question in its own words, and the filings the save then names.
+   */
+  takesOffFor?: ((stages: PanelStages) => { question: string | null; filings: { itemId: string; panelId: string }[] }) | undefined;
 }) {
   // Every field, stages, sort and colour included, is compared with the Panel as
   // the form opened on it, not the Panel now, which the board keeps live: a
@@ -166,12 +174,14 @@ function PanelSettingsQuestion({
     const columns = split ? columnWidth : null;
     if (rows && columns !== opened.columns) changes.columns = columns;
     const stagesNow = stagesEdited ? stagesChange(stages, opened, panelsInWorkspace, stageLists) : undefined;
+    const taking = stagesNow ? takesOffFor?.(stagesNow) : undefined;
     if (stagesNow) changes.stages = stagesNow;
+    if (taking && taking.filings.length > 0) changes.takesOff = taking.filings;
     if (sortEdited) changes.sort = sortOfState(sort);
     if (colour !== colourOpened) changes.colour = colour;
     if (items && newSectionsAt !== newSectionsAtOpened) changes.newSectionsAt = newSectionsAt === 'top' ? 'top' : null;
     if (Object.keys(changes).length === 0) onCancel();
-    else afterAsking((stagesNow && stageLossLine?.(stagesNow)) || null, () => onSave(changes));
+    else afterAsking([taking?.question, stagesNow && stageLossLine?.(stagesNow)].filter(Boolean).join(' ') || null, () => onSave(changes));
   };
 
   const tabId = (tab: TabKey) => `${ids}-tab-${tab}`;

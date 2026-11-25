@@ -15,6 +15,7 @@ import {
 import { useWorkspaces } from '../api/useWorkspaces';
 import { weekdayDayLabel } from '../dateFormat';
 import { FileOnLine } from './FileOnLine';
+import { useFilingConflict } from '../filingConflict';
 import { LIT_BUTTON, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
 
 /**
@@ -104,7 +105,9 @@ export function RecurringFormBody({
         : draft.description.trim().length > DESCRIPTION_LIMIT
           ? `A description is at most ${DESCRIPTION_LIMIT.toLocaleString()} characters.`
           : null;
-  const canSave = draft.title.trim().length > 0 && DAY.test(draft.nextOn) && tooLong === null;
+  // Panels of two stage lists would be refused: Save waits, and the line says why ("One flow per Item", issue 1994).
+  const filingConflict = useFilingConflict(filed);
+  const canSave = draft.title.trim().length > 0 && DAY.test(draft.nextOn) && tooLong === null && filingConflict === null;
 
   return (
     <>

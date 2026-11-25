@@ -1,6 +1,7 @@
 import { Suspense, lazy, useState } from 'react';
 import type { MostUsedPanel, Workspace } from '@cockpit/shared';
 import type { FileOnOption } from '../fileOn';
+import { useFilingConflict } from '../filingConflict';
 
 /** The search is a separate file, fetched on first focus (issue 1101). */
 const FileOnSearch = lazy(() => import('./FileOnSearch'));
@@ -66,6 +67,8 @@ export function FileOnLine({
   };
   const placeholder = filed.length === 0 ? 'Inbox — or find a Panel…' : 'Add another Panel…';
   const label = labelled ?? (inTheItemForm ? 'On panels' : 'File on');
+  // Two chosen Panels that follow different stage lists cannot both be had: said under the line, and held against Keep or Save by the form.
+  const conflict = useFilingConflict(filed);
   return (
     <div
       className={
@@ -143,6 +146,11 @@ export function FileOnLine({
             />
           )}
         </div>
+        {conflict && (
+          <p role="alert" className="text-sm text-over-ink">
+            {conflict}
+          </p>
+        )}
         {offered.length > 0 && (
           <div role="group" aria-label="Most used Panels" className="grid grid-cols-3 gap-1.5">
             {offered.map((panel) => {

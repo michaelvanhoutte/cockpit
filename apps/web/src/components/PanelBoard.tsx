@@ -70,6 +70,7 @@ import type { TabRect } from '../panels/dashboardDrop';
 import { DeleteQuestion } from './DeleteQuestion';
 import { lossesOf, stageListAfterSaving, stageLossLine } from '../stageLoss';
 import type { PanelSettingsChanges } from './PanelSettingsQuestion';
+import { filingsOffTheListOf, takesOffQuestion } from '@cockpit/shared';
 import type { StageList } from '@cockpit/shared/stages';
 import { anchored } from '../panels/anchoring';
 import {
@@ -1262,9 +1263,9 @@ export function PanelBoard({
    * one form for how a Panel looks, sorts, colours and stages", issue 1927).
    * Each is a change of its own, so one refused is named while the others land.
    */
-  const saveSettings = (panelId: string, { stages, sort, colour, ...changes }: PanelSettingsChanges) => {
+  const saveSettings = (panelId: string, { stages, takesOff, sort, colour, ...changes }: PanelSettingsChanges) => {
     // Its stages are a change of their own ("Board view: a Panel has no stages of its own", issue 1894).
-    if (stages) sendAhead({ name: 'set_panel_stages', payload: { ...envelope(), panelId, stages } }, `The stages of “${nameOf(panelId)}” were not saved.`);
+    if (stages) sendAhead({ name: 'set_panel_stages', payload: { ...envelope(), panelId, stages, ...(takesOff ? { takesOff } : {}) } }, `The stages of “${nameOf(panelId)}” were not saved.`);
     if (Object.keys(changes).length > 0) {
       sendAhead(
         { name: 'set_panel_settings', payload: { ...envelope(), panelId, ...changes } },
@@ -1685,6 +1686,16 @@ export function PanelBoard({
               drawnWidth={settlingWidth}
               panelsInWorkspace={panelsInWorkspace}
               stageLists={stageLists}
+              takesOffFor={(stages) => {
+                const filings = filingsOffTheListOf({
+                  panelId: beingSet.id,
+                  stageListId: stageListAfterSaving(stages, panelsInWorkspace),
+                  filings: held.filings,
+                  panels: panelsInWorkspace,
+                  items: held.items,
+                });
+                return { question: takesOffQuestion(filings), filings: filings.map(({ itemId, panelId }) => ({ itemId, panelId })) };
+              }}
               stageLossLine={(stages) =>
                 stageLossLine(
                   lossesOf(held, filedItemIds(beingSet.id), { kind: 'panel-stages', panelId: beingSet.id, stageListId: stageListAfterSaving(stages, panelsInWorkspace) }),

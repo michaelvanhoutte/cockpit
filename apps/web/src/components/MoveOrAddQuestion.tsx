@@ -32,7 +32,10 @@ export function MoveOrAddQuestion({
   leaves,
   several,
   loses,
+  addBlocked,
 }: {
+  /** Why *Add* is not offered, said under it: the Panel dropped on follows another stage list than the Item does ("One flow per Item", issue 1994). */
+  addBlocked?: string | null | undefined;
   /** How many rows were let go together, where it is a selection: one answer for all of them (issue 1217). */
   several?: number;
   /** The stage the move clears, said in its line (*Offsite leaves Beslist on Quiz.*), where it clears one ("One flow per Item", issue 1993). */
@@ -67,7 +70,11 @@ export function MoveOrAddQuestion({
               : `Move “${itemTitle}” to ${panelName}, or add it there as well?`}
           </AlertDialog.Title>
           <p className="pt-2 text-sm text-ink-soft">
-            {several
+            {addBlocked
+              ? several
+                ? `Moving them takes each off its panels that follow other stages${leaves ? ` and off the other panels of ${leaves}` : ''}.`
+                : `Moving it takes it off ${leaves ?? 'its other panels'}.`
+              : several
               ? `Moving them takes each off the other panels of ${leaves ?? 'this dashboard'}; adding them leaves them where they are.`
               : leaves
                 ? `Moving it takes it off ${leaves}; adding it leaves it there.`
@@ -90,7 +97,8 @@ export function MoveOrAddQuestion({
             </AlertDialog.Cancel>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !!addBlocked}
+              aria-describedby={addBlocked ? 'add-blocked' : undefined}
               onClick={onAdd}
               className="shrink-0 rounded-md border border-accent px-3 py-1.5 text-sm font-medium text-accent-deep hover:bg-accent-tint disabled:opacity-50"
             >
@@ -105,6 +113,11 @@ export function MoveOrAddQuestion({
               {several ? 'Move them here' : 'Move it here'}
             </button>
           </div>
+          {addBlocked && (
+            <p id="add-blocked" className="pt-2 text-right text-sm text-ink-soft">
+              {addBlocked}
+            </p>
+          )}
         </AlertDialog.Content>
       </AlertDialog.Portal>
     </AlertDialog.Root>

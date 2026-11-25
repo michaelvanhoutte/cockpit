@@ -2821,6 +2821,60 @@ describe('Capture', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: /^Do not file on/ })).toBeNull());
     });
 
+    describe('says why a note cannot be filed on Panels of two stage lists, keeping it open to fix ("One flow per Item", issue 1994)', () => {
+      const staged = (listOfReading: string | null) => ({
+        ...WORK_SNAPSHOT,
+        panels: [
+          { ...aPanelOf('p-falcon', 'Falcon', 'd-today'), stageListId: 'quiz-list' },
+          { ...aPanelOf('p-reading', 'Reading list', 'd-later'), stageListId: listOfReading },
+        ],
+      });
+      async function fileOnBoth(user: Awaited<ReturnType<typeof thePage>>) {
+        await user.click(chip('Work'));
+        for (const name of ['Falcon', 'Reading list']) {
+          await user.click(screen.getByLabelText('Find a Panel to file on'));
+          const list = await screen.findByRole('list', { name: 'Panels to file on' }, { timeout: 5000 });
+          await user.click(await within(list).findByRole('button', { name: new RegExp(name) }, { timeout: 5000 }));
+        }
+      }
+
+      it('shows the reason under File on and keeps the note instead of sending it', async () => {
+        const user = await thePage();
+        held.snapshots = { 'ws-work': staged('tasks-list'), 'ws-home': HOME_SNAPSHOT };
+        await fileOnBoth(user);
+        await user.type(box(), 'Send the invoice');
+
+        await user.click(chip('Capture'));
+
+        const why = 'Falcon and Reading list follow different stages, and an Item can be on one board with stages only. Name one of them.';
+        expect(await screen.findAllByText(why)).not.toHaveLength(0);
+        expect(capturedCalls()).toEqual([]);
+        expect(box()).toHaveValue('Send the invoice');
+      });
+
+      it('sends it where the two Panels follow one list', async () => {
+        const user = await thePage();
+        held.snapshots = { 'ws-work': staged('quiz-list'), 'ws-home': HOME_SNAPSHOT };
+        await fileOnBoth(user);
+        await user.type(box(), 'Send the invoice');
+
+        await user.click(chip('Capture'));
+
+        expect((await captured()).payload.panelIds).toEqual(['p-falcon', 'p-reading']);
+      });
+
+      it('sends it where one Panel has no stages', async () => {
+        const user = await thePage();
+        held.snapshots = { 'ws-work': staged(null), 'ws-home': HOME_SNAPSHOT };
+        await fileOnBoth(user);
+        await user.type(box(), 'Send the invoice');
+
+        await user.click(chip('Capture'));
+
+        expect((await captured()).payload.panelIds).toEqual(['p-falcon', 'p-reading']);
+      });
+    });
+
     it('takes a Panel off the capture with its ✕, and drops the Panels of a Workspace left for another', async () => {
       const user = await thePage();
       await user.click(chip('Work'));

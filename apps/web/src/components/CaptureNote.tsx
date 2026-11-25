@@ -11,6 +11,7 @@ import {
   additionsOf,
 } from '@cockpit/shared';
 import { FileOnLine, type FiledOn } from './FileOnLine';
+import { useFilingConflict } from '../filingConflict';
 import { announce, offerCapture, takeKeptCapture } from '../keptCapture';
 import { tabMemory } from '../updating';
 import { CommandRefused, uploadAttachment } from '../api/client';
@@ -714,6 +715,7 @@ export function CaptureNote({
   /** Capture was pressed and is waiting on words still being recorded or transcribed. */
   const waitingOnWords = useRef(false);
 
+  const filingConflict = useFilingConflict(filed);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     // Pressed mid-dictation: the recording ends and the press waits for its
@@ -752,6 +754,11 @@ export function CaptureNote({
      */
     if (!from) {
       setRefused(NO_WORKSPACE);
+      return;
+    }
+    // Panels of two stage lists would be refused: said now, with the note kept open to fix ("One flow per Item", issue 1994).
+    if (filingConflict) {
+      setRefused(filingConflict);
       return;
     }
 

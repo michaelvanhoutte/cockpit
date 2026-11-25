@@ -1793,6 +1793,169 @@ describe('Panels', () => {
     });
   });
 
+  describe('an Item dropped on a Panel of another stage list cannot be added there, and the question says why ("One flow per Item", issue 1994)', () => {
+    const STAGED = { ...BART, startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+    const REASON = "Reply to Bart follows Falcon's stages, and an Item can be on one board with stages only.";
+
+    /** Falcon follows Quiz's stages, Tasks another list, Twin Quiz's too and Anna none; the Item is in Beslist on Falcon. */
+    function onTwoLists() {
+      held.stageLists = [
+        { id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }] },
+        { id: 'tasks-list', stages: [{ id: 'doing', name: 'Doing', deleted: false }] },
+      ];
+      held.panels = [
+        { ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'quiz-list' } as Panel,
+        { ...aPanel('p-tasks', TODAY.id, 'Tasks'), stageListId: 'tasks-list' } as Panel,
+        { ...aPanel('p-twin', TODAY.id, 'Twin'), stageListId: 'quiz-list' } as Panel,
+        aPanel('p-anna', TODAY.id, 'Anna'),
+      ];
+      held.items = [STAGED];
+      held.filings = [{ panelId: 'p-falcon', itemId: STAGED.id, position: 0 }];
+    }
+    beforeEach(() => forgetStageQuestion());
+    afterEach(() => {
+      held.stageLists = [];
+      landItem();
+    });
+
+    it('greys Add out with the reason under it, and Move names the Panel it leaves', async () => {
+      onTwoLists();
+      held.mutate = vi.fn();
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+      liftItem(STAGED.id, 'p-falcon');
+
+      await dropOnto(STAGED.id);
+
+      const question = await screen.findByRole('alertdialog');
+      expect(within(question).getByRole('button', { name: 'Add it here as well' })).toBeDisabled();
+      expect(within(question).getByText(REASON)).toBeVisible();
+      expect(within(question).getByText('Moving it takes it off Falcon.')).toBeVisible();
+      await user.click(within(question).getByRole('button', { name: 'Move it here' }));
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-tasks', fromPanelIds: ['p-falcon'] }) }),
+      );
+    });
+
+    it('names every Panel of another list it is on, wherever it is, in the move', async () => {
+      onTwoLists();
+      held.panels = [...held.panels, aPanel('p-reading', TODAY.id, 'Reading')];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: STAGED.id, position: 0 },
+        { panelId: 'p-reading', itemId: STAGED.id, position: 0 },
+      ];
+      held.mutate = vi.fn();
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+      liftItem(STAGED.id, 'p-reading');
+
+      await dropOnto(STAGED.id);
+
+      const question = await screen.findByRole('alertdialog');
+      await user.click(within(question).getByRole('button', { name: 'Move it here' }));
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ panelId: 'p-tasks', fromPanelIds: ['p-reading', 'p-falcon'] }) }),
+      );
+    });
+
+    it.each([
+      { situation: 'a Panel sharing its list', panelId: 'p-twin' },
+      { situation: 'a Panel without stages', panelId: 'p-anna' },
+    ])('asks as before onto $situation, with Add offered', async ({ panelId }) => {
+      onTwoLists();
+      await showList({ items: [], openDashboardId: TODAY.id, panelId });
+      liftItem(STAGED.id, 'p-falcon');
+
+      await dropOnto(STAGED.id);
+
+      const question = await screen.findByRole('alertdialog');
+      expect(within(question).getByRole('button', { name: 'Add it here as well' })).toBeEnabled();
+      expect(within(question).queryByText(REASON)).toBeNull();
+    });
+
+    it('shows the reason and sends nothing with Ctrl held', async () => {
+      onTwoLists();
+      held.mutate = vi.fn();
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+      liftItem(STAGED.id, 'p-falcon');
+
+      await dropOnto(STAGED.id, 1, { ctrlKey: true });
+
+      expect(await screen.findByText(REASON)).toBeVisible();
+      expect(held.mutate).not.toHaveBeenCalled();
+    });
+
+    it('moves with Shift held, asking about the stage it leaves, and names the Panel it leaves', async () => {
+      onTwoLists();
+      held.mutate = vi.fn();
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+      liftItem(STAGED.id, 'p-falcon');
+
+      await dropOnto(STAGED.id, 1, { shiftKey: true });
+
+      expect(await screen.findByText('Reply to Bart leaves Beslist on Falcon.')).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ fromPanelIds: ['p-falcon'] }) }),
+      );
+    });
+
+    it('asks once for a dropped selection, Add greyed for all with the reason naming the Item, and Move names the Panel left', async () => {
+      onTwoLists();
+      const second = anItem('11111111-1111-7111-8111-0000000000c2', 'Chase the quote');
+      held.items = [STAGED, second];
+      held.filings = [STAGED, second].map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      held.mutate = vi.fn();
+      held.send = vi.fn((_args?: unknown) => Promise.resolve());
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+      const scope = dashboardScope(TODAY.id);
+      act(() => {
+        updateSelection(scope, () => ({ picked: new Set([STAGED.id, second.id]), reachingFrom: null }));
+        liftItem(STAGED.id, 'p-falcon', { ids: [STAGED.id, second.id], scope });
+      });
+
+      await dropOnto(STAGED.id);
+
+      const question = await screen.findByRole('alertdialog');
+      expect(within(question).getByRole('button', { name: 'Add them here as well' })).toBeDisabled();
+      expect(within(question).getByText(REASON)).toBeVisible();
+      await user.click(within(question).getByRole('button', { name: 'Move them here' }));
+      await waitFor(() => expect(held.send).toHaveBeenCalled());
+      expect(
+        (held.send.mock.calls as unknown as [{ name: string; payload: Record<string, unknown> }][]).map(([call]) => [call.name, call.payload.itemId, call.payload.fromPanelIds]),
+      ).toEqual([
+        ['move_item_to_panel', STAGED.id, ['p-falcon']],
+        ['move_item_to_panel', second.id, ['p-falcon']],
+      ]);
+      endSelection();
+    });
+
+    it('leaves Panels of another list out of Also show on…', async () => {
+      onTwoLists();
+      const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
+      const picker = await screen.findByRole('dialog');
+
+      expect(within(picker).queryByRole('button', { name: 'Tasks' })).toBeNull();
+      expect(within(picker).getByRole('button', { name: 'Twin' })).toBeVisible();
+      expect(within(picker).getByRole('button', { name: 'Anna' })).toBeVisible();
+    });
+
+    it('offers Move to… every Panel, and the move names the Panel of the other list', async () => {
+      onTwoLists();
+      held.mutate = vi.fn();
+      const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      const dialog = await openThePicker(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Tasks' }));
+      await user.click(await screen.findByRole('button', { name: 'Continue' }));
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-tasks', fromPanelIds: ['p-falcon'] }) }),
+      );
+    });
+  });
+
   describe('a change that would clear a stage says so first ("One flow per Item", issue 1993)', () => {
     const STAGED = { ...BART, startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
 
