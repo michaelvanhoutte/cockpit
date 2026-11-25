@@ -233,18 +233,6 @@ describe('Panels', () => {
       expect(await stageOf(child)).toEqual({ started: false, stage: null, completed: false });
     });
 
-    it('on a child whose parent is dismissed, which the board draws as a top-level Item', async () => {
-      const quiz = await aPanel(['Beslist']);
-      const child = await anItem('Quizantwoord', [quiz.panelId]);
-      const parent = await anItem('Categorie: Natuur', []);
-      expect((await send('add_children', { parentId: parent, childIds: [child] })).status).toBe(200);
-      expect((await send('set_dismissed', { itemId: parent, dismissed: true })).status).toBe(200);
-
-      expect((await send('set_started', { itemId: child, started: true, stageId: quiz.stageIds[0] })).status).toBe(200);
-
-      expect(await stageOf(child)).toEqual({ started: true, stage: quiz.stageIds[0], completed: false });
-    });
-
     it('from a list no Panel the Item is on offers', async () => {
       const quiz = await aPanel(['Beslist']);
       const other = await aPanel(['Open']);

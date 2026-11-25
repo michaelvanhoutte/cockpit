@@ -10,7 +10,7 @@ type Db = AccountDb | InATransaction;
  * The store's half of the one-flow rule ("One flow per Item: a child keeps a
  * stage it doesn't follow on the board", issue 1991): the answer itself is
  * `oneFlowClears` and `stageRefusal` in the shared package, and this reads the
- * facts they ask for - the live, unfinished Items an Item is inside (the parents the board draws it under), the lists its live Panels
+ * facts they ask for - the Items an Item is inside, the lists its live Panels
  * offer, the list holding its stage - from the account's own tables.
  */
 
@@ -20,7 +20,6 @@ function factsOf(db: Db, tenantId: string, workspaceId: string, itemId: string, 
     .all<{ title: string }>(
       sql`SELECT p.title FROM item_children c JOIN items p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id
            WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL
-             AND p.deleted_at IS NULL AND p.completed_at IS NULL
            ORDER BY c.created_at, c.parent_id`,
     )
     .map((row) => itemLabel(row));
