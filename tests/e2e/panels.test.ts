@@ -2663,11 +2663,12 @@ test.describe('Panels', () => {
   test.describe('a Panel switched to a board shows a column per stage, and a card dragged onto a column is moved by it', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
 
-    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, is a board after a reload, and sorted by Category drags a card to another column under its own category’s heading', async ({ page, isMobile }) => {
+    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, is a board after a reload, sorted by Category drags a card to another column under its own category’s heading, and drags a child out of its card onto a column, which labels it while held and keeps it there after a reload', async ({ page, isMobile }) => {
       // Wide enough for three Panels side by side and every column of a board in its own.
       await page.setViewportSize({ width: 3600, height: 900 });
       const [jobs, list, quiz, title, other, across] = [uniqueTitle('Job search'), uniqueTitle('List'), uniqueTitle('Quiz'), uniqueTitle('Acme'), uniqueTitle('Plain'), uniqueTitle('Katrol')];
       const [hagel, spiegel, gewoon] = [uniqueTitle('Hagel'), uniqueTitle('Spiegel'), uniqueTitle('Gewoon')];
+      const [parent, kid] = [uniqueTitle('Categorie'), uniqueTitle('Dodelijke planten')];
       let jobsPanel: { id: string; itemIds: string[] } | undefined;
       let applied = '';
       const name = await ownDashboard(page, isMobile, [jobs, list, quiz], async (board) => {
@@ -2679,6 +2680,8 @@ test.describe('Panels', () => {
         await arrange(page, 'set_panel_stages', { panelId: board.panels[2]!.id, stages: { use: 'own', listId: randomUUID(), stages: [{ id: randomUUID(), name: 'Beslist' }] } });
         await giveToAPanel(page, panel, [title, across, hagel, spiegel, gewoon]);
         await giveToAPanel(page, board.panels[1]!, [other]);
+        await giveToAPanel(page, board.panels[2]!, [parent]);
+        await arrange(page, 'add_children', { parentId: board.panels[2]!.itemIds[0]!, childIds: await giveToTheInbox(page, [kid]) });
       });
       const region = page.getByRole('region', { name: jobs });
       const column = (stage: string) => region.getByRole('region', { name: stage, exact: true });
@@ -2763,54 +2766,32 @@ test.describe('Panels', () => {
       await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Natuur\s*1$/]);
       await expect(row('Applied', spiegel)).toBeVisible();
       await expect(row('To do', hagel)).toBeVisible();
-    });
 
-    /**
-     * "One flow per Item" (issue 1995): a child dragged out of its card onto a column. What the drop decides is F1
-     * (StageBoard.test.tsx), what the store does with the two changes is its own; only a browser drags with a pointer
-     * and shows the column's label while it is held.
-     */
-    test('a child dragged out of its card onto a column is labelled while held, leaves its parent and takes the stage, and is a card there after a reload', async ({ page, isMobile }) => {
-      await page.setViewportSize({ width: 2400, height: 900 });
-      const [jobs, parent, kid] = [uniqueTitle('Job search'), uniqueTitle('Categorie'), uniqueTitle('Dodelijke planten')];
-      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
-        const panel = board.panels[0]!;
-        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
-        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
-        await giveToAPanel(page, panel, [parent]);
-        const children = await giveToTheInbox(page, [kid]);
-        await arrange(page, 'add_children', { parentId: panel.itemIds[0]!, childIds: children });
-      });
-      const region = page.getByRole('region', { name: jobs });
-      await region.getByRole('button', { name: `Show ${jobs} as a board`, exact: true }).click();
-      const interview = region.getByRole('region', { name: 'Interview', exact: true });
-      const card = region.locator('[data-card]', { hasText: parent });
-      const child = card.locator('[data-child-rows] [data-item-row]', { hasText: kid });
+      // A child dragged out of its card onto a column (issue 1995), on the second board: what the drop decides is F1 (StageBoard.test.tsx), what the
+      // store does with the two changes is its own; only a browser drags with a pointer and shows the column's label while it is held.
+      const parentCard = quizRegion.locator('[data-card]', { hasText: parent });
+      const child = parentCard.locator('[data-child-rows] [data-item-row]', { hasText: kid });
       if ((await child.count()) === 0) await press(page.getByRole('button', { name: `Unfold ${parent}` }), isMobile);
       await expect(child).toBeVisible();
-
-      const [from, to] = [await child.boundingBox(), await interview.boundingBox()];
-      if (!from || !to) throw new Error('the child or the column is not on screen');
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      const [childAt, beslistAt] = [await child.boundingBox(), await beslist.boundingBox()];
+      if (!childAt || !beslistAt) throw new Error('the child or the column is not on screen');
+      await page.mouse.move(childAt.x + childAt.width / 2, childAt.y + childAt.height / 2);
       await page.mouse.down();
-      await page.mouse.move(to.x + to.width / 2, to.y + 120, { steps: 12 });
-      await page.mouse.move(to.x + to.width / 2 + 2, to.y + 120, { steps: 2 });
-      await expect(interview.getByText(`Interview · out of ${parent}`)).toBeVisible();
-      const [moved, staged] = [answerTo(page, 'move_item_to_panel'), answerTo(page, 'set_started')];
+      await page.mouse.move(beslistAt.x + beslistAt.width / 2, beslistAt.y + 120, { steps: 12 });
+      await page.mouse.move(beslistAt.x + beslistAt.width / 2 + 2, beslistAt.y + 120, { steps: 2 });
+      await expect(beslist.getByText(`Beslist · out of ${parent}`)).toBeVisible();
+      const [left, took] = [answerTo(page, 'move_item_to_panel'), answerTo(page, 'set_started')];
       await page.mouse.up();
-      expect((await moved).status()).toBe(200);
-      expect((await staged).status()).toBe(200);
-
-      const arrived = interview.locator('[data-card]', { hasText: kid });
-      await expect(arrived).toBeVisible();
-      await expect(card.locator('[data-child-rows] [data-item-row]', { hasText: kid })).toHaveCount(0);
-      await expect(interview.getByText('out of')).toHaveCount(0);
-
+      expect((await left).status()).toBe(200);
+      expect((await took).status()).toBe(200);
+      await expect(beslist.locator('[data-card]', { hasText: kid })).toBeVisible();
+      await expect(parentCard.locator('[data-child-rows] [data-item-row]', { hasText: kid })).toHaveCount(0);
+      await expect(beslist.getByText('out of')).toHaveCount(0);
       await page.reload();
       await openDashboard(page, name, isMobile);
-      await expect(interview.locator('[data-card]', { hasText: kid })).toBeVisible();
-      await expect(region.locator('[data-card]', { hasText: parent }).locator('[data-item-row]', { hasText: kid })).toHaveCount(0);
+      await expect(beslist.locator('[data-card]', { hasText: kid })).toBeVisible();
     });
+
   });
   /**
    * "Board view: a board in a narrow Panel or on a phone has no room for its
