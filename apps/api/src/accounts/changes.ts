@@ -2926,9 +2926,10 @@ const ITEM_ENDING: Change = {
  *   "Migrations and rollback").
  * - **The windows it can be interrupted in:** before the change, the columns
  *   are present and unread; after its commit they are gone.
- * - **Rolled back after it has run:** the release before, pull request 1963,
- *   declares none of the five, so re-promoting it is safe; going back past it
- *   needs a restore.
+ * - **Rolled back after it has run:** every release from pull request 1963 on
+ *   declares none of the five, so re-promoting one is safe, and production ran
+ *   one before this change was promoted; a release older than 1963 selects
+ *   them, so going back past it needs a restore.
  * - **A backup restored from before it:** the restore replays the recorded
  *   changes, so the columns come back with its rows and this drop runs again
  *   the next time the account is opened.
