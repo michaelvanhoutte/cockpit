@@ -234,6 +234,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_ENDING,
     WHITEBOARD_DASHBOARD_COLUMNS_DROPPED,
     ITEM_CATEGORY,
+    ONE_FLOW_PER_ITEM,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -2968,6 +2969,141 @@ const ITEM_CATEGORY: Change = {
   name: '0129-item-category',
   statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `category` text' }],
 };
+
+/**
+ * Every live filing of a live Item on a live Panel of items with stages, on a
+ * live Dashboard: the filings the one-flow rule counts (`flowListOf`, shared).
+ * A filing on a deleted Panel or Dashboard, or of a deleted Item, is not one.
+ */
+const STAGED_FILINGS = `staged AS (
+  SELECT f.item_id, f.panel_id, p.stage_list_id AS list_id, f.created_at
+    FROM panel_items f
+    JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
+    JOIN panels p ON p.id = f.panel_id AND p.tenant_id = f.tenant_id
+    JOIN dashboards d ON d.id = p.dashboard_id AND d.tenant_id = p.tenant_id
+   WHERE i.deleted_at IS NULL AND p.deleted_at IS NULL AND d.deleted_at IS NULL
+     AND p.kind = 'items' AND p.stage_list_id IS NOT NULL)`;
+
+/** That the Item `i` is inside a live Item. */
+const isInside = (i: string) => `EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id
+   WHERE c.tenant_id = ${i}.tenant_id AND c.child_id = ${i}.id AND c.deleted_at IS NULL AND p.deleted_at IS NULL)`;
+
+/**
+ * The list of the Item `i`'s Workspace holding its stage, a deleted stage
+ * included (`listHoldingStage`, shared); null where none does. A list whose
+ * JSON this release cannot read holds no stage, as `stagesFrom` reads it,
+ * rather than failing the account's bring-up.
+ */
+const listOfStage = (i: string) => `(SELECT l.id FROM stage_lists l, json_each(CASE WHEN json_valid(l.stages) THEN l.stages ELSE '[]' END) st
+   WHERE l.tenant_id = ${i}.tenant_id AND l.workspace_id = ${i}.workspace_id
+     AND CASE WHEN st.type = 'object' THEN json_extract(st.value, '$.id') END = ${i}.stage_id
+   ORDER BY l.created_at, l.id LIMIT 1)`;
+
+/**
+ * The filings an Item on staged Panels of more than one list is taken off: the
+ * list it keeps is the one holding its stage, else the one of the Panel it was
+ * filed on first (`panelsFiledOn`, one-flow.ts, orders them so), and every
+ * other list's filings go. Panels without stages are no list and keep it.
+ */
+const SECOND_LIST_FILINGS = `WITH ${STAGED_FILINGS},
+  spread AS (SELECT item_id FROM staged GROUP BY item_id HAVING count(DISTINCT list_id) > 1),
+  kept AS (SELECT i.id AS item_id,
+                  coalesce((SELECT s.list_id FROM staged s WHERE s.item_id = i.id AND s.list_id = ${listOfStage('i')} LIMIT 1),
+                           (SELECT s.list_id FROM staged s WHERE s.item_id = i.id ORDER BY s.created_at, s.panel_id LIMIT 1)) AS list_id
+             FROM items i WHERE i.id IN (SELECT item_id FROM spread)),
+  off AS (SELECT s.panel_id, s.item_id FROM staged s JOIN kept k ON k.item_id = s.item_id WHERE s.list_id <> k.list_id)`;
+
+/** A live Item inside a live Item that holds a stage. `i` is the Item. */
+const childWithAStage = (i: string) => `${i}.stage_id IS NOT NULL AND ${i}.deleted_at IS NULL AND ${isInside(i)}`;
+
+/**
+ * A live top-level Item whose stage no Panel it is filed on offers: its list is
+ * none of its Workspace's, or none of the lists of its staged filings. Read
+ * before or after the second-list filings go, the answer is the same, since an
+ * Item keeps the list holding its stage wherever it is on that list.
+ */
+const strayStage = (i: string) => `${i}.stage_id IS NOT NULL AND ${i}.deleted_at IS NULL AND NOT ${isInside(i)}
+   AND NOT coalesce(${listOfStage(i)} IN (SELECT s.list_id FROM staged s WHERE s.item_id = ${i}.id), 0)`;
+
+/** A live Filter panel with stages, which a Filter does not take (issue 1991). */
+const FILTER_WITH_STAGES = `kind = 'filter' AND stage_list_id IS NOT NULL AND deleted_at IS NULL`;
+
+/**
+ * Every account brought under the one-flow rule once ("One flow per Item:
+ * existing children hold stages and Items sit on two stage lists", issue 1996,
+ * under "Board view: an Item can look as if it follows several stage flows…",
+ * issue 1989): **an Item follows at most one stage list, and has a stage or a
+ * parent, never both.** Since "One flow per Item: a child keeps a stage…" (issue
+ * 1991) and "…an Item can sit on two boards…" (issue 1992) the store refuses or
+ * clears every new violation; this fixes the rows written before them.
+ *
+ * - **Second-list filings go first**, so the list an Item keeps is read off the
+ *   stage it held before any is cleared: each live Item filed on staged Panels
+ *   of more than one list keeps the list holding its stage, else the one it was
+ *   filed on first, and is taken off the others' Panels.
+ * - **Then every live child's stage is cleared**, a finished one's included.
+ * - **Then every stage no Panel the Item is on offers**, counted apart: a stage
+ *   of a list it is on no Panel of, of a list of another Workspace, or of none.
+ * - **Then every live Filter panel's list is unset**; a list it shared stays
+ *   with the Panels using it.
+ *
+ * Its failure modes:
+ *
+ * - **What is deleted, and why that is allowed**: the issue decided it. Only
+ *   the second-list filings are deleted, and a filing is a link (`panel_items`,
+ *   schema.ts); stages and Filters' lists are set to null. `pnpm backup:export`
+ *   of staging and production runs before the release is deployed and promoted,
+ *   and the backup is the only record of what it took.
+ * - **No bound value lists**: each statement selects its rows itself, so none
+ *   grows with how many there are (architecture, "No statement's parameter
+ *   count grows with the data").
+ * - **If it stops halfway:** it cannot; the statements and the record that they
+ *   ran commit in one transaction (store.ts), so an account is wholly before or
+ *   wholly after, and a failure is named by bringing the account up to date.
+ * - **Runs twice:** once recorded it never runs again, and over an account
+ *   already brought under the rule each statement finds nothing, so a repair
+ *   after a rollback is another change carrying these same statements.
+ * - **Rows that already break the rule:** they are its target. A filing on a
+ *   deleted Panel or Dashboard, or of a deleted Item, and a deleted Item's
+ *   stage, are left alone and not counted.
+ * - **What is in each environment:** staging and production hold real children
+ *   with stages and Items on two boards. `reports` counts each set before the
+ *   statements run, and the store logs the counts once they have, where any is
+ *   above 0: read them in each environment after its first openings.
+ * - **The windows it can be interrupted in:** before the transaction, nothing
+ *   has changed and the next request tries again; inside it, it is rolled back
+ *   whole; after it commits, an older tab's change that breaks the rule is
+ *   refused or cleared by the store.
+ * - **Rolled back after it has run:** an older release writes stages on
+ *   children and filings on two lists again, which this change, once recorded,
+ *   never revisits: the softer floor docs/deployment.md ("Migrations and
+ *   rollback") describes for a one-shot backfill.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ONE_FLOW_PER_ITEM: Change = {
+  name: '0130-one-flow-per-item',
+  reports: {
+    message: 'brought the account under the one-flow rule: stages cleared, filings taken off a second list, Filter panels’ stages unset',
+    counts: {
+      secondListFilingsRemoved: { sql: `${SECOND_LIST_FILINGS} SELECT count(*) AS n FROM off` },
+      childStagesCleared: { sql: `SELECT count(*) AS n FROM items i WHERE ${childWithAStage('i')}` },
+      strayStagesCleared: { sql: `WITH ${STAGED_FILINGS} SELECT count(*) AS n FROM items i WHERE ${strayStage('i')}` },
+      filterPanelsUnstaged: { sql: `SELECT count(*) AS n FROM panels WHERE ${FILTER_WITH_STAGES}` },
+    },
+  },
+  statements: oneFlowPerItem(),
+};
+
+/** `0130-one-flow-per-item`'s statements, in the order its header gives. */
+function oneFlowPerItem(): Statement[] {
+  return [
+    { sql: `${SECOND_LIST_FILINGS} DELETE FROM panel_items WHERE (panel_id, item_id) IN (SELECT panel_id, item_id FROM off)` },
+    { sql: `UPDATE items SET stage_id = NULL WHERE ${childWithAStage('items')}` },
+    { sql: `WITH ${STAGED_FILINGS} UPDATE items SET stage_id = NULL WHERE ${strayStage('items')}` },
+    { sql: `UPDATE panels SET stage_list_id = NULL WHERE ${FILTER_WITH_STAGES}` },
+  ];
+}
 
 /** `0124-text-panels-deleted`'s statements: the rows a text Panel alone filled, its placements, then the Panel. */
 function textPanelsDeleted(): Statement[] {
@@ -6987,6 +7123,13 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
       ...workspace.inbox,
       ...filedItems.flatMap((item) => [item, ...(item.inside ?? [])]),
     ];
+    // One flow per Item (issue 1996): a child has no stage. The type leaves `stage` off a child, so this is a
+    // cast or a plain-JavaScript edit, which the rows would quietly drop rather than show.
+    for (const parent of filedItems) {
+      for (const child of parent.inside ?? []) {
+        if ('stage' in child) wrong(`"${child.title}" is inside "${parent.title}", and an Item inside another has no stage`);
+      }
+    }
     for (const item of items) {
       checkTheItem(item, wrong);
       if (item.forClaude && !claudeProposalsSchema.safeParse(item.forClaude).success) {
@@ -7033,6 +7176,8 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
           panelNames.add(folded);
           if (!isFilter(panel) && !isWhiteboard(panel)) checkTheStages(panel, wrong);
           if (isWhiteboard(panel)) checkTheWhiteboard(panel, workspace, demo, linked, wrong);
+          // A Filter takes no stages (issue 1991); its type has none, so this too is a cast the rows would drop.
+          if (isFilter(panel) && 'stages' in panel) wrong(`the Filter "${panel.name}" has stages, and a Filter takes none`);
           // A Filter the app cannot read draws as one with nothing chosen
           // (`panelFilterFrom`), one with no sets - or an empty set or row -
           // demonstrates nothing, a field twice in a row is read as its first,

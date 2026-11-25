@@ -2382,6 +2382,10 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       // The count alone: nothing a row holds belongs in a log.
       if (rows > 0) console.warn(JSON.stringify({ level: 'warn', message: because, data: { change: change.name, rows } }));
     }
+    // Read before the statements change the rows they count, logged only once they have all run.
+    const counts = Object.entries(change.reports?.counts ?? {}).map(
+      ([name, count]) => [name, this.ctx.storage.sql.exec<{ n: number }>(count.sql, ...(count.params ?? [])).one().n] as const,
+    );
     for (const statement of change.statements) {
       runStep(this.ctx.storage.sql, statement);
     }
@@ -2390,6 +2394,10 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       change.name,
       new Date().toISOString(),
     );
+    // The counts alone, as for `leavesAlone`: nothing a row holds belongs in a log.
+    if (change.reports && counts.some(([, n]) => n > 0)) {
+      console.info(JSON.stringify({ level: 'info', message: change.reports.message, data: { change: change.name, ...Object.fromEntries(counts) } }));
+    }
   }
 }
 
