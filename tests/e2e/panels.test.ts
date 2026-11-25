@@ -2716,12 +2716,17 @@ test.describe('Panels', () => {
       expect((await finished).status()).toBe(200);
       await expect(card('Done')).toBeVisible();
 
-      // A card dragged onto another board's stage is moved there and takes that stage, as a row dragged between Panels is.
+      // A card dragged onto another board's stage, which is another stage list, asks move or add with Add greyed out and the reason under it (issue 1994);
+      // Move takes it there at that stage, as a row dragged between Panels does.
       const quizRegion = page.getByRole('region', { name: quiz });
       await quizRegion.getByRole('button', { name: `Show ${quiz} as a board`, exact: true }).click();
       const beslist = quizRegion.getByRole('region', { name: 'Beslist', exact: true });
       const [moved, staged] = [answerTo(page, 'move_item_to_panel'), answerTo(page, 'set_started')];
       await column('To do').locator('[data-item-row]', { hasText: across }).dragTo(beslist);
+      const question = page.getByRole('alertdialog');
+      await expect(question.getByRole('button', { name: 'Add it here as well' })).toBeDisabled();
+      await expect(question.getByText(/an Item can be on one board with stages only/)).toBeVisible();
+      await question.getByRole('button', { name: 'Move it here' }).click();
       expect((await moved).status()).toBe(200);
       expect((await staged).status()).toBe(200);
       await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
