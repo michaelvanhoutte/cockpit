@@ -8,10 +8,16 @@ vi.mock('../../../src/components/StageLossQuestion', () => {
   throw new Error('Failed to fetch dynamically imported module');
 });
 
-describe('the stage question whose dialog does not arrive', () => {
-  afterEach(() => forgetStageQuestion());
+const said = vi.fn();
+vi.mock('../../../src/undo', () => ({ useUndo: () => said }));
 
-  it('answers Cancel, so the change is not sent and the next one is asked as usual', async () => {
+describe('the stage question whose dialog does not arrive', () => {
+  afterEach(() => {
+    forgetStageQuestion();
+    vi.restoreAllMocks();
+  });
+
+  it('answers Cancel, so the change is not sent, and says so', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<StageQuestionHost />);
     let answer: Promise<boolean>;
@@ -20,5 +26,6 @@ describe('the stage question whose dialog does not arrive', () => {
     });
     await expect(answer!).resolves.toBe(false);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(said).toHaveBeenCalledWith({ what: 'That change was not made: this page is out of date. Reload it and try again.' });
   });
 });

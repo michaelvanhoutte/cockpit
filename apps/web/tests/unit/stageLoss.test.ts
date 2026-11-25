@@ -94,8 +94,10 @@ describe('Panels', () => {
       expect(stageOf(withStagesSettled(snapshot(over), new Set(['offsite'])))).toBeNull();
     });
 
-    it('leaves a copy that holds no stage lists alone', () => {
+    it('leaves a copy that holds no stage lists alone, but for an Item put inside a parent', () => {
       expect(stageOf(withStagesSettled(snapshot({ filings: [], stageLists: undefined }), new Set(['offsite'])))).toBe('beslist');
+      const inside = { children: [{ parentId: 'p', childId: 'offsite', position: 0 }], stageLists: undefined };
+      expect(stageOf(withStagesSettled(snapshot(inside), new Set(['offsite'])))).toBeNull();
     });
 
     it('leaves an Item the change did not touch alone', () => {
