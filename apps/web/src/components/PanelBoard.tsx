@@ -1183,7 +1183,10 @@ export function PanelBoard({
   useEffect(() => {
     if (!dragging) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') abandon();
+      if (event.key !== 'Escape') return;
+      // Claimed, so the same key does not also drop the selection.
+      event.preventDefault();
+      abandon();
     };
     const onUp = (event: PointerEvent) => letGo({ x: event.clientX, y: event.clientY });
     window.addEventListener('pointerup', onUp);
@@ -1230,7 +1233,9 @@ export function PanelBoard({
   useEffect(() => {
     if (!sizing) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') abandonLine();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      abandonLine();
     };
     const onMove = (event: PointerEvent) => lineTo({ x: event.clientX, y: event.clientY });
     window.addEventListener('pointermove', onMove);

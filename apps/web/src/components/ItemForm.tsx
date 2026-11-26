@@ -661,6 +661,8 @@ function TheForm({
   /** A file being dragged over the form anywhere a drop would attach it. */
   const [filesOver, setFilesOver] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  /** + Photo's picker on a phone: images only, so Android opens its gallery (issue 2011). */
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const attachFiles = async (files: Iterable<File>) => {
     const { accepted, rejections } = checkAttachmentFiles(files);
     setAttachmentError(rejections.length > 0 ? rejections.join(' ') : null);
@@ -1059,7 +1061,10 @@ function TheForm({
       if (ownsPointer(event)) clearDockDrag();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') clearDockDrag();
+      if (event.key !== 'Escape') return;
+      // Claimed, so the same key does not also drop the selection.
+      event.preventDefault();
+      clearDockDrag();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -2546,6 +2551,7 @@ function TheForm({
                             wait={waitChoice}
                             onStopWaiting={stopWaiting}
                             onAttach={() => attachmentInputRef.current?.click()}
+                            onPhoto={() => photoInputRef.current?.click()}
                             email={emailButton}
                             split={splitButton}
                           />
@@ -2748,6 +2754,20 @@ function TheForm({
                         e.target.value = '';
                       }}
                     />
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      aria-label="Photos to attach"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          void attachFiles(e.target.files);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
                   </div>
                 </div>
 
@@ -2773,6 +2793,14 @@ function TheForm({
                           className="rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint disabled:opacity-50"
                         >
                           + Add
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => photoInputRef.current?.click()}
+                          className="rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint disabled:opacity-50 sm:hidden"
+                        >
+                          + Photo
                         </button>
                         <span className="text-sm text-ink-faint">or drop, or paste</span>
                       </div>
