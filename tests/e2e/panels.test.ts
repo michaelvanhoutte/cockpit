@@ -2663,7 +2663,7 @@ test.describe('Panels', () => {
   test.describe('a Panel switched to a board shows a column per stage, and a card dragged onto a column is moved by it', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
 
-    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, is a board after a reload, sorted by Category drags a card to another column under its own category’s heading, and drags a child out of its card onto a column, which labels it while held and keeps it there after a reload', async ({ page, isMobile }) => {
+    test('switches to a board, moves a card by its row’s menu and by drag, picks it with a list row beside it, finishes it, drags another onto a second board’s stage, is a board after a reload, with categories shown drags a card to another column under its own category’s heading, under another heading to take that category, and with no category onto a column of other categories, where it stays, and drags a child out of its card onto a column, which labels it while held and keeps it there after a reload', async ({ page, isMobile }) => {
       // Wide enough for three Panels side by side and every column of a board in its own.
       await page.setViewportSize({ width: 3600, height: 900 });
       const [jobs, list, quiz, title, other, across] = [uniqueTitle('Job search'), uniqueTitle('List'), uniqueTitle('Quiz'), uniqueTitle('Acme'), uniqueTitle('Plain'), uniqueTitle('Katrol')];
@@ -2741,10 +2741,12 @@ test.describe('Panels', () => {
       await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
 
       // Showing categories, sorted by Title, a card dragged to another column takes that column's stage and lands under its own category's heading
-      // there (issue 1998): what the drop decides is F1, but only a browser moves a card with a pointer, and the commands must reach the server in an order it keeps.
+      // there (issue 1998), one let go under another heading takes that heading's category and the column, and one with no category let go on a column
+      // holding only other categories stays in it after the read (issue 2018): what each drop decides is F1, but only a browser moves a card with a
+      // pointer, and the commands must reach the server in an order it keeps.
       const [hagelId, spiegelId] = jobsPanel!.itemIds.slice(2);
-      for (const itemId of [hagelId, spiegelId]) {
-        await arrange(page, 'set_item_category', { itemId, category: 'Natuur' });
+      for (const [itemId, category] of [[hagelId, 'Natuur'], [spiegelId, 'Muziek']] as const) {
+        await arrange(page, 'set_item_category', { itemId, category });
         await arrange(page, 'set_started', { itemId, started: true, stageId: applied });
       }
       await arrange(page, 'set_panel_sort', { panelId: jobsPanel!.id, sort: [{ field: 'title', direction: 'asc' }] });
@@ -2752,7 +2754,7 @@ test.describe('Panels', () => {
       await page.reload();
       await openDashboard(page, name, isMobile);
       const row = (inColumn: string, text: string) => column(inColumn).locator('[data-card]', { hasText: text });
-      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Natuur\s*2$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*1$/, /^Natuur\s*1$/]);
       // To do holds one card with no category, so it draws no heading.
       await expect(column('To do').locator('[data-category-heading]')).toHaveCount(0);
       const [from, to] = [await row('Applied', hagel).boundingBox(), await row('To do', gewoon).boundingBox()];
@@ -2762,11 +2764,43 @@ test.describe('Panels', () => {
       await page.mouse.move(to.x + to.width / 2, to.y + to.height + 40, { steps: 12 });
       await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height + 40, { steps: 2 });
       await page.mouse.up();
-      // It moved alone: To do heads Hagel's own Natuur above No category, and Applied keeps its Natuur over Spiegel.
+      // It moved alone: To do heads Hagel's own Natuur above No category, and Applied keeps its Muziek over Spiegel.
       await expect(column('To do').locator('[data-category-heading]')).toHaveText([/^Natuur\s*1$/, /^No category\s*1$/]);
-      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Natuur\s*1$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*1$/]);
       await expect(row('Applied', spiegel)).toBeVisible();
       await expect(row('To do', hagel)).toBeVisible();
+
+      // Let go on Applied's Muziek heading, the Natuur card takes Muziek and Applied, whichever the order the server gets them in.
+      const [lifted, muziek] = [await row('To do', hagel).boundingBox(), await column('Applied').locator('[data-category-heading]').first().boundingBox()];
+      if (!lifted || !muziek) throw new Error('the card or the heading is not on screen');
+      const [columned, recategorised] = [answerTo(page, 'set_started'), answerTo(page, 'set_item_category')];
+      await page.mouse.move(lifted.x + lifted.width / 2, lifted.y + lifted.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(muziek.x + muziek.width / 2, muziek.y + muziek.height / 2, { steps: 12 });
+      await page.mouse.move(muziek.x + muziek.width / 2 + 2, muziek.y + muziek.height / 2, { steps: 2 });
+      await page.mouse.up();
+      expect((await columned).status()).toBe(200);
+      expect((await recategorised).status()).toBe(200);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2$/]);
+      await expect(row('Applied', hagel)).toBeVisible();
+
+      // A card with no category let go on the title of a column holding only another category stays in it, under a new No category heading,
+      // and is still there once the Workspace has been read again.
+      const [bare, titled] = [await row('To do', gewoon).boundingBox(), await column('Applied').boundingBox()];
+      if (!bare || !titled) throw new Error('the card or the column is not on screen');
+      const settled = answerTo(page, 'set_started');
+      await page.mouse.move(bare.x + bare.width / 2, bare.y + bare.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(titled.x + titled.width / 2, titled.y + 8, { steps: 12 });
+      await page.mouse.move(titled.x + titled.width / 2 + 2, titled.y + 8, { steps: 2 });
+      await page.mouse.up();
+      expect((await settled).status()).toBe(200);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2$/, /^No category\s*1$/]);
+      await page.reload();
+      await openDashboard(page, name, isMobile);
+      await expect(row('Applied', gewoon)).toBeVisible();
+      await expect(row('To do', gewoon)).toHaveCount(0);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2$/, /^No category\s*1$/]);
 
       // A child dragged out of its card onto a column (issue 1995), on the second board: what the drop decides is F1 (StageBoard.test.tsx), what the
       // store does with the two changes is its own; only a browser drags with a pointer and shows the column's label while it is held.

@@ -38,6 +38,7 @@ import {
 import { CommandRefused } from '../../../src/api/client';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
+import { landItem, liftItem } from '../../../src/itemInTheAir';
 import { setPanelsCollapsed } from '../../../src/panelsCollapsed';
 import { forgetEveryLaterShown, isLaterShown, setLaterShown } from '../../../src/laterItems';
 import { dashboardScope, shownOn } from '../../../src/selection';
@@ -5534,6 +5535,62 @@ describe('Panels', () => {
       await user.click(toggle()!);
 
       expect(await screen.findByText(/was not switched to show categories/)).toBeVisible();
+    });
+
+    describe('a row is let go under another heading and takes that category, whatever else the Panel is doing ("Item categories: a card can\'t be dragged to another category on a sorted Panel…", issue 2018)', () => {
+      /** Muziek 0-70 (heading, Spiegel), Natuur 70-140 (heading, Hagel): laid out by hand, which jsdom does not. */
+      function layOut() {
+        let top = 0;
+        document.querySelectorAll<HTMLElement>('[data-category-group]').forEach((group) => {
+          const groupTop = top;
+          group.querySelectorAll<HTMLElement>('[data-category-heading],[data-item-row]').forEach((element) => {
+            const height = element.hasAttribute('data-category-heading') ? 30 : 40;
+            const from = top;
+            top += height;
+            element.getBoundingClientRect = () => ({ top: from, height, bottom: from + height }) as DOMRect;
+          });
+          const bottom = top;
+          group.getBoundingClientRect = () => ({ top: groupTop, height: bottom - groupTop, bottom }) as DOMRect;
+        });
+      }
+      async function letGoAt(itemId: string, y: number) {
+        liftItem(itemId, 'jobs');
+        const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => itemId, setData: vi.fn(), dropEffect: '' };
+        const box = document.querySelector('[data-category-group]')!.closest('ul')!.parentElement!;
+        const over = createEvent.dragOver(box, { dataTransfer });
+        Object.defineProperty(over, 'clientY', { value: y });
+        const taken = !fireEvent(box, over);
+        if (taken) {
+          const drop = createEvent.drop(box, { dataTransfer });
+          Object.defineProperty(drop, 'clientY', { value: y });
+          fireEvent(box, drop);
+        }
+        await act(async () => {});
+        landItem();
+        return taken;
+      }
+      const categorySent = (mutate: ReturnType<typeof showBoard>['mutate']) =>
+        mutate.mock.calls.map(([args]) => args as { name: string; payload: { category?: string | null } }).filter((one) => one.name === 'set_item_category');
+
+      it('takes it while a Dashboard filter is on', async () => {
+        // Both rows match the filter, so both stay drawn.
+        filterTheDashboard({ text: 'e' });
+        const { mutate } = showBoard({ panels: [sorted({ showCategories: true })], ...filed(natuur, muziek) });
+        layOut();
+
+        expect(await letGoAt(natuur.id, 30)).toBe(true);
+
+        expect(categorySent(mutate).map((one) => one.payload.category)).toEqual(['Muziek']);
+      });
+
+      it('takes it with no filter on, in the same place', async () => {
+        const { mutate } = showBoard({ panels: [sorted({ showCategories: true })], ...filed(natuur, muziek) });
+        layOut();
+
+        expect(await letGoAt(natuur.id, 30)).toBe(true);
+
+        expect(categorySent(mutate).map((one) => one.payload.category)).toEqual(['Muziek']);
+      });
     });
   });
 

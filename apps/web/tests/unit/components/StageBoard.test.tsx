@@ -180,7 +180,7 @@ const KATROL = anItem('katrol', 'Katrol', { startedAt: '2026-11-20T09:00:00.000Z
 const SLOOP = anItem('sloop', 'Sloop');
 const BRUG = anItem('brug', 'Brug', { startedAt: '2026-11-20T09:00:00.000Z' });
 
-async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; amongHeadings?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[]; elsewhereList?: string } = {}) {
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[]; elsewhereList?: string } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
   const elsewhere = over.elsewhere ?? [];
   held.items = [...(over.items ?? rows), ...elsewhere];
@@ -196,7 +196,6 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           rows={shown}
           sorted={over.sorted ?? false}
           categoryHeaded={over.categoryHeaded ?? false}
-          amongHeadings={over.amongHeadings ?? false}
           gathered={gathered}
           contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
@@ -1701,7 +1700,7 @@ describe('Panels', () => {
 });
 
 describe('Panels', () => {
-  describe('a board sorted by Category first draws, in each column, a heading for each category that column holds', () => {
+  describe('a board with categories shown draws, in each column, a heading for each category that column holds', () => {
     const started = '2026-11-20T09:00:00.000Z';
     const inCategory = (id: string, title: string, category: string | null, stageId = 'applied') => anItem(id, title, { category, startedAt: started, stageId });
     const HAGEL = inCategory('hagel', 'Hagel', 'Natuur');
@@ -1722,7 +1721,7 @@ describe('Panels', () => {
       expect(headingsOf('To do')).toEqual([]);
     });
 
-    it('draws no heading where Category is not the first criterion, and each card says its own category', async () => {
+    it('draws no heading where categories are hidden, and each card says its own category', async () => {
       await showBoard({ rows: SORTED, sorted: true });
 
       expect(document.querySelector('[data-category-heading]')).toBeNull();
@@ -1744,7 +1743,7 @@ describe('Panels', () => {
       expect([...document.querySelectorAll('[data-category-heading]')].map((one) => one.textContent)).toEqual(['Natuur2', 'Wiskunde1', 'No category1']);
     });
 
-    it('moves only the card dragged between columns, which keeps its category where the sort does not let it be dropped among headings', async () => {
+    it('moves only the card dragged between columns, away from every heading, which keeps its category', async () => {
       await showBoard(headed);
 
       await drag('Breuken', 'Interview');
@@ -1758,7 +1757,8 @@ describe('Panels', () => {
 
       expect(within(cardOf('Klaar')).getByTitle('Category: Natuur')).toBeVisible();
     });
-    describe('with Category alone, a card is dropped among a column’s headings', () => {
+
+    describe('with categories shown, a card is let go under a heading and takes its category, the sort deciding the place', () => {
       /** Lays the headings 30 tall and the cards 40 down a column, which jsdom does not. */
       function layOut(name: string) {
         let top = 0;
@@ -1766,132 +1766,297 @@ describe('Panels', () => {
           const height = element.hasAttribute('data-category-heading') ? 30 : 40;
           const from = top;
           top += height;
-          element.getBoundingClientRect = () => ({ top: from, height }) as DOMRect;
+          element.getBoundingClientRect = () => ({ top: from, height, bottom: from + height }) as DOMRect;
         });
       }
+      /** Lets a card go on a column at a height, and says whether the pointer took the drop (a drop the pointer says no to is never made). */
       async function dragTo(title: string, onto: string, y: number) {
         const card = rowOf(title);
         const carried = dataTransfer();
         fireEvent.dragStart(card, { dataTransfer: carried });
         const over = createEvent.dragOver(column(onto), { dataTransfer: carried });
         Object.defineProperty(over, 'clientY', { value: y });
-        fireEvent(column(onto), over);
-        const drop = createEvent.drop(column(onto), { dataTransfer: carried });
-        Object.defineProperty(drop, 'clientY', { value: y });
-        fireEvent(column(onto), drop);
+        const taken = !fireEvent(column(onto), over);
+        if (taken) {
+          const drop = createEvent.drop(column(onto), { dataTransfer: carried });
+          Object.defineProperty(drop, 'clientY', { value: y });
+          fireEvent(column(onto), drop);
+        }
         fireEvent.dragEnd(card, { dataTransfer: carried });
         await act(async () => {});
+        return taken;
       }
-      const alone = { ...headed, amongHeadings: true };
+      const categories = () => sent().filter(({ name }) => name === 'set_item_category');
 
-      it('takes the other column’s stage and the category of the heading it lands under, placed there', async () => {
-        await showBoard(alone);
+      // Applied: Natuur 0-30, Hagel 30-70, Regen 70-110, Wiskunde 110-140, Breuken 140-180, No category 180-210, Gewoon 210-250.
+      // Interview: Natuur 0-30, Storm 30-70.
+
+      it('takes the other column’s stage and the category of the heading it is let go under, and sends no order', async () => {
+        await showBoard(headed);
         layOut('Interview');
 
         await dragTo('Breuken', 'Interview', 40);
 
-        await waitFor(() => expect(sent().map(({ name }) => name).sort()).toEqual(['add_item_to_panel', 'set_item_category', 'set_started']));
-        expect(sent().find(({ name }) => name === 'set_started')!.payload).toMatchObject({ itemId: 'breuken', started: true, stageId: 'interview' });
-        expect(sent().find(({ name }) => name === 'set_item_category')!.payload).toMatchObject({ itemId: 'breuken', category: 'Natuur' });
-        expect(sent().find(({ name }) => name === 'add_item_to_panel')!.payload).toMatchObject({ order: ['hagel', 'regen', 'breuken', 'storm', 'los'] });
+        await waitFor(() => expect(sent().map(({ name }) => name)).toEqual(['set_started', 'set_item_category']));
+        expect(sent()[0]!.payload).toMatchObject({ itemId: 'breuken', started: true, stageId: 'interview' });
+        expect(sent()[1]!.payload).toMatchObject({ itemId: 'breuken', category: 'Natuur' });
+        expect(held.mutate.mock.calls.some(([args]) => (args as { name: string }).name === 'add_item_to_panel')).toBe(false);
       });
 
       it('sends the category behind the column’s change, which was stamped first, so the server does not drop it as stale', async () => {
-        await showBoard(alone);
+        await showBoard(headed);
         layOut('Interview');
 
         await dragTo('Breuken', 'Interview', 40);
 
-        await waitFor(() => expect(sent()).toHaveLength(3));
+        await waitFor(() => expect(sent()).toHaveLength(2));
         const behindOf = (name: string) => held.send.mock.calls.find(([args]) => (args as { name: string }).name === name)![1];
         expect(behindOf('set_started')).toBeDefined();
         expect(behindOf('set_item_category')).toBeInstanceOf(Promise);
-        expect(behindOf('add_item_to_panel')).toBeInstanceOf(Promise);
       });
 
-      it('sends the category and the order nowhere where the stage change was refused', async () => {
-        // As the queue answers: what waits behind a refused change is refused with it.
-        held.send.mockImplementation(((args?: { name?: string }, behind?: Promise<unknown>) =>
-          args?.name === 'set_started'
-            ? Promise.reject(new CommandRefused(409, 'That stage is gone.'))
-            : behind
-              ? behind.then(() => ({ ok: true, applied: true }))
-              : Promise.resolve({ ok: true, applied: true })) as never);
-        await showBoard(alone);
-        layOut('Interview');
+      it('changes only the category of a card let go under another heading in its own column, and sends no stage change', async () => {
+        await showBoard(headed);
+        layOut('Applied');
 
-        await dragTo('Breuken', 'Interview', 40);
+        await dragTo('Hagel', 'Applied', 120);
 
-        expect(await screen.findByText(/“Breuken” was not moved to Interview/)).toBeVisible();
-        await act(async () => {});
-        // The stage change said why; the category and the order behind it say nothing more.
-        expect(screen.queryByText(/kept its category/)).toBeNull();
-        const behindOf = (name: string) => held.send.mock.calls.find(([args]) => (args as { name: string }).name === name)![1] as Promise<unknown>;
-        await expect(behindOf('set_item_category')).rejects.toThrow();
-        await expect(behindOf('add_item_to_panel')).rejects.toThrow();
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ name: 'set_item_category', payload: { itemId: 'hagel', category: 'Wiskunde' } });
       });
 
-      it('puts the stage, the category and the order back with one Undo', async () => {
-        await showBoard(alone);
+      it('clears the category of a card let go under No category, in its own column', async () => {
+        await showBoard(headed);
+        layOut('Applied');
+
+        await dragTo('Hagel', 'Applied', 200);
+
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ name: 'set_item_category', payload: { itemId: 'hagel', category: null } });
+      });
+
+      it('gives a card with no category the category of the heading it is let go under in another column', async () => {
+        await showBoard(headed);
+        layOut('Interview');
+
+        await dragTo('Gewoon', 'Interview', 40);
+
+        await waitFor(() => expect(sent().map(({ name }) => name)).toEqual(['set_started', 'set_item_category']));
+        expect(categories()[0]!.payload).toMatchObject({ itemId: 'los', category: 'Natuur' });
+      });
+
+      it.each([
+        { situation: 'on the column’s title, above every heading', y: -10 },
+        { situation: 'in the room under its last card', y: 300 },
+      ])('moves a card with no category let go on a column holding only other categories, $situation, and leaves it with none', async ({ y }) => {
+        await showBoard(headed);
+        layOut('Interview');
+
+        await dragTo('Gewoon', 'Interview', y);
+
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ name: 'set_started', payload: { itemId: 'los', started: true, stageId: 'interview' } });
+        expect(categories()).toEqual([]);
+      });
+
+      it('moves a card with no category let go on an empty column, which draws no heading, and leaves it with none', async () => {
+        await showBoard(headed);
+
+        await dragTo('Gewoon', 'To do', 10);
+
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ name: 'set_started', payload: { itemId: 'los', started: false } });
+        expect(categories()).toEqual([]);
+      });
+
+      it('moves a card with no category let go on another column with categories hidden, under no heading at all', async () => {
+        await showBoard({ rows: SORTED, sorted: true });
+
+        await dragTo('Gewoon', 'Interview', 40);
+
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ name: 'set_started', payload: { itemId: 'los', stageId: 'interview' } });
+      });
+
+      it('says the move and the category in the bar, and puts the stage and the category back with one Undo', async () => {
+        await showBoard(headed);
         layOut('Interview');
         await dragTo('Breuken', 'Interview', 40);
-        await waitFor(() => expect(sent()).toHaveLength(3));
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        expect(await screen.findByText('“Breuken” moved to Interview under Natuur')).toBeVisible();
         held.send.mockClear();
 
         await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-        await waitFor(() => expect(sent()).toHaveLength(3));
+        await waitFor(() => expect(sent()).toHaveLength(2));
 
         expect(sent().find(({ name }) => name === 'set_started')!.payload).toMatchObject({ itemId: 'breuken', started: true, stageId: 'applied' });
         expect(sent().find(({ name }) => name === 'set_item_category')!.payload).toMatchObject({ itemId: 'breuken', category: 'Wiskunde' });
-        expect(sent().find(({ name }) => name === 'add_item_to_panel')!.payload).toMatchObject({ order: SORTED.map((one) => one.id) });
       });
 
-      it('reorders a card dropped among its own heading’s cards in the same column, the category left alone', async () => {
-        await showBoard(alone);
+      it('puts back only the category after a drop in its own column, with one Undo', async () => {
+        await showBoard(headed);
         layOut('Applied');
-
-        // Natuur 0-30, Hagel 30-70, Regen 70-110: below Regen's middle, still under Natuur.
-        await dragTo('Hagel', 'Applied', 100);
-
+        await dragTo('Hagel', 'Applied', 120);
         await waitFor(() => expect(sent()).toHaveLength(1));
-        expect(sent()[0]).toMatchObject({ name: 'add_item_to_panel', payload: { order: ['regen', 'hagel', 'storm', 'breuken', 'los'] } });
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(sent()).toHaveLength(1));
+
+        expect(sent()[0]).toMatchObject({ name: 'set_item_category', payload: { itemId: 'hagel', category: 'Natuur' } });
       });
 
-      it('clears the category of a card dropped under No category, in its own column', async () => {
-        await showBoard(alone);
-        layOut('Applied');
+      describe('says no to a drop that changes nothing: the pointer refuses it and nothing is sent', () => {
+        it.each([
+          { situation: 'under its own heading, in its own column', y: 50 },
+          { situation: 'under its own heading, below its last card, before the next heading', y: 105 },
+          { situation: 'on the column’s title, in its own column', y: -10 },
+          { situation: 'in the room under the last card, in its own column', y: 300 },
+        ])('a card let go $situation', async ({ y }) => {
+          await showBoard(headed);
+          layOut('Applied');
 
-        // Natuur 0-30, Hagel 30-70, Regen 70-110, Wiskunde 110-140, Breuken 140-180, No category 180-210, Gewoon 210-250.
-        await dragTo('Hagel', 'Applied', 300);
+          const taken = await dragTo('Hagel', 'Applied', y);
 
-        await waitFor(() => expect(sent().map(({ name }) => name).sort()).toEqual(['add_item_to_panel', 'set_item_category']));
-        expect(sent().find(({ name }) => name === 'set_item_category')!.payload).toMatchObject({ itemId: 'hagel', category: null });
+          expect(taken).toBe(false);
+          expect(sent()).toEqual([]);
+        });
+
+        it('a drop made all the same under its own heading in its own column sends nothing', async () => {
+          await showBoard(headed);
+          layOut('Applied');
+          const carried = dataTransfer();
+          fireEvent.dragStart(rowOf('Hagel'), { dataTransfer: carried });
+          const drop = createEvent.drop(column('Applied'), { dataTransfer: carried });
+          Object.defineProperty(drop, 'clientY', { value: 50 });
+          fireEvent(column('Applied'), drop);
+          await act(async () => {});
+
+          expect(sent()).toEqual([]);
+        });
+
+        it('a card let go under its own category’s heading in another column takes the stage and keeps the category', async () => {
+          await showBoard(headed);
+          layOut('Interview');
+
+          const taken = await dragTo('Hagel', 'Interview', 40);
+
+          expect(taken).toBe(true);
+          await waitFor(() => expect(sent()).toHaveLength(1));
+          expect(sent()[0]).toMatchObject({ name: 'set_started', payload: { itemId: 'hagel', stageId: 'interview' } });
+        });
       });
 
-      it('says why the category was refused after the stage was accepted, and keeps the stage', async () => {
-        held.send.mockImplementation(((args?: { name?: string }) =>
-          args?.name === 'set_item_category'
-            ? Promise.reject(new CommandRefused(409, 'this Item changed while you were looking at it'))
-            : Promise.resolve({ ok: true, applied: true })) as never);
-        await showBoard(alone);
-        layOut('Interview');
+      describe('a refused part says which part and why', () => {
+        it('sends the category nowhere where the stage change was refused, and says the card was not moved', async () => {
+          // As the queue answers: what waits behind a refused change is refused with it.
+          held.send.mockImplementation(((args?: { name?: string }, behind?: Promise<unknown>) =>
+            args?.name === 'set_started'
+              ? Promise.reject(new CommandRefused(409, 'That stage is gone.'))
+              : behind
+                ? behind.then(() => ({ ok: true, applied: true }))
+                : Promise.resolve({ ok: true, applied: true })) as never);
+          await showBoard(headed);
+          layOut('Interview');
 
-        await dragTo('Breuken', 'Interview', 40);
+          await dragTo('Breuken', 'Interview', 40);
 
-        expect(await screen.findByText(/“Breuken” kept its category\./)).toBeVisible();
-        expect(sent().some(({ name }) => name === 'set_started')).toBe(true);
+          expect(await screen.findByText(/“Breuken” was not moved to Interview\. That stage is gone\./)).toBeVisible();
+          await act(async () => {});
+          // The stage change said why; the category behind it says nothing more.
+          expect(screen.queryByText(/did not become/)).toBeNull();
+          const behindOf = (name: string) => held.send.mock.calls.find(([args]) => (args as { name: string }).name === name)![1] as Promise<unknown>;
+          await expect(behindOf('set_item_category')).rejects.toThrow();
+        });
+
+        it('sends the category nowhere where the stage change was answered as stale, and says the card did not move because the item changed', async () => {
+          held.send.mockImplementation(((args?: { name?: string }, behind?: Promise<unknown>) =>
+            args?.name === 'set_started'
+              ? Promise.resolve({ ok: true, applied: false })
+              : behind
+                ? behind.then(() => ({ ok: true, applied: true }))
+                : Promise.resolve({ ok: true, applied: true })) as never);
+          await showBoard(headed);
+          layOut('Interview');
+
+          await dragTo('Breuken', 'Interview', 40);
+
+          expect(await screen.findByText(/“Breuken” was not moved to Interview\. That item changed somewhere else\./)).toBeVisible();
+          await act(async () => {});
+          expect(screen.queryByText(/did not become/)).toBeNull();
+          const behindOf = (name: string) => held.send.mock.calls.find(([args]) => (args as { name: string }).name === name)![1] as Promise<unknown>;
+          await expect(behindOf('set_item_category')).rejects.toThrow();
+        });
+
+        it('says the card was not moved where a drop on the column alone, away from every heading, was answered as stale', async () => {
+          held.send.mockImplementation((() => Promise.resolve({ ok: true, applied: false })) as never);
+          await showBoard(headed);
+          layOut('Interview');
+
+          await dragTo('Gewoon', 'Interview', 300);
+
+          expect(await screen.findByText(/“Gewoon” was not moved to Interview\. That item changed somewhere else\./)).toBeVisible();
+        });
+
+        it('says the category was refused after the stage was accepted, naming it, and keeps the stage', async () => {
+          held.send.mockImplementation(((args?: { name?: string }) =>
+            args?.name === 'set_item_category'
+              ? Promise.reject(new CommandRefused(409, 'this Item changed while you were looking at it'))
+              : Promise.resolve({ ok: true, applied: true })) as never);
+          await showBoard(headed);
+          layOut('Interview');
+
+          await dragTo('Breuken', 'Interview', 40);
+
+          expect(await screen.findByText(/“Breuken” did not become Natuur\. this Item changed while you were looking at it/)).toBeVisible();
+          expect(sent().some(({ name }) => name === 'set_started')).toBe(true);
+        });
+
+        it('says what a refused clearing kept, not that a card with no category kept its category', async () => {
+          held.send.mockImplementation(((args?: { name?: string }) =>
+            args?.name === 'set_item_category'
+              ? Promise.resolve({ ok: true, applied: false })
+              : Promise.resolve({ ok: true, applied: true })) as never);
+          await showBoard(headed);
+          layOut('Applied');
+
+          await dragTo('Hagel', 'Applied', 200);
+
+          expect(await screen.findByText(/“Hagel” kept its category Natuur\. That item changed somewhere else\./)).toBeVisible();
+        });
+      });
+
+      describe('a selection of several is not dragged under a heading', () => {
+        afterEach(() => endEverySelection());
+
+        it('three picked cards let go under another heading in another column take the column only, their categories unchanged', async () => {
+          await showBoard(headed);
+          layOut('Interview');
+          const ids = ['hagel', 'regen', 'breuken'];
+          liftItem(ids[0]!, 'jobs-panel', { ids, scope: dashboardScope('d') });
+          updateSelection(dashboardScope('d'), () => ({ picked: new Set(ids), reachingFrom: null }));
+          const carried = { types: [ITEM_BEING_DRAGGED], getData: (type: string) => (type === ITEM_BEING_DRAGGED ? ids[0]! : ''), setData: vi.fn(), dropEffect: '' };
+          const drop = createEvent.drop(column('Interview'), { dataTransfer: carried });
+          Object.defineProperty(drop, 'clientY', { value: 40 });
+          fireEvent(column('Interview'), drop);
+          await act(async () => {});
+
+          await waitFor(() => expect(sent().filter(({ name }) => name === 'set_started')).toHaveLength(3));
+          expect(categories()).toEqual([]);
+        });
       });
     });
 
-    it('refuses a card dragged within its column where the sort has a criterion after Category, and sends nothing', async () => {
-      await showBoard(headed);
+    it('refuses a card dragged within its column where the Panel is sorted and categories are not shown, and sends nothing', async () => {
+      await showBoard({ rows: SORTED, sorted: true });
       const carried = dataTransfer();
 
       fireEvent.dragStart(rowOf('Hagel'), { dataTransfer: carried });
-      fireEvent.dragOver(column('Applied'), { dataTransfer: carried, clientY: 5 });
+      const taken = !fireEvent.dragOver(column('Applied'), { dataTransfer: carried, clientY: 5 });
       fireEvent.drop(column('Applied'), { dataTransfer: carried, clientY: 5 });
       await act(async () => {});
 
+      expect(taken).toBe(false);
       expect(sent()).toEqual([]);
     });
   });

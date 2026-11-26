@@ -1,9 +1,18 @@
 import { endingOfPick, itemLabel, itemStatus, pickOf, uuidv7, type Item, type StatusPick, type StatusState } from '@cockpit/shared';
 import { whyNotDone, type CommandArgs } from './api/queries';
+import { CHANGED_ELSEWHERE } from './bulkEdit';
 import { deviceTimeZone } from './deviceTimeZone';
 import type { AndThen } from './filingSeveral';
 import { fieldWrites } from './itemFieldCommands';
 import type { Undoable } from './undo';
+
+/**
+ * Whether a start was answered as stale: another change to the Item, stamped later, got there first, so nothing changed and the
+ * card goes back with no reason unless it is said (`CHANGED_ELSEWHERE`). Only a start is read so: it is stale and nothing else.
+ */
+export function startWentStale(command: CommandArgs, answer: unknown): boolean {
+  return command.name === 'set_started' && (answer as { applied?: boolean } | undefined)?.applied === false;
+}
 
 /** Where an Item stands, as the status commands read it. */
 export function stateOfItem(item: Item): StatusState {
@@ -46,19 +55,22 @@ export function takesStatus(
     if (writes.length === 0) return null;
     const endedRunId = pick === 'done' || endingOfPick(pick) !== null ? d.runOf?.(item.id) : undefined;
     const sent = writes.map((write) => d.send(write.command, moved));
-    Promise.all(sent).catch(async (failure: unknown) => {
-      // A refused move is said once, by the filing; this is the Item on its new Panel in its old column.
-      if (await moved.then(() => true, () => false)) {
-        d.offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${whyNotDone(failure)}` });
-      }
-    });
+    const wentStale = (answer: unknown, at: number) => startWentStale(writes[at]!.command, answer);
+    // A refused move is said once, by the filing; this is the Item on its new Panel in its old column.
+    const sayNotMoved = async (why: string) => {
+      if (await moved.then(() => true, () => false)) d.offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${why}` });
+    };
+    Promise.all(sent).then(
+      (answers) => (answers.some(wentStale) ? sayNotMoved(CHANGED_ELSEWHERE) : undefined),
+      (failure: unknown) => sayNotMoved(whyNotDone(failure)),
+    );
     const answered = Promise.allSettled(sent);
     return {
-      landed: answered.then((results) => results.some((result) => result.status === 'fulfilled')),
+      landed: answered.then((results) => results.some((result, at) => result.status === 'fulfilled' && !wentStale(result.value, at))),
       // Only what was sent and answered is put back: from where the last write that landed left the Item.
       back: async () => {
         const results = await answered;
-        const landed = results.findIndex((result) => result.status !== 'fulfilled');
+        const landed = results.findIndex((result, at) => result.status !== 'fulfilled' || wentStale(result.value, at));
         const count = landed === -1 ? results.length : landed;
         if (count === 0) return;
         const now = writes[count - 1]!.held ?? from;

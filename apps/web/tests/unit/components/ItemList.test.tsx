@@ -299,7 +299,6 @@ async function showList({
   gathered = false,
   sorted = false,
   categoryHeaded = false,
-  amongHeadings = false,
   groups = undefined as FilterGroup[] | undefined,
   groupByProposal = false,
   columns = null as PanelColumns | null,
@@ -314,7 +313,6 @@ async function showList({
   gathered?: boolean;
   sorted?: boolean;
   categoryHeaded?: boolean;
-  amongHeadings?: boolean;
   groups?: FilterGroup[] | undefined;
 } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -330,7 +328,6 @@ async function showList({
           gathered={gathered}
           sorted={sorted}
           categoryHeaded={categoryHeaded}
-          amongHeadings={amongHeadings}
           groups={groups}
           groupByProposal={groupByProposal}
           columns={columns}
@@ -6232,7 +6229,7 @@ describe('Ordering', () => {
 });
 
 describe('Panels', () => {
-  describe('a Panel sorted by Category first is drawn under a heading per category, and only then', () => {
+  describe('a Panel with categories shown is drawn under a heading per category, and only then', () => {
     const inCategory = (id: string, title: string, category: string | null): Item => ({ ...anItem(id, title), category });
     const WISKUNDE = inCategory('11111111-1111-7111-8111-0000000000a1', 'Breuken', 'Wiskunde');
     const NATUUR = inCategory('11111111-1111-7111-8111-0000000000a2', 'Hagel', 'Natuur');
@@ -6264,8 +6261,8 @@ describe('Panels', () => {
     });
 
     it.each([
-      { situation: 'Category is not the first criterion', rows: [WISKUNDE, NATUUR] },
-      { situation: 'the Panel is not sorted by Category at all', rows: [WISKUNDE, NATUUR, NONE] },
+      { situation: 'categories are hidden', rows: [WISKUNDE, NATUUR] },
+      { situation: 'categories are hidden and a row has none', rows: [WISKUNDE, NATUUR, NONE] },
     ])('draws no heading, and a label on each row, where $situation', async ({ rows }) => {
       await showList({ items: rows, panelId: 'p-falcon', sorted: true, categoryHeaded: false });
 
@@ -6298,7 +6295,7 @@ describe('Panels', () => {
     });
   });
 
-  describe('sorted by Category alone, a row is dragged among the headings, and a drop under another gives it that category', () => {
+  describe('with categories shown, a row is let go under a heading and takes its category, the sort deciding the place', () => {
     const inCategory = (id: string, title: string, category: string | null): Item => ({ ...anItem(id, title), category });
     const BREUKEN = inCategory('11111111-1111-7111-8111-0000000000b1', 'Breuken', 'Wiskunde');
     const HAGEL = inCategory('11111111-1111-7111-8111-0000000000b2', 'Hagel', 'Natuur');
@@ -6306,121 +6303,162 @@ describe('Panels', () => {
     const LOS = inCategory('11111111-1111-7111-8111-0000000000b4', 'Gewoon', null);
     /** As the list draws them: Natuur, Wiskunde, No category. */
     const DRAWN = [HAGEL, BREUKEN, MACHT, LOS];
-    const SET_ORDER = [BREUKEN.id, HAGEL.id, MACHT.id, LOS.id];
 
     beforeEach(landItem);
 
-    /** Lays the headings 30 tall and the rows 40 down the page, in the order they are drawn, which jsdom does not. */
+    /**
+     * Lays the headings 30 tall and the rows 40 down the page, in the order they are drawn, which jsdom does not, and each
+     * group from its heading to its last row: Natuur 0-70, Wiskunde 70-180, No category 180-250.
+     */
     function layOut() {
       let top = 0;
-      document.querySelectorAll<HTMLElement>('[data-category-heading],[data-item-row]').forEach((element) => {
-        const height = element.hasAttribute('data-category-heading') ? 30 : 40;
-        const from = top;
-        top += height;
-        element.getBoundingClientRect = () => ({ top: from, height }) as DOMRect;
+      document.querySelectorAll<HTMLElement>('[data-category-group]').forEach((group) => {
+        const groupTop = top;
+        group.querySelectorAll<HTMLElement>('[data-category-heading],[data-item-row]').forEach((element) => {
+          const height = element.hasAttribute('data-category-heading') ? 30 : 40;
+          const from = top;
+          top += height;
+          element.getBoundingClientRect = () => ({ top: from, height, bottom: from + height }) as DOMRect;
+        });
+        const bottom = top;
+        group.getBoundingClientRect = () => ({ top: groupTop, height: bottom - groupTop, bottom }) as DOMRect;
       });
     }
-    // Natuur 0-30, Hagel 30-70, Wiskunde 70-100, Breuken 100-140, Machten 140-180, No category 180-210, Gewoon 210-250.
 
-    async function show(options: { amongHeadings?: boolean; sort?: boolean } = {}) {
+    async function show(options: { categoryHeaded?: boolean } = {}) {
       held.items = DRAWN;
-      held.filings = SET_ORDER.map((itemId, position) => ({ panelId: 'p-falcon', itemId, position }));
+      held.filings = DRAWN.map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
       await showList({
         items: DRAWN,
         panelId: 'p-falcon',
         openDashboardId: TODAY.id,
         sorted: true,
-        categoryHeaded: true,
-        amongHeadings: options.amongHeadings ?? true,
+        categoryHeaded: options.categoryHeaded ?? true,
       });
       layOut();
     }
 
-    /** A row let go at a height, which jsdom does not carry through a drop on its own. */
-    async function letGoAt(itemId: string, y: number) {
+    /** A row let go at a height, which jsdom does not carry through a drop on its own; whether the pointer took the drop, which is whether it was made. */
+    async function letGoAt(itemId: string, y: number, from: string | null = null) {
       await act(async () => {});
-      liftItem(itemId);
+      liftItem(itemId, from);
       const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => itemId, setData: vi.fn(), dropEffect: '' };
-      const box = document.querySelector('[data-category-group]')!.closest('ul')!.parentElement!;
-      const taken = !fireEvent.dragOver(box, { dataTransfer });
-      const drop = createEvent.drop(box, { dataTransfer });
-      Object.defineProperty(drop, 'clientY', { value: y });
-      fireEvent(box, drop);
+      // The list's own box: the one holding the headings' list where there are headings, and the rows' where there are none.
+      const box = document.querySelector('[data-category-group]')?.closest('ul')?.parentElement ?? theListBox();
+      const over = createEvent.dragOver(box, { dataTransfer });
+      Object.defineProperty(over, 'clientY', { value: y });
+      const taken = !fireEvent(box, over);
+      if (taken) {
+        const drop = createEvent.drop(box, { dataTransfer });
+        Object.defineProperty(drop, 'clientY', { value: y });
+        fireEvent(box, drop);
+      }
       return taken;
     }
     const categories = () => held.send.mock.calls.map(([args]) => args as { name: string; payload: { category?: string | null } }).filter((one) => one.name === 'set_item_category');
-    const orders = () => held.mutate.mock.calls.map(([args]) => args as { name: string; payload: { order: string[] } }).filter((one) => one.name === 'add_item_to_panel');
+    const orders = () => held.mutate.mock.calls.map(([args]) => args as { name: string }).filter((one) => one.name === 'add_item_to_panel');
 
-    it('reorders a row dropped among its own heading’s rows, and leaves its category alone', async () => {
+    it('gives a row let go under another heading that category, and sends no order', async () => {
       await show();
 
-      expect(await letGoAt(BREUKEN.id, 170)).toBe(true);
-
-      expect(orders().map((one) => one.payload.order)).toEqual([[HAGEL.id, MACHT.id, BREUKEN.id, LOS.id]]);
-      expect(categories()).toEqual([]);
-    });
-
-    it('gives a row dropped among another heading’s rows that category, placed there', async () => {
-      await show();
-
-      await letGoAt(BREUKEN.id, 65);
+      expect(await letGoAt(BREUKEN.id, 40)).toBe(true);
 
       expect(categories().map((one) => one.payload.category)).toEqual(['Natuur']);
-      expect(orders().map((one) => one.payload.order)).toEqual([[HAGEL.id, BREUKEN.id, MACHT.id, LOS.id]]);
+      expect(orders()).toEqual([]);
+      expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name)).toEqual(['set_item_category']);
     });
 
-    it('clears the category of a row dropped under No category', async () => {
+    it('clears the category of a row let go under No category', async () => {
       await show();
 
-      await letGoAt(HAGEL.id, 300);
+      await letGoAt(HAGEL.id, 220);
 
       expect(categories().map((one) => one.payload.category)).toEqual([null]);
     });
 
-    it('puts the category and the order back with one Undo', async () => {
+    it('gives a row with no category the category of the heading it is let go under', async () => {
       await show();
-      await letGoAt(BREUKEN.id, 65);
+
+      await letGoAt(LOS.id, 150);
+
+      expect(categories().map((one) => one.payload.category)).toEqual(['Wiskunde']);
+    });
+
+    it('says the move in the bar, and puts the category back with one Undo', async () => {
+      await show();
+      await letGoAt(BREUKEN.id, 40);
+      expect(await screen.findByText('“Breuken” moved under Natuur')).toBeVisible();
       held.send.mockClear();
 
       await userEvent.setup().click(await screen.findByRole('button', { name: 'Undo' }));
 
-      expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name).sort()).toEqual(['add_item_to_panel', 'set_item_category']);
+      expect(held.send.mock.calls.map(([args]) => (args as { name: string }).name)).toEqual(['set_item_category']);
       expect(categories().map((one) => one.payload.category)).toEqual(['Wiskunde']);
-      expect(held.send.mock.calls.map(([args]) => args as { name: string; payload: { order?: string[] } }).find((one) => one.name === 'add_item_to_panel')!.payload.order).toEqual(SET_ORDER);
     });
 
-    it('refuses a row dragged within a Panel sorted by anything after Category', async () => {
-      await show({ amongHeadings: false });
+    it.each([
+      { situation: 'under its own heading', y: 150 },
+      { situation: 'under its own heading, on the heading itself', y: 75 },
+      { situation: 'above every heading', y: -10 },
+      { situation: 'below the last row, in the room the list leaves', y: 300 },
+    ])('says no to a row let go $situation: the pointer refuses it and nothing is sent', async ({ y }) => {
+      await show();
 
       // Not prevented is the pointer saying no.
-      expect(await letGoAt(BREUKEN.id, 65)).toBe(false);
+      expect(await letGoAt(BREUKEN.id, y)).toBe(false);
 
       expect(held.mutate).not.toHaveBeenCalled();
       expect(held.send).not.toHaveBeenCalled();
     });
 
-    it('draws a landing line for a row of this Panel and none for one lifted from another Panel, which is filed as any arriving row is', async () => {
+    it('says no to a row dragged within a sorted Panel where categories are not shown, as before', async () => {
+      await show({ categoryHeaded: false });
+
+      expect(await letGoAt(BREUKEN.id, 40)).toBe(false);
+
+      expect(held.mutate).not.toHaveBeenCalled();
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('says no to a selection of several let go under another heading, which is not dragged among headings', async () => {
+      await show();
+      const scope = dashboardScope(TODAY.id);
+      const ids = [BREUKEN.id, MACHT.id];
+      updateSelection(scope, () => ({ picked: new Set(ids), reachingFrom: null }));
+      liftItem(BREUKEN.id, 'p-falcon', { ids, scope });
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => BREUKEN.id, setData: vi.fn(), dropEffect: '' };
+      const box = document.querySelector('[data-category-group]')!.closest('ul')!.parentElement!;
+      const over = createEvent.dragOver(box, { dataTransfer });
+      Object.defineProperty(over, 'clientY', { value: 40 });
+
+      expect(fireEvent(box, over)).toBe(true);
+
+      expect(categories()).toEqual([]);
+      endSelection(scope);
+    });
+
+    it('highlights the heading a row of this Panel is over, and none for a row lifted from another Panel, which is filed as any arriving row is', async () => {
       await show();
       await act(async () => {});
       const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => BREUKEN.id, setData: vi.fn(), dropEffect: '' };
       const box = document.querySelector('[data-category-group]')!.closest('ul')!.parentElement!;
       const hover = () => {
         const over = createEvent.dragOver(box, { dataTransfer });
-        Object.defineProperty(over, 'clientY', { value: 65 });
+        Object.defineProperty(over, 'clientY', { value: 40 });
         fireEvent(box, over);
       };
-      const line = () => document.querySelector('li[aria-hidden="true"].bg-accent');
+      const highlighted = () => [...document.querySelectorAll('[data-category-heading].bg-accent-tint')].map((heading) => heading.textContent);
 
       liftItem(BREUKEN.id, 'p-falcon');
       hover();
-      expect(line()).not.toBeNull();
+      expect(highlighted()).toEqual(['Natuur1']);
 
       liftItem(BREUKEN.id, 'p-other');
       hover();
-      expect(line()).toBeNull();
+      expect(highlighted()).toEqual([]);
     });
 
-    it('sends the category back with its reason where it is refused after the filing was accepted, and keeps the filing', async () => {
+    it('says why the category was refused, naming it, and leaves the row where it is', async () => {
       held.send.mockImplementation((args?: unknown) =>
         (args as { name?: string } | undefined)?.name === 'set_item_category'
           ? Promise.reject(new CommandRefused(409, 'this Item changed while you were looking at it'))
@@ -6428,10 +6466,18 @@ describe('Panels', () => {
       );
       await show();
 
-      await letGoAt(BREUKEN.id, 65);
+      await letGoAt(BREUKEN.id, 40);
 
-      expect(await screen.findByText(/“Breuken” kept its category\./)).toBeVisible();
-      expect(orders()).toHaveLength(1);
+      expect(await screen.findByText(/“Breuken” did not become Natuur\. this Item changed while you were looking at it/)).toBeVisible();
+    });
+
+    it('says the row changed somewhere else where the server answers the category as stale', async () => {
+      held.send.mockImplementation((() => Promise.resolve({ ok: true, applied: false })) as never);
+      await show();
+
+      await letGoAt(BREUKEN.id, 40);
+
+      expect(await screen.findByText(/“Breuken” did not become Natuur\. That item changed somewhere else\./)).toBeVisible();
     });
   });
 
