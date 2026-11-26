@@ -3310,6 +3310,30 @@ describe('Item editing', () => {
       expect(list.getByRole('link', { name: /photo\.png/ })).toHaveAttribute('href', attachmentUrl(upload.attachmentId()));
     });
 
+    // + Photo is drawn for the narrow layout only by a class (`sm:hidden`), which no jsdom test can resolve; the phone and desk widths are the browser walk's.
+    it('offers + Photo beside + Add, asking for images only where + Add asks for any file', async () => {
+      const user = await theForm(anItem({ id: 'item-1' }));
+      const list = await openedTab(user);
+
+      expect(list.getByRole('button', { name: '+ Photo' })).toBeInTheDocument();
+      expect(list.getByRole('button', { name: '+ Add' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Photos to attach')).toHaveAttribute('accept', 'image/*');
+      expect(screen.getByLabelText('Photos to attach')).toHaveAttribute('multiple');
+      expect(screen.getByLabelText('Files to attach')).not.toHaveAttribute('accept');
+    });
+
+    it('a photo chosen with + Photo reads Attaching…, then is its chip, as a file from + Add is', async () => {
+      const upload = heldUpload();
+      const user = await theForm(anItem({ id: 'item-1' }));
+      const list = await openedTab(user);
+
+      await user.upload(screen.getByLabelText('Photos to attach'), aPhoto());
+
+      expect(list.getByText('Attaching…')).toBeVisible();
+      await upload.land();
+      expect(list.getByRole('link', { name: /photo\.png/ })).toHaveAttribute('href', attachmentUrl(upload.attachmentId()));
+    });
+
     it('the remove control sends a remove for this attachment, this item', async () => {
       held.attachments = [anAttachment()];
       const user = await theForm(anItem({ id: 'item-1' }));

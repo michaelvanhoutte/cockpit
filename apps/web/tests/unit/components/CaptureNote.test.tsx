@@ -2129,6 +2129,39 @@ describe('Capture', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('"notes.zip" is not a kind of file Cockpit accepts.');
       expect(screen.queryByText('notes.zip')).toBeNull();
     });
+
+    // + Photo is drawn for the narrow layout only by a class (`sm:hidden`), which no jsdom test can resolve; the phone and desk widths are the browser walk's.
+    it('offers + Photo beside + Add, asking for images only where + Add asks for any file', async () => {
+      await thePage();
+
+      expect(screen.getByRole('button', { name: '+ Photo' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '+ Add' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Photos to attach')).toHaveAttribute('accept', 'image/*');
+      expect(screen.getByLabelText('Photos to attach')).toHaveAttribute('multiple');
+      expect(screen.getByLabelText('Files to attach')).not.toHaveAttribute('accept');
+    });
+
+    it('queues two photos chosen at once with + Photo, as chips with previews, and uploads nothing yet', async () => {
+      const user = await thePage();
+
+      await user.upload(screen.getByLabelText('Photos to attach'), [
+        aPhoto(),
+        new File(['bytes'], 'second.jpg', { type: 'image/jpeg' }),
+      ]);
+
+      expect(await screen.findByText('photo.png')).toBeVisible();
+      expect(screen.getByText('second.jpg')).toBeVisible();
+      expect(uploadAttachment).not.toHaveBeenCalled();
+    });
+
+    it('refuses a HEIC photo chosen with + Photo by name, and queues nothing', async () => {
+      const user = await thePage();
+
+      await user.upload(screen.getByLabelText('Photos to attach'), aFile('IMG_0001.heic', 'image/heic'));
+
+      expect(screen.getByRole('alert')).toHaveTextContent('"IMG_0001.heic" is not a kind of file Cockpit accepts.');
+      expect(screen.queryByText('IMG_0001.heic')).toBeNull();
+    });
   });
 
   describe('a queued file is checked against the allowlist and the 25MB cap before it queues', () => {

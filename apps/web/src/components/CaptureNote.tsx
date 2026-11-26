@@ -419,6 +419,8 @@ export function CaptureNote({
     };
   }
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  /** + Photo's picker: images only, which is what makes Android open its gallery rather than the Camera, Camcorder and Files menu (issue 2011). */
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const queuedRef = useRef(queued);
   queuedRef.current = queued;
   // Said to whoever offers Capture's draft away that a file came or went, so the
@@ -1261,6 +1263,13 @@ export function CaptureNote({
         >
           + Add
         </button>
+        <button
+          type="button"
+          onClick={() => photoInputRef.current?.click()}
+          className="rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint disabled:opacity-50 sm:hidden"
+        >
+          + Photo
+        </button>
         <span className="text-sm text-ink-faint">
           or drop<span className="hidden sm:inline">, or {PASTE_KEY}</span>
         </span>
@@ -1269,6 +1278,18 @@ export function CaptureNote({
           type="file"
           multiple
           aria-label="Files to attach"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) queueFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          aria-label="Photos to attach"
           className="hidden"
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) queueFiles(e.target.files);
