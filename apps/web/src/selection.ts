@@ -322,23 +322,45 @@ export function pickAlone(scope: string, id: string) {
 /**
  * Ends the selection on Escape, and on a pointer click on empty space - anywhere that
  * is not a row, a control, a menu or window, the form docked beside the
- * lists, or the selection bar - however many rows it holds. Mounted once, by the shell.
+ * lists, the selection bar or something drawn on the whiteboard - however many rows it
+ * holds. Mounted once, by the shell.
+ *
+ * **Escape is claimed by whatever acts on it first.** The handlers that abandon a drag,
+ * leave a whiteboard tool or close a whiteboard menu listen on `window`, which
+ * is reached after `document`, and mark the key with `preventDefault` when they act.
+ * So this listener runs last on `window`: a capture listener there (first of all) adds the
+ * bubble listener for this one key press, which puts it after every listener already on `window`.
+ * A field's own Escape stops at React's root and never reaches it.
  */
 export function useEndingTheSelection() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // A menu or window closing on its own Escape has already claimed it.
       if (event.key === 'Escape' && !event.defaultPrevented && !isTypedInto(event.target)) endSelection();
     };
-    // Where the pointer went down, and whether on a control. A press that began on a control is not a click on empty space even when the browser delivers its click elsewhere: a menu opening on the press covers the page, and the click lands on the page behind it. Nor is the click after a drag (the whiteboard's Shift-drag rectangle reaches here).
-    let down: { x: number; y: number; onAControl: boolean } | null = null;
+    const lastOnWindow = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      window.removeEventListener('keydown', onKey);
+      window.addEventListener('keydown', onKey);
+    };
+    // The press a click belongs to: where it went down, whether on a control, and whether a menu or window was open. A press that began on a control is not a click on empty space even when the browser delivers its click elsewhere (a menu opening on the press covers the page); nor is the press that closes a menu or window by landing outside it, nor the click that ends a drag (the whiteboard's Shift-drag rectangle).
+    let down: { x: number; y: number; ignored: boolean } | null = null;
     const onDown = (event: PointerEvent) => {
-      down = { x: event.clientX, y: event.clientY, onAControl: event.target instanceof Element && !!event.target.closest(NOT_EMPTY_SPACE) };
+      down = {
+        x: event.clientX,
+        y: event.clientY,
+        ignored:
+          (event.target instanceof Element && !!event.target.closest(NOT_EMPTY_SPACE)) ||
+          document.querySelector(OPEN_LAYER) !== null,
+      };
+    };
+    const forgetThePress = () => {
+      down = null;
     };
     const onClick = (event: MouseEvent) => {
       const wentDown = down;
       down = null;
-      if (wentDown && (wentDown.onAControl || Math.hypot(event.clientX - wentDown.x, event.clientY - wentDown.y) > DRAG_PIXELS)) return;
+      // A click with no detail is the keyboard's, and has no press to compare with.
+      if (wentDown && event.detail !== 0 && (wentDown.ignored || Math.hypot(event.clientX - wentDown.x, event.clientY - wentDown.y) > DRAG_PIXELS)) return;
       const target = event.target;
       if (!(target instanceof Element) || !target.isConnected) return;
       // A phone's tap keeps the meaning it had: only a pointer ends a selection this way.
@@ -346,20 +368,28 @@ export function useEndingTheSelection() {
       if (target.closest(NOT_EMPTY_SPACE)) return;
       endSelection();
     };
-    document.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', lastOnWindow, true);
     document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('pointercancel', forgetThePress, true);
+    document.addEventListener('dragstart', forgetThePress, true);
     document.addEventListener('click', onClick);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', lastOnWindow, true);
+      window.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('pointercancel', forgetThePress, true);
+      document.removeEventListener('dragstart', forgetThePress, true);
       document.removeEventListener('click', onClick);
     };
   }, []);
 }
 
-/** What a click on is not a click on empty space: a row, a control, a menu or window, the status line, the selection bar. */
+/** Where a click is not on empty space: a row, a link, button or field, a menu or window, the status line, the selection bar, and what is drawn on the whiteboard (cards, boxes, links and free lines with their labels). */
 const NOT_EMPTY_SPACE =
-  'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar]';
+  'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar], .react-flow__node, .react-flow__edge, .react-flow__edgelabel-renderer, [data-free-line], [data-line-label]';
+
+/** A menu or window that is open. */
+const OPEN_LAYER = '[role="menu"], [role="dialog"], [role="alertdialog"]';
 
 /** How far the pointer may move between going down and the click for it to still be a click and not the end of a drag. */
 const DRAG_PIXELS = 4;

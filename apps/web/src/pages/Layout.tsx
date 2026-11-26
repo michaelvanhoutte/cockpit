@@ -447,7 +447,10 @@ function TheShell() {
       if (ownsPointer(event)) clearInboxDrag();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') clearInboxDrag();
+      if (event.key !== 'Escape') return;
+      // Claimed, so the same key does not also drop the selection.
+      event.preventDefault();
+      clearInboxDrag();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);

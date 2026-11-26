@@ -2580,7 +2580,7 @@ describe('Selection', () => {
       await tick(user, RENEW);
 
       fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
-      fireEvent.click(document.body, { clientX: 90, clientY: 60 });
+      fireEvent.click(document.body, { clientX: 90, clientY: 60, detail: 1 });
 
       expect(screen.getByText('2 selected')).toBeVisible();
     });
@@ -2592,9 +2592,92 @@ describe('Selection', () => {
       await tick(user, RENEW);
 
       fireEvent.pointerDown(screen.getByRole('button', { name: 'Clear' }), { clientX: 10, clientY: 10 });
-      fireEvent.click(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
 
       expect(screen.getByText('2 selected')).toBeVisible();
+    });
+
+    it('is kept by the press that closes a menu or window by landing outside it, and the click it leaves on the page', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      const menu = document.body.appendChild(document.createElement('div'));
+      menu.setAttribute('role', 'menu');
+
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      menu.remove();
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.getByText('2 selected')).toBeVisible();
+
+      // The next click, with nothing open at its press, drops them.
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('is kept by a click on what is drawn on the whiteboard, and ended by one on its pane', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      const board = document.body.appendChild(document.createElement('div'));
+      board.innerHTML =
+        '<div class="react-flow__pane"></div><div class="react-flow__node"><span id="in-node"></span></div><svg><g data-free-line="x"><line id="in-line"></line></g></svg><div data-line-label="y"></div>';
+
+      for (const drawn of ['#in-node', '#in-line', '[data-line-label]']) fireEvent.click(board.querySelector(drawn)!);
+      expect(screen.getByText('2 selected')).toBeVisible();
+
+      fireEvent.click(board.querySelector('.react-flow__pane')!);
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+      board.remove();
+    });
+
+    it('is not ended by an Escape that a handler on the window acted on, wherever it was registered, and is by the next', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      let acting = true;
+      // Registered after the hook, as a drag's or a tool's is.
+      const handler = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && acting) event.preventDefault();
+      };
+      window.addEventListener('keydown', handler);
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.getByText('2 selected')).toBeVisible();
+
+      acting = false;
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      window.removeEventListener('keydown', handler);
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('forgets a press that was cancelled or became a drag, and one the keyboard clicked has none', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      const pick = async () => {
+        await tick(user, BART);
+        await tick(user, RENEW);
+      };
+
+      await pick();
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Clear' }), { clientX: 10, clientY: 10 });
+      fireEvent.pointerCancel(document.body);
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+
+      await pick();
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Clear' }), { clientX: 10, clientY: 10 });
+      fireEvent.dragStart(document.body);
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+
+      await pick();
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 300, clientY: 300, detail: 0 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
     });
 
     it('ends on a click that went down and came up in the same place', async () => {
@@ -2604,7 +2687,7 @@ describe('Selection', () => {
       await tick(user, RENEW);
 
       fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
-      fireEvent.click(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
 
       expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
     });
