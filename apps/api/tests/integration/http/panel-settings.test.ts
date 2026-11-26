@@ -327,6 +327,50 @@ describe('Panels', () => {
     });
   });
 
+  describe('a Panel keeps whether it shows categories, the same on every device ("Item categories: showing them is a Sort criterion you have to edit the sort for…", issue 2017)', () => {
+    it('reads back on once set, then off (0, not taken from the sort) once set back', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Quiz');
+      expect((await panelNow(panelId)).showCategories).toBe(false);
+
+      expect((await settings(panelId, { showCategories: true })).status).toBe(200);
+      expect((await panelNow(panelId)).showCategories).toBe(true);
+
+      expect((await settings(panelId, { showCategories: false })).status).toBe(200);
+      expect((await panelNow(panelId)).showCategories).toBe(false);
+      expect(await inTheStore((sql) => sql.exec('SELECT show_categories AS v FROM panels WHERE id = ?', panelId).one().v)).toBe(0);
+    });
+
+    it('is one stored value however many times the same command is sent', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Quiz');
+
+      expect((await settings(panelId, { showCategories: true })).status).toBe(200);
+      expect((await settings(panelId, { showCategories: true })).status).toBe(200);
+
+      expect((await panelNow(panelId)).showCategories).toBe(true);
+    });
+
+    it('is refused on a Filter, which gathers rather than holds, and on a value that is not on or off', async () => {
+      const dashboardId = await aDashboard();
+      const filterId = await aPanel(dashboardId, 'Due soon', 'filter');
+      const itemsId = await aPanel(dashboardId, 'Quiz');
+
+      expect((await settings(filterId, { showCategories: true })).status).toBe(400);
+      expect((await settings(itemsId, { showCategories: 'yes' })).status).toBe(400);
+
+      expect((await panelNow(itemsId)).showCategories).toBe(false);
+    });
+
+    it('is not found in another workspace, and changes nothing', async () => {
+      await alsoWorkspaces();
+      const panelId = await aPanel(await aDashboard(), 'Quiz');
+
+      const refused = await send('set_panel_settings', { workspaceId: 'ws-atlas', panelId, showCategories: true });
+
+      expect(refused.status).toBe(404);
+      expect((await panelNow(panelId)).showCategories).toBe(false);
+    });
+  });
+
   describe('a save never reaches another workspace’s panel', () => {
     it('is not found, and changes nothing', async () => {
       await alsoWorkspaces();

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   NO_CONDITIONS,
@@ -13,8 +13,9 @@ import {
   type Item,
   type Panel,
   sortOf,
-  groupsByCategory,
-  categoryAlone,
+  categoriesDrawn,
+  itemsOnPanel,
+  showsCategories,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
@@ -36,6 +37,9 @@ import {
 
 /** A Panel switched to a board, fetched only once one is drawn so a list's first paint never carries it ("Board view: a Panel can only be a list", issue 1896); the list stands in if it does not arrive. */
 const StageBoard = lazy(() => import('./StageBoard'));
+
+/** What greys the category switch under Manual, said on hover, on a tap and in the menu (issue 2017). */
+const CATEGORIES_NEED_A_SORT = 'Categories need a sort: choose one in Settings › Sort.';
 
 /**
  * A whiteboard Panel's still picture of its board, in the whiteboard's own chunk, fetched once a Dashboard holding one
@@ -136,6 +140,13 @@ export interface PanelCardProps {
    * view: a Panel can only be a list", issue 1896).
    */
   onView?: (view: PanelView) => void;
+  /**
+   * Asked to show or hide the category headings, saved on the Panel ("Item
+   * categories: showing them is a Sort criterion you have to edit the sort
+   * for…", issue 2017). Offered only on a Panel of items where an Item has a
+   * category.
+   */
+  onCategories?: (on: boolean) => void;
   /** What a board's Done is worked out from, which the board itself reads (`finishedRows`); only a board uses it. */
   contents: PanelContents;
   /**
@@ -187,6 +198,7 @@ export function PanelCard({
   onMoveToAnotherDashboard,
   onFilter,
   onView,
+  onCategories,
   contents,
   lifted,
   collapsed = false,
@@ -221,9 +233,23 @@ export function PanelCard({
    */
   const sort = sortOf(panel);
   const sortedAs = sort ? saysHowItIsSorted(sort) : null;
-  /** Whether its rows go under a heading per category, and whether a row can still be dragged among those headings (issue 1998). A Filter files nothing, so it draws none. */
-  const headed = filter === null && groupsByCategory(sort);
-  const amongHeadings = headed && categoryAlone(sort) && !dashboardFiltered;
+  /** Whether its rows go under a heading per category (issues 1998 and 2017): switched on, and sorted so each heading has an order. A Filter files nothing, so it draws none. */
+  const headed = categoriesDrawn(panel);
+  /** The category switch is there where it can do something: a Panel of items with an Item that has a category. */
+  const categoriesOn = showsCategories(panel);
+  const canSwitchCategories =
+    onCategories !== undefined &&
+    panelTakesItems(panel) &&
+    itemsOnPanel(contents.items, contents.filings, panel.id).some((item) => (item.category?.trim() ?? '') !== '');
+  /** Why the switch is greyed: a heading has no order to stand in under Manual. */
+  const needsASort = sort === null ? CATEGORIES_NEED_A_SORT : null;
+  /** The line a tap on the greyed switch says, where hovering cannot (a phone). */
+  const [saying, say] = useState<string | null>(null);
+  useEffect(() => {
+    if (saying === null) return;
+    const timer = setTimeout(() => say(null), 4000);
+    return () => clearTimeout(timer);
+  }, [saying]);
   /** Where and when the press on this header that might be a tap began. */
   const pressed = useRef<{ at: number; x: number; y: number } | null>(null);
   /** The colour it is drawn in on its header and border, and nowhere else; none is the accent as before. */
@@ -265,7 +291,6 @@ export function PanelCard({
       // dragged to a new place in it.
       sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
       categoryHeaded={headed}
-      amongHeadings={amongHeadings}
       emptyMessage={
         filter
           ? filter.sets.length === 0
@@ -356,6 +381,16 @@ export function PanelCard({
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
               ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
+              : []),
+            // The category headings by another door, for a keyboard and where the header has no room for the switch (issue 2017).
+            ...(canSwitchCategories
+              ? [
+                  {
+                    label: categoriesOn ? 'Hide categories' : 'Show categories',
+                    unavailable: needsASort ?? undefined,
+                    onSelect: () => onCategories(!categoriesOn),
+                  },
+                ]
               : []),
             {
               label: 'Move to another dashboard',
@@ -511,7 +546,14 @@ export function PanelCard({
               <>
                 <div
                   className={`flex min-w-0 flex-1 items-center gap-2 ${
-                    switchesView ? (addHere ? 'pr-36 @max-[200px]:pr-11' : 'pr-28 @max-[200px]:pr-11') : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
+                    switchesView
+                      ? canSwitchCategories
+                        ? addHere
+                          ? 'pr-[180px] @max-[200px]:pr-11'
+                          : 'pr-[148px] @max-[200px]:pr-11'
+                        : addHere
+                          ? 'pr-36 @max-[200px]:pr-11'
+                          : 'pr-28 @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
                   }`}
                 >
                   {/* The same heading the Inbox's carries in the band above it
@@ -628,6 +670,38 @@ export function PanelCard({
                   label={`Actions for ${panel.name}`}
                   className="absolute top-1/2 right-2 -translate-y-1/2"
                 />
+                {/* The category headings, a switch beside the list/board control and
+                    pressed while they show (issue 2017). Greyed under Manual, which
+                    has no order to put the headings in, and says so on hover and,
+                    where there is no hover, when tapped. */}
+                {switchesView && canSwitchCategories && (
+                  <button
+                    type="button"
+                    aria-label={`Show categories in ${panel.name}`}
+                    aria-pressed={categoriesOn}
+                    aria-disabled={needsASort !== null}
+                    title={needsASort ?? (categoriesOn ? 'Hide categories' : 'Show categories')}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (needsASort !== null) say(needsASort);
+                      else onCategories(!categoriesOn);
+                    }}
+                    className={`absolute top-1/2 ${addHere ? 'right-[140px]' : 'right-[104px]'} -translate-y-1/2 rounded-md border border-shade/25 px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @max-[200px]:hidden ${
+                      needsASort !== null
+                        ? 'cursor-not-allowed text-ink-faint opacity-50'
+                        : categoriesOn
+                          ? 'bg-accent text-on-accent'
+                          : 'text-ink-soft hover:bg-row-hover'
+                    }`}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="M2 3h5M4 6h10M2 9.5h5M4 12.5h10" />
+                    </svg>
+                  </button>
+                )}
                 {/* The list/board switch, saved on the Panel and the same on every
                     device ("Board view: a Panel can only be a list", issue 1896): beside the +, positioned the same way for
                     the same reason, and gone where the count goes. Its keys are
@@ -713,6 +787,11 @@ export function PanelCard({
               </>
           </header>
         </SurfaceMenu>
+        {saying !== null && (
+          <p role="status" className="px-4 pb-1 text-xs text-ink-soft @max-[200px]:px-2">
+            {saying}
+          </p>
+        )}
       </div>
 
       {/* No padding of its own: a row carries its own, so a list inside a panel
@@ -754,7 +833,6 @@ export function PanelCard({
                 rows={items}
                 sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
                 categoryHeaded={headed}
-                amongHeadings={amongHeadings}
                 gathered={filter !== null}
                 hidden={collapsed}
                 contents={contents}

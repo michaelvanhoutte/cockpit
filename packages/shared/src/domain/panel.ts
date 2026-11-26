@@ -487,6 +487,15 @@ export const sortFieldSchema = z.enum(SORT_FIELDS);
 export type SortField = z.infer<typeof sortFieldSchema>;
 
 /**
+ * What the Sort tab offers: every field but Category, which is no longer a
+ * criterion but a switch on the Panel header (`showCategories`; "Item
+ * categories: showing them is a Sort criterion you have to edit the sort for…",
+ * issue 2017). `SORT_FIELDS` still holds it, so a sort an older release saved is
+ * read and `set_panel_sort` from an older tab is accepted.
+ */
+export const OFFERED_SORT_FIELDS = SORT_FIELDS.filter((field) => field !== 'category');
+
+/**
  * Which way one criterion runs. Ascending is A→Z (Title, Category), Low→High,
  * oldest first, soonest first; an Item with no value goes last
  * either way (`packages/shared/src/domain/sorting.ts`).
@@ -548,6 +557,43 @@ export function panelSortFrom(stored: string | null): PanelSort | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A sort without Category, which is no longer a criterion (issue 2017): the
+ * criteria left in their order, and Title ascending where Category was all of it,
+ * so a sort that ordered something still does. Manual (null) stays Manual, and a
+ * sort holding no Category is returned as it came.
+ */
+export function withoutCategory(sort: PanelSort | null): PanelSort | null {
+  if (sort === null || !sort.some((one) => one.field === 'category')) return sort;
+  const rest = sort.filter((one) => one.field !== 'category');
+  return rest.length > 0 ? rest : [{ field: 'title', direction: 'asc' }];
+}
+
+/** Whether a sort starts with Category: what a Panel never switched (`show_categories` null) takes as *categories on*. */
+export function startsWithCategory(sort: PanelSort | null): boolean {
+  return sort !== null && sort[0]?.field === 'category';
+}
+
+/**
+ * What a Panel's two stored columns say together: whether it shows categories
+ * and what its sort is ("Item categories: showing them is a Sort criterion you
+ * have to edit the sort for…", issue 2017). The one reader, so the Worker and a
+ * device cannot disagree, and **nothing stored is rewritten**.
+ *
+ * A switch of 1 is on and 0 is off; **null takes it from the stored sort**:
+ * Category first means on. Category is always dropped from the criteria, and
+ * Category alone becomes Title ascending (`withoutCategory`). The switch is kept
+ * while the Panel is Manual, though nothing is drawn under it.
+ */
+export function panelCategoriesAndSortFrom(
+  storedSort: string | null,
+  storedSwitch: number | boolean | null,
+): { showCategories: boolean; sort: PanelSort | null } {
+  const raw = panelSortFrom(storedSort);
+  const showCategories = storedSwitch === null ? startsWithCategory(raw) : storedSwitch === true || storedSwitch === 1;
+  return { showCategories, sort: withoutCategory(raw) };
 }
 
 /**
@@ -670,6 +716,13 @@ export const panelSchema = z.object({
    * a value this release has never heard of, reads as the list.
    */
   view: panelViewSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
+  /**
+   * Whether the Panel draws its rows under a heading per category, which the
+   * Worker works out from the stored switch and sort (`panelCategoriesAndSortFrom`,
+   * issue 2017). Optional and permissive like `view`: a copy from before this
+   * existed has none, and reads it from its own sort (`showsCategories`).
+   */
+  showCategories: z.boolean().catch(false).meta(described('boolean')).optional(),
   /**
    * Where *New section* goes in the description of an Item on this Panel, `top`,
    * or null for the bottom ("Description notebook: today's notes need a heading

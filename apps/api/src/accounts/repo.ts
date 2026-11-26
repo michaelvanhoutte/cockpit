@@ -15,7 +15,7 @@ import {
   panelNewSectionsAtSchema,
   panelGathers,
   panelTakesItems,
-  panelSortFrom,
+  panelCategoriesAndSortFrom,
   themeOf,
   type Addition,
   type AgentRun,
@@ -368,6 +368,8 @@ const panelColumns = {
   view: panels.view,
   // Where New section goes in an Item's description, or null for the bottom.
   newSectionsAt: panels.newSectionsAt,
+  // Whether it draws a heading per category, or null for what its stored sort says.
+  showCategories: panels.showCategories,
 };
 
 /**
@@ -381,10 +383,11 @@ const panelColumns = {
  * `text` never reaches here (`panelIsLive`).
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, ...rest } = row;
+  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, showCategories: storedShowCategories, ...rest } = row;
   // Only a Filter has conditions to read.
   const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
-  const sort = panelSortFrom(sortCriteria);
+  // The sort without Category, and whether categories show: read from both columns together, nothing rewritten (issue 2017).
+  const { sort, showCategories } = panelCategoriesAndSortFrom(sortCriteria, storedShowCategories);
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
   const columns = panelColumnsSchema.safeParse(storedColumns).data ?? null;
   // Likewise a colour this release has no swatch for is None.
@@ -393,11 +396,11 @@ function panelAsRead(row: PanelRowRead): Panel {
   const view = panelViewSchema.safeParse(storedView).data ?? null;
   // And a place it cannot read is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959).
   const newSectionsAt = panelNewSectionsAtSchema.safeParse(storedNewSectionsAt).data ?? null;
-  return { ...rest, filter, sort, columns, colour, view, newSectionsAt };
+  return { ...rest, filter, sort, showCategories, columns, colour, view, newSectionsAt };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt' | 'showCategories'> & {
   kind: StoredPanelKind;
   filterConditions: string | null;
   sortCriteria: string | null;
@@ -405,6 +408,7 @@ type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour
   colour: string | null;
   view: string | null;
   newSectionsAt: string | null;
+  showCategories: number | null;
 };
 
 /**

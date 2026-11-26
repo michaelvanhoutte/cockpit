@@ -1597,6 +1597,12 @@ export function PanelBoard({
                               `“${panel.name}” was not switched to a ${view}.`,
                             )
                           }
+                          onCategories={(showCategories) =>
+                            sendAhead(
+                              { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, showCategories } },
+                              `“${panel.name}” was not switched to ${showCategories ? 'show' : 'hide'} categories.`,
+                            )
+                          }
                           lifted={
                             dragging?.row
                               ? row.cells.some((one) => one.panelId === dragging.id)

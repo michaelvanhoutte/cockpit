@@ -157,6 +157,41 @@ describe('Panels', () => {
       expect((await panelNow(panelId)).sort).toBeNull();
     });
 
+    it('accepts a sort naming Category from an older tab, and reads it as categories on with the rest of the sort', async () => {
+      const panelId = await aPanel();
+
+      expect((await setSort(panelId, [{ field: 'category', direction: 'desc' }, { field: 'dueDate', direction: 'asc' }])).status).toBe(200);
+      expect(await panelNow(panelId)).toMatchObject({ showCategories: true, sort: [{ field: 'dueDate', direction: 'asc' }] });
+
+      expect((await setSort(panelId, [{ field: 'category', direction: 'asc' }])).status).toBe(200);
+      expect(await panelNow(panelId)).toMatchObject({ showCategories: true, sort: [{ field: 'title', direction: 'asc' }] });
+    });
+
+    it('keeps categories showing when the sort that gave them is replaced, or set back to Manual', async () => {
+      const panelId = await aPanel();
+      await setSort(panelId, [{ field: 'category', direction: 'asc' }, { field: 'dueDate', direction: 'asc' }]);
+
+      await setSort(panelId, [{ field: 'priority', direction: 'desc' }]);
+      expect(await panelNow(panelId)).toMatchObject({ showCategories: true, sort: [{ field: 'priority', direction: 'desc' }] });
+
+      await setSort(panelId, null);
+      expect(await panelNow(panelId)).toMatchObject({ showCategories: true, sort: null });
+    });
+
+    it('leaves a Panel whose switch is set as it is set: off stays off when a Category sort arrives', async () => {
+      const panelId = await aPanel();
+      const off = await asUser('http://cockpit.test/v1/commands/set_panel_settings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: nextId(), issuedAt: AT, workspaceId: WORKSPACE_ID, panelId, showCategories: false }),
+      });
+      expect(off.status).toBe(200);
+
+      await setSort(panelId, [{ field: 'category', direction: 'asc' }, { field: 'title', direction: 'asc' }]);
+
+      expect(await panelNow(panelId)).toMatchObject({ showCategories: false, sort: [{ field: 'title', direction: 'asc' }] });
+    });
+
     it('leaves the order its items were filed in untouched, sorted or back to Manual', async () => {
       const panelId = await aPanel();
       const first = await anItem('First filed');

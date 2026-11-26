@@ -8,7 +8,7 @@ import type { ChildRow } from './item-children.js';
 import type { Dashboard, Item } from './item.js';
 import { NO_CONDITIONS, panelGathers, panelTakesItems } from './panel.js';
 import type { Filing, Panel } from './panel.js';
-import { DEFAULT_FILTER_SORT, inSortOrder, sortOf } from './sorting.js';
+import { DEFAULT_FILTER_SORT, inSortOrder, orderOf, sortOf } from './sorting.js';
 
 /** Everything a Panel's contents are worked out from, for the Dashboard it is on. */
 export type PanelContents = {
@@ -69,7 +69,7 @@ export function panelRows(panel: Panel, c: PanelContents): { rows: Item[]; later
         sortOf(panel) ?? DEFAULT_FILTER_SORT,
         c.locale,
       )
-    : inSortOrder(itemsOnPanel(c.items, c.filings, panel.id), sortOf(panel), c.locale);
+    : inSortOrder(itemsOnPanel(c.items, c.filings, panel.id), orderOf(panel), c.locale);
   const narrowed = isFiltering(c.filter)
     ? list.filter((item) => matchesDashboardFilter(c.filter, item, c.withAttachments, c.today, c.withRun))
     : list;
