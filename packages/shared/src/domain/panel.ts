@@ -583,15 +583,19 @@ export function startsWithCategory(sort: PanelSort | null): boolean {
  * device cannot disagree, and **nothing stored is rewritten**.
  *
  * A switch of 1 is on and 0 is off; **null takes it from the stored sort**:
- * Category first means on. Category is always dropped from the criteria, and
- * Category alone becomes Title ascending (`withoutCategory`). The switch is kept
- * while the Panel is Manual, though nothing is drawn under it.
+ * Category first means on. On a Panel of items Category is always dropped from
+ * the criteria, and Category alone becomes Title ascending (`withoutCategory`);
+ * a Filter, which draws no headings, keeps Category as a criterion and never
+ * shows categories. The switch is kept while the Panel is Manual, though nothing
+ * is drawn under it.
  */
 export function panelCategoriesAndSortFrom(
   storedSort: string | null,
   storedSwitch: number | boolean | null,
+  takesItems = true,
 ): { showCategories: boolean; sort: PanelSort | null } {
   const raw = panelSortFrom(storedSort);
+  if (!takesItems) return { showCategories: false, sort: raw };
   const showCategories = storedSwitch === null ? startsWithCategory(raw) : storedSwitch === true || storedSwitch === 1;
   return { showCategories, sort: withoutCategory(raw) };
 }

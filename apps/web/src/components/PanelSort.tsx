@@ -2,6 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   DEFAULT_FILTER_SORT,
   SORT_DIRECTIONS,
+  SORT_FIELDS,
   OFFERED_SORT_FIELDS,
   panelGathers,
   sortOf,
@@ -81,8 +82,11 @@ export function PanelSortSection({
 }) {
   const { rows } = state;
   const sorted = state.mode === 'sorted';
-  /** The fields without a row yet - what *+ Then by…* offers, so none is offered twice. */
-  const available = OFFERED_SORT_FIELDS.filter((field) => !rows.some((row) => row.field === field));
+  /**
+   * The fields without a row yet - what *+ Then by…* offers, so none is offered twice. A Panel of items shows categories
+   * from its header instead, so Category is a criterion only on a Filter, which draws no headings (issue 2017).
+   */
+  const available = (canBeManual ? OFFERED_SORT_FIELDS : SORT_FIELDS).filter((field) => !rows.some((row) => row.field === field));
 
   const setRows = (next: readonly SortCriterion[]) => onChange({ ...state, rows: next });
   const change = (at: number, row: SortCriterion) => setRows(rows.map((was, index) => (index === at ? row : was)));

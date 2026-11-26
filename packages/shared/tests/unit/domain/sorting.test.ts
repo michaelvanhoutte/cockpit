@@ -247,6 +247,11 @@ describe('Panels', () => {
       expect(sortOf(panel({ sort: [{ field: 'category', direction: 'desc' }] as PanelSort }))).toEqual([{ field: 'title', direction: 'asc' }]);
     });
 
+    it('keeps Category in a Filter sort, which draws no headings', () => {
+      const byCategory = [{ field: 'category', direction: 'asc' }, ...due] as PanelSort;
+      expect(sortOf(panel({ kind: 'filter', sort: byCategory }))).toEqual(byCategory);
+    });
+
     it('heads each category with its Items, the spelling of the first, and No category last', () => {
       const groups = groupedByCategory([
         anItem('a', { category: 'Natuur' }),

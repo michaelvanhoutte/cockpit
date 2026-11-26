@@ -285,6 +285,13 @@ describe('Panels', () => {
     ])('reads $situation', ({ switched, stored, shows, sort }) => {
       expect(panelCategoriesAndSortFrom(stored, switched)).toEqual({ showCategories: shows, sort });
     });
+
+    it('reads a Filter sorted by Category as sorted by Category, showing none, since a Filter draws no headings', () => {
+      expect(panelCategoriesAndSortFrom(sortOf(['category', 'asc'], ['dueDate', 'asc']), null, false)).toEqual({
+        showCategories: false,
+        sort: [{ field: 'category', direction: 'asc' }, DUE],
+      });
+    });
   });
 
   describe('the grouping a filter was saved with reads back as it was, and anything it cannot read is none', () => {

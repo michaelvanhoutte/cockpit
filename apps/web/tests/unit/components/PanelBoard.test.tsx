@@ -2407,6 +2407,15 @@ describe('Panels', () => {
       expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual(['Title', 'Priority', 'Created', 'Due date']);
     });
 
+    it('still offers Category on a Filter, which has no header switch and draws no headings', async () => {
+      const { user } = showBoard({ panels: [aFilter('soon', 'Soon')] });
+
+      await openSettings(user, 'Soon', 'Sort');
+      await user.click(screen.getByRole('button', { name: '+ Then by…' }));
+
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toContain('Category');
+    });
+
     it('opens a Panel stored as Category then Due date on one row, and saves it without Category', async () => {
       const { user, mutate } = showBoard({
         panels: [

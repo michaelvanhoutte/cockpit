@@ -92,8 +92,9 @@ export function inSortOrder(items: readonly Item[], sort: PanelSort | null, loca
  * has changed (`DEFAULT_FILTER_SORT`), which is why the mark stays off it.
  */
 export function sortOf(panel: Panel): PanelSort | null {
-  // Category is no longer a criterion (issue 2017): a copy of a Panel this device kept from before still holds one.
-  return withoutCategory(panel.sort);
+  // Category is no longer a criterion of a Panel of items (issue 2017): a copy of one this device kept from before
+  // still holds one. A Filter draws no headings, so it keeps Category as a criterion.
+  return panelTakesItems(panel) ? withoutCategory(panel.sort) : panel.sort;
 }
 
 /**

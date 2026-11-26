@@ -387,7 +387,7 @@ function panelAsRead(row: PanelRowRead): Panel {
   // Only a Filter has conditions to read.
   const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   // The sort without Category, and whether categories show: read from both columns together, nothing rewritten (issue 2017).
-  const { sort, showCategories } = panelCategoriesAndSortFrom(sortCriteria, storedShowCategories);
+  const { sort, showCategories } = panelCategoriesAndSortFrom(sortCriteria, storedShowCategories, panelTakesItems(rest));
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
   const columns = panelColumnsSchema.safeParse(storedColumns).data ?? null;
   // Likewise a colour this release has no swatch for is None.

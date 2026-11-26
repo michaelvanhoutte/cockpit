@@ -1632,6 +1632,7 @@ export function runCommand<N extends CommandName>(
         .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
         .get();
       const keepsShowing =
+        panelTakesItems(panel) &&
         before !== undefined &&
         before.showCategories === null &&
         startsWithCategory(panelSortFrom(before.sortCriteria)) &&
