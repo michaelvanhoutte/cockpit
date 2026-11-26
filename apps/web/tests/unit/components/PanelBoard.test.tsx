@@ -2381,7 +2381,6 @@ describe('Panels', () => {
       expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual([
         'Created',
         'Due date',
-        'Category',
       ]);
       await user.keyboard('{Escape}');
 
@@ -2398,22 +2397,41 @@ describe('Panels', () => {
       ]);
     });
 
-    it('offers Category once, starts it on Ascending, and says it runs A to Z', async () => {
-      const { user, mutate } = showBoard();
+    it('never offers Category, which is switched on the Panel header', async () => {
+      const { user } = showBoard();
 
       await openSettings(user, 'Project Falcon', 'Sort');
       await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
-      await addCriterion(user, 'Category');
+      await user.click(screen.getByRole('button', { name: '+ Sort by…' }));
 
-      const category = screen.getByRole('radiogroup', { name: 'Category direction' });
-      expect(within(category).getByRole('radio', { name: 'Ascending' })).toBeChecked();
-      expect(within(category).getByText('Descending').closest('label')).toHaveAttribute('title', 'Z to A');
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual(['Title', 'Priority', 'Created', 'Due date']);
+    });
+
+    it('still offers Category on a Filter, which has no header switch and draws no headings', async () => {
+      const { user } = showBoard({ panels: [aFilter('soon', 'Soon')] });
+
+      await openSettings(user, 'Soon', 'Sort');
       await user.click(screen.getByRole('button', { name: '+ Then by…' }));
-      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).not.toContain('Category');
-      await user.keyboard('{Escape}');
 
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toContain('Category');
+    });
+
+    it('opens a Panel stored as Category then Due date on one row, and saves it without Category', async () => {
+      const { user, mutate } = showBoard({
+        panels: [
+          aSortedPanel('falcon', 'Project Falcon', [
+            { field: 'category', direction: 'asc' },
+            { field: 'dueDate', direction: 'asc' },
+          ]),
+        ],
+      });
+
+      await openSettings(user, 'Project Falcon', 'Sort');
+      expect(screen.queryByRole('radiogroup', { name: 'Category direction' })).toBeNull();
+      await user.click(within(screen.getByRole('radiogroup', { name: 'Due date direction' })).getByRole('radio', { name: 'Descending' }));
       await user.click(screen.getByRole('button', { name: 'Save' }));
-      expect(sentSort(mutate)).toEqual([{ field: 'category', direction: 'asc' }]);
+
+      expect(sentSort(mutate)).toEqual([{ field: 'dueDate', direction: 'desc' }]);
     });
 
     it('stops offering to add once every field has a row', async () => {
@@ -2421,7 +2439,7 @@ describe('Panels', () => {
 
       await openSettings(user, 'Project Falcon', 'Sort');
       await user.click(await screen.findByRole('radio', { name: 'Sorted' }));
-      for (const field of ['Title', 'Priority', 'Created', 'Due date', 'Category']) await addCriterion(user, field);
+      for (const field of ['Title', 'Priority', 'Created', 'Due date']) await addCriterion(user, field);
 
       expect(screen.queryByRole('button', { name: '+ Then by…' })).toBeNull();
     });
@@ -5429,6 +5447,93 @@ describe('Panels', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_colour', payload: { panelId: 'falcon', colour: null } });
+    });
+  });
+
+  describe('categories are switched on a Panel of items from its header, and only where an Item has one ("Item categories: showing them is a Sort criterion you have to edit the sort for…", issue 2017)', () => {
+    const REASON = 'Categories need a sort: choose one in Settings › Sort.';
+    const natuur = { ...anItem('11111111-1111-7111-8111-0000000000c1', 'Hagel'), category: 'Natuur' };
+    const muziek = { ...anItem('11111111-1111-7111-8111-0000000000c2', 'Spiegel'), category: 'Muziek' };
+    const plain = anItem('11111111-1111-7111-8111-0000000000c3', 'Gewoon');
+    const filed = (...items: Item[]) => ({
+      items,
+      filings: items.map((item, position) => ({ panelId: 'jobs', itemId: item.id, position })),
+    });
+    const sorted = (over: Partial<Panel> = {}): Panel => ({ ...aPanel('jobs', 'Job search'), sort: [{ field: 'title', direction: 'asc' }], ...over });
+    const toggle = () => screen.queryByRole('button', { name: 'Show categories in Job search' });
+
+    it('offers neither the toggle nor the menu entry where no Item has a category', async () => {
+      const { user } = showBoard({ panels: [sorted()], ...filed(plain) });
+
+      expect(toggle()).toBeNull();
+      openMenu('Job search');
+      await screen.findByRole('menuitem', { name: 'Settings…' });
+      expect(screen.queryByRole('menuitem', { name: /categories/ })).toBeNull();
+      await user.keyboard('{Escape}');
+    });
+
+    it('offers the toggle beside list and board, and sends the switch when it is pressed', async () => {
+      const { user, mutate } = showBoard({ panels: [sorted()], ...filed(natuur, plain) });
+      expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+
+      await user.click(toggle()!);
+
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', showCategories: true } });
+    });
+
+    it('draws the headings, pressed, and the menu then says Hide categories', async () => {
+      const { user, mutate } = showBoard({ panels: [sorted({ showCategories: true })], ...filed(natuur, muziek, plain) });
+
+      expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+      const headings = within(screen.getByRole('region', { name: 'Job search' })).getAllByText(/^(Muziek|Natuur|No category)$/);
+      expect(headings.map((heading) => heading.textContent)).toEqual(['Muziek', 'Natuur', 'No category']);
+
+      await choose(user, 'Job search', 'Hide categories');
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', showCategories: false } });
+    });
+
+    it('switches from the menu where the header has no room for the toggle', async () => {
+      const { user, mutate } = showBoard({ panels: [sorted()], ...filed(natuur) });
+
+      await choose(user, 'Job search', 'Show categories');
+
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', showCategories: true } });
+    });
+
+    it('greys the toggle under Manual, says why on hover and when tapped, and sends nothing', async () => {
+      const { user, mutate } = showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), showCategories: true }], ...filed(natuur) });
+
+      expect(toggle()).toHaveAttribute('aria-disabled', 'true');
+      expect(toggle()).toHaveAttribute('title', REASON);
+      await user.click(toggle()!);
+
+      expect(await screen.findByRole('status')).toHaveTextContent(REASON);
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('says the same reason in the menu under Manual, and does not send', async () => {
+      const { user, mutate } = showBoard({ panels: [aPanel('jobs', 'Job search')], ...filed(natuur) });
+
+      openMenu('Job search');
+      const entry = await screen.findByRole('menuitem', { name: /Show categories/ });
+      expect(entry).toHaveAttribute('aria-disabled', 'true');
+      expect(entry).toHaveTextContent(REASON);
+      await user.click(entry);
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('offers neither on a Filter', async () => {
+      showBoard({ panels: [{ ...aFilter('soon', 'Soon'), sort: [{ field: 'title', direction: 'asc' }] }], items: [natuur] });
+
+      expect(screen.queryByRole('button', { name: 'Show categories in Soon' })).toBeNull();
+    });
+
+    it('puts the headings back and says why when the server refuses', async () => {
+      const { user } = showBoard({ panels: [sorted()], ...filed(natuur), withUndoBar: true, error: new Error('Nope') });
+
+      await user.click(toggle()!);
+
+      expect(await screen.findByText(/was not switched to show categories/)).toBeVisible();
     });
   });
 

@@ -235,6 +235,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     WHITEBOARD_DASHBOARD_COLUMNS_DROPPED,
     ITEM_CATEGORY,
     ONE_FLOW_PER_ITEM,
+    PANEL_SHOW_CATEGORIES,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3149,6 +3150,28 @@ function textPanelsDeleted(): Statement[] {
 const PANEL_NEW_SECTIONS_AT: Change = {
   name: '0126-panel-new-sections-at',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `new_sections_at` text' }],
+};
+
+/**
+ * Whether a Panel draws its rows under a heading per category ("Item categories:
+ * showing them is a Sort criterion you have to edit the sort for…", issue 2017):
+ * `panels.show_categories`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Panel reads as null, which takes the answer from its stored sort, so
+ *   each draws just as it did.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so the switch is ignored there, a sort stored with Category first still
+ *   groups, and the switch holds again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANEL_SHOW_CATEGORIES: Change = {
+  name: '0131-panel-show-categories',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `show_categories` integer' }],
 };
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */

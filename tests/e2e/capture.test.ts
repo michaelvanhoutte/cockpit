@@ -680,6 +680,38 @@ test.describe('Capture', () => {
     });
   });
 
+  test.describe('on a phone the Files line offers + Photo, which asks for images only, beside + Add; at a desk it offers + Add alone', () => {
+    test('shows + Photo only at phone width, and keeps the line inside the note box', async ({ page, isMobile }) => {
+      await openInbox(page, isMobile);
+      await openCapture(page, isMobile);
+
+      const line = page.getByRole('group', { name: 'Files' });
+      const photo = line.getByRole('button', { name: '+ Photo' });
+      const add = line.getByRole('button', { name: '+ Add' });
+      await expect(add).toBeVisible();
+      await expect(line.locator('input[type="file"]')).toHaveCount(2);
+      await expect(line.getByLabel('Photos to attach')).toHaveAttribute('accept', 'image/*');
+      await expect(line.getByLabel('Files to attach')).not.toHaveAttribute('accept');
+
+      if (isMobile) {
+        await expect(photo).toBeVisible();
+        await expect(line.getByText(/^or drop/)).toBeVisible();
+        await expect(line.getByText(/Ctrl V|⌘V/)).toBeHidden();
+        const inside = (await line.boundingBox())!;
+        for (const control of [photo, add]) {
+          const box = (await control.boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(inside.x);
+          expect(box.x + box.width).toBeLessThanOrEqual(inside.x + inside.width);
+        }
+        await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeInViewport();
+        await expectNoSidewaysScroll(page);
+      } else {
+        await expect(photo).toBeHidden();
+        await expect(line.getByText(/^or drop, or (Ctrl V|⌘V)$/)).toBeVisible();
+      }
+    });
+  });
+
   test.describe('dragging the handle of the note box at a desk changes its height', () => {
     test('grows the box, and past what the window holds the window scrolls instead of growing', async ({
       page,

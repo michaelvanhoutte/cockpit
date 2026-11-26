@@ -18,7 +18,7 @@ import { CommandRefused } from '../../../src/api/client';
 import { KeptOnTheWhiteboard } from '../../../src/whiteboardQuestion';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
-import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingASinglePick } from '../../../src/selection';
+import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingTheSelection } from '../../../src/selection';
 import { ItemList } from '../../../src/components/ItemList';
 import StageLossQuestion from '../../../src/components/StageLossQuestion';
 import { forgetStageQuestion } from '../../../src/stageQuestion';
@@ -2504,13 +2504,14 @@ describe('Selection', () => {
     });
   });
 
-  describe('a single pick ends on Escape and on a click on empty space, and several are left alone', () => {
-    const endsItself = () => renderHook(() => useEndingASinglePick());
-
-    it.each([
+  describe('Escape and a click on empty space end the selection, however many rows it holds', () => {
+    const endsItself = () => renderHook(() => useEndingTheSelection());
+    const ways = [
       { situation: 'Escape', end: () => fireEvent.keyDown(document.body, { key: 'Escape' }) },
       { situation: 'a click on empty space', end: () => fireEvent.click(document.body) },
-    ])('ends on $situation', async ({ end }) => {
+    ];
+
+    it.each(ways)('ends one picked row on $situation', async ({ end }) => {
       const user = await showList({ items: THREE });
       endsItself();
       await click(user, BART);
@@ -2520,10 +2521,24 @@ describe('Selection', () => {
       expect(isPicked(BART)).toBe(false);
     });
 
+    it.each(ways)('ends two picked rows on $situation, and the bar goes', async ({ end }) => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+
+      end();
+
+      expect(isPicked(BART)).toBe(false);
+      expect(isPicked(RENEW)).toBe(false);
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
     it('is kept by a click on a control, and by an Escape a menu has already claimed', async () => {
       const user = await showList({ items: THREE, panelId: 'p-falcon', openDashboardId: TODAY.id });
       endsItself();
-      await click(user, BART);
+      await tick(user, BART);
+      await tick(user, RENEW);
 
       fireEvent.click(screen.getAllByLabelText('Item actions')[0]!);
       const claimed = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
@@ -2531,18 +2546,177 @@ describe('Selection', () => {
       document.dispatchEvent(claimed);
 
       expect(isPicked(BART)).toBe(true);
+      expect(isPicked(RENEW)).toBe(true);
     });
 
-    it.each([
-      { situation: 'Escape', end: () => fireEvent.keyDown(document.body, { key: 'Escape' }) },
-      { situation: 'a click on empty space', end: () => fireEvent.click(document.body) },
-    ])('leaves two picked rows held on $situation', async ({ end }) => {
+    it('is kept by a click on the selection bar’s blank area', async () => {
       const user = await showList({ items: THREE });
       endsItself();
       await tick(user, BART);
       await tick(user, RENEW);
 
-      end();
+      fireEvent.click(screen.getByText('2 selected').closest('[data-selection-bar]')!);
+
+      expect(screen.getByText('2 selected')).toBeVisible();
+    });
+
+    it('is kept by Escape while typing in a field', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      const field = document.body.appendChild(document.createElement('input'));
+
+      fireEvent.keyDown(field, { key: 'Escape' });
+      field.remove();
+
+      expect(screen.getByText('2 selected')).toBeVisible();
+    });
+
+    it('is kept by the click a browser fires at the end of a drag', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 90, clientY: 60, detail: 1 });
+
+      expect(screen.getByText('2 selected')).toBeVisible();
+    });
+
+    it('is kept by a click whose press began on a control, as a menu opening on the press leaves it', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Clear' }), { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+
+      expect(screen.getByText('2 selected')).toBeVisible();
+    });
+
+    it('is kept by the press that closes a menu or window by landing outside it, and the click it leaves on the page', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      const menu = document.body.appendChild(document.createElement('div'));
+      menu.setAttribute('role', 'menu');
+
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      menu.remove();
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.getByText('2 selected')).toBeVisible();
+
+      // The next click, with nothing open at its press, drops them.
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('is ended by a click on empty space while the docked form is open, which closes on no press', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      const docked = document.body.appendChild(document.createElement('div'));
+      docked.setAttribute('role', 'dialog');
+      docked.setAttribute('data-docked-form', '');
+
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      docked.remove();
+
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('is kept by a click on what is drawn on the whiteboard, and ended by one on its pane', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      const board = document.body.appendChild(document.createElement('div'));
+      board.innerHTML =
+        '<div class="react-flow__pane"></div><div class="react-flow__node"><span id="in-node"></span></div><svg><g data-free-line="x"><line id="in-line"></line></g></svg><div data-line-label="y"></div>';
+
+      for (const drawn of ['#in-node', '#in-line', '[data-line-label]']) fireEvent.click(board.querySelector(drawn)!);
+      expect(screen.getByText('2 selected')).toBeVisible();
+
+      fireEvent.click(board.querySelector('.react-flow__pane')!);
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+      board.remove();
+    });
+
+    it('is not ended by an Escape that a handler on the window acted on, wherever it was registered, and is by the next', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      let acting = true;
+      // Registered after the hook, as a drag's or a tool's is.
+      const handler = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && acting) event.preventDefault();
+      };
+      window.addEventListener('keydown', handler);
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.getByText('2 selected')).toBeVisible();
+
+      acting = false;
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      window.removeEventListener('keydown', handler);
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('forgets a press that was cancelled or became a drag, and one the keyboard clicked has none', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      const pick = async () => {
+        await tick(user, BART);
+        await tick(user, RENEW);
+      };
+
+      await pick();
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Clear' }), { clientX: 10, clientY: 10 });
+      fireEvent.pointerCancel(document.body);
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+
+      await pick();
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Clear' }), { clientX: 10, clientY: 10 });
+      fireEvent.dragStart(document.body);
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+
+      await pick();
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 300, clientY: 300, detail: 0 });
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('ends on a click that went down and came up in the same place', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('is kept by a tap on empty space, which a phone makes', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+
+      const tap = new MouseEvent('click', { bubbles: true });
+      Object.defineProperty(tap, 'pointerType', { value: 'touch' });
+      fireEvent(document.body, tap);
 
       expect(screen.getByText('2 selected')).toBeVisible();
     });

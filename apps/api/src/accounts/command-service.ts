@@ -115,6 +115,8 @@ import {
   isPaletteTint,
   panelFilterAsStored,
   panelSortAsStored,
+  panelSortFrom,
+  startsWithCategory,
   panelGathers,
   panelHoldsRows,
   panelTakesItems,
@@ -1620,11 +1622,26 @@ export function runCommand<N extends CommandName>(
       const cmd = payload as CommandPayload<'set_panel_sort'>;
       const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
       refuseUnlessSortable(panel, cmd.sort);
+      // A Panel that never had its switch set shows categories because its stored
+      // sort starts with Category (issue 2017). A sort that no longer does would
+      // turn them off without anyone having asked, so the answer is written as it
+      // was read: on.
+      const before = db
+        .select({ sortCriteria: panels.sortCriteria, showCategories: panels.showCategories })
+        .from(panels)
+        .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
+        .get();
+      const keepsShowing =
+        panelTakesItems(panel) &&
+        before !== undefined &&
+        before.showCategories === null &&
+        startsWithCategory(panelSortFrom(before.sortCriteria)) &&
+        !startsWithCategory(cmd.sort);
       db.transaction((tx) => {
-        // The sort alone: the filings keep the order you set, which is what
-        // going back to Manual gives back.
+        // The sort, and the switch where it has to be kept; the filings keep the
+        // order you set, which is what going back to Manual gives back.
         tx.update(panels)
-          .set({ sortCriteria: panelSortAsStored(cmd.sort) })
+          .set({ sortCriteria: panelSortAsStored(cmd.sort), ...(keepsShowing ? { showCategories: 1 } : {}) })
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
           .run();
         tx.insert(commands).values(commandRow).run();
@@ -1690,7 +1707,7 @@ export function runCommand<N extends CommandName>(
       const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
       // Every refusal is decided before the transaction opens, so a refused
       // field writes none of the others.
-      if (cmd.neverPropose !== undefined || cmd.newSectionsAt !== undefined) refuseAPanelNothingIsFiledOn(panel);
+      if (cmd.neverPropose !== undefined || cmd.newSectionsAt !== undefined || cmd.showCategories !== undefined) refuseAPanelNothingIsFiledOn(panel);
       // Only items and Filters draw rows to split; not a kind this release cannot draw.
       if (cmd.columns !== undefined && !panelHoldsRows(panel)) {
         throw new PanelHoldsSomethingElseError(`${panel.name} has no rows to split into columns`);
@@ -1717,6 +1734,8 @@ export function runCommand<N extends CommandName>(
             // Null is the list; stored as null rather than the word, so a Panel switched back is as it began.
             ...(cmd.view !== undefined ? { view: cmd.view === 'board' ? 'board' : null } : {}),
             // Null is the bottom; stored as null rather than the word, like `view`.
+            // On or off, 1 or 0: never null, which only a Panel nobody has switched is.
+            ...(cmd.showCategories !== undefined ? { showCategories: cmd.showCategories ? 1 : 0 } : {}),
             ...(cmd.newSectionsAt !== undefined ? { newSectionsAt: cmd.newSectionsAt === 'top' ? 'top' : null } : {}),
           })
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))

@@ -1183,7 +1183,10 @@ export function PanelBoard({
   useEffect(() => {
     if (!dragging) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') abandon();
+      if (event.key !== 'Escape') return;
+      // Claimed, so the same key does not also drop the selection.
+      event.preventDefault();
+      abandon();
     };
     const onUp = (event: PointerEvent) => letGo({ x: event.clientX, y: event.clientY });
     window.addEventListener('pointerup', onUp);
@@ -1230,7 +1233,9 @@ export function PanelBoard({
   useEffect(() => {
     if (!sizing) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') abandonLine();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      abandonLine();
     };
     const onMove = (event: PointerEvent) => lineTo({ x: event.clientX, y: event.clientY });
     window.addEventListener('pointermove', onMove);
@@ -1595,6 +1600,12 @@ export function PanelBoard({
                             sendAhead(
                               { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, view } },
                               `“${panel.name}” was not switched to a ${view}.`,
+                            )
+                          }
+                          onCategories={(showCategories) =>
+                            sendAhead(
+                              { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, showCategories } },
+                              `“${panel.name}” was not switched to ${showCategories ? 'show' : 'hide'} categories.`,
                             )
                           }
                           lifted={

@@ -325,7 +325,12 @@ function Floating({ at, label, onClose, children }: { at: { x: number; y: number
     setPlace({ x: Math.max(8, Math.min(at.x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(at.y, window.innerHeight - height - 8)) });
   }, [at]);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // Claimed, so the selection held beside the board is not dropped by the same key.
+      event.preventDefault();
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -539,6 +544,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const [hoveredLink, setHoveredLink] = useState<string | null>(null);
   const [linkMenu, setLinkMenu] = useState<{ linkId: string; at: { x: number; y: number } } | null>(null);
   const [lineMenu, setLineMenu] = useState<{ lineId: string; at: { x: number; y: number } } | null>(null);
+  /** Whether Escape has something to leave: full screen, a tool other than Select, a box or line being drawn, or a link or line menu. Read by the key listener, which is not re-made as these change. */
+  const escapable = useRef(false);
+  escapable.current = full || tool !== 'select' || drawing !== null || linkMenu !== null || lineMenu !== null;
   const [pending, setPending] = useState<Pending | null>(null);
   const [line, setLine] = useState<string | null>(null);
   const [boxMenu, setBoxMenu] = useState<{ boxId: string; at: { x: number; y: number } } | null>(null);
@@ -1081,6 +1089,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         return;
       }
       if (event.key !== 'Escape') return;
+      // Claims the key only when there was something to leave, so the next Escape reaches the selection held beside the board.
+      if (escapable.current) event.preventDefault();
       if (full) setFull(false);
       setTool('select');
       setDrawing(null);

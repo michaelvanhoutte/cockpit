@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Priority } from '../../../src/domain/item.js';
-import type { PanelSort } from '../../../src/domain/panel.js';
-import { categoryAlone, groupedByCategory, groupsByCategory, inSortOrder } from '../../../src/domain/sorting.js';
+import type { Panel, PanelSort } from '../../../src/domain/panel.js';
+import { categoriesDrawn, groupedByCategory, inSortOrder, orderOf, sortOf } from '../../../src/domain/sorting.js';
 
 /**
  * L1: the order a sorted Panel draws its rows in is worked out from what it
@@ -211,30 +211,45 @@ describe('Panels', () => {
     });
   });
 
-  describe('a sort that begins with Category draws headings, and one that only ends with it does not', () => {
+  describe('a Panel with categories switched on draws headings, and the sort orders each one', () => {
+    const panel = (over: Partial<Panel>): Panel => ({ id: 'p', kind: 'items', sort: null, ...over }) as Panel;
+    const due: PanelSort = [{ field: 'dueDate', direction: 'asc' }];
+    const rows = [
+      anItem('wiskunde', { category: 'Wiskunde', dueDate: '2026-09-01' }),
+      anItem('none', { dueDate: '2026-09-02' }),
+      anItem('natuur-late', { category: 'Natuur', dueDate: '2026-09-20' }),
+      anItem('natuur-soon', { category: 'Natuur', dueDate: '2026-09-04' }),
+    ];
+
     it.each([
-      { situation: 'Category first', sort: [{ field: 'category', direction: 'asc' }] as PanelSort, headed: true, alone: true },
-      {
-        situation: 'Category, then Due date',
-        sort: [
-          { field: 'category', direction: 'desc' },
-          { field: 'dueDate', direction: 'asc' },
-        ] as PanelSort,
-        headed: true,
-        alone: false,
-      },
-      {
-        situation: 'Due date, then Category',
-        sort: [
-          { field: 'dueDate', direction: 'asc' },
-          { field: 'category', direction: 'asc' },
-        ] as PanelSort,
-        headed: false,
-        alone: false,
-      },
-      { situation: 'Manual', sort: null, headed: false, alone: false },
-    ])('reads $situation', ({ sort, headed, alone }) => {
-      expect([groupsByCategory(sort), categoryAlone(sort)]).toEqual([headed, alone]);
+      { situation: 'switched on and sorted', over: { showCategories: true, sort: due }, drawn: true },
+      { situation: 'switched off', over: { showCategories: false, sort: due }, drawn: false },
+      { situation: 'switched on under Manual, which is kept but draws none', over: { showCategories: true, sort: null }, drawn: false },
+      { situation: 'a Filter', over: { kind: 'filter' as const, showCategories: true, sort: due }, drawn: false },
+      { situation: 'a copy from before the switch, sorted by Category first', over: { sort: [{ field: 'category', direction: 'asc' }, ...due] as PanelSort }, drawn: true },
+      { situation: 'a copy from before the switch, sorted by Due date', over: { sort: due }, drawn: false },
+    ])('is drawn under headings when $situation: $drawn', ({ over, drawn }) => {
+      expect(categoriesDrawn(panel(over))).toBe(drawn);
+    });
+
+    it('runs the headings A to Z with No category last, and each heading in the Panel sort', () => {
+      const order = orderOf(panel({ showCategories: true, sort: due }));
+      expect(ids(inSortOrder(rows, order))).toEqual(['natuur-soon', 'natuur-late', 'wiskunde', 'none']);
+    });
+
+    it('keeps the headings A to Z whichever way the sort runs, and reverses the Items inside', () => {
+      const order = orderOf(panel({ showCategories: true, sort: [{ field: 'dueDate', direction: 'desc' }] }));
+      expect(ids(inSortOrder(rows, order))).toEqual(['natuur-late', 'natuur-soon', 'wiskunde', 'none']);
+    });
+
+    it('reads a copy kept from before as sorted without Category', () => {
+      expect(sortOf(panel({ sort: [{ field: 'category', direction: 'asc' }, ...due] as PanelSort }))).toEqual(due);
+      expect(sortOf(panel({ sort: [{ field: 'category', direction: 'desc' }] as PanelSort }))).toEqual([{ field: 'title', direction: 'asc' }]);
+    });
+
+    it('keeps Category in a Filter sort, which draws no headings', () => {
+      const byCategory = [{ field: 'category', direction: 'asc' }, ...due] as PanelSort;
+      expect(sortOf(panel({ kind: 'filter', sort: byCategory }))).toEqual(byCategory);
     });
 
     it('heads each category with its Items, the spelling of the first, and No category last', () => {
