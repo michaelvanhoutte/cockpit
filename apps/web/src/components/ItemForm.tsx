@@ -2548,6 +2548,7 @@ function TheForm({
                             wait={waitChoice}
                             onStopWaiting={stopWaiting}
                             onAttach={() => attachmentInputRef.current?.click()}
+                            onPhoto={() => photoInputRef.current?.click()}
                             email={emailButton}
                             split={splitButton}
                           />

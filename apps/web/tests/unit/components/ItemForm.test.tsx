@@ -2695,6 +2695,26 @@ describe('Item editing', () => {
         await upload.land();
       });
     });
+
+    it('+ Photo beside it opens the photo picker, and a photo chosen joins the files line', async () => {
+      await atWidth(390, async () => {
+        const user = await theEditingPhonePage();
+        const upload = heldUpload();
+        const picker = screen.getByLabelText('Photos to attach');
+        const opened = vi.fn();
+        picker.addEventListener('click', opened);
+
+        const chips = within(await screen.findByRole('group', { name: 'Fields' }));
+        const names = chips.getAllByRole('button').map((button) => button.textContent);
+        expect(names.indexOf('+ Photo')).toBe(names.indexOf('+ Attach') + 1);
+        await user.click(chips.getByRole('button', { name: '+ Photo' }));
+        expect(opened).toHaveBeenCalledTimes(1);
+        await user.upload(picker, aPhoto());
+
+        expect(screen.getByRole('button', { name: '1 attachment' })).toBeVisible();
+        await upload.land();
+      });
+    });
   });
 
   describe('a text too long to store is refused before it is sent', () => {
