@@ -642,24 +642,25 @@ test.describe('Dashboards', () => {
       );
       const filterButton = (await drawn.getByText('High', { exact: true }).boundingBox())!;
       if (!isMobile) {
-        // A desk's: a phone's Settings holds Appearance alone.
+        // A desk's profile menu, too tall for the room under its button in a
+        // window this short, opens beside it and lies over the bar (a menu
+        // opens where all of it fits, `docs/product/across-the-app.md`).
         await press(page.getByRole('button', { name: 'Profile' }), isMobile);
-        const settings = page.getByRole('menuitem', { name: 'Settings…', exact: true });
-        await expect(settings).toBeVisible();
-        // The entry's foot is under the bar, and that foot is where it is
-        // pressed: the walk means nothing unless the point really is inside it.
-        const entry = (await settings.boundingBox())!;
+        const shortcuts = page.getByRole('menuitem', { name: 'Keyboard shortcuts' });
+        await expect(shortcuts).toBeVisible();
+        // The entry is pressed where it lies over the bar: the walk means
+        // nothing unless that point really is inside both.
+        const entry = (await shortcuts.boundingBox())!;
         const barBox = (await drawn.boundingBox())!;
-        const into = barBox.y + 3 - entry.y;
-        expect(into, 'the entry starts above the bar').toBeGreaterThanOrEqual(0);
-        expect(into, 'the point is inside the entry').toBeLessThan(entry.height);
-        expect(entry.y + into, 'and inside the bar').toBeLessThan(barBox.y + barBox.height);
-        expect(await drawnOnTopAt(page, entry.x + entry.width / 2, entry.y + into)).toEqual({
+        const y = Math.max(entry.y, barBox.y) + 3;
+        expect(y, 'the point is inside the entry').toBeLessThan(entry.y + entry.height);
+        expect(y, 'and inside the bar').toBeLessThan(barBox.y + barBox.height);
+        expect(await drawnOnTopAt(page, entry.x + entry.width / 2, y)).toEqual({
           inTheBar: false,
           role: 'menuitem',
         });
-        await settings.click({ position: { x: entry.width / 2, y: into } });
-        await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+        await shortcuts.click({ position: { x: entry.width / 2, y: y - entry.y } });
+        await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
       } else {
         await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
         await expect(page.getByRole('dialog')).toBeVisible();

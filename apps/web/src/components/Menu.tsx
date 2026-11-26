@@ -1,4 +1,6 @@
-import { Fragment, useRef } from 'react';
+import { Fragment, useCallback, useRef, useState } from 'react';
+import { chooseMenuPlacement, type MenuPlacement } from '../menuPlacement';
+import { useRoomForTheInbox } from '../roomForTheInbox';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 
@@ -186,6 +188,8 @@ export function SurfaceMenuButton({
   );
 }
 
+const SIDE_OFFSET_PX = 4;
+
 /** The panel a menu opens into, portalled so no bar can clip it. */
 export function MenuContent({
   children,
@@ -200,13 +204,39 @@ export function MenuContent({
   /** Which edge of the control the panel lines up with: a chip at the start of a row opens from its own left. */
   align?: 'start' | 'end';
 }) {
+  const onAPhone = !useRoomForTheInbox();
+  const [placement, setPlacement] = useState<MenuPlacement>('below');
+  // Measured once, before the first paint, from the entries' whole height (`scrollHeight` counts what a cap would hide).
+  const place = useCallback(
+    (panel: HTMLDivElement | null) => {
+      const button = panel?.id ? document.querySelector(`[aria-controls="${CSS.escape(panel.id)}"]`) : null;
+      if (!panel || !button) return;
+      const at = button.getBoundingClientRect();
+      const edge = 8 + SIDE_OFFSET_PX;
+      setPlacement(
+        chooseMenuPlacement({
+          menuHeight: panel.scrollHeight + (panel.offsetHeight - panel.clientHeight),
+          roomBelow: window.innerHeight - at.bottom - edge,
+          roomAbove: at.top - edge,
+          long,
+          onAPhone,
+        }),
+      );
+    },
+    [long, onAPhone],
+  );
+  const beside = placement === 'beside';
   return (
     <DropdownMenu.Portal>
       <DropdownMenu.Content
-        align={align}
-        sideOffset={4}
-        // Never taller than the room on the side it opens to: a row's menu on a short screen scrolls rather than
-        // running off it, where its first entries could not be reached.
+        ref={place}
+        // Beside its button the menu is lined up with the button's top and Radix shifts it up along the screen
+        // until all of it is in view.
+        side={beside ? 'left' : placement === 'above' ? 'top' : 'bottom'}
+        align={beside ? 'start' : align}
+        sideOffset={SIDE_OFFSET_PX}
+        // Never taller than the room on the side it opens to: a menu taller than the whole screen scrolls rather
+        // than running off it, where its first entries could not be reached.
         collisionPadding={8}
         onCloseAutoFocus={onCloseAutoFocus}
         className={`z-floating min-w-44 overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg ${long ? 'max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))]' : 'max-h-(--radix-dropdown-menu-content-available-height)'}`}
