@@ -49,6 +49,8 @@ export interface ItemFormChipsProps {
   onDueDate: (dueDate: string | null) => void;
   /** Opens the file picker. */
   onAttach: () => void;
+  /** Opens the photo picker, so Android shows its gallery rather than the Camera and Files menu (issue 2011); absent, no + Photo chip. */
+  onPhoto?: (() => void) | undefined;
   /** *Wait for reply…* or *Wait again…*, one more chip, and the question of how long ("Set an Item Waiting for reply", issue 1463); absent where the Item cannot wait. */
   wait?: WaitChoice | undefined;
   /** *Stop waiting*, offered where the Item waits; absent otherwise (issue 1893). */
@@ -248,6 +250,11 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
       <button type="button" disabled={disabled} onClick={props.onAttach} className={OUTLINE_CHIP}>
         + Attach
       </button>
+      {props.onPhoto && (
+        <button type="button" disabled={disabled} onClick={props.onPhoto} className={OUTLINE_CHIP}>
+          + Photo
+        </button>
+      )}
 
       {props.split?.(OUTLINE_CHIP)}
     </div>

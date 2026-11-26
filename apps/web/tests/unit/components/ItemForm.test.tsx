@@ -2695,6 +2695,26 @@ describe('Item editing', () => {
         await upload.land();
       });
     });
+
+    it('+ Photo beside it opens the photo picker, and a photo chosen joins the files line', async () => {
+      await atWidth(390, async () => {
+        const user = await theEditingPhonePage();
+        const upload = heldUpload();
+        const picker = screen.getByLabelText('Photos to attach');
+        const opened = vi.fn();
+        picker.addEventListener('click', opened);
+
+        const chips = within(await screen.findByRole('group', { name: 'Fields' }));
+        const names = chips.getAllByRole('button').map((button) => button.textContent);
+        expect(names.indexOf('+ Photo')).toBe(names.indexOf('+ Attach') + 1);
+        await user.click(chips.getByRole('button', { name: '+ Photo' }));
+        expect(opened).toHaveBeenCalledTimes(1);
+        await user.upload(picker, aPhoto());
+
+        expect(screen.getByRole('button', { name: '1 attachment' })).toBeVisible();
+        await upload.land();
+      });
+    });
   });
 
   describe('a text too long to store is refused before it is sent', () => {
@@ -3307,6 +3327,30 @@ describe('Item editing', () => {
       expect(list.getByText('Attaching…')).toBeVisible();
       await upload.land();
       expect(list.queryByText('Attaching…')).toBeNull();
+      expect(list.getByRole('link', { name: /photo\.png/ })).toHaveAttribute('href', attachmentUrl(upload.attachmentId()));
+    });
+
+    // + Photo is drawn for the narrow layout only by a class (`sm:hidden`), which no jsdom test can resolve; the phone and desk widths are the browser walk's.
+    it('offers + Photo beside + Add, asking for images only where + Add asks for any file', async () => {
+      const user = await theForm(anItem({ id: 'item-1' }));
+      const list = await openedTab(user);
+
+      expect(list.getByRole('button', { name: '+ Photo' })).toBeInTheDocument();
+      expect(list.getByRole('button', { name: '+ Add' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Photos to attach')).toHaveAttribute('accept', 'image/*');
+      expect(screen.getByLabelText('Photos to attach')).toHaveAttribute('multiple');
+      expect(screen.getByLabelText('Files to attach')).not.toHaveAttribute('accept');
+    });
+
+    it('a photo chosen with + Photo reads Attaching…, then is its chip, as a file from + Add is', async () => {
+      const upload = heldUpload();
+      const user = await theForm(anItem({ id: 'item-1' }));
+      const list = await openedTab(user);
+
+      await user.upload(screen.getByLabelText('Photos to attach'), aPhoto());
+
+      expect(list.getByText('Attaching…')).toBeVisible();
+      await upload.land();
       expect(list.getByRole('link', { name: /photo\.png/ })).toHaveAttribute('href', attachmentUrl(upload.attachmentId()));
     });
 
