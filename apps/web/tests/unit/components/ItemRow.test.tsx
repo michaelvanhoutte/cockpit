@@ -1095,7 +1095,6 @@ describe('Item editing', () => {
 
       expect(await menuTopToBottom()).toEqual([
         'Open',
-        'Copy link',
         '---',
         'Move to…',
         'Also show on…',
@@ -1105,7 +1104,6 @@ describe('Item editing', () => {
         '---',
         'Wait for reply…',
         expect.stringMatching(/^Status/),
-        'Category…',
         '---',
         'Dismiss',
       ]);
@@ -1120,13 +1118,11 @@ describe('Item editing', () => {
 
       expect(menu).toEqual([
         'Open',
-        'Copy link',
         '---',
         'Move to…',
         '---',
         'Wait for reply…',
         expect.stringMatching(/^Status/),
-        'Category…',
         '---',
         'Dismiss',
       ]);
@@ -1179,7 +1175,7 @@ describe('Item editing', () => {
       const menu = await menuTopToBottom();
       const at = menu.indexOf('Not a duplicate');
 
-      expect(menu.slice(at - 3, at + 5)).toEqual([expect.stringMatching(/^Status/), 'Category…', '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
+      expect(menu.slice(at - 2, at + 5)).toEqual([expect.stringMatching(/^Status/), '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
     });
 
     it('calls Add to… “Also show on…”, and opens the same picker', async () => {
@@ -3373,69 +3369,28 @@ describe('Suggestions', () => {
 });
 
 /**
- * F1: where Copy link is offered and what the bar says of it ("Copy an Item's
- * link from its menu and its form", issue 1247). The address and the titled
- * link themselves are tests/unit/itemLink.test.ts's, and the link opening the
- * Item in a fresh page is tests/e2e/item-editing.test.ts's.
+ * F1: the item menu does not carry Copy link, which is on the form ("Item menu: a ⋮ menu halfway down the screen
+ * scrolls though it would fit on the screen: let it move up to fit, and drop Category… and Copy link from it", issue
+ * 2014). What the form's Copy link writes is tests/unit/components/ItemForm.test.tsx's.
  */
 describe('Item editing', () => {
-  describe('Copy link is offered on an Item that is on a Panel, after where it opens, and never on one in the Inbox', () => {
-    afterEach(() => {
-      vi.unstubAllGlobals();
-    });
-
+  describe('the menu offers neither Copy link nor Category…, whether opened by the three dots or by a right-click', () => {
     const teams = { source: 'teams' as const, sourceLink: 'https://teams.example/l/message/1' };
     const entries = async () => (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent);
 
     it.each([
-      {
-        situation: 'a Panel row with a source link',
-        item: teams,
-        inInbox: false,
-        entries: ['Open', 'Open in Microsoft Teams', 'Copy link'],
-      },
-      { situation: 'a Panel row with no source link', item: {}, inInbox: false, entries: ['Open', 'Copy link'] },
-      { situation: 'an Inbox row', item: {}, inInbox: true, entries: ['Open'] },
-    ])('$situation', async ({ item, inInbox, entries: expected }) => {
-      const user = userEvent.setup();
-      aRow({ item: anItem(item), onOpen: vi.fn(), extra: { inInbox } });
-
-      await user.click(screen.getByLabelText('Item actions'));
-
-      expect((await entries()).slice(0, expected.length)).toEqual(expected);
-      expect(screen.queryByRole('menuitem', { name: 'Copy link' }) !== null).toBe(!inInbox);
-    });
-
-    it.each([
       { where: 'the three dots', open: (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByLabelText('Item actions')) },
       { where: 'a right-click', open: async () => void fireEvent.contextMenu(screen.getByRole('listitem')) },
-    ])('copies the Item’s workspace address and a link titled with it from $where, and the bar says so', async ({ open }) => {
+    ])('a row filed on a Panel, from ', async ({ open }) => {
       const user = userEvent.setup();
-      const { written } = aClipboard();
-      aRow({ item: anItem({ title: 'Q&A <soon>' }), onOpen: vi.fn() });
+      aRow({ item: anItem(teams), onOpen: vi.fn(), extra: { inInbox: false } });
 
       await open(user);
-      await user.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
 
-      const link = `${window.location.origin}/w/ws-work?item=item-1`;
-      // The bar first: it is shown once the write has landed, which is what `written` waits on.
-      expect(await screen.findByText('Link copied')).toBeInTheDocument();
-      expect(written).toEqual([{ 'text/plain': link, 'text/html': `<a href="${link}">Q&amp;A &lt;soon&gt;</a>` }]);
-      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-    });
-
-    it('says it could not where the browser refuses the clipboard, and changes nothing else', async () => {
-      const user = userEvent.setup();
-      aClipboard({ refuses: true });
-      const { mutate, send } = aRow({ onOpen: vi.fn() });
-
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
-
-      expect(await screen.findByText("Couldn't copy the link")).toBeInTheDocument();
-      expect(screen.queryByText('Link copied')).toBeNull();
-      expect(mutate).not.toHaveBeenCalled();
-      expect(send).not.toHaveBeenCalled();
+      const shown = await entries();
+      expect(shown.slice(0, 2)).toEqual(['Open', 'Open in Microsoft Teams']);
+      expect(shown).not.toContain('Copy link');
+      expect(shown).not.toContain('Category…');
     });
   });
 });
@@ -4048,93 +4003,23 @@ describe('Panels', () => {
 });
 
 /**
- * "Item categories: an Item can't be given a category" (issue 1997): *Category…* on a row's and a card's menu opens
- * the picker, and the row or card wears its category as a label. What the picker suggests is
+ * "Item categories: an Item can't be given a category" (issue 1997): a row or a card wears its category as a label,
+ * and sets it from the form's chip rather than from its menu. What the picker suggests is
  * tests/unit/categories.test.ts; that the change is drawn at once is tests/unit/drawnAhead.test.ts.
  */
 describe('Item editing', () => {
-  describe('Category… on a row’s or a card’s menu sends the category picked, or none', () => {
+  describe('the row’s and the card’s menu has no Category…; the category is set on the form', () => {
     it.each([
       { situation: 'a row', extra: {} },
       { situation: 'a board card', extra: { card: true } },
-    ])('$situation sends Natuur, typed and picked with Enter', async ({ extra }) => {
+    ])(' offers no Category…', async ({ extra }) => {
       const user = userEvent.setup();
-      const { send, mutate } = aRow({ extra });
+      aRow({ extra });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
-      await user.type(await screen.findByLabelText('Category'), 'Natuur{Enter}');
+      await screen.findAllByRole('menuitem');
 
-      expect(mutate).not.toHaveBeenCalled();
-      expect(send).toHaveBeenCalledTimes(1);
-      expect(send).toHaveBeenCalledWith({
-        name: 'set_item_category',
-        payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', category: 'Natuur' }),
-      });
-      expect(screen.queryByLabelText('Category')).toBeNull();
-    });
-
-    it('No category sends none', async () => {
-      const user = userEvent.setup();
-      const { send } = aRow({ item: anItem({ category: 'Natuur' }) });
-
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
-      await user.click(await screen.findByRole('button', { name: 'No category' }));
-
-      expect(send).toHaveBeenCalledWith({ name: 'set_item_category', payload: expect.objectContaining({ category: null }) });
-    });
-
-    it('a category of 41 characters is refused there, saying why, and nothing is sent', async () => {
-      const user = userEvent.setup();
-      const { send } = aRow();
-
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
-      await user.type(await screen.findByLabelText('Category'), `${'x'.repeat(41)}{Enter}`);
-
-      expect(screen.getByRole('alert')).toHaveTextContent('A category is at most 40 characters.');
-      expect(screen.queryByRole('button', { name: /^\+ New category/ })).toBeNull();
-      expect(send).not.toHaveBeenCalled();
-    });
-
-    it('the category it carries, in other capitals, sends nothing', async () => {
-      const user = userEvent.setup();
-      const { send } = aRow({ item: anItem({ category: 'Natuur' }) });
-
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
-      await user.type(await screen.findByLabelText('Category'), 'natuur{Enter}');
-
-      expect(send).not.toHaveBeenCalled();
-      expect(screen.queryByLabelText('Category')).toBeNull();
-    });
-
-    it('an Enter that only confirms a word an input method is composing picks nothing', async () => {
-      const user = userEvent.setup();
-      const { send } = aRow();
-
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
-      const box = await screen.findByLabelText('Category');
-      await user.type(box, 'Natuur');
-      fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
-
-      expect(send).not.toHaveBeenCalled();
-      expect(screen.getByLabelText('Category')).toBeInTheDocument();
-    });
-
-    it('closes when a selection starts while it is open, a single-row action being suspended then', async () => {
-      const user = userEvent.setup();
-      const held = { picked: false, revealed: true, held: true, onPickAlone: () => {}, onPick: () => {}, onEndSelection: () => {} };
-      const { rerenderSelecting } = aRow({ selecting: { ...held, revealed: false, held: false } });
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Category…' }));
-      await screen.findByLabelText('Category');
-
-      rerenderSelecting(held);
-
-      await waitFor(() => expect(screen.queryByLabelText('Category')).toBeNull());
+      expect(screen.queryByRole('menuitem', { name: 'Category…' })).toBeNull();
     });
   });
 

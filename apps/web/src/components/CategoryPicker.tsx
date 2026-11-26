@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery } from '@tanstack/react-query';
 import { categoryKey } from '@cockpit/shared';
@@ -12,9 +12,8 @@ import { categoryChipClass } from './StripChoices';
  * category", issue 1997; "D · Setting the category on an Item" on the parent's
  * mockup canvas): a box to type in, the categories used on the Item's Panels
  * with their counts narrowed as you type, *+ New category "…"* for anything
- * else, and *No category*. Opened from the row and card menu's *Category…* and
- * from the form's chip. What a choice does - written at once from a row, held
- * until Save or written at once docked in the form - is the caller's, so this
+ * else, and *No category*. Opened from the form's chip. What a choice does - held
+ * until Save, or written at once docked in the form - is the caller's, so this
  * only reports it.
  */
 
@@ -157,47 +156,6 @@ export function CategoryChip({
             {...choice}
             onCategory={(category) => {
               setOpen(false);
-              if (!sameCategory(category, choice.category)) choice.onCategory(category);
-            }}
-          />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
-/** The same picker opened from a row's or card's menu, beside the control the menu was opened from. */
-export function CategoryPopover({
-  anchor,
-  onClose,
-  ...choice
-}: CategoryChoice & { anchor: RefObject<HTMLElement | null>; onClose: () => void }) {
-  return (
-    <Popover.Root open onOpenChange={(open) => !open && onClose()}>
-      <Popover.Anchor virtualRef={anchor} />
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={6}
-          className={CATEGORY_POPOVER}
-          // Back to the control the menu was opened from, there being no trigger of its own.
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            const now = document.activeElement;
-            if (now === null || now === document.body) anchor.current?.focus();
-          }}
-          // Drawn in a portal but inside the row in React's tree: what is pressed or typed here is the picker's, never a
-          // click, key or swipe on the row.
-          onClick={(event) => event.stopPropagation()}
-          onDoubleClick={(event) => event.stopPropagation()}
-          onPointerDown={(event) => event.stopPropagation()}
-          onPointerUp={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <CategoryChoices
-            {...choice}
-            onCategory={(category) => {
-              onClose();
               if (!sameCategory(category, choice.category)) choice.onCategory(category);
             }}
           />

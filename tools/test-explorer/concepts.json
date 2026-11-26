@@ -584,7 +584,7 @@
       "key": "Menus",
       "label": "Menus",
       "parent": "Across the app",
-      "sourcePatterns": ["apps/web/src/components/Menu.tsx"]
+      "sourcePatterns": ["apps/web/src/components/Menu.tsx", "apps/web/src/menuPlacement.ts"]
     },
     {
       "key": "Management windows",

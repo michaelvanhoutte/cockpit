@@ -61,7 +61,6 @@ import { conversationLine, conversationOpensAt, conversationSourceName, latestTe
 import { howFarItHasGone, whatTheSwipeIsPromising, whatTheSwipeMeant } from '../swipe';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useUndo } from '../undo';
-import { copyItemLinkAndSay } from '../itemLink';
 import { waitedSince } from '../waited';
 import { selectionBeingExtended } from '../inboxKeys';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
@@ -81,8 +80,6 @@ const Unfolder = lazy(() => import('./HeldRows').then((loaded) => ({ default: lo
 const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 /** The *Wait for reply…* question, fetched the first time a row asks it (WaitForReply.tsx; "Set an Item Waiting for reply", issue 1463). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
-/** The *Category…* picker, fetched the first time a row asks it ("Item categories", issue 1997). */
-const CategoryPopover = lazy(() => import('./CategoryPicker').then((loaded) => ({ default: loaded.CategoryPopover })));
 
 /** What the item menu is drawn with: Radix's dropdown menu and context menu share these parts. */
 type MenuPrimitive = Pick<
@@ -408,8 +405,6 @@ export function ItemRow({
    * all (found in review).
    */
   const [menuOpen, setMenuOpen] = useState(false);
-  /** Whether the *Category…* picker is open, beside the row's ⋯ ("Item categories: an Item can't be given a category", issue 1997). */
-  const [categoryAsked, setCategoryAsked] = useState(false);
   // Synced rather than left to spring back: forcing `open` shut below closes
   // the menu on screen without this, but leaves `menuOpen` itself still true -
   // so the moment the selection that suspended it ends, `open` reads that
@@ -421,7 +416,6 @@ export function ItemRow({
       setPillMenuOpen(false);
       setWaitAsked(false);
       setWaitFromPill(false);
-      setCategoryAsked(false);
     }
   }, [selecting?.revealed]);
 
@@ -521,13 +515,6 @@ export function ItemRow({
     // The question takes the focus itself, as the pickers do.
     opening.current = true;
     setWaitAsked(true);
-  };
-
-  /** A category chosen or cleared: drawn at once with no undo bar, as a wait is; a refusal puts it back and the bar says why. */
-  const setCategory = (category: string | null) => {
-    send({ name: 'set_item_category', payload: { ...envelope(), category } }).catch((failure: unknown) =>
-      offerToUndo({ what: `“${itemLabel(item)}” kept its category. ${whyNotDone(failure)}` }),
-    );
   };
 
   /** What a key pressed on this row could not do, said beside it until the next key (issue 1111). */
@@ -1025,19 +1012,6 @@ export function ItemRow({
             </a>
           </M.Item>
         ),
-        // Only on an Item filed on a Panel, so the link always names a
-        // workspace it has been filed into ("Copy an Item's link from its menu
-        // and its form", issue 1247). A row in the Inbox, decided or not,
-        // would only be keeping the Item there.
-        !inInbox && (
-          <M.Item
-            key="copy-link"
-            className={menuItemClass}
-            onSelect={() => void copyItemLinkAndSay(workspaceId, item, offerToUndo)}
-          >
-            Copy link
-          </M.Item>
-        ),
       ],
       // Filing.
       [
@@ -1269,18 +1243,6 @@ export function ItemRow({
             </M.SubContent>
           </M.Portal>
         </M.Sub>,
-        // After Status, as the form's chip is ("Item categories", issue 1997).
-        <M.Item
-          key="category"
-          className={menuItemClass}
-          onSelect={() => {
-            // The picker takes the focus itself, as the others do.
-            opening.current = true;
-            setCategoryAsked(true);
-          }}
-        >
-          Category…
-        </M.Item>,
       ],
       // Suggestions - what Cockpit changed is on the item's own form, not here.
       [
@@ -2065,28 +2027,6 @@ export function ItemRow({
                   setWaitFromPill(false);
                 }}
                 onWait={waitForReply}
-              />
-            </Suspense>
-          </WhateverTheQuestionDoes>
-        )}
-        {categoryAsked && (
-          // A chunk that never arrives closes the picker and says so on the row.
-          <WhateverTheQuestionDoes
-            onFailure={() => {
-              setCategoryAsked(false);
-              setRowNotice('Category could not load. Reload Cockpit to try again.');
-              trigger.current?.focus();
-            }}
-          >
-            <Suspense fallback={null}>
-              <CategoryPopover
-                anchor={trigger}
-                workspaceId={workspaceId}
-                itemId={item.id}
-                label={label}
-                category={item.category ?? null}
-                onClose={() => setCategoryAsked(false)}
-                onCategory={setCategory}
               />
             </Suspense>
           </WhateverTheQuestionDoes>

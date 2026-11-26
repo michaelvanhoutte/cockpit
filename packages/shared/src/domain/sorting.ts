@@ -1,5 +1,6 @@
 import { categoryKey } from './item.js';
 import type { Item, Priority } from './item.js';
+import { panelTakesItems, startsWithCategory, withoutCategory } from './panel.js';
 import type { Panel, PanelSort, SortField } from './panel.js';
 
 /**
@@ -91,11 +92,43 @@ export function inSortOrder(items: readonly Item[], sort: PanelSort | null, loca
  * has changed (`DEFAULT_FILTER_SORT`), which is why the mark stays off it.
  */
 export function sortOf(panel: Panel): PanelSort | null {
-  return panel.sort;
+  // Category is no longer a criterion of a Panel of items (issue 2017): a copy of one this device kept from before
+  // still holds one. A Filter draws no headings, so it keeps Category as a criterion.
+  return panelTakesItems(panel) ? withoutCategory(panel.sort) : panel.sort;
 }
 
 /**
- * One heading of a Panel sorted by Category first, and the rows under it ("Item
+ * Whether a Panel's switch for categories is on ("Item categories: showing them
+ * is a Sort criterion you have to edit the sort for…", issue 2017): what the
+ * Worker sent, or, for a copy kept from before it did, what its own sort says -
+ * Category first means on.
+ */
+export function showsCategories(panel: Panel): boolean {
+  return panel.showCategories ?? startsWithCategory(panel.sort);
+}
+
+/**
+ * Whether a Panel draws its rows under a heading per category: a Panel of items
+ * with the switch on and a sort to order each heading by. **Never under
+ * Manual**, which has no order to put the headings in (the switch is kept, and
+ * draws again once a sort is chosen), and never on a Filter.
+ */
+export function categoriesDrawn(panel: Panel): boolean {
+  return panelTakesItems(panel) && showsCategories(panel) && sortOf(panel) !== null;
+}
+
+/**
+ * The criteria a Panel's rows are put in order by: its sort, with Category ahead
+ * of it where headings are drawn, so each heading's rows are in the Panel's sort
+ * and the headings run A to Z with *No category* last whatever way the sort runs.
+ */
+export function orderOf(panel: Panel): PanelSort | null {
+  const sort = sortOf(panel);
+  return categoriesDrawn(panel) && sort !== null ? [{ field: 'category', direction: 'asc' }, ...sort] : sort;
+}
+
+/**
+ * One heading of a Panel drawn under category headings, and the rows under it ("Item
  * categories: a Panel can't be grouped by category", issue 1998): a decision over
  * rows already in order, so the list and every board column draw the same headings.
  */
@@ -108,18 +141,8 @@ export interface CategoryGroup {
   items: Item[];
 }
 
-/** Whether a sort groups its Panel under headings: Category is its first criterion. */
-export function groupsByCategory(sort: PanelSort | null): boolean {
-  return sort !== null && sort[0]?.field === 'category';
-}
-
-/** Whether a sort leaves the order inside each heading to the person, so rows can be dragged among the headings: Category is all of it. */
-export function categoryAlone(sort: PanelSort | null): boolean {
-  return sort !== null && sort.length === 1 && sort[0]!.field === 'category';
-}
-
 /**
- * Rows sorted by Category first, under a heading per category in the order they
+ * Rows ordered by Category first (`orderOf`), under a heading per category in the order they
  * come, the Items with no category last under their own. **Two spellings that
  * differ only in capitals or surrounding spaces are one heading**, named as the
  * first Item drawn in it spells it. Null where no row has a category, since a

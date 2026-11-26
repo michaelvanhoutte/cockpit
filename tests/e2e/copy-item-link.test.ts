@@ -16,9 +16,8 @@ import {
  * F3, and the one walk this capability gets: only a real browser proves that
  * the clipboard write from a real click and the link it holds resolving in a
  * fresh page belong together ("Copy an Item's link from its menu and its
- * form", issue 1247). Where Copy link is offered, what it writes and what the
- * bar says are F1, in apps/web/tests/unit/components/ItemRow.test.tsx and
- * ItemForm.test.tsx.
+ * form", issue 1247). What the form's Copy link writes and what the bar
+ * says are F1, in apps/web/tests/unit/components/ItemForm.test.tsx.
  *
  * **In the second person's account**, like the filing walks: every spec in a
  * run shares one database.
@@ -28,8 +27,8 @@ test.describe('Item editing', () => {
   // rather than for the whole suite.
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-  test.describe('a link copied from a panel row’s menu opens that Item in a fresh page', () => {
-    test('copies from the menu, says so, and the pasted address opens the Item’s form', async ({
+  test.describe('a link copied from an Item’s form opens that Item in a fresh page', () => {
+    test('copies from the form, says so, and the pasted address opens the Item’s form', async ({
       page,
       isMobile,
     }) => {
@@ -54,7 +53,8 @@ test.describe('Item editing', () => {
       await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
 
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Copy link' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open', exact: true }), isMobile);
+      await press(page.getByRole('dialog').getByRole('button', { name: 'Copy link' }), isMobile);
       await expect(page.getByText('Link copied')).toBeVisible();
 
       const link = await copiedLink(page);
