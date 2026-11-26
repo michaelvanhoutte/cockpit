@@ -122,6 +122,7 @@ export function SelectionBar({
     // docs/design-system.md), so menus and the move picker draw over it and the
     // undo offer (`undo.tsx`) over both.
     <div
+      data-selection-bar
       className={`sticky bottom-0 z-20 ${
         pinned ? 'h-[calc(var(--selection-bar-h,3rem)_+_var(--edge-bottom))]' : onBoard ? 'pt-1 pb-2' : ''
       }`}

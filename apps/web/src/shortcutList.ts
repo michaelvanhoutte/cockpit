@@ -55,7 +55,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     column: 1,
     rows: [
       { does: 'Extend the pick down / up', keys: ['⇧J', '⇧K'] },
-      // No Esc row: Escape ends a single pick, and several are dropped by the bar's Clear.
+      { does: 'Drop the selection', keys: ['Esc'] },
       { does: 'File each on its proposed Panel', keys: ['Enter'] },
     ],
   },

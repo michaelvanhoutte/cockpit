@@ -1061,7 +1061,10 @@ function TheForm({
       if (ownsPointer(event)) clearDockDrag();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') clearDockDrag();
+      if (event.key !== 'Escape') return;
+      // Claimed, so the same key does not also drop the selection.
+      event.preventDefault();
+      clearDockDrag();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);

@@ -179,6 +179,7 @@ describe('Shortcuts', () => {
       expect(rowOf('On an Inbox row', 'File its whole group')).toHaveTextContent('⇧Enter');
       expect(rowOf('Capture', 'Capture the note')).toHaveTextContent('Ctrl Enter');
       expect(within(rowOf('Anywhere', 'This list')).getByText('?').tagName).toBe('KBD');
+      expect(rowOf('Picking several Inbox rows', 'Drop the selection')).toHaveTextContent('Esc');
     });
 
     // Reads the code itself: a listener that gains a letter key without a row
