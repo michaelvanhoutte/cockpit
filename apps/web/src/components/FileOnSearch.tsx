@@ -1,7 +1,8 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { uuidv7, type Workspace } from '@cockpit/shared';
 import { refusalFrom, snapshotQuery, useSendCommand, whyNotDone } from '../api/queries';
+import { isOutside, overlap, placeBelowOrAbove, type Span } from '../floatingList';
 import { matchingPanels, newPanelOffer, panelsToFileOn, type FileOnOption } from '../fileOn';
 import { browserStore, rememberedIn } from '../lastVisited';
 import { refuseWhileOffline } from '../offline';
@@ -9,6 +10,28 @@ import { useUndo } from '../undo';
 
 /** Said on the option while there is no connection, since the Panel is made when chosen. */
 export const NEW_PANEL_NEEDS_A_CONNECTION = 'Needs a connection to make a Panel.';
+
+/** The space between the field and its list, and the least left between the list and the screen's edge. */
+const LIST_GAP = 4;
+const LIST_EDGE = 8;
+
+/** Overflow that cuts off what goes past a box's edge, or scrolls it. */
+const CLIPS = /auto|scroll|hidden|clip|overlay/;
+
+/** Whether a box makes the boxes inside it that are fixed measure from itself rather than the screen, and cut them off if it clips. */
+const isContainingBlock = (style: CSSStyleDeclaration) => {
+  const set = (value: string) => value !== '' && value !== 'none';
+  return (
+    set(style.transform) ||
+    set(style.translate) ||
+    set(style.scale) ||
+    set(style.rotate) ||
+    set(style.filter) ||
+    set(style.perspective) ||
+    /paint|layout|strict|content/.test(style.contain) ||
+    /transform|perspective|filter/.test(style.willChange)
+  );
+};
 
 const subscribeToConnection = (notify: () => void) => {
   window.addEventListener('online', notify);
@@ -75,6 +98,8 @@ export default function FileOnSearch({
   const [open, setOpen] = useState(opened);
   const field = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  /** The floating list, drawn outside the form's flow (placeList). */
+  const floating = useRef<HTMLDivElement>(null);
   /** What the screen holds now, for an answer that arrives later. */
   const live = useRef({ open, typed });
   live.current = { open, typed };
@@ -105,6 +130,90 @@ export default function FileOnSearch({
     const remembered = rememberedIn(browserStore(), workspaceId);
     return dashboards.find((dashboard) => dashboard.id === remembered)?.id ?? null;
   });
+
+  /** Whether there is anything to draw under the field: an option, or a word about the search. */
+  const saying =
+    matches.length > 0 ||
+    !!offer ||
+    !!refusal ||
+    (matches.length === 0 && !offer && typed.trim() !== '' && !reading) ||
+    (leftOut.length > 0 && !reading);
+
+  /**
+   * Draws the list over whatever is below the field, so opening it never moves a
+   * row or grows the window. It is `fixed`, which a window that scrolls its form
+   * does not clip. What does clip it is an ancestor that both has a transform (or
+   * the like, which makes it the box a fixed list measures from) and cuts off
+   * what overflows, as the Item form's window does; the room is the screen
+   * as the phone's keyboard leaves it, cut to that ancestor. The list is hidden
+   * while the field is scrolled out of sight, and goes under the field where
+   * the room is, above it where that is roomier, and scrolls within itself for the
+   * room it has (`placeBelowOrAbove`).
+   *
+   * Nothing here lifts the cap it last set before measuring, since a taller list
+   * would shrink what the inside can scroll and the browser would move it back.
+   */
+  const placeList = useCallback(() => {
+    const list = floating.current;
+    const anchor = field.current;
+    const inner = list?.querySelector('ul');
+    if (!list || !anchor || !inner) return;
+    if (list.style.left === '') {
+      list.style.left = '0px';
+      list.style.top = '0px';
+    }
+    const now = list.getBoundingClientRect();
+    const origin = { left: now.left - parseFloat(list.style.left), top: now.top - parseFloat(list.style.top) };
+    const at = anchor.getBoundingClientRect();
+    const natural =
+      list.offsetHeight - inner.offsetHeight + Math.min(inner.scrollHeight, parseFloat(getComputedStyle(inner).maxHeight) || Infinity);
+
+    const view = window.visualViewport;
+    let room: Span = view
+      ? { top: view.offsetTop, bottom: view.offsetTop + view.height }
+      : { top: 0, bottom: window.innerHeight };
+    let visible: Span = { top: -Infinity, bottom: Infinity };
+    let measuredFrom = false;
+    for (let node = list.parentElement; node; node = node.parentElement) {
+      if (node === document.body || node === document.documentElement) break;
+      const style = getComputedStyle(node);
+      if (isContainingBlock(style)) measuredFrom = true;
+      if (CLIPS.test(style.overflowX) || CLIPS.test(style.overflowY)) {
+        const box = node.getBoundingClientRect();
+        visible = overlap(visible, box);
+        if (measuredFrom) room = overlap(room, box);
+      }
+    }
+
+    // A field with no size has not been laid out (no layout in a test), so is not out of sight.
+    const laidOut = at.width > 0 || at.height > 0;
+    list.style.visibility = laidOut && isOutside(at, overlap(visible, { top: 0, bottom: window.innerHeight })) ? 'hidden' : '';
+    const { height, top } = placeBelowOrAbove(at, room, natural, LIST_GAP, LIST_EDGE);
+    list.style.maxHeight = `${height}px`;
+    list.style.width = `${at.width}px`;
+    list.style.left = `${at.left - origin.left}px`;
+    list.style.top = `${top - origin.top}px`;
+  }, []);
+  // After every draw, since what the list holds changes its height; and while it is open, as the screen, the keyboard or what it sits in moves.
+  useLayoutEffect(placeList);
+  useLayoutEffect(() => {
+    if (!open) return;
+    // The list's own scrolling is not the field moving.
+    const moved = (event: Event) => {
+      if (!floating.current?.contains(event.target as Node | null)) placeList();
+    };
+    const view = window.visualViewport;
+    window.addEventListener('resize', placeList);
+    window.addEventListener('scroll', moved, true);
+    view?.addEventListener('resize', placeList);
+    view?.addEventListener('scroll', placeList);
+    return () => {
+      window.removeEventListener('resize', placeList);
+      window.removeEventListener('scroll', moved, true);
+      view?.removeEventListener('resize', placeList);
+      view?.removeEventListener('scroll', placeList);
+    };
+  }, [open, placeList]);
 
   /** Hides the list and drops what was typed. The search itself stays, so reopening reads nothing again. */
   const close = () => {
@@ -216,67 +325,69 @@ export default function FileOnSearch({
         className="min-h-9 w-full rounded-md border border-shade/10 bg-field px-3 text-sm placeholder:text-ink-faint focus:border-accent focus:outline-none sm:min-h-0 sm:py-1 sm:text-[13px]"
       />
       {open && (
-      <ul
-        aria-label="Panels to file on"
-        className="mt-1 max-h-56 overflow-y-auto rounded-md border border-shade/10 bg-surface text-sm shadow-field empty:hidden"
-      >
-        {matches.slice(0, 50).map((option) => (
-          <li key={option.panelId}>
-            <button
-              type="button"
-              // Not `disabled`: that would blur a focused option and close the list as Capture goes busy.
-              aria-disabled={disabled || undefined}
-              onClick={() => !disabled && pick(option)}
-              className="flex w-full items-baseline gap-2 px-3 py-1.5 text-left hover:bg-accent-tint hover:text-accent-deep focus-visible:bg-accent-tint focus-visible:outline-none aria-disabled:opacity-60"
-            >
-              <span className="min-w-0 flex-1 truncate">{option.name}</span>
-              <span className="shrink-0 text-xs text-ink-faint">
-                {where === null ? `${option.workspaceName} ▸ ${option.dashboardName}` : option.dashboardName}
-              </span>
-            </button>
-          </li>
-        ))}
-        {offer && (
-          <li>
-            <button
-              type="button"
-              disabled={offer.kind === 'ask' || !online}
-              // Not `disabled` while making: that would blur the focused option and close the list under its own refusal.
-              aria-disabled={making || disabled || undefined}
-              onClick={() => void makePanel()}
-              className="flex w-full items-baseline gap-2 px-3 py-1.5 text-left hover:bg-accent-tint hover:text-accent-deep focus-visible:bg-accent-tint focus-visible:outline-none disabled:text-ink-faint disabled:hover:bg-transparent aria-disabled:opacity-60"
-            >
-              {offer.kind === 'ask' ? (
-                <span className="min-w-0 flex-1">+ New panel: {offer.reason}</span>
-              ) : (
-                <>
-                  <span className="min-w-0 flex-1 truncate">+ New panel “{offer.name}”</span>
+        <div
+          ref={floating}
+          className={`fixed z-10 flex flex-col overflow-hidden rounded-md border border-shade/10 bg-surface text-sm shadow-field ${saying ? '' : 'hidden'}`}
+        >
+          <ul aria-label="Panels to file on" className="max-h-56 min-h-0 flex-1 overflow-y-auto empty:hidden">
+            {matches.slice(0, 50).map((option) => (
+              <li key={option.panelId}>
+                <button
+                  type="button"
+                  // Not `disabled`: that would blur a focused option and close the list as Capture goes busy.
+                  aria-disabled={disabled || undefined}
+                  onClick={() => !disabled && pick(option)}
+                  className="flex w-full items-baseline gap-2 px-3 py-1.5 text-left hover:bg-accent-tint hover:text-accent-deep focus-visible:bg-accent-tint focus-visible:outline-none aria-disabled:opacity-60"
+                >
+                  <span className="min-w-0 flex-1 truncate">{option.name}</span>
                   <span className="shrink-0 text-xs text-ink-faint">
-                    {!online
-                      ? NEW_PANEL_NEEDS_A_CONNECTION
-                      : where === null
-                        ? `${offer.workspaceName} ▸ ${offer.dashboardName}`
-                        : offer.dashboardName}
+                    {where === null ? `${option.workspaceName} ▸ ${option.dashboardName}` : option.dashboardName}
                   </span>
-                </>
-              )}
-            </button>
-          </li>
-        )}
-      </ul>
-      )}
-      {open && refusal && (
-        <p role="alert" className="pt-1 text-sm text-over-ink">
-          {refusal}
-        </p>
-      )}
-      {open && matches.length === 0 && !offer && typed.trim() !== '' && !reading && (
-        <p className="pt-1 text-xs text-ink-faint">Nothing called “{typed.trim()}”.</p>
-      )}
-      {open && leftOut.length > 0 && !reading && (
-        <p role="status" className="pt-1 text-xs text-ink-faint">
-          Not read yet, so left out: {leftOut.join(', ')}.
-        </p>
+                </button>
+              </li>
+            ))}
+            {offer && (
+              <li>
+                <button
+                  type="button"
+                  disabled={offer.kind === 'ask' || !online}
+                  // Not `disabled` while making: that would blur the focused option and close the list under its own refusal.
+                  aria-disabled={making || disabled || undefined}
+                  onClick={() => void makePanel()}
+                  className="flex w-full items-baseline gap-2 px-3 py-1.5 text-left hover:bg-accent-tint hover:text-accent-deep focus-visible:bg-accent-tint focus-visible:outline-none disabled:text-ink-faint disabled:hover:bg-transparent aria-disabled:opacity-60"
+                >
+                  {offer.kind === 'ask' ? (
+                    <span className="min-w-0 flex-1">+ New panel: {offer.reason}</span>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 truncate">+ New panel “{offer.name}”</span>
+                      <span className="shrink-0 text-xs text-ink-faint">
+                        {!online
+                          ? NEW_PANEL_NEEDS_A_CONNECTION
+                          : where === null
+                            ? `${offer.workspaceName} ▸ ${offer.dashboardName}`
+                            : offer.dashboardName}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </li>
+            )}
+          </ul>
+          {refusal && (
+            <p role="alert" className="px-3 py-1.5 text-sm text-over-ink">
+              {refusal}
+            </p>
+          )}
+          {matches.length === 0 && !offer && typed.trim() !== '' && !reading && (
+            <p className="px-3 py-1.5 text-xs text-ink-faint">Nothing called “{typed.trim()}”.</p>
+          )}
+          {leftOut.length > 0 && !reading && (
+            <p role="status" className="px-3 py-1.5 text-xs text-ink-faint">
+              Not read yet, so left out: {leftOut.join(', ')}.
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

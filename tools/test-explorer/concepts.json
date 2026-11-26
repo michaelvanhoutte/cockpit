@@ -123,7 +123,7 @@
     {
       "key": "Capture",
       "label": "Capture",
-      "browserWalks": 23,
+      "browserWalks": 26,
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -353,7 +353,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 26,
+      "browserWalks": 28,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",

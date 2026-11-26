@@ -1966,4 +1966,57 @@ test.describe('Item editing', () => {
     });
 
   });
+
+  test.describe('the Panel list under On panels floats over the fields below it', () => {
+    test('opens over the fields without moving them, and a picked option is added', async ({ page, isMobile }) => {
+      const thought = uniqueTitle('On panels floats');
+      await openInboxHolding(page, isMobile, [thought]);
+      await openItem(page, thought, isMobile);
+      const panels = form(page).getByRole('group', { name: 'On panels' });
+      // What the form's scrolling part holds: a list drawn in the flow adds its own height here.
+      const held = () => form(page).locator('.overflow-y-auto').first().evaluate((node) => node.scrollHeight);
+      const title = await titleBox(page).boundingBox();
+      // The line the field is on grows when the list is drawn in it, and pushes what is below it down.
+      const line = await panels.boundingBox();
+      const before = await held();
+      await press(form(page).getByRole('textbox', { name: 'Find a Panel to file on' }), isMobile);
+      const list = form(page).getByRole('list', { name: 'Panels to file on' });
+      await expect(list).toBeVisible();
+      expect(await held(), 'the list grew the form').toBe(before);
+      expect(await titleBox(page).boundingBox(), 'a field moved').toEqual(title);
+      expect(await panels.boundingBox(), 'the On panels line grew for the list').toEqual(line);
+      await press(list.getByRole('button').first(), isMobile);
+      await expect(panels.getByRole('button', { name: /^Remove from / })).toBeVisible();
+    });
+
+    test('with the field near the foot of the centred form the whole list shows and its last option can be picked', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone opens the form as a page, which does not cut the list off');
+      // A short window, so the form is as tall as the screen and the field is near its foot.
+      await page.setViewportSize({ width: 1280, height: 720 });
+      const thought = uniqueTitle('On panels near the foot');
+      await openFirstWorkspace(page, isMobile);
+      const workspace = await giveAWorkspace(page, uniqueTitle('Near the foot'));
+      await giveToTheInbox(page, [thought], workspace);
+      await page.reload();
+      await switchTo(page, workspace.name, isMobile);
+      await giveAnEmptyDashboard(page, 'Shelves', ['Shelf 1', 'Shelf 2', 'Shelf 3', 'Shelf 4', 'Shelf 5', 'Shelf 6']);
+      await page.reload();
+      await openItem(page, thought, isMobile);
+
+      const field = form(page).getByRole('textbox', { name: 'Find a Panel to file on' });
+      await field.scrollIntoViewIfNeeded();
+      // Scrolled until the form's own scrolling part can go no further, which puts the field as near its foot as it gets.
+      await form(page).locator('.overflow-y-auto').first().evaluate((node) => (node.scrollTop = node.scrollHeight));
+      await press(field, isMobile);
+      const list = form(page).getByRole('list', { name: 'Panels to file on' });
+      await expect(list).toBeVisible();
+      const [around, inside] = await Promise.all([form(page).boundingBox(), list.boundingBox()]);
+      expect(inside!.y, 'the list starts above the form').toBeGreaterThanOrEqual(around!.y);
+      expect(inside!.y + inside!.height, 'the list is cut off by the form’s foot').toBeLessThanOrEqual(around!.y + around!.height);
+      const last = list.getByRole('button').last();
+      const name = (await last.locator('span').first().innerText()).trim();
+      await press(last, isMobile);
+      await expect(form(page).getByRole('group', { name: 'On panels' }).getByText(name)).toBeVisible();
+    });
+  });
 });
