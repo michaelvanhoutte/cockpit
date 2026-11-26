@@ -289,8 +289,8 @@ test.describe('Whiteboard', () => {
     });
   });
 
-  test.describe('clicks select, toggle or open as agreed, a modifier never opens, and a click on a selected title renames', () => {
-    test('a click selects, Shift-click adds, a double-click opens, a row clicked in the column selects its card, and a second click on its title or F2 renames it', async ({ page, isMobile }) => {
+  test.describe('clicks select, toggle or open as agreed, a modifier never opens, a click on a selected title renames, and rows picked beside the board are dropped only by a click on its open space', () => {
+    test('a click selects, Shift-click adds, a double-click opens, a row clicked in the column selects its card, a second click on its title or F2 renames it, and two picked rows are kept by a click on a card, a pan and a Shift-drag rectangle and dropped by a plain click on open space', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at, and its tap is walked above');
       await signIn(page, ADA, isMobile);
       const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
@@ -347,6 +347,35 @@ test.describe('Whiteboard', () => {
       await page.keyboard.press('Enter');
       expect((await renamed).status()).toBe(200);
       await expect(page.locator('[data-box="Harbour"]')).toBeVisible();
+
+      // Rows picked in the column beside the board: what is drawn on it, a pan and a rectangle keep them; a plain click on its open space drops them.
+      await page.reload();
+      await expect(card(page, storm)).toBeVisible();
+      await row(page, crossing).click({ modifiers: ['ControlOrMeta'] });
+      await row(page, storm).click({ modifiers: ['ControlOrMeta'] });
+      await expect(page.getByText('2 selected')).toBeVisible();
+      await card(page, storm).click();
+      await expect(page.getByText('2 selected')).toBeVisible();
+      const area = (await opened(page).boundingBox())!;
+      const from = { x: area.x + area.width - 150, y: area.y + area.height / 2 };
+      const cameraBefore = (await scrolled(page)).camera;
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x - 60, from.y + 40, { steps: 10 });
+      await page.mouse.up();
+      // The camera moved, and any click the browser fires after the drag did not drop the rows.
+      await expect.poll(async () => (await scrolled(page)).camera).not.toBe(cameraBefore);
+      await expect(page.getByText('2 selected')).toBeVisible();
+      await page.keyboard.down('Shift');
+      await page.mouse.move(from.x - 40, from.y - 40);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y + 30, { steps: 10 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      await expect(page.getByText('2 selected')).toBeVisible();
+      await page.mouse.click(area.x + area.width - 40, area.y + 120);
+      await expect(page.getByText(/ selected$/)).toHaveCount(0);
+      await expect(row(page, storm)).not.toHaveClass(/row-picked/);
     });
   });
 
@@ -448,52 +477,6 @@ test.describe('Whiteboard', () => {
       await arrange(page, 'delete_panel', { panelId: plan.id });
       await expect(page).not.toHaveURL(/\/whiteboard\//);
       await expect(page.getByRole('region', { name: board.panels[0]!.name })).toBeVisible();
-    });
-  });
-
-  test.describe('rows picked in the column beside the board are dropped by a click on its open space, and kept by a pan and a Shift-drag rectangle', () => {
-    test('a plain click on open space drops two picked rows; a click on a card, a pan and a Shift-drag rectangle keep them', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at');
-      await signIn(page, ADA, isMobile);
-      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      const { board, plan } = await aDashboardWith(page, [ferry, storm]);
-      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: itemsOf(board)[0], boxId: null, x: 0, y: 0 });
-      await openPlan(page, board, plan);
-      await expect(card(page, ferry)).toBeVisible();
-      const pick = async () => {
-        await row(page, ferry).click({ modifiers: ['ControlOrMeta'] });
-        await row(page, storm).click({ modifiers: ['ControlOrMeta'] });
-        await expect(page.getByText('2 selected')).toBeVisible();
-      };
-      const box = (await opened(page).boundingBox())!;
-      // Open space to the right of the one card, which sits at the middle of the board.
-      const from = { x: box.x + box.width - 150, y: box.y + box.height / 2 };
-
-      await pick();
-      // A card is drawn on the board, so a click on it is not a click on open space.
-      await card(page, ferry).click();
-      await expect(page.getByText('2 selected')).toBeVisible();
-
-      const cameraBefore = (await scrolled(page)).camera;
-      await page.mouse.move(from.x, from.y);
-      await page.mouse.down();
-      await page.mouse.move(from.x - 60, from.y + 40, { steps: 10 });
-      await page.mouse.up();
-      // The board's own camera moved, and any click the browser fires after the drag did not drop the rows.
-      await expect.poll(async () => (await scrolled(page)).camera).not.toBe(cameraBefore);
-      await expect(page.getByText('2 selected')).toBeVisible();
-
-      await page.keyboard.down('Shift');
-      await page.mouse.move(from.x - 40, from.y - 40);
-      await page.mouse.down();
-      await page.mouse.move(from.x + 40, from.y + 30, { steps: 10 });
-      await page.mouse.up();
-      await page.keyboard.up('Shift');
-      await expect(page.getByText('2 selected')).toBeVisible();
-
-      await page.mouse.click(box.x + box.width - 40, box.y + 120);
-      await expect(page.getByText(/ selected$/)).toHaveCount(0);
-      await expect(row(page, ferry)).not.toHaveClass(/row-picked/);
     });
   });
 
