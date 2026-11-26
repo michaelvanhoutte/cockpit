@@ -439,78 +439,86 @@ test.describe('Capture', () => {
       windowOf(page).locator('.overflow-y-auto').first().evaluate((node) => node.scrollHeight > node.clientHeight);
     const whereRow = (page: Page) => page.getByRole('group', { name: 'Where' });
 
-    test('with up to two Panels chosen at a desk there is no scroll bar, and the window grows a row for each and stays centred', async ({ page, isMobile }) => {
+    test('with up to two Panels chosen at a desk there is no scroll bar, the window grows a row for each and stays centred, and the Panel list opens over the rows below without changing it', async ({ page, isMobile }) => {
       test.skip(isMobile, 'the phone Capture page is a page of its own, and scrolls by design');
       await page.setViewportSize({ width: 1280, height: 950 });
       await openCaptureOnAWorkspaceWith(page, isMobile, [LONG_A, LONG_B]);
       const most = page.getByRole('group', { name: 'Most used Panels' });
+      const shape = async () => ({ window: await windowOf(page).boundingBox(), where: await whereRow(page).boundingBox() });
       const centred = async () => {
         const box = (await windowOf(page).boundingBox())!;
         expect(Math.abs(box.y + box.height / 2 - 475), 'the window stays centred').toBeLessThanOrEqual(2);
         return box;
       };
 
+      // Nothing chosen: no bar, and the list floats.
       expect(await scrolls(page), 'a bar before anything is chosen').toBe(false);
       const before = await centred();
+      const nothing = await shape();
+      await press(fieldOf(page), isMobile);
+      await expect(listOf(page)).toBeVisible();
+      expect(await shape(), 'opening the list moved the window or the Where row').toEqual(nothing);
+      expect(await scrolls(page), 'opening the list put a bar on the window').toBe(false);
+      // The note box takes the cursor back, which closes the list.
+      await press(captureBox(page), isMobile);
+      await expect(listOf(page)).toHaveCount(0);
+
+      // One chosen, its name long enough to take two lines: the window grows and the list still floats.
       await press(most.getByRole('button', { name: `Cockpit ▸ ${LONG_A}` }), isMobile);
       await expect(page.getByRole('button', { name: `Do not file on ${LONG_A}` })).toBeVisible();
       expect(await scrolls(page), 'a bar with one Panel chosen').toBe(false);
       const one = await centred();
       expect(one.height, 'the window grew for the chosen Panel').toBeGreaterThan(before.height);
+      const chosen = await shape();
+      await press(fieldOf(page), isMobile);
+      await expect(listOf(page)).toBeVisible();
+      expect(await shape(), 'Add another Panel… moved the window or the Where row').toEqual(chosen);
+      expect(await scrolls(page)).toBe(false);
+      await press(captureBox(page), isMobile);
 
+      // A second.
       await press(most.getByRole('button', { name: `Cockpit ▸ ${LONG_B}` }), isMobile);
       await expect(page.getByRole('button', { name: `Do not file on ${LONG_B}` })).toBeVisible();
       expect(await scrolls(page), 'a bar with two Panels chosen').toBe(false);
       expect((await centred()).height).toBeGreaterThanOrEqual(one.height);
     });
 
-    test('the Panel list opens over the rows below it, whether nothing or one Panel is chosen, without changing the window', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'the phone has its own walk below');
-      await page.setViewportSize({ width: 1280, height: 950 });
-      await openCaptureOnAWorkspaceWith(page, isMobile, [LONG_A, LONG_B]);
-      const shape = async () => ({ window: await windowOf(page).boundingBox(), where: await whereRow(page).boundingBox() });
-
-      const closed = await shape();
-      await press(fieldOf(page), isMobile);
-      await expect(listOf(page)).toBeVisible();
-      expect(await shape(), 'opening the list moved the window or the Where row').toEqual(closed);
-      expect(await scrolls(page), 'opening the list put a bar on the window').toBe(false);
-
-      await press(listOf(page).getByRole('button').first(), isMobile);
-      await expect(listOf(page)).toHaveCount(0);
-      const chosen = await shape();
-      await press(fieldOf(page), isMobile);
-      await expect(listOf(page)).toBeVisible();
-      expect(await shape(), 'Add another Panel… moved the window or the Where row').toEqual(chosen);
-      expect(await scrolls(page)).toBe(false);
-    });
-
-    test('on a short screen the whole Panel list shows and its last option can be picked', async ({ page, isMobile }) => {
+    test('on a short screen the whole Panel list shows, and a list held shorter than its Panels scrolls to the end and its last option can be picked', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a short desk screen');
-      await page.setViewportSize({ width: 1280, height: 720 });
-      await openCaptureOnAWorkspaceWith(page, isMobile, [LONG_A, LONG_B, 'Reading', 'Errands']);
-      await press(fieldOf(page), isMobile);
-      await expect(listOf(page)).toBeVisible();
-      const list = (await listOf(page).boundingBox())!;
-      expect(list.y, 'the list starts above the screen').toBeGreaterThanOrEqual(0);
-      expect(list.y + list.height, 'the list runs past the screen').toBeLessThanOrEqual(720);
-      expect(await listOf(page).evaluate((node) => node.scrollHeight <= node.clientHeight), 'some of the list is cut off').toBe(true);
-      const last = listOf(page).getByRole('button').last();
-      const name = (await last.locator('span').first().innerText()).trim();
-      await press(last, isMobile);
-      await expect(page.getByRole('button', { name: `Do not file on ${name}` })).toBeVisible();
-    });
-
-    test('more Panels than the list shows scroll inside the list and leave the window as it was', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a desk window');
       await page.setViewportSize({ width: 1280, height: 950 });
       await openCaptureOnAWorkspaceWith(page, isMobile, Array.from({ length: 14 }, (_, at) => `Shelf ${at + 1}`));
       const closed = await windowOf(page).boundingBox();
+
+      // Room: more Panels than the list holds scroll inside it, and the window is as it was.
       await press(fieldOf(page), isMobile);
       await expect(listOf(page)).toBeVisible();
       expect(await listOf(page).evaluate((node) => node.scrollHeight > node.clientHeight), 'the list does not scroll').toBe(true);
-      expect(await windowOf(page).boundingBox()).toEqual(closed);
+      expect(await windowOf(page).boundingBox(), 'the list changed the window').toEqual(closed);
       expect(await scrolls(page)).toBe(false);
+      await press(captureBox(page), isMobile);
+
+      // A laptop's 720px, then a window so short that neither side of the field holds the list's 14rem.
+      for (const height of [720, 420]) {
+        await page.setViewportSize({ width: 1280, height });
+        await press(fieldOf(page), isMobile);
+        const list = listOf(page);
+        await expect(list).toBeVisible();
+        const box = (await list.boundingBox())!;
+        expect(box.y, `at ${height}px the list starts above the screen`).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height, `at ${height}px the list runs past the screen`).toBeLessThanOrEqual(height);
+        if (height === 420) expect(box.height, 'the list was not held shorter than its Panels').toBeLessThan(224);
+        // Scrolled to the end and left there: the box holding it is not to move the position back.
+        await list.evaluate((node) => (node.scrollTop = node.scrollHeight));
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        expect(
+          await list.evaluate((node) => node.scrollTop + node.clientHeight >= node.scrollHeight - 1),
+          `at ${height}px the list was moved back from its end`,
+        ).toBe(true);
+        const last = list.getByRole('button').last();
+        const name = (await last.locator('span').first().innerText()).trim();
+        await press(last, isMobile);
+        await expect(page.getByRole('button', { name: `Do not file on ${name}` })).toBeVisible();
+      }
     });
 
     test('on a phone the list opens over the rows below it and a tapped option is chosen', async ({ page, isMobile }) => {
