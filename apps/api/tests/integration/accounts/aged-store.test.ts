@@ -3938,7 +3938,7 @@ describe('Triage', () => {
       // The Panels it already had: its whiteboard's content gets a Panel of its own on the same open (`0123-whiteboards-belong-to-panels`).
       const after = (await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id));
       expect(after.map((row) => row.view)).toEqual(before.map(() => null));
-      expect(after.map(({ view: _view, new_sections_at: _at, ...row }) => kindAsBefore(row))).toEqual(before);
+      expect(after.map(({ view: _view, new_sections_at: _at, show_categories: _on, ...row }) => kindAsBefore(row))).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3956,6 +3956,40 @@ describe('Triage', () => {
    * 1959): an account from before it gains a column on its Panels, and every
    * Panel it already had puts a new section at the bottom, as it always did.
    */
+  /**
+   * "Item categories: showing them is a Sort criterion you have to edit the sort
+   * for…" (issue 2017): an account from before it gains a nullable column on its
+   * Panels, and each Panel reads as it did: categories shown where its sort starts
+   * with Category, and none anywhere else.
+   */
+  describe('every Panel an account already had shows categories as its sort says once a Panel can be switched', () => {
+    const PANEL_SHOW_CATEGORIES = '0131-panel-show-categories';
+    const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
+
+    it('adds the column, leaves every Panel as it was, and reads each from its stored sort', async () => {
+      const name = 'aged-store-before-panel-show-categories';
+      await agedTo(name, justBefore(PANEL_SHOW_CATEGORIES));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await panelsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await panelsIn(name);
+      expect(after.map((row) => row.show_categories)).toEqual(before.map(() => null));
+      expect(after.map(({ show_categories: _on, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((panel) => panel.showCategories)).toEqual(read.map(() => false));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await panelsIn(name)).toEqual(after);
+    });
+  });
+
   describe('every Panel an account already had adds a new section at the bottom once a Panel can say otherwise', () => {
     const PANEL_NEW_SECTIONS_AT = '0126-panel-new-sections-at';
     const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
@@ -3971,7 +4005,7 @@ describe('Triage', () => {
 
       const after = await panelsIn(name);
       expect(after.map((row) => row.new_sections_at)).toEqual(before.map(() => null));
-      expect(after.map(({ new_sections_at: _at, ...row }) => row)).toEqual(before);
+      expect(after.map(({ new_sections_at: _at, show_categories: _on, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -4021,7 +4055,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
       .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ending_id: _ending, category: _category, ...row }) => row),
-    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, ...row }) => kindAsBefore(row)),
+    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, show_categories: _showCategories, ...row }) => kindAsBefore(row)),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
     ...(kept.attachments ? { attachments: rows('attachments').map(({ moved_from_item_id: _from, ...row }) => row) } : {}),
@@ -5318,7 +5352,7 @@ describe('Panels', () => {
 
       const after = await shapeOfPanels(name);
       // With the columns `0119-stage-lists`, `0121-panel-view` and `0126-panel-new-sections-at`, applied on the same open, add.
-      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at']);
+      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at', 'show_categories']);
       expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
     });
 

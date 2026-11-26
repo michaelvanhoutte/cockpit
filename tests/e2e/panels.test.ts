@@ -2740,14 +2740,15 @@ test.describe('Panels', () => {
       await expect(card('Done')).toBeVisible();
       await expect(beslist.locator('[data-item-row]', { hasText: across })).toBeVisible();
 
-      // Sorted by Category alone, a card dragged to another column takes that column's stage and lands under its own category's heading
+      // Showing categories, sorted by Title, a card dragged to another column takes that column's stage and lands under its own category's heading
       // there (issue 1998): what the drop decides is F1, but only a browser moves a card with a pointer, and the commands must reach the server in an order it keeps.
       const [hagelId, spiegelId] = jobsPanel!.itemIds.slice(2);
       for (const itemId of [hagelId, spiegelId]) {
         await arrange(page, 'set_item_category', { itemId, category: 'Natuur' });
         await arrange(page, 'set_started', { itemId, started: true, stageId: applied });
       }
-      await arrange(page, 'set_panel_sort', { panelId: jobsPanel!.id, sort: [{ field: 'category', direction: 'asc' }] });
+      await arrange(page, 'set_panel_sort', { panelId: jobsPanel!.id, sort: [{ field: 'title', direction: 'asc' }] });
+      await arrange(page, 'set_panel_settings', { panelId: jobsPanel!.id, showCategories: true });
       await page.reload();
       await openDashboard(page, name, isMobile);
       const row = (inColumn: string, text: string) => column(inColumn).locator('[data-card]', { hasText: text });

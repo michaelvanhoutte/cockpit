@@ -554,6 +554,16 @@ export const panels = sqliteTable(
      * Read with the Panel row and never filtered on, so no index.
      */
     newSectionsAt: text('new_sections_at'),
+    /**
+     * Whether a Panel of items draws its rows under a heading per category
+     * ("Item categories: showing them is a Sort criterion you have to edit the
+     * sort for…", issue 2017): 1 on, 0 off, and NULL for *take it from the
+     * stored sort*, where Category first means on (`panelCategoriesAndSortFrom`).
+     * Kept while the Panel is Manual. **No CHECK**, for the reason `view` has
+     * none: `set_panel_settings`' schema is the one writer, and it writes 0 or 1
+     * only. Read with the Panel row and never filtered on, so no index.
+     */
+    showCategories: integer('show_categories'),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
   },

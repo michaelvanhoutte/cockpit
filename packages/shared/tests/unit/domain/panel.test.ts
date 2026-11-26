@@ -6,6 +6,7 @@ import {
   panelGathers,
   panelSortAsStored,
   panelSortFrom,
+  panelCategoriesAndSortFrom,
   panelPlace,
   panelSchema,
   panelTakesItems,
@@ -264,6 +265,32 @@ describe('Panels', () => {
       { situation: 'Title and Priority, as saved', stored: panelSortAsStored([TITLE, PRIORITY]), reads: [TITLE, PRIORITY] },
     ])('reads $situation as the criteria it keeps', ({ stored, reads }) => {
       expect(panelSortFrom(stored)).toEqual(reads);
+    });
+  });
+
+  describe("a Panel's stored switch and sort read back as whether categories show and what the sort is", () => {
+    const sortOf = (...criteria: [string, 'asc' | 'desc'][]) => panelSortAsStored(criteria.map(([field, direction]) => ({ field, direction })) as never);
+    const TITLE = { field: 'title', direction: 'asc' } as const;
+    const PRIORITY = { field: 'priority', direction: 'desc' } as const;
+    const DUE = { field: 'dueDate', direction: 'asc' } as const;
+
+    it.each([
+      { situation: 'switch null, Category then Due date', switched: null, stored: sortOf(['category', 'asc'], ['dueDate', 'asc']), shows: true, sort: [DUE] },
+      { situation: 'switch null, Category alone', switched: null, stored: sortOf(['category', 'desc']), shows: true, sort: [TITLE] },
+      { situation: 'switch null, Due date then Category', switched: null, stored: sortOf(['dueDate', 'asc'], ['category', 'asc']), shows: false, sort: [DUE] },
+      { situation: 'switch null, Manual', switched: null, stored: null, shows: false, sort: null },
+      { situation: 'switch 0, Category then Title', switched: 0, stored: sortOf(['category', 'asc'], ['title', 'asc']), shows: false, sort: [TITLE] },
+      { situation: 'switch 1, Priority', switched: 1, stored: panelSortAsStored([PRIORITY]), shows: true, sort: [PRIORITY] },
+      { situation: 'switch 1, Manual, which is kept though nothing is drawn', switched: 1, stored: null, shows: true, sort: null },
+    ])('reads $situation', ({ switched, stored, shows, sort }) => {
+      expect(panelCategoriesAndSortFrom(stored, switched)).toEqual({ showCategories: shows, sort });
+    });
+
+    it('reads a Filter sorted by Category as sorted by Category, showing none, since a Filter draws no headings', () => {
+      expect(panelCategoriesAndSortFrom(sortOf(['category', 'asc'], ['dueDate', 'asc']), null, false)).toEqual({
+        showCategories: false,
+        sort: [{ field: 'category', direction: 'asc' }, DUE],
+      });
     });
   });
 

@@ -75,6 +75,8 @@ export function firstPanelFor(
     view: null,
     // The bottom until somebody sets it in the Panel's settings.
     newSectionsAt: null,
+    // Taken from the sort until somebody switches it on the Panel's header.
+    showCategories: null,
     createdAt: dashboard.createdAt,
     deletedAt: null,
   };
@@ -165,6 +167,8 @@ export interface PanelRow {
   view: string | null;
   /** `top`, or null for the bottom. */
   newSectionsAt: string | null;
+  /** 1 on, 0 off, or null for what its sort says. */
+  showCategories: number | null;
   createdAt: string;
   deletedAt: string | null;
 }
@@ -195,6 +199,7 @@ export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelR
     stageListId: null,
     view: null,
     newSectionsAt: null,
+    showCategories: null,
     // Proposed like any other until somebody says otherwise from its menu.
     neverPropose: false,
     createdAt: cmd.issuedAt,

@@ -262,8 +262,8 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
     case 'add_panel':
       return panelAdded(snapshot, change.payload);
     case 'set_panel_settings': {
-      const { name, neverPropose, columns, view, newSectionsAt } = change.payload;
-      const set = { name, neverPropose, columns, view, newSectionsAt };
+      const { name, neverPropose, columns, view, newSectionsAt, showCategories } = change.payload;
+      const set = { name, neverPropose, columns, view, newSectionsAt, showCategories };
       return onPanel(snapshot, change.payload, Object.fromEntries(Object.entries(set).filter(([, value]) => value !== undefined)));
     }
     case 'set_panel_filter':
