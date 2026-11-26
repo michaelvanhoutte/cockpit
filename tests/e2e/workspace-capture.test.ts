@@ -526,9 +526,13 @@ test.describe('Capture', () => {
       await openCaptureOnAWorkspaceWith(page, isMobile, [LONG_A, LONG_B]);
       const button = page.getByRole('button', { name: 'Capture', exact: true });
       const before = await button.boundingBox();
+      // The File on line grows when the list is drawn in it, and pushes the rows below it down.
+      const fileOn = page.getByRole('group', { name: 'File on' });
+      const line = await fileOn.boundingBox();
       await press(fieldOf(page), isMobile);
       await expect(listOf(page)).toBeVisible();
       expect(await button.boundingBox(), 'opening the list moved the rows below it').toEqual(before);
+      expect(await fileOn.boundingBox(), 'the File on line grew for the list').toEqual(line);
       const first = listOf(page).getByRole('button').first();
       const name = (await first.locator('span').first().innerText()).trim();
       await press(first, isMobile);
