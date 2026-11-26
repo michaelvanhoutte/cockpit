@@ -27,10 +27,11 @@ import { withFinishedItems } from '../finishedItems';
 import { readBoardTab, writeBoardTab } from '../boardTab';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { filedOrderOnPanel } from '../filing';
-import { aimAmongHeadings, whatAHeadingDropDecides, type Aim } from '../categoryDrop';
+import { categoryOfDrop, headingUnder, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
 import { fieldWrites } from '../itemFieldCommands';
-import { takesStatus } from '../takesStatus';
+import { startWentStale, takesStatus } from '../takesStatus';
+import { CHANGED_ELSEWHERE } from '../bulkEdit';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { browserStore } from '../lastVisited';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
@@ -111,7 +112,6 @@ export default function StageBoard({
   rows,
   sorted,
   categoryHeaded = false,
-  amongHeadings = false,
   gathered,
   contents,
   hidden = false,
@@ -122,12 +122,10 @@ export default function StageBoard({
   workspaceId: string;
   /** What the Panel shows that is open, in its order. */
   rows: readonly Item[];
-  /** That the Panel goes by a sort, so a card is not dragged to a new place among its column's. */
+  /** That the Panel goes by a sort, so a card is not dragged to a new place among its column's, and a card let go under another heading takes that heading's category. */
   sorted: boolean;
-  /** That Category is the Panel's first criterion: each column draws a heading per category it holds, and a card says nothing of its own (issue 1998). */
+  /** That categories are shown (issue 2017): each column draws a heading per category it holds, and a card says nothing of its own. A card let go under another heading takes its category (issue 2018). */
   categoryHeaded?: boolean;
-  /** That Category is all of the sort: a card is dragged among the headings, taking the category of the one it is let go under, with the column's change and one Undo. */
-  amongHeadings?: boolean;
   /** That the Panel gathers what is filed elsewhere (a Filter), where nothing is reordered. */
   gathered: boolean;
   /**
@@ -249,7 +247,7 @@ export default function StageBoard({
   /** No drag to move a card with: a phone, and a finger on a screen wide enough for a desk (a tablet). */
   const coarse = useCoarsePointer();
   const noDrag = onAPhone || coarse;
-  const reorderable = (!sorted || amongHeadings) && !gathered;
+  const reorderable = !sorted && !gathered;
 
   /** The tab chosen for this Panel on this device, which names no column once its stage is deleted, or once Unsupported has emptied. */
   const [chosen, choose] = useState(() => readBoardTab(browserStore(), panel.id));
@@ -290,8 +288,12 @@ export default function StageBoard({
     const endedRunId = closes ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
     const sent = writes.map((write) => send(write.command));
     const answered = Promise.all(sent);
-    answered.catch((failure: unknown) =>
-      offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${whyNotDone(failure)}` }),
+    const notMoved = (why: string) => offerToUndo({ what: `“${itemLabel(item)}” was not moved to ${name}. ${why}` });
+    answered.then(
+      (answers) => {
+        if (answers.some((answer, at) => startWentStale(writes[at]!.command, answer))) notMoved(CHANGED_ELSEWHERE);
+      },
+      (failure: unknown) => notMoved(whyNotDone(failure)),
     );
     if (closes && from.status === 'done') {
       // From one closed row to another: put back as it was, ending and all, which reopening would not.
@@ -372,21 +374,37 @@ export default function StageBoard({
     return air !== -1 && at > air ? at - 1 : at;
   };
 
-  /** The headings a column draws over its cards where Category is the Panel's first criterion and it holds a category; none in a closed column. */
+  /** The headings a column draws over its cards where categories are shown and it holds a category; none in a closed column. */
   const headingsOf = (column: BoardColumn) =>
     categoryHeaded && !isClosedKind(column.kind) ? groupedByCategory(column.cards.map((card) => card.item)) : null;
 
-  /** The heading the pointer is in and the gap among that heading's cards (`aimAmongHeadings`), read off the column's list. */
-  const aimIn = (list: HTMLElement, y: number, itemId: string): Aim | null => {
-    const headings = [...list.querySelectorAll<HTMLElement>('[data-category-heading]')].map((heading) => ({
-      key: heading.dataset.categoryHeading || null,
-      top: heading.getBoundingClientRect().top,
-    }));
-    const boxes = [...list.querySelectorAll<HTMLElement>('[data-card]')].map((card) => {
-      const box = card.getBoundingClientRect();
-      return { id: card.dataset.card ?? '', key: card.dataset.cardCategory || null, middle: box.top + box.height / 2 };
+  /** The heading the pointer is over (`headingUnder`), read off the column's list: each heading's room runs from its own top to the bottom of its last card. */
+  const aimIn = (list: HTMLElement, y: number): Aim | null => {
+    const cards = [...list.querySelectorAll<HTMLElement>('[data-card]')];
+    const headings = [...list.querySelectorAll<HTMLElement>('[data-category-heading]')].map((heading) => {
+      const key = heading.dataset.categoryHeading || null;
+      const box = heading.getBoundingClientRect();
+      const bottoms = cards.filter((card) => (card.dataset.cardCategory || null) === key).map((card) => card.getBoundingClientRect().bottom);
+      return { key, top: box.top, bottom: Math.max(box.bottom, ...bottoms) };
     });
-    return aimAmongHeadings(headings, boxes, y, itemId);
+    return headingUnder(headings, y);
+  };
+
+  /** The key an Item's category is a heading by, null where it has none. */
+  const headingKeyOf = (item: Item) => (item.category?.trim() ? categoryKey(item.category) : null);
+
+  /**
+   * The heading a card of this board is over, where letting it go is a category's (issue 2018): one card, not a selection,
+   * open, over a column that draws headings, on a board that is not a Filter's. Null otherwise, and where the pointer is
+   * not over a heading's room (a column's title, the space under its cards), which is a drop on the column alone.
+   */
+  const headingOver = (column: BoardColumn, list: HTMLElement | null, y: number, ids: readonly string[]): { item: Item; home: BoardColumn; aim: Aim } | null => {
+    if (!categoryHeaded || gathered || !list || ids.length !== 1 || isClosedKind(column.kind) || !headingsOf(column)) return null;
+    const home = columnOf(ids[0]!);
+    const item = home?.cards.find((card) => card.item.id === ids[0])?.item;
+    if (!home || !item || isClosedKind(home.kind)) return null;
+    const aim = aimIn(list, y);
+    return aim ? { item, home, aim } : null;
   };
 
   const onBoard = (id: string) => places.some((one) => one.cards.some((card) => card.item.id === id));
@@ -396,9 +414,10 @@ export default function StageBoard({
    * Whether what is in the air may be let go on this column, and if it would change anything: nothing on Unsupported, which
    * takes no drop, nor a row onto a Filter's board, which holds nothing of its own (a child dragged out of its parent is
    * taken as a row from a list is, and leaves the parent); and not what is already in the column, unless it is one card in a Panel in manual order,
-   * where it is a reorder.
+   * where it is a reorder, or one card over another heading than its own where the column draws headings (`underAnotherHeading`),
+   * where it takes that category.
    */
-  const takesDrop = (column: BoardColumn): { ids: string[]; foreign: boolean; within: boolean; out: string | null } | null => {
+  const takesDrop = (column: BoardColumn, underAnotherHeading = false): { ids: string[]; foreign: boolean; within: boolean; out: string | null } | null => {
     const ids = carriedNow();
     if (ids.length === 0 || column.kind === 'unsupported') return null;
     const open = new Set((data?.items ?? []).filter(stillOpen).map((item) => item.id));
@@ -412,7 +431,7 @@ export default function StageBoard({
     const here = (id: string) =>
       column.kind === 'closed' ? (column.rows ?? []).some((row) => row.cards.some((card) => card.item.id === id)) : column.cards.some((card) => card.item.id === id);
     const within = ids.length === 1 && !foreign && column.cards.some((card) => card.item.id === ids[0]);
-    if (!foreign && acted.every(here) && !(within && reorderable && !isClosedKind(column.kind))) return null;
+    if (!foreign && acted.every(here) && !(within && reorderable && !isClosedKind(column.kind)) && !underAnotherHeading) return null;
     return { ids, foreign, within, out: outLabel(ids.filter((id) => open.has(id))) };
   };
 
@@ -446,45 +465,30 @@ export default function StageBoard({
   };
 
   /**
-   * A card of this board let go among a column's category headings, on a Panel sorted by Category alone: it takes the
-   * category of the heading the pointer is in, the place it was aimed at among that heading's cards, and, in another
-   * column, that column's change, with one Undo for all of it (`sendHeadingDrop`). False where the column draws no
-   * heading, which is then dropped as a column without any is.
+   * A card of this board let go over a column's category heading (issue 2018): it takes that heading's category and, in
+   * another column, that column's change, with one Undo for all of it (`sendHeadingDrop`). **No order is sent**, the
+   * Panel being sorted: the sort decides the place under the heading. Under its own heading in its own column it
+   * changes nothing, which is a drop done with nothing sent.
    */
-  const dropUnderHeading = (item: Item, home: BoardColumn, column: BoardColumn, list: HTMLElement, y: number): boolean => {
-    const headed = headingsOf(column);
-    const aim = headed ? aimIn(list, y, item.id) : null;
-    if (!headed || !aim) return false;
-    void (async () => {
-      const snapshot = await latest(workspaceId);
-      const before = filedOrderOnPanel(snapshot.filings, panel.id);
-      const drop = whatAHeadingDropDecides(
-        before,
-        headed.map((group) => ({ key: group.key, name: group.name, ids: group.items.map((one) => one.id) })),
-        { id: item.id, key: item.category?.trim() ? categoryKey(item.category) : null },
-        aim,
-      );
-      const alongside = home.key === column.key ? null : takesColumn(column)(item, Promise.resolve());
-      if (!alongside && drop.category === undefined && drop.order.join() === before.join()) return;
-      const named = headed.find((group) => group.key === aim.key)?.name ?? 'No category';
-      sendHeadingDrop({
-        send,
-        offerToUndo,
-        workspaceId,
-        panelId: panel.id,
-        item,
-        drop,
-        before,
-        alongside,
-        what:
-          home.key !== column.key
-            ? `“${itemLabel(item)}” moved to ${column.name}${drop.category === undefined ? '' : ` under ${named}`}`
-            : drop.category === undefined
-              ? `“${itemLabel(item)}” moved in ${panel.name}`
-              : `“${itemLabel(item)}” moved under ${named}`,
-      });
-    })();
-    return true;
+  const dropUnderHeading = (item: Item, home: BoardColumn, column: BoardColumn, aim: Aim) => {
+    const headed = headingsOf(column)!;
+    const category = categoryOfDrop(headed, headingKeyOf(item), aim);
+    const elsewhere = home.key !== column.key;
+    if (!elsewhere && category === undefined) return;
+    const alongside = elsewhere ? takesColumn(column)(item, Promise.resolve()) : null;
+    if (!alongside && category === undefined) return;
+    const named = headed.find((group) => group.key === aim.key)?.name ?? 'No category';
+    sendHeadingDrop({
+      send,
+      offerToUndo,
+      workspaceId,
+      item,
+      category,
+      alongside,
+      what: elsewhere
+        ? `“${itemLabel(item)}” moved to ${column.name}${category === undefined ? '' : ` under ${named}`}`
+        : `“${itemLabel(item)}” moved under ${named}`,
+    });
   };
 
   /** What is let go on a column: the cards of this board take its change, and what comes from elsewhere is moved here by the list's own filing and then takes it. */
@@ -512,7 +516,9 @@ export default function StageBoard({
     });
     if (own.length === 1 && ids.length === 1) {
       const { home, item } = own[0]!;
-      if (amongHeadings && reorderAmong && !gathered && !isClosedKind(home.kind) && !isClosedKind(column.kind) && dropUnderHeading(item, home, column, reorderAmong, y)) return;
+      // Over a heading it is that heading's category; over the column's title or the room under its cards, only the column's.
+      const under = headingOver(column, reorderAmong, y, ids);
+      if (under) return dropUnderHeading(item, home, column, under.aim);
       if (home.key !== column.key) moveTo(item, pickForColumn(column)!, column.name);
       else if (reorderAmong && reorderable && !isClosedKind(column.kind)) void reorder(item, column, gapIn(reorderAmong, y, item.id));
       return;
@@ -563,21 +569,24 @@ export default function StageBoard({
 
   const overColumn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
     if (!isRows(event)) return;
-    const taking = takesDrop(column);
-    if (!taking) return;
+    const list = event.currentTarget.querySelector<HTMLElement>('[data-cards]');
+    // Over a heading, a card of this board is aimed at its category, which is where its highlight is drawn; in its own
+    // column that is a drop only under another heading than its own, and the pointer says no over its own.
+    const under = headingOver(column, list, event.clientY, carriedNow());
+    const taking = takesDrop(column, under !== null && under.aim.key !== headingKeyOf(under.item));
+    if (!taking) {
+      if (over?.key === column.key) setOver(null);
+      return;
+    }
     event.preventDefault();
     // Not on to the Panel underneath, which would take a row as a Panel reordered.
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    const list = event.currentTarget.querySelector<HTMLElement>('[data-cards]');
-    const at = taking.within ? gapIn(list ?? event.currentTarget, event.clientY, taking.ids[0]!) : null;
-    // Among a column's headings, a card of this board is aimed at a heading and a gap in it, which is where its line is drawn.
-    const one = taking.ids.length === 1 && onBoard(taking.ids[0]!) ? taking.ids[0]! : null;
-    const aim = amongHeadings && one !== null && list && headingsOf(column) ? aimIn(list, event.clientY, one) : null;
-    if (aim) {
-      if (over?.key !== column.key || over.aim?.key !== aim.key || over.aim.gap !== aim.gap) setOver({ key: column.key, at: 0, aim });
+    if (under) {
+      if (over?.key !== column.key || over.aim?.key !== under.aim.key) setOver({ key: column.key, at: 0, aim: under.aim });
       return;
     }
+    const at = taking.within ? gapIn(list ?? event.currentTarget, event.clientY, taking.ids[0]!) : null;
     const out = taking.out ? `${column.name} · ${taking.out}` : undefined;
     if (over?.key !== column.key || over.at !== at || over.aim || over.out !== out) setOver({ key: column.key, at, ...(out ? { out } : {}) });
   };
@@ -614,9 +623,8 @@ export default function StageBoard({
         {headed
           ? headed.map((group) => {
               const key = group.key ?? '';
-              const aimed = over?.key === column.key && over.aim && over.aim.key === group.key ? over.aim : null;
-              const moving = aimed ? itemInTheAir() : null;
-              let seen = 0;
+              /** The heading a card in the air would take the category of, which is where the pointer is. */
+              const aimed = over?.key === column.key && over.aim !== undefined && over.aim !== null && over.aim.key === group.key;
               return (
                 <Fragment key={key}>
                   {/* The category's name and how many of this column's cards carry it; *No category* is the same, grey. */}
@@ -624,7 +632,7 @@ export default function StageBoard({
                     data-category-heading={key}
                     className={`mt-2 flex items-baseline gap-1.5 border-b px-0.5 pb-[3px] text-[11px] text-ink-soft first:mt-0 ${
                       group.key === null ? 'border-shade/15' : 'border-accent-deep/55'
-                    }`}
+                    } ${aimed ? 'bg-accent-tint' : ''}`}
                   >
                     <span className={`min-w-0 truncate font-semibold uppercase tracking-[0.07em] ${group.key === null ? 'text-ink-soft' : 'text-accent-deep'}`}>
                       {group.name ?? 'No category'}
@@ -633,15 +641,12 @@ export default function StageBoard({
                   </li>
                   {group.items.map((item) => {
                     const card = column.cards.find((one) => one.item.id === item.id)!;
-                    const line = aimed !== null && item.id !== moving && aimed.gap === seen;
-                    if (item.id !== moving) seen += 1;
                     return (
-                      <CardFrame key={item.id} item={item} has={card.has} done={false} phone={onAPhone} lineAbove={line} category={key}>
+                      <CardFrame key={item.id} item={item} has={card.has} done={false} phone={onAPhone} lineAbove={false} category={key}>
                         {rowFor(item, true)}
                       </CardFrame>
                     );
                   })}
-                  {aimed !== null && aimed.gap >= seen && <li aria-hidden="true" className="h-0.5 shrink-0 rounded bg-accent" />}
                 </Fragment>
               );
             })
@@ -945,7 +950,7 @@ function CardFrame({
   /** Drawn for a thumb: larger. */
   phone: boolean;
   lineAbove: boolean;
-  /** The key of the category heading the card is under (empty for *No category*), which a drop among headings reads (issue 1998). */
+  /** The key of the category heading the card is under (empty for *No category*), which a drop under a heading reads (issue 2018). */
   category?: string;
   children: React.ReactNode;
 }) {

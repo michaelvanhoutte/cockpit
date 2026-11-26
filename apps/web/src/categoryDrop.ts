@@ -1,89 +1,54 @@
 /**
- * Where a row let go among a Panel's category headings lands ("Item categories: a
- * Panel can't be grouped by category", issue 1998), for a Panel sorted by Category
- * alone, where the order you set decides inside each heading.
+ * What a row let go among a Panel's category headings changes ("Item categories: a
+ * card can't be dragged to another category on a sorted Panel…", issue 2018): the
+ * category of the heading the pointer is over. Where it lands under that heading is
+ * the Panel's sort's to decide, so a drop never names a place.
  *
  * **The deciding is here, and pure, for the reason `dropAt.ts` gives**: jsdom
  * reports every rectangle as zero, so what can be proved without a browser is the
- * arithmetic, given where the headings and rows are and where the pointer is.
+ * arithmetic, given where the headings are and where the pointer is.
  */
 
-/** A heading as the screen has it: its category's key (null for *No category*) and where its top is. */
+/** A heading as the screen has it: its category's key (null for *No category*) and the room its group takes, from its own top to the bottom of its last row. */
 export interface HeadingBox {
   key: string | null;
   top: number;
+  bottom: number;
 }
 
-/** A row as the screen has it: which heading it is under and where its middle is. */
-export interface RowAmongHeadings {
-  id: string;
+/** One heading as drawn: its category's key, and what it says (null for *No category*). */
+export interface HeadingDrawn {
   key: string | null;
-  middle: number;
-}
-
-/** One heading and the rows under it, as drawn. */
-export interface HeadedRows {
-  key: string | null;
-  /** What the heading says; null for *No category*. */
   name: string | null;
-  ids: readonly string[];
 }
 
-/** The heading the pointer is in, and the gap among that heading's rows it is over. */
+/** The heading the pointer is over. */
 export interface Aim {
   key: string | null;
-  gap: number;
 }
 
 /**
- * The heading under the pointer and the gap it is over among that heading's rows,
- * the row in the air not counted: **the last heading whose top is above the
- * pointer** (the first, above all of them), so the bottom of one heading's rows is
- * still that heading's, never the next one's. Null where no heading is drawn.
+ * The heading under the pointer: **the last heading whose top is above it**, so the
+ * space between one group's last row and the next heading is still that group's.
+ * None above the first heading (a column's own title) nor below the last group's
+ * last row (the room under a column's cards), which a drop means for the column
+ * alone, never for a category. Null too where no heading is drawn.
  */
-export function aimAmongHeadings(headings: readonly HeadingBox[], rows: readonly RowAmongHeadings[], y: number, movingId: string): Aim | null {
-  if (headings.length === 0) return null;
-  const into = [...headings].reverse().find((heading) => heading.top <= y) ?? headings[0]!;
-  const gap = rows.filter((row) => row.key === into.key && row.id !== movingId && y > row.middle).length;
-  return { key: into.key, gap };
-}
-
-/** What a drop among the headings changes. */
-export interface HeadingDrop {
-  /** The category the Item takes: null clears it, undefined leaves it as it is. */
-  category: string | null | undefined;
-  /** The Panel's filed order afterwards. */
-  order: string[];
+export function headingUnder(headings: readonly HeadingBox[], y: number): Aim | null {
+  const into = [...headings].reverse().find((heading) => heading.top <= y);
+  if (!into) return null;
+  if (into === headings[headings.length - 1] && y > into.bottom) return null;
+  return { key: into.key };
 }
 
 /**
- * What letting a row go at `aim` changes: the category of the heading it is over
- * (cleared under *No category*, left alone where it was already under that
- * heading, which `moving.key` says), and the place it takes in the order the Panel holds, which is
- * immediately before the row of that heading it was dropped above, or after the
- * heading's last row where it was dropped below them all. `held` is the filed
- * order, which can hold Items that are not drawn.
+ * The category an Item takes when let go over `aim`: the heading's own spelling
+ * (null under *No category*, which clears it), or undefined where it is already
+ * under that heading, which is no change. `moving` is the key of the Item's
+ * category, null where it has none.
  */
-export function whatAHeadingDropDecides(
-  held: readonly string[],
-  headings: readonly HeadedRows[],
-  moving: { id: string; key: string | null },
-  aim: Aim,
-): HeadingDrop {
-  const movingId = moving.id;
+export function categoryOfDrop(headings: readonly HeadingDrawn[], moving: string | null, aim: Aim): string | null | undefined {
+  if (aim.key === moving) return undefined;
   const target = headings.find((heading) => heading.key === aim.key);
-  const without = held.filter((id) => id !== movingId);
-  const under = (target?.ids ?? []).filter((id) => id !== movingId);
-  let at: number;
-  if (under.length === 0) at = held.indexOf(movingId) === -1 ? without.length : held.indexOf(movingId);
-  else if (aim.gap < under.length) {
-    const anchor = without.indexOf(under[aim.gap]!);
-    at = anchor === -1 ? without.length : anchor;
-  } else {
-    const last = without.indexOf(under[under.length - 1]!);
-    at = last === -1 ? without.length : last + 1;
-  }
-  const order = [...without.slice(0, at), movingId, ...without.slice(at)];
-  const category = target === undefined || target.key === moving.key ? undefined : target.name;
-  return { category, order };
+  return target === undefined ? undefined : target.name;
 }

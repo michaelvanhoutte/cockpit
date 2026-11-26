@@ -57,7 +57,7 @@ import {
 } from '../itemInTheAir';
 import { columnsThatFit, dealt, landingOnRow, STACK_STYLE, STACKS_STYLE, type RowBox } from '../panelColumns';
 import { fetchedChunk, filedOrderOnPanel, orderWithItemAt } from '../filing';
-import { aimAmongHeadings, whatAHeadingDropDecides, type Aim } from '../categoryDrop';
+import { categoryOfDrop, headingUnder, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
 import { alsoShownOn } from '../filters';
 import { useFilteredDashboardIds } from '../dashboardFilter';
@@ -161,7 +161,6 @@ export function ItemList({
   hidden = false,
   sorted = false,
   categoryHeaded = false,
-  amongHeadings = false,
   groups,
   /** What the list says when it holds nothing. */
   emptyMessage,
@@ -246,16 +245,12 @@ export function ItemList({
    */
   sorted?: boolean;
   /**
-   * That Category is the Panel's first criterion ("Item categories: a Panel can't be grouped by category", issue
-   * 1998): the rows are drawn under a heading per category, and a row says nothing of its own category. `items`
-   * are already in that order.
+   * That categories are shown ("Item categories: showing them is a Sort criterion you have to edit the sort
+   * for…", issue 2017): the rows are drawn under a heading per category, and a row says nothing of its own
+   * category. `items` are already in that order. Only with `sorted`, and then a row of its own is let go under
+   * another heading to take that category, with one Undo, the sort deciding where under it (issue 2018).
    */
   categoryHeaded?: boolean;
-  /**
-   * That Category is all of the sort, so the order you set decides inside each heading: a row of its own is dragged
-   * among the headings, a drop under another one giving it that category, with one Undo. Only with `sorted`.
-   */
-  amongHeadings?: boolean;
   /**
    * A gathered list's rows under a heading each, in the order given ("Group a
    * Filter panel's items by the Dashboard or Panel they are filed on", issue
@@ -1041,11 +1036,11 @@ export function ItemList({
   /** How many columns the list is drawn in: what its width holds at the minimum chosen, or one before it is measured. */
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const columnCount = columns === null || measuredWidth === null ? 1 : columnsThatFit(measuredWidth, PANEL_COLUMN_WIDTHS[columns]);
-  /** The rows under a heading per category, where the Panel is sorted by Category first and holds any. */
+  /** The rows under a heading per category, where categories are shown and any row has one. */
   const byCategory = categoryHeaded && !gathered && !heldBy && !arranged ? groupedByCategory(items) : null;
-  /** Whether a row of its own can be let go among the headings: Category alone, in one column, where the pointer is a mouse's. */
-  const headingsDraggable = amongHeadings && sorted && byCategory !== null && columnCount === 1 && panelId !== null;
-  /** Where a row dragged among the headings would land, drawn as the line between rows. */
+  /** Whether a row of its own can be let go under a heading to take its category: categories shown on a sorted Panel, in one column. */
+  const headingsDraggable = categoryHeaded && sorted && byCategory !== null && columnCount === 1 && panelId !== null;
+  /** The heading a row dragged over the headings would take the category of, which is drawn highlighted. */
   const [landingIn, setLandingIn] = useState<Aim | null>(null);
   // A drop on the middle half of a row puts the row in the air inside it (issue 1857).
   const nesting = useNestingDrop({ workspaceId, panelId, heldBy, gathered, inColumns: columns !== null, list: rows });
@@ -1061,7 +1056,36 @@ export function ItemList({
     return carried.every((id) => id !== null && items.some((item) => item.id === id));
   };
 
-  const alreadyHeldWhileSorted = () => {
+  /** The key an Item's category is a heading by, null where it has none. */
+  const headingKeyOf = (item: Item) => (item.category?.trim() ? categoryKey(item.category) : null);
+
+  /**
+   * The row of this list in the air where it is one row, not a selection, lifted from here or from no Panel in
+   * particular: what a drop under a heading acts on. One lifted from another Panel is asked, move or add, so it is not.
+   */
+  const rowOfHereInTheAir = (): Item | null => {
+    const carried = itemInTheAir();
+    if (carried === null || selectionCarried() !== null) return null;
+    const from = panelLiftedFrom(carried);
+    return from === null || from === panelId ? (items.find((item) => item.id === carried) ?? null) : null;
+  };
+
+  /**
+   * The heading the pointer is over, among this list's category headings (`headingUnder`), read off the screen as
+   * `landingUnder` reads the rows: each group's room runs from its heading to the bottom of its last row.
+   */
+  const aimUnder = (y: number): Aim | null => {
+    const list = rows.current;
+    if (!list) return null;
+    const headings = [...list.querySelectorAll<HTMLElement>('[data-category-group]')].map((group) => ({
+      key: group.dataset.categoryGroup || null,
+      top: (group.querySelector<HTMLElement>('[data-category-heading]') ?? group).getBoundingClientRect().top,
+      bottom: group.getBoundingClientRect().bottom,
+    }));
+    return headingUnder(headings, y);
+  };
+
+  const alreadyHeldWhileSorted = (y?: number) => {
     // A selection is held when it holds every one of its rows already.
     const selection = selectionCarried();
     if (sorted && selection) return selection.ids.every((id) => items.some((item) => item.id === id));
@@ -1070,65 +1094,26 @@ export function ItemList({
     // One lifted from another Panel is asked, move or add, so it is taken.
     const from = panelLiftedFrom(carried);
     const here = from === null || from === panelId;
-    // Sorted by Category alone, a row of its own is let go among the headings, which is a drop to take.
-    return here && !headingsDraggable;
+    if (!here) return false;
+    // With categories shown, a row of its own is taken only over another heading than its own, which gives it that category.
+    const own = headingsDraggable && y !== undefined ? rowOfHereInTheAir() : null;
+    if (own === null) return true;
+    const aim = aimUnder(y!);
+    return aim === null || aim.key === headingKeyOf(own);
   };
 
   /**
-   * Where a row dragged over this list is among its category headings: the heading the pointer is in and the gap
-   * among that heading's rows (`aimAmongHeadings`), read off the screen as `landingUnder` reads the rows.
-   */
-  const aimUnder = (y: number, movingId: string): Aim | null => {
-    const list = rows.current;
-    if (!list) return null;
-    const headings = [...list.querySelectorAll<HTMLElement>('[data-category-heading]')].map((heading) => ({
-      key: heading.dataset.categoryHeading || null,
-      top: heading.getBoundingClientRect().top,
-    }));
-    const boxes = [...list.querySelectorAll<HTMLElement>('[data-item-row]')]
-      .filter((row) => {
-        const under = row.closest('[data-child-rows]');
-        return under === null || !list.contains(under);
-      })
-      .map((row) => {
-        const box = row.getBoundingClientRect();
-        return {
-          id: row.dataset.itemId ?? '',
-          key: row.closest<HTMLElement>('[data-category-group]')?.dataset.categoryGroup || null,
-          middle: box.top + box.height / 2,
-        };
-      });
-    return aimAmongHeadings(headings, boxes, y, movingId);
-  };
-
-  /**
-   * A row of this Panel let go among the headings: it takes the category of the one the pointer is in, and the place
-   * it was aimed at among that heading's rows, with one Undo for both (`sendHeadingDrop`).
+   * A row of this Panel let go over a category heading: it takes that heading's category, with one Undo
+   * (`sendHeadingDrop`). No order is sent: the Panel is sorted, so the sort decides the place under the heading, and
+   * under its own heading nothing changes.
    */
   const dropAmongHeadings = (item: Item, y: number) => {
-    const aim = panelId && byCategory ? aimUnder(y, item.id) : null;
-    if (!panelId || !byCategory || !aim) return;
-    const before = filedOrderOnPanel(data?.filings ?? [], panelId);
-    const drop = whatAHeadingDropDecides(
-      before,
-      byCategory.map((group) => ({ key: group.key, name: group.name, ids: group.items.map((one) => one.id) })),
-      { id: item.id, key: item.category?.trim() ? categoryKey(item.category) : null },
-      aim,
-    );
-    if (drop.category === undefined && drop.order.join() === before.join()) return;
-    const heading = byCategory.find((group) => group.key === aim.key);
-    const named = heading?.name ?? 'No category';
-    sendHeadingDrop({
-      send,
-      offerToUndo,
-      workspaceId,
-      panelId,
-      item,
-      drop,
-      before,
-      file,
-      what: drop.category === undefined ? `“${itemLabel(item)}” moved in ${nameOf(panelId)}` : `“${itemLabel(item)}” moved under ${named}`,
-    });
+    const aim = byCategory ? aimUnder(y) : null;
+    if (!byCategory || !aim) return;
+    const category = categoryOfDrop(byCategory, headingKeyOf(item), aim);
+    if (category === undefined) return;
+    const named = byCategory.find((group) => group.key === aim.key)?.name ?? 'No category';
+    sendHeadingDrop({ send, offerToUndo, workspaceId, item, category, what: `“${itemLabel(item)}” moved under ${named}` });
   };
 
   /**
@@ -1668,9 +1653,11 @@ export function ItemList({
           // A gathered list takes no drop, so it must not say it would: no
           // `preventDefault` here is what makes the pointer read "no" over it
           // rather than promising a filing the drop would decline. A sorted
-          // list says the same to a row it holds, which has nowhere new to go.
-          if (gathered || alreadyHeldWhileSorted()) {
+          // list says the same to a row it holds, which has nowhere new to go,
+          // except over another category's heading than its own, where it takes that category.
+          if (gathered || alreadyHeldWhileSorted(event.clientY)) {
             setFilingHere(false);
+            setLandingIn(null);
             return;
           }
           // The Inbox has no order, so a row of its own let go in it goes nowhere new and is not promised a place.
@@ -1692,11 +1679,10 @@ export function ItemList({
             setLandingAt(over.gap);
             setLandingAfter(over.after);
           } else if (headingsDraggable) {
-            // Only a row of this Panel's own is promised a place, as drop takes it; one from elsewhere is filed as any is.
-            const carried = itemInTheAir();
-            const from = carried === null ? null : panelLiftedFrom(carried);
-            const ofHere = carried !== null && selectionCarried() === null && items.some((item) => item.id === carried) && (from === null || from === panelId);
-            setLandingIn(ofHere ? aimUnder(event.clientY, carried) : null);
+            // Only a row of this Panel's own is aimed at a heading, as drop takes it; one from elsewhere is filed as any is.
+            const own = rowOfHereInTheAir();
+            setLandingIn(own ? aimUnder(event.clientY) : null);
+            if (own) setFilingHere(false);
           }
         }}
         onDragOverCapture={(event) => {
@@ -1736,7 +1722,7 @@ export function ItemList({
             nesting.dropAmong(event, { drawn: items.map((item) => item.id), gap: gapUnder(event.clientX, event.clientY), sorted });
             return;
           }
-          if (gathered || alreadyHeldWhileSorted()) return;
+          if (gathered || alreadyHeldWhileSorted(event.clientY)) return;
           event.preventDefault();
           event.stopPropagation();
           drop(event);
@@ -1831,39 +1817,22 @@ export function ItemList({
           <ul ref={holdRows}>
             {byCategory.map((group) => {
               const key = group.key ?? '';
-              const lineHere = landingIn !== null && landingIn.key === group.key;
-              const moving = lineHere ? itemInTheAir() : null;
-              let seen = 0;
+              /** The heading a row in the air would take the category of, which is where the pointer is. */
+              const aimed = landingIn !== null && landingIn.key === group.key;
               return (
                 <li key={key} data-category-group={key}>
                   <h4
                     data-category-heading={key}
-                    className={`sticky top-0 z-[1] flex items-baseline gap-1.5 border-b bg-surface px-4 pb-[3px] pt-3 text-[11px] text-ink-soft ${
+                    className={`sticky top-0 z-[1] flex items-baseline gap-1.5 border-b px-4 pb-[3px] pt-3 text-[11px] text-ink-soft ${
                       group.key === null ? 'border-shade/15' : 'border-accent-deep/55'
-                    }`}
+                    } ${aimed ? 'bg-accent-tint' : 'bg-surface'}`}
                   >
                     <span className={`min-w-0 truncate font-semibold uppercase tracking-[0.07em] ${group.key === null ? 'text-ink-soft' : 'text-accent-deep'}`}>
                       {group.name ?? 'No category'}
                     </span>
                     <span className="shrink-0 tabular-nums">{group.items.length}</span>
                   </h4>
-                  {lineHere ? (
-                    <ul role="list">
-                      {group.items.map((item) => {
-                        const line = item.id !== moving && landingIn.gap === seen;
-                        if (item.id !== moving) seen += 1;
-                        return (
-                          <Fragment key={item.id}>
-                            {line && <Landing />}
-                            {rowFor(item, null, undefined, undefined, true)}
-                          </Fragment>
-                        );
-                      })}
-                      {landingIn.gap >= seen && <Landing />}
-                    </ul>
-                  ) : (
-                    drawnInColumns(group.items, (item) => rowFor(item, null, undefined, undefined, true))
-                  )}
+                  {drawnInColumns(group.items, (item) => rowFor(item, null, undefined, undefined, true))}
                 </li>
               );
             })}
