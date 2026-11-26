@@ -388,8 +388,8 @@ export function useEndingTheSelection() {
 const NOT_EMPTY_SPACE =
   'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar], .react-flow__node, .react-flow__edge, .react-flow__edgelabel-renderer, [data-free-line], [data-line-label]';
 
-/** A menu or window that is open. */
-const OPEN_LAYER = '[role="menu"], [role="dialog"], [role="alertdialog"]';
+/** A menu or window that closes on a press outside it. The docked form is a dialog that stays open beside the lists, so it is not one. */
+const OPEN_LAYER = '[role="menu"], [role="dialog"]:not([data-docked-form]), [role="alertdialog"]';
 
 /** How far the pointer may move between going down and the click for it to still be a click and not the end of a drag. */
 const DRAG_PIXELS = 4;

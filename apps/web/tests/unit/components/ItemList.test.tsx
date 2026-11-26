@@ -2616,6 +2616,22 @@ describe('Selection', () => {
       expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
     });
 
+    it('is ended by a click on empty space while the docked form is open, which closes on no press', async () => {
+      const user = await showList({ items: THREE });
+      endsItself();
+      await tick(user, BART);
+      await tick(user, RENEW);
+      const docked = document.body.appendChild(document.createElement('div'));
+      docked.setAttribute('role', 'dialog');
+      docked.setAttribute('data-docked-form', '');
+
+      fireEvent.pointerDown(document.body, { clientX: 10, clientY: 10 });
+      fireEvent.click(document.body, { clientX: 10, clientY: 10, detail: 1 });
+      docked.remove();
+
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
     it('is kept by a click on what is drawn on the whiteboard, and ended by one on its pane', async () => {
       const user = await showList({ items: THREE });
       endsItself();
