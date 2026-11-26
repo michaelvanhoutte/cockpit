@@ -990,6 +990,11 @@ describe('Accounts', () => {
         says: '"Build" shows "Write the brief" twice',
       },
       {
+        why: 'a Panel with stages shows an Item written on another Panel, which would put it on a second stage list or in Unsupported',
+        edit: (demo) => rowsOfPanel(demo, 'Build').push({ also: 'Collect the parcel' }),
+        says: '"Build" has stages, and shows an Item written on another Panel',
+      },
+      {
         why: 'a section has no heading',
         edit: (demo) => {
           Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Write the brief')!, { sections: [{ heading: ' ', body: 'x' }] });

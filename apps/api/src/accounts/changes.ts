@@ -7314,8 +7314,10 @@ function checkTheStages(panel: { name: string; items: readonly (SeedItem | SeedA
  * The rows of a Panel that show an Item written on another Panel: each names
  * exactly one Item of this Workspace filed on a Panel (not one inside another
  * Item, not one of the other Workspace, not a title two Items share), not one
- * already on this Panel, and is named once here. The Item is written before the
- * second filing, whatever the order of the Panels.
+ * already on this Panel, and is named once here. Only a Panel without stages
+ * shows one, since an Item follows one stage list at most ("One flow per Item",
+ * issue 1989). The Item is written before the second filing, whatever the order
+ * of the Panels.
  */
 function checkTheSecondFilings(panel: SeedPanel, workspace: SeedWorkspace, demo: readonly SeedWorkspace[], wrong: Wrong): void {
   const named = new Set<string>();
@@ -7335,6 +7337,9 @@ function checkTheSecondFilings(panel: SeedPanel, workspace: SeedWorkspace, demo:
     if (onThis.has(title)) wrong(`"${panel.name}" shows "${title}" and also writes it`);
     if (named.has(title)) wrong(`"${panel.name}" shows "${title}" twice`);
     named.add(title);
+  }
+  if (named.size > 0 && 'stages' in panel && panel.stages !== undefined) {
+    wrong(`"${panel.name}" has stages, and shows an Item written on another Panel; only a Panel without stages can`);
   }
 }
 
