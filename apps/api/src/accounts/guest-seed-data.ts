@@ -157,10 +157,20 @@ export interface SeedInboxItem extends SeedItem {
   readonly anyWorkspace?: true;
 }
 
+/**
+ * A row on a Panel for an Item written on another Panel of the same Workspace,
+ * named by its exact title: one Item shown on two Panels. It sits in the list
+ * where its row should, and writes only the second filing.
+ */
+export interface SeedAlsoOn {
+  readonly also: string;
+}
+
 /** A Panel of the Items filed onto it. */
 export interface SeedItemsPanel {
   readonly name: string;
-  readonly items: readonly SeedItem[];
+  /** Its rows in order: an Item written here, or `{ also }` for one written on another Panel. */
+  readonly items: readonly (SeedItem | SeedAlsoOn)[];
   /**
    * The names of its stages, in board order, which make it a Panel shown as a
    * board ("Board view: a Panel has no stages of its own", issue 1894): a list
@@ -257,9 +267,27 @@ export function isWhiteboard(panel: SeedPanel): panel is SeedWhiteboardPanel {
   return 'whiteboard' in panel;
 }
 
-/** The Items filed on a Panel: none for a Filter, which gathers them, and for a whiteboard, which places them. */
+export function isAlsoOn(row: SeedItem | SeedAlsoOn): row is SeedAlsoOn {
+  return 'also' in row;
+}
+
+/**
+ * The Items written on a Panel, each Item once: the ones a row of `{ also }`
+ * shows are written on the Panel that holds them. None for a Filter, which
+ * gathers them, and for a whiteboard, which places them.
+ */
 export function itemsFiledOn(panel: SeedPanel): readonly SeedItem[] {
+  return isFilter(panel) || isWhiteboard(panel) ? [] : panel.items.filter((row): row is SeedItem => !isAlsoOn(row));
+}
+
+/** The rows a Panel shows, `{ also }` ones included: what its cap of 4 counts. */
+export function rowsOn(panel: SeedPanel): readonly (SeedItem | SeedAlsoOn)[] {
   return isFilter(panel) || isWhiteboard(panel) ? [] : panel.items;
+}
+
+/** The titles of the Items a Panel shows that are written on another Panel. */
+export function titlesAlsoOn(panel: SeedPanel): readonly string[] {
+  return rowsOn(panel).filter(isAlsoOn).map((row) => row.also);
 }
 
 /**
@@ -272,7 +300,9 @@ export function itemsFiledOn(panel: SeedPanel): readonly SeedItem[] {
  *
  * **The landing, Halcyon Health > Platform migration, tells one story**: a
  * cutover storyline on a whiteboard, the week's priorities as a board under it,
- * and the workstreams below, every Item of it part of that story. **Every other
+ * and the four workstreams below, two to a row, every Item of it part of that
+ * story. Each Item of the storyline or the priorities is also a row on its
+ * workstream (`{ also }`), one Item filed twice. **Every other
  * Dashboard shows what the landing does not**, so that between the three the
  * demonstration holds a whiteboard, a board with stages, Items inside an Item
  * with a story, Waiting for reply, finished Items, a repeating Item, a picture
@@ -412,22 +442,30 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
               {
                 name: 'Data migration',
                 items: [
+                  { also: 'Map the legacy patient identifiers onto the new schema' },
                   {
                     title: 'Sign-off from the data protection officer on the mapping',
                     via: { source: 'gmail', sender: 'Hanne Claes' },
                     waiting: { days: 3 },
                   },
+                  { also: "Dry-run the bulk export against last month's snapshot" },
                   { title: 'Row counts differ by 412 between the two systems', note: true },
                 ],
               },
+            ],
+          },
+          {
+            panels: [
               {
                 name: 'API & service cutover',
                 items: [
+                  { also: 'Feature flag for routing traffic to the new service' },
                   {
                     title: 'Contract tests against the new booking API',
                     people: ['Tom Delrue'],
                     via: { source: 'teams', sender: 'Tom Delrue' },
                   },
+                  { also: 'Rollback plan for the first cutover window' },
                 ],
               },
               {
