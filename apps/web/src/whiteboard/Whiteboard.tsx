@@ -31,7 +31,7 @@ import { ItemList } from '../components/ItemList';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { useOpenItem } from '../itemForm';
 import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTheAir';
-import { dashboardScope, selectionNow, updateSelection, useSelection } from '../selection';
+import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
 import { afterSelectingOnTheBoard } from './boardSelection';
@@ -607,6 +607,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   useEffect(() => {
     setNodes((was) => {
       const selected = new Set(was.filter((node) => node.selected).map((node) => node.id));
+      const drawnBefore = new Set(was.map((node) => node.id));
+      // A card new to the board (one just placed from a picked row) is selected where its Item is picked, as the pick says.
+      const pickedHere = pickedNow(dashboardScope(dashboardId));
       const boxes = board.boxes.map(
         (box): BoxNode => ({
           id: box.id,
@@ -629,13 +632,13 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
             position: { x: card.x, y: card.y },
             ...(card.boxId ? { parentId: card.boxId } : {}),
             hidden: hiddenByCollapse(board.boxes, card.boxId),
-            selected: selected.has(card.id),
+            selected: selected.has(card.id) || (!drawnBefore.has(card.id) && pickedHere.has(card.itemId)),
             data: { itemId: card.itemId },
           }),
         );
       return [...boxes, ...cards];
     });
-  }, [board, items, redrawn]);
+  }, [board, items, redrawn, dashboardId]);
 
   // A parent made by Combine from this Dashboard is drawn unfolded to its children the first time its card is here.
   useEffect(() => {
@@ -664,9 +667,10 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (readOnly || !initialised) return;
     const drawn = new Set(board.cards.filter((card) => items.has(card.itemId)).map((card) => card.itemId));
     updateSelection(scope, (was) => afterSelectingOnTheBoard(was, selectedItemIds ? selectedItemIds.split(',') : [], drawn));
-    // Only a change of what is selected writes the pick, never the board's own redraws.
+    // Only a change of what is selected writes the pick, never the board's own redraws, nor a node being measured again
+    // as one is added.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedItemIds, initialised]);
+  }, [selectedItemIds]);
   // What the pick holds is what the board selects: its cards are selected, and are let go of when the pick ends.
   useEffect(() => {
     const cards = board.cards.filter((card) => picked.has(card.itemId));
@@ -705,14 +709,18 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   }, [initialised, nodes, readOnly, flow]);
   // Once the board is drawn on opening, keyboard focus on the last picked Item's card: not on later picks in the column,
   // which would take the focus from the row just clicked. A phone's board is only looked at.
+  const focusedOnOpening = useRef(false);
+  const stopFocusing = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopFocusing.current?.(), []);
   useEffect(() => {
-    if (readOnly || !initialised) return;
-    return focusWhenDrawn(() => {
+    // Once per opening: the board is measured again whenever a node is added, which must not take focus back.
+    if (readOnly || !initialised || focusedOnOpening.current) return;
+    focusedOnOpening.current = true;
+    stopFocusing.current = focusWhenDrawn(() => {
       const id = lastPickedItem(selectionNow(scope));
       const cards = new Set(board.cards.filter((card) => card.itemId === id).map((card) => card.id));
       return firstDrawnOf([...(wrapper.current?.querySelectorAll<HTMLElement>('.react-flow__node-card') ?? [])].filter((node) => cards.has(node.dataset.id ?? '')));
     });
-    // Opening only: the board's later redraws and picks do not move focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialised]);
   const fitAll = useCallback(() => void flow.fitView({ duration: 400, padding: 0.1, maxZoom: 1.5 }), [flow]);

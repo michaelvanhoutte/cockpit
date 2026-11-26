@@ -25,6 +25,9 @@ const cardOnTheBoard = (page: Page, title: string) =>
   page.locator('[data-whiteboard] .react-flow__node').filter({ has: page.locator(`[data-card="${title}"]`) });
 /** The card of an Item on the still picture on the Dashboard. */
 const cardInThePicture = (picture: Locator, title: string) => picture.locator(`[data-card="${title}"]`);
+/** Waits for the server's answer to one change the page sends. */
+const answerTo = (page: Page, command: string) =>
+  page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === `/v1/commands/${command}`);
 /** What fills a card: a picked one wears the picked fill, an unpicked one its own field. */
 const filled = (card: Locator) => card.evaluate((element) => getComputedStyle(element).backgroundColor);
 
@@ -80,6 +83,42 @@ test.describe('Whiteboard', () => {
       await expect(cardInThePicture(picture, storm)).toHaveAttribute('data-picked');
       await page.keyboard.press('Enter');
       await expect(page.getByRole('dialog')).toBeVisible();
+    });
+  });
+});
+
+test.describe('Whiteboard', () => {
+  test.describe('a picked row with no card, placed on the opened board, stays picked and gets its card filled, and focus is not pulled to a card', () => {
+    test('dragging a picked row onto the board draws its card filled, keeps its row picked, and does not pull focus to a card', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone’s board is only to look at');
+      await signIn(page, ADA, isMobile);
+      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
+      await giveToAPanel(page, board.panels[0]!, [ferry, storm]);
+      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: board.panels[0]!.itemIds[1], boxId: null, x: 300, y: 0 });
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
+      await picture.scrollIntoViewIfNeeded();
+      await expect(cardInThePicture(picture, storm)).toBeVisible();
+
+      // Picked, and opened: no card of it to focus.
+      await rowOf(page, ferry).click();
+      await picture.dblclick();
+      await expect(cardOnTheBoard(page, storm)).toBeVisible();
+      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
+
+      // Placed on the board: the new card is filled, the pick is still held and focus is on neither card.
+      const area = (await page.locator('[data-whiteboard]').boundingBox())!;
+      const placed = answerTo(page, 'place_card');
+      await rowOf(page, ferry).dragTo(page.locator('[data-whiteboard]'), { targetPosition: { x: area.width * 0.2, y: area.height / 2 } });
+      expect((await placed).status()).toBe(200);
+      await expect(cardOnTheBoard(page, ferry)).toBeVisible();
+      await expect(cardOnTheBoard(page, ferry).locator('[data-card]')).toHaveAttribute('data-picked');
+      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
+      await expect(cardOnTheBoard(page, ferry)).not.toBeFocused();
+      await expect(cardOnTheBoard(page, storm)).not.toBeFocused();
     });
   });
 });

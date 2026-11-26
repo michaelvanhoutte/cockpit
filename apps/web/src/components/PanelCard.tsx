@@ -258,16 +258,18 @@ export function PanelCard({
   /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
   const board = panelIsBoard(panel);
   const switchesView = holdsRows && onView !== undefined;
-  // Switched between list and board, keyboard focus moves from the switch to the last picked Item in this Panel,
-  // where the Panel draws it.
-  const wasBoard = useRef(board);
-  useEffect(() => {
-    if (wasBoard.current === board) return;
-    wasBoard.current = board;
+  // Switched between list and board by a press in this tab, keyboard focus moves from the switch to the last picked Item
+  // in this Panel, where the Panel draws it. Not on the stored view changing, which another tab or device can do while
+  // someone is typing here.
+  const stopFocusing = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopFocusing.current?.(), []);
+  const switchTo = (view: PanelView) => {
+    onView?.(view);
+    stopFocusing.current?.();
     const cell = document.querySelector(`[data-panel-cell="${panel.id}"]`);
     if (!cell) return;
-    return focusLastPicked(dashboardScope(panel.dashboardId), cell, (row) => (row.closest('[data-board]') !== null) === board);
-  }, [board, panel.id, panel.dashboardId]);
+    stopFocusing.current = focusLastPicked(dashboardScope(panel.dashboardId), cell, (row) => (row.closest('[data-board]') !== null) === (view === 'board'));
+  };
   /**
    * A whiteboard is drawn as a still picture and opened to draw, at its own
    * address (issue 1917): **Open** on its header or in its menu, a double-click
@@ -391,7 +393,7 @@ export function PanelCard({
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
-              ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
+              ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => switchTo(board ? 'list' : 'board') }]
               : []),
             // The category headings by another door, for a keyboard and where the header has no room for the switch (issue 2017).
             ...(canSwitchCategories
@@ -735,7 +737,7 @@ export function PanelCard({
                         }}
                         onClick={(event) => {
                           event.stopPropagation();
-                          if (board !== (view === 'board')) onView(view);
+                          if (board !== (view === 'board')) switchTo(view);
                         }}
                         className={`px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
                           board === (view === 'board') ? 'bg-accent text-on-accent' : 'text-ink-soft hover:bg-row-hover'
