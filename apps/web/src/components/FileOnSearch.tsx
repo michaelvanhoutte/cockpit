@@ -18,7 +18,7 @@ const LIST_EDGE = 8;
 /** Overflow that cuts off what goes past a box's edge, or scrolls it. */
 const CLIPS = /auto|scroll|hidden|clip|overlay/;
 
-/** Whether a box makes the boxes inside it that are ixed measure from itself rather than the screen, and cut them off if it clips. */
+/** Whether a box makes the boxes inside it that are fixed measure from itself rather than the screen, and cut them off if it clips. */
 const isContainingBlock = (style: CSSStyleDeclaration) => {
   const set = (value: string) => value !== '' && value !== 'none';
   return (
