@@ -319,43 +319,50 @@ export function pickAlone(scope: string, id: string) {
   updateSelection(scope, (was) => afterPickingAlone(was, id));
 }
 
-/** Ends the selection held when it is one row: what Escape and a click on empty space end, and a selection of several they leave. */
-export function endASinglePick() {
-  if (held.selection.picked.size === 1) endSelection();
-}
-
 /**
- * Ends a single pick on Escape, and on a pointer click on empty space - anywhere that
- * is not a row, a control, a menu or window, or the form docked beside the
- * lists. Mounted once, by the shell.
+ * Ends the selection on Escape, and on a pointer click on empty space - anywhere that
+ * is not a row, a control, a menu or window, the form docked beside the
+ * lists, or the selection bar - however many rows it holds. Mounted once, by the shell.
  */
-export function useEndingASinglePick() {
+export function useEndingTheSelection() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // A menu or window closing on its own Escape has already claimed it.
-      if (event.key === 'Escape' && !event.defaultPrevented && !isTypedInto(event.target)) endASinglePick();
+      if (event.key === 'Escape' && !event.defaultPrevented && !isTypedInto(event.target)) endSelection();
+    };
+    // Where the pointer went down, and whether on a control. A press that began on a control is not a click on empty space even when the browser delivers its click elsewhere: a menu opening on the press covers the page, and the click lands on the page behind it. Nor is the click after a drag (the whiteboard's Shift-drag rectangle reaches here).
+    let down: { x: number; y: number; onAControl: boolean } | null = null;
+    const onDown = (event: PointerEvent) => {
+      down = { x: event.clientX, y: event.clientY, onAControl: event.target instanceof Element && !!event.target.closest(NOT_EMPTY_SPACE) };
     };
     const onClick = (event: MouseEvent) => {
+      const wentDown = down;
+      down = null;
+      if (wentDown && (wentDown.onAControl || Math.hypot(event.clientX - wentDown.x, event.clientY - wentDown.y) > DRAG_PIXELS)) return;
       const target = event.target;
       if (!(target instanceof Element) || !target.isConnected) return;
-      // A phone's tap keeps the meaning it had: only a pointer ends a pick this way.
+      // A phone's tap keeps the meaning it had: only a pointer ends a selection this way.
       if ((event as PointerEvent).pointerType === 'touch') return;
-      if (
-        target.closest(
-          'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"]',
-        )
-      )
-        return;
-      endASinglePick();
+      if (target.closest(NOT_EMPTY_SPACE)) return;
+      endSelection();
     };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('click', onClick);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('click', onClick);
     };
   }, []);
 }
+
+/** What a click on is not a click on empty space: a row, a control, a menu or window, the status line, the selection bar. */
+const NOT_EMPTY_SPACE =
+  'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar]';
+
+/** How far the pointer may move between going down and the click for it to still be a click and not the end of a drag. */
+const DRAG_PIXELS = 4;
 
 /** Ends `scope`'s selection - or whichever is held, when none is named. */
 export function endSelection(scope?: string) {

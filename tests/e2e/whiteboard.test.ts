@@ -451,6 +451,45 @@ test.describe('Whiteboard', () => {
     });
   });
 
+  test.describe('rows picked in the column beside the board are dropped by a click on its open space, and kept by a pan and a Shift-drag rectangle', () => {
+    test('a plain click on open space drops two picked rows; a pan and a Shift-drag rectangle keep them', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone’s board is only to look at');
+      await signIn(page, ADA, isMobile);
+      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
+      const { board, plan } = await aDashboardWith(page, [ferry, storm]);
+      await openPlan(page, board, plan);
+      const pick = async () => {
+        await row(page, ferry).click({ modifiers: ['ControlOrMeta'] });
+        await row(page, storm).click({ modifiers: ['ControlOrMeta'] });
+        await expect(page.getByText('2 selected')).toBeVisible();
+      };
+      const box = (await opened(page).boundingBox())!;
+      const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+      await pick();
+      const cameraBefore = (await scrolled(page)).camera;
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 120, from.y + 60, { steps: 10 });
+      await page.mouse.up();
+      // The board's own camera moved, and any click the browser fires after the drag did not drop the rows.
+      await expect.poll(async () => (await scrolled(page)).camera).not.toBe(cameraBefore);
+      await expect(page.getByText('2 selected')).toBeVisible();
+
+      await page.keyboard.down('Shift');
+      await page.mouse.move(from.x - 100, from.y - 80);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 60, from.y + 40, { steps: 10 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      await expect(page.getByText('2 selected')).toBeVisible();
+
+      await page.mouse.click(from.x, from.y);
+      await expect(page.getByText(/ selected$/)).toHaveCount(0);
+      await expect(row(page, ferry)).not.toHaveClass(/row-picked/);
+    });
+  });
+
   test.describe('a card of an Item with a thumbnail draws it at its left, as part of the card', () => {
     /**
      * "Whiteboard: cards stay text only even when an Item has a thumbnail"

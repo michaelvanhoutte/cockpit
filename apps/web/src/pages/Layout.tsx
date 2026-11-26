@@ -35,7 +35,7 @@ import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
-import { useEndingASinglePick } from '../selection';
+import { useEndingTheSelection } from '../selection';
 import { useIsOffline } from '../offline';
 import { InboxChip, InboxHeading, InboxPanel } from '../components/InboxPanel';
 import { discardKeptCapture, peekKeptCapture } from '../keptCapture';
@@ -151,7 +151,7 @@ function TheShell() {
   /** *All items* is the page on screen (`router.tsx`), which the bar marks in place of a dashboard. */
   const onAllItems = useAllItemsOnScreen() !== null;
   useScrollWhileDraggingAnItem();
-  useEndingASinglePick();
+  useEndingTheSelection();
   const roomForTheInbox = useRoomForTheInbox();
   const shortcutTip = useShortcutTip(roomForTheInbox);
 
