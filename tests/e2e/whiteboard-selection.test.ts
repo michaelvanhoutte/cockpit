@@ -1,0 +1,112 @@
+import { randomUUID } from 'node:crypto';
+import { type Locator, type Page } from '@playwright/test';
+import { arrange, giveADashboard, giveAPanel, giveToAPanel } from './support/arrange';
+import { ADA, expect, openDashboard, signIn, test, uniqueTitle } from './support/app';
+
+/**
+ * F3: one selection for the Dashboard, shown wherever the Item is drawn, with
+ * keyboard focus landing on it when the view changes ("Whiteboard: an Item
+ * picked on a Panel isn't marked on the whiteboard and opening or closing the
+ * board drops the pick: keep it picked and focused across both", issue 2025).
+ * What the pick is, which cards a selection on the board picks and where focus
+ * goes first are F1 (apps/web/tests/unit/selection.test.ts,
+ * selectionAcrossViews.test.tsx, focusLastPicked.test.ts and
+ * whiteboard/boardSelection.test.ts). **What is only true in a browser** is
+ * that the fill shows on the still picture and on the canvas the opened board is
+ * drawn on, that a real double-click opens the picture and a single click does
+ * not, and that focus really lands on the card or the row once the view is
+ * drawn.
+ */
+
+/** A row in a Panel's list, or in the column beside the opened board. */
+const rowOf = (page: Page, title: string) => page.locator('[data-panel-cell] li[data-item-row]').filter({ hasText: title });
+/** The card of an Item on the opened board, which is what holds focus. */
+const cardOnTheBoard = (page: Page, title: string) =>
+  page.locator('[data-whiteboard] .react-flow__node').filter({ has: page.locator(`[data-card="${title}"]`) });
+/** The card of an Item on the still picture on the Dashboard. */
+const cardInThePicture = (picture: Locator, title: string) => picture.locator(`[data-card="${title}"]`);
+/** What fills a card: a picked one wears the picked fill, an unpicked one its own field. */
+const filled = (card: Locator) => card.evaluate((element) => getComputedStyle(element).backgroundColor);
+
+test.describe('Whiteboard', () => {
+  test.describe('an Item picked on the Panels is filled on the whiteboard, and stays picked and focused through opening and closing it', () => {
+    test('a row picked fills its card on the picture, which a click keeps and a double-click opens with the card and its row filled and the card focused; a card selected there picks its row, and Close leaves that row picked and focused', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone’s board is only to look at, and its tap is walked in whiteboard.test.ts');
+      await signIn(page, ADA, isMobile);
+      const [ferry, storm, harbour] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene'), uniqueTitle('Harbour scene')];
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
+      await giveToAPanel(page, board.panels[0]!, [ferry, storm, harbour]);
+      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
+      const [ferryId, stormId] = board.panels[0]!.itemIds;
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: ferryId, boxId: null, x: 0, y: 0 });
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: stormId, boxId: null, x: 300, y: 0 });
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
+      await picture.scrollIntoViewIfNeeded();
+      await expect(cardInThePicture(picture, storm)).toBeVisible();
+
+      // Nothing picked: no card is filled. Picked on the Panels: its card on the picture is, and the other is not.
+      const plain = await filled(cardInThePicture(picture, ferry));
+      await expect(cardInThePicture(picture, ferry)).not.toHaveAttribute('data-picked');
+      await rowOf(page, ferry).click();
+      await expect(cardInThePicture(picture, ferry)).toHaveAttribute('data-picked');
+      expect(await filled(cardInThePicture(picture, ferry))).not.toBe(plain);
+      expect(await filled(cardInThePicture(picture, storm))).toBe(plain);
+
+      // A single click on the picture is not a click on empty space and opens nothing.
+      await picture.click();
+      await expect(page).not.toHaveURL(/\/whiteboard\//);
+      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
+
+      // A double-click opens it: the pick is kept, so the card and its row in the column are filled, and the card has focus.
+      await picture.dblclick();
+      await expect(page).toHaveURL(/\/whiteboard\//);
+      await expect(cardOnTheBoard(page, ferry)).toBeFocused();
+      await expect(cardOnTheBoard(page, ferry).locator('[data-card]')).toHaveAttribute('data-picked');
+      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
+      await expect(page.locator('[data-panel-cell] li[data-item-row].row-picked')).toHaveCount(1);
+
+      // A card selected on the board picks its Item, so its row in the column is filled and the last one's is not.
+      await cardOnTheBoard(page, storm).click();
+      await expect(rowOf(page, storm)).toHaveClass(/row-picked/);
+      await expect(rowOf(page, ferry)).not.toHaveClass(/row-picked/);
+
+      // Close keeps it: the row is picked, focus is on it, and Enter opens it.
+      await page.getByRole('link', { name: 'Close' }).click();
+      await expect(page).not.toHaveURL(/\/whiteboard\//);
+      await expect(rowOf(page, storm)).toHaveClass(/row-picked/);
+      await expect(rowOf(page, storm)).toBeFocused();
+      await expect(cardInThePicture(picture, storm)).toHaveAttribute('data-picked');
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog')).toBeVisible();
+    });
+  });
+});
+
+test.describe('Selection', () => {
+  test.describe('switching a Panel between list and board moves keyboard focus from the switch to the last picked Item there', () => {
+    test('a picked row’s Panel switched to a board focuses its card, and back to the list focuses its row, the pick kept throughout', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone has no keyboard to land focus for');
+      await signIn(page, ADA, isMobile);
+      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
+      const panelName = uniqueTitle('People');
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [panelName]);
+      await giveToAPanel(page, board.panels[0]!, [ferry, storm]);
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const panel = page.getByRole('region', { name: panelName });
+      await rowOf(page, storm).click();
+      await expect(rowOf(page, storm)).toHaveClass(/row-picked/);
+
+      await panel.getByRole('button', { name: `Show ${panelName} as a board` }).click();
+      const card = panel.locator('[data-board] li[data-item-row]').filter({ hasText: storm });
+      await expect(card).toBeFocused();
+      await expect(card).toHaveClass(/row-picked/);
+
+      await panel.getByRole('button', { name: `Show ${panelName} as a list` }).click();
+      await expect(panel.locator('li[data-item-row]').filter({ hasText: storm })).toBeFocused();
+      await expect(panel.locator('li[data-item-row]').filter({ hasText: storm })).toHaveClass(/row-picked/);
+    });
+  });
+});

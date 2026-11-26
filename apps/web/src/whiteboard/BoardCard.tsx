@@ -39,7 +39,10 @@ export function BoardCard({
   titleProps,
   attachmentIdsOf,
   stageName = null,
+  picked = false,
 }: {
+  /** The Item is picked on its Dashboard: the card is filled as a picked row is. */
+  picked?: boolean;
   /** The name of the stage it is at, which an In progress card says in place of *In progress* ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stageName?: string | null;
   item: Item;
@@ -77,7 +80,8 @@ export function BoardCard({
     <div
       data-card={label}
       data-done={done ? '' : undefined}
-      className={`group/card flex flex-col rounded-md border border-shade/10 bg-field px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
+      data-picked={picked ? '' : undefined}
+      className={`group/card flex flex-col rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
       style={{ width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0) }}
     >
       <div className="flex min-w-0 items-start" style={{ gap: THUMB_GAP }}>

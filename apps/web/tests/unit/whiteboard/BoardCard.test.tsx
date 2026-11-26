@@ -58,6 +58,18 @@ function anItem(over: Partial<Item> = {}): Item {
 const card = () => screen.getByText('Ferry scene').closest('[data-card]') as HTMLElement;
 
 describe('Whiteboard', () => {
+  describe('a card of a picked Item is filled as a picked row is, over its own background', () => {
+    it.each([
+      { situation: 'picked', picked: true, fill: 'card-picked' },
+      { situation: 'not picked', picked: false, fill: 'bg-field' },
+    ])('draws the card of an Item $situation with $fill', ({ picked, fill }) => {
+      render(<BoardCard item={anItem()} sourceNames={{}} now={NOW} picked={picked} />);
+
+      expect(card()).toHaveClass(fill);
+      expect(card().classList.contains(picked ? 'bg-field' : 'card-picked')).toBe(false);
+    });
+  });
+
   describe('a card shows what its row shows', () => {
     it('draws the flag, title, status, Next:, due pill and source line from the row’s own fields', () => {
       render(

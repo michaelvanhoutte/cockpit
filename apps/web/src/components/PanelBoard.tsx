@@ -1649,7 +1649,7 @@ export function PanelBoard({
       {/* The one bar for what is picked across this Dashboard's Panels. Last
           in the board, so it is stuck to the foot of the Dashboard's column
           however far the Panels above it scroll. */}
-      <DashboardSelection workspaceId={workspaceId} dashboardId={dashboard.id} />
+      <DashboardSelection workspaceId={workspaceId} dashboardId={dashboard.id} focusOnArrival />
 
       {beingFiltered && (
         // No fallback: the chunk is small, and there is nothing on screen yet

@@ -2629,16 +2629,16 @@ describe('Selection', () => {
       expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
     });
 
-    it('is kept by a click on what is drawn on the whiteboard, and ended by one on its pane', async () => {
+    it('is kept by a click on what is drawn on the whiteboard and on its still picture, and ended by one on its pane', async () => {
       const user = await showList({ items: THREE });
       endsItself();
       await tick(user, BART);
       await tick(user, RENEW);
       const board = document.body.appendChild(document.createElement('div'));
       board.innerHTML =
-        '<div class="react-flow__pane"></div><div class="react-flow__node"><span id="in-node"></span></div><svg><g data-free-line="x"><line id="in-line"></line></g></svg><div data-line-label="y"></div>';
+        '<div class="react-flow__pane"></div><div class="react-flow__node"><span id="in-node"></span></div><svg><g data-free-line="x"><line id="in-line"></line></g></svg><div data-line-label="y"></div><div data-whiteboard-picture="plan"><span id="in-picture"></span></div>';
 
-      for (const drawn of ['#in-node', '#in-line', '[data-line-label]']) fireEvent.click(board.querySelector(drawn)!);
+      for (const drawn of ['#in-node', '#in-line', '[data-line-label]', '#in-picture']) fireEvent.click(board.querySelector(drawn)!);
       expect(screen.getByText('2 selected')).toBeVisible();
 
       fireEvent.click(board.querySelector('.react-flow__pane')!);
