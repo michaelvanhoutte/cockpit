@@ -1966,4 +1966,24 @@ test.describe('Item editing', () => {
     });
 
   });
+
+  test.describe('the Panel list under On panels floats over the fields below it', () => {
+    test('opens over the fields without moving them, and a picked option is added', async ({ page, isMobile }) => {
+      const thought = uniqueTitle('On panels floats');
+      await openInboxHolding(page, isMobile, [thought]);
+      await openItem(page, thought, isMobile);
+      const panels = form(page).getByRole('group', { name: 'On panels' });
+      // What the form's scrolling part holds: a list drawn in the flow adds its own height here.
+      const held = () => form(page).locator('.overflow-y-auto').first().evaluate((node) => node.scrollHeight);
+      const title = await titleBox(page).boundingBox();
+      const before = await held();
+      await press(form(page).getByRole('textbox', { name: 'Find a Panel to file on' }), isMobile);
+      const list = form(page).getByRole('list', { name: 'Panels to file on' });
+      await expect(list).toBeVisible();
+      expect(await held(), 'the list grew the form').toBe(before);
+      expect(await titleBox(page).boundingBox(), 'a field moved').toEqual(title);
+      await press(list.getByRole('button').first(), isMobile);
+      await expect(panels.getByRole('button', { name: /^Remove from / })).toBeVisible();
+    });
+  });
 });

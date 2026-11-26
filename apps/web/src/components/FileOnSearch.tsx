@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { uuidv7, type Workspace } from '@cockpit/shared';
 import { refusalFrom, snapshotQuery, useSendCommand, whyNotDone } from '../api/queries';
@@ -9,6 +9,10 @@ import { useUndo } from '../undo';
 
 /** Said on the option while there is no connection, since the Panel is made when chosen. */
 export const NEW_PANEL_NEEDS_A_CONNECTION = 'Needs a connection to make a Panel.';
+
+/** The space between the field and its list, and the least left between the list and the screen's edge. */
+const LIST_GAP = 4;
+const LIST_EDGE = 8;
 
 const subscribeToConnection = (notify: () => void) => {
   window.addEventListener('online', notify);
@@ -75,6 +79,8 @@ export default function FileOnSearch({
   const [open, setOpen] = useState(opened);
   const field = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  /** The floating list, drawn outside the form's flow (placeList). */
+  const floating = useRef<HTMLDivElement>(null);
   /** What the screen holds now, for an answer that arrives later. */
   const live = useRef({ open, typed });
   live.current = { open, typed };
@@ -105,6 +111,54 @@ export default function FileOnSearch({
     const remembered = rememberedIn(browserStore(), workspaceId);
     return dashboards.find((dashboard) => dashboard.id === remembered)?.id ?? null;
   });
+
+  /**
+   * Draws the list over whatever is below the field, so opening it never moves a
+   * row or grows the window. It is `fixed`, which a window that scrolls its form
+   * does not clip, and which an ancestor with a transform (the window is one)
+   * measures from instead of the screen: the origin is read off the list itself.
+   * Under the field where the room is, above it where that is roomier; the list
+   * scrolls within itself for the room it has.
+   */
+  /** Whether there is anything to draw under the field: an option, or a word about the search. */
+  const saying =
+    matches.length > 0 ||
+    !!offer ||
+    !!refusal ||
+    (matches.length === 0 && !offer && typed.trim() !== '' && !reading) ||
+    (leftOut.length > 0 && !reading);
+
+  const placeList = useCallback(() => {
+    const list = floating.current;
+    const anchor = field.current;
+    if (!list || !anchor) return;
+    list.style.maxHeight = '';
+    list.style.left = '0px';
+    list.style.top = '0px';
+    const origin = list.getBoundingClientRect();
+    const at = anchor.getBoundingClientRect();
+    const natural = list.offsetHeight;
+    const below = window.innerHeight - at.bottom - LIST_GAP - LIST_EDGE;
+    const above = at.top - LIST_GAP - LIST_EDGE;
+    const underneath = natural <= below || below >= above;
+    const height = Math.max(0, Math.min(natural, underneath ? below : above));
+    const top = underneath ? at.bottom + LIST_GAP : at.top - LIST_GAP - height;
+    list.style.maxHeight = `${height}px`;
+    list.style.width = `${at.width}px`;
+    list.style.left = `${at.left - origin.left}px`;
+    list.style.top = `${top - origin.top}px`;
+  }, []);
+  // After every draw, since what the list holds changes its height; and while it is open, as the screen or what it sits in moves.
+  useLayoutEffect(placeList);
+  useLayoutEffect(() => {
+    if (!open) return;
+    window.addEventListener('resize', placeList);
+    window.addEventListener('scroll', placeList, true);
+    return () => {
+      window.removeEventListener('resize', placeList);
+      window.removeEventListener('scroll', placeList, true);
+    };
+  }, [open, placeList]);
 
   /** Hides the list and drops what was typed. The search itself stays, so reopening reads nothing again. */
   const close = () => {
@@ -216,9 +270,13 @@ export default function FileOnSearch({
         className="min-h-9 w-full rounded-md border border-shade/10 bg-field px-3 text-sm placeholder:text-ink-faint focus:border-accent focus:outline-none sm:min-h-0 sm:py-1 sm:text-[13px]"
       />
       {open && (
+          <div
+            ref={floating}
+            className={`fixed z-10 flex flex-col overflow-hidden rounded-md border border-shade/10 bg-surface text-sm shadow-field ${saying ? '' : 'hidden'}`}
+          >
       <ul
         aria-label="Panels to file on"
-        className="mt-1 max-h-56 overflow-y-auto rounded-md border border-shade/10 bg-surface text-sm shadow-field empty:hidden"
+        className="max-h-56 min-h-0 flex-1 overflow-y-auto empty:hidden"
       >
         {matches.slice(0, 50).map((option) => (
           <li key={option.panelId}>
@@ -264,19 +322,20 @@ export default function FileOnSearch({
           </li>
         )}
       </ul>
-      )}
-      {open && refusal && (
-        <p role="alert" className="pt-1 text-sm text-over-ink">
+      {refusal && (
+        <p role="alert" className="px-3 py-1.5 text-sm text-over-ink">
           {refusal}
         </p>
       )}
-      {open && matches.length === 0 && !offer && typed.trim() !== '' && !reading && (
-        <p className="pt-1 text-xs text-ink-faint">Nothing called “{typed.trim()}”.</p>
+      {matches.length === 0 && !offer && typed.trim() !== '' && !reading && (
+        <p className="px-3 py-1.5 text-xs text-ink-faint">Nothing called “{typed.trim()}”.</p>
       )}
-      {open && leftOut.length > 0 && !reading && (
-        <p role="status" className="pt-1 text-xs text-ink-faint">
+      {leftOut.length > 0 && !reading && (
+        <p role="status" className="px-3 py-1.5 text-xs text-ink-faint">
           Not read yet, so left out: {leftOut.join(', ')}.
         </p>
+      )}
+          </div>
       )}
     </div>
   );
