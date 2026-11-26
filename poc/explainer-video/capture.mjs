@@ -1,18 +1,21 @@
 // Snapshots the running app's Halcyon Health screen (pnpm dev, guest sign-in) into
 // src/snapshot/: the page's CSS and the HTML of its top bar, tab strip and Inbox, so
 // the clip draws Cockpit with Cockpit's own markup and styles.
-// Run from the repository root: node poc/explainer-video/capture.mjs http://localhost:<web port>
+// Run with this worktree's pnpm dev running: node poc/explainer-video/capture.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLinkedWorktree, portsFor } from '../../scripts/lib/ports.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(here, '..', '..', 'package.json'));
 const { chromium } = require('@playwright/test');
 
-const origin = process.argv[2];
-if (!origin) throw new Error('Pass the web origin pnpm dev printed, e.g. http://localhost:5728');
+// This worktree's own dev server.
+const root = join(here, '..', '..');
+const { devWeb } = portsFor(root, { linked: isLinkedWorktree(root), env: process.env });
+const origin = `http://localhost:${devWeb}`;
 
 const out = join(here, 'src', 'snapshot');
 mkdirSync(out, { recursive: true });

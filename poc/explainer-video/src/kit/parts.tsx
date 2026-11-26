@@ -121,9 +121,14 @@ function PhonePage({ html }: { html: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const current = useRef(html);
   current.current = html;
+  // The markup last written into the frame's page: the browser serialises it back differently,
+  // so the page's own innerHTML cannot say whether it changed.
+  const written = useRef<{ body: HTMLElement | null; html: string }>({ body: null, html: '' });
   const write = () => {
-    const body = ref.current?.contentDocument?.body;
-    if (body && body.innerHTML !== current.current) body.innerHTML = current.current;
+    const body = ref.current?.contentDocument?.body ?? null;
+    if (!body || (written.current.body === body && written.current.html === current.current)) return;
+    body.innerHTML = current.current;
+    written.current = { body, html: current.current };
   };
   useLayoutEffect(write);
   const doc = `<!doctype html><html><head><style>@font-face{font-family:'Inter Variable';src:url('${staticFile('inter.woff2')}') format('woff2');font-weight:100 900}html,body{margin:0}</style><link rel="stylesheet" href="${staticFile('app.css')}"></head><body></body></html>`;

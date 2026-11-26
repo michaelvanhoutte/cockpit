@@ -33,8 +33,8 @@ Made at the quality we would ship, after the three styles above were judged amat
 The state capture needs the model key in `apps/api/.dev.vars` (Claude reads the notes; a few small calls) and resets the local guest account before each part and at the end (`pnpm guest:reset --env local`, this worktree's own database only).
 
 ```bash
-node poc/explainer-video/capture.mjs http://localhost:<web port>          # from the repository root, with pnpm dev running
-node poc/explainer-video/capture-states.mjs http://localhost:<web port>   # about three minutes
+node poc/explainer-video/capture.mjs          # with this worktree's pnpm dev running; finds its port itself
+node poc/explainer-video/capture-states.mjs   # about three minutes
 cd poc/explainer-video
 npx remotion render src/Root.tsx Clip1 out/clip1.mp4 --crf=18            # Clip1 … Clip5; about a minute each
 node frames.mjs Clip2 1.3 7.5                                             # review stills of one clip at those seconds

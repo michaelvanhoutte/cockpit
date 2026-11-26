@@ -9,19 +9,22 @@
 // browser has no voice: the transcriber answers with the words the clip says. Each part starts
 // from the demo as seeded and the run ends by putting it back (`pnpm guest:reset --env local`,
 // this worktree's own local database only), so no part's changes reach another's screens.
-// Run from the repository root: node poc/explainer-video/capture-states.mjs http://localhost:<web port>
+// Run with this worktree's pnpm dev running: node poc/explainer-video/capture-states.mjs
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLinkedWorktree, portsFor } from '../../scripts/lib/ports.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(here, '..', '..', 'package.json'));
 const { chromium } = require('@playwright/test');
 
-const origin = process.argv[2];
-if (!origin) throw new Error('Pass the web origin pnpm dev printed, e.g. http://localhost:5728');
+// This worktree's own dev server, so the capture reads the same database `reset()` resets.
+const root = join(here, '..', '..');
+const { devWeb } = portsFor(root, { linked: isLinkedWorktree(root), env: process.env });
+const origin = `http://localhost:${devWeb}`;
 const WS = 'guest-ws-halcyon-health';
 /** The project's dashboard, where every desk screen is saved. */
 const PROJECT = `/w/${WS}/d/guest-db-halcyon-health-platform-migration`;
@@ -36,7 +39,6 @@ const shots = join(here, 'out', 'capture');
 mkdirSync(shots, { recursive: true });
 
 /** Puts the local guest account back to the demo as seeded. Local only: it reads the local operator token. */
-const root = join(here, '..', '..');
 const token = readFileSync(join(root, 'apps', 'api', '.dev.vars'), 'utf8').match(/^BACKUP_TOKEN=["']?([^"'\r\n]+)/m)?.[1];
 if (!token) throw new Error('No BACKUP_TOKEN in apps/api/.dev.vars, so the local demo cannot be reset');
 function reset() {
@@ -53,25 +55,6 @@ async function signIn(page) {
   await page.waitForURL(/\/(w|capture)/);
 }
 const items = (page) => page.evaluate(async (ws) => (await (await fetch(`/v1/workspaces/${ws}/snapshot`)).json()).items, WS);
-/** Dismisses every Item that is not the demo's own, so nothing made here outlives the run. */
-async function dismissOurs(page) {
-  const ours = (await items(page)).filter((i) => !i.id.startsWith('0b000000'));
-  for (const item of ours) {
-    await page.evaluate(async ({ item, ws }) => {
-      const hex = Date.now().toString(16).padStart(12, '0');
-      const r = crypto.getRandomValues(new Uint8Array(10));
-      const h = [...r].map((b) => b.toString(16).padStart(2, '0')).join('');
-      const id = `${hex.slice(0, 8)}-${hex.slice(8)}-7${h.slice(1, 4)}-${((parseInt(h[4], 16) & 3) | 8).toString(16)}${h.slice(5, 8)}-${h.slice(8, 20)}`;
-      const res = await fetch('/v1/commands/set_dismissed', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ commandId: id, issuedAt: new Date().toISOString(), workspaceId: ws, itemId: item.id, dismissed: true }),
-      });
-      if (!res.ok) throw new Error(`dismiss ${item.id}: ${res.status} ${await res.text()}`);
-    }, { item, ws: WS });
-  }
-  return ours.length;
-}
 /** Waits for the note with these words to have been read by Claude, and returns it. */
 async function readNote(page, words, { timeout = 120_000, until = (i) => i.textsProposedAt || i.textsSettledAt } = {}) {
   const end = Date.now() + timeout;
@@ -221,9 +204,13 @@ const boardSection = d.locator(`section[aria-label="${BOARD}"]`);
 const card = boardSection.locator('li[data-item-id]').filter({ hasText: MOVED.slice(0, 12) }).first();
 const movedId = await card.getAttribute('data-item-id');
 const from = await card.boundingBox();
-const into = await boardSection.locator('section[aria-label="In review"] li[data-item-id]').last().boundingBox();
+// Dropped under the column's last card, or into the column itself where it holds none.
+const inReview = boardSection.locator('section[aria-label="In review"]');
+const lastCard = (await inReview.locator('li[data-item-id]').count()) ? await inReview.locator('li[data-item-id]').last().boundingBox() : null;
+const column = await inReview.boundingBox();
+if (!from || !column) throw new Error(`${BOARD} has no "${MOVED}" card in Building, or no In review column`);
 const grip = { x: from.x + 60, y: from.y + 20 };
-const drop = { x: into.x + 60, y: into.y + into.height + 30 };
+const drop = lastCard ? { x: lastCard.x + 60, y: lastCard.y + lastCard.height + 30 } : { x: column.x + 60, y: column.y + 80 };
 await d.mouse.move(grip.x, grip.y);
 await d.mouse.down();
 for (let i = 1; i <= 20; i++) await d.mouse.move(grip.x + ((drop.x - grip.x) * i) / 20, grip.y + ((drop.y - grip.y) * i) / 20, { steps: 2 });

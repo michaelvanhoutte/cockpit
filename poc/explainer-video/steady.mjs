@@ -5,9 +5,11 @@ import { bundle } from '@remotion/bundler';
 import { renderStill, selectComposition } from '@remotion/renderer';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const require = createRequire(join(process.cwd(), '..', '..', 'package.json'));
+const here = dirname(fileURLToPath(import.meta.url));
+const require = createRequire(join(here, '..', '..', 'package.json'));
 const { chromium } = require('@playwright/test');
 
 const [id, at, n = '4', region = '960,150,900,800'] = process.argv.slice(2);
