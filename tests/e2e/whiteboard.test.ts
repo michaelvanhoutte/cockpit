@@ -75,6 +75,8 @@ const isSelected = (page: Page, title: string) => card(page, title).evaluate((no
 const topCard = (page: Page, title: string) => opened(page).locator(`[data-card-id] > [data-card="${title}"]`);
 /** A row in the column beside the opened board. */
 const row = (page: Page, title: string) => page.locator('[data-panel-cell] li[data-item-row]').filter({ hasText: title });
+/** The rows in the column beside the opened board that are picked, filled as a picked row is. */
+const pickedRows = (page: Page) => page.locator('[data-panel-cell] li[data-item-row].row-picked');
 /** The scroller the Dashboard and the opened board are drawn in, and the opened board's camera. */
 const scrolled = (page: Page) =>
   page.evaluate(() => ({
@@ -161,9 +163,9 @@ test.describe('Whiteboard', () => {
         expect((await placed).status()).toBe(200);
         await expect(card(page, title)).toBeVisible();
       }
-      // A selected card rings its row in the column.
+      // A selected card picks its row in the column.
       await card(page, ferry).click();
-      await expect(page.locator('li[data-card-selected]')).toHaveCount(1);
+      await expect(pickedRows(page)).toHaveCount(1);
 
       const drawn = answerTo(page, 'draw_box');
       await page.getByRole('button', { name: 'Draw box' }).click();
@@ -289,8 +291,8 @@ test.describe('Whiteboard', () => {
     });
   });
 
-  test.describe('clicks select, toggle or open as agreed, a modifier never opens, a click on a selected title renames, and rows picked beside the board are dropped only by a click on its open space', () => {
-    test('a click selects, Shift-click adds, a double-click opens, a row clicked in the column selects its card, a second click on its title or F2 renames it, and two picked rows are kept by a click on a card, a pan and a Shift-drag rectangle and dropped by a plain click on open space', async ({ page, isMobile }) => {
+  test.describe('clicks select, toggle or open as agreed, a modifier never opens, a click on a selected title renames, and rows picked beside the board are kept by a pan and dropped by a click on its open space', () => {
+    test('a click selects, Shift-click adds, a double-click opens, a row clicked in the column selects its card, a second click on its title or F2 renames it, and two picked rows are kept by a pan, a click on a card or a Shift-drag rectangle picks that card’s Item alone, and a plain click on open space drops it', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at, and its tap is walked above');
       await signIn(page, ADA, isMobile);
       const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
@@ -306,7 +308,7 @@ test.describe('Whiteboard', () => {
       expect([await isSelected(page, ferry), await isSelected(page, storm)]).toEqual([false, true]);
       await card(page, ferry).click({ modifiers: ['Shift'] });
       expect([await isSelected(page, ferry), await isSelected(page, storm)]).toEqual([true, true]);
-      await expect(page.locator('li[data-card-selected]')).toHaveCount(2);
+      await expect(pickedRows(page)).toHaveCount(2);
 
       await card(page, ferry).dblclick({ modifiers: ['Shift'] });
       await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -348,13 +350,11 @@ test.describe('Whiteboard', () => {
       expect((await renamed).status()).toBe(200);
       await expect(page.locator('[data-box="Harbour"]')).toBeVisible();
 
-      // Rows picked in the column beside the board: what is drawn on it, a pan and a rectangle keep them; a plain click on its open space drops them.
+      // Rows picked in the column beside the board: a pan keeps them; a card or a rectangle selects its Item as the pick; a plain click on its open space drops it.
       await page.reload();
       await expect(card(page, storm)).toBeVisible();
       await row(page, crossing).click({ modifiers: ['ControlOrMeta'] });
       await row(page, storm).click({ modifiers: ['ControlOrMeta'] });
-      await expect(page.getByText('2 selected')).toBeVisible();
-      await card(page, storm).click();
       await expect(page.getByText('2 selected')).toBeVisible();
       const area = (await opened(page).boundingBox())!;
       const from = { x: area.x + area.width - 150, y: area.y + area.height / 2 };
@@ -366,16 +366,23 @@ test.describe('Whiteboard', () => {
       // The camera moved, and any click the browser fires after the drag did not drop the rows.
       await expect.poll(async () => (await scrolled(page)).camera).not.toBe(cameraBefore);
       await expect(page.getByText('2 selected')).toBeVisible();
+      // A Shift-drag rectangle round the Storm card selects it, so its Item alone is picked, and the click that ends the drag does not drop it.
+      const stormAt = (await card(page, storm).boundingBox())!;
       await page.keyboard.down('Shift');
-      await page.mouse.move(from.x - 40, from.y - 40);
+      await page.mouse.move(stormAt.x - 30, stormAt.y - 30);
       await page.mouse.down();
-      await page.mouse.move(from.x + 40, from.y + 30, { steps: 10 });
+      await page.mouse.move(stormAt.x + stormAt.width + 30, stormAt.y + stormAt.height + 30, { steps: 10 });
       await page.mouse.up();
       await page.keyboard.up('Shift');
-      await expect(page.getByText('2 selected')).toBeVisible();
-      await page.mouse.click(area.x + area.width - 40, area.y + 120);
+      await expect(row(page, storm)).toHaveClass(/row-picked/);
+      await expect(row(page, crossing)).not.toHaveClass(/row-picked/);
       await expect(page.getByText(/ selected$/)).toHaveCount(0);
+      // A click on a card picks its Item alone, as a click on a row does.
+      await card(page, crossing).click();
+      await expect(row(page, crossing)).toHaveClass(/row-picked/);
       await expect(row(page, storm)).not.toHaveClass(/row-picked/);
+      await page.mouse.click(area.x + area.width - 40, area.y + 120);
+      await expect(row(page, crossing)).not.toHaveClass(/row-picked/);
     });
   });
 

@@ -384,9 +384,9 @@ export function useEndingTheSelection() {
   }, []);
 }
 
-/** Where a click is not on empty space: a row, a link, button or field, a menu or window, the status line, the selection bar, and what is drawn on the whiteboard (cards, boxes, links and free lines with their labels). */
+/** Where a click is not on empty space: a row, a link, button or field, a menu or window, the status line, the selection bar, what is drawn on the whiteboard (cards, boxes, links and free lines with their labels) and the whiteboard's still picture on the Dashboard. */
 const NOT_EMPTY_SPACE =
-  'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar], .react-flow__node, .react-flow__edge, .react-flow__edgelabel-renderer, [data-free-line], [data-line-label]';
+  'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar], .react-flow__node, .react-flow__edge, .react-flow__edgelabel-renderer, [data-free-line], [data-line-label], [data-whiteboard-picture]';
 
 /** A menu or window that closes on a press outside it. The docked form is a dialog that stays open beside the lists, so it is not one. */
 const OPEN_LAYER = '[role="menu"], [role="dialog"]:not([data-docked-form]), [role="alertdialog"]';
@@ -462,6 +462,24 @@ export function shownOn(scope: string, onScreenOnly = false): Set<string> {
 }
 
 /**
+ * Whether a scope's selection ends once the views holding it have settled after
+ * one left ("Whiteboard: an Item picked on a Panel isn't marked on the whiteboard and opening or
+ * closing the board drops the pick", issue 2025).
+ *
+ * **It ends only when no view of its Dashboard holds it**: the Panels and the
+ * opened whiteboard each hold it while on screen, so opening or closing a board
+ * swaps one holder for the other and the pick stays, where leaving for another
+ * Dashboard or Workspace leaves none. A drag that carries the pick to the next
+ * Dashboard keeps it for the drop, as it always has.
+ */
+export function endsWhenViewsHaveSettled(holding: number, carriedByItsOwnDrag: boolean): boolean {
+  return holding === 0 && !carriedByItsOwnDrag;
+}
+
+/** How many views hold each scope now. */
+const holders = new Map<string, number>();
+
+/**
  * Keeps what `scope` holds to what its lists show, and ends it when `scope` does.
  * Null for a list that is not the one to do it.
  *
@@ -474,6 +492,7 @@ export function shownOn(scope: string, onScreenOnly = false): Set<string> {
 export function useHeldTo(scope: string | null) {
   useEffect(() => {
     if (scope === null) return;
+    holders.set(scope, (holders.get(scope) ?? 0) + 1);
     let waiting = false;
     const prune = () => {
       if (waiting) return;
@@ -489,9 +508,15 @@ export function useHeldTo(scope: string | null) {
     listsListeners.add(prune);
     return () => {
       listsListeners.delete(prune);
+      holders.set(scope, (holders.get(scope) ?? 1) - 1);
       // Leaving the Dashboard - for another, or for another Workspace - is the
-      // end of its selection, unless its own drag made the switch.
-      if (keptAcrossSwitch !== scope) endSelection(scope);
+      // end of its selection, unless its own drag made the switch. A view
+      // arriving in the same switch (the opened whiteboard, or the Panels again)
+      // mounts after this one has left, so who holds it is asked once they have.
+      const carried = keptAcrossSwitch === scope;
+      setTimeout(() => {
+        if (endsWhenViewsHaveSettled(holders.get(scope) ?? 0, carried)) endSelection(scope);
+      }, 0);
     };
   }, [scope]);
 }

@@ -327,7 +327,7 @@
     {
       "key": "Whiteboard",
       "label": "Whiteboard",
-      "browserWalks": 7,
+      "browserWalks": 9,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/whiteboard/**",
@@ -608,10 +608,11 @@
     {
       "key": "Selection",
       "label": "Selection",
-      "browserWalks": 13,
+      "browserWalks": 14,
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/selection.ts",
+        "apps/web/src/focusLastPicked.ts",
         "apps/web/src/hold.ts",
         "apps/web/src/components/SelectionBar.tsx",
         "apps/web/src/components/DashboardSelection.tsx",

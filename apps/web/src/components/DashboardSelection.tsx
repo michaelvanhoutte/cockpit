@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { useSnapshot } from '../api/useSnapshot';
+import { focusLastPicked } from '../focusLastPicked';
 import { dashboardScope, endSelection, showsABar, useHeldTo, useSelection, useSeveral } from '../selection';
 import { SelectionBar } from './SelectionBar';
 import { useEditingSeveral } from './useEditingSeveral';
@@ -18,20 +20,30 @@ import { stillOpen } from '@cockpit/shared';
  * every one the same way (`useEditingSeveral`).
  *
  * **It also keeps the selection honest.** It is what holds the Dashboard's
- * scope to the rows its Panels show between them, and what ends it when the
- * Dashboard is left.
+ * scope to the rows its Panels show between them, and what ends it when no view
+ * of the Dashboard is on screen any more: the opened whiteboard's column draws
+ * it too, so the pick stays across opening and closing a board.
+ *
+ * **`focusOnArrival`, for the Panels view**: arriving with something picked, from
+ * a board that was closed, puts keyboard focus on the last picked Item's row.
  */
 export function DashboardSelection({
   workspaceId,
   dashboardId,
+  focusOnArrival = false,
 }: {
   workspaceId: string;
   dashboardId: string;
+  focusOnArrival?: boolean;
 }) {
   const scope = dashboardScope(dashboardId);
   const selection = useSelection(scope);
   const several = useSeveral();
   useHeldTo(scope);
+  useEffect(() => {
+    if (!focusOnArrival) return;
+    return focusLastPicked(scope, document.querySelector(`[data-selection-home="${scope}"]`) ?? document);
+  }, [focusOnArrival, scope]);
   const { data } = useSnapshot(workspaceId);
 
   // In the order they were picked, which is the only order the Panels have in

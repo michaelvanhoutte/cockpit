@@ -276,6 +276,8 @@ describe('Selection', () => {
       expect(isPicked(rowOf('Project Falcon', BART))).toBe(true);
 
       nextSnapshot({ dashboard: OTHER });
+      // Ended once the switch has settled, as no view of the Dashboard is left.
+      await waitFor(() => expect(pickedNow(dashboardScope(DASHBOARD.id)).size).toBe(0));
       nextSnapshot({ dashboard: DASHBOARD });
 
       expect(isPicked(rowOf('Project Falcon', BART))).toBe(false);
@@ -654,13 +656,13 @@ describe('Selection', () => {
       expect([...pickedNow(here)]).toEqual([BART.id, RENEW.id]);
     });
 
-    it('ends at once on a switch the drag did not make, even with a drag in the air', async () => {
+    it('ends on a switch the drag did not make, even with a drag in the air', async () => {
       await pickedOnTwoPanels();
 
       act(lifted);
       nextSnapshot({ dashboard: OTHER });
 
-      expect(pickedNow(here).size).toBe(0);
+      await waitFor(() => expect(pickedNow(here).size).toBe(0));
     });
 
     it('ends when the drag is cancelled after the switch, there being no row left to say so', async () => {

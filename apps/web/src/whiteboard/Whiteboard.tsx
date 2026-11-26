@@ -22,7 +22,8 @@ import { childIdsOf, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } f
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
-import { cardWanted, selectedOnTheBoard, takeUnfolds, useCardWanted } from '../boardFocus';
+import { cardWanted, takeUnfolds, useCardWanted } from '../boardFocus';
+import { firstDrawnOf, focusWhenDrawn, lastPickedItem } from '../focusLastPicked';
 import { addAsChildren } from '../components/AddAsChildOf';
 import { DeleteQuestion } from '../components/DeleteQuestion';
 import { useAddingAsChild } from '../components/useAddingAsChild';
@@ -30,9 +31,10 @@ import { ItemList } from '../components/ItemList';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { useOpenItem } from '../itemForm';
 import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTheAir';
-import { dashboardScope, useSelection } from '../selection';
+import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
+import { afterSelectingOnTheBoard } from './boardSelection';
 import { Dots, FreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, edgeTypes, linkEdgeOf, type LinkEdge } from './BoardLinks';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
@@ -125,11 +127,12 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
   return (
     <div
       data-card-id={id}
-      className={`rounded-md ${ctx.flashId === id ? 'ring-4 ring-accent animate-pulse' : ctx.dropTargetId === id ? 'ring-4 ring-accent/60' : selected ? 'ring-2 ring-accent' : ''}`}
+      className={`rounded-md ${ctx.flashId === id ? 'ring-4 ring-accent animate-pulse' : ctx.dropTargetId === id ? 'ring-4 ring-accent/60' : ''}`}
     >
       <Dots readOnly={ctx.readOnly} />
       <BoardCard
         item={item}
+        picked={Boolean(selected)}
         sourceNames={ctx.sourceNames}
         stageName={ctx.stageNameOf(item)}
         now={ctx.now}
@@ -604,6 +607,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   useEffect(() => {
     setNodes((was) => {
       const selected = new Set(was.filter((node) => node.selected).map((node) => node.id));
+      const drawnBefore = new Set(was.map((node) => node.id));
+      // A card new to the board (one just placed from a picked row) is selected where its Item is picked, as the pick says.
+      const pickedHere = pickedNow(dashboardScope(dashboardId));
       const boxes = board.boxes.map(
         (box): BoxNode => ({
           id: box.id,
@@ -626,13 +632,13 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
             position: { x: card.x, y: card.y },
             ...(card.boxId ? { parentId: card.boxId } : {}),
             hidden: hiddenByCollapse(board.boxes, card.boxId),
-            selected: selected.has(card.id),
+            selected: selected.has(card.id) || (!drawnBefore.has(card.id) && pickedHere.has(card.itemId)),
             data: { itemId: card.itemId },
           }),
         );
       return [...boxes, ...cards];
     });
-  }, [board, items, redrawn]);
+  }, [board, items, redrawn, dashboardId]);
 
   // A parent made by Combine from this Dashboard is drawn unfolded to its children the first time its card is here.
   useEffect(() => {
@@ -650,20 +656,29 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     [allLinks, kinds, board, unfolded, data?.children, items, hoveredLink, linkMenu?.linkId, showLabels],
   );
 
-  // ---- Selection, followed to and from the rows in the Panels pane ----
+  // ---- Selection: the Dashboard's, shown on its cards and written by selecting them ----
   const selectedCards = nodes.filter((node) => node.selected && node.type === 'card') as CardNode[];
   const selectedItemIds = selectedCards.map((node) => node.data.itemId).join(',');
+  const scope = dashboardScope(dashboardId);
+  const { picked } = useSelection(scope);
+  // Cards selected here pick their Items for the whole Dashboard, so their rows in the column are picked and the pick
+  // stays once the board is closed; the pick is read afresh, and left alone where the cards selected are the ones it selected.
   useEffect(() => {
-    selectedOnTheBoard(selectedItemIds ? selectedItemIds.split(',') : []);
+    if (readOnly || !initialised) return;
+    const drawn = new Set(board.cards.filter((card) => items.has(card.itemId)).map((card) => card.itemId));
+    updateSelection(scope, (was) => afterSelectingOnTheBoard(was, selectedItemIds ? selectedItemIds.split(',') : [], drawn));
+    // Only a change of what is selected writes the pick, never the board's own redraws, nor a node being measured again
+    // as one is added.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItemIds]);
-  useEffect(() => () => selectedOnTheBoard([]), []);
-  const { picked } = useSelection(dashboardScope(dashboardId));
+  // What the pick holds is what the board selects: its cards are selected, and are let go of when the pick ends.
   useEffect(() => {
-    if (picked.size === 0) return;
     const cards = board.cards.filter((card) => picked.has(card.itemId));
-    if (cards.length === 0) return;
     const ids = new Set(cards.map((card) => card.id));
-    setNodes((was) => was.map((node) => (node.selected === ids.has(node.id) ? node : { ...node, selected: ids.has(node.id) })));
+    // Selected on the board already, as a pick made by selecting them is: the person is looking at them, so nothing moves.
+    const selectedHere = cards.length > 0 && cards.every((card) => nodesNow.current.find((node) => node.id === card.id)?.selected);
+    setNodes((was) => was.map((node) => (node.type !== 'card' || node.selected === ids.has(node.id) ? node : { ...node, selected: ids.has(node.id) })));
+    if (cards.length === 0 || selectedHere) return;
     // Brought into view only where it is off screen.
     const last = flow.getInternalNode(cards[cards.length - 1]!.id);
     const area = wrapper.current?.getBoundingClientRect();
@@ -692,6 +707,22 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       });
     } else void flow.fitView({ padding: 0.1, maxZoom: 1 });
   }, [initialised, nodes, readOnly, flow]);
+  // Once the board is drawn on opening, keyboard focus on the last picked Item's card: not on later picks in the column,
+  // which would take the focus from the row just clicked. A phone's board is only looked at.
+  const focusedOnOpening = useRef(false);
+  const stopFocusing = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopFocusing.current?.(), []);
+  useEffect(() => {
+    // Once per opening: the board is measured again whenever a node is added, which must not take focus back.
+    if (readOnly || !initialised || focusedOnOpening.current) return;
+    focusedOnOpening.current = true;
+    stopFocusing.current = focusWhenDrawn(() => {
+      const id = lastPickedItem(selectionNow(scope));
+      const cards = new Set(board.cards.filter((card) => card.itemId === id).map((card) => card.id));
+      return firstDrawnOf([...(wrapper.current?.querySelectorAll<HTMLElement>('.react-flow__node-card') ?? [])].filter((node) => cards.has(node.dataset.id ?? '')));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialised]);
   const fitAll = useCallback(() => void flow.fitView({ duration: 400, padding: 0.1, maxZoom: 1.5 }), [flow]);
   const zoomTo = useCallback((nodeId: string) => void flow.fitView({ nodes: [{ id: nodeId }], duration: 500, padding: 0.12 }), [flow]);
   const flash = useCallback(
@@ -1434,8 +1465,10 @@ const NOTHING = () => {};
  * opened board draws them, and nothing on it answers the pointer, so scrolling
  * over it scrolls the Dashboard and a click or double-click is the Panel's.
  */
-function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: string }) {
+function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: string; panelId: string; dashboardId: string }) {
   const { data } = useSnapshot(workspaceId);
+  // The card of every Item picked on the Dashboard is filled, as its row is.
+  const { picked } = useSelection(dashboardScope(dashboardId));
   const flow = useReactFlow<FlowNode, LinkEdge>();
   const initialised = useNodesInitialized();
   const area = useRef<HTMLDivElement>(null);
@@ -1473,11 +1506,12 @@ function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: 
           position: { x: card.x, y: card.y },
           ...(card.boxId ? { parentId: card.boxId } : {}),
           hidden: hiddenByCollapse(board.boxes, card.boxId),
+          selected: picked.has(card.itemId),
           data: { itemId: card.itemId },
         }),
       );
     return [...boxes, ...cards];
-  }, [board, items]);
+  }, [board, items, picked]);
   const edges = useMemo(
     () => linksDrawn(data?.whiteboards?.links ?? [], kinds, board, items, () => []).map((drawn) => linkEdgeOf(drawn, { hovered: false, showLabels: false })),
     [data?.whiteboards?.links, kinds, board, items],
@@ -1561,7 +1595,7 @@ function PictureInner({ workspaceId, panelId }: { workspaceId: string; panelId: 
   );
 }
 
-export function BoardPicture(props: { workspaceId: string; panelId: string }) {
+export function BoardPicture(props: { workspaceId: string; panelId: string; dashboardId: string }) {
   return (
     <ReactFlowProvider>
       <PictureInner {...props} />

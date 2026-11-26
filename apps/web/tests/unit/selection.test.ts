@@ -11,6 +11,7 @@ import {
   afterPruning,
   afterUpdating,
   dashboardScope,
+  endsWhenViewsHaveSettled,
   inboxScope,
   NOTHING_HELD,
   NOTHING_PICKED,
@@ -241,6 +242,17 @@ describe('Selection', () => {
       expect(afterEnding(held, TODAY)).toBe(NOTHING_HELD);
       expect(afterEnding(held, HOME)).toBe(held);
       expect(afterEnding(held)).toBe(NOTHING_HELD);
+    });
+  });
+
+  describe('a Dashboard’s pick ends only when no view of that Dashboard is on screen', () => {
+    it.each([
+      { situation: 'the Panels leave and the opened whiteboard of the same Dashboard arrives, or the other way round', holding: 1, carried: false, ends: false },
+      { situation: 'the Panels leave for another Dashboard or another Workspace, which hold their own scopes', holding: 0, carried: false, ends: true },
+      { situation: 'the Panels leave for another Dashboard with their own drag carrying the pick', holding: 0, carried: true, ends: false },
+      { situation: 'the opened whiteboard closes back to its Dashboard after it was deleted in another tab', holding: 1, carried: false, ends: false },
+    ])('with $situation, ends: $ends', ({ holding, carried, ends }) => {
+      expect(endsWhenViewsHaveSettled(holding, carried)).toBe(ends);
     });
   });
 

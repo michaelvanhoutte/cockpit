@@ -25,10 +25,11 @@ import { saysHowItIsSorted } from '../sorting';
 import { ItemList } from './ItemList';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { dashboardScope, pickAll } from '../selection';
+import { focusLastPicked } from '../focusLastPicked';
 import { useOpenCaptureOn } from '../captureOpener';
 import { SurfaceMenu, SurfaceMenuButton, menuButtonClassName, opensOnKey, opensOnActivate } from './Menu';
 import { setLaterShown } from '../laterItems';
-import { useRoomForTheInbox } from '../roomForTheInbox';
+import { opensOnOnePress } from '../whiteboard/pictureOpens';
 import {
   NOTHING_CHOSEN_TO_SHOW,
   NOTHING_FILED_HERE,
@@ -257,14 +258,26 @@ export function PanelCard({
   /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
   const board = panelIsBoard(panel);
   const switchesView = holdsRows && onView !== undefined;
+  // Switched between list and board by a press in this tab, keyboard focus moves from the switch to the last picked Item
+  // in this Panel, where the Panel draws it. Not on the stored view changing, which another tab or device can do while
+  // someone is typing here.
+  const stopFocusing = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopFocusing.current?.(), []);
+  const switchTo = (view: PanelView) => {
+    onView?.(view);
+    stopFocusing.current?.();
+    const cell = document.querySelector(`[data-panel-cell="${panel.id}"]`);
+    if (!cell) return;
+    stopFocusing.current = focusLastPicked(dashboardScope(panel.dashboardId), cell, (row) => (row.closest('[data-board]') !== null) === (view === 'board'));
+  };
   /**
    * A whiteboard is drawn as a still picture and opened to draw, at its own
    * address (issue 1917): **Open** on its header or in its menu, a double-click
-   * on the picture at a desk, or a tap on it on a phone, where it opens to look at.
+   * on the picture from a mouse, or a tap on it from a finger, on a phone opening
+   * it to look at.
    */
   const whiteboard = panelIsAWhiteboard(panel);
   const navigate = useNavigate();
-  const atADesk = useRoomForTheInbox();
   const open = whiteboard
     ? () =>
         void navigate({
@@ -380,7 +393,7 @@ export function PanelCard({
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
-              ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => onView(board ? 'list' : 'board') }]
+              ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => switchTo(board ? 'list' : 'board') }]
               : []),
             // The category headings by another door, for a keyboard and where the header has no room for the switch (issue 2017).
             ...(canSwitchCategories
@@ -724,7 +737,7 @@ export function PanelCard({
                         }}
                         onClick={(event) => {
                           event.stopPropagation();
-                          if (board !== (view === 'board')) onView(view);
+                          if (board !== (view === 'board')) switchTo(view);
                         }}
                         className={`px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
                           board === (view === 'board') ? 'bg-accent text-on-accent' : 'text-ink-soft hover:bg-row-hover'
@@ -810,17 +823,19 @@ export function PanelCard({
       >
         {open ? (
           // The picture answers no pointer of its own, so a wheel over it scrolls the Dashboard and the gesture that
-          // opens it is the well's: a double-click at a desk, a tap on a phone.
+          // opens it is the well's: a double-click from a mouse at any width, a tap from a finger.
           <div
             data-whiteboard-picture={panel.id}
-            title={atADesk ? 'Double-click to open' : undefined}
-            onDoubleClick={atADesk ? open : undefined}
-            onClick={atADesk ? undefined : open}
-            className="relative min-h-[240px] flex-1 cursor-pointer"
+            title="Double-click to open"
+            onDoubleClick={open}
+            onClick={(event) => {
+              if (opensOnOnePress((event.nativeEvent as PointerEvent).pointerType)) open();
+            }}
+            className="relative min-h-[240px] flex-1 cursor-pointer select-none"
           >
             <WhateverTheQuestionDoes>
               <Suspense fallback={null}>
-                <BoardPicture workspaceId={workspaceId} panelId={panel.id} />
+                <BoardPicture workspaceId={workspaceId} panelId={panel.id} dashboardId={panel.dashboardId} />
               </Suspense>
             </WhateverTheQuestionDoes>
           </div>

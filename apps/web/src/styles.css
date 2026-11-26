@@ -467,6 +467,10 @@ html[data-app-dark] .milled {
 @utility row-picked-hover {
   background-color: color-mix(in srgb, var(--color-accent) 36%, transparent);
 }
+/* The same fill on a whiteboard card of a picked Item, laid over the card's own field so the card stays opaque over the board. */
+@utility card-picked {
+  background-color: color-mix(in srgb, var(--color-accent) 30%, var(--color-field));
+}
 
 /*
  * The Panel the Panel list has just jumped to (`PanelBoard`): outlined in the
