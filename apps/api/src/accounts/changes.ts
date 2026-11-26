@@ -30,13 +30,17 @@ import {
   GUEST_DEMO,
   GUEST_DEMO_CONNECTIONS,
   GUEST_DEMO_PLACEHOLDER_CREDENTIAL,
+  isAlsoOn,
   isFilter,
   isWhiteboard,
   itemsFiledOn,
+  titlesAlsoOn,
+  type SeedAlsoOn,
   type SeedChildItem,
   type SeedDashboard,
   type SeedInboxItem,
   type SeedItem,
+  type SeedPanel,
   type SeedWhiteboardPanel,
   type SeedWorkspace,
 } from './guest-seed-data.js';
@@ -7205,7 +7209,10 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
             wrong(`"${dashboard.name}" has two panels called "${panel.name}"`);
           }
           panelNames.add(folded);
-          if (!isFilter(panel) && !isWhiteboard(panel)) checkTheStages(panel, wrong);
+          if (!isFilter(panel) && !isWhiteboard(panel)) {
+            checkTheStages(panel, wrong);
+            checkTheSecondFilings(panel, workspace, demo, wrong);
+          }
           if (isWhiteboard(panel)) checkTheWhiteboard(panel, workspace, demo, linked, wrong);
           // A Filter takes no stages ("One flow per Item: a child keeps a stage…", issue 1991); its type has none, so
           // this too is a cast the rows would drop.
@@ -7285,7 +7292,7 @@ function checkTheItem(item: SeedItem | SeedChildItem, wrong: Wrong): void {
 }
 
 /** A Panel's stages, and every started Item that names one: a name its Panel does not have is a typo here, not a stage nobody can see. */
-function checkTheStages(panel: { name: string; items: readonly SeedItem[]; stages?: readonly string[] }, wrong: Wrong): void {
+function checkTheStages(panel: { name: string; items: readonly (SeedItem | SeedAlsoOn)[]; stages?: readonly string[] }, wrong: Wrong): void {
   const stages = panel.stages ?? [];
   const folded = stages.map((name) => foldName(name));
   if (panel.stages !== undefined && (stages.length === 0 || stages.length > STAGES_AT_MOST)) {
@@ -7295,11 +7302,44 @@ function checkTheStages(panel: { name: string; items: readonly SeedItem[]; stage
     wrong(`the stages of "${panel.name}" are not each a name the app reads (one line, trimmed, up to 40 characters), and different from the others`);
   }
   for (const item of panel.items) {
-    if (item.stage === undefined) continue;
+    if (isAlsoOn(item) || item.stage === undefined) continue;
     if (item.started === undefined) wrong(`"${item.title}" is in the stage "${item.stage}" and is not started`);
     if (!stages.includes(item.stage)) {
       wrong(`"${item.title}" is in the stage "${item.stage}", which "${panel.name}" does not have`);
     }
+  }
+}
+
+/**
+ * The rows of a Panel that show an Item written on another Panel: each names
+ * exactly one Item of this Workspace filed on a Panel (not one inside another
+ * Item, not one of the other Workspace, not a title two Items share), not one
+ * already on this Panel, and is named once here. Only a Panel without stages
+ * shows one, since an Item follows one stage list at most ("One flow per Item",
+ * issue 1989). The Item is written before the second filing, whatever the order
+ * of the Panels.
+ */
+function checkTheSecondFilings(panel: SeedPanel, workspace: SeedWorkspace, demo: readonly SeedWorkspace[], wrong: Wrong): void {
+  const named = new Set<string>();
+  const written = itemsOnAPanel(workspace);
+  const onThis = new Set(itemsFiledOn(panel).map((item) => item.title));
+  for (const title of titlesAlsoOn(panel)) {
+    const held = written.filter((item) => item.title === title).length;
+    const topLevel = workspace.dashboards
+      .flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels.flatMap(itemsFiledOn)))
+      .filter((item) => item.title === title).length;
+    if (held === 0 && demo.some((other) => other !== workspace && itemsOnAPanel(other).some((item) => item.title === title))) {
+      wrong(`"${panel.name}" shows "${title}", an Item of another Workspace, and not of "${workspace.name}"`);
+    }
+    if (held === 0) wrong(`"${panel.name}" shows "${title}", which names no Item written on a Panel of "${workspace.name}"`);
+    if (held > 1) wrong(`"${panel.name}" shows "${title}", a title two Items of "${workspace.name}" share`);
+    if (topLevel === 0) wrong(`"${panel.name}" shows "${title}", which is inside another Item and filed on no Panel`);
+    if (onThis.has(title)) wrong(`"${panel.name}" shows "${title}" and also writes it`);
+    if (named.has(title)) wrong(`"${panel.name}" shows "${title}" twice`);
+    named.add(title);
+  }
+  if (named.size > 0 && 'stages' in panel && panel.stages !== undefined) {
+    wrong(`"${panel.name}" has stages, and shows an Item written on another Panel; only a Panel without stages can`);
   }
 }
 
@@ -7511,6 +7551,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
   /** Every Item a whiteboard card or link can name - one on a Panel, or inside one - by its Workspace and title. */
   const itemIds = new Map<string, string>();
   const idOf = (workspaceId: string, title: string) => itemIds.get(`${workspaceId}\u0000${title}`)!;
+  /** When each Item of `itemIds` was made, for the second filing of one. */
+  const madeAtOf = new Map<string, string>();
 
   demo.forEach((workspace, index) => {
     const workspaceId = `guest-ws-${demoSlug(workspace.name)}`;
@@ -7518,6 +7560,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
     const panelIds = new Map<string, string>();
     /** The whiteboards of this Workspace, written once every Item they name is. */
     const whiteboards: { panelId: string; panel: SeedWhiteboardPanel }[] = [];
+    /** The rows that show an Item written on another Panel, filed once every Item of this Workspace is written. */
+    const secondFilings: { panelId: string; title: string; position: number }[] = [];
     statements.push({
       sql: `INSERT INTO workspaces (id, tenant_id, name, folded_name, color, position, created_at)
               SELECT ?, ?, ?, ?, ?, ?, ?
@@ -7728,27 +7772,13 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
 
           if (isFilter(panel) || isWhiteboard(panel)) return;
           panel.items.forEach((item, filedAt) => {
+            if (isAlsoOn(item)) {
+              secondFilings.push({ panelId, title: item.also, position: filedAt });
+              return;
+            }
             const { itemId, madeAt } = writeItem(item, workspaceId, dashboard, undefined, { panelId, stages });
-            statements.push({
-              sql: `INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at)
-                      SELECT ?, ?, ?, ?, ?
-                      WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
-                        AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
-                        AND NOT EXISTS (SELECT 1 FROM panel_items WHERE panel_id = ? AND item_id = ?)`,
-              params: [
-                accountId,
-                panelId,
-                itemId,
-                filedAt,
-                madeAt,
-                panelId,
-                accountId,
-                itemId,
-                accountId,
-                panelId,
-                itemId,
-              ],
-            });
+            madeAtOf.set(itemId, madeAt);
+            fileOn(panelId, itemId, filedAt, madeAt);
             // The Items inside it, in order, each written like any other and
             // filed on no Panel: what holds them is this row.
             (item.inside ?? []).forEach((child, position) => {
@@ -7769,6 +7799,12 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
       });
     }
 
+    // After every Dashboard, so an Item is written before a row on another Panel shows it.
+    for (const { panelId, title, position } of secondFilings) {
+      const itemId = idOf(workspaceId, title);
+      fileOn(panelId, itemId, position, madeAtOf.get(itemId)!);
+    }
+
     writeTheWhiteboards(workspaceId, whiteboards);
 
     // After every Dashboard, because a suggestion is a foreign key to a Panel
@@ -7782,6 +7818,18 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
   });
 
   return { statements: statements.map(replayTolerant), files };
+
+  /** One Item's row on a Panel, guarded on both existing and on not being there yet. */
+  function fileOn(panelId: string, itemId: string, position: number, createdAt: string): void {
+    statements.push({
+      sql: `INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at)
+              SELECT ?, ?, ?, ?, ?
+              WHERE EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
+                AND EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
+                AND NOT EXISTS (SELECT 1 FROM panel_items WHERE panel_id = ? AND item_id = ?)`,
+      params: [accountId, panelId, itemId, position, createdAt, panelId, accountId, itemId, accountId, panelId, itemId],
+    });
+  }
 
   /**
    * The boxes, cards and links of a Workspace's whiteboards, after every Item

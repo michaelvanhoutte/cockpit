@@ -11,8 +11,10 @@ import {
 import {
   GUEST_DEMO,
   isFilter,
+  isAlsoOn,
   isWhiteboard,
   itemsFiledOn,
+  rowsOn,
   type SeedInboxItem,
   type SeedItem,
   type SeedPanel,
@@ -213,7 +215,8 @@ describe('Accounts', () => {
       );
 
       expect(Math.min(...sizes)).toBeLessThanOrEqual(2);
-      expect(new Set(sizes).size).toBeGreaterThanOrEqual(4);
+      // 2 to 4 rows each since the landing's workstreams were filled out (issue 2024), so three lengths is as uneven as the cap of 4 leaves room for.
+      expect(new Set(sizes).size).toBeGreaterThanOrEqual(3);
     });
   });
 
@@ -253,7 +256,7 @@ describe('Accounts', () => {
         for (const panel of panelsOf(workspace)) {
           const shown = isFilter(panel)
             ? everyItem.filter((item) => mightShow(panel.filter, item)).length
-            : itemsFiledOn(panel).length;
+            : rowsOn(panel).length;
           expect(shown, `${workspace.name} / ${panel.name}`).toBeLessThanOrEqual(MOST_ITEMS);
         }
       }
@@ -301,7 +304,7 @@ describe('Accounts', () => {
       for (const workspace of GUEST_DEMO) {
         expect(inboxShownIn(workspace).length, `${workspace.name}'s Inbox`).toBeLessThanOrEqual(3);
         for (const panel of panelsOf(workspace)) {
-          expect(itemsFiledOn(panel).length, `${workspace.name} / ${panel.name}`).toBeLessThanOrEqual(4);
+          expect(rowsOn(panel).length, `${workspace.name} / ${panel.name}`).toBeLessThanOrEqual(4);
         }
       }
     });
@@ -318,11 +321,30 @@ describe('Accounts', () => {
       }
     });
 
-    it('lands on Halcyon Health’s Platform migration: the storyline across the top, the priorities as a board under it, then the workstreams, about 12 Items in all', () => {
+    it('lands on Halcyon Health’s Platform migration: the storyline across the top, the priorities as a board under it, then the workstreams two to a row, 10 to 14 Items in all', () => {
       const landing = GUEST_DEMO[0]!.dashboards[0]!;
       const [storyline, priorities, ...workstreams] = landing.rows;
 
       expect(landing.name).toBe('Platform migration');
+      expect(landing.rows.map((row) => row.panels.map((panel) => panel.name))).toEqual([
+        ['Cutover storyline'],
+        ["This week's priorities"],
+        ['Infrastructure & cloud', 'Data migration'],
+        ['API & service cutover', 'Rollout & communications'],
+      ]);
+      const rowsOf = (name: string) =>
+        rowsOn(workstreams.flatMap((row) => row.panels).find((panel) => panel.name === name)!).map((row) => (isAlsoOn(row) ? row.also : row.title));
+      expect(rowsOf('Data migration')).toEqual([
+        'Map the legacy patient identifiers onto the new schema',
+        'Sign-off from the data protection officer on the mapping',
+        "Dry-run the bulk export against last month's snapshot",
+        'Row counts differ by 412 between the two systems',
+      ]);
+      expect(rowsOf('API & service cutover')).toEqual([
+        'Feature flag for routing traffic to the new service',
+        'Contract tests against the new booking API',
+        'Rollback plan for the first cutover window',
+      ]);
       expect(storyline!.panels.map((panel) => panel.name)).toEqual(['Cutover storyline']);
       const whiteboard = storyline!.panels[0] as SeedWhiteboardPanel;
       expect(isWhiteboard(whiteboard)).toBe(true);
@@ -334,6 +356,20 @@ describe('Accounts', () => {
       const held = landing.rows.flatMap((row) => row.panels.flatMap((panel) => itemsFiledOn(panel).flatMap((item) => [item, ...(item.inside ?? [])])));
       expect(held.length).toBeGreaterThanOrEqual(10);
       expect(held.length).toBeLessThanOrEqual(14);
+    });
+
+    it('files every Item of the landing’s storyline or priorities board on one of its workstream Panels', () => {
+      const landing = GUEST_DEMO[0]!.dashboards[0]!;
+      const [storyline, priorities, ...workstreams] = landing.rows;
+      const onAWorkstream = new Set(
+        workstreams.flatMap((row) => row.panels.flatMap((panel) => rowsOn(panel).map((one) => (isAlsoOn(one) ? one.also : one.title)))),
+      );
+      const storylineCards = (storyline!.panels[0] as SeedWhiteboardPanel).whiteboard.cards.map((card) => card.item);
+      const priorityItems = itemsFiledOn(priorities!.panels[0]!).map((item) => item.title);
+
+      expect(storylineCards).toHaveLength(10);
+      expect(priorityItems).toHaveLength(4);
+      for (const title of [...storylineCards, ...priorityItems]) expect(onAWorkstream, title).toContain(title);
     });
 
     it('shows on every Dashboard other than the landing something the landing does not', () => {
@@ -634,15 +670,16 @@ describe('Accounts', () => {
       expect(() => checkedGuestDemo(GUEST_DEMO)).not.toThrow();
     });
 
-    it('files every Item it writes on one Panel, so none can follow two stage lists', () => {
-      // "One flow per Item: existing children hold stages…" (issue 1996): each Panel lists Items of its own, so the seed has no way to put one Item on two
-      // boards; this holds the statements to it rather than the shape.
-      const filed = guestSeed()
-        .filter((one) => one.sql.includes('INSERT INTO panel_items '))
-        .map((one) => one.params![2]);
+    it('files an Item at most once on a Panel and on at most one Panel with stages, so none can follow two stage lists', () => {
+      // "One flow per Item: existing children hold stages…" (issue 1996): an Item can be shown on a second Panel, but only on one with no stages.
+      const statements = guestSeed();
+      const staged = new Set(statements.filter((one) => one.sql.includes('SET stage_list_id')).map((one) => one.params![1]));
+      const filings = statements.filter((one) => one.sql.includes('INSERT INTO panel_items ')).map((one) => ({ panel: one.params![1], item: one.params![2] }));
 
-      expect(filed.length).toBeGreaterThan(0);
-      expect(new Set(filed).size).toBe(filed.length);
+      expect(filings.length).toBeGreaterThan(0);
+      expect(new Set(filings.map((one) => `${String(one.panel)}/${String(one.item)}`)).size).toBe(filings.length);
+      const onStaged = filings.filter((one) => staged.has(one.panel)).map((one) => one.item);
+      expect(new Set(onStaged).size).toBe(onStaged.length);
     });
 
     it('stores every Filter of the demonstration as rows', () => {
@@ -684,6 +721,8 @@ describe('Accounts', () => {
     const panelsOfStudio = (demo: Demo) => panelsOf(studio(demo) as SeedWorkspace) as Mutable<SeedPanel>[];
     const board = (demo: Demo) => (panelsOfStudio(demo).find((one) => isWhiteboard(one as SeedPanel))! as Mutable<SeedWhiteboardPanel>).whiteboard;
     const itemsOfStudio = (demo: Demo) => panelsOfStudio(demo).flatMap((one) => itemsFiledOn(one as SeedPanel)) as Mutable<SeedItem>[];
+    /** A Panel of items of the Studio, whose rows a case can add to. */
+    const rowsOfPanel = (demo: Demo, name: string) => (panelsOfStudio(demo).find((one) => one.name === name) as unknown as { items: unknown[] }).items;
     const build = (edit: Edit): SeedWorkspace[] => {
       const demo = structuredClone(CAPABILITIES) as unknown as Demo;
       edit(demo);
@@ -918,6 +957,44 @@ describe('Accounts', () => {
         says: 'has no card for "Write the brief"',
       },
       {
+        why: 'a second filing names an Item that is written nowhere',
+        edit: (demo) => rowsOfPanel(demo, 'Build').push({ also: 'Nothing like it' }),
+        says: '"Build" shows "Nothing like it", which names no Item written on a Panel of "Studio"',
+      },
+      {
+        why: 'a second filing names an Item of the other Workspace only',
+        edit: (demo) => rowsOfPanel(demo, 'Build').push({ also: 'Somebody else’s Item' }),
+        says: '"Build" shows "Somebody else’s Item", an Item of another Workspace',
+      },
+      {
+        why: 'a second filing names an Item inside another Item',
+        edit: (demo) => rowsOfPanel(demo, 'Build').push({ also: 'Book the venue' }),
+        says: '"Build" shows "Book the venue", which is inside another Item',
+      },
+      {
+        why: 'one title is written as two separate Items in one Workspace, so a second filing could not say which',
+        edit: (demo) => {
+          rowsOfPanel(demo, 'Build').push({ title: 'Write the brief' });
+          rowsOfPanel(demo, 'Tasks').push({ also: 'Write the brief' });
+        },
+        says: 'a title two Items of "Studio" share',
+      },
+      {
+        why: 'a second filing names an Item already written on the same Panel',
+        edit: (demo) => rowsOfPanel(demo, 'Build').push({ also: 'Check the copy' }),
+        says: '"Build" shows "Check the copy" and also writes it',
+      },
+      {
+        why: 'a Panel shows one Item twice',
+        edit: (demo) => rowsOfPanel(demo, 'Build').push({ also: 'Write the brief' }, { also: 'Write the brief' }),
+        says: '"Build" shows "Write the brief" twice',
+      },
+      {
+        why: 'a Panel with stages shows an Item written on another Panel, which would put it on a second stage list or in Unsupported',
+        edit: (demo) => rowsOfPanel(demo, 'Build').push({ also: 'Collect the parcel' }),
+        says: '"Build" has stages, and shows an Item written on another Panel',
+      },
+      {
         why: 'a section has no heading',
         edit: (demo) => {
           Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Write the brief')!, { sections: [{ heading: ' ', body: 'x' }] });
@@ -933,6 +1010,21 @@ describe('Accounts', () => {
       },
     ])('refuses a dataset where $why', ({ edit, says }) => {
       expect(() => checkedGuestDemo(build(edit))).toThrow(says);
+    });
+
+    it('writes a second filing as one more row on its Panel and no second Item, even where the Item sits on a later Panel', () => {
+      const before = guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, CAPABILITIES).statements;
+      const demo = build((one) => rowsOfPanel(one, 'Tasks').splice(1, 0, { also: 'Wire the form' }));
+      const after = guestDemoPlan(GUEST_ACCOUNT_NAME, CAPABILITIES_DAY, demo).statements;
+
+      expect(itemsWritten(after)).toHaveLength(itemsWritten(before).length);
+      const wired = itemsWritten(after).find((one) => one.title === 'Wire the form')!;
+      const filedOn = after.filter((one) => one.sql.includes('INSERT INTO panel_items ') && one.params![2] === wired.id);
+      expect(filedOn.map((one) => one.params![3]).sort()).toEqual([0, 1]);
+      expect(new Set(filedOn.map((one) => one.params![1])).size).toBe(2);
+      expect(after.filter((one) => one.sql.includes('INSERT INTO panel_items '))).toHaveLength(
+        before.filter((one) => one.sql.includes('INSERT INTO panel_items ')).length + 1,
+      );
     });
 
     it('is refused when the plan is made, which is before the reset opens its transaction', () => {

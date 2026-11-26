@@ -105,7 +105,7 @@ describe('Accounts', () => {
       const layout = halcyon.layouts.find((one) => one.dashboardId === migration.id);
 
       expect(layout, 'the dashboard was seeded with no arrangement at all').toBeDefined();
-      expect(layout!.rows).toHaveLength(3);
+      expect(layout!.rows).toHaveLength(4);
       expect(
         layout!.rows.map((row) =>
           row.cells.map((cell) => halcyon.panels.find((panel) => panel.id === cell.panelId)?.name),
@@ -113,8 +113,37 @@ describe('Accounts', () => {
       ).toEqual([
         ['Cutover storyline'],
         ["This week's priorities"],
-        ['Infrastructure & cloud', 'Data migration', 'API & service cutover', 'Rollout & communications'],
+        ['Infrastructure & cloud', 'Data migration'],
+        ['API & service cutover', 'Rollout & communications'],
       ]);
+    });
+
+    /**
+     * An Item the data lists on a second Panel is one Item filed twice: only the
+     * written rows show that no second Item was made. A reset run twice is not
+     * asked here, since the unit test of the statements holds each filing to
+     * one guarded insert and the ledger never applies the seed twice.
+     */
+    it.each([
+      { title: 'Map the legacy patient identifiers onto the new schema', workstream: 'Data migration', stage: 'Building', run: undefined },
+      { title: 'Rollback plan for the first cutover window', workstream: 'API & service cutover', stage: 'In review', run: 'needs_you' },
+    ])('files "$title" once, on the priorities board in $stage and on $workstream, with its card on the storyline', async ({ title, workstream, stage, run }) => {
+      const cookie = await continueAsGuest();
+      const halcyon = await snapshotOf(cookie, named(await workspacesOf(cookie), 'Halcyon Health').id);
+
+      const same = halcyon.items.filter((item) => item.title === title);
+      expect(same).toHaveLength(1);
+      const item = same[0]!;
+      const panelOf = (name: string) => halcyon.panels.find((panel) => panel.name === name)!;
+      const filedOn = halcyon.filings.filter((filing) => filing.itemId === item.id).map((filing) => filing.panelId);
+      expect(filedOn.sort()).toEqual([panelOf("This week's priorities").id, panelOf(workstream).id].sort());
+      const stages = halcyon.stageLists!.find((list) => list.id === panelOf("This week's priorities").stageListId)!.stages;
+      expect(stages.find((one) => one.id === item.stageId)?.name).toBe(stage);
+      const card = halcyon.whiteboards!.cards.find((one) => one.itemId === item.id);
+      expect(card?.panelId).toBe(panelOf('Cutover storyline').id);
+      if (run !== undefined) {
+        expect(halcyon.agentRuns.filter((one) => one.itemId === item.id).map((one) => one.stage)).toEqual([run]);
+      }
     });
 
     it('arranges every dashboard it seeds with one layout, and keeps no list of screen sizes', async () => {
