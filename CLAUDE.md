@@ -79,6 +79,8 @@ Two of its rules are restated here because this file is in context always and th
 
 **Write that walk down in the pull request** — what to open, what to click, what should happen. You have already driven it, and recording it saves the next person rediscovering it. Keep it to what a reader would not guess, and where a change has no product surface to drive, say that instead. **A check the issue or pull request says must be done on a real device gets its own line, `Real device: <device> - <what happened>`**, because `/build` refuses to mark the pull request ready while such a line has no result.
 
+**When you point the engineer at the running app, say in product terms what changed, then give the address, the sign-in and the clicks that show it**, since an app handed over without them reads as nothing built ("Open a captured Item's form from Capture's Captured line", pull request 1660).
+
 **Scale what you run before a push to what changed.** `node scripts/local-changes.mjs` answers for the working tree; ask it rather than judging by eye.
 
 | Change | Runs |
