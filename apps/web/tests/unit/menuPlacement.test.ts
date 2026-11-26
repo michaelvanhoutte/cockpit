@@ -5,6 +5,7 @@ import { chooseMenuPlacement } from '../../src/menuPlacement';
  * F1: where a ⋮ menu opens, from given heights ("Item menu: a ⋮ menu halfway down the screen scrolls though it would
  * fit on the screen", issue 2014). That the menu then really fits the window is measured in a browser, not here.
  */
+describe('Menus', () => {
 describe('a ⋮ menu opens where all of it fits: below, else above, else beside its button', () => {
   const desk = { long: false, onAPhone: false };
 
@@ -25,4 +26,5 @@ describe('a ⋮ menu opens where all of it fits: below, else above, else beside 
   it('keeps the below-or-above choice on a phone, where the menu fills the width and nothing is beside the button', () => {
     expect(chooseMenuPlacement({ menuHeight: 400, roomBelow: 300, roomAbove: 350, long: false, onAPhone: true })).toBe('below');
   });
+});
 });
