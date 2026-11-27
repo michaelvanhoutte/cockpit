@@ -717,7 +717,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         zoom: PHONE_ZOOM,
       });
     } else void flow.fitView({ padding: 0.1, maxZoom: 1 });
-  }, [initialised, nodes, readOnly, flow]);
+  }, [initialised, nodes, readOnly, flow, inPanel, panelId]);
   // Once the board is drawn on opening, keyboard focus on the last picked Item's card: not on later picks in the column,
   // which would take the focus from the row just clicked. A phone's board is only looked at.
   const focusedOnOpening = useRef(false);
