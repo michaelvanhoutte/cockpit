@@ -5,7 +5,7 @@ import { ADA, expect, expectNoSidewaysScroll, openDashboard, signIn, test, uniqu
 
 /**
  * F3: a whiteboard ("Brainstorming: give every Dashboard a whiteboard of its
- * own", issue 1829), a Panel drawn as a picture on its Dashboard and opened to
+ * own", issue 1829), a Panel drawn as its working board on its Dashboard and opened to
  * draw beside a column of the Dashboard's Panels ("Whiteboard Panels: the
  * whiteboard is a pane every Dashboard carries…", issue 1917, whose stored
  * rules are apps/api/tests/integration/http/whiteboard.test.ts and whose
@@ -20,7 +20,7 @@ import { ADA, expect, expectNoSidewaysScroll, openDashboard, signIn, test, uniqu
  * **What is only true in a browser** is that a row really drags onto the board,
  * that a box and a line are drawn by dragging, that a card's dot drags into a
  * link, that the pointer gestures select, toggle and open as agreed, that a
- * wheel scrolls the Dashboard over a picture and pans an opened board, that
+ * wheel scrolls the Dashboard over a Panel's board and pans an opened board, that
  * the opened board's address survives a reload and Back, and how the board
  * fits a desk and a phone.
  *
@@ -67,7 +67,7 @@ async function giveToAPanelInBulk(page: Page, panel: ArrangedPanel, count: numbe
   return ids;
 }
 
-/** The opened board; the picture on the Dashboard is never it. */
+/** The opened board; the board in its Panel on the Dashboard is never it. */
 const opened = (page: Page) => page.locator('[data-whiteboard]');
 const card = (page: Page, title: string) => opened(page).locator('.react-flow__node').filter({ has: page.locator(`[data-card="${title}"]`) });
 const isSelected = (page: Page, title: string) => card(page, title).evaluate((node) => node.classList.contains('selected'));
@@ -96,8 +96,8 @@ async function dragCardTo(page: Page, title: string, to: { x: number; y: number 
 const centre = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 
 test.describe('Whiteboard', () => {
-  test.describe('a whiteboard Panel is added and drawn as a picture, opened to draw beside the Dashboard’s Panels, and only looked at on a phone', () => {
-    test('adds Plan from + Panel and draws its picture, opens it to drag a row on, draw a box, link two cards and draw a line, pans and scrolls apart, and keeps its address; on a phone a tap opens it to look at', async ({ page, isMobile }) => {
+  test.describe('a whiteboard Panel is added and drawn as its board, opened to draw beside the Dashboard’s Panels, and only looked at on a phone', () => {
+    test('adds Plan from + Panel and draws its board, opens it to drag a row on, draw a box, link two cards and draw a line, pans and scrolls apart, and keeps its address; on a phone a tap opens it to look at', async ({ page, isMobile }) => {
       await signIn(page, ADA, isMobile);
       const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
 
@@ -140,7 +140,7 @@ test.describe('Whiteboard', () => {
       await page.getByRole('button', { name: 'Add' }).click();
       expect((await added).status()).toBe(200);
       const plan = page.getByRole('region', { name: 'Plan' });
-      await expect(plan.getByText('Nothing on this whiteboard yet.')).toBeVisible();
+      await expect(plan.getByText('Drag a row here to place it as a card. Open the board to draw a box.')).toBeVisible();
 
       await plan.getByRole('button', { name: 'Open Plan' }).click();
       await expect(page).toHaveURL(/\/whiteboard\//);
@@ -229,24 +229,21 @@ test.describe('Whiteboard', () => {
       await page.goBack();
       await expect(page).not.toHaveURL(/\/whiteboard\//);
 
-      // On the Dashboard, a picture of all of it: a wheel over it scrolls the Dashboard, and a drag on it moves nothing.
-      const picture = page.locator('[data-whiteboard-picture]');
-      await expect(picture.locator(`[data-card="${ferry}"]`)).toBeVisible();
+      // On the Dashboard, the board in its Panel: a wheel over it scrolls the Dashboard and leaves the board where it is.
+      const inPanel = page.locator('[data-whiteboard-in-panel]');
+      await expect(inPanel.locator(`[data-card="${ferry}"]`)).toBeVisible();
       await page.setViewportSize({ width: 1280, height: 560 });
-      await picture.scrollIntoViewIfNeeded();
+      await inPanel.scrollIntoViewIfNeeded();
       await page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTo(0, 0));
-      const at = centre((await picture.boundingBox())!);
+      const at = centre((await inPanel.boundingBox())!);
+      const cameraInPanel = () => inPanel.locator('.react-flow__viewport').evaluate((viewport) => (viewport as HTMLElement).style.transform);
+      const cameraBefore = await cameraInPanel();
       await page.mouse.move(at.x, Math.min(at.y, 540));
       await page.mouse.wheel(0, 200);
       await expect.poll(async () => (await scrolled(page)).dashboard).toBeGreaterThan(0);
-      const pictured = (await picture.locator(`[data-card="${ferry}"]`).boundingBox())!;
-      await page.mouse.move(pictured.x + pictured.width / 2, pictured.y + pictured.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(pictured.x + 120, pictured.y + 60, { steps: 6 });
-      await page.mouse.up();
-      expect((await picture.locator(`[data-card="${ferry}"]`).boundingBox())!.x).toBeCloseTo(pictured.x, 0);
-      // A double-click opens it.
-      await picture.dblclick();
+      expect(await cameraInPanel()).toBe(cameraBefore);
+      // A double-click on its blank space opens it.
+      await inPanel.locator('.react-flow__pane').dblclick({ position: { x: 6, y: 6 } });
       await expect(card(page, ferry)).toBeVisible();
     });
 
@@ -263,6 +260,8 @@ test.describe('Whiteboard', () => {
         );
       }
       await arrange(page, 'draw_line', { lineId: randomUUID(), panelId: plan.id, x1: 4000, y1: 2000, x2: 4400, y2: 2200, label: 'Far out' });
+      // In a window narrower than the Inbox breakpoint the Panel draws the still picture, which a desk's live board replaces.
+      await page.setViewportSize({ width: 700, height: 900 });
       await page.reload();
       await openDashboard(page, board.name, isMobile);
       const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
@@ -350,7 +349,7 @@ test.describe('Whiteboard', () => {
       expect((await renamed).status()).toBe(200);
       await expect(page.locator('[data-box="Harbour"]')).toBeVisible();
 
-      // Rows picked in the column beside the board: a pan keeps them; a card or a rectangle selects its Item as the pick; a plain click on its open space drops it.
+      // Rows picked in the column beside the board: a right-drag pan keeps them; a card or a rectangle selects its Item as the pick; a plain click on its open space drops it.
       await page.reload();
       await expect(card(page, storm)).toBeVisible();
       await row(page, crossing).click({ modifiers: ['ControlOrMeta'] });
@@ -360,9 +359,9 @@ test.describe('Whiteboard', () => {
       const from = { x: area.x + area.width - 150, y: area.y + area.height / 2 };
       const cameraBefore = (await scrolled(page)).camera;
       await page.mouse.move(from.x, from.y);
-      await page.mouse.down();
+      await page.mouse.down({ button: 'right' });
       await page.mouse.move(from.x - 60, from.y + 40, { steps: 10 });
-      await page.mouse.up();
+      await page.mouse.up({ button: 'right' });
       // The camera moved, and any click the browser fires after the drag did not drop the rows.
       await expect.poll(async () => (await scrolled(page)).camera).not.toBe(cameraBefore);
       await expect(page.getByText('2 selected')).toBeVisible();
