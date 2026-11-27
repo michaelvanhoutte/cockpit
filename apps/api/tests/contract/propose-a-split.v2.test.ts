@@ -107,11 +107,12 @@ describe('Triage', () => {
       ]);
 
       expect(cards.length).toBeGreaterThanOrEqual(2);
-      const carried = 'pay the rent before friday book the ferry to texel for the 07:45 boat';
+      const carried = new Set('pay the rent before friday book the ferry to texel for the 07:45 boat'.split(' '));
       for (const card of cards) {
         const words = card.title.toLowerCase().match(/[a-z0-9:]+/g) ?? [];
         // A title may drop a word or use a close form, never bring in a topic of its own: most of its words are the blocks'.
-        const own = words.filter((word) => carried.includes(word.replace(/s$/, '')));
+        const own = words.filter((word) => carried.has(word) || carried.has(word.replace(/s$/, '')));
+        expect(words.length).toBeGreaterThan(0);
         expect(own.length / words.length).toBeGreaterThanOrEqual(0.6);
       }
     });

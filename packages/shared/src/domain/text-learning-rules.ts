@@ -25,7 +25,7 @@ export const GUIDANCE_NO_INVENTION = 'You may not add anything the note does not
  * parent's story and Split's card titles.
  */
 export const GUIDANCE_FAITHFUL_TEXT =
-  'Keep the meaning of what was written. Add no fact, step, date or item that is not in it. Tidy it - spelling, joining sentences, removing a repeated sentence - only where the meaning plainly stays the same, and leave a phrase whose meaning is unclear exactly as it was typed, word for word, rather than guess what it means.';
+  'Keep the meaning of what was written. Add no fact, step or date that is not in it, and no topic the words do not carry. Tidy it - spelling, joining sentences, removing a repeated sentence - only where the meaning plainly stays the same, and leave a phrase whose meaning is unclear exactly as it was typed, word for word, rather than guess what it means.';
 export const GUIDANCE_NO_HEDGE =
   "Where the note refers to something it never states - a document, a person, a decision, a deadline - leave it exactly as the note left it: do not choose one, and do not say that the note never says which.";
 export const GUIDANCE_NO_TALKING_ABOUT_THE_NOTE = 'Neither text talks about the note.';
