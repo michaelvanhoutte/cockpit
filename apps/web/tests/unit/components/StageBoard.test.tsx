@@ -1208,7 +1208,9 @@ describe('Panels', () => {
         hold(column('Interview'), 'katrol', { ctrlKey: true });
 
         await waitFor(() => expect(label()).toHaveTextContent("Can't add"));
-        expect(label()!.className).toContain('bg-accent');
+        // Greyed: letting go does nothing, so it must not look like an action.
+        expect(label()).toHaveAttribute('data-refused');
+        expect(label()!.className).not.toContain('bg-accent');
       });
 
       it.each([
