@@ -1,4 +1,5 @@
 import '@xyflow/react/dist/style.css';
+import './board.css';
 import {
   Background,
   BackgroundVariant,
@@ -29,6 +30,9 @@ import { DeleteQuestion } from '../components/DeleteQuestion';
 import { useAddingAsChild } from '../components/useAddingAsChild';
 import { ItemList } from '../components/ItemList';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
+import { browserStore } from '../lastVisited';
+import { forgetBoardView, readBoardView, writeBoardView } from '../boardView';
+import { FIT_BOARD_IN_PANEL } from './pictureOpens';
 import { useOpenItem } from '../itemForm';
 import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTheAir';
 import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
@@ -50,14 +54,17 @@ import './boardDrawn';
  * cards placed from its Dashboard's Panels and boxes drawn on it, each its own
  * row in the Workspace's read, drawn with `@xyflow/react` in a chunk of its
  * own. It starts empty and is never an Item. Every change is a command drawn
- * the moment it is made (`boardDrawn.ts`). On the Dashboard it is drawn as a
- * still picture (`BoardPicture`, below).
+ * the moment it is made (`boardDrawn.ts`). On the Dashboard it is drawn as the
+ * working board in its Panel at a desk (`inPanel`) and as a still picture
+ * (`BoardPicture`, below) elsewhere.
  *
- * Gestures: a click selects, Shift-, Ctrl- or Cmd-click toggles and Shift-drag
- * draws a selection rectangle; a double-click on the same card with no key held
- * opens its Item. A left-drag on empty space, Space-drag, a middle-drag or a
- * trackpad scroll pans; Ctrl/Cmd+scroll zooms. On a phone the board is to look
- * at: it opens at a readable zoom and a tap opens the Item.
+ * Gestures: a click selects, Shift-, Ctrl- or Cmd-click toggles and a left-drag
+ * on empty space (or Shift-drag) draws a selection rectangle; a double-click on
+ * the same card with no key held opens its Item. A right-drag, a middle-drag or
+ * a Space-drag pans, and so does a trackpad scroll on the opened board;
+ * Ctrl/Cmd+scroll zooms. In its Panel the plain wheel scrolls the Dashboard. On a
+ * phone the board is to look at: it opens at a readable zoom and a tap opens the
+ * Item.
  *
  * "Brainstorming: cards on the whiteboard can't be nested, combined or moved
  * between boxes" (issue 1830): **a card dropped on a card** - a row from the
@@ -519,9 +526,11 @@ interface BoardProps {
   readOnly: boolean;
   /** Where the tools are drawn, in the bar above the opened board; on the board itself where absent. */
   toolsIn?: HTMLElement | null;
+  /** Drawn inside its whiteboard Panel on the Dashboard: no drawing tools, the plain wheel scrolls the Dashboard and Ctrl+wheel zooms. */
+  inPanel?: boolean;
 }
 
-function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = null }: BoardProps) {
+function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = null, inPanel = false }: BoardProps) {
   const { data } = useSnapshot(workspaceId);
   const openItem = useOpenItem();
   const send = useSendCommand();
@@ -698,7 +707,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   useEffect(() => {
     if (!initialised || cameraPlaced.current || nodes.length === 0) return;
     cameraPlaced.current = true;
-    if (readOnly) {
+    const kept = inPanel ? readBoardView(browserStore(), panelId) : null;
+    if (kept) void flow.setViewport(kept);
+    else if (readOnly) {
       const tops = nodes.filter((node) => !node.parentId);
       void flow.setViewport({
         x: 16 - Math.min(...tops.map((node) => node.position.x)) * PHONE_ZOOM,
@@ -706,7 +717,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         zoom: PHONE_ZOOM,
       });
     } else void flow.fitView({ padding: 0.1, maxZoom: 1 });
-  }, [initialised, nodes, readOnly, flow]);
+  }, [initialised, nodes, readOnly, flow, inPanel, panelId]);
   // Once the board is drawn on opening, keyboard focus on the last picked Item's card: not on later picks in the column,
   // which would take the focus from the row just clicked. A phone's board is only looked at.
   const focusedOnOpening = useRef(false);
@@ -714,7 +725,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   useEffect(() => () => stopFocusing.current?.(), []);
   useEffect(() => {
     // Once per opening: the board is measured again whenever a node is added, which must not take focus back.
-    if (readOnly || !initialised || focusedOnOpening.current) return;
+    if (readOnly || inPanel || !initialised || focusedOnOpening.current) return;
     focusedOnOpening.current = true;
     stopFocusing.current = focusWhenDrawn(() => {
       const id = lastPickedItem(selectionNow(scope));
@@ -724,6 +735,18 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialised]);
   const fitAll = useCallback(() => void flow.fitView({ duration: 400, padding: 0.1, maxZoom: 1.5 }), [flow]);
+  // The Panel's *Fit in window* button shows the whole board again, as on the first visit.
+  useEffect(() => {
+    if (!inPanel) return;
+    const onFit = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== panelId) return;
+      // Fitted, the board is not one that was left somewhere: it fits the whole board again on the next visit.
+      forgetBoardView(browserStore(), panelId);
+      void flow.fitView({ duration: 400, padding: 0.1, maxZoom: 1 });
+    };
+    window.addEventListener(FIT_BOARD_IN_PANEL, onFit);
+    return () => window.removeEventListener(FIT_BOARD_IN_PANEL, onFit);
+  }, [inPanel, panelId, flow]);
   const zoomTo = useCallback((nodeId: string) => void flow.fitView({ nodes: [{ id: nodeId }], duration: 500, padding: 0.12 }), [flow]);
   const flash = useCallback(
     (nodeId: string) => {
@@ -1232,8 +1255,21 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           nodesDraggable={!readOnly}
           nodesConnectable={!readOnly}
           elementsSelectable={!readOnly}
-          panOnDrag={[0, 1]}
-          panOnScroll
+          // A right-drag, a middle-drag or a Space-drag pans; a left-drag on blank space draws a selection box.
+          panOnDrag={[1, 2]}
+          selectionOnDrag={!readOnly}
+          // A card or link dragged to the board's edge moves the board a quarter as fast as React Flow's default (15).
+          autoPanSpeed={4}
+          // A board in its Panel comes back where the person left it, in this browser: a move of their own carries the
+          // event, so the first fit, a card brought into view and Fit in window (all null) are never kept.
+          onMoveEnd={(event, viewport) => {
+            if (inPanel && event) writeBoardView(browserStore(), panelId, viewport);
+          }}
+          // A right-drag pans, so the browser's own menu never opens on blank board space.
+          onPaneContextMenu={(event) => event.preventDefault()}
+          panOnScroll={!inPanel}
+          zoomOnScroll={!inPanel}
+          preventScrolling={!inPanel}
           zoomActivationKeyCode={['Meta', 'Control']}
           selectionKeyCode={readOnly ? null : 'Shift'}
           selectionMode={SelectionMode.Partial}
@@ -1288,7 +1324,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           </div>
         )}
 
-        <BoardToolbar
+        {!inPanel && <BoardToolbar
           tool={tool}
           onTool={setTool}
           kindPicker={<KindPicker kinds={kinds} kind={kind} compact={narrow && !toolsHere} onPick={setKindId} onAdd={addKind} onEdit={editKind} onDelete={deleteKind} />}
@@ -1305,7 +1341,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           narrow={narrow}
           readOnly={readOnly}
           toolsIn={toolsHere}
-        />
+        />}
 
         {line && (
           <p role="status" className="absolute bottom-3 left-1/2 z-20 max-w-[90%] -translate-x-1/2 rounded bg-toast px-3 py-1.5 text-center text-xs text-white">
@@ -1314,7 +1350,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         )}
         {empty && !pending && (
           <p className="pointer-events-none absolute inset-x-4 top-1/2 text-center text-sm text-ink-faint">
-            {readOnly ? 'Nothing on this whiteboard yet.' : 'Drag a row here to place it as a card, or draw a box.'}
+            {readOnly ? 'Nothing on this whiteboard yet.' : inPanel ? 'Drag a row here to place it as a card. Open the board to draw a box.' : 'Drag a row here to place it as a card, or draw a box.'}
           </p>
         )}
       </div>
