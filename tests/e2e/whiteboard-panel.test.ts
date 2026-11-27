@@ -137,7 +137,7 @@ test.describe('Whiteboard', () => {
     });
   });
 
-  test.describe('a double-click on a card of a whiteboard Panel opens its Item, and one on blank space opens the full board', () => {
+  test.describe('a double-click on a card of a whiteboard Panel opens its Item, and one on blank space opens the full board keeping the pick', () => {
     test('a double-click on a card opens the Item’s form and not the board, and a double-click on blank board space opens the board', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a double-click needs a mouse');
       await signIn(page, ADA, isMobile);
@@ -150,9 +150,15 @@ test.describe('Whiteboard', () => {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
+      // With a card picked, the double-click's first click ends the pick as any blank-space click does; opening puts it back.
+      await cardOn(inPanel, ferry).click();
+      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
       await inPanel.locator('.react-flow__pane').dblclick({ position: BLANK });
       await expect(page).toHaveURL(/\/whiteboard\//);
-      await expect(page.locator('[data-whiteboard]')).toBeVisible();
+      const opened = page.locator('[data-whiteboard]');
+      await expect(cardOn(opened, ferry)).toHaveAttribute('data-picked');
+      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
+      await expect(cardOn(opened, storm)).not.toHaveAttribute('data-picked');
     });
   });
 
@@ -289,6 +295,8 @@ test.describe('Whiteboard', () => {
           )
           .toBe(true);
       await everyCardIn(inPanel);
+      // Fitting the first time is not the person leaving it anywhere.
+      expect(await page.evaluate((id) => localStorage.getItem(`cockpit.board-view.${id}`), plan.id)).toBeNull();
 
       // Pan it a long way, and wait for the view to be kept.
       const box = (await inPanel.locator('.react-flow__pane').boundingBox())!;
@@ -309,6 +317,12 @@ test.describe('Whiteboard', () => {
       // Fit in window shows the whole board again, and the opened board fits the whole board whatever the Panel's view was.
       await page.getByRole('button', { name: `Fit ${plan.name} in its Panel` }).click();
       await everyCardIn(inPanel);
+      // Fitted, it is forgotten: a reload fits the whole board and keeps nothing.
+      await expect.poll(() => page.evaluate((id) => localStorage.getItem(`cockpit.board-view.${id}`), plan.id)).toBeNull();
+      await page.reload();
+      await inPanel.scrollIntoViewIfNeeded();
+      await everyCardIn(inPanel);
+      expect(await page.evaluate((id) => localStorage.getItem(`cockpit.board-view.${id}`), plan.id)).toBeNull();
       await dragBetween(page, from, { x: from.x - 150, y: from.y - 60 }, 'right');
       await page.getByRole('region', { name: plan.name }).getByRole('button', { name: 'Open Plan' }).click();
       await everyCardIn(page.locator('[data-whiteboard]'));

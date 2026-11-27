@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NO_DASHBOARD_FILTER, dayOf, type Panel } from '@cockpit/shared';
 import { PanelCard } from '../../../src/components/PanelCard';
+import { dashboardScope, endSelection, pickAlone, pickedNow } from '../../../src/selection';
 import { FIT_BOARD_IN_PANEL } from '../../../src/whiteboard/pictureOpens';
 import { A_DESK, A_PHONE, onAScreen } from '../onAScreen';
 
@@ -92,7 +93,10 @@ function showPlan(width: number) {
   return { plan: screen.getByRole('region', { name: 'Plan' }), user: userEvent.setup() };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  endSelection();
+});
 
 describe('Whiteboard', () => {
   describe('a whiteboard Panel is the live board at a desk and a picture of it elsewhere, with Open on its header', () => {
@@ -156,6 +160,31 @@ describe('Whiteboard', () => {
 
       act(plan);
 
+      expect(held.navigate).toHaveBeenCalledWith(OPENED);
+    });
+
+    it('puts back the pick a press on blank board space ended, so the board opens with it kept', async () => {
+      const { plan } = showPlan(A_DESK);
+      const pane = await within(plan).findByTestId('pane');
+      pickAlone(dashboardScope('d-job'), 'item-1');
+
+      // The board ends the pick as the press goes down, before the click and the double-click.
+      fireEvent.pointerDown(pane);
+      endSelection();
+      fireEvent.doubleClick(pane);
+
+      expect([...pickedNow(dashboardScope('d-job'))]).toEqual(['item-1']);
+      expect(held.navigate).toHaveBeenCalledWith(OPENED);
+    });
+
+    it('puts back nothing for a double-click on blank board space that found nothing picked', async () => {
+      const { plan } = showPlan(A_DESK);
+      const pane = await within(plan).findByTestId('pane');
+
+      fireEvent.pointerDown(pane);
+      fireEvent.doubleClick(pane);
+
+      expect(pickedNow(dashboardScope('d-job')).size).toBe(0);
       expect(held.navigate).toHaveBeenCalledWith(OPENED);
     });
 

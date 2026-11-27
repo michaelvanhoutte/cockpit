@@ -31,7 +31,7 @@ import { useAddingAsChild } from '../components/useAddingAsChild';
 import { ItemList } from '../components/ItemList';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { browserStore } from '../lastVisited';
-import { readBoardView, writeBoardView } from '../boardView';
+import { forgetBoardView, readBoardView, writeBoardView } from '../boardView';
 import { FIT_BOARD_IN_PANEL } from './pictureOpens';
 import { useOpenItem } from '../itemForm';
 import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTheAir';
@@ -739,7 +739,10 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   useEffect(() => {
     if (!inPanel) return;
     const onFit = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === panelId) void flow.fitView({ duration: 400, padding: 0.1, maxZoom: 1 });
+      if ((event as CustomEvent<string>).detail !== panelId) return;
+      // Fitted, the board is not one that was left somewhere: it fits the whole board again on the next visit.
+      forgetBoardView(browserStore(), panelId);
+      void flow.fitView({ duration: 400, padding: 0.1, maxZoom: 1 });
     };
     window.addEventListener(FIT_BOARD_IN_PANEL, onFit);
     return () => window.removeEventListener(FIT_BOARD_IN_PANEL, onFit);
@@ -1257,9 +1260,10 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           selectionOnDrag={!readOnly}
           // A card or link dragged to the board's edge moves the board a quarter as fast as React Flow's default (15).
           autoPanSpeed={4}
-          // A board in its Panel comes back where it was left, in this browser.
-          onMoveEnd={(_, viewport) => {
-            if (inPanel) writeBoardView(browserStore(), panelId, viewport);
+          // A board in its Panel comes back where the person left it, in this browser: a move of their own carries the
+          // event, so the first fit, a card brought into view and Fit in window (all null) are never kept.
+          onMoveEnd={(event, viewport) => {
+            if (inPanel && event) writeBoardView(browserStore(), panelId, viewport);
           }}
           // A right-drag pans, so the browser's own menu never opens on blank board space.
           onPaneContextMenu={(event) => event.preventDefault()}

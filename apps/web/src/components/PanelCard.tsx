@@ -24,7 +24,7 @@ import { saysWhatItShows } from '../filters';
 import { saysHowItIsSorted } from '../sorting';
 import { ItemList } from './ItemList';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
-import { dashboardScope, pickAll } from '../selection';
+import { dashboardScope, pickAll, selectionNow, updateSelection, type Selection } from '../selection';
 import { focusLastPicked } from '../focusLastPicked';
 import { useOpenCaptureOn } from '../captureOpener';
 import { SurfaceMenu, SurfaceMenuButton, menuButtonClassName, opensOnKey, opensOnActivate } from './Menu';
@@ -266,6 +266,10 @@ export function PanelCard({
   // in this Panel, where the Panel draws it. Not on the stored view changing, which another tab or device can do while
   // someone is typing here.
   const stopFocusing = useRef<(() => void) | null>(null);
+  // What a press on the whiteboard Panel's blank space found picked, which the board ends as the press goes down: a
+  // double-click there puts it back. Only a pick found, and only one from the last second, so a later double-click on
+  // blank space with nothing picked is not given an old one.
+  const pickedBeforeBlankPress = useRef<{ pick: Selection; at: number } | null>(null);
   useEffect(() => () => stopFocusing.current?.(), []);
   const switchTo = (view: PanelView) => {
     onView?.(view);
@@ -854,9 +858,23 @@ export function PanelCard({
             // At a desk the Panel holds the working board. A double-click on blank board space opens the full board.
             <div
               data-whiteboard-in-panel={panel.id}
+              // Captured, since the board's own press handler ends the pick before this one would be heard.
+              onPointerDownCapture={(event) => {
+                if (!(event.target as Element).classList.contains('react-flow__pane')) {
+                  pickedBeforeBlankPress.current = null;
+                  return;
+                }
+                const pick = selectionNow(dashboardScope(panel.dashboardId));
+                if (pick.picked.size > 0) pickedBeforeBlankPress.current = { pick, at: event.timeStamp };
+              }}
               onDoubleClick={(event) => {
                 // The pane holds the cards too, so only the pane itself is blank space.
-                if ((event.target as Element).classList.contains('react-flow__pane')) open();
+                if (!(event.target as Element).classList.contains('react-flow__pane')) return;
+                // Opening keeps the pick, as Open does, so the one the first click ended is put back first.
+                const was = pickedBeforeBlankPress.current;
+                pickedBeforeBlankPress.current = null;
+                if (was && event.timeStamp - was.at < 1000) updateSelection(dashboardScope(panel.dashboardId), () => was.pick);
+                open();
               }}
               className="relative min-h-[240px] flex-1"
             >

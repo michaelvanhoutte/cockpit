@@ -43,6 +43,15 @@ export function writeBoardView(store: Storage | undefined, panelId: string, view
   }
 }
 
+/** Forgets where one Panel's board was left, as *Fit in window* does: its next visit fits the whole board. */
+export function forgetBoardView(store: Storage | undefined, panelId: string): void {
+  try {
+    store?.removeItem(PREFIX + panelId);
+  } catch {
+    // A browser that refuses storage remembered nothing to forget.
+  }
+}
+
 /** Called from `session/forget.ts`: the view is one person's way of looking. */
 export function forgetEveryBoardView(store: Storage | undefined): void {
   try {

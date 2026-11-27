@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forgetEveryBoardView, readBoardView, writeBoardView } from '../../src/boardView';
+import { forgetBoardView, forgetEveryBoardView, readBoardView, writeBoardView } from '../../src/boardView';
 
 /**
  * F1, and pure: where a whiteboard Panel's board was left is read off and
@@ -72,8 +72,20 @@ describe('Whiteboard', () => {
       expect(store.getItem('cockpit.board-tab.plan')).toBe('done');
     });
 
+    it('is forgotten for one Panel when it is fitted, and for no other', () => {
+      const store = aStore();
+      writeBoardView(store, 'plan', { x: 1, y: 2, zoom: 1 });
+      writeBoardView(store, 'other', { x: 3, y: 4, zoom: 2 });
+
+      forgetBoardView(store, 'plan');
+
+      expect(readBoardView(store, 'plan')).toBeNull();
+      expect(readBoardView(store, 'other')).toEqual({ x: 3, y: 4, zoom: 2 });
+    });
+
     it('is none, and never throws, where the browser refuses storage', () => {
       expect(readBoardView(refusing, 'plan')).toBeNull();
+      expect(() => forgetBoardView(refusing, 'plan')).not.toThrow();
       expect(() => writeBoardView(refusing, 'plan', { x: 1, y: 2, zoom: 1 })).not.toThrow();
       expect(() => forgetEveryBoardView(refusing)).not.toThrow();
       expect(readBoardView(undefined, 'plan')).toBeNull();
