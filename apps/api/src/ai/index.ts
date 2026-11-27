@@ -3,7 +3,7 @@ import type { Env } from '../env.js';
 import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, type RetryPolicy, type Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey } from '../gateway/environment.js';
 import { recorderFor } from '../gateway/send.js';
-import { buildCleanUpANote } from './prompts/clean-up-a-note.v20.js';
+import { buildCleanUpANote } from './prompts/clean-up-a-note.v21.js';
 import { buildChooseAPanel, type ItemToPlace } from './prompts/choose-a-panel.v3.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
@@ -11,8 +11,8 @@ import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
 import { buildProposeForClaude, type ItemToPropose } from './prompts/propose-for-claude.v4.js';
 import { buildRememberASentence, type EditToRemember } from './prompts/remember-a-sentence.v1.js';
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
-import { buildWriteAStory, type StoryBrief } from './prompts/write-a-story.v1.js';
-import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v1.js';
+import { buildWriteAStory, type StoryBrief } from './prompts/write-a-story.v2.js';
+import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v2.js';
 import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
 import { readStory, type StoryWritten } from './story-text.js';
@@ -34,9 +34,9 @@ export type { EditToRemember } from './prompts/remember-a-sentence.v1.js';
 export type { SentenceOfferRead } from './sentence-offers.js';
 export type { ReplyBrief } from './prompts/draft-a-reply.v1.js';
 export type { ReplyWritten } from './reply-body.js';
-export type { StoryBrief } from './prompts/write-a-story.v1.js';
+export type { StoryBrief } from './prompts/write-a-story.v2.js';
 export type { StoryWritten } from './story-text.js';
-export type { SplitBrief } from './prompts/propose-a-split.v1.js';
+export type { SplitBrief } from './prompts/propose-a-split.v2.js';
 export type { SplitProposed } from './split-cards.js';
 export type { ClaudeProposalsRead } from './claude-proposals.js';
 
@@ -44,15 +44,15 @@ export type { ClaudeProposalsRead } from './claude-proposals.js';
  * The prompt file each call is built from, as a record names it -
  * changed with the import above them when a prompt gets a new version.
  */
-const CLEAN_UP_A_NOTE = 'clean-up-a-note.v20';
+const CLEAN_UP_A_NOTE = 'clean-up-a-note.v21';
 const CHOOSE_A_PANEL = 'choose-a-panel.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
 const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
-const WRITE_A_STORY = 'write-a-story.v1';
-const PROPOSE_A_SPLIT = 'propose-a-split.v1';
+const WRITE_A_STORY = 'write-a-story.v2';
+const PROPOSE_A_SPLIT = 'propose-a-split.v2';
 
 /** Whom and what a call is for, as its record names it ("Record every Claude call Cockpit makes", issue 917). */
 export interface CallFor {

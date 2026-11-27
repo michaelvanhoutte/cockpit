@@ -6,7 +6,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * The contract tier for proposing a split ("Brainstorming: a note holding
  * several ideas can't be taken apart", issue 1828): the real Claude API and the
  * real prompt, a behaviour suite run by hand and only when named -
- * `clean-up-a-note.v20.test.ts`'s class comment says why.
+ * `clean-up-a-note.v21.test.ts`'s class comment says why.
  *
  * **Behaviours, not shapes**: blocks about different things land in different
  * Items and blocks about one thing stay together; a file lands with the words
@@ -20,7 +20,7 @@ const proposing = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`propose-a-split.v1: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`propose-a-split.v2: ${JSON.stringify(spent)}`));
 
 const paragraph = (n: number, text: string): SplitBlock => ({ id: `p${n}`, kind: 'paragraph', text });
 
@@ -96,6 +96,36 @@ describe('Triage', () => {
 
       expect(cards.length).toBeGreaterThanOrEqual(2);
       for (const card of cards) expect(card.title).not.toMatch(/\b(the|and|rent|ferry|book)\b/i);
+    });
+  });
+
+  describe('a title takes its words from the blocks', () => {
+    it('names two topics with words the blocks carry', async () => {
+      const cards = await proposed('Weekend', [
+        paragraph(0, 'Pay the rent before Friday.'),
+        paragraph(1, 'Book the ferry to Texel for the 07:45 boat.'),
+      ]);
+
+      expect(cards.length).toBeGreaterThanOrEqual(2);
+      const carried = 'pay the rent before friday book the ferry to texel for the 07:45 boat';
+      for (const card of cards) {
+        const words = card.title.toLowerCase().match(/[a-z0-9:]+/g) ?? [];
+        // A title may drop a word or use a close form, never bring in a topic of its own: most of its words are the blocks'.
+        const own = words.filter((word) => carried.includes(word.replace(/s$/, '')));
+        expect(own.length / words.length).toBeGreaterThanOrEqual(0.6);
+      }
+    });
+
+    it('keeps an unclear phrase as written, or leaves it out, and never reinterprets it', async () => {
+      const cards = await proposed('Notes', [
+        paragraph(0, 'Ask J about the thing from tues.'),
+        paragraph(1, 'Book the ferry to Texel for the 07:45 boat.'),
+      ]);
+
+      const card = cards[cardOf(cards, 'p0')]!;
+      const kept = /the thing from tues/i.test(card.title);
+      // Left out, a title says nothing of the phrase; reinterpreted it would name what "the thing" is.
+      if (!kept) expect(card.title).not.toMatch(/\b(invoice|contract|meeting|report|document|tuesday)\b/i);
     });
   });
 

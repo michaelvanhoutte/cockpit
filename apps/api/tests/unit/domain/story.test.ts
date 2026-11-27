@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Item } from '@cockpit/shared';
+import { GUIDANCE_FAITHFUL_TEXT, type Item } from '@cockpit/shared';
 import { captureItem } from '../../../src/domain/items.js';
 import { applyKeepMyStory, applyProposedStory, applyUseStory, childrenForStory } from '../../../src/domain/story.js';
-import { renderStoryBrief } from '../../../src/ai/prompts/write-a-story.v1.js';
+import { buildWriteAStory, renderStoryBrief } from '../../../src/ai/prompts/write-a-story.v2.js';
 import { readStory } from '../../../src/ai/story-text.js';
 
 const MADE = '2026-11-19T10:00:00.000Z';
@@ -21,6 +21,15 @@ function aParent(overrides: Partial<Item> = {}): Item {
 }
 
 describe('Triage', () => {
+  describe('a story is written by the next prompt version, which carries the one rule for words a person wrote', () => {
+    it('is v2 and tells the model to keep the meaning and leave an unclear phrase as written', () => {
+      const prompt = buildWriteAStory({ title: 'Trip', description: null, held: 0, children: [] });
+
+      expect(prompt.version).toBe('v2');
+      expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
+    });
+  });
+
   describe('a story Claude writes replaces a description that is still Claude\'s and waits as a Review once it is yours', () => {
     const situations: { situation: string; item: Item; becomes: Partial<Item> | null }[] = [
       {

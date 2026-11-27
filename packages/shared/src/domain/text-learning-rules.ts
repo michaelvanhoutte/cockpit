@@ -1,6 +1,6 @@
 /**
  * The length a title is written towards - shared with the prompt
- * (`clean-up-a-note.v20.ts`, which re-exports it) so the guidance line built
+ * (`clean-up-a-note.v21.ts`, which re-exports it) so the guidance line built
  * from it can never read a different number than the one actually sent to
  * the model.
  */
@@ -8,7 +8,7 @@ export const TITLE_TARGET = 50;
 
 /**
  * The sentences the note-cleanup prompt is built from, each a named constant
- * `clean-up-a-note.v20.ts` imports and interpolates into the spot in the system
+ * `clean-up-a-note.v21.ts` imports and interpolates into the spot in the system
  * prompt it occupies.
  *
  * **Named constants, not an array read by position.** A reorder, insertion or
@@ -18,6 +18,14 @@ export const TITLE_TARGET = 50;
  * asked for; deleting one is a compile error at every import site.
  */
 export const GUIDANCE_NO_INVENTION = 'You may not add anything the note does not contain.';
+/**
+ * The one rule for every text Cockpit writes from words a person wrote ("Merge,
+ * Split and note clean-up can change what you wrote", issue 2035), stated once
+ * and written into each prompt that restructures them: capture's clean-up, a
+ * parent's story and Split's card titles.
+ */
+export const GUIDANCE_FAITHFUL_TEXT =
+  'Keep the meaning of what was written. Add no fact, step, date or item that is not in it. Tidy it - spelling, joining sentences, removing a repeated sentence - only where the meaning plainly stays the same, and leave a phrase whose meaning is unclear exactly as it was typed, word for word, rather than guess what it means.';
 export const GUIDANCE_NO_HEDGE =
   "Where the note refers to something it never states - a document, a person, a decision, a deadline - leave it exactly as the note left it: do not choose one, and do not say that the note never says which.";
 export const GUIDANCE_NO_TALKING_ABOUT_THE_NOTE = 'Neither text talks about the note.';

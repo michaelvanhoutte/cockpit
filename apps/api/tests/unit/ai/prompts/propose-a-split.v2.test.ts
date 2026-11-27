@@ -1,18 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { SPLIT_BLOCKS_READ, SPLIT_BLOCK_TEXT_READ, type SplitBlock } from '@cockpit/shared';
-import { SPLIT_LIMITS, buildProposeASplit } from '../../../../src/ai/prompts/propose-a-split.v1.js';
+import { GUIDANCE_FAITHFUL_TEXT, SPLIT_BLOCKS_READ, SPLIT_BLOCK_TEXT_READ, type SplitBlock } from '@cockpit/shared';
+import { SPLIT_LIMITS, buildProposeASplit } from '../../../../src/ai/prompts/propose-a-split.v2.js';
 
 /**
  * L1: what a split is proposed from is built purely from the Item's title and
  * its blocks ("Brainstorming: a note holding several ideas can't be taken
  * apart", issue 1828), and is bounded however many blocks are handed over.
  * Whether the real model groups them well is the contract tier's
- * (tests/contract/propose-a-split.v1.test.ts).
+ * (tests/contract/propose-a-split.v2.test.ts).
  */
 
 const paragraph = (n: number, text = `Paragraph ${n}`): SplitBlock => ({ id: `p${n}`, kind: 'paragraph', text });
 
 describe('Triage', () => {
+  describe('the proposal is the next prompt version, and titles take their words from the blocks', () => {
+    it('is v2 and carries the one rule for words a person wrote', () => {
+      const prompt = buildProposeASplit({ title: 'T', blocks: [paragraph(0)] });
+
+      expect(prompt.version).toBe('v2');
+      expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
+      expect(prompt.system.instructions).toContain('Take its words from the blocks');
+    });
+  });
+
   describe('a split is proposed from the title and the first 40 blocks, each cut short', () => {
     it('numbers the blocks in their order, naming a file and nothing of it', () => {
       const { message } = buildProposeASplit({

@@ -4,7 +4,7 @@ import type { ClaudeAiService, ProposalRead } from '../../src/ai/index.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { TITLE_LENGTH } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v20.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v21.js';
 import type { CaptureDay } from '../../src/domain/capture-day.js';
 import type { DecisionHistoryEntry } from '../../src/domain/decision-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../../src/domain/text-corrections.js';
@@ -57,7 +57,7 @@ function tallied(name: string): ClaudeAiService {
     spent.output += usage.output_tokens;
   });
 }
-const reading = tallied('clean-up-a-note.v20 on capture');
+const reading = tallied('clean-up-a-note.v21 on capture');
 
 const NO_STOOD: WhatStood | null = null;
 
@@ -589,7 +589,7 @@ describe('Capture', () => {
    * questions ("Propose where a captured note belongs, without filing it
    * there", issue 298) - the same shape the prompt's own worked example is,
    * deliberately neither the same note nor the same panel name as that
-   * example (`clean-up-a-note.v20.ts`'s last example pairs "Compliance
+   * example (`clean-up-a-note.v21.ts`'s last example pairs "Compliance
    * questions" with the Part 11 audit trail note). A pass on the exact note
    * and panel name the prompt was shown the answer to would prove recall
    * rather than generalisation - the failure this tier exists to catch, per
@@ -1046,6 +1046,48 @@ ${note}`;
       expect(proposal.title).toMatch(/afspraak/i);
       expect(proposal.title).toMatch(/tandarts/i);
       expect(proposal.title).toMatch(/maak|maken|plan/i);
+    });
+  });
+
+  /**
+   * "Merge, Split and note clean-up can change what you wrote" (issue 2035): the
+   * one rule every prompt that restructures a person's words carries - keep the
+   * meaning, add nothing, tidy only where the meaning plainly stays, leave an
+   * unclear phrase as typed. Only the real model can show it.
+   */
+  describe('the meaning is kept, nothing is added, and an unclear phrase stays as typed', () => {
+    it('says only that the Ghent dentist is to be used, with nothing added to it', async () => {
+      const proposal = await read('make sure I use the Ghent dentist');
+      const written = `${proposal.title} ${proposal.message}`;
+
+      expect(written).toMatch(/ghent/i);
+      expect(written).toMatch(/dentist/i);
+      // No reason, appointment, day or other dentist the note never carried.
+      expect(written).not.toMatch(/\b(because|so that|appointment|night guard|monday|tuesday|wednesday|thursday|friday)\b/i);
+      expect(written).not.toMatch(/\d/);
+      expect(proposal.nextAction).toBeNull();
+    });
+
+    it('keeps an unclear phrase word for word', async () => {
+      const proposal = await read('ask J about the thing from tues');
+
+      expect(proposal.message).toMatch(/the thing from tues/i);
+    });
+
+    it('fixes a typo and drops a repeated sentence, changing nothing else', async () => {
+      const proposal = await read('Pay the landlrod before friday. Pay the landlord before friday. Rent reference is 4B.');
+
+      expect(proposal.message).toMatch(/landlord/i);
+      expect(proposal.message).not.toMatch(/landlrod/i);
+      expect((proposal.message.match(/landlord/gi) ?? []).length).toBe(1);
+      expect(proposal.message).toMatch(/4B/);
+    });
+
+    it('keeps a Dutch note Dutch', async () => {
+      const proposal = await read('zorg dat ik de tandarts in Gent neem');
+
+      expect(proposal.language).toMatch(/dutch/i);
+      expect(`${proposal.title} ${proposal.message}`).not.toMatch(/\b(the|dentist|make sure)\b/i);
     });
   });
 });

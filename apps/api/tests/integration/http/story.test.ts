@@ -12,7 +12,7 @@ import { connected, mcp } from './connected-apps.support.js';
  * real Worker, the real consumer and the real store, with the model faked at the
  * network boundary and the queue held at its binding, drained by hand. Whether
  * the real model writes a story that holds is the contract tier's
- * (tests/contract/write-a-story.v1.test.ts); the decision on what to do with
+ * (tests/contract/write-a-story.v2.test.ts); the decision on what to do with
  * what it wrote is apps/api/tests/unit/domain/story.test.ts.
  */
 
