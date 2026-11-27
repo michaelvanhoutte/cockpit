@@ -1,5 +1,5 @@
 import { type Page, type Response } from '@playwright/test';
-import { arrange, giveADashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
+import { arrange, giveADashboard, giveAnEmptyDashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
   openPanelSettings,
@@ -833,6 +833,67 @@ test.describe('Panels', () => {
       await expect(target.getByText(child)).toBeVisible();
       // Still inside its parent: adding it elsewhere does not take it out.
       await expect(row).toBeVisible();
+    });
+  });
+});
+
+/**
+ * F3, and only in a browser: the label at the pointer and the keys it reads exist only in a drag, and a card's drop on another
+ * board's column is a gesture ("Show what a held Shift or Ctrl does as a row is dragged", issue 2030). What each answer comes
+ * to, and every place the label shows, is apps/web/tests/unit/dragKeys.test.ts, components/ItemList.test.tsx and
+ * components/StageBoard.test.tsx; what is only true here is that the whole gesture reaches the screen: the label, the add
+ * and the pick that stays after it.
+ *
+ * Desktop only: a phone has no row drag and no keys.
+ */
+test.describe('Panels', () => {
+  test.describe('Ctrl-dragging a card onto another board’s column adds it there, and it lands picked', () => {
+    test('says + Add at the pointer, files the card on both boards, picked, and keeps it there after a reload', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone has no row drag and no keys');
+      const [quiz, admin] = [uniqueTitle('Quiz'), uniqueTitle('Admin')];
+      const title = uniqueTitle('Offsite');
+      await signIn(page, ADA, isMobile);
+      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Boards'), [quiz, admin]);
+      await giveToAPanel(page, dashboard.panels[0]!, [title]);
+      for (const panel of dashboard.panels) await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
+      await page.reload();
+      await goToTheDashboard(page, dashboard.name, isMobile);
+      const boardOf = (index: number) => page.locator(`[data-board="${dashboard.panels[index]!.id}"]`);
+      const cardOn = (index: number) => boardOf(index).locator('[data-item-row]').filter({ hasText: title });
+      await expect(cardOn(0)).toBeVisible();
+
+      // Where it is let go: the column named In progress, or its tab where the Panel has room for one column at a time.
+      const column = boardOf(1).getByRole('region', { name: 'In progress' }).or(boardOf(1).getByRole('tab', { name: /^In progress/ }));
+      const from = await cardOn(0).boundingBox();
+      const to = await column.first().boundingBox();
+      if (!from || !to) throw new Error('the card or the other board is not on screen');
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 12 });
+      await page.keyboard.down('Control');
+      await page.mouse.move(to.x + to.width / 2 + 2, to.y + 22, { steps: 2 });
+      await expect(page.locator('[data-drag-key-label]')).toHaveText('+ Add');
+      const added = answerTo(page, 'add_item_to_panel');
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+      expect((await added).status()).toBe(200);
+
+      await expect(page.locator('[data-drag-key-label]')).toHaveCount(0);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      // The column it took is In progress, which a board shown one column at a time opens by its tab.
+      const inProgress = async (index: number) => {
+        const tab = boardOf(index).getByRole('tab', { name: /^In progress/ });
+        if (await tab.count()) await tab.click();
+      };
+      await inProgress(0);
+      await inProgress(1);
+      await expect(cardOn(0)).toBeVisible();
+      await expect(cardOn(1)).toBeVisible();
+      await expect(cardOn(1)).toHaveClass(/row-picked/);
+      await page.reload();
+      await goToTheDashboard(page, dashboard.name, isMobile);
+      await expect(cardOn(0)).toBeVisible();
+      await expect(cardOn(1)).toBeVisible();
     });
   });
 });

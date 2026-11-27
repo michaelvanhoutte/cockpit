@@ -19,6 +19,7 @@ import { KeptOnTheWhiteboard } from '../../../src/whiteboardQuestion';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingTheSelection } from '../../../src/selection';
+import { DragKeyLabel } from '../../../src/components/DragKeyLabel';
 import { ItemList } from '../../../src/components/ItemList';
 import StageLossQuestion from '../../../src/components/StageLossQuestion';
 import { forgetStageQuestion } from '../../../src/stageQuestion';
@@ -335,6 +336,7 @@ async function showList({
           emptyMessage="Nothing to deal with."
         />
         <StageLossQuestion />
+        <DragKeyLabel />
       </UndoWhatJustHappened>
     </QueryClientProvider>,
   );
@@ -4358,7 +4360,7 @@ describe('Triage', () => {
 });
 
 describe('Selection', () => {
-  describe('dragging a picked row carries every picked row, and dragging an unpicked one ends the selection', () => {
+  describe('dragging a picked row carries every picked row, and the row you drag is the one picked', () => {
     // Nothing carried or picked between cases, whatever the last one left.
     beforeEach(() => {
       landItem();
@@ -4370,10 +4372,14 @@ describe('Selection', () => {
     });
 
     const rowOf = (item: Item) => screen.getByText(item.title).closest('li')!;
-    /** The drag begun on a row, with the transfer a browser would hand over. */
-    function grab(item: Item) {
+    /**
+     * The drag begun on a row, with the transfer a browser would hand over. The pick that begins with it is made a
+     * tick after the event returns, as the picture under the pointer is taken when it does, so it is waited for.
+     */
+    async function grab(item: Item) {
       const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '' };
       fireEvent.dragStart(rowOf(item), { dataTransfer });
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
       return dataTransfer;
     }
 
@@ -4386,38 +4392,59 @@ describe('Selection', () => {
       const user = await showList({ items: THREE });
       for (const item of picks) await tick(user, item);
 
-      grab(grabbed);
+      await grab(grabbed);
 
       expect(selectionCarried()?.ids).toEqual([BART.id, CHASE.id]);
     });
 
-    it('carries one row alone, as a drag always has, when none is picked', async () => {
+    it('picks the row dragged, and carries it alone, when none is picked', async () => {
       await showList({ items: THREE });
 
-      grab(BART);
+      await grab(BART);
 
       expect(selectionCarried()).toBeNull();
+      expect(isPicked(BART)).toBe(true);
+      expect(isPicked(CHASE)).toBe(false);
     });
 
     it('carries one picked row alone and leaves it picked', async () => {
       const user = await showList({ items: THREE });
       await tick(user, BART);
 
-      grab(BART);
+      await grab(BART);
 
       expect(selectionCarried()).toBeNull();
       expect(isPicked(BART)).toBe(true);
     });
 
-    it('ends the selection and carries the row alone when the one grabbed is not picked', async () => {
+    it.each([
+      { situation: 'with no key held', key: null },
+      // Ctrl on the press would add a row to the pick when it is clicked; a drag is not a click, so it carries the row alone.
+      { situation: 'with Ctrl held', key: 'Control' },
+    ])('picks an unpicked row alone, letting the picked ones go, and carries it alone: $situation', async ({ key }) => {
       const user = await showList({ items: THREE });
       await tick(user, BART);
       await tick(user, CHASE);
+      if (key) await user.keyboard(`{${key}>}`);
 
-      grab(RENEW);
+      await grab(RENEW);
+      if (key) await user.keyboard(`{/${key}}`);
 
       expect(selectionCarried()).toBeNull();
-      await waitFor(() => expect(screen.queryByText('2 selected')).not.toBeInTheDocument());
+      expect(isPicked(RENEW)).toBe(true);
+      expect(isPicked(BART)).toBe(false);
+      expect(isPicked(CHASE)).toBe(false);
+      expect(screen.queryByText('2 selected')).not.toBeInTheDocument();
+    });
+
+    it('leaves the row picked where it was when the drag is cancelled', async () => {
+      await showList({ items: THREE });
+
+      await grab(RENEW);
+      fireEvent.dragEnd(rowOf(RENEW));
+      await act(async () => {});
+
+      expect(isPicked(RENEW)).toBe(true);
     });
 
     it('says how many the grabbed row stands for, under the pointer', async () => {
@@ -4441,7 +4468,7 @@ describe('Selection', () => {
       await tick(user, CHASE);
       const faded = (item: Item) => rowOf(item).classList.contains('opacity-40');
 
-      grab(BART);
+      await grab(BART);
 
       await waitFor(() => expect(faded(BART)).toBe(true));
       expect(faded(CHASE)).toBe(true);
@@ -4449,6 +4476,124 @@ describe('Selection', () => {
       fireEvent.dragEnd(rowOf(BART));
       await waitFor(() => expect(faded(BART)).toBe(false));
       expect(faded(CHASE)).toBe(false);
+    });
+  });
+
+  /**
+   * "Show what a held Shift or Ctrl does as a row is dragged" (issue 2030): a row let go is picked where it lands, in that
+   * list's selection, set by the drop once the filing has taken it out of the list it left. The Dashboard's selection and the
+   * Inbox's are one held at a time, so what a drop leaves picked is read from both.
+   */
+  describe('after the drop the row is picked where it landed', () => {
+    const FALCON = aPanel('p-falcon', TODAY.id, 'Falcon');
+    const ANNA = aPanel('p-anna', TODAY.id, 'Anna');
+    const ELSEWHERE = aPanel('p-lab', RESEARCH.id, 'Lab');
+    const dashboard = () => dashboardScope(TODAY.id);
+    const inbox = () => inboxScope('ws-work');
+    const pickedIn = (scope: string) => [...pickedNow(scope)];
+
+    beforeEach(() => {
+      landItem();
+      endSelection();
+      held.panels = [FALCON, ANNA, ELSEWHERE];
+      held.dashboards = [TODAY, RESEARCH];
+      held.items = [BART];
+      held.filings = [];
+    });
+    afterEach(() => {
+      landItem();
+      endSelection();
+      held.answer = null;
+      held.refuses = null;
+    });
+
+    /** The row lifted from where it was picked, as its own drag start does. */
+    function lift(scope: string, from: string | null) {
+      act(() => {
+        updateSelection(scope, () => ({ picked: new Set([BART.id]), reachingFrom: BART.id }));
+        liftItem(BART.id, from);
+      });
+    }
+
+    it.each([
+      { situation: 'from Panel A onto Panel B', from: 'p-anna', picked: dashboard(), keys: { shiftKey: true }, leaves: null },
+      { situation: 'from the Inbox onto a Panel', from: null, picked: dashboard(), keys: {}, leaves: inbox() },
+      { situation: 'onto a Panel of another Dashboard, reached by its tab', from: 'p-anna', picked: dashboardScope(RESEARCH.id), keys: { shiftKey: true }, leaves: null },
+    ])('$situation: picked on the Dashboard it landed on', async ({ from, picked, keys, leaves }) => {
+      held.filings = from ? [{ panelId: from, itemId: BART.id, position: 0 }] : [];
+      const target = picked === dashboard() ? 'p-falcon' : 'p-lab';
+      const open = picked === dashboard() ? TODAY.id : RESEARCH.id;
+      await showList({ items: [], openDashboardId: open, panelId: target });
+      lift(from ? dashboard() : inbox(), from);
+
+      await dropOnto(BART.id, 1, keys);
+
+      expect(pickedIn(picked)).toEqual([BART.id]);
+      if (leaves) expect(pickedIn(leaves)).toEqual([]);
+    });
+
+    it('from a Panel into the Inbox: picked in the Inbox', async () => {
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
+      await showList({ items: [] });
+      lift(dashboard(), 'p-anna');
+
+      await dropOnto(BART.id);
+
+      expect(pickedIn(inbox())).toEqual([BART.id]);
+      expect(pickedIn(dashboard())).toEqual([]);
+    });
+
+    it('is picked where it was, with nothing sent, while the question is open and after Cancel', async () => {
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      lift(dashboard(), 'p-anna');
+
+      await dropOnto(BART.id);
+      await screen.findByRole('alertdialog');
+      expect(pickedIn(dashboard())).toEqual([BART.id]);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(held.mutate).not.toHaveBeenCalled();
+      expect(pickedIn(dashboard())).toEqual([BART.id]);
+    });
+
+    it('is picked where it landed once the question is answered', async () => {
+      // Picked on another Dashboard's Panel, so the answer is what moves the pick across.
+      held.filings = [{ panelId: 'p-lab', itemId: BART.id, position: 0 }];
+      const user = await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      lift(dashboardScope(RESEARCH.id), 'p-lab');
+
+      await dropOnto(BART.id);
+      await user.click(await screen.findByRole('button', { name: 'Add it here as well' }));
+
+      await waitFor(() => expect(pickedIn(dashboard())).toEqual([BART.id]));
+    });
+
+    it('goes back to where it was when the filing is refused', async () => {
+      held.refuses = new CommandRefused(409, 'this panel changed while you were looking at it');
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      lift(inbox(), null);
+
+      await dropOnto(BART.id);
+
+      await waitFor(() => expect(pickedIn(inbox())).toEqual([BART.id]));
+      expect(pickedIn(dashboard())).toEqual([]);
+    });
+
+    it('stays picked where it landed while the filing waits for its answer, and after it, with no timer', async () => {
+      let answered!: () => void;
+      held.answer = new Promise((resolve) => (answered = () => resolve({ ok: true, applied: true })));
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      lift(inbox(), null);
+
+      await dropOnto(BART.id);
+      // The lists of the Dashboard do not draw it yet, and the pick is not taken away for that.
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 700))));
+      expect(pickedIn(dashboard())).toEqual([BART.id]);
+      answered();
+      await act(async () => {});
+
+      expect(pickedIn(dashboard())).toEqual([BART.id]);
     });
   });
 });
@@ -5550,6 +5695,38 @@ describe('Panels', () => {
 
     const onFalcon = (...ids: string[]) => ids.map((itemId, position) => ({ panelId: 'p-falcon', itemId, position }));
 
+    it.each([
+      { key: 'Shift', keys: { shiftKey: true }, says: '→ Move' },
+      { key: 'Ctrl', keys: { ctrlKey: true }, says: null },
+    ])('says $says at the pointer with $key held over a row armed to take it inside', async ({ keys, says }) => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+      rest(rowOf(LISA.id), BART.id, MIDDLE);
+
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE, keys);
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
+
+      const label = document.querySelector('[data-drag-key-label]');
+      if (says === null) expect(label).toBeNull();
+      else expect(label).toHaveTextContent(says);
+    });
+
+    it('says nothing over a row not yet armed to take it inside, whatever key is held', async () => {
+      held.items = [BART, LISA];
+      held.filings = onFalcon(BART.id, LISA.id);
+      await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await act(async () => {});
+      liftItem(BART.id, 'p-falcon');
+
+      drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE, { shiftKey: true });
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
+
+      expect(document.querySelector('[data-drag-key-label]')).toBeNull();
+    });
+
     it('shows the row it would go inside outlined and tinted, with no line drawn between rows', async () => {
       held.items = [BART, LISA];
       held.filings = onFalcon(BART.id, LISA.id);
@@ -6523,6 +6700,185 @@ describe('Panels', () => {
 
       expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
       await waitFor(() => expect(filingsSent()).toHaveLength(2));
+    });
+  });
+});
+
+/**
+ * "Show what a held Shift or Ctrl does as a row is dragged" (issue 2030). Which of the answers each situation comes to
+ * is `whatLettingGoDoes`'s (tests/unit/dragKeys.test.ts); what is asked here is the wiring: that a list says it at the
+ * pointer, follows the key while the row is held still, and takes it away with the drag.
+ */
+describe('Panels', () => {
+  describe('the label at the pointer says what a held key makes letting go do, and goes with the drag', () => {
+    const FALCON = aPanel('p-falcon', TODAY.id, 'Falcon');
+    const ANNA = aPanel('p-anna', TODAY.id, 'Anna');
+    const label = () => document.querySelector('[data-drag-key-label]');
+    /** Long enough for a label to have been drawn, which the screen takes a turn to do, so a label that is absent is absent. */
+    const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
+    const carriedAs = (itemId: string) => ({ types: [ITEM_BEING_DRAGGED], getData: () => itemId, setData: vi.fn(), dropEffect: '' });
+    /** A browser repeats `dragover` while the pointer is still, which is how a key pressed or released is read. jsdom carries no key or place through one. */
+    function hold(on: HTMLElement, itemId: string, keys: { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean }) {
+      const event = createEvent.dragOver(on, { dataTransfer: carriedAs(itemId) });
+      for (const [key, value] of Object.entries({ clientX: 30, clientY: 50, ...keys })) Object.defineProperty(event, key, { value });
+      fireEvent(on, event);
+    }
+
+    beforeEach(() => {
+      landItem();
+      held.panels = [FALCON, ANNA];
+      held.dashboards = [TODAY];
+      held.items = [BART];
+      // On Anna, where it is picked up, and so on a Panel when it is held over Falcon.
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
+    });
+    afterEach(() => {
+      landItem();
+      held.stageLists = [];
+    });
+
+    it.each([
+      { key: 'Shift', keys: { shiftKey: true }, says: '→ Move' },
+      { key: 'Ctrl', keys: { ctrlKey: true }, says: '+ Add' },
+      { key: 'Option', keys: { altKey: true }, says: '+ Add' },
+    ])('over a Panel the row was not picked up from, $key says $says and no key says nothing', async ({ keys, says }) => {
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      liftItem(BART.id, 'p-anna');
+
+      hold(theListBox(), BART.id, {});
+      await settle();
+      expect(label()).toBeNull();
+      hold(theListBox(), BART.id, keys);
+
+      await waitFor(() => expect(label()).toHaveTextContent(says));
+      expect(label()).not.toHaveAttribute('data-refused');
+    });
+
+    it('follows the key pressed, swapped and released while the row is held still', async () => {
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      liftItem(BART.id, 'p-anna');
+
+      hold(theListBox(), BART.id, { shiftKey: true });
+      await waitFor(() => expect(label()).toHaveTextContent('→ Move'));
+      hold(theListBox(), BART.id, { ctrlKey: true });
+      await waitFor(() => expect(label()).toHaveTextContent('+ Add'));
+      hold(theListBox(), BART.id, {});
+
+      await waitFor(() => expect(label()).toBeNull());
+    });
+
+    it('goes when the pointer leaves for somewhere that takes no drop, and when the drag ends or is let go', async () => {
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      liftItem(BART.id, 'p-anna');
+      const speaks = async () => {
+        hold(theListBox(), BART.id, { ctrlKey: true });
+        await waitFor(() => expect(label()).not.toBeNull());
+      };
+
+      await speaks();
+      hold(document.body, BART.id, { ctrlKey: true });
+      await waitFor(() => expect(label()).toBeNull());
+
+      await speaks();
+      fireEvent.dragEnd(document.body);
+      await waitFor(() => expect(label()).toBeNull());
+
+      await speaks();
+      await dropOnto(BART.id, 1, { ctrlKey: true });
+      await waitFor(() => expect(label()).toBeNull());
+    });
+
+    it("says Can't add, greyed out of what is offered, where the Item follows another stage list than the Panel", async () => {
+      const staged = { ...BART, startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+      held.stageLists = [
+        { id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }] },
+        { id: 'tasks-list', stages: [{ id: 'doing', name: 'Doing', deleted: false }] },
+      ];
+      held.panels = [
+        { ...FALCON, stageListId: 'quiz-list' } as Panel,
+        { ...aPanel('p-tasks', TODAY.id, 'Tasks'), stageListId: 'tasks-list' } as Panel,
+      ];
+      held.items = [staged];
+      held.filings = [{ panelId: 'p-falcon', itemId: staged.id, position: 0 }];
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+      liftItem(staged.id, 'p-falcon');
+
+      hold(theListBox(), staged.id, { ctrlKey: true });
+
+      await waitFor(() => expect(label()).toHaveTextContent("Can't add"));
+      expect(label()).toHaveAttribute('data-refused');
+    });
+
+    it.each([
+      { situation: 'the Panel it was picked up from, with Shift', panel: 'p-anna', keys: { shiftKey: true } },
+      { situation: 'the Panel it was picked up from, with Ctrl', panel: 'p-anna', keys: { ctrlKey: true } },
+    ])('says nothing over $situation, where a key only reorders', async ({ panel, keys }) => {
+      await showList({ items: [BART], openDashboardId: TODAY.id, panelId: panel });
+      liftItem(BART.id, 'p-anna');
+
+      hold(theListBox(), BART.id, keys);
+      await settle();
+
+      expect(label()).toBeNull();
+    });
+
+    it.each([
+      { situation: 'Ctrl', keys: { ctrlKey: true } },
+      { situation: 'Shift', keys: { shiftKey: true } },
+    ])('says nothing over a Panel for a row from the Inbox, with $situation, which a key changes nothing for', async ({ keys }) => {
+      held.filings = [];
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      liftItem(BART.id, null);
+
+      hold(theListBox(), BART.id, keys);
+      await settle();
+
+      expect(label()).toBeNull();
+    });
+
+    it.each([
+      { situation: 'Shift', keys: { shiftKey: true }, says: '→ Move' },
+      { situation: 'Ctrl', keys: { ctrlKey: true }, says: null },
+    ])('over the Inbox, for a row from a Panel, $situation says $says', async ({ keys, says }) => {
+      await showList({ items: [] });
+      liftItem(BART.id, 'p-anna');
+
+      hold(theListBox(), BART.id, keys);
+      await settle();
+
+      if (says === null) expect(label()).toBeNull();
+      else expect(label()).toHaveTextContent(says);
+    });
+
+    it('says nothing over a Filter panel, which takes no drop, whatever key is held', async () => {
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon', gathered: true });
+      liftItem(BART.id, 'p-anna');
+
+      hold(theListBox(), BART.id, { shiftKey: true });
+      await settle();
+      hold(theListBox(), BART.id, { ctrlKey: true });
+      await settle();
+
+      expect(label()).toBeNull();
+    });
+
+    it('says + Add for a selection carried from another Panel, with Ctrl held', async () => {
+      const second = anItem('11111111-1111-7111-8111-0000000000d2', 'Chase the quote');
+      held.items = [BART, second];
+      held.filings = [
+        { panelId: 'p-anna', itemId: BART.id, position: 0 },
+        { panelId: 'p-anna', itemId: second.id, position: 1 },
+      ];
+      await showList({ items: [], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      act(() => {
+        updateSelection(dashboardScope(TODAY.id), () => ({ picked: new Set([BART.id, second.id]), reachingFrom: null }));
+        liftItem(BART.id, 'p-anna', { ids: [BART.id, second.id], scope: dashboardScope(TODAY.id) });
+      });
+
+      hold(theListBox(), BART.id, { ctrlKey: true });
+
+      await waitFor(() => expect(label()).toHaveTextContent('+ Add'));
+      endSelection();
     });
   });
 });

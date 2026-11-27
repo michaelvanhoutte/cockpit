@@ -17,7 +17,7 @@ import { askAboutStages } from './stageQuestion';
 import { addGreyedFor, leavingWithOtherLists, lossesOf, otherListPanelIds, putStagesBack, stageLossLine } from './stageLoss';
 import { putSeveralBack, putSeveralBackInParents, takeOffAgain, type LeftParent, type Putting, type WasOn } from './puttingBack';
 import { rememberRecentPanel } from './recentPanels';
-import { dashboardOfScope, updateSelection } from './selection';
+import { dashboardOfScope, pickWhereItLands, scopeWhereItLands, updateSelection } from './selection';
 import type { Undoable } from './undo';
 // What these send is drawn ahead by it (`ChildrenDrawn`, drawnAhead.ts).
 import './childrenDrawnAhead';
@@ -119,6 +119,8 @@ export async function fileOnto(
     confirmed?: string | null;
     /** The parents each Item is dragged out of onto a board's column, which the same move takes it out of ("One flow per Item", issue 1995): it comes off no Panel but the one it lands on and those of another stage list. */
     outOf?: ReadonlyMap<string, readonly string[]>;
+    /** The one row dragged, which is picked where it lands once it is out of the list it left (pickWhereItLands); wasIn is where it was picked. */
+    landed?: { wasIn: string | null };
   },
 ): Promise<boolean> {
   if (running || chosen.length === 0) return false;
@@ -139,6 +141,8 @@ export async function fileOnto(
     sends: readonly Promise<unknown>[];
     /** What each took on landing, which Undo puts back. */
     thenBack: ReadonlyMap<string, Then>;
+    /** The selection a dragged row is picked in where it lands. */
+    landsIn: string | null;
   } | null = null;
   try {
     // The screen's own copy, with the changes made a moment ago over it, so
@@ -248,7 +252,7 @@ export async function fileOnto(
             return parents.length === 0 ? [] : [[item.id, parents.map((parentId) => ({ parentId, was: childIdsOf(drawn.children ?? [], parentId) }))] as const];
           }),
     );
-    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, leftOut, sends, thenBack };
+    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, leftOut, sends, thenBack, landsIn: scopeWhereItLands(drawn.panels, target, d.workspaceId) };
   } catch (error) {
     d.setRefusal(refusalFrom({ error }));
   } finally {
@@ -264,7 +268,7 @@ export async function fileOnto(
     d.closeQuestion();
   }
   if (!handedOver) return false;
-  const { answered, wasOn, reordering, leftParents, leftOut, sends, thenBack } = handedOver;
+  const { answered, wasOn, reordering, leftParents, leftOut, sends, thenBack, landsIn } = handedOver;
   const selectionScope = landing?.scope ?? d.scope;
   const where = d.nameOf(target);
 
@@ -275,6 +279,18 @@ export async function fileOnto(
     picked: new Set([...was.picked].filter((id) => !leaving.has(id))),
     reachingFrom: null,
   }));
+  // The one row dragged is picked where it lands, once the filing has taken it out of the list it left: leaving the Inbox
+  // ends the Inbox's pick, so the order matters. A refusal puts the pick back where it was.
+  if (landing?.landed && chosen.length === 1) {
+    pickWhereItLands(
+      chosen[0]!.id,
+      landing.landed.wasIn,
+      landsIn,
+      answered.then(({ refused }) => {
+        if (refused.length > 0) throw refused[0]!.error;
+      }),
+    );
+  }
 
   // **No way back once any of them belonged nowhere.** Filing an item that
   // belongs to no workspace is also what decides where it belongs, and that
@@ -295,7 +311,7 @@ export async function fileOnto(
   if (!(decides && target === null)) {
     kept = !decides;
     d.offerToUndo({
-      what: whatMoved(chosen, asked, where, reordering, also?.count ?? 0),
+      what: whatMoved(chosen, asked, where, reordering, also?.count ?? 0, landing?.alsoShow === true),
       // Offered at the click and taken back if every one is refused; Undo puts
       // back exactly the ones that landed, once the run has been answered.
       unlessRefused: also
@@ -305,10 +321,10 @@ export async function fileOnto(
         : unlessNoneLanded(answered),
       saidAfter: Promise.all([answered, also?.landed ?? 0]).then(([{ landed }, own]) =>
         landed.length + own > 0 && landed.length + own < asked
-          ? { what: whatMoved(landed, asked, where, reordering, own) }
+          ? { what: whatMoved(landed, asked, where, reordering, own, landing?.alsoShow === true) }
           : undefined,
       ),
-      ...(chosen.length === 1 && !also ? { split: { title: `“${itemLabel(chosen[0]!)}”`, rest: ` moved to ${where}` } } : {}),
+      ...(chosen.length === 1 && !also ? { split: { title: `“${itemLabel(chosen[0]!)}”`, rest: ` ${landing?.alsoShow === true ? 'added' : 'moved'} to ${where}` } } : {}),
       ...(decides
         ? {}
         : {
@@ -344,7 +360,7 @@ export async function fileOnto(
   d.setRefusal(refusalFrom({ error: refused[0]!.error }));
   // What stopped is picked again, so asking again files exactly the remainder.
   const back = new Set(refused.map(({ item }) => item.id));
-  updateSelection(selectionScope, (was) => ({ picked: new Set([...was.picked, ...back]), reachingFrom: null }));
+  if (!landing?.landed) updateSelection(selectionScope, (was) => ({ picked: new Set([...was.picked, ...back]), reachingFrom: null }));
   return kept;
 }
 
@@ -426,9 +442,10 @@ export async function addSeveral(d: FilingSeveral, items: readonly Item[], panel
  * different act from moving it. A reorder of several says they moved *in* one
  * Panel, nowhere else.
  */
-function whatMoved(moved: readonly Item[], asked: number, target: string, reordering = false, alsoLanded = 0): string {
-  if (!reordering && moved.length === 1 && asked === 1) return `“${itemLabel(moved[0]!)}” moved to ${target}`;
-  return `${countedItems(moved.length + alsoLanded, asked)} moved ${reordering ? 'in' : 'to'} ${target}`;
+function whatMoved(moved: readonly Item[], asked: number, target: string, reordering = false, alsoLanded = 0, added = false): string {
+  const did = added ? 'added' : 'moved';
+  if (!reordering && moved.length === 1 && asked === 1) return `“${itemLabel(moved[0]!)}” ${did} to ${target}`;
+  return `${countedItems(moved.length + alsoLanded, asked)} ${did} ${reordering ? 'in' : 'to'} ${target}`;
 }
 
 /** *3 items*, *1 item*, or *2 of 3 items* where some of what was asked did not happen. */

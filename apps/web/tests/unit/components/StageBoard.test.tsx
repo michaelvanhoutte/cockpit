@@ -5,12 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NO_DASHBOARD_FILTER, type AgentRun, type ChildRow, type Filing, type Item, type Panel, type PanelContents, type WorkspaceSnapshot } from '@cockpit/shared';
 import StageBoard from '../../../src/components/StageBoard';
 import StageLossQuestion from '../../../src/components/StageLossQuestion';
+import { DragKeyLabel } from '../../../src/components/DragKeyLabel';
 import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { CommandRefused } from '../../../src/api/client';
-import { dashboardScope, endSelection, updateSelection } from '../../../src/selection';
+import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection } from '../../../src/selection';
 import { landItem, liftItem, panelLiftedFrom } from '../../../src/itemInTheAir';
 import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 
@@ -174,6 +175,13 @@ const dataTransfer = () => {
   };
 };
 
+/** The keys held on a drag event. jsdom carries none through one, so each is put on the event itself, with a pointer place. */
+type Keys = { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean };
+const withKeys = (event: Event, keys: Keys) => {
+  for (const [key, value] of Object.entries({ clientX: 40, clientY: 60, ...keys })) Object.defineProperty(event, key, { value });
+  return event;
+};
+
 /** What is on the Dashboard beside this board: a list Panel and what is filed on it, which a row or a card is dragged from. */
 const LIST_PANEL = { ...JOBS_PANEL, id: 'list-panel', name: 'Reading', stageListId: null, view: 'list' } as Panel;
 const KATROL = anItem('katrol', 'Katrol', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' });
@@ -199,6 +207,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           gathered={gathered}
           contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
+        <DragKeyLabel />
       </UndoWhatJustHappened>
     </QueryClientProvider>
   );
@@ -863,24 +872,207 @@ describe('Panels', () => {
     const summary = () =>
       sent().map(({ name, payload }) => [name, payload.itemId, name === 'move_item_to_panel' ? payload.panelId : (payload.stageId ?? payload.started ?? payload.done)]);
 
-    /** What a row from another Panel carries when let go on a column: one Item, or a picked few. */
-    async function letGoOn(onto: string, ids: string[], from: string | null = LIST_PANEL.id) {
+    /**
+     * What a row from another Panel carries when let go on a column: one Item, or a picked few. **With Shift held unless
+     * said otherwise**, which answers the move-or-add question as Move: most of what follows is about what a move does,
+     * and what is asked with no key held is its own rule below.
+     */
+    async function letGoOn(onto: string, ids: string[], from: string | null = LIST_PANEL.id, keys: Keys = { shiftKey: true }) {
       liftItem(ids[0]!, from, ids.length > 1 ? { ids, scope: SCOPE } : null);
       if (ids.length > 1) updateSelection(SCOPE, () => ({ picked: new Set(ids), reachingFrom: null }));
       const carried = { types: [ITEM_BEING_DRAGGED], getData: (type: string) => (type === ITEM_BEING_DRAGGED ? ids[0]! : ''), setData: vi.fn(), dropEffect: '' };
-      fireEvent.dragOver(column(onto), { dataTransfer: carried, clientY: 1 });
-      fireEvent.drop(column(onto), { dataTransfer: carried, clientY: 1 });
+      fireEvent(column(onto), withKeys(createEvent.dragOver(column(onto), { dataTransfer: carried, clientY: 1 }), keys));
+      fireEvent(column(onto), withKeys(createEvent.drop(column(onto), { dataTransfer: carried, clientY: 1 }), keys));
       await act(async () => {});
     }
 
     afterEach(() => endEverySelection());
 
-    describe('a row or a card from elsewhere, let go on a column, is moved here and takes the column', () => {
+    describe('a row or a card from another Panel, let go on a column, asks move or add, and takes the column either way', () => {
+      it('asks with no key held, and sends nothing before the answer', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+
+        await letGoOn('Interview', ['katrol'], LIST_PANEL.id, {});
+
+        const question = await screen.findByRole('alertdialog');
+        expect(question).toHaveTextContent('Move “Katrol” to Job search, or add it there as well?');
+        expect(sent()).toEqual([]);
+      });
+
+      it.each([
+        { answer: 'Move it here', sends: ['move_item_to_panel', 'set_started'] },
+        { answer: 'Add it here as well', sends: ['add_item_to_panel', 'set_started'] },
+      ])('answered “$answer”: $sends, the Item in the column it was let go on', async ({ answer, sends }) => {
+        await showBoard({ elsewhere: [KATROL] });
+        await letGoOn('Interview', ['katrol'], LIST_PANEL.id, {});
+
+        await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: answer }));
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(names()).toEqual(sends);
+        expect(sent()[0]!.payload).toMatchObject({ itemId: 'katrol', panelId: 'jobs-panel' });
+        expect(sent()[1]!.payload).toMatchObject({ itemId: 'katrol', stageId: 'interview' });
+      });
+
+      it('sends nothing when the question is cancelled', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        await letGoOn('Interview', ['katrol'], LIST_PANEL.id, {});
+
+        await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+        await act(async () => {});
+
+        expect(sent()).toEqual([]);
+      });
+
+      it.each([
+        { key: 'Shift', keys: { shiftKey: true }, sends: ['move_item_to_panel', 'set_started'] },
+        { key: 'Ctrl', keys: { ctrlKey: true }, sends: ['add_item_to_panel', 'set_started'] },
+        { key: 'Option', keys: { altKey: true }, sends: ['add_item_to_panel', 'set_started'] },
+      ])('answers without asking when $key is held: $sends, in the column it was let go on', async ({ keys, sends }) => {
+        await showBoard({ elsewhere: [KATROL] });
+
+        await letGoOn('Interview', ['katrol'], LIST_PANEL.id, keys);
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(names()).toEqual(sends);
+        expect(sent()[1]!.payload).toMatchObject({ itemId: 'katrol', stageId: 'interview' });
+      });
+
+      it('sends nothing when Ctrl is held for an Item that follows another stage list, which cannot be added', async () => {
+        await showBoard({ elsewhere: [KATROL], elsewhereList: 'psy' });
+
+        await letGoOn('Interview', ['katrol'], LIST_PANEL.id, { ctrlKey: true });
+        await act(async () => {});
+
+        expect(sent()).toEqual([]);
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+
+      it('files a row from the Inbox, in the column it was let go on, without asking', async () => {
+        await showBoard({ items: [NORTHWIND, ACME, SLOOP] });
+
+        await letGoOn('Interview', ['sloop'], null, {});
+        await waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(names()).toEqual(['move_item_to_panel', 'set_started']);
+      });
+
+      it.each([{ key: 'Ctrl', keys: { ctrlKey: true } }, { key: 'Shift', keys: { shiftKey: true } }, { key: 'no key', keys: {} }])(
+        'takes the column alone for a card of this board, with $key held',
+        async ({ keys }) => {
+          await showBoard();
+
+          await letGoOn('Interview', ['northwind'], JOBS_PANEL.id, keys);
+          await act(async () => {});
+
+          expect(screen.queryByRole('alertdialog')).toBeNull();
+          expect(names()).toEqual(['set_started']);
+        },
+      );
+
+      it('asks once for three picked rows from another Panel', async () => {
+        await showBoard({ elsewhere: [KATROL, SLOOP, BRUG] });
+
+        await letGoOn('Interview', ['katrol', 'sloop', 'brug'], LIST_PANEL.id, {});
+
+        const questions = await screen.findAllByRole('alertdialog');
+        expect(questions).toHaveLength(1);
+        expect(questions[0]).toHaveTextContent('Move these 3 items to Job search, or add them there as well?');
+        expect(sent()).toEqual([]);
+      });
+
+      describe('the card let go is picked where it landed ("Show what a held Shift or Ctrl does as a row is dragged", issue 2030)', () => {
+        const pick = (scope: string, id: string) => updateSelection(scope, () => ({ picked: new Set([id]), reachingFrom: id }));
+        const pickedOn = (scope: string) => [...pickedNow(scope)];
+
+        it.each([
+          { situation: 'added with Ctrl', keys: { ctrlKey: true } },
+          { situation: 'moved with Shift', keys: { shiftKey: true } },
+        ])('from another Panel, $situation: still picked on the Dashboard', async ({ keys }) => {
+          await showBoard({ elsewhere: [KATROL] });
+          pick(SCOPE, 'katrol');
+
+          await letGoOn('Interview', ['katrol'], LIST_PANEL.id, keys);
+          await waitFor(() => expect(sent()).toHaveLength(2));
+
+          expect(pickedOn(SCOPE)).toEqual(['katrol']);
+        });
+
+        it('from the Inbox: picked on the Dashboard, and nothing picked in the Inbox', async () => {
+          await showBoard({ items: [NORTHWIND, ACME, SLOOP] });
+          pick(inboxScope('ws-work'), 'sloop');
+
+          await letGoOn('Interview', ['sloop'], null, {});
+          await waitFor(() => expect(sent()).toHaveLength(2));
+
+          expect(pickedOn(SCOPE)).toEqual(['sloop']);
+          expect(pickedOn(inboxScope('ws-work'))).toEqual([]);
+        });
+
+        it('after the question is answered, not while it is open, and where it was when it is cancelled', async () => {
+          await showBoard({ elsewhere: [KATROL] });
+          pick(SCOPE, 'katrol');
+          await letGoOn('Interview', ['katrol'], LIST_PANEL.id, {});
+          const question = await screen.findByRole('alertdialog');
+          expect(sent()).toEqual([]);
+          expect(pickedOn(SCOPE)).toEqual(['katrol']);
+          await userEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+          await act(async () => {});
+          expect(pickedOn(SCOPE)).toEqual(['katrol']);
+
+          await letGoOn('Interview', ['katrol'], LIST_PANEL.id, {});
+          await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Add it here as well' }));
+          await waitFor(() => expect(sent()).toHaveLength(2));
+
+          expect(pickedOn(SCOPE)).toEqual(['katrol']);
+        });
+
+        it('back where it was, in the Inbox, when the filing is refused', async () => {
+          await showBoard({ items: [NORTHWIND, ACME, SLOOP] });
+          held.send.mockImplementation((() => Promise.reject(new Error('That Panel is gone.'))) as never);
+          pick(inboxScope('ws-work'), 'sloop');
+
+          await letGoOn('Interview', ['sloop'], null, {});
+
+          await waitFor(() => expect(pickedOn(inboxScope('ws-work'))).toEqual(['sloop']));
+          expect(pickedOn(SCOPE)).toEqual([]);
+          held.send.mockImplementation((() => Promise.resolve({ ok: true, applied: true })) as never);
+        });
+      });
+
+      it.each([
+        { key: 'Ctrl', keys: { ctrlKey: true }, says: '“Katrol” added to Job search' },
+        { key: 'Shift', keys: { shiftKey: true }, says: '“Katrol” moved to Job search' },
+      ])('says what the bar offers to undo as it was done, with $key held: $says', async ({ keys, says }) => {
+        await showBoard({ elsewhere: [KATROL] });
+
+        await letGoOn('Interview', ['katrol'], LIST_PANEL.id, keys);
+
+        expect(await screen.findByRole('status')).toHaveTextContent(says);
+      });
+
+      it('puts the Item off the Panel again, and back in its column, when an Add is undone', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        await letGoOn('Interview', ['katrol'], LIST_PANEL.id, { ctrlKey: true });
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        held.send.mockClear();
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(names()).toContain('move_item_to_panel'));
+        await waitFor(() => expect(names()).toContain('set_started'));
+
+        // Back on the Panel it came from alone, which takes it off this board.
+        expect(sent().find(({ name }) => name === 'move_item_to_panel')!.payload).toMatchObject({ itemId: 'katrol', panelId: 'list-panel' });
+        expect(sent().find(({ name }) => name === 'set_started')!.payload).toMatchObject({ itemId: 'katrol', started: true, stageId: 'beslist' });
+      });
+
       it.each([
         { onto: 'Interview', then: ['set_started', 'katrol', 'interview'] },
         { onto: 'To do', then: ['set_started', 'katrol', false] },
         { onto: 'Done', then: ['set_done', 'katrol', true] },
-      ])('onto $onto, the move and then the column’s change, in that order', async ({ onto, then }) => {
+      ])('with Shift held, onto $onto: the move and then the column’s change, in that order', async ({ onto, then }) => {
         await showBoard({ elsewhere: [KATROL] });
 
         await letGoOn(onto, ['katrol']);
@@ -896,7 +1088,7 @@ describe('Panels', () => {
         it('names the Panel it leaves, sends nothing before the answer, and on Move sends the move naming it and then the column', async () => {
           await showBoard({ elsewhere: [KATROL], elsewhereList: 'psy' });
 
-          await letGoOn('Interview', ['katrol']);
+          await letGoOn('Interview', ['katrol'], LIST_PANEL.id, {});
 
           const question = await screen.findByRole('alertdialog');
           expect(sent()).toEqual([]);
@@ -913,7 +1105,7 @@ describe('Panels', () => {
         it('sends nothing on Cancel', async () => {
           await showBoard({ elsewhere: [KATROL], elsewhereList: 'psy' });
 
-          await letGoOn('Interview', ['katrol']);
+          await letGoOn('Interview', ['katrol'], LIST_PANEL.id, {});
           await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
 
           expect(sent()).toEqual([]);
@@ -944,6 +1136,108 @@ describe('Panels', () => {
         await letGoOn('Interview', ['katrol']);
 
         expect(sent()).toEqual([]);
+      });
+    });
+
+    /**
+     * "Show what a held Shift or Ctrl does as a row is dragged" (issue 2030): the label at the pointer over a column or a column's tab
+     * says what letting go would do, follows the key while the row is held, and goes with the drag.
+     */
+    describe('the label at the pointer follows the key while a row from another Panel is held over a column', () => {
+      const label = () => document.querySelector('[data-drag-key-label]');
+      /** Long enough for a label to have been drawn, which the screen takes a turn to do, so a label that is absent is absent. */
+      const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
+      const carriedAs = (id: string) => ({ types: [ITEM_BEING_DRAGGED], getData: () => id, setData: vi.fn(), dropEffect: '' });
+      /** A browser repeats `dragover` while the pointer is still, which is how a key pressed or released is read. */
+      const hold = (on: HTMLElement, id: string, keys: Keys) => fireEvent(on, withKeys(createEvent.dragOver(on, { dataTransfer: carriedAs(id) }), keys));
+
+      it.each([
+        { key: 'Shift', keys: { shiftKey: true }, says: '→ Move' },
+        { key: 'Ctrl', keys: { ctrlKey: true }, says: '+ Add' },
+        { key: 'Option', keys: { altKey: true }, says: '+ Add' },
+      ])('over a column, $key says $says, and no key says nothing', async ({ keys, says }) => {
+        await showBoard({ elsewhere: [KATROL] });
+        liftItem('katrol', LIST_PANEL.id);
+
+        hold(column('Interview'), 'katrol', {});
+        await settle();
+        expect(label()).toBeNull();
+        hold(column('Interview'), 'katrol', keys);
+
+        await waitFor(() => expect(label()).toHaveTextContent(says));
+      });
+
+      it('changes with the key held still over the column: Shift, then Ctrl, then none', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        liftItem('katrol', LIST_PANEL.id);
+
+        hold(column('Interview'), 'katrol', { shiftKey: true });
+        await waitFor(() => expect(label()).toHaveTextContent('→ Move'));
+        hold(column('Interview'), 'katrol', { ctrlKey: true });
+        await waitFor(() => expect(label()).toHaveTextContent('+ Add'));
+        hold(column('Interview'), 'katrol', {});
+
+        await waitFor(() => expect(label()).toBeNull());
+      });
+
+      it('goes when the pointer leaves for somewhere that takes no drop, and when the drag ends or is dropped', async () => {
+        await showBoard({ elsewhere: [KATROL] });
+        liftItem('katrol', LIST_PANEL.id);
+        const speaks = async () => {
+          hold(column('Interview'), 'katrol', { ctrlKey: true });
+          await waitFor(() => expect(label()).not.toBeNull());
+        };
+
+        await speaks();
+        hold(document.body, 'katrol', { ctrlKey: true });
+        await waitFor(() => expect(label()).toBeNull());
+
+        await speaks();
+        fireEvent.dragEnd(document.body);
+        await waitFor(() => expect(label()).toBeNull());
+
+        await speaks();
+        fireEvent(column('Interview'), withKeys(createEvent.drop(column('Interview'), { dataTransfer: carriedAs('katrol') }), { ctrlKey: true }));
+        await waitFor(() => expect(label()).toBeNull());
+      });
+
+      it("says Can't add, where an Item follows another stage list than the Panel and Ctrl is held", async () => {
+        await showBoard({ elsewhere: [KATROL], elsewhereList: 'psy' });
+        liftItem('katrol', LIST_PANEL.id);
+
+        hold(column('Interview'), 'katrol', { ctrlKey: true });
+
+        await waitFor(() => expect(label()).toHaveTextContent("Can't add"));
+        // Greyed: letting go does nothing, so it must not look like an action.
+        expect(label()).toHaveAttribute('data-refused');
+        expect(label()!.className).not.toContain('bg-accent');
+      });
+
+      it.each([
+        { situation: 'a card of this board, with Ctrl', id: 'northwind', from: JOBS_PANEL.id, keys: { ctrlKey: true } },
+        { situation: 'a row from the Inbox, with Ctrl', id: 'sloop', from: null, keys: { ctrlKey: true } },
+        { situation: 'a row from the Inbox, with Shift', id: 'sloop', from: null, keys: { shiftKey: true } },
+      ])('says nothing for $situation, which a key changes nothing for', async ({ id, from, keys }) => {
+        await showBoard({ items: [NORTHWIND, ACME, SLOOP] });
+        liftItem(id, from);
+
+        hold(column('Interview'), id, keys);
+        await settle();
+
+        expect(label()).toBeNull();
+      });
+
+      it('says it over the tab of a column too, on a board shown one column at a time', async () => {
+        held.width = 380;
+        await showBoard({ oneColumn: true, elsewhere: [KATROL] });
+        liftItem('katrol', LIST_PANEL.id);
+        const tab = screen.getByRole('tab', { name: /^To do/ });
+
+        hold(tab, 'katrol', { shiftKey: true });
+        await waitFor(() => expect(label()).toHaveTextContent('→ Move'));
+
+        hold(screen.getByRole('tabpanel'), 'katrol', { ctrlKey: true });
+        await waitFor(() => expect(label()).toHaveTextContent('+ Add'));
       });
     });
 
@@ -1290,8 +1584,8 @@ describe('Panels', () => {
         const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'katrol', setData: vi.fn(), dropEffect: '' };
         const tab = screen.getByRole('tab', { name: /^To do/ });
 
-        const taken = !fireEvent.dragOver(tab, { dataTransfer: carried });
-        fireEvent.drop(tab, { dataTransfer: carried });
+        const taken = !fireEvent(tab, withKeys(createEvent.dragOver(tab, { dataTransfer: carried }), { shiftKey: true }));
+        fireEvent(tab, withKeys(createEvent.drop(tab, { dataTransfer: carried }), { shiftKey: true }));
         await act(async () => {});
         await waitFor(() => expect(sent()).toHaveLength(2));
 
