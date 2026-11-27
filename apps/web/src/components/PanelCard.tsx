@@ -29,7 +29,8 @@ import { focusLastPicked } from '../focusLastPicked';
 import { useOpenCaptureOn } from '../captureOpener';
 import { SurfaceMenu, SurfaceMenuButton, menuButtonClassName, opensOnKey, opensOnActivate } from './Menu';
 import { setLaterShown } from '../laterItems';
-import { opensOnOnePress } from '../whiteboard/pictureOpens';
+import { FIT_BOARD_IN_PANEL, opensOnOnePress } from '../whiteboard/pictureOpens';
+import { useRoomForTheInbox } from '../roomForTheInbox';
 import {
   NOTHING_CHOSEN_TO_SHOW,
   NOTHING_FILED_HERE,
@@ -43,9 +44,12 @@ const StageBoard = lazy(() => import('./StageBoard'));
 const CATEGORIES_NEED_A_SORT = 'Categories need a sort: choose one in Settings › Sort.';
 
 /**
- * A whiteboard Panel's still picture of its board, in the whiteboard's own chunk, fetched once a Dashboard holding one
- * is drawn ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
+ * A whiteboard Panel's board, at a desk the live one worked in place and elsewhere a still picture of it, in the
+ * whiteboard's own chunk, fetched once a Dashboard holding one is drawn ("Whiteboard Panels: the whiteboard is a pane
+ * every Dashboard carries…", issue 1917; "Whiteboard Panel: on a Dashboard it is a still picture you cannot pick,
+ * unpick or drop on like other Panels", issue 2031).
  */
+const Whiteboard = lazy(() => import('../whiteboard/Whiteboard'));
 const BoardPicture = lazy(() => import('../whiteboard/Whiteboard').then((chunk) => ({ default: chunk.BoardPicture })));
 
 /**
@@ -271,12 +275,14 @@ export function PanelCard({
     stopFocusing.current = focusLastPicked(dashboardScope(panel.dashboardId), cell, (row) => (row.closest('[data-board]') !== null) === (view === 'board'));
   };
   /**
-   * A whiteboard is drawn as a still picture and opened to draw, at its own
-   * address (issue 1917): **Open** on its header or in its menu, a double-click
-   * on the picture from a mouse, or a tap on it from a finger, on a phone opening
-   * it to look at.
+   * A whiteboard is drawn as the live board at a desk and as a still picture
+   * elsewhere, and opened to draw at its own address (issues 1917 and 2031):
+   * **Open** on its header or in its menu, a double-click on blank board space
+   * or on the picture from a mouse, or a tap on the picture from a finger, on a
+   * phone opening it to look at.
    */
   const whiteboard = panelIsAWhiteboard(panel);
+  const atADesk = useRoomForTheInbox();
   const navigate = useNavigate();
   const open = whiteboard
     ? () =>
@@ -765,6 +771,26 @@ export function PanelCard({
                 {/* Open, beside the menu's button and positioned the same way, in
                     the accent: the one thing to do with a whiteboard on a
                     Dashboard. Its keys are kept off the header, as the +'s are. */}
+                {open && atADesk && (
+                  // Fit in window: the whole board back in the Panel, which otherwise keeps where you left it.
+                  <button
+                    type="button"
+                    title="Fit in window"
+                    aria-label={`Fit ${panel.name} in its Panel`}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      window.dispatchEvent(new CustomEvent(FIT_BOARD_IN_PANEL, { detail: panel.id }));
+                    }}
+                    className={menuButtonClassName(false, 'absolute top-1/2 right-[108px] -translate-y-1/2 @max-[200px]:hidden')}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5" />
+                    </svg>
+                  </button>
+                )}
                 {open && (
                   <button
                     type="button"
@@ -823,7 +849,24 @@ export function PanelCard({
       >
         {open ? (
           // The picture answers no pointer of its own, so a wheel over it scrolls the Dashboard and the gesture that
-          // opens it is the well's: a double-click from a mouse at any width, a tap from a finger.
+          // opens it is the well's: a double-click from a mouse, a tap from a finger.
+          atADesk ? (
+            // At a desk the Panel holds the working board. A double-click on blank board space opens the full board.
+            <div
+              data-whiteboard-in-panel={panel.id}
+              onDoubleClick={(event) => {
+                // The pane holds the cards too, so only the pane itself is blank space.
+                if ((event.target as Element).classList.contains('react-flow__pane')) open();
+              }}
+              className="relative min-h-[240px] flex-1"
+            >
+              <WhateverTheQuestionDoes>
+                <Suspense fallback={null}>
+                  <Whiteboard workspaceId={workspaceId} panelId={panel.id} dashboardId={panel.dashboardId} readOnly={false} inPanel />
+                </Suspense>
+              </WhateverTheQuestionDoes>
+            </div>
+          ) : (
           <div
             data-whiteboard-picture={panel.id}
             title="Double-click to open"
@@ -839,6 +882,7 @@ export function PanelCard({
               </Suspense>
             </WhateverTheQuestionDoes>
           </div>
+          )
         ) : !holdsRows ? null : board ? (
           <WhateverTheQuestionDoes fallback={list}>
             <Suspense fallback={list}>

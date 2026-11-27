@@ -1,0 +1,10 @@
+/* An arrow over blank space (a left-drag draws a box), a closed hand while the board pans. */
+.react-flow .react-flow__pane.selection {
+  cursor: default;
+}
+.react-flow .react-flow__pane.draggable {
+  cursor: grab;
+}
+.react-flow .react-flow__pane.dragging {
+  cursor: grabbing;
+}

@@ -10,6 +10,7 @@ import { forgetEveryDashboardFilter } from '../dashboardFilter';
 import { forgetEveryAllItemsTab } from '../allItemsTab';
 import { forgetEveryLaterShown } from '../laterItems';
 import { forgetEveryBoardTab } from '../boardTab';
+import { forgetEveryBoardView } from '../boardView';
 import { forgetEverySeenChange } from '../cockpitChanges';
 import { forgetWhatJustHappened } from '../undo';
 import { forgetEverySavedRead } from '../persistence';
@@ -39,9 +40,9 @@ import { changes } from '../api/changes';
  *   docked to, the size a drag last left the Inbox column and the Panel list at, whether the
  *   Inbox and the Panel list are collapsed, which dashboards are filtered,
  *   which workspaces show their All items tab, which Panels show their later Items, which column each
- *   Panel's one-column board shows, and which of what Cockpit
- *   changed on an item has been seen, all thirteen in localStorage - the last
- *   twelve of them
+ *   Panel's one-column board shows, where each whiteboard Panel's board was left, and which of what Cockpit
+ *   changed on an item has been seen, all fourteen in localStorage - the last
+ *   thirteen of them
  *   because leaving one behind gives the first person's answer to the second;
  * - the note an update's reload kept from Capture, in this tab's session storage;
  * - what the undo bar is still offering, which is a title of theirs drawn over
@@ -80,6 +81,7 @@ export async function forgetEverything(queryClient: QueryClient): Promise<void> 
   forgetEveryAllItemsTab(browserStore());
   forgetEveryLaterShown(browserStore());
   forgetEveryBoardTab(browserStore());
+  forgetEveryBoardView(browserStore());
   forgetEverySeenChange(browserStore());
   forgetWhatJustHappened();
   discardKeptCapture(tabMemory());

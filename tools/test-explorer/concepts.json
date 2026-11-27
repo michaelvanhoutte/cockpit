@@ -327,7 +327,7 @@
     {
       "key": "Whiteboard",
       "label": "Whiteboard",
-      "browserWalks": 9,
+      "browserWalks": 16,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/whiteboard/**",
@@ -336,6 +336,7 @@
         "apps/web/src/components/TakeOffQuestion.tsx",
         "apps/web/src/whiteboardQuestion.ts",
         "apps/web/src/boardFocus.ts",
+        "apps/web/src/boardView.ts",
         "apps/api/src/accounts/board.ts",
         "apps/api/src/accounts/whiteboard-panels.ts",
         "packages/shared/src/board.ts",
