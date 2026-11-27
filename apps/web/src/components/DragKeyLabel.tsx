@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { forgetWhatLettingGoDoes, useDragKeyLabel } from '../dragKeyLabel';
+import { CANT_ADD } from '../dragKeys';
 
 /**
  * What a held key makes letting go do, drawn just below and right of the pointer, in the style of the *Put inside*
@@ -26,10 +27,13 @@ export function DragKeyLabel() {
     };
   }, []);
   if (!shown) return null;
+  // A refused add is greyed: letting go does nothing, so it must not look like an action.
+  const refused = shown.text === CANT_ADD;
   return (
     <span
       data-drag-key-label=""
-      className="pointer-events-none fixed z-[1000] rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-white shadow"
+      data-refused={refused ? '' : undefined}
+      className={`pointer-events-none fixed z-[1000] rounded px-1.5 py-0.5 text-[11px] font-medium shadow ${refused ? 'bg-surface text-ink-faint ring-1 ring-shade/20' : 'bg-accent text-white'}`}
       style={{ left: shown.x + 14, top: shown.y + 18 }}
     >
       {shown.text}

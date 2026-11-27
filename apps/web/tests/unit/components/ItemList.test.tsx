@@ -6751,6 +6751,7 @@ describe('Panels', () => {
       hold(theListBox(), BART.id, keys);
 
       await waitFor(() => expect(label()).toHaveTextContent(says));
+      expect(label()).not.toHaveAttribute('data-refused');
     });
 
     it('follows the key pressed, swapped and released while the row is held still', async () => {
@@ -6805,6 +6806,7 @@ describe('Panels', () => {
       hold(theListBox(), staged.id, { ctrlKey: true });
 
       await waitFor(() => expect(label()).toHaveTextContent("Can't add"));
+      expect(label()).toHaveAttribute('data-refused');
     });
 
     it.each([

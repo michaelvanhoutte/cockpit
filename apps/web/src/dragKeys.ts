@@ -66,7 +66,8 @@ export interface Answer {
 
 const MOVE = '→ Move';
 const ADD = '+ Add';
-const CANT_ADD = "Can't add";
+/** The label of an add the Item's stage list refuses, drawn greyed since letting go then does nothing. */
+export const CANT_ADD = "Can't add";
 
 /** What letting go does where the pointer is, and the label for it. */
 export function whatLettingGoDoes(from: LetGoFrom, on: LetGoOn, keys: DropKeys): Answer {
