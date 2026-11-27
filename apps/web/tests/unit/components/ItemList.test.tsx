@@ -5399,7 +5399,7 @@ describe('Triage', () => {
       expect(within(dialog).getByLabelText('Anything to add?')).toBeInTheDocument();
     });
 
-    it('merges them into one new Item, stitched from the parts and your words, and offers Undo', async () => {
+    it("merges them into one new Item titled as the first, stitched from your words and the others' words, and offers Undo", async () => {
       const { user, dialog } = await combining([BART, LISA]);
 
       await user.click(within(dialog).getByRole('radio', { name: /Merge into one new Item/ }));
@@ -5412,13 +5412,13 @@ describe('Triage', () => {
           name: 'merge_items',
           payload: expect.objectContaining({
             originalIds: [BART.id, LISA.id],
-            title: 'Combined: Reply to Bart +1',
-            description: 'the crossing\n\nReply to Bart\n\nReply to Lisa',
+            title: 'Reply to Bart',
+            description: 'the crossing\n\nReply to Lisa',
           }),
         }),
       ]);
       const status = await screen.findByRole('status');
-      expect(status).toHaveTextContent('Merged 2 Items into “Combined: Reply to Bart +1”');
+      expect(status).toHaveTextContent('Merged 2 Items into “Reply to Bart”');
       await user.click(within(status).getByRole('button', { name: 'Undo' }));
       expect(held.send).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -5436,7 +5436,7 @@ describe('Triage', () => {
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'combine_under_new_parent',
-          payload: expect.objectContaining({ childIds: [BART.id, LISA.id], panelId: null, dashboardId: null }),
+          payload: expect.objectContaining({ childIds: [BART.id, LISA.id], panelId: null, dashboardId: null, title: 'Reply to Bart' }),
         }),
       );
     });

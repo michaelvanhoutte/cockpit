@@ -110,6 +110,7 @@ import {
   enqueueReadingItsMeaning,
   enqueueRepropose,
   enqueueStoryRewrite,
+  enqueueMergeRewrite,
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
@@ -1339,7 +1340,13 @@ async function change<N extends CommandName>(
     c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, c.get('visitor').accountName, itemId));
   }
   for (const itemId of result.storyAskedOf ?? []) {
-    c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, c.get('visitor').accountName, itemId, { anyway: true }));
+    c.executionCtx.waitUntil(
+      enqueueStoryRewrite(c.env, c.get('visitor').accountName, itemId, { anyway: true, withTitle: (result.titleAskedOf ?? []).includes(itemId) }),
+    );
+  }
+  // A Merge's description is joined from what its originals said, by its own prompt ("Faithful text", issue 2042).
+  for (const itemId of result.mergeRewriteOf ?? []) {
+    c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId));
   }
   return result;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { combinedTitle, itemFromASource, panelTheFirstIsOn, parentDescription, stitchedDescription } from '../../../src/domain/combine.js';
+import { itemFromASource, mergedTitle, newParentTitle, panelTheFirstIsOn, parentDescription, stitchedDescription } from '../../../src/domain/combine.js';
 import { NAME_MAX_LENGTH, type Item } from '../../../src/domain/item.js';
 
 /**
@@ -12,13 +12,25 @@ const note = (title: string, over: Partial<Item> = {}): Item => ({ id: title, ti
 
 describe('Triage', () => {
   describe('Combine writes the new Item\'s texts from the parts and what you add', () => {
-    it('titles it after the first Item and says how many more are with it', () => {
-      expect(combinedTitle([note('Storm scene')])).toBe('Combined: Storm scene');
-      expect(combinedTitle([note('Storm scene'), note('Ferry'), note('Gulls')])).toBe('Combined: Storm scene +2');
+    it('titles a Merge as the first Item, with no prefix and no count', () => {
+      expect(mergedTitle([note('Storm scene')])).toBe('Storm scene');
+      expect(mergedTitle([note('Storm scene'), note('Ferry'), note('Gulls')])).toBe('Storm scene');
     });
 
-    it('keeps the title within a name, cut with an ellipsis', () => {
-      const title = combinedTitle([note('x'.repeat(200)), note('y')]);
+    it("shows a new parent the first Item's title, with no prefix and no count", () => {
+      expect(newParentTitle([note('Storm scene'), note('Ferry')])).toBe('Storm scene');
+    });
+
+    it('keeps a title at the limit whole, with no prefix to cut it', () => {
+      const title = 'x'.repeat(NAME_MAX_LENGTH);
+      expect(mergedTitle([note(title), note('y')])).toBe(title);
+      expect(newParentTitle([note(title), note('y')])).toBe(title);
+    });
+
+    it("keeps a Merge's title whole where it is longer than a name, and cuts a new parent's with an ellipsis", () => {
+      const long = 'x'.repeat(150);
+      expect(mergedTitle([note(long), note('y')])).toBe(long);
+      const title = newParentTitle([note(long), note('y')]);
       expect(title).toHaveLength(NAME_MAX_LENGTH);
       expect(title.endsWith('…')).toBe(true);
     });
@@ -30,9 +42,18 @@ describe('Triage', () => {
       expect(parentDescription([note('A'), note('B'), note('C')], added)).toBe(expected);
     });
 
-    it('stitches a Merge from your words and each part under its title, in the order picked', () => {
-      const parts = [note('A', { description: 'About A' }), note('B')];
-      expect(stitchedDescription(parts, 'Chapter 3')).toBe('Chapter 3\n\nA\nAbout A\n\nB');
+    it("stitches a Merge from your words, the first Item's description, then each other part's words, repeating no title", () => {
+      const parts = [note('A', { description: 'About A' }), note('B', { description: 'About B' }), note('C')];
+      expect(stitchedDescription(parts, 'Chapter 3')).toBe('Chapter 3\n\nAbout A\n\nAbout B\n\nC');
+    });
+
+    it("stitches the others' words alone where the first Item has no description", () => {
+      expect(stitchedDescription([note('Make dentist appointment'), note('B', { description: 'Use the Ghent dentist' })], '')).toBe('Use the Ghent dentist');
+    });
+
+    it('is never empty, and is cut at what a description may hold', () => {
+      expect(stitchedDescription([note('Only title'), note('')], '')).toBe('Untitled');
+      expect(stitchedDescription([note('A', { description: 'x'.repeat(70_000) }), note('B')], '')).toHaveLength(60_000);
     });
   });
 
@@ -50,7 +71,7 @@ describe('Triage', () => {
 
   describe('a title is never cut between the halves of one character', () => {
     it('drops a lone high surrogate where the cut falls inside an emoji', () => {
-      const title = combinedTitle([note(`${'x'.repeat(NAME_MAX_LENGTH - 'Combined: '.length - 2)}😀😀`)]);
+      const title = newParentTitle([note(`${'x'.repeat(NAME_MAX_LENGTH - 2)}😀😀`)]);
 
       expect(title.at(-1)).toBe('…');
       expect(title.at(-2)).toBe('x');

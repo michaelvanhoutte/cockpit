@@ -1346,9 +1346,18 @@ export function runCommand<N extends CommandName>(
   const storyOfItems = new Set<string>();
   // Asked for by name, whatever the setting: *Rewrite from its children*, and the first story of what Combine makes.
   const storyAsked = new Set<string>();
-  const rewriteStoryOf = (): { rewriteStoryOf?: string[]; storyAskedOf?: string[] } => {
+  // The ones among them whose story also proposes a title: what Combine made, which shows the first Item's until then.
+  const titleAsked = new Set<string>();
+  // What a Merge made: its description is written by the merge prompt, never by the story's ("Faithful text", issue 2042).
+  const mergeRewriteAsked = new Set<string>();
+  const rewriteStoryOf = (): { rewriteStoryOf?: string[]; storyAskedOf?: string[]; titleAskedOf?: string[]; mergeRewriteOf?: string[] } => {
     const kept = storyKeepersAmong(db, tenantId, [...storyOfItems]).filter((id) => !storyAsked.has(id));
-    return { ...(kept.length > 0 ? { rewriteStoryOf: kept } : {}), ...(storyAsked.size > 0 ? { storyAskedOf: [...storyAsked] } : {}) };
+    return {
+      ...(kept.length > 0 ? { rewriteStoryOf: kept } : {}),
+      ...(storyAsked.size > 0 ? { storyAskedOf: [...storyAsked] } : {}),
+      ...(titleAsked.size > 0 ? { titleAskedOf: [...titleAsked] } : {}),
+      ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
+    };
   };
 
   // A whiteboard's own changes ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
@@ -2260,9 +2269,15 @@ export function runCommand<N extends CommandName>(
       // holds the new Item, which would put an Item inside itself.
       const aboveIt = new Set(parents.flatMap((parentId) => ancestorsAmong(db, tenantId, parentId, itemChildrenHeldBy(db, tenantId, cmd.originalIds))));
       const held = itemChildrenHeldBy(db, tenantId, cmd.originalIds).filter((id) => !cmd.originalIds.includes(id) && !aboveIt.has(id));
-      // Their words, in the order they were written: what each captured, then what was added to it.
+      // The description sorts straight after what was captured: additions are read in the order of their times, which tie otherwise.
+      const oneMillisecondAfter = (at: string) => new Date(Date.parse(at) + 1).toISOString();
+      // Their words, in the order they were written: what each captured, its own description where that is not what
+      // it captured ("Faithful text", issue 2042), then what was added to it.
       const words = originals.flatMap((original) => [
         ...(original.capturedMessage ? [{ message: original.capturedMessage, createdAt: original.createdAt, from: original.id }] : []),
+        ...(original.description?.trim() && original.description.trim() !== original.capturedMessage?.trim()
+          ? [{ message: original.description, createdAt: oneMillisecondAfter(original.createdAt), from: original.id }]
+          : []),
         ...db
           .select({ message: itemAdditions.message, createdAt: itemAdditions.createdAt })
           .from(itemAdditions)
@@ -2304,9 +2319,9 @@ export function runCommand<N extends CommandName>(
         keepNoCardInTheInbox(tx, tenantId, [...cmd.originalIds, ...itemChildrenHeldBy(db, tenantId, cmd.originalIds)], true, cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
-      // Its first story is written from what it brings together, replacing the stitched one while that is Claude's;
-      // what held the originals has lost them and gained it.
-      storyAsked.add(item.id);
+      // Its description is written again from what the originals said, replacing the stitched one while that is
+      // Claude's; what held the originals has lost them and gained it.
+      mergeRewriteAsked.add(item.id);
       for (const parentId of parents) storyOfItems.add(parentId);
       break;
     }
@@ -2670,6 +2685,7 @@ export function runCommand<N extends CommandName>(
         tx.insert(commands).values(commandRow).run();
       });
       storyAsked.add(item.id);
+      titleAsked.add(item.id);
       // The Item it went inside has gained a child.
       if (besideFirst) storyOfItems.add(besideFirst);
       break;
@@ -2855,13 +2871,13 @@ export function runCommand<N extends CommandName>(
       // The same 404, for the reason `propose_item_texts` above gives: the Item may be gone since the job read it.
       if (!holder || holder.deletedAt) throw new ItemNotFoundError(cmd.itemId);
       if (!holder.workspaceDecided) everyWorkspaceSees(commandRow);
-      const updated = applyProposedStory(holder, cmd.story, cmd.issuedAt);
+      const updated = applyProposedStory(holder, cmd.story, cmd.issuedAt, { title: cmd.title, dropIfYours: cmd.dropIfYours === true });
       if (updated === null) {
         // Nothing to say that is not said, and still logged: a redelivery of this job is a replay.
         db.insert(commands).values(commandRow).run();
         applied = false;
       } else {
-        textsWritten = updated.description !== holder.description;
+        textsWritten = updated.description !== holder.description || updated.title !== holder.title;
         db.transaction((tx) => {
           storeItem(tx, tenantId, updated);
           tx.insert(commands).values(commandRow).run();

@@ -1636,7 +1636,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * read off the same atomic call for the reason `settledRouting` is ("Keep its
  * story up to date", issue 1827). `storyAskedOf` names the ones asked for
  * whatever their setting: *Rewrite from its children*, and the first story of
- * what a Merge or Combine made. Each is absent where there are none.
+ * what Combine made. `mergeRewriteOf` names the Items a Merge made, whose
+ * description Claude writes from what the originals said ("Faithful text",
+ * issue 2042), and `titleAskedOf` the ones among `storyAskedOf` whose story
+ * also proposes a title. Each is absent where there are none.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1686,6 +1689,8 @@ export const commandResultSchema = z.object({
   settledRouting: z.boolean().optional(),
   rewriteStoryOf: z.array(z.string()).optional(),
   storyAskedOf: z.array(z.string()).optional(),
+  mergeRewriteOf: z.array(z.string()).optional(),
+  titleAskedOf: z.array(z.string()).optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),

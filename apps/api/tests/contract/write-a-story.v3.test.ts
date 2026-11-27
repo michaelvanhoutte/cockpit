@@ -21,7 +21,7 @@ const writing = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`write-a-story.v2: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`write-a-story.v3: ${JSON.stringify(spent)}`));
 
 function brief(over: Partial<StoryBrief>): StoryBrief {
   const children = over.children ?? [];
@@ -133,6 +133,29 @@ describe('Triage', () => {
       );
 
       expect(story).toMatch(/the thing from tues/i);
+    });
+  });
+
+  describe('a holder Combine just made is also given a title, in the children\'s own words', () => {
+    it('proposes a short title that names what they are about, never starting "Combined:" and never counted', async () => {
+      const answer = await writing.writeAStory(
+        brief({
+          title: 'Book ferry to Texel',
+          proposeTitle: true,
+          children: [
+            { title: 'Book ferry to Texel', description: 'The 07:45 sailing from Den Helder.' },
+            { title: 'Pack the bikes', description: null },
+          ],
+        }),
+        A_CONTRACT_RUN,
+      );
+      if (!('story' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
+      console.log(`title proposed: ${JSON.stringify(answer.title)}`);
+
+      expect(answer.title, 'a title was proposed').toBeTruthy();
+      expect(answer.title!.length).toBeLessThanOrEqual(60);
+      expect(answer.title).not.toMatch(/^combined:|\+\d/i);
+      expect(answer.title).toMatch(/texel|bike|ferry/i);
     });
   });
 

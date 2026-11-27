@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GUIDANCE_FAITHFUL_TEXT, type Item } from '@cockpit/shared';
 import { captureItem } from '../../../src/domain/items.js';
 import { applyKeepMyStory, applyProposedStory, applyUseStory, childrenForStory } from '../../../src/domain/story.js';
-import { buildWriteAStory, renderStoryBrief } from '../../../src/ai/prompts/write-a-story.v2.js';
+import { buildWriteAStory, renderStoryBrief } from '../../../src/ai/prompts/write-a-story.v3.js';
 import { readStory } from '../../../src/ai/story-text.js';
 
 const MADE = '2026-11-19T10:00:00.000Z';
@@ -22,11 +22,63 @@ function aParent(overrides: Partial<Item> = {}): Item {
 
 describe('Triage', () => {
   describe('a story is written by the next prompt version, which carries the one rule for words a person wrote', () => {
-    it('is v2 and tells the model to keep the meaning and leave an unclear phrase as written', () => {
+    it('is v3 and tells the model to keep the meaning and leave an unclear phrase as written', () => {
       const prompt = buildWriteAStory({ title: 'Trip', description: null, held: 0, children: [] });
 
-      expect(prompt.version).toBe('v2');
+      expect(prompt.version).toBe('v3');
       expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
+    });
+
+    it('asks for a title only where the holder was just made by Combine, under the same rule', () => {
+      const plain = buildWriteAStory({ title: 'Trip', description: null, held: 0, children: [] });
+      const titled = buildWriteAStory({ title: 'Trip', description: null, held: 0, children: [], proposeTitle: true });
+
+      expect(plain.schema).toMatchObject({ required: ['language', 'story'] });
+      expect(JSON.stringify(plain.schema)).not.toContain('"title"');
+      expect(titled.schema).toMatchObject({ required: ['language', 'story', 'title'] });
+      expect(titled.system.instructions).toContain('in the title field');
+      expect(titled.system.instructions.split(GUIDANCE_FAITHFUL_TEXT).length - 1).toBe(2);
+      expect(plain.system.instructions).not.toContain('in the title field');
+    });
+  });
+
+  describe('a title Claude proposes for what Combine made replaces the first Item\'s only while the texts are Claude\'s', () => {
+    it('replaces the title and the description while nobody has edited either', () => {
+      expect(applyProposedStory(aParent({ title: 'Storm scene' }), 'A story.', LATER, { title: 'The crossing' })).toMatchObject({
+        title: 'The crossing',
+        description: 'A story.',
+      });
+    });
+
+    it('keeps the title you typed, with the description kept and the story held for a Review', () => {
+      const yours = aParent({ title: 'My own title', textsSettledAt: MADE });
+
+      expect(applyProposedStory(yours, 'A story.', LATER, { title: 'The crossing' })).toMatchObject({
+        title: 'My own title',
+        description: 'Three notes about the crossing.',
+        storyProposal: 'A story.',
+      });
+    });
+
+    it('is a change where only the title differs, and none where both already say it', () => {
+      const said = aParent({ title: 'The crossing', description: 'A story.' });
+
+      expect(applyProposedStory(aParent({ title: 'Storm scene', description: 'A story.' }), 'A story.', LATER, { title: 'The crossing' })).toMatchObject({ title: 'The crossing' });
+      expect(applyProposedStory(said, 'A story.', LATER, { title: 'The crossing' })).toBeNull();
+    });
+
+    it('changes no title where none was proposed', () => {
+      expect(applyProposedStory(aParent({ title: 'Storm scene' }), 'A story.', LATER)).toMatchObject({ title: 'Storm scene' });
+    });
+  });
+
+  describe('a Merge\'s rewrite replaces the stitched description while it is Claude\'s and is dropped once it is yours', () => {
+    it('replaces it while nobody has edited it', () => {
+      expect(applyProposedStory(aParent(), 'Joined text.', LATER, { dropIfYours: true })).toMatchObject({ description: 'Joined text.', storyProposal: null });
+    });
+
+    it('drops it, holding no Review, once you edited the description', () => {
+      expect(applyProposedStory(aParent({ textsSettledAt: MADE }), 'Joined text.', LATER, { dropIfYours: true })).toBeNull();
     });
   });
 

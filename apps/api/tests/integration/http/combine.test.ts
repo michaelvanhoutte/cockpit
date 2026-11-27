@@ -102,6 +102,29 @@ describe('Triage', () => {
       expect(await rows('SELECT id, merged_into_id FROM items WHERE deleted_at IS NOT NULL AND merged_into_id IS NOT NULL ORDER BY id')).toHaveLength(3);
     });
 
+    it('keeps every original\'s own words as Additions: captured words, its description where it differs, then what was added, and Undo takes them away', async () => {
+      const [dentist, plain, appended] = [await aNote('Make dentist appointment'), await aNote('Gulls'), await aNote('Captain asleep')];
+      expect((await send('set_description', { itemId: dentist, description: 'Dr. Peeters, before March' })).status).toBe(200);
+      expect((await send('append_to_item', { itemId: appended, additionId: nextId(), message: 'He snores', issuedAt: '2026-11-19T11:00:00.000Z' })).status).toBe(200);
+      const merged = nextId();
+
+      expect((await send('merge_items', { itemId: merged, originalIds: [dentist, plain, appended], title: 'Make dentist appointment', description: 'stitched' })).status).toBe(200);
+
+      const from = (original: string) =>
+        rows<{ message: string }>('SELECT message FROM item_additions WHERE item_id = ? AND from_item_id = ? ORDER BY created_at, id', merged, original).then((found) =>
+          found.map((row) => row.message),
+        );
+      // Its description differs from its captured words: both stay, the captured words first.
+      expect(await from(dentist)).toEqual(['Make dentist appointment', 'Dr. Peeters, before March']);
+      // Its description is its captured words: one Addition, not two.
+      expect(await from(plain)).toEqual(['Gulls']);
+      // Its additions follow its own words.
+      expect(await from(appended)).toEqual(['Captain asleep', 'He snores']);
+
+      expect((await send('unmerge_items', { itemId: merged, originalIds: [dentist, plain, appended] })).status).toBe(200);
+      expect(await rows('SELECT id FROM item_additions WHERE item_id = ?', merged)).toEqual([]);
+    });
+
     it('refuses an Item from a source, naming it, and changes nothing', async () => {
       const [a, b] = [await aNote('Mine'), await aNote('From the mail')];
       await inTheStore((sql) => {
