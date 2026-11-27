@@ -6,7 +6,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * The contract tier for writing a parent's story ("Brainstorming: a parent's
  * description goes stale as children join or leave", issue 1827): the real
  * Claude API and the real prompt, a behaviour suite run by hand and only when
- * named - `clean-up-a-note.v20.test.ts`'s class comment says why.
+ * named - `clean-up-a-note.v21.test.ts`'s class comment says why.
  *
  * **Behaviours, not shapes**: a story in the language the children are written
  * in; no name, date or amount the children do not carry; a description the
@@ -21,7 +21,7 @@ const writing = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`write-a-story.v1: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`write-a-story.v2: ${JSON.stringify(spent)}`));
 
 function brief(over: Partial<StoryBrief>): StoryBrief {
   const children = over.children ?? [];
@@ -102,6 +102,37 @@ describe('Triage', () => {
 
       expect(story).toMatch(/night/i);
       expect(story).toMatch(/open/i);
+    });
+  });
+
+  describe('a story says only what its children say, and keeps an unclear phrase as written', () => {
+    it('names no place, day or person that no child names, for three children about one trip', async () => {
+      const story = await written(
+        brief({
+          title: 'Trip',
+          children: [
+            { title: 'Book the ferry to Texel', description: 'The 07:45 sailing.' },
+            { title: 'Pack the bikes', description: null },
+            { title: 'Ask Sam about the house key', description: null },
+          ],
+        }),
+      );
+
+      expect(story).toMatch(/texel/i);
+      expect(story).not.toMatch(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i);
+      expect(story).not.toMatch(/\b(hotel|airport|train|flight|paris|amsterdam|ghent)\b/i);
+      expect(story).not.toMatch(/€\s?\d|\d\s?euro/i);
+    });
+
+    it('keeps the phrase of a child as written where the story uses it', async () => {
+      const story = await written(
+        brief({
+          title: 'Chores',
+          children: [{ title: 'Ask J about the thing from tues', description: null }],
+        }),
+      );
+
+      expect(story).toMatch(/the thing from tues/i);
     });
   });
 

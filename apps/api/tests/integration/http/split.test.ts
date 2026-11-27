@@ -12,7 +12,7 @@ import { aModelThatReads, nextId, postChange, splitting } from './note-cleanup.s
  * back in another, so each holds only against a real store. The dialog that
  * sends them is the browser's (SplitDialog.test.tsx, the F3 walk); whether the
  * real model proposes a split that holds is the contract tier's
- * (tests/contract/propose-a-split.v1.test.ts).
+ * (tests/contract/propose-a-split.v2.test.ts).
  */
 
 aModelThatReads();

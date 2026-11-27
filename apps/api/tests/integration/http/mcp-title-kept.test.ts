@@ -12,7 +12,7 @@ import { SOMETHING_ELSE, aModelThatReads, asked, captureANote, isACleanUp, nextI
  * clean-up job is the one the queue hands over (`handleQueue`), and the store is
  * real; what is faked is the model, at the network (`note-cleanup.support.ts`).
  * That the real model writes no verb the note lacks is the contract tier's
- * (apps/api/tests/contract/clean-up-a-note.v20.test.ts).
+ * (apps/api/tests/contract/clean-up-a-note.v21.test.ts).
  */
 
 aModelThatReads();

@@ -1,4 +1,5 @@
 import {
+  GUIDANCE_FAITHFUL_TEXT as FAITHFUL_TEXT,
   GUIDANCE_LANGUAGE_ANSWER as LANGUAGE_ANSWER,
   GUIDANCE_MESSAGE_PURPOSE as MESSAGE_PURPOSE,
   GUIDANCE_NEVER_TRANSLATE as NEVER_TRANSLATE,
@@ -143,7 +144,7 @@ You may:
 - finish a sentence the note leaves clipped
 - put a dictated run of words into a readable order
 
-${NO_INVENTION} Not a fact, not a name, not a date, not a number, not a reason, and not a next step the note does not state. ${NO_HEDGE} Write what the note carries and stop there. If you are unsure whether something is in the note, it is not.
+${NO_INVENTION} ${FAITHFUL_TEXT} Not a fact, not a name, not a date, not a number, not a reason, and not a next step the note does not state. ${NO_HEDGE} Write what the note carries and stop there. If you are unsure whether something is in the note, it is not.
 
 ${NO_TALKING_ABOUT_THE_NOTE} What lands in front of this person is a piece of their own work, not a report about something they typed, so never write "the note", "this note" or "de notitie" in either text.
 
@@ -283,7 +284,7 @@ Note: book a table for the board dinner after the agm
 panel: Board meetings, closest, because the dinner is for the board, though it is not a meeting`;
 
 /**
- * What Cockpit asks Claude for when a note has been captured, version 18.
+ * What Cockpit asks Claude for when a note has been captured, version 21.
  * `v7` ("Learn how you write from the titles you correct", issue 394; "Show
  * what Cockpit is told, and say how you want it changed", issue 398; "Pin an
  * example of how you want a note written", issue 397) added `corrections`,
@@ -388,6 +389,8 @@ panel: Board meetings, closest, because the dinner is for the board, though it i
  *
  * **`v20` adds no action the note does not state** ("Capture reading: a note that names a thing, like "Categorie: Natuur", is retitled as a task…", issue 1984): `NO_UNSTATED_ACTION`
  * and `NOT_ABOUT_SAVING` beside the title rule. Nothing is added to the schema.
+ *
+ * **`v21` keeps the meaning and leaves an unclear phrase as typed** ("Merge, Split and note clean-up can change what you wrote", issue 2035): `FAITHFUL_TEXT`, the one rule every prompt that restructures a person's words carries, beside `NO_INVENTION`. Nothing is added to the schema.
  */
 export function buildCleanUpANote(
   routing: RoutingInputs,
@@ -395,7 +398,7 @@ export function buildCleanUpANote(
   stood: WhatStood | null,
   day: CaptureDay | null,
 ): {
-  version: 'v20';
+  version: 'v21';
   model: string;
   effort: 'low';
   system: { instructions: string; stable: string; recent: string };
@@ -433,11 +436,11 @@ export function buildCleanUpANote(
   ].join('\n\n');
 
   return {
-    version: 'v20',
+    version: 'v21',
 
     /**
      * Sonnet 5.5, on the 20-capture comparison above, and held to the same
-     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v20.test.ts`).
+     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v21.test.ts`).
      * Haiku 5.5 was compared too and gave three titles of another note and
      * three rejected answers, so this is the cheapest model that held the
      * comparison, not the cheapest there is.

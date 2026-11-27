@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STORY_LENGTH_LIMIT } from './prompts/write-a-story.v1.js';
+import { STORY_LENGTH_LIMIT } from './prompts/write-a-story.v2.js';
 
 /**
  * Reading what the model wrote as a parent's story ("Keep its story up to

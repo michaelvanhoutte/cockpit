@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER } from '../../../../src/ai/prompts/clean-up-a-note.v20.js';
+import { GUIDANCE_FAITHFUL_TEXT } from '@cockpit/shared';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER } from '../../../../src/ai/prompts/clean-up-a-note.v21.js';
 import type { DecisionHistoryEntry } from '../../../../src/domain/decision-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../../../../src/domain/text-corrections.js';
 
@@ -432,6 +433,18 @@ describe('Capture', () => {
       expect(instructions).toContain("the sender's own name for the email");
       expect(instructions).toContain('A note that does not begin with that marker has no subject');
       expect(instructions).toContain('Read the subject and the text together as one note');
+    });
+  });
+});
+
+describe('Capture', () => {
+  describe('the clean-up is the next prompt version, and carries the one rule for words a person wrote', () => {
+    it('is v21 and tells the model to keep the meaning and leave an unclear phrase as typed', () => {
+      const prompt = buildCleanUpANote({ panels: [], history: [], recentlyCaptured: [] }, [], null, null);
+
+      expect(prompt.version).toBe('v21');
+      expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
+      expect(GUIDANCE_FAITHFUL_TEXT).toContain('leave a phrase whose meaning is unclear exactly as it was typed');
     });
   });
 });
