@@ -1512,10 +1512,11 @@ export function ItemRow({
         // without something it recognises on the transfer.
         event.dataTransfer.setData('text/plain', itemLabel(item));
         event.dataTransfer.effectAllowed = 'move';
-        // **A picked row carries every picked row, and an unpicked one ends the
-        // selection and goes alone** ("Drag a selection, and drop it on the
-        // Dashboard it was picked on", issue 1217). One picked row is not a
-        // selection to carry: it goes as a row always has.
+        // **A picked row carries every picked row, and an unpicked one is picked
+        // alone, letting the others go, and goes alone** ("Drag a selection, and
+        // drop it on the Dashboard it was picked on", issue 1217; "Pick the row you
+        // drag", issue 2030). One picked row is not a selection to carry: it goes
+        // as a row always has.
         const carrying =
           selecting?.picked && selecting.scope && pickedNow(selecting.scope).size > 1
             ? { ids: inTheOrderDrawn(pickedNow(selecting.scope)), scope: selecting.scope }
@@ -1523,7 +1524,7 @@ export function ItemRow({
         liftItem(item.id, liftedFrom ?? null, carrying, liftedFromParent ?? null);
         // After the event returns, for the reason `itemInTheAir` tells the rows
         // a tick late: the picture the browser draws is taken when it does.
-        if (selecting?.held && !selecting.picked) setTimeout(selecting.onEndSelection, 0);
+        if (selecting && !selecting.picked) setTimeout(selecting.onPickAlone, 0);
         if (carrying) underThePointer(event.dataTransfer, carrying.ids.length);
       }}
       onDragEnd={dragEnded}

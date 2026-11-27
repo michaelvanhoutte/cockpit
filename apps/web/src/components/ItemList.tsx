@@ -56,7 +56,7 @@ import {
   type SelectionInTheAir,
 } from '../itemInTheAir';
 import { columnsThatFit, dealt, landingOnRow, STACK_STYLE, STACKS_STYLE, type RowBox } from '../panelColumns';
-import { fetchedChunk, filedOrderOnPanel, orderWithItemAt } from '../filing';
+import { fetchedChunk, filedOrderOnPanel, howToFileSelected, orderWithItemAt } from '../filing';
 import { categoryOfDrop, headingUnder, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
 import { alsoShownOn } from '../filters';
@@ -75,6 +75,9 @@ import {
   inboxScope,
   pickedInTheList,
   pickedNow,
+  pickWhereItLands,
+  scopeHolding,
+  scopeWhereItLands,
   updateSelection,
   useHeldTo,
   useSelection,
@@ -84,6 +87,8 @@ import {
 import { askToShow } from '../showItem';
 import { useUndo } from '../undo';
 import { afterAsking } from '../stageQuestion';
+import { keysOf, whatLettingGoDoes, type DropKeys, type LetGoFrom, type LetGoOn } from '../dragKeys';
+import { sayWhatLettingGoDoes } from '../dragKeyLabel';
 import { andItsStatus, takesStatus } from '../takesStatus';
 import type { AlsoChanged, AndThen } from '../filingSeveral';
 import { addGreyedFor, andTheirStages, cannotAddOn, leavingWithOtherLists, lossesOf, otherListPanelIds, selectionLosses, stageLossLine } from '../stageLoss';
@@ -113,17 +118,18 @@ const PROPOSAL_HEADER =
 /** What a row offers for Status where it has no stage to: To do, In progress and Done alone. */
 const NO_STAGES = { choices: [] as readonly StageGroup[], named: null };
 
-/** The keys held as a row was let go: Shift moves it, Ctrl (Option on a Mac) also adds it, each without asking (issue 1830). */
-interface DropKeys {
-  move: boolean;
-  add: boolean;
-}
-
 /**
  * What a board's columns and cards take a drop with, handed to `arranged` ("Board view: a card only drags between its own board's columns", issue 1930): the list's own way of filing what is carried, its drop onto a row's middle half, the element its rows are found under, and the scope picks are held in.
  */
 export interface ArrangedDrops {
-  dropOnto: ReturnType<typeof useFilingSeveral>['dropOnto'];
+  dropOnto: (
+    chosen: readonly Item[],
+    target: string | null,
+    landing?: Parameters<ReturnType<typeof useFilingSeveral>['dropOnto']>[2] & {
+      /** The keys held as it was let go, which answer the move-or-add question where it would be asked (`whatLettingGoDoes`). */
+      keys?: DropKeys;
+    },
+  ) => Promise<boolean>;
   nesting: ReturnType<typeof useNestingDrop>;
   list: (element: HTMLElement | null) => void;
   scope: string;
@@ -514,9 +520,9 @@ export function ItemList({
       arrives: panelId === null ? [] : [panelId],
     });
   /** Files an item as `moveNow` does, first asking where that takes its stage off the last Panel of its list ("One flow per Item", issue 1993). */
-  const move: typeof moveNow = (item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf) =>
+  const move: typeof moveNow = (item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf, landed) =>
     afterAsking(stageLossLine(movingLoses(item, panelId, leaving), { kind: 'leaves' }), () =>
-      moveNow(item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf),
+      moveNow(item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf, landed),
     );
   /**
    * Files an item, at a place counted among the rows the target panel *draws*.
@@ -542,6 +548,8 @@ export function ItemList({
      * Inbox", issue 1859); it then comes off no Panel but `leaving`.
      */
     outOf: readonly string[] = [],
+    /** Where the row dragged was picked, when this is the drop of one: it is picked where it lands (`pickWhereItLands`). */
+    landed?: { wasIn: string | null },
   ) => {
     const before = whereItIs(item);
     // The stage it takes off its Panel, which an Undo sets again once it is back ("One flow per Item", issue 1993).
@@ -630,6 +638,7 @@ export function ItemList({
       },
       () => {},
     );
+    if (landed) pickWhereItLands(item.id, landed.wasIn, scopeWhereItLands(data?.panels ?? [], panelId, workspaceId), answer);
     // An undecided item moved to a workspace's Inbox has nothing to
     // offer: nothing to put back, and nowhere to show.
     if (decides && panelId === null) return;
@@ -881,7 +890,7 @@ export function ItemList({
    * Everything except the command is what a move does, including the undo -
    * whose inverse is simply taking it off again, since nothing else changed.
    */
-  const add = (item: Item, panelId: string, atAmongDrawn: number) => {
+  const add = (item: Item, panelId: string, atAmongDrawn: number, landed?: { wasIn: string | null }) => {
     // Another list's Panel is no place to add it: said, with nothing sent, and a question about it stays open ("One flow per Item", issue 1994).
     const notHere = addGreyedFor(data, [item], panelId);
     if (notHere) {
@@ -914,6 +923,7 @@ export function ItemList({
       () => rememberRecentPanel(browserStore(), workspaceId, panelId),
       () => {},
     );
+    if (landed) pickWhereItLands(item.id, landed.wasIn, scopeWhereItLands(data?.panels ?? [], panelId, workspaceId), answer);
     offerToUndo({
       what: `“${itemLabel(item)}” added to ${nameOf(panelId)}`,
       unlessRefused: answer,
@@ -1013,7 +1023,7 @@ export function ItemList({
    * answer to which of the two was meant ("Ask whether to move an item to a
    * panel or add it to one", issue 142).
    */
-  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null; outOf?: string } | null>(null);
+  const [asking, setAsking] = useState<{ item: Item; at: number; from: string | null; outOf?: string; wasIn?: string | null } | null>(null);
   /**
    * A selection let go over this Panel with rows on other Panels, waiting for
    * the one answer for all of them (issue 1217). `at` is where they land among
@@ -1026,7 +1036,7 @@ export function ItemList({
     /** That the drag switched Dashboard on the way, so the selection ends with the answer. */
     across: boolean;
     /** A card let go on a board's column, which takes the column's stage once moved (`andThen`) and is asked as one Item. */
-    board?: { andThen?: AndThen; also?: AlsoChanged; outOf?: ReadonlyMap<string, readonly string[]> };
+    board?: { andThen?: AndThen; also?: AlsoChanged; outOf?: ReadonlyMap<string, readonly string[]>; landed?: { wasIn: string | null } };
   } | null>(null);
   /** The element holding every row of the list, which in columns is the one the columns are measured on and the rows are found under. */
   const rows = useRef<HTMLElement | null>(null);
@@ -1058,6 +1068,65 @@ export function ItemList({
 
   /** The key an Item's category is a heading by, null where it has none. */
   const headingKeyOf = (item: Item) => (item.category?.trim() ? categoryKey(item.category) : null);
+
+  /** The Items in the air still open: the one row, or what a selection carries and still has picked. */
+  const carriedItems = (): Item[] => {
+    const carried = itemInTheAir();
+    if (carried === null) return [];
+    const selection = selectionCarried();
+    const stillPicked = selection ? pickedNow(selection.scope) : null;
+    const ids = selection ? selection.ids.filter((id) => stillPicked!.has(id)) : [carried];
+    return ids.flatMap((id) => (data?.items ?? []).find((one) => one.id === id && stillOpen(one)) ?? []);
+  };
+
+  /**
+   * Whether what is in the air comes from elsewhere than where it is let go, which is what asks Move or Add on a Panel
+   * and what a move to the Inbox is of: a row on another Panel than this one (or on one at all, from a Filter or a
+   * parent's rows), or in the Inbox an Item that is on a Panel. A selection arrives when any of its rows does.
+   * **The one reading the drop and the label at the pointer share** (`whatLettingGoDoes`).
+   */
+  const arrivesHere = (): boolean => {
+    const carried = itemInTheAir();
+    if (carried === null) return false;
+    const onAPanel = (id: string) => filed.some((filing) => filing.itemId === id);
+    const selection = selectionCarried();
+    if (selection) {
+      const stillPicked = pickedNow(selection.scope);
+      const ids = selection.ids.filter((id) => stillPicked.has(id));
+      if (panelId === null) return ids.some(onAPanel);
+      const heldHere = filedOrderOnPanel(data?.filings ?? [], panelId);
+      return ids.some((id) => !heldHere.includes(id) && onAPanel(id));
+    }
+    if (panelId === null) return onAPanel(carried);
+    const cameFrom = panelLiftedFrom(carried);
+    const inThisList = items.some((item) => item.id === carried);
+    return (!inThisList || (cameFrom !== null && cameFrom !== panelId)) && onAPanel(carried);
+  };
+
+  /** Whether putting what is in the air inside a row leaves anything: a Panel it is on, or the parent it was picked up in. */
+  const leavesSomething = (): boolean => {
+    const carried = itemInTheAir();
+    if (carried === null) return false;
+    const ids = selectionCarried()?.ids ?? [carried];
+    return ids.some((id) => filed.some((filing) => filing.itemId === id) || parentLiftedFrom(id) !== null);
+  };
+
+  /**
+   * What letting go here would do, and so what the label at the pointer says: this list's Panel (or the Inbox), or the row
+   * the pointer is resting on to go inside it. Null while nothing is in the air.
+   */
+  const lettingGoHere = (event: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean }, on: 'list' | 'row') => {
+    const carried = itemInTheAir();
+    if (carried === null) return null;
+    const from: LetGoFrom = { panelId: panelLiftedFrom(carried), arriving: on === 'row' ? leavesSomething() : arrivesHere() };
+    const where: LetGoOn =
+      on === 'row'
+        ? { kind: 'row' }
+        : panelId === null
+          ? { kind: 'inbox' }
+          : { kind: 'panel', panelId, addRefused: addGreyedFor(data, carriedItems(), panelId) !== null };
+    return whatLettingGoDoes(from, where, keysOf(event));
+  };
 
   /**
    * The row of this list in the air where it is one row, not a selection, lifted from here or from no Panel in
@@ -1206,10 +1275,15 @@ export function ItemList({
     // being reordered.
     const arriving = (item: Item) => !held.includes(item.id) && filedOn(item).length > 0;
     if (chosen.some(arriving)) {
-      // Shift moves and Ctrl (Option on a Mac) also adds, either one answering the question already ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830).
-      if (keys.move || keys.add) {
+      // Shift moves and Ctrl (Option on a Mac) also adds, either one answering the question already ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830). Read as the label at the pointer reads it (`whatLettingGoDoes`); an add that is refused says why and sends nothing.
+      const goes = whatLettingGoDoes(
+        { panelId: null, arriving: true },
+        { kind: 'panel', panelId, addRefused: addGreyedFor(data, chosen, panelId) !== null },
+        keys,
+      ).does;
+      if (goes !== 'ask') {
         void filingSeveral
-          .dropOnto(chosen, panelId, { at, scope: carrying.scope, ...(keys.move ? {} : { alsoShow: true }) })
+          .dropOnto(chosen, panelId, { at, scope: carrying.scope, ...(goes === 'move' ? {} : { alsoShow: true }) })
           .finally(leave);
         return;
       }
@@ -1221,14 +1295,43 @@ export function ItemList({
   };
 
   /**
-   * What a board's column takes a drop with: filed as the list files it, except where an Item is on Panels of another stage
-   * list than this Panel's, which asks the move-or-add question with *Add* greyed ("One flow per Item", issue 1994).
+   * What a board's column takes a drop with, as a list takes one (`whatLettingGoDoes`): an Item that is on another Panel asks
+   * the move-or-add question, with *Add* greyed where it follows another stage list ("One flow per Item", issue 1994);
+   * Shift moves it and Ctrl (Option on a Mac) adds it, asking nothing; and either answer takes the column's stage
+   * (`andThen`) under the one Undo. An Item on no Panel is filed without a question.
    */
-  const dropOntoBoard: typeof filingSeveral.dropOnto = (chosen, target, landing) => {
-    if (!target || !landing || landing.alsoShow || !addGreyedFor(data, chosen, target)) return filingSeveral.dropOnto(chosen, target, landing);
+  const dropOntoBoard: ArrangedDrops['dropOnto'] = (chosen, target, landing) => {
+    if (!target || !landing) return filingSeveral.dropOnto(chosen, target, landing);
+    const { keys, ...filing } = landing;
+    if (landing.alsoShow) return filingSeveral.dropOnto(chosen, target, filing);
+    const arriving = chosen.some((item) => !filedOrderOnPanel(data?.filings ?? [], target).includes(item.id) && filed.some((one) => one.itemId === item.id));
+    const goes = whatLettingGoDoes(
+      { panelId: null, arriving },
+      { kind: 'panel', panelId: target, addRefused: addGreyedFor(data, chosen, target) !== null },
+      keys ?? { move: false, add: false },
+    ).does;
+    // A refused add is sent as an add, which says why and sends nothing.
+    if (goes !== 'ask') return filingSeveral.dropOnto(chosen, target, goes === 'add' || goes === 'refused' ? { ...filing, alsoShow: true } : filing);
     setFailure(null);
-    setAskingSeveral({ items: [...chosen], at: landing.at, scope: landing.scope ?? scope, across: false, board: { ...(landing.andThen ? { andThen: landing.andThen } : {}), ...(landing.also ? { also: landing.also } : {}), ...(landing.outOf ? { outOf: landing.outOf } : {}) } });
+    setAskingSeveral({
+      items: [...chosen],
+      at: landing.at,
+      scope: landing.scope ?? scope,
+      across: false,
+      board: {
+        ...(landing.andThen ? { andThen: landing.andThen } : {}),
+        ...(landing.also ? { also: landing.also } : {}),
+        ...(landing.outOf ? { outOf: landing.outOf } : {}),
+        ...(landing.landed ? { landed: landing.landed } : {}),
+      },
+    });
     return Promise.resolve(false);
+  };
+
+  /** The Panels moving a card let go on `target` takes it off: those of the Dashboard it was picked on, and those of another stage list. */
+  const panelsLeftBy = (item: Item, target: string, pickedOn: string | null): string[] => {
+    const how = howToFileSelected(data?.filings ?? [], data?.panels ?? [], pickedOn, target, item.id, otherListPanelIds(data, item.id, target));
+    return how.how === 'move' ? (how.fromPanelIds ?? []) : [];
   };
 
   /** The end of a selection that crossed to this Dashboard, once its question is answered or dismissed. */
@@ -1269,7 +1372,9 @@ export function ItemList({
     setLandingIn(null);
     if (!itemId) return;
     const carrying = selectionCarried();
-    const keys = { move: event.shiftKey, add: event.ctrlKey || event.altKey };
+    const keys = keysOf(event);
+    // Where the row dragged is picked, which it is again where it lands (`pickWhereItLands`).
+    const landed = { wasIn: scopeHolding(itemId) };
     if (carrying?.ids.includes(itemId)) {
       dropSelection(carrying, event.clientX, event.clientY, keys);
       return;
@@ -1326,11 +1431,13 @@ export function ItemList({
     // answer to "move or add" that would leave it there.
     const onAPanelAlready = filed.some((filing) => filing.itemId === itemId);
     if (panelId && (wasAt === -1 || fromAnotherPanel) && onAPanelAlready) {
-      // Shift moves and Ctrl (Option on a Mac) also adds, without asking (issue 1830).
-      if (keys.move) return move(moving, panelId, gap, undefined, cameFrom ?? undefined);
-      if (keys.add) return add(moving, panelId, gap);
+      // Shift moves and Ctrl (Option on a Mac) also adds, without asking (issue 1830): what the label at the pointer said (`whatLettingGoDoes`).
+      const goes = whatLettingGoDoes({ panelId: cameFrom, arriving: true }, { kind: 'panel', panelId, addRefused: addGreyedFor(data, [moving], panelId) !== null }, keys).does;
+      if (goes === 'move') return move(moving, panelId, gap, undefined, cameFrom ?? undefined, undefined, landed);
+      // A refused add says why and sends nothing (`add`).
+      if (goes === 'add' || goes === 'refused') return add(moving, panelId, gap, landed);
       setFailure(null);
-      setAsking({ item: moving, at: gap, from: cameFrom });
+      setAsking({ item: moving, at: gap, from: cameFrom, ...landed });
       return;
     }
     // Already on this panel: somewhere else in it, which is a reorder and must
@@ -1339,7 +1446,7 @@ export function ItemList({
       reorder(moving, panelId, gap);
       return;
     }
-    move(moving, panelId, gap);
+    move(moving, panelId, gap, undefined, undefined, undefined, landed);
   };
 
   /** Why the last filing of `item` did not happen, for a question open about that Item and no other. */
@@ -1631,6 +1738,8 @@ export function ItemList({
           if (nesting.over(event)) {
             setLandingAt(null);
             setFilingHere(false);
+            // Shift puts it inside without asking, and says so at the pointer (`whatLettingGoDoes`).
+            sayWhatLettingGoDoes(lettingGoHere(event, 'row')?.label ?? null, event);
             return;
           }
           // A parent's children take a drop between them and answer for themselves: the Panel they are
@@ -1660,6 +1769,8 @@ export function ItemList({
             setLandingIn(null);
             return;
           }
+          // What a held key makes letting go here do, said at the pointer; a browser repeats this event while the pointer is still.
+          sayWhatLettingGoDoes(lettingGoHere(event, 'list')?.label ?? null, event);
           // The Inbox has no order, so a row of its own let go in it goes nowhere new and is not promised a place.
           setFilingHere(panelId !== null || !carriedFromHere());
           // Both, and both are load-bearing: preventing the default is what
@@ -1932,7 +2043,7 @@ export function ItemList({
                 askingSeveral.across
                   ? data?.dashboards.find((d) => d.id === dashboardOfScope(askingSeveral.scope))?.name
                   : askingSeveral.board && askingSeveral.items.length === 1
-                    ? otherListPanelIds(data, askingSeveral.items[0]!.id, panelId).map(nameOf).join(', ') || undefined
+                    ? panelsLeftBy(askingSeveral.items[0]!, panelId, dashboardOfScope(askingSeveral.scope) ?? openDashboardId).map(nameOf).join(', ') || undefined
                     : undefined
               }
               itemTitle={askingSeveral.items.length === 1 ? itemLabel(askingSeveral.items[0]!) : ''}
@@ -1959,7 +2070,8 @@ export function ItemList({
               }}
               onAdd={() => {
                 void filingSeveral
-                  .dropOnto(stillPickedOf(askingSeveral), panelId, { ...askingSeveral, alsoShow: true })
+                  // The board's stage change goes with the add as it does with the move: the column let go on is taken either way.
+                  .dropOnto(stillPickedOf(askingSeveral), panelId, { ...askingSeveral, ...askingSeveral.board, alsoShow: true })
                   .finally(() => leaveAfterAsking(askingSeveral));
                 setAskingSeveral(null);
               }}
@@ -1983,7 +2095,7 @@ export function ItemList({
               addBlocked={addGreyedFor(data, [asking.item], panelId)}
               // Closed by the press, like the picker: the filing is drawn at once, and
               // a refusal is said above the rows once it is back.
-              onMove={() => moveNow(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [])}
+              onMove={() => moveNow(asking.item, panelId, asking.at, undefined, asking.from ?? undefined, asking.outOf ? [asking.outOf] : [], asking.wasIn !== undefined ? { wasIn: asking.wasIn } : undefined)}
               {...(asking.outOf
                 ? (() => {
                     // Read each render, so a parent renamed or gone while it asks is said as it is now.
@@ -1995,7 +2107,7 @@ export function ItemList({
                   : otherListPanelIds(data, asking.item.id, panelId).length > 0
                     ? { leaves: otherListPanelIds(data, asking.item.id, panelId).map(nameOf).join(', ') }
                     : {})}
-              onAdd={() => add(asking.item, panelId, asking.at)}
+              onAdd={() => add(asking.item, panelId, asking.at, asking.wasIn !== undefined ? { wasIn: asking.wasIn } : undefined)}
               onCancel={() => {
                 // Reset as well as close, for the reason the picker below does: a
                 // refusal outlives the dialog it was shown in, and the list says

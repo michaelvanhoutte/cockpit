@@ -6,6 +6,7 @@ import {
   boardColumns,
   endingOfPick,
   finishedRows,
+  filingsThatFile,
   groupedByCategory,
   isFiltering,
   categoryKey,
@@ -38,8 +39,11 @@ import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
 import { useCoarsePointer } from '../selection';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { countedItems, type AndThen } from '../filingSeveral';
-import { itemInTheAir, landItem, parentLiftedFrom, selectionCarried, selectionCarriedAcross } from '../itemInTheAir';
-import { endSelection, pickedNow } from '../selection';
+import { itemInTheAir, landItem, panelLiftedFrom, parentLiftedFrom, selectionCarried, selectionCarriedAcross } from '../itemInTheAir';
+import { endSelection, pickedNow, scopeHolding } from '../selection';
+import { keysOf, whatLettingGoDoes } from '../dragKeys';
+import { sayWhatLettingGoDoes } from '../dragKeyLabel';
+import { addGreyedFor } from '../stageLoss';
 import { ItemList, type ArrangedDrops } from './ItemList';
 import { useUndo } from '../undo';
 
@@ -505,6 +509,9 @@ export default function StageBoard({
     const ids = carrying ? carrying.ids.filter((id) => picked!.has(id)) : [itemId];
     const across = selectionCarriedAcross() !== null;
     const y = event.clientY;
+    const keys = keysOf(event);
+    // Where the row dragged is picked, read before anything is filed: it is picked where it lands.
+    const wasIn = scopeHolding(itemId);
     landItem();
     event.preventDefault();
     event.stopPropagation();
@@ -549,6 +556,9 @@ export default function StageBoard({
     void drops.current
       ?.dropOnto(coming, panel.id, {
         at: 0,
+        keys,
+        // The one row dragged lands picked; a selection's rows go as they did.
+        ...(!carrying && coming.length === 1 ? { landed: { wasIn } } : {}),
         ...(carrying ? { scope: carrying.scope } : {}),
         andThen: takesColumn(column),
         ...(outOf.size > 0 ? { outOf } : {}),
@@ -567,6 +577,25 @@ export default function StageBoard({
   const dropOn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) =>
     landOn(column, event, event.currentTarget.querySelector<HTMLElement>('[data-cards]'));
 
+  /**
+   * What a held key makes letting go on a column of this board do, said at the pointer (`whatLettingGoDoes`, which the
+   * drop reads the same way: `dropOntoBoard`). Only what comes from another Panel asks, so a card of this board says nothing.
+   */
+  const sayWhatLettingGoDoesOn = (ids: readonly string[], event: React.DragEvent<HTMLElement>) => {
+    const carried = itemInTheAir();
+    const open = new Map((data?.items ?? []).filter(stillOpen).map((item) => [item.id, item]));
+    const coming = ids.filter((id) => !onBoard(id)).flatMap((id) => open.get(id) ?? []);
+    const filedAnywhere = filingsThatFile(data?.filings ?? [], data?.panels ?? []);
+    const heldHere = filedOrderOnPanel(data?.filings ?? [], panel.id);
+    const arriving = coming.some((item) => !heldHere.includes(item.id) && filedAnywhere.some((one) => one.itemId === item.id));
+    const answer = whatLettingGoDoes(
+      { panelId: carried === null ? null : panelLiftedFrom(carried), arriving },
+      { kind: 'panel', panelId: panel.id, addRefused: addGreyedFor(data, coming, panel.id) !== null },
+      keysOf(event),
+    );
+    sayWhatLettingGoDoes(answer.label, event);
+  };
+
   const overColumn = (column: BoardColumn, event: React.DragEvent<HTMLElement>) => {
     if (!isRows(event)) return;
     const list = event.currentTarget.querySelector<HTMLElement>('[data-cards]');
@@ -582,6 +611,7 @@ export default function StageBoard({
     // Not on to the Panel underneath, which would take a row as a Panel reordered.
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
+    sayWhatLettingGoDoesOn(taking.ids, event);
     if (under) {
       if (over?.key !== column.key || over.aim?.key !== under.aim.key) setOver({ key: column.key, at: 0, aim: under.aim });
       return;
@@ -600,6 +630,7 @@ export default function StageBoard({
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
+    sayWhatLettingGoDoesOn(taking.ids, event);
     const out = taking.out ? `${column.name} · ${taking.out}` : undefined;
     if (over?.key !== column.key || over.at !== null || over.out !== out) setOver({ key: column.key, at: null, ...(out ? { out } : {}) });
   };

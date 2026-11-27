@@ -2714,8 +2714,10 @@ test.describe('Panels', () => {
       await page.getByRole('region', { name: list }).locator('[data-item-row]', { hasText: other }).click({ modifiers: ['ControlOrMeta'] });
       await expect(page.getByText('2 selected')).toBeVisible();
 
+      // The row picked beside the card is on another Panel, so one question is asked for it as for a row dragged there (issue 2030); Move takes it here too.
       const finished = answerTo(page, 'set_done');
       await card('Interview').dragTo(column('Done'));
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Move it here' }).click();
       expect((await finished).status()).toBe(200);
       await expect(card('Done')).toBeVisible();
 

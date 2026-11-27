@@ -76,6 +76,7 @@ import { useOutbox, useSendingCaptures, useWaitingCaptures } from '../captureOut
 import { useKeepingRecordings, useKeptRecordings, useWaitingRecordings } from '../keptRecordings';
 import { loadCaptureForms, loadCaptureNote, loadCapturePage } from '../captureForm';
 import { DeleteQuestion } from '../components/DeleteQuestion';
+import { DragKeyLabel } from '../components/DragKeyLabel';
 
 /**
  * The id of the Inbox's heading, which is in the band while the column it names
@@ -1224,6 +1225,7 @@ function TheShell() {
         <div data-drag-scroll="dashboard" className="min-w-0 flex-1 overflow-y-auto pb-[var(--edge-bottom)]">
           <Outlet />
         </div>
+        <DragKeyLabel />
         {showsPanelList && (
           <Suspense fallback={null}>
             <PanelList

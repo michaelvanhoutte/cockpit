@@ -304,6 +304,42 @@ export function pickedNow(scope: string): ReadonlySet<string> {
   return selectionIn(held, scope).picked;
 }
 
+/** The scope that holds `id` picked right now, or null: where a row about to be dragged away is picked. */
+export function scopeHolding(id: string): string | null {
+  return held.scope !== null && held.selection.picked.has(id) ? held.scope : null;
+}
+
+/**
+ * The scope a row let go on `panelId` (null: the Inbox) is picked in: its Dashboard's, or the Workspace's Inbox. Null where
+ * the Panel is not known to this copy, which picks nothing.
+ */
+export function scopeWhereItLands(
+  panels: readonly { id: string; dashboardId: string }[],
+  panelId: string | null,
+  workspaceId: string,
+): string | null {
+  if (panelId === null) return inboxScope(workspaceId);
+  const panel = panels.find((one) => one.id === panelId);
+  return panel ? dashboardScope(panel.dashboardId) : null;
+}
+
+/**
+ * A row let go and filed is picked alone where it lands, in that list's selection ("Pick the row you drag, and keep it
+ * picked where it lands", issue 2030). Set by the drop itself, once the filing has taken the row out of the list it
+ * left, not on a timer: the lists of the scope it lands in have not drawn it yet, so it is kept from pruning until the
+ * filing is answered. **Picked again even in the selection it was picked in**, since a filing that goes through `fileOnto` takes a row out of the selection it leaves, and **a refusal puts the pick back where it was** (`wasIn`), where the row is drawn again.
+ */
+export function pickWhereItLands(id: string, wasIn: string | null, landedIn: string | null, answered: Promise<unknown>): void {
+  if (landedIn === null) return;
+  keepWhileUnanswered([id]);
+  pickAlone(landedIn, id);
+  const answeredNow = () => stopKeeping([id]);
+  answered.then(answeredNow, () => {
+    answeredNow();
+    if (wasIn !== null) pickAlone(wasIn, id);
+  });
+}
+
 /** The whole selection `scope` holds right now, read outside a render - by the Dashboard holding a row in place as its width changes. */
 export function selectionNow(scope: string): Selection {
   return selectionIn(held, scope);
