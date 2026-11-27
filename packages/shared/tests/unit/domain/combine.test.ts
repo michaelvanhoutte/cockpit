@@ -42,13 +42,13 @@ describe('Triage', () => {
       expect(parentDescription([note('A'), note('B'), note('C')], added)).toBe(expected);
     });
 
-    it("stitches a Merge from your words, the first Item's description, then each other part's words, repeating no title", () => {
+    it("stitches a Merge from your words, the first Item's description, then each other part's words with its title where it has a description", () => {
       const parts = [note('A', { description: 'About A' }), note('B', { description: 'About B' }), note('C')];
-      expect(stitchedDescription(parts, 'Chapter 3')).toBe('Chapter 3\n\nAbout A\n\nAbout B\n\nC');
+      expect(stitchedDescription(parts, 'Chapter 3')).toBe('Chapter 3\n\nAbout A\n\nB: About B\n\nC');
     });
 
     it("stitches the others' words alone where the first Item has no description", () => {
-      expect(stitchedDescription([note('Make dentist appointment'), note('B', { description: 'Use the Ghent dentist' })], '')).toBe('Use the Ghent dentist');
+      expect(stitchedDescription([note('Make dentist appointment'), note('B', { description: 'Use the Ghent dentist' })], '')).toBe('B: Use the Ghent dentist');
     });
 
     it('is never empty, and is cut at what a description may hold', () => {

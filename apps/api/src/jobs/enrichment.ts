@@ -32,7 +32,7 @@ import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
 import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
 import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
-import { childrenForStory, STORY_CHILDREN_READ } from '../domain/story.js';
+import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
 
 /**
  * Three jobs on the account's own classification: reading a captured note and
@@ -1910,6 +1910,14 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
   // Yours already: the stitched text stays, and nothing is spent.
   if (sources.textsSettled) return say(job.itemId, "no merged text was written: the description is the person's own");
   if (sources.left.length === 0) return say(job.itemId, 'no merged text was written: the originals left no words');
+  // More than the brief can carry: a rewrite would leave out what it cannot see, so the stitched text, which holds every word, stays.
+  if (
+    sources.leftInAll > sources.left.length ||
+    sources.left.some((word) => word.trim().length > STORY_CHILD_TEXT_READ) ||
+    (sources.description?.trim().length ?? 0) > STORY_PARENT_TEXT_READ
+  ) {
+    return say(job.itemId, 'no merged text was written: there is more than one call can read, so the stitched text stays');
+  }
   const admission = await admitCall(env, job.accountName, account);
   if (!admission.admitted) return say(job.itemId, `no merged text was written: ${admission.why}`);
   const written = await admission.run(() =>

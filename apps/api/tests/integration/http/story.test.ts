@@ -488,6 +488,20 @@ describe('Triage', () => {
       expect(await shown(merged)).toMatchObject({ description: 'My own words', story_proposal: null });
     });
 
+    it('keeps the stitched description, spending no call, where it holds more than one call can read', async () => {
+      const [first, second] = [await aNote('Make dentist appointment'), await aNote('Ghent dentist')];
+      const long = `Dr. Peeters ${'x'.repeat(2_100)}`;
+      expect((await postChange('set_description', { ...envelope(), itemId: first, description: long })).status).toBe(200);
+      const merged = nextId();
+      expect((await postChange('merge_items', { ...envelope(), itemId: merged, originalIds: [first, second], title: 'Make dentist appointment', description: long })).status).toBe(200);
+      await vi.waitFor(() => expect(mergeRewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+
+      await mergesDelivered();
+
+      expect(merging.asked).toEqual([]);
+      expect(await shown(merged)).toMatchObject({ description: long });
+    });
+
     it('leaves the stitched description and the first title where Claude fails, and asks the queue to try again', async () => {
       const merged = await aMerge();
       const before = await shown(merged);

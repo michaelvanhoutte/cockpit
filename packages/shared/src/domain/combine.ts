@@ -56,14 +56,20 @@ function addedWords(note: string): string {
 /**
  * A Merge's description, stitched: what the person added, then the first
  * Item's own description (the Item merged into keeps its words), then each
- * other original's words, in the order picked. No title is repeated: an
+ * other original's words, in the order picked, each with its title where it has
+ * a description, which the merged Item's own title would otherwise lose. An
  * original with no description is its title, which is all it said. Never
  * empty, and never past what a description may hold.
  */
 export function stitchedDescription(items: readonly Pick<Item, 'title' | 'description'>[], note: string): string {
   const [first, ...others] = items;
   const firstWords = first?.description?.trim();
-  const parts = [...(firstWords ? [firstWords] : []), ...others.map((item) => item.description?.trim() || itemLabel(item))];
+  const words = (item: Pick<Item, 'title' | 'description'>): string => {
+    const description = item.description?.trim();
+    // A description is kept with the title it was written under: the merged Item takes the first Item's title alone.
+    return description ? `${itemLabel(item)}: ${description}` : itemLabel(item);
+  };
+  const parts = [...(firstWords ? [firstWords] : []), ...others.map(words)];
   const added = addedWords(note);
   const text = [...(added ? [added] : []), ...parts].join('\n\n');
   return withinADescription(text === '' && first ? itemLabel(first) : text);
