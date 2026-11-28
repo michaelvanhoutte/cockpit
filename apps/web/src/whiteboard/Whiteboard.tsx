@@ -40,7 +40,7 @@ import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTh
 import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
-import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, tooManySaid, whatRemovalTakes, whatWentSaid } from './boardDelete';
+import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid } from './boardDelete';
 import { rememberWhatWasRemoved } from './boardDrawn';
 import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, linesInside, stillDrawn, withLines, type LineRef, type LinesSelected } from './boardSelection';
 import { Dots, FreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, edgeTypes, linkEdgeOf, type LinkEdge } from './BoardLinks';
@@ -885,20 +885,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     setLinkMenu(null);
     setLineMenu(null);
     setHoveredLink(null);
-    const taken = whatRemovalTakes({ cards: board.cards, boxes: board.boxes, links: allLinks ?? [], lines: board.lines }, panelId, removal);
-    const answer = send({ name: 'remove_from_board', payload: { ...envelope(), panelId, ...removal } });
-    // Refused, the screen draws it all back and the bar says why.
-    answer.catch((failure: unknown) => offerToUndo({ what: `Nothing was deleted. ${whyNotDone(failure)}` }));
-    offerToUndo({
-      what: whatWentSaid(taken),
-      unlessRefused: answer,
-      undo: () => {
-        const restore = envelope();
-        // Drawn back at once from what this tab removed, ahead of the answer.
-        rememberWhatWasRemoved(restore.commandId, taken);
-        return send({ name: 'restore_to_board', payload: { ...restore, panelId, ...removal } });
-      },
-    });
+    sendRemoval(
+      { send, offerToUndo, setLine, why: whyNotDone, remember: rememberWhatWasRemoved, envelope },
+      { cards: board.cards, boxes: board.boxes, links: allLinks ?? [], lines: board.lines },
+      panelId,
+      removal,
+    );
   };
   /** Delete or Backspace with the keyboard on this board; true when it removed the selection. */
   const deleteKeyPressed = (event: KeyboardEvent): boolean => {

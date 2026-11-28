@@ -249,12 +249,18 @@ export const removeFromBoardSchema = commandEnvelopeSchema.extend(selectionField
 export type RemoveFromBoardCommand = z.infer<typeof removeFromBoardSchema>;
 
 /**
- * restore_to_board — the Undo of `remove_from_board`, with the same ids: each
- * kind's own Undo rule, boxes first (a box inside another comes after it), then
- * cards, links and lines. A card whose Item is in the Inbox, dismissed or on that
- * board again stays off, and so does a link to a dismissed Item or one made again.
+ * restore_to_board — the Undo of `remove_from_board`, with the same ids and the
+ * `issuedAt` that removal carried as `removedAt`: it brings back only what
+ * carries that stamp, so a card, box, arrow or line someone else took off before
+ * the Delete stays off. Each kind's own Undo rule applies as well, boxes first (a
+ * box inside another comes after it), then cards, links and lines: a card whose
+ * Item is in the Inbox, dismissed or on that board again stays off, and so does a
+ * link to a dismissed Item or one made again.
  */
-export const restoreToBoardSchema = commandEnvelopeSchema.extend(selectionFields).refine(withinTheBound, { message: `Name between 1 and ${BOARD_REMOVAL_AT_MOST} things to restore.`, path: ['cardIds'] });
+export const restoreToBoardSchema = commandEnvelopeSchema.extend({ ...selectionFields, removedAt: z.iso.datetime() }).refine(withinTheBound, {
+  message: `Name between 1 and ${BOARD_REMOVAL_AT_MOST} things to restore.`,
+  path: ['cardIds'],
+});
 export type RestoreToBoardCommand = z.infer<typeof restoreToBoardSchema>;
 
 /**

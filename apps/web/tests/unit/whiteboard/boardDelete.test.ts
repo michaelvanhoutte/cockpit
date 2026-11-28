@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine, ItemLink } from '@cockpit/shared/board';
-import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, tooManySaid, whatRemovalTakes, whatWentSaid } from '../../../src/whiteboard/boardDelete';
+import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid, whatRemovalTakes, whatWentSaid } from '../../../src/whiteboard/boardDelete';
 import { boardDrawnAhead, rememberWhatWasRemoved } from '../../../src/whiteboard/boardDrawn';
 
 /**
@@ -136,7 +136,7 @@ describe('Whiteboard', () => {
       const taken = whatRemovalTakes(rows, 'board', removal);
       const gone = boardDrawnAhead(snapshot(), { name: 'remove_from_board', payload: { ...envelope, panelId: 'board', ...removal } });
       rememberWhatWasRemoved('restore-1', taken);
-      const back = boardDrawnAhead(gone, { name: 'restore_to_board', payload: { ...envelope, commandId: 'restore-1', panelId: 'board', ...removal } }).whiteboards!;
+      const back = boardDrawnAhead(gone, { name: 'restore_to_board', payload: { ...envelope, commandId: 'restore-1', panelId: 'board', ...removal, removedAt: envelope.issuedAt } }).whiteboards!;
       expect(back.cards.map((one) => one.id).sort()).toEqual(['c1', 'c2', 'c3', 'on-elsewhere']);
       expect(back.boxes.map((one) => one.id).sort()).toEqual(['inner', 'other-board-box', 'outer']);
       expect(back.cards.find((one) => one.id === 'c2')!.boxId).toBe('inner');
@@ -152,7 +152,7 @@ describe('Whiteboard', () => {
       const again = boardDrawnAhead(withoutB, { name: 'remove_from_board', payload: { ...envelope, panelId: 'board', ...removal } });
       const placedAgain: WorkspaceSnapshot = { ...again, whiteboards: { ...again.whiteboards!, cards: [...again.whiteboards!.cards, card('c1-again', 'a')] } };
       rememberWhatWasRemoved('restore-2', taken);
-      const back = boardDrawnAhead(placedAgain, { name: 'restore_to_board', payload: { ...envelope, commandId: 'restore-2', panelId: 'board', ...removal } }).whiteboards!;
+      const back = boardDrawnAhead(placedAgain, { name: 'restore_to_board', payload: { ...envelope, commandId: 'restore-2', panelId: 'board', ...removal, removedAt: envelope.issuedAt } }).whiteboards!;
       expect(back.cards.map((one) => one.id)).not.toContain('c1');
       expect(back.cards.map((one) => one.id)).toContain('c1-again');
       expect(back.links).toEqual([]);
@@ -160,7 +160,44 @@ describe('Whiteboard', () => {
 
     it('draws nothing for an Undo whose rows this tab did not remove', () => {
       const held = snapshot();
-      expect(boardDrawnAhead(held, { name: 'restore_to_board', payload: { ...envelope, commandId: 'never-remembered', panelId: 'board', ...removal } })).toBe(held);
+      expect(boardDrawnAhead(held, { name: 'restore_to_board', payload: { ...envelope, commandId: 'never-remembered', panelId: 'board', ...removal, removedAt: envelope.issuedAt } })).toBe(held);
+    });
+  });
+  describe('a removal the server refuses is told on the board’s own line, and its Undo names the stamp the removal carried', () => {
+    const rows = { boxes: [], cards: [card('c1', 'a')], links: [], lines: [] };
+    const removal = { cardIds: ['c1'], boxIds: [], linkIds: [], lineIds: [] };
+    const deps = (send: (change: never) => Promise<unknown>) => {
+      let n = 0;
+      return {
+        send,
+        offerToUndo: vi.fn(),
+        setLine: vi.fn(),
+        why: (failure: unknown) => (failure as Error).message,
+        remember: vi.fn(),
+        envelope: () => ({ commandId: `cmd-${++n}`, issuedAt: `2026-11-22T10:00:0${n}.000Z`, workspaceId: 'ws' }),
+      };
+    };
+
+    it('says Nothing was deleted and why, and leaves the bar to whatever was offered after', async () => {
+      const d = deps(() => Promise.reject(new Error('Plan was deleted.')));
+      sendRemoval(d, rows, 'board', removal);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(d.setLine).toHaveBeenCalledWith('Nothing was deleted. Plan was deleted.');
+      // The bar was offered the removal once, to be taken away if it is refused, and never offered the refusal.
+      expect(d.offerToUndo).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends its Undo with the removal’s own issuedAt as removedAt', async () => {
+      const sent: { name: string; payload: Record<string, unknown> }[] = [];
+      const d = deps(((change: { name: string; payload: Record<string, unknown> }) => {
+        sent.push(change);
+        return Promise.resolve({ ok: true });
+      }) as never);
+      sendRemoval(d, rows, 'board', removal);
+      await d.offerToUndo.mock.calls[0]![0].undo();
+      expect(sent.map((one) => one.name)).toEqual(['remove_from_board', 'restore_to_board']);
+      expect(sent[1]!.payload.removedAt).toBe(sent[0]!.payload.issuedAt);
+      expect(d.remember).toHaveBeenCalledWith(sent[1]!.payload.commandId, expect.objectContaining({ cards: [card('c1', 'a')] }));
     });
   });
 });

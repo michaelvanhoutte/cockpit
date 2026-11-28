@@ -114,18 +114,72 @@ export function deleteKeyActs(press: {
   return press.named > 0;
 }
 
+/** What `sendRemoval` needs of the board: how to send, to say something, to remember what was removed, and to make a command's envelope. */
+export interface RemovalDeps {
+  send: (change: never) => Promise<unknown>;
+  offerToUndo: (offer: { what: string; unlessRefused?: Promise<unknown>; undo?: () => Promise<unknown> }) => void;
+  setLine: (line: string | null) => void;
+  why: (failure: unknown) => string;
+  remember: (restoreCommandId: string, taken: Taken) => void;
+  envelope: () => { commandId: string; issuedAt: string; workspaceId: string };
+}
+
+/**
+ * Sends one *remove from board* and offers its one Undo. Refused, the screen draws it all back and the board's own line says why, as it does for
+ * a card that could not be placed, so it never replaces a later change's Undo on the bar. The Undo names the stamp this removal carried
+ * (`removedAt`), so it brings back only what this removal took.
+ */
+export function sendRemoval(deps: RemovalDeps, rows: BoardRows, panelId: string, removal: Removal): void {
+  const taken = whatRemovalTakes(rows, panelId, removal);
+  const removeEnvelope = deps.envelope();
+  const answer = (deps.send as (change: unknown) => Promise<unknown>)({ name: 'remove_from_board', payload: { ...removeEnvelope, panelId, ...removal } });
+  answer.catch((failure: unknown) => deps.setLine(`Nothing was deleted. ${deps.why(failure)}`));
+  deps.offerToUndo({
+    what: whatWentSaid(taken),
+    unlessRefused: answer,
+    undo: () => {
+      const restore = deps.envelope();
+      // Drawn back at once from what this tab removed, ahead of the answer.
+      deps.remember(restore.commandId, taken);
+      return (deps.send as (change: unknown) => Promise<unknown>)({
+        name: 'restore_to_board',
+        payload: { ...restore, panelId, ...removal, removedAt: removeEnvelope.issuedAt },
+      });
+    },
+  });
+}
+
+/** Where a box's top left corner is on the board, through the boxes it sits in, as far as the rows given hold them. */
+function originOf(boxes: readonly BoardBox[], boxId: string): { x: number; y: number } {
+  let [x, y] = [0, 0];
+  const seen = new Set<string>();
+  for (let at: string | null = boxId; at !== null && !seen.has(at); ) {
+    seen.add(at);
+    const box = boxes.find((one) => one.id === at);
+    if (!box) break;
+    x += box.x;
+    y += box.y;
+    at = box.parentBoxId;
+  }
+  return { x, y };
+}
+
 /**
  * Brings a removal's rows back into the board's rows as the server will, as far as the copy can tell: a card whose Item has another card on that board
  * stays off, a link whose Item is gone or that is made again stays off, and a box or card goes inside its parent box where that is drawn, else on
- * open space. The read after corrects what the server decides otherwise (an Item dismissed or in the Inbox meanwhile).
+ * open space where it was drawn, its place being its parent's. The read after corrects what the server decides otherwise (an Item dismissed or in the Inbox meanwhile).
  */
 export function withRestored(board: BoardRows, taken: Taken, itemIds: ReadonlySet<string>): BoardRows {
+  const known = [...board.boxes, ...taken.boxes];
   const boxes = [...board.boxes, ...taken.boxes.filter((box) => !board.boxes.some((one) => one.id === box.id))];
   const boxIds = new Set(boxes.map((box) => box.id));
   const cards = [...board.cards];
   for (const card of taken.cards) {
     if (cards.some((one) => one.id === card.id || (one.panelId === card.panelId && one.itemId === card.itemId))) continue;
-    cards.push(card.boxId !== null && !boxIds.has(card.boxId) ? { ...card, boxId: null } : card);
+    if (card.boxId !== null && !boxIds.has(card.boxId)) {
+      const origin = originOf(known, card.boxId);
+      cards.push({ ...card, boxId: null, x: card.x + origin.x, y: card.y + origin.y });
+    } else cards.push(card);
   }
   const links = [...board.links];
   for (const link of taken.links) {
@@ -135,7 +189,11 @@ export function withRestored(board: BoardRows, taken: Taken, itemIds: ReadonlySe
   }
   const lines = [...board.lines, ...taken.lines.filter((line) => !board.lines.some((one) => one.id === line.id))];
   return {
-    boxes: boxes.map((box) => (box.parentBoxId !== null && !boxIds.has(box.parentBoxId) ? { ...box, parentBoxId: null } : box)),
+    boxes: boxes.map((box) => {
+      if (box.parentBoxId === null || boxIds.has(box.parentBoxId)) return box;
+      const origin = originOf(known, box.parentBoxId);
+      return { ...box, parentBoxId: null, x: box.x + origin.x, y: box.y + origin.y };
+    }),
     cards,
     links,
     lines,

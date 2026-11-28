@@ -445,11 +445,11 @@ function factsOfTheSelection(
  * Brings a deleted box back with everything its delete took (what carries its
  * stamp), inside its parent box where that is live, else on open space. A card
  * whose Item has since gone to the Inbox, been dismissed or been placed again on
- * that board stays off. Answers whether the box was deleted.
+ * that board stays off. Answers whether the box was brought back; with `onlyStamp`, only a box deleted under that stamp is.
  */
-function bringBoxBack(tx: InATransaction, tenantId: string, boxId: string): boolean {
+function bringBoxBack(tx: InATransaction, tenantId: string, boxId: string, onlyStamp?: string): boolean {
   const box = tx.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, boxId))).get();
-  if (!box || box.deletedAt === null) return false;
+  if (!box || box.deletedAt === null || (onlyStamp !== undefined && box.deletedAt !== onlyStamp)) return false;
   const stamp = box.deletedAt;
   const within = boxesWithin(tx, tenantId, box, stamp);
   const parentGone = box.parentBoxId !== null && !liveBox(tx, tenantId, box.parentBoxId);
@@ -761,9 +761,18 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
       let back = 0;
       db.transaction((tx) => {
         // Boxes first, a box inside another after it, so a card comes back inside the box it was in.
-        for (const id of boxesParentsFirst(boxes)) back += bringBoxBack(tx, tenantId, id) ? 1 : 0;
-        back += putBack(tx, tenantId, { cardIds: [...new Set(cmd.cardIds)] });
-        back += restoreLinksAndLines(tx, tenantId, { linkIds: [...new Set(cmd.linkIds)], lineIds: [...new Set(cmd.lineIds)] });
+        // Only what this removal took, which carries its stamp: what someone else took off first stays off.
+        for (const id of boxesParentsFirst(boxes)) back += bringBoxBack(tx, tenantId, id, cmd.removedAt) ? 1 : 0;
+        const ours = inBatchesOf([...new Set(cmd.cardIds)], 3).flatMap((batch) =>
+          tx
+            .select({ id: boardCards.id })
+            .from(boardCards)
+            .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.id, batch), eq(boardCards.deletedAt, cmd.removedAt)))
+            .all()
+            .map((row) => row.id),
+        );
+        back += putBack(tx, tenantId, { cardIds: ours });
+        back += restoreLinksAndLines(tx, tenantId, { linkIds: [...new Set(cmd.linkIds)], lineIds: [...new Set(cmd.lineIds)] }, cmd.removedAt);
         record(tx);
       });
       return back > 0;

@@ -309,18 +309,18 @@ export function removeLinksAndLines(tx: InATransaction, tenantId: string, ids: {
   }
 }
 
-/** Brings back the removed lines named, and each removed link `restore_link` would bring back. Answers how many came back. */
-export function restoreLinksAndLines(tx: InATransaction, tenantId: string, ids: { linkIds: readonly string[]; lineIds: readonly string[] }): number {
+/** Brings back the lines named and each link `restore_link` would bring back, only those removed under `stamp`. Answers how many came back. */
+export function restoreLinksAndLines(tx: InATransaction, tenantId: string, ids: { linkIds: readonly string[]; lineIds: readonly string[] }, stamp: string): number {
   let back = 0;
   for (const batch of inBatchesOf([...ids.linkIds], 2)) {
     for (const link of tx.select().from(itemLinks).where(and(eq(itemLinks.tenantId, tenantId), inArray(itemLinks.id, batch))).all()) {
-      if (link.deletedAt === null || !linkCameBack(tx, tenantId, link)) continue;
+      if (link.deletedAt !== stamp || !linkCameBack(tx, tenantId, link)) continue;
       tx.update(itemLinks).set({ deletedAt: null }).where(and(eq(itemLinks.tenantId, tenantId), eq(itemLinks.id, link.id))).run();
       back += 1;
     }
   }
   for (const batch of inBatchesOf([...ids.lineIds], 2)) {
-    const gone = tx.select({ id: boardLines.id }).from(boardLines).where(and(eq(boardLines.tenantId, tenantId), inArray(boardLines.id, batch), sql`${boardLines.deletedAt} IS NOT NULL`)).all();
+    const gone = tx.select({ id: boardLines.id }).from(boardLines).where(and(eq(boardLines.tenantId, tenantId), inArray(boardLines.id, batch), eq(boardLines.deletedAt, stamp))).all();
     if (gone.length === 0) continue;
     tx.update(boardLines)
       .set({ deletedAt: null })

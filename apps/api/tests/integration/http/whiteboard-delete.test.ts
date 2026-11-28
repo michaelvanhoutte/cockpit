@@ -90,10 +90,14 @@ async function aWorkspace(name: string): Promise<{ workspaceId: string; dashboar
   return { workspaceId, dashboardId: (await snapshot(workspaceId)).dashboards[0]!.id };
 }
 
-const remove = (panelId: string, ids: { cardIds?: string[]; boxIds?: string[]; linkIds?: string[]; lineIds?: string[] }) =>
-  send('remove_from_board', { panelId, cardIds: [], boxIds: [], linkIds: [], lineIds: [], ...ids });
+/** The stamp the last removal sent carried, which its Undo names as `removedAt`. */
+let removedAt = '';
+const remove = (panelId: string, ids: { cardIds?: string[]; boxIds?: string[]; linkIds?: string[]; lineIds?: string[] }) => {
+  removedAt = later();
+  return send('remove_from_board', { panelId, cardIds: [], boxIds: [], linkIds: [], lineIds: [], ...ids, issuedAt: removedAt });
+};
 const restore = (panelId: string, ids: { cardIds?: string[]; boxIds?: string[]; linkIds?: string[]; lineIds?: string[] }) =>
-  send('restore_to_board', { panelId, cardIds: [], boxIds: [], linkIds: [], lineIds: [], ...ids });
+  send('restore_to_board', { panelId, cardIds: [], boxIds: [], linkIds: [], lineIds: [], removedAt, ...ids });
 
 /** How many rows of each board table are off, which a refused change must leave at none. */
 const removedRows = () =>
@@ -305,6 +309,27 @@ describe('Whiteboard', () => {
       const again = await aCard(a, BOARD);
       await restore(BOARD, { cardIds: [first] });
       expect((await snapshot()).whiteboards.cards.map((card) => card.id)).toEqual([again]);
+    });
+
+    it('leaves off what someone else took off before the Delete, whichever kind, and brings back what the Delete took', async () => {
+      const [a, b, c] = [await aFiledItem('A'), await aFiledItem('B'), await aFiledItem('C')];
+      const [elsewhereCard, ours] = [await aCard(a, BOARD), await aCard(b, BOARD)];
+      const [elsewhereBox, ourBox] = [await aBox(BOARD), await aBox(BOARD)];
+      const [elsewhereLine, ourLine] = [await aLine(BOARD), await aLine(BOARD)];
+      const elsewhereLink = await aLink(a, b);
+      const ourLink = await aLink(b, c);
+      await ok('take_card_off', { cardId: elsewhereCard });
+      await ok('delete_box', { boxId: elsewhereBox });
+      await ok('delete_line', { lineId: elsewhereLine });
+      await ok('unlink_items', { linkId: elsewhereLink });
+      const ids = { cardIds: [elsewhereCard, ours], boxIds: [elsewhereBox, ourBox], linkIds: [elsewhereLink, ourLink], lineIds: [elsewhereLine, ourLine] };
+      await remove(BOARD, ids);
+      await restore(BOARD, ids);
+      const read = (await snapshot()).whiteboards;
+      expect(read.cards.map((card) => card.id)).toEqual([ours]);
+      expect(read.boxes.map((box) => box.id)).toEqual([ourBox]);
+      expect(read.lines.map((line) => line.id)).toEqual([ourLine]);
+      expect(read.links.map((link) => link.id)).toEqual([ourLink]);
     });
 
     it('refuses an Undo naming a card that is not on that board, bringing back nothing', async () => {
