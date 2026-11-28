@@ -1,5 +1,5 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   conversationOf,
@@ -27,7 +27,7 @@ import {
   groupedByCategory,
   categoryKey,
 } from '@cockpit/shared';
-import type { Filing, FilterGroup, StageGroup } from '@cockpit/shared';
+import type { Filing, FilingSuggestion, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
   refusalFrom,
   useCommand,
@@ -85,7 +85,7 @@ import {
   type Selection,
 } from '../selection';
 import { askToShow } from '../showItem';
-import { useUndo } from '../undo';
+import { useUndo, type Undoable } from '../undo';
 import { afterAsking } from '../stageQuestion';
 import { keysOf, whatLettingGoDoes, type DropKeys, type LetGoFrom, type LetGoOn } from '../dragKeys';
 import { sayWhatLettingGoDoes } from '../dragKeyLabel';
@@ -100,6 +100,7 @@ import { FetchedPicker } from './FetchedPicker';
 import { useEditingSeveral } from './useEditingSeveral';
 import { useFilingSeveral } from './useFilingSeveral';
 import { useAddingAsChild } from './useAddingAsChild';
+import { suggestedTargetId, suggestionGroupKey, suggestionWorld, topPanelSuggestion, topSuggestion, VERB } from '../shownSuggestions';
 import { useNestingDrop } from './useNestingDrop';
 
 /** Move or add, asked of a drop between panels - fetched only once a drop asks it, for the same reason. */
@@ -377,6 +378,7 @@ export function ItemList({
   };
   const send = useSendCommand();
   const latestSnapshot = useLatestSnapshot();
+  const queryClient = useQueryClient();
   const offerToUndo = useUndo();
   const navigate = useNavigate();
   const [moving, setMoving] = useState<Item | null>(null);
@@ -490,21 +492,51 @@ export function ItemList({
    */
   const acceptEach = (chosen: readonly Item[]) => {
     if (filingSeveral.filing) return;
-    void import('../inboxTriage').then((follow) =>
-      follow.acceptSelection({
-        picked: chosen,
-        // The same reading the chip is drawn from, so a proposal that is not
-        // drawn is not taken.
-        panelFor: (item) => (routingProposalFor(item) ? item.proposedPanelId! : undefined),
-        filings: data?.filings ?? [],
+    const toPanels = (notes: readonly Item[], offer: (change: Undoable) => void) =>
+      void import('../inboxTriage').then((follow) =>
+        follow.acceptSelection({
+          picked: notes,
+          // The same reading the chip is drawn from, so a suggestion that is not drawn is not taken.
+          panelFor: (item) => {
+            const top = topFor(item);
+            return top?.kind === 'panel' ? top.panelId : undefined;
+          },
+          categoryFor: (item) => {
+            const top = topFor(item);
+            return top?.kind === 'panel' ? top.category : null;
+          },
+          categoryRefused: (item, category, failure) =>
+            setFailure({
+              itemId: item.id,
+              why: `It did not become ${category}. ${failure === undefined ? 'It was changed elsewhere first.' : whyNotDone(failure)}`,
+            }),
+          filings: data?.filings ?? [],
+          workspaceId,
+          scope,
+          send,
+          whereItIs,
+          nameOf,
+          putSeveralBack: filingSeveral.putSeveralBack,
+          offerToUndo: offer,
+          nextSteps: filingSeveral.nextSteps,
+        }),
+      );
+    // Only Panels to file on: today's filing, with its Show and Also show on… offered after.
+    if (chosen.every((item) => (topFor(item)?.kind ?? 'panel') === 'panel')) return toPanels(chosen, offerToUndo);
+    // A sub-task group is put inside its Item and an extra-info group is merged into it: fetched on the first press.
+    if (!data) return;
+    void import('../topFiling').then((follow) =>
+      follow.fileOnTop({
+        notes: chosen,
+        topOf: topFor,
+        items: filingWorld.open,
         workspaceId,
-        scope,
         send,
-        whereItIs,
-        nameOf,
-        putSeveralBack: filingSeveral.putSeveralBack,
+        latest: latestSnapshot,
         offerToUndo,
-        nextSteps: filingSeveral.nextSteps,
+        data,
+        readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
+        onPanels: toPanels,
       }),
     );
   };
@@ -717,52 +749,78 @@ export function ItemList({
   );
 
   /**
-   * The proposal an Item's row draws as a chip, resolved to the Panel's live
-   * name and its Dashboard's - the display half of "Propose where a captured
-   * note belongs, without filing it there" (issue 298).
+   * What the held copy lets a suggestion name now, read once per snapshot rather than for each row ("Inbox filing
+   * suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040).
+   */
+  const filingWorld = useMemo(() => suggestionWorld(data), [data]);
+  /** The first of an Item's suggestions still possible: a Panel that takes tasks, or an Item still open. */
+  const topFor = (item: Item): FilingSuggestion | undefined => topSuggestion(item, { ...filingWorld, note: item });
+
+  /**
+   * The top suggestion an Item's row draws as a chip, resolved to the live name of what it names: a Panel, or an Item,
+   * whichever kind it is, coloured by how sure it is - the display half of "Propose where a captured note belongs,
+   * without filing it there" (issue 298).
    *
-   * **One function, not two kept in step by convention.** `acceptRoutingFor`
-   * below reads this rather than `item.proposedPanelId` directly, so there is
-   * exactly one place that decides a proposal is still good - a chip that
-   * would not be drawn can never be taken either.
-   *
-   * A proposed id the snapshot's own panels, or the Dashboard they sit on, no
-   * longer hold - deleted since it was written - reads as no proposal here, the same way the store itself
-   * would refuse to write it fresh; this is only the display catching up to a
-   * `proposedPanelId` that has gone stale. A Panel flagged Never propose reads
-   * the same way ("Keep a Panel out of proposals with Never propose", issue
-   * 848): the stored proposal stays until the next refresh overwrites it, and
-   * clearing the flag draws the chip again.
+   * **One function, not two kept in step by convention.** `acceptRoutingFor`, the groups and what Enter takes read
+   * this, so exactly one place decides a suggestion is still good - a chip that would not be drawn can never be taken
+   * either. A target that finished, went, or is a Panel flagged Never propose reads as no suggestion, and the next one
+   * is the top: a stale list draws fewer chips, never a wrong one.
    */
   const routingProposalFor = (
     item: Item,
-  ): { panelId: string; dashboardName: string; panelName: string; reason: string; fit: PanelFit } | undefined => {
-    if (!item.proposedPanelId) return undefined;
-    const panel = data?.panels.find((p) => p.id === item.proposedPanelId && !p.neverPropose);
-    const dashboard = data?.dashboards.find((d) => d.id === panel?.dashboardId);
-    return panel && dashboard
-      ? {
-          panelId: panel.id,
-          dashboardName: dashboard.name,
-          panelName: panel.name,
-          reason: item.proposedPanelReason ?? '',
-          // Anything but closest reads as clear: a proposal from before fits
-          // were said (issue 1107).
-          fit: item.proposedPanelFit === 'closest' ? 'closest' : 'clear',
-        }
-      : undefined;
+  ):
+    | {
+        suggestion: FilingSuggestion;
+        key: string;
+        kind: FilingSuggestion['kind'];
+        target: string;
+        place: string;
+        reason: string;
+        sureness: FilingSuggestion['sureness'];
+        /** A Panel suggestion's Dashboard, for its group's header. */
+        dashboardName: string | null;
+      }
+    | undefined => {
+    const top = topFor(item);
+    if (!top) return undefined;
+    const base = { suggestion: top, key: suggestionGroupKey(top), kind: top.kind, reason: top.reason, sureness: top.sureness };
+    if (top.kind === 'panel') {
+      const panel = filingWorld.panels.get(top.panelId)!;
+      const dashboard = data?.dashboards.find((d) => d.id === panel.dashboardId);
+      return { ...base, target: panel.name, place: dashboard ? `${dashboard.name} ▸ ${panel.name}` : '', dashboardName: dashboard?.name ?? null };
+    }
+    return { ...base, target: itemLabel(filingWorld.open.get(top.itemId)!), place: '', dashboardName: null };
+  };
+
+  /** Files `item` as a task on `panelId`, under `category` where one was named: the picker's own move, and so a chip's and Enter's. */
+  const fileOnPanel = (item: Item, panelId: string, category: string | null) => {
+    move(item, panelId, 0);
+    if (!category) return;
+    // A refusal is said above the rows, which leaves the move's Undo in the bar; Undo leaves the category as it is.
+    const refused = (failure?: unknown) =>
+      setFailure({
+        itemId: item.id,
+        why: `It did not become ${category}. ${failure === undefined ? 'It was changed elsewhere first.' : whyNotDone(failure)}`,
+      });
+    send({
+      name: 'set_item_category',
+      payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, category },
+    }).then(
+      (answer) => {
+        if ((answer as { applied?: boolean } | undefined)?.applied === false) refused();
+      },
+      (failure: unknown) => refused(failure ?? 'It was refused.'),
+    );
   };
 
   /**
-   * Taking a proposal - the same filing `onMoveHere` above already makes for
-   * "the one you are looking at": `move` directly, with the Panel proposed
-   * rather than asked for, so accepting a chip and picking the same Panel by
-   * hand are one call and land the Item the same way.
+   * Taking the top suggestion - the same filing the picker makes for a Panel, a sub-task or extra info, by being the
+   * same call, so accepting a chip and picking the same target by hand land the Item the same way.
    */
   const acceptRoutingFor = (item: Item): (() => void) | undefined => {
-    if (!routingProposalFor(item)) return undefined;
-    const panelId = item.proposedPanelId!;
-    return () => move(item, panelId, 0);
+    const top = topFor(item);
+    if (!top) return undefined;
+    return top.kind === 'panel' ? () => fileOnPanel(item, top.panelId, top.category) : () => acceptEach([item]);
   };
 
   /** The note(s) a flagged row may repeat, named for the chip's hover. */
@@ -1631,7 +1689,7 @@ export function ItemList({
     // the keyboard's row moves it without reordering anything.
     proposalGroups
       ? [
-          ...proposalGroups.groups.map((group) => [group.panelId, ...group.items.map((item) => item.id)].join()),
+          ...proposalGroups.groups.map((group) => [group.key, ...group.items.map((item) => item.id)].join()),
           proposalGroups.rest.map((item) => item.id).join(),
         ].join('|')
       : drawnItems.map((item) => item.id).join(),
@@ -1681,33 +1739,38 @@ export function ItemList({
       </ul>
     );
   function groupedByProposal() {
-    const held = new Map<string, Item[]>();
+    const held = new Map<string, { top: NonNullable<ReturnType<typeof routingProposalFor>>; rows: Item[] }>();
     for (const item of items) {
-      const proposal = routingProposalFor(item);
-      if (!proposal) continue;
-      const rows = held.get(proposal.panelId);
-      if (rows) rows.push(item);
-      else held.set(proposal.panelId, [item]);
+      const top = routingProposalFor(item);
+      if (!top) continue;
+      const group = held.get(top.key);
+      if (group) group.rows.push(item);
+      else held.set(top.key, { top, rows: [item] });
     }
     const dashboards = data?.dashboards ?? [];
     const panels = data?.panels ?? [];
+    // Panels first, in the order of their Dashboards and then of their Panels (the order the picker lists them in);
+    // then the Items, in the order of the first row that names each.
     const place = (id: string) => {
       const panel = panels.find((p) => p.id === id)!;
       return [dashboards.findIndex((d) => d.id === panel.dashboardId), panels.indexOf(panel)] as const;
     };
-    const groups = [...held]
-      .filter(([, rows]) => rows.length >= 2)
-      .sort(([a], [b]) => place(a)[0] - place(b)[0] || place(a)[1] - place(b)[1])
-      .map(([id, rows]) => {
-        const proposal = routingProposalFor(rows[0]!)!;
-        return {
-          panelId: id,
-          dashboardName: proposal.dashboardName,
-          panelName: proposal.panelName,
-          items: rows,
-          closest: rows.filter((row) => routingProposalFor(row)?.fit === 'closest').length,
-        };
-      });
+    const wide = [...held.values()].filter(({ rows }) => rows.length >= 2);
+    const groups = [
+      ...wide
+        .filter(({ top }) => top.kind === 'panel')
+        .sort((a, b) => {
+          const [x, y] = [place(suggestedTargetId(a.top.suggestion)), place(suggestedTargetId(b.top.suggestion))];
+          return x[0] - y[0] || x[1] - y[1];
+        }),
+      ...wide.filter(({ top }) => top.kind !== 'panel'),
+    ].map(({ top, rows }) => ({
+      key: top.key,
+      kind: top.kind,
+      dashboardName: top.dashboardName,
+      name: top.target,
+      items: rows,
+    }));
     const grouped = new Set(groups.flatMap((group) => group.items.map((item) => item.id)));
     return groups.length === 0 ? null : { groups, rest: items.filter((item) => !grouped.has(item.id)) };
   }
@@ -1883,7 +1946,7 @@ export function ItemList({
         ) : proposalGroups ? (
           <ul ref={holdRows}>
             {proposalGroups.groups.map((group) => (
-              <li key={group.panelId}>
+              <li key={group.key}>
                 {/* Sticks like a Filter panel's heading. The name is cut and
                     the count never: it is what the header is for. */}
                 <h4 className={PROPOSAL_HEADER}>
@@ -1896,27 +1959,27 @@ export function ItemList({
                     }
                   >
                     <span className="min-w-0 truncate">
-                      <span className="text-accent-deep">→ {group.dashboardName} ▸ </span>
-                      <span className="font-semibold text-accent-deep">{group.panelName}</span>
+                      {group.kind === 'panel' ? (
+                        <span className="text-accent-deep">→ {group.dashboardName} ▸ </span>
+                      ) : (
+                        <span className="text-accent-deep">{VERB[group.kind]} </span>
+                      )}
+                      <span className="font-semibold text-accent-deep">{group.name}</span>
                     </span>
-                    <span className="shrink-0 whitespace-pre tabular-nums">
-                      {` · ${group.items.length}`}
-                      {group.closest > 0 && ` (${group.closest} closest)`}
-                    </span>
+                    <span className="shrink-0 whitespace-pre tabular-nums">{` · ${group.items.length}`}</span>
                   </button>
-                  {/* Every Item of the group on its Panel, closest included,
-                      with one Undo - Enter on a selection of the group. */}
+                  {/* Every Item of the group filed the way its header says, with one Undo - Enter on a selection of the group. */}
                   <button
                     type="button"
                     className="shrink-0 rounded-full bg-accent-tint px-2 py-0.5 font-medium text-accent-deep hover:bg-accent hover:text-on-accent disabled:opacity-50"
-                    title={`File all ${group.items.length} on ${group.panelName}`}
+                    title={`File all ${group.items.length} as ${VERB[group.kind]} ${group.name}`}
                     disabled={filingSeveral.filing}
                     onClick={() => acceptEach(group.items)}
                   >
                     File all
                   </button>
                 </h4>
-                <ul data-proposal-group={group.panelId}>
+                <ul data-proposal-group={group.key}>
                   {group.items.map((item) => (
                     <Fragment key={item.id}>{rowFor(item, null, group.items)}</Fragment>
                   ))}
@@ -2149,23 +2212,7 @@ export function ItemList({
               item={filing}
               onClose={() => setFiling(null)}
               returnFocusTo={openedFrom.current}
-              onPanel={(target, category) => {
-                move(filing, target, 0);
-                if (category) {
-                  // A refusal is said above the rows, which leaves the move's Undo in the bar; Undo leaves the category as it is.
-                  const itemId = filing.id;
-                  const refused = (why: string) => setFailure({ itemId, why: `It did not become ${category}. ${why}` });
-                  send({
-                    name: 'set_item_category',
-                    payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: filing.id, category },
-                  }).then(
-                    (answer) => {
-                      if ((answer as { applied?: boolean } | undefined)?.applied === false) refused('It was changed elsewhere first.');
-                    },
-                    (failure: unknown) => refused(whyNotDone(failure)),
-                  );
-                }
-              }}
+              onPanel={(target, category) => fileOnPanel(filing, target, category)}
             />
           </Suspense>
         </WhateverTheQuestionDoes>
@@ -2245,9 +2292,7 @@ export function ItemList({
           // Move to… from an Inbox row with a proposal opens on the proposed
           // Panel's Dashboard with that Panel marked (issue 1113). Read as the
           // chip is, so a stale or Never-propose proposal opens as any other.
-          {...(panelId === null && routingProposalFor(moving)
-            ? { proposedPanelId: routingProposalFor(moving)!.panelId }
-            : {})}
+          {...(panelId === null && topPanelSuggestion(moving, filingWorld) ? { proposedPanelId: topPanelSuggestion(moving, filingWorld)! } : {})}
           recent={recentPanelsIn(browserStore(), workspaceId)}
           open
           onPick={(target) =>

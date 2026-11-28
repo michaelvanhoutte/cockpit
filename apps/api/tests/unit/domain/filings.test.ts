@@ -158,7 +158,7 @@ function facts(overrides: Partial<FilingFacts> = {}): FilingFacts {
     panel: FALCON,
     held: [],
     alreadyFiled: false,
-    proposedPanelNeverPropose: false,
+    neverProposedPanelIds: [],
     sources: [],
     ...overrides,
   };
@@ -343,7 +343,7 @@ describe('Panels', () => {
 
 describe('Triage', () => {
   describe('a filing records what it settles exactly once', () => {
-    const proposed = anItem({ proposedPanelId: 'reading', proposedPanelReason: 'it is a book', proposedPanelFit: 'closest' });
+    const proposed = anItem({ filingSuggestions: [{ kind: 'panel', panelId: 'reading', category: null, reason: 'it is a book', sureness: 'likely' }] });
 
     it.each([
       { situation: 'an item’s first filing out of the Inbox', alreadyFiled: false, recorded: true },
@@ -384,7 +384,7 @@ describe('Triage', () => {
 
     it('records no suggestion where the panel it named is flagged Never propose, whose chip was not drawn', () => {
       const outcome = decided(
-        decideMoveToPanel(moving('b', 'falcon', ['b']), facts({ item: proposed, proposedPanelNeverPropose: true })),
+        decideMoveToPanel(moving('b', 'falcon', ['b']), facts({ item: proposed, neverProposedPanelIds: ['reading'] })),
       );
 
       expect(outcome.decision).toEqual(expect.objectContaining({ topSuggestion: null, chosenPanelId: 'falcon' }));
@@ -392,7 +392,6 @@ describe('Triage', () => {
 
     it('records the head of the list the note carried as what was suggested, whatever kind it is', () => {
       const listed = anItem({
-        proposedPanelId: 'reading',
         filingSuggestions: [
           { kind: 'merge', itemId: 'other', reason: 'adds a detail', sureness: 'sure' },
           { kind: 'panel', panelId: 'reading', category: null, reason: 'it is a book', sureness: 'likely' },

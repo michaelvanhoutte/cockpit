@@ -1,0 +1,134 @@
+import {
+  itemLabel,
+  mergedTitle,
+  stitchedDescription,
+  uuidv7,
+  workspaceIsDecided,
+  type FilingSuggestion,
+  type Item,
+  type WorkspaceSnapshot,
+} from '@cockpit/shared';
+import type { CommandArgs } from './api/queries';
+import { addAsChildren } from './components/AddAsChildOf';
+import { suggestedTargetId, suggestionGroupKey } from './shownSuggestions';
+import type { Undoable } from './undo';
+
+/**
+ * Filing a waiting note on the top of its suggestions, whichever of the three ways it names ("Inbox filing suggestions:
+ * the row's chip, groups, Enter and File all only know a Panel", issue 2040). A Panel is the list's own move; this is
+ * the other two, a sub-task put inside its Item and extra info merged into it, for one note or for a group of them.
+ * Fetched on the first press, so none of it is in the initial bundle.
+ */
+
+interface Filing {
+  workspaceId: string;
+  send: (command: CommandArgs) => Promise<unknown>;
+  latest: (workspaceId: string) => Promise<WorkspaceSnapshot>;
+  offerToUndo: (change: Undoable) => void;
+  data: Pick<WorkspaceSnapshot, 'children' | 'filings' | 'panels' | 'items' | 'stageLists'>;
+  /** Called once a note not yet in any Workspace is merged, which every Inbox draws: their reads are stale. */
+  readEveryInboxAgain: () => void;
+}
+
+/**
+ * Merges `notes` into `target`, which keeps its title and is named as `into` so the choice is recorded against it, with
+ * one Undo ("Extra info for", issue 2039).
+ */
+export function mergeInto(d: Filing, target: Item, notes: readonly Item[]): void {
+  const mergedId = uuidv7();
+  const originalIds = [target.id, ...notes.map((note) => note.id)];
+  const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
+  // An Item in no Workspace yet is drawn in every Inbox, so the others' reads are stale once it is merged.
+  const everyInbox = <T,>(answer: Promise<T>): Promise<T> => {
+    if (!workspaceIsDecided(target) || notes.some((note) => !workspaceIsDecided(note))) {
+      void answer.then(d.readEveryInboxAgain, () => undefined);
+    }
+    return answer;
+  };
+  const answer = everyInbox(
+    d.send({
+      name: 'merge_items',
+      payload: {
+        ...envelope(),
+        itemId: mergedId,
+        originalIds,
+        into: target.id,
+        title: mergedTitle([target, ...notes]),
+        description: stitchedDescription([target, ...notes], ''),
+      },
+    }),
+  );
+  d.offerToUndo({
+    what: notes.length === 1 ? `Merged into “${itemLabel(target)}”` : `${notes.length} notes merged into “${itemLabel(target)}”`,
+    unlessRefused: answer,
+    undo: () => everyInbox(d.send({ name: 'unmerge_items', payload: { ...envelope(), itemId: mergedId, originalIds } })),
+  });
+}
+
+/** Puts `notes` inside `target`, as the picker's own *Sub-task of* does. */
+export function putInside(d: Filing, target: Item, notes: readonly Item[]): void {
+  addAsChildren(
+    {
+      workspaceId: d.workspaceId,
+      send: d.send,
+      latest: d.latest,
+      offerToUndo: d.offerToUndo,
+      data: d.data,
+      where: { panelId: null, heldBy: null, dashboardId: null, selection: false },
+    },
+    notes,
+    target,
+  );
+}
+
+/**
+ * Takes each note's top suggestion at once. The ones that name a Panel go to `onPanels`, the list's own filing; a
+ * sub-task group is put inside its Item and an extra-info group is one merge of every note into its Item. Each of these
+ * is one filing with one Undo; where a run holds more than one, the Undos are offered as one that puts them all back.
+ */
+export function fileOnTop(
+  d: Filing & {
+    notes: readonly Item[];
+    topOf: (note: Item) => FilingSuggestion | undefined;
+    items: ReadonlyMap<string, Item>;
+    onPanels: (notes: readonly Item[], offerToUndo: (change: Undoable) => void) => void;
+  },
+): void {
+  const onPanels = d.notes.filter((note) => d.topOf(note)?.kind === 'panel');
+  const groups = new Map<string, { kind: 'parent' | 'merge'; target: Item; notes: Item[] }>();
+  for (const note of d.notes) {
+    const top = d.topOf(note);
+    if (!top || top.kind === 'panel') continue;
+    const target = d.items.get(suggestedTargetId(top));
+    if (!target) continue;
+    const key = suggestionGroupKey(top);
+    const group = groups.get(key);
+    if (group) group.notes.push(note);
+    else groups.set(key, { kind: top.kind, target, notes: [note] });
+  }
+  const parts = (onPanels.length > 0 ? 1 : 0) + groups.size;
+  if (parts === 0) return;
+
+  // One filing offers its own bar, with whatever it can say of itself. More than one offers one Undo for the run.
+  const offered: Undoable[] = [];
+  const offer = parts === 1 ? d.offerToUndo : (change: Undoable) => void offered.push(change);
+  if (onPanels.length > 0) d.onPanels(onPanels, offer);
+  for (const group of groups.values()) {
+    (group.kind === 'parent' ? putInside : mergeInto)({ ...d, offerToUndo: offer }, group.target, group.notes);
+  }
+  if (parts === 1 || offered.length === 0) return;
+  const undoable = offered.filter((change) => change.undo);
+  const refusals = offered.flatMap((change) => (change.unlessRefused ? [change.unlessRefused] : []));
+  d.offerToUndo({
+    what: `${d.notes.length} notes filed`,
+    // Gone only where every part was refused, as a part refused on its own leaves the rest to put back.
+    ...(refusals.length === offered.length ? { unlessRefused: Promise.any(refusals) } : {}),
+    ...(undoable.length === offered.length
+      ? {
+          undo: async () => {
+            for (const change of [...undoable].reverse()) await change.undo!();
+          },
+        }
+      : {}),
+  });
+}

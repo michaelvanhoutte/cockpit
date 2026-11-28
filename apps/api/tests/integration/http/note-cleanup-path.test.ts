@@ -86,9 +86,11 @@ async function changesFrom(since: string): Promise<string> {
 /** How sure the Panel an item carries was, read straight out of the store (issue 1107). */
 async function fitOf(itemId: string): Promise<string | null> {
   const rows = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
-    sql.exec<{ proposed_panel_fit: string | null }>('SELECT proposed_panel_fit FROM items WHERE id = ? AND tenant_id = ?', itemId, ACCOUNT_NAME).toArray(),
+    sql.exec<{ filing_suggestions: string | null }>('SELECT filing_suggestions FROM items WHERE id = ? AND tenant_id = ?', itemId, ACCOUNT_NAME).toArray(),
   );
-  return rows[0]?.proposed_panel_fit ?? null;
+  // The first Panel the list names, as the chip reads how sure it is: a Panel only fits how sure it is, the rest is the closest one.
+  const listed = (JSON.parse(rows[0]?.filing_suggestions ?? '[]') as { kind: string; sureness: string }[]).find((one) => one.kind === 'panel');
+  return listed ? (listed.sureness === 'sure' ? 'clear' : 'closest') : null;
 }
 
 /** An item already filed at the top of a Panel of Personal, captured with no place named. */

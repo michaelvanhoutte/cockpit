@@ -650,26 +650,17 @@ export function applyProposedPanel(item: Item, cmd: ProposeItemPanelCommand): It
 /**
  * What a waiting note carries once its suggestions have been checked ("Inbox
  * filing suggestions: a waiting note only ever gets one Panel proposed", issue
- * 2037): the ranked list, replaced whole, and **the top Panel suggestion as the
- * proposed Panel**, which is what the chip drawn today reads (the issue "Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel" stops
- * writing it). With no Panel in the list the proposal is withdrawn, as a
- * refresh that found nothing fits has always done.
- *
- * A Panel only fits how sure it is: `sure` is a Panel the note plainly belongs
- * on, `likely` and `maybe` the closest one, which the chip draws dashed.
+ * 2037): the ranked list, replaced whole. **The proposed Panel is no longer
+ * written**: the chip, its group and Enter read the list, and the three
+ * `proposed_panel_*` columns stay as they were until a contract step drops them
+ * ("Inbox filing suggestions: the row's chip, groups, Enter and File all only
+ * know a Panel", issue 2040).
  *
  * Leaves `updatedAt` alone, as the Panel proposal does: Cockpit's own reading
  * is not a change a person made.
  */
 export function applyFilingSuggestions(item: Item, kept: readonly FilingSuggestion[]): Item {
-  const top = kept.find((suggestion) => suggestion.kind === 'panel');
-  return {
-    ...item,
-    filingSuggestions: [...kept],
-    proposedPanelId: top?.kind === 'panel' ? top.panelId : null,
-    proposedPanelReason: top?.kind === 'panel' ? top.reason : null,
-    proposedPanelFit: top?.kind === 'panel' ? (top.sureness === 'sure' ? 'clear' : 'closest') : null,
-  };
+  return { ...item, filingSuggestions: [...kept] };
 }
 
 /**

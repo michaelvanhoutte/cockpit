@@ -6,6 +6,7 @@ import type { Filing, Item, WorkspaceSnapshot } from '@cockpit/shared';
 import { InboxHeading, InboxPanel } from '../../../src/components/InboxPanel';
 import { DockedItemContext, type DockedItem } from '../../../src/itemForm';
 import { askToLand, forgetLanding } from '../../../src/landOnItem';
+import { taskOn } from '../support/suggestions';
 
 /**
  * F1: what the Inbox holds is a view over the snapshot evaluated in the
@@ -305,7 +306,7 @@ describe('Triage', () => {
       const panel = { id: 'p-falcon', tenantId: 'tenant', dashboardId: 'd-today', name: 'Falcon', kind: 'items', neverPropose: false, filter: null, sort: null, columns: null };
       held.dashboards = [{ id: 'd-today', tenantId: 'tenant', workspaceId: 'ws-work', name: 'Today' }];
       held.panels = [panel];
-      const proposed = (title: string) => ({ ...anItem(title), proposedPanelId: 'p-falcon', proposedPanelReason: 'a reason', proposedPanelFit: 'clear' as const });
+      const proposed = (title: string) => ({ ...anItem(title), filingSuggestions: [taskOn('p-falcon')] });
       const user = userEvent.setup();
       await showWorkspace([anItem('Loose'), proposed('Grouped one'), proposed('Grouped two')]);
       expect(screen.getByRole('heading', { name: /^Other/ })).toHaveTextContent('Other · 1');

@@ -532,8 +532,25 @@ export async function decisionsOn(itemId: string) {
 export async function routingOf(itemId: string, accountName = ACCOUNT_NAME) {
   const rows = await inStoreAsItIs(accountName, (sql) =>
     sql
-      .exec<{ proposed_panel_id: string | null; proposed_panel_reason: string | null }>(
-        'SELECT proposed_panel_id, proposed_panel_reason FROM items WHERE id = ? AND tenant_id = ?',
+      .exec<{ filing_suggestions: string | null }>(
+        'SELECT filing_suggestions FROM items WHERE id = ? AND tenant_id = ?',
+        itemId,
+        accountName,
+      )
+      .toArray(),
+  );
+  if (!rows[0]) return null;
+  // The Panel the list names first: the proposed Panel columns are no longer written (issue 2040).
+  const listed = (JSON.parse(rows[0].filing_suggestions ?? '[]') as { kind: string; panelId?: string; reason: string }[]).find((one) => one.kind === 'panel');
+  return { proposed_panel_id: listed?.panelId ?? null, proposed_panel_reason: listed?.reason ?? null };
+}
+
+/** What the proposed Panel columns hold, read straight out of the store: nothing writes them any more (issue 2040). */
+export async function proposalColumnsOf(itemId: string, accountName = ACCOUNT_NAME) {
+  const rows = await inStoreAsItIs(accountName, (sql) =>
+    sql
+      .exec<{ proposed_panel_id: string | null; proposed_panel_reason: string | null; proposed_panel_fit: string | null }>(
+        'SELECT proposed_panel_id, proposed_panel_reason, proposed_panel_fit FROM items WHERE id = ? AND tenant_id = ?',
         itemId,
         accountName,
       )
@@ -551,10 +568,12 @@ export async function proposalShownFor(itemId: string, workspaceId = WORKSPACE_I
   const response = await asUser(`http://cockpit.test/v1/workspaces/${workspaceId}/snapshot`);
   expect(response.status).toBe(200);
   const held = (await response.json()) as {
-    items: { id: string; proposedPanelId: string | null; proposedPanelFit: string | null }[];
+    items: { id: string; filingSuggestions?: { kind: string; panelId?: string; sureness: string }[] | null }[];
   };
   const item = held.items.find((one) => one.id === itemId);
-  return item && { proposedPanelId: item.proposedPanelId, proposedPanelFit: item.proposedPanelFit };
+  const top = item?.filingSuggestions?.find((one) => one.kind === 'panel');
+  // How sure it is, as the chip reads it: a Panel only fits how sure it is, the rest is the closest one.
+  return item && { proposedPanelId: top?.panelId ?? null, proposedPanelFit: top ? (top.sureness === 'sure' ? 'clear' : 'closest') : null };
 }
 
 /** An item's priority and when the person last made it their own, read straight out of the store. */

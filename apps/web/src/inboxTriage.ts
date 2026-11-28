@@ -186,8 +186,12 @@ export function extendSelection(scope: string, ids: readonly string[], from: str
 /** What `acceptSelection` is handed by the list that holds the selection. */
 export interface AcceptingSelection {
   picked: readonly Item[];
-  /** The Panel an Item's drawn proposal names, or undefined where it has none. */
+  /** The Panel an Item's drawn top suggestion names, or undefined where it has none or names an Item. */
   panelFor: (item: Item) => string | undefined;
+  /** The category that suggestion names to file it under, which is set after the move. */
+  categoryFor?: (item: Item) => string | null;
+  /** A category that was not set, said above the rows: the move's Undo is left in the bar. `failure` is undefined where it was changed elsewhere first. */
+  categoryRefused?: (item: Item, category: string, failure: unknown) => void;
   filings: readonly { itemId: string; panelId: string; position: number }[];
   workspaceId: string;
   scope: string;
@@ -251,6 +255,19 @@ export function acceptSelection(d: AcceptingSelection): void {
     accepting = false;
   }
   const answered = allAnswered(answers, chosen);
+  for (const item of chosen) {
+    const category = d.categoryFor?.(item);
+    if (!category) continue;
+    d.send({
+      name: 'set_item_category',
+      payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId, itemId: item.id, category },
+    }).then(
+      (answer) => {
+        if ((answer as { applied?: boolean } | undefined)?.applied === false) d.categoryRefused?.(item, category, undefined);
+      },
+      (failure: unknown) => d.categoryRefused?.(item, category, failure ?? 'It was refused.'),
+    );
+  }
   // Out of the selection at the press, like the rows leaving the Inbox; back in
   // it where one is refused.
   const filing = new Set(chosen.map((item) => item.id));

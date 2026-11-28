@@ -211,8 +211,8 @@ export interface FilingFacts {
   heldOutOfTheRead?: readonly FilingRow[];
   /** Whether the Item is on a Panel already, or inside an open Item (not in the Inbox), read before anything moves it. */
   alreadyFiled: boolean;
-  /** Whether the Panel its open proposal names is flagged Never propose. */
-  proposedPanelNeverPropose: boolean;
+  /** The Panels its list of suggestions names that are flagged Never propose, whose chips are not drawn. */
+  neverProposedPanelIds: readonly string[];
   /** The Panels a move names to take the Item off. */
   sources: readonly FilingSource[];
 }
@@ -242,21 +242,14 @@ export interface FilingDecided {
 }
 
 /**
- * The Item's proposal as its Inbox chip showed it: none where the proposed
- * Panel is flagged Never propose, whose chip is not drawn ("Keep a Panel out of
- * proposals with Never propose", issue 848). Otherwise the history would record
- * an override of a chip nobody saw.
+ * The Item's suggestions as its Inbox chip showed them: without a Panel flagged
+ * Never propose, whose chip is not drawn ("Keep a Panel out of proposals with
+ * Never propose", issue 848). Otherwise the history would record an override of
+ * a chip nobody saw.
  */
-function proposalAsShown(item: Item, proposedPanelNeverPropose: boolean): Item {
-  const never = item.proposedPanelId;
-  return never && proposedPanelNeverPropose
-    ? {
-        ...item,
-        proposedPanelId: null,
-        proposedPanelReason: null,
-        proposedPanelFit: null,
-        filingSuggestions: item.filingSuggestions?.filter((one) => !(one.kind === 'panel' && one.panelId === never)),
-      }
+function proposalAsShown(item: Item, neverProposedPanelIds: readonly string[]): Item {
+  return neverProposedPanelIds.length > 0
+    ? { ...item, filingSuggestions: item.filingSuggestions?.filter((one) => !(one.kind === 'panel' && neverProposedPanelIds.includes(one.panelId))) }
     : item;
 }
 
@@ -333,7 +326,7 @@ function decideFiling(
     ],
     decision:
       panel && !facts.alreadyFiled && !facts.bySource
-        ? panelChoiceFor(proposalAsShown(item, facts.proposedPanelNeverPropose), cmd, panel.id)
+        ? panelChoiceFor(proposalAsShown(item, facts.neverProposedPanelIds), cmd, panel.id)
         : null,
   };
 }
@@ -383,7 +376,7 @@ export function decideCaptureFiling(
         held: target.held,
         bySource,
         alreadyFiled: index > 0,
-        proposedPanelNeverPropose: false,
+        neverProposedPanelIds: [],
         sources: [],
       },
     );
@@ -461,7 +454,7 @@ export function decideFilingWhereSaid(
       ),
     })),
     decision: panelChoiceFor(
-      { ...item, proposedPanelId: null, proposedPanelReason: null, filingSuggestions: null },
+      { ...item, filingSuggestions: null },
       { ...cmd, workspaceId: item.workspaceId },
       first.id,
     ),

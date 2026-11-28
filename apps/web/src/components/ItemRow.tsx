@@ -1,6 +1,7 @@
 import { Fragment, Suspense, lazy, useContext, useEffect, useRef, useState } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { SURE_PILL, SURE_WORD, VERB } from '../shownSuggestions';
 import { RecurringMark } from './RecurringMark';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import {
@@ -16,7 +17,6 @@ import {
   pickOf,
   doneOfHeld,
   holdsItems,
-  panelPlace,
   runBlocksAStart,
   STARTING_GIVES_UP_AFTER_MS,
   uuidv7,
@@ -25,7 +25,8 @@ import {
   type Conversation,
   type Item,
   type Mailbox,
-  type PanelFit,
+  type FilingSureness,
+  type FilingSuggestion,
   type Priority,
   type RepeatRule,
   type StageGroup,
@@ -251,24 +252,14 @@ export function ItemRow({
    */
   onMoveHere?: () => void;
   /**
-   * Which Panel Cockpit thinks this Item belongs on, and why - offered rather
-   * than filed ("Propose where a captured note belongs, without filing it
-   * there", issue 298).
+   * The top of Claude's suggestions for filing this note, of whichever of the three kinds - offered rather than filed
+   * ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040). The chip
+   * reads its kind and target and is coloured by how sure it is. `target` is the name of the Panel or Item, resolved by
+   * the list, which holds what the row is not given; `place` is where it is, for the hover.
    *
-   * Resolved by the list rather than read off the Item directly: the Item
-   * carries a Panel id, and drawing a name from it needs the Panels the
-   * snapshot already holds, which the row is not given wholesale.
-   *
-   * Absent once this row is not in the Inbox, whichever of the two reasons
-   * that is - nothing was proposed, or the Item has since been filed and so
-   * left the Inbox this chip only ever draws in.
-   *
-   * `fit` is how sure it is ("Propose the closest Panel at capture, and draw a
-   * less certain one dashed", issue 1107): a `closest` one is drawn dashed and
-   * fainter and says so on hover, and is taken exactly as a `clear` one. Absent
-   * reads as `clear`.
+   * Absent once this row is not in the Inbox, and where nothing the list names can still be done.
    */
-  routingProposal?: { dashboardName: string; panelName: string; reason: string; fit?: PanelFit } | undefined;
+  routingProposal?: { kind: FilingSuggestion['kind']; target: string; place: string; reason: string; sureness: FilingSureness } | undefined;
   /**
    * Taking the proposal above - the same filing the picker's own "Move to"
    * makes, by being the same call (`ItemList`'s `move`), so accepting a chip
@@ -304,9 +295,8 @@ export function ItemRow({
    */
   onAcceptSelection?: (() => void) | undefined;
   /**
-   * Drawn under a proposal group's header, which already names the Panel: the
-   * chip says only `File`, still dashed when closest ("Group the Inbox's rows
-   * under a header per proposed Panel", issue 1166).
+   * Drawn under a proposal group's header, which already names what the group is filed on: the
+   * chip says only `File`, still coloured by how sure it is ("Group the Inbox's rows under a header per proposed Panel", issue 1166).
    */
   inProposalGroup?: boolean;
   /** Drawn under a heading that names its category, which a label would say again (issue 1998). */
@@ -698,11 +688,9 @@ export function ItemRow({
   // A finished Item has nothing left to be late for, so a board's Done card shows none.
   const finished = item.completedAt !== null;
   const dueDateText = finished ? null : dueDateLabel(item.dueDate);
-  // The chip's hover and accessible name: the full "Dashboard ▸ Panel", then the reason - said as the closest match where it is one.
-  const closestMatch = routingProposal?.fit === 'closest';
-  const routingReason = routingProposal?.reason ? (closestMatch ? `Closest match: ${routingProposal.reason}` : routingProposal.reason) : '';
+  // The chip's hover and accessible name: what it does to the note, where, why, and how sure Claude is.
   const routingLabel = routingProposal
-    ? `${panelPlace(routingProposal.dashboardName, routingProposal.panelName)}${routingReason ? ` - ${routingReason}` : ''}`
+    ? `${VERB[routingProposal.kind]} ${routingProposal.target}${routingProposal.place ? ` (${routingProposal.place})` : ''}${routingProposal.reason ? ` - ${routingProposal.reason}` : ''} (Claude is ${SURE_WORD[routingProposal.sureness]})`
     : undefined;
   /**
    * The pill this row wears for how near its due date is - `Date.now()` the
@@ -1439,7 +1427,7 @@ export function ItemRow({
           import('../inboxTriage').then(
             (follow) =>
               follow.triageGroup(press, row, onFileGroup ?? onAcceptRouting, show, () =>
-                setRowNotice('No Panel was proposed. M files it.'),
+                setRowNotice('Nothing was suggested. M files it.'),
               ),
             () => undefined,
           );
@@ -1469,7 +1457,7 @@ export function ItemRow({
                 row,
                 { accept: onAcceptRouting, move: onMoveTo, done: closeIt, dismiss, open: onOpen },
                 show,
-                () => setRowNotice('No Panel was proposed. M files it.'),
+                () => setRowNotice('Nothing was suggested. M files it.'),
               ),
             () => undefined,
           );
@@ -1870,15 +1858,13 @@ export function ItemRow({
             {routingProposal && onAcceptRouting && (
               <button
                 type="button"
-                className={`flex min-w-0 max-w-full items-baseline overflow-hidden rounded-full px-1.5 text-accent-deep hover:bg-accent hover:text-on-accent ${
-                  // Fainter by losing the fill rather than the text's contrast,
-                  // and its dash gives way to a solid ring on keyboard focus,
-                  // which an author outline would otherwise hide.
-                  closestMatch
-                    ? 'outline-1 -outline-offset-1 outline-dashed outline-accent/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-accent'
-                    : 'bg-accent-tint'
-                }`}
-                title={inInbox && roomBesideTheMenu ? `${routingLabel}\nEnter files it here${inProposalGroup ? '\nShift+Enter files the group' : ''}` : routingLabel}
+                // Coloured by how sure Claude is; the fill gives way to the accent on hover, as every chip's does.
+                className={`flex min-w-0 max-w-full items-baseline overflow-hidden rounded-full px-1.5 hover:bg-accent hover:text-on-accent ${SURE_PILL[routingProposal.sureness]}`}
+                title={
+                  inInbox && roomBesideTheMenu
+                    ? `${routingLabel}\nEnter files it here${inProposalGroup ? '\nShift+Enter files the group' : ''}`
+                    : routingLabel
+                }
                 aria-label={routingLabel}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -1891,8 +1877,9 @@ export function ItemRow({
                   <span className="shrink-0">File</span>
                 ) : (
                   <>
-                    <span className="shrink-0">→ {routingProposal.dashboardName} ▸&nbsp;</span>
-                    <span className="truncate">{routingProposal.panelName}</span>
+                    {/* The kind's words stay whole; it is the Item's or Panel's name that is cut. */}
+                    <span className="shrink-0">{VERB[routingProposal.kind]}&nbsp;</span>
+                    <span className="truncate">{routingProposal.target}</span>
                   </>
                 )}
               </button>

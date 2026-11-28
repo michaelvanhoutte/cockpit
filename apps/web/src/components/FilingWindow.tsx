@@ -5,34 +5,30 @@ import {
   descendantIdsOf,
   itemFromASource,
   itemLabel,
-  mergedTitle,
   panelTakesItems,
   parentIdsOf,
   stillOpen,
-  stitchedDescription,
-  uuidv7,
   workspaceIsDecided,
   type FilingSuggestion,
   type Item,
 } from '@cockpit/shared';
 import { useLatestSnapshot, useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
-import { shownSuggestions } from '../shownSuggestions';
+import {
+  canTakeSuggestion,
+  shownSuggestions,
+  suggestionTargets,
+  SURE_LABEL,
+  SURE_PILL,
+  SURE_WORD,
+  VERB,
+} from '../shownSuggestions';
+import { mergeInto, putInside } from '../topFiling';
 import { useUndo } from '../undo';
-import { addAsChildren } from './AddAsChildOf';
 import { Segmented } from './Segmented';
 
 type Kind = FilingSuggestion['kind'];
 
-/** Named by what you end up with, not by the command that makes it. */
-const VERB = { panel: 'Task on', parent: 'Sub-task of', merge: 'Extra info for' } as const;
-const SURE_PILL = {
-  sure: 'bg-cat-green-tint text-cat-green',
-  likely: 'bg-cat-amber-tint text-cat-amber',
-  maybe: 'bg-cat-grey-tint text-cat-grey',
-} as const;
-const SURE_LABEL = { sure: 'Sure', likely: 'Likely', maybe: 'Guess' } as const;
-const SURE_WORD = { sure: 'sure', likely: 'fairly sure', maybe: 'guessing' } as const;
 const MODES = [
   { value: 'panel', label: 'Task on a Panel', hint: 'It becomes a task of its own on the Panel you pick' },
   { value: 'parent', label: 'Sub-task of an Item', hint: 'It goes inside the Item you pick, as one of its steps' },
@@ -144,11 +140,8 @@ export default function FilingWindow({
 
   /** Merging is refused for an Item that finishes from a source, on either side. */
   const noteIsFromASource = itemFromASource([note]) !== undefined;
-  const canTake = (one: FilingSuggestion): boolean => {
-    if (one.kind === 'panel') return panelById.has(one.panelId);
-    const target = items.get(one.itemId);
-    return target !== undefined && (one.kind === 'parent' ? !inside.has(one.itemId) : !noteIsFromASource && itemFromASource([target]) === undefined);
-  };
+  const targets = suggestionTargets(note, data);
+  const canTake = (one: FilingSuggestion): boolean => canTakeSuggestion(one, targets);
   // A list not stored yet is being worked out only for a while after the note was captured or changed. Past that nothing is
   // running for it (it came before lists, the job had no key or failed, or a filing cleared it), so it reads as empty.
   const waiting = note.filingSuggestions == null && now < workedOutUntil;
@@ -163,50 +156,17 @@ export default function FilingWindow({
     if (kind === 'panel') return onPanel(id, category);
     const target = items.get(id);
     if (!target || !data) return;
-    if (kind === 'parent') {
-      addAsChildren(
-        {
-          workspaceId,
-          send,
-          latest,
-          offerToUndo,
-          data,
-          where: { panelId: null, heldBy: null, dashboardId: null, selection: false },
-        },
-        [note],
-        target,
-      );
-      return;
-    }
-    // Extra info: a Merge that keeps the existing Item's title and says which Item the note went into.
-    const mergedId = uuidv7();
-    const originalIds = [target.id, note.id];
-    const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
-    // An Item in no Workspace yet is drawn in every Inbox, so the others' reads are stale once it is merged.
-    const everyInbox = <T,>(answer: Promise<T>): Promise<T> => {
-      if (!workspaceIsDecided(note) || !workspaceIsDecided(target)) {
-        void answer.then(() => queryClient.invalidateQueries({ queryKey: ['snapshot'] }), () => undefined);
-      }
-      return answer;
+    const filing = {
+      workspaceId,
+      send,
+      latest,
+      offerToUndo,
+      data,
+      readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
     };
-    const answer = everyInbox(
-      send({
-        name: 'merge_items',
-        payload: {
-          ...envelope(),
-          itemId: mergedId,
-          originalIds,
-          into: target.id,
-          title: mergedTitle([target, note]),
-          description: stitchedDescription([target, note], ''),
-        },
-      }),
-    );
-    offerToUndo({
-      what: `Merged into “${itemLabel(target)}”`,
-      unlessRefused: answer,
-      undo: () => everyInbox(send({ name: 'unmerge_items', payload: { ...envelope(), itemId: mergedId, originalIds } })),
-    });
+    if (kind === 'parent') putInside(filing, target, [note]);
+    // Extra info: a Merge that keeps the existing Item's title and says which Item the note went into.
+    else mergeInto(filing, target, [note]);
   };
   const takeSuggestion = (one: FilingSuggestion) =>
     take(one.kind, one.kind === 'panel' ? one.panelId : one.itemId, one.kind === 'panel' ? one.category : null);

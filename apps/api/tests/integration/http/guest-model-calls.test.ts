@@ -231,7 +231,7 @@ describe('Capture', () => {
 
       const item = await itemOf(itemId);
       expect(item.title).toBe(A_READING.title);
-      expect(item.proposedPanelId).toBe(panelId);
+      expect(item.filingSuggestions?.find((one) => one.kind === 'panel')).toEqual(expect.objectContaining({ panelId }));
       // The clean-up, where it could be filed, and what to do with the Item once its words changed.
       expect(asked.filter(isACleanUp)).toHaveLength(1);
       expect(asked.filter(isASuggestion)).toHaveLength(1);

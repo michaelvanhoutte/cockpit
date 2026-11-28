@@ -8152,10 +8152,10 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
       sql: `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, captured_message, source, source_connector,
                                source_link, sender, source_timestamp, title,
                                description, type_id, priority, due_date, started_at,
-                               proposed_panel_id, proposed_panel_reason, claude_proposals, status, created_at, updated_at)
+                               filing_suggestions, claude_proposals, status, created_at, updated_at)
               SELECT ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                     (SELECT id FROM panels WHERE id = ? AND tenant_id = ?),
-                     (SELECT ? FROM panels WHERE id = ? AND tenant_id = ?), ?, 'to_process', ?, ?
+                     (SELECT json_array(json_object('kind', 'panel', 'panelId', id, 'category', NULL, 'reason', ?, 'sureness', 'sure'))
+                        FROM panels WHERE id = ? AND tenant_id = ?), ?, 'to_process', ?, ?
               WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND tenant_id = ?)
                 AND NOT EXISTS (SELECT 1 FROM items WHERE id = ?)`,
       params: [
@@ -8175,8 +8175,6 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
         // A wait gives its due date, counted from the day it started (`applyWaitForReply`): the day before this one.
         item.waiting ? dateIn(item.waiting.days - WAITING_FOR_DAYS) : item.due === undefined ? null : dateIn(item.due),
         startedAt,
-        suggestion?.panelId ?? null,
-        accountId,
         suggestion?.why ?? null,
         suggestion?.panelId ?? null,
         accountId,

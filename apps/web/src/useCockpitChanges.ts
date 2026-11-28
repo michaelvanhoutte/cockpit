@@ -27,7 +27,7 @@ export function useCockpitChanges(itemId: string, item: Item | undefined) {
   const unavailableOffline = offline && history.data === undefined;
 
   const changed = item
-    ? `${item.updatedAt}|${item.title}|${item.description ?? ''}|${item.proposedPanelId ?? ''}`
+    ? `${item.updatedAt}|${item.title}|${item.description ?? ''}`
     : null;
   const read = useRef<string | null>(null);
   useEffect(() => {

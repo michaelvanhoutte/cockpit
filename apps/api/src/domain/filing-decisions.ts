@@ -28,18 +28,11 @@ export interface FilingDecisionRow {
 
 /**
  * What the Item was suggested first, as it stands right now: the head of its
- * ranked list, or - for an Item proposed a Panel before lists existed - that
- * Panel. Null where nothing was suggested.
+ * ranked list. Null where nothing was suggested, which is where a Panel proposed
+ * before lists existed leaves it, since no chip draws that any more (issue 2040).
  */
-export function topSuggestionOf(
-  item: Pick<Item, 'filingSuggestions' | 'proposedPanelId' | 'proposedPanelReason'> & { proposedPanelFit?: Item['proposedPanelFit'] },
-): FilingSuggestion | null {
-  const top = item.filingSuggestions?.[0];
-  if (top) return top;
-  if (item.proposedPanelId) {
-    return { kind: 'panel', panelId: item.proposedPanelId, category: null, reason: item.proposedPanelReason ?? 'proposed', sureness: item.proposedPanelFit === 'closest' ? 'likely' : 'sure' };
-  }
-  return null;
+export function topSuggestionOf(item: Pick<Item, 'filingSuggestions'>): FilingSuggestion | null {
+  return item.filingSuggestions?.[0] ?? null;
 }
 
 /**
@@ -57,7 +50,7 @@ export function decisionIdFor(commandId: string, itemId: string, severalNotes: b
  * carries now - read here, before the filing clears it.
  */
 export function panelChoiceFor(
-  item: Pick<Item, 'id' | 'tenantId' | 'filingSuggestions' | 'proposedPanelId' | 'proposedPanelReason'>,
+  item: Pick<Item, 'id' | 'tenantId' | 'filingSuggestions'>,
   cmd: { commandId: string; workspaceId: string; issuedAt: string },
   chosenPanelId: string,
 ): FilingDecisionRow {
@@ -77,7 +70,7 @@ export function panelChoiceFor(
 /** The row a note put inside an Item, or merged into one, writes. */
 export function itemChoiceFor(
   kind: 'parent' | 'merge',
-  note: Pick<Item, 'id' | 'tenantId' | 'filingSuggestions' | 'proposedPanelId' | 'proposedPanelReason'>,
+  note: Pick<Item, 'id' | 'tenantId' | 'filingSuggestions'>,
   cmd: { commandId: string; workspaceId: string; issuedAt: string },
   chosenItemId: string,
   severalNotes: boolean,

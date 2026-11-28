@@ -51,7 +51,7 @@ import type { FilingChoice, FilingKind } from '../domain/filing-decisions.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import { CATEGORIES_LISTED_PER_PANEL, OPEN_ITEMS_READ, nearestOpenItems } from '../domain/filing-suggestions.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
-import type { ChildRow, ClosedCount } from '@cockpit/shared';
+import type { ChildRow, ClosedCount, FilingSuggestion } from '@cockpit/shared';
 import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
 import { sentencesThatFit, ITEMS_PROPOSED_AGAIN, type RememberedSentence } from '../domain/remembered-sentences.js';
 import { SENDS_COMPARED, closestSends, type ClaudeSendRecord, type PastSend } from '../domain/claude-send-records.js';
@@ -2812,7 +2812,7 @@ export function unfiledItemsInWorkspace(
       capturedMessage: items.capturedMessage,
       title: items.title,
       description: items.description,
-      proposedPanelId: items.proposedPanelId,
+      filingSuggestions: items.filingSuggestions,
     })
     .from(items)
     .where(
@@ -2833,7 +2833,7 @@ export function unfiledItemsInWorkspace(
       capturedMessage: row.capturedMessage!,
       title: row.title,
       description: row.description,
-      proposedPanelId: row.proposedPanelId,
+      filingSuggestions: row.filingSuggestions,
     }));
 }
 
@@ -2951,7 +2951,7 @@ export interface UnfiledCandidate {
   capturedMessage: string;
   title: string;
   description: string | null;
-  proposedPanelId: string | null;
+  filingSuggestions: FilingSuggestion[] | null;
 }
 
 /**

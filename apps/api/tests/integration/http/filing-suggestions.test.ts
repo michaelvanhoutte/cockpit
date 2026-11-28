@@ -209,16 +209,38 @@ describe('Triage', () => {
       expect((await carried(note)).list).toEqual([aParent(other), aMerge(other)]);
     });
 
-    it('proposes the first Panel that survives, however far down it was, and withdraws the proposal where none does', async () => {
+    it('keeps the Panel that survives, however far down it was, and leaves the proposed Panel columns as they were', async () => {
       const note = await aNote();
       const other = await captureANote();
       const fine = await aPanel('Errands');
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec(
+          "UPDATE items SET proposed_panel_id = ?, proposed_panel_reason = 'before', proposed_panel_fit = 'clear' WHERE id = ? AND tenant_id = ?",
+          fine,
+          note,
+          ACCOUNT_NAME,
+        ),
+      );
+      const columns = () =>
+        inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+          sql
+            .exec<{ proposed_panel_id: string | null; proposed_panel_reason: string | null; proposed_panel_fit: string | null }>(
+              'SELECT proposed_panel_id, proposed_panel_reason, proposed_panel_fit FROM items WHERE id = ? AND tenant_id = ?',
+              note,
+              ACCOUNT_NAME,
+            )
+            .toArray(),
+        );
+      const as = [{ proposed_panel_id: fine, proposed_panel_reason: 'before', proposed_panel_fit: 'clear' }];
 
       await theStoreIsGiven(note, [aParent(other), aPanelSuggestion(fine)]);
-      expect((await carried(note)).panel).toBe(fine);
+      expect((await carried(note)).list).toEqual([aParent(other), aPanelSuggestion(fine)]);
+      expect(await columns()).toEqual(as);
 
+      // A list with no Panel withdraws nothing from them either: nothing reads them any more.
       await theStoreIsGiven(note, [aParent(other)]);
-      expect(await carried(note)).toEqual({ list: [aParent(other)], panel: null });
+      expect((await carried(note)).list).toEqual([aParent(other)]);
+      expect(await columns()).toEqual(as);
     });
 
     it('is not an address a signed-in browser could send a list to', async () => {
@@ -248,7 +270,7 @@ describe('Triage', () => {
   });
 
   describe('a captured note is given its suggestions in the background', () => {
-    it('lands the list of a capture from the app, and its top Panel suggestion is the proposal the Inbox draws today', async () => {
+    it('lands the list of a capture from the app, which the Inbox draws from, and writes no proposed Panel', async () => {
       const errands = await aPanel('Errands');
       const open = await captureANote({ message: 'Book the car in for its service' });
       await untilTheNoteHasBeenRead(open);
@@ -269,7 +291,7 @@ describe('Triage', () => {
 
       const held = await carried(note);
       expect(held.list?.map((one) => one.kind)).toEqual(['merge', 'panel']);
-      expect(held.panel).toBe(errands);
+      expect(held.panel).toBeNull();
       expect(await proposalShownFor(note)).toEqual({ proposedPanelId: errands, proposedPanelFit: 'closest' });
       expect((await routingOf(note))?.proposed_panel_reason).toBe('an errand');
     });
@@ -292,8 +314,8 @@ describe('Triage', () => {
       const withNone = await captureANote();
       await untilTheNoteHasBeenReadAndSuggested(withNone);
 
-      expect((await carried(withAPanel)).panel).toBe(errands);
-      expect((await carried(withNone)).panel).toBeNull();
+      expect((await routingOf(withAPanel))?.proposed_panel_id).toBe(errands);
+      expect((await routingOf(withNone))?.proposed_panel_id).toBeNull();
     });
 
     it('asks no call, and stores an empty list, for a Workspace with no Panels that take Items and no open Items', async () => {
@@ -335,7 +357,7 @@ describe('Triage', () => {
 
       expect(asked.filter(isASuggestion)).toHaveLength(1);
       expect((await carried(note)).list).toHaveLength(1);
-      expect((await carried(note)).panel).toBe(errands);
+      expect((await routingOf(note))?.proposed_panel_id).toBe(errands);
     });
   });
 
