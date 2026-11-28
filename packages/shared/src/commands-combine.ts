@@ -21,6 +21,11 @@ import { panelNameSchema } from './domain/panel.js';
  * their attachments move to it, it is filed wherever any of them was, and the
  * originals are dismissed as merged into it. An Item from a source is refused.
  * `unmerge_items` reverses all of it.
+ *
+ * `into` is the original the others were added to, where one was chosen for
+ * that (*Extra info for…*, "Inbox filing suggestions: Cockpit learns only from
+ * Panel filings", issue 2038): the choice is recorded against it. Combine names
+ * none.
  */
 export const mergeItemsSchema = commandEnvelopeSchema
   .extend({
@@ -28,8 +33,10 @@ export const mergeItemsSchema = commandEnvelopeSchema
     originalIds: z.array(z.uuid()).min(2).max(CHILDREN_ADDED_AT_ONCE),
     title: itemTitleSchema.min(1),
     description: itemDescriptionSchema.min(1),
+    into: z.uuid().optional(),
   })
-  .refine((cmd) => eachOnce(cmd.originalIds, cmd.itemId), { message: 'each item once, and not the new one', path: ['originalIds'] });
+  .refine((cmd) => eachOnce(cmd.originalIds, cmd.itemId), { message: 'each item once, and not the new one', path: ['originalIds'] })
+  .refine((cmd) => cmd.into === undefined || cmd.originalIds.includes(cmd.into), { message: 'the item merged into is one of the originals', path: ['into'] });
 export type MergeItemsCommand = z.infer<typeof mergeItemsSchema>;
 
 /**

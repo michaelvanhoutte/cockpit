@@ -219,6 +219,35 @@ async function fileANote(note: string, panelId: string, workspaceId = WORKSPACE_
   });
 }
 
+/** Captures a note and an Item to put it inside, and puts it there out of the Inbox: a filing of the second kind. */
+async function putANoteInsideAnItem(note: string): Promise<void> {
+  const itemId = nextId();
+  const parentId = nextId();
+  for (const [id, message] of [[itemId, note], [parentId, `the Item ${note} goes inside`]] as const) {
+    await postChange('capture_item', { commandId: nextId(), issuedAt: nextIssuedAt(), workspaceId: WORKSPACE_ID, itemId: id, message });
+  }
+  await postChange('add_children', { commandId: nextId(), issuedAt: nextIssuedAt(), workspaceId: WORKSPACE_ID, parentId, childIds: [itemId] });
+}
+
+/** The same, merged into an Item it names: a filing of the third kind. */
+async function mergeANoteIntoAnItem(note: string): Promise<void> {
+  const itemId = nextId();
+  const into = nextId();
+  for (const [id, message] of [[itemId, note], [into, `the Item ${note} goes into`]] as const) {
+    await postChange('capture_item', { commandId: nextId(), issuedAt: nextIssuedAt(), workspaceId: WORKSPACE_ID, itemId: id, message });
+  }
+  await postChange('merge_items', {
+    commandId: nextId(),
+    issuedAt: nextIssuedAt(),
+    workspaceId: WORKSPACE_ID,
+    itemId: nextId(),
+    originalIds: [into, itemId],
+    title: 'Merged',
+    description: 'Merged words',
+    into,
+  });
+}
+
 beforeEach(async () => {
   await applyD1Migrations(env.DB, inject('migrations'));
   await startFromEmpty();
@@ -253,6 +282,34 @@ describe('Triage', () => {
       const refreshes = refreshesHeld('re-propose-panels');
       expect(refreshes.map((message) => message.delaySeconds)).toEqual([30]);
       await deliverInTurn(refreshes);
+      expect(timesAskedAbout(WAITING_NOTE)).toBe(1);
+    });
+
+    /** "Inbox filing suggestions: Cockpit learns only from Panel filings" (issue 2038): any of the three kinds of first filing asks for the refresh. */
+    it.each([
+      { way: 'put inside an Item', file: putANoteInsideAnItem },
+      { way: 'merged into an Item', file: mergeANoteIntoAnItem },
+    ])('a note $way still refreshes the rest of the Inbox, once the window has passed', async ({ file }) => {
+      await waitingInTheInbox(WAITING_NOTE);
+
+      await file('call jan about the invoice');
+
+      const refreshes = refreshesHeld('re-propose-panels');
+      expect(refreshes.map((message) => message.delaySeconds)).toEqual([30]);
+      await deliverInTurn(refreshes);
+      expect(timesAskedAbout(WAITING_NOTE)).toBe(1);
+    });
+
+    it('a Panel filing, a put-inside and a merge within the window reach the model once', async () => {
+      const panel = await aPanel('Somewhere else');
+      await waitingInTheInbox(WAITING_NOTE);
+
+      await fileANote('call jan about the invoice', panel);
+      await putANoteInsideAnItem('email priya about the contract');
+      await mergeANoteIntoAnItem('book the venue for march');
+
+      await deliverInTurn(refreshesHeld('re-propose-panels'));
+
       expect(timesAskedAbout(WAITING_NOTE)).toBe(1);
     });
 

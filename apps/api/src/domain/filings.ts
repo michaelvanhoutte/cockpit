@@ -6,7 +6,7 @@ import type {
   MoveItemToPanelCommand,
   StoredPanelKind,
 } from '@cockpit/shared';
-import { decisionHistoryEntryFor, type DecisionHistoryRow } from './decision-history.js';
+import { panelChoiceFor, type FilingDecisionRow } from './filing-decisions.js';
 import { decideWorkspace } from './items.js';
 
 /**
@@ -209,7 +209,7 @@ export interface FilingFacts {
    * None where not given.
    */
   heldOutOfTheRead?: readonly FilingRow[];
-  /** Whether the Item is on a Panel already, read before anything moves it. */
+  /** Whether the Item is on a Panel already, or inside an open Item (not in the Inbox), read before anything moves it. */
   alreadyFiled: boolean;
   /** Whether the Panel its open proposal names is flagged Never propose. */
   proposedPanelNeverPropose: boolean;
@@ -238,7 +238,7 @@ export interface FilingDecided {
   panelId: string | null;
   rows: FilingRow[];
   /** The decision to record: only the first filing out of the Inbox settles one. */
-  decision: DecisionHistoryRow | null;
+  decision: FilingDecisionRow | null;
 }
 
 /**
@@ -248,8 +248,15 @@ export interface FilingDecided {
  * an override of a chip nobody saw.
  */
 function proposalAsShown(item: Item, proposedPanelNeverPropose: boolean): Item {
-  return item.proposedPanelId && proposedPanelNeverPropose
-    ? { ...item, proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null }
+  const never = item.proposedPanelId;
+  return never && proposedPanelNeverPropose
+    ? {
+        ...item,
+        proposedPanelId: null,
+        proposedPanelReason: null,
+        proposedPanelFit: null,
+        filingSuggestions: item.filingSuggestions?.filter((one) => !(one.kind === 'panel' && one.panelId === never)),
+      }
     : item;
 }
 
@@ -258,7 +265,7 @@ function proposalAsShown(item: Item, proposedPanelNeverPropose: boolean): Item {
  * settles once the filing lands. Never reads: `facts` says what the store holds.
  *
  * **A routing settles exactly once** - the first time an Item leaves the Inbox
- * for a real Panel - and `alreadyFiled` is what tells that filing from every
+ * for a real Panel (an Item put inside another has left it already) - and `alreadyFiled` is what tells that filing from every
  * reorganizing move after it ("Learn where notes belong from where you actually
  * file them", issue 299). Recording a later move would misattribute a stale
  * proposal to a decision it was never shown for.
@@ -326,7 +333,7 @@ function decideFiling(
     ],
     decision:
       panel && !facts.alreadyFiled && !facts.bySource
-        ? decisionHistoryEntryFor(proposalAsShown(item, facts.proposedPanelNeverPropose), cmd, panel.id)
+        ? panelChoiceFor(proposalAsShown(item, facts.proposedPanelNeverPropose), cmd, panel.id)
         : null,
   };
 }
@@ -346,7 +353,7 @@ export interface CaptureTarget extends FilingTarget {
  * is skipped too, and `skipped` returns them for the caller to say ("One flow
  * per Item", issue 1992): a person's own capture is refused before it gets
  * here, so this is a filing nobody typed (a pull, Merge, Combine). The
- * decision-history entry is the first filing's alone, as for any Item leaving
+ * filing choice is the first filing's alone, as for any Item leaving
  * the Inbox, and records no proposal because a new Item has none. A capture a source
  * made files as `bySource` says.
  */
@@ -399,7 +406,7 @@ export interface FiledWhereSaid {
   panels: { panelId: string; rows: FilingRow[] }[];
   /** Panels left unfiled because they follow another list than the first named ("One flow per Item", issue 1992). */
   skipped: NamedPanel[];
-  decision: DecisionHistoryRow;
+  decision: FilingDecisionRow;
 }
 
 /**
@@ -408,7 +415,7 @@ export interface FiledWhereSaid {
  * 1116) - or null where nothing is filed. Never reads: `named` and
  * `alreadyFiled` say what the store holds when this is written.
  *
- * **First answer wins.** An Item already on a Panel, dismissed, finished with,
+ * **First answer wins.** An Item already on a Panel or inside an open Item, dismissed, finished with,
  * or in no Workspace yet is left alone, whatever the note said.
  *
  * **At the top of each Panel**, the rest of its order kept below. A Panel set
@@ -453,8 +460,8 @@ export function decideFilingWhereSaid(
         cmd.issuedAt,
       ),
     })),
-    decision: decisionHistoryEntryFor(
-      { ...item, proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null },
+    decision: panelChoiceFor(
+      { ...item, proposedPanelId: null, proposedPanelReason: null, filingSuggestions: null },
       { ...cmd, workspaceId: item.workspaceId },
       first.id,
     ),

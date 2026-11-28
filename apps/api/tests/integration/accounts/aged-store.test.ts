@@ -685,6 +685,13 @@ const rowsFor: {
           VALUES ('sl-before', ?, 'ws-before', '[{"id":"st-before","name":"Applied"}]', ?, ?)`,
     params: (name) => [name, AT, AT],
   },
+  {
+    // A choice of the record `0133-filing-decisions` creates, for the next update to meet.
+    table: 'filing_decisions',
+    sql: `INSERT INTO filing_decisions (id, tenant_id, workspace_id, item_id, kind, chosen_panel_id, decided_at)
+          VALUES ('fd-before', ?, 'ws-before', 'it-before', 'panel', 'pn-before', ?)`,
+    params: (name) => [name, AT],
+  },
 ];
 
 /**
@@ -3953,6 +3960,40 @@ describe('Triage', () => {
   });
 
   /**
+   * "Inbox filing suggestions: Cockpit learns only from Panel filings" (issue
+   * 2038): an account from before it gains an empty record of filing choices,
+   * keeps every filing it already made in the old record, and the suggest prompt
+   * still reads those until fifty new choices exist.
+   */
+  describe('every filing an account already made is still learned from once choices of every kind are recorded', () => {
+    const FILING_DECISIONS = '0133-filing-decisions';
+    const oldFilingsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM decision_history ORDER BY id').toArray());
+    const newChoicesIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM filing_decisions').toArray());
+
+    it('adds the empty record, leaves the old one as it was, and reads the old filings for the prompt', async () => {
+      const name = 'aged-store-before-filing-decisions';
+      await agedTo(name, justBefore(FILING_DECISIONS));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await oldFilingsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(await newChoicesIn(name)).toEqual([]);
+      expect(await oldFilingsIn(name)).toEqual(before);
+      const context = await storeNamed(name).filingContext(name, 'a-note', 'ws-before', 'any-model');
+      const read = context.status === 'ok' ? context.value.history : [];
+      expect(read).toEqual(before.map((row) => expect.objectContaining({ kind: 'panel', chosenId: row.chosen_panel_id, suggested: null, decidedAt: row.decided_at })));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await newChoicesIn(name)).toEqual([]);
+      expect(await oldFilingsIn(name)).toEqual(before);
+    });
+  });
+
+  /**
    * "Board view: a Panel can only be a list" (issue 1896): an account from
    * before it gains a column on its Panels, and every Panel it already had is
    * drawn as the list it was.
@@ -4084,7 +4125,7 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
   const rows = (table: string) => (kept[table] ?? []) as Record<string, unknown>[];
   const panelIds = new Set(rows('panels').map((row) => row.id));
-  const { item_children: _held, board_boxes: _boxes, board_cards: _cards, line_kinds: _kinds, item_links: _links, board_lines: _lines, stage_lists: _stages, ...rest } = kept;
+  const { item_children: _held, board_boxes: _boxes, board_cards: _cards, line_kinds: _kinds, item_links: _links, board_lines: _lines, stage_lists: _stages, filing_decisions: _choices, ...rest } = kept;
   return {
     ...rest,
     items: rows('items')
@@ -5346,7 +5387,10 @@ describe('Panels', () => {
 
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
-      expect(await naming(name, theirs)).toEqual(Object.fromEntries(Object.keys(before).map((key) => [key, 0])));
+      // Every column that named one, and the ones a later change adds (`filing_decisions`, `0133-filing-decisions`), which hold nothing.
+      const after = await naming(name, theirs);
+      expect(Object.keys(after)).toEqual(expect.arrayContaining(Object.keys(before)));
+      expect(after).toEqual(Object.fromEntries(Object.keys(after).map((key) => [key, 0])));
     });
 
     it('leaves every real Item and every row of theirs as it was', async () => {

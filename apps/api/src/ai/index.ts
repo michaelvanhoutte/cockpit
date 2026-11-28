@@ -26,7 +26,7 @@ import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
 import type { PastSend } from '../domain/claude-send-records.js';
-import type { DecisionHistoryEntry } from '../domain/decision-history.js';
+import type { FilingChoice } from '../domain/filing-decisions.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
 
 export type { NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
@@ -154,14 +154,14 @@ export interface AiService {
    * a sub-task of one of `items`, or extra information for one - up to nine,
    * best first ("Inbox filing suggestions: a waiting note only ever gets one
    * Panel proposed", issue 2037; `suggest-a-filing.v1`). `history` is what
-   * `routingContext` reads, the last 50 settled Panel filings. An answer that
+   * `filingChoicesForWorkspace` reads, the last 50 filing choices. An answer that
    * is not the schema is discarded, and the caller keeps the list it had.
    * Refuses and throws on the same terms as `cleanUpNote`.
    */
   suggestFilings(
     note: NoteToFile,
     panels: readonly PanelOffered[],
-    history: readonly DecisionHistoryEntry[],
+    history: readonly FilingChoice[],
     items: readonly ItemOffered[],
     callFor: CallFor,
   ): Promise<FilingsRead>;
@@ -344,7 +344,7 @@ export class ClaudeAiService implements AiService {
   async suggestFilings(
     note: NoteToFile,
     panels: readonly PanelOffered[],
-    history: readonly DecisionHistoryEntry[],
+    history: readonly FilingChoice[],
     items: readonly ItemOffered[],
     callFor: CallFor,
   ): Promise<FilingsRead> {

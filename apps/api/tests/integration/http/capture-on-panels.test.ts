@@ -72,8 +72,8 @@ async function whereThingsAre() {
 async function historyFor(itemId: string) {
   return inTheStore((sql) =>
     sql
-      .exec<{ proposed_panel_id: string | null; chosen_panel_id: string }>(
-        'SELECT proposed_panel_id, chosen_panel_id FROM decision_history WHERE item_id = ?',
+      .exec<{ top_suggestion: string | null; chosen_panel_id: string }>(
+        'SELECT top_suggestion, chosen_panel_id FROM filing_decisions WHERE item_id = ?',
         itemId,
       )
       .toArray(),
@@ -157,7 +157,7 @@ describe('Capture', () => {
 
       const itemId = await capture({ panelIds: [falcon, anna] });
 
-      expect(await historyFor(itemId)).toEqual([{ proposed_panel_id: null, chosen_panel_id: falcon }]);
+      expect(await historyFor(itemId)).toEqual([{ top_suggestion: null, chosen_panel_id: falcon }]);
     });
 
     it('records nothing for a capture to the Inbox', async () => {

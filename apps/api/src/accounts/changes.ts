@@ -241,6 +241,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ONE_FLOW_PER_ITEM,
     PANEL_SHOW_CATEGORIES,
     ITEM_FILING_SUGGESTIONS,
+    FILING_DECISIONS,
     COMBINED_TITLES_RENAMED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -3184,7 +3185,7 @@ const PANEL_SHOW_CATEGORIES: Change = {
 const COMBINED = 'Combined: ';
 
 /**
- * `0133-combined-titles-renamed`'s rows, as common table expressions after
+ * `0134-combined-titles-renamed`'s rows, as common table expressions after
  * `WITH RECURSIVE`: `named` is every Item titled "Combined: …", `made` the
  * Merge and Combine changes in the log, read only where `named` holds one,
  * `stripped` each Item whose title is still exactly the one its making change
@@ -3289,7 +3290,7 @@ const COMBINED_TITLES = (() => {
  *   tail, such as "X +…".
  */
 const COMBINED_TITLES_RENAMED: Change = {
-  name: '0133-combined-titles-renamed',
+  name: '0134-combined-titles-renamed',
   reports: {
     message: 'renamed the Items a Merge or Combine titled "Combined: …" to the title that followed it, and left the ones whose title is not what that change wrote',
     counts: {
@@ -3324,6 +3325,55 @@ const COMBINED_TITLES_RENAMED: Change = {
 const ITEM_FILING_SUGGESTIONS: Change = {
   name: '0132-item-filing-suggestions',
   statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `filing_suggestions` text' }],
+};
+
+/**
+ * The record of every first filing out of the Inbox, of all three kinds ("Inbox
+ * filing suggestions: Cockpit learns only from Panel filings", issue 2038):
+ * the `filing_decisions` table and its index; `schema.ts` says what each
+ * column carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: it creates a table
+ *   and writes to no existing row. `decision_history` stays as it is and is
+ *   read until fifty new choices exist, after which a contract step drops it.
+ * - **If it stops halfway, or runs twice:** the table, its index and the
+ *   record that they ran commit together, so a failure leaves none of them and
+ *   the change is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release never names the table,
+ *   so it is not read there, and what it holds is kept for when the release
+ *   returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ * - **Data the new rules reject:** none; the table starts empty and nothing
+ *   copies past filings into it.
+ */
+const FILING_DECISIONS: Change = {
+  name: '0133-filing-decisions',
+  statements: [
+    {
+      sql: `CREATE TABLE \`filing_decisions\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`item_id\` text NOT NULL,
+	\`kind\` text NOT NULL,
+	\`chosen_panel_id\` text,
+	\`chosen_item_id\` text,
+	\`top_suggestion\` text,
+	\`decided_at\` text NOT NULL,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`item_id\`) REFERENCES \`items\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`chosen_panel_id\`) REFERENCES \`panels\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`chosen_item_id\`) REFERENCES \`items\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "filing_decisions_kind_is_known" CHECK(kind IN ('panel', 'parent', 'merge')),
+	CONSTRAINT "filing_decisions_names_what_its_kind_chose" CHECK((kind = 'panel' AND chosen_panel_id IS NOT NULL AND chosen_item_id IS NULL) OR (kind IN ('parent', 'merge') AND chosen_item_id IS NOT NULL AND chosen_panel_id IS NULL)),
+	${timestampCheck('filing_decisions', 'decided_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `filing_decisions_tenant_workspace_decided` ON `filing_decisions` (`tenant_id`,`workspace_id`,`decided_at`)',
+    },
+  ],
 };
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */

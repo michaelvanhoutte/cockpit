@@ -1399,6 +1399,25 @@ async function changeThatMightSettleARouting<N extends 'move_item_to_panel' | 'a
 }
 
 /**
+ * `add_children` and `put_inside`, which settle a routing as a move does when
+ * they put a note out of the Inbox inside an Item ("Inbox filing suggestions:
+ * Cockpit learns only from Panel filings", issue 2038): the rest of the Inbox is
+ * refreshed, read off `result.settledRouting` for the reason
+ * `changeThatMightSettleARouting` gives.
+ */
+async function changeThatMightFileIntoAnItem<N extends 'add_children' | 'put_inside'>(
+  c: Context<AppEnv>,
+  name: N,
+  payload: CommandPayload<N>,
+): Promise<CommandResult> {
+  const result = await change(c, name, payload);
+  if (result.settledRouting) {
+    c.executionCtx.waitUntil(enqueueRepropose(c.env, c.get('visitor').accountName, payload.workspaceId));
+  }
+  return result;
+}
+
+/**
  * `set_title` and `set_description` - the two changes that replace what an Item
  * says, and so the two that make whatever was worked out about its meaning
  * wrong ("Flag a captured note that says what another one already said", issue
@@ -2113,8 +2132,8 @@ const routes = app
     }
     return c.json(result, 200);
   })
-  .openapi(commandRoute('add_children'), async (c) => c.json(await change(c, 'add_children', c.req.valid('json')), 200))
-  .openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await change(c, 'put_inside', c.req.valid('json')), 200))
+  .openapi(commandRoute('add_children'), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'add_children', c.req.valid('json')), 200))
+  .openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'put_inside', c.req.valid('json')), 200))
   .openapi(commandRoute('remove_child', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
   .openapi(commandRoute('merge_items'), async (c) => {
     const payload = c.req.valid('json');
@@ -2123,6 +2142,8 @@ const routes = app
     // Only where it was made, so a resend buys nothing.
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
+      // A note merged into an Item out of the Inbox settles a routing, as a move to a Panel does.
+      if (result.settledRouting) c.executionCtx.waitUntil(enqueueRepropose(c.env, accountName, payload.workspaceId));
       c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
       // Read for what it means as made, so a rewrite that never lands (no key, edited first, too much to read) leaves it read too.
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId, 'item-changed'));

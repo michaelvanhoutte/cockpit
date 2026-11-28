@@ -19,7 +19,7 @@ import {
 } from '../seed.js';
 
 /**
- * `0133-combined-titles-renamed` ("Faithful text: Items merged before the fix
+ * `0134-combined-titles-renamed` ("Faithful text: Items merged before the fix
  * still read…", issue 2043). Integration level, because the rule only holds
  * against the real store bringing itself up to date over the real log of
  * changes. Each case makes its Items through the app, sending the "Combined: …"
@@ -28,7 +28,7 @@ import {
  * applied, and opens the account, as the first request after the deploy does.
  */
 
-const CHANGE = '0133-combined-titles-renamed';
+const CHANGE = '0134-combined-titles-renamed';
 
 let seq = 0;
 function nextId(): string {

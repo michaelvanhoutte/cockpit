@@ -511,12 +511,12 @@ export async function panelsHolding(itemId: string): Promise<{ panelId: string; 
   return rows.map((row) => ({ panelId: row.panel_id, position: row.position }));
 }
 
-/** The settled routings recorded for an item, read straight out of the store. */
+/** The filing choices recorded for an item, read straight out of the store ("Inbox filing suggestions", issue 2038). */
 export async function decisionsOn(itemId: string) {
   return inStoreAsItIs(ACCOUNT_NAME, (sql) =>
     sql
-      .exec<{ workspace_id: string; chosen_panel_id: string; proposed_panel_id: string | null; proposed_panel_fit: string | null }>(
-        'SELECT workspace_id, chosen_panel_id, proposed_panel_id, proposed_panel_fit FROM decision_history WHERE item_id = ? AND tenant_id = ?',
+      .exec<{ workspace_id: string; kind: string; chosen_panel_id: string; top_suggestion: string | null }>(
+        'SELECT workspace_id, kind, chosen_panel_id, top_suggestion FROM filing_decisions WHERE item_id = ? AND tenant_id = ?',
         itemId,
         ACCOUNT_NAME,
       )
