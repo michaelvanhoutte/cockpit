@@ -14,7 +14,7 @@ import type { Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey, noClaudeKeyBecause } from '../gateway/environment.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
 import { admitCall, NEVER_GIVEN_BACK, NOT_COUNTED, type Admission } from './guest-model-calls.js';
-import type { NoteTexts, PanelRead, RoutingCandidate } from '../ai/index.js';
+import type { NoteTexts } from '../ai/index.js';
 import { aStatedFieldIsOpen, type FieldsSet } from '../domain/items.js';
 import { captureDay, type CaptureDay } from '../domain/capture-day.js';
 import { resolveSpokenPath, type PlaceResolved, type PlaceTreeWorkspace } from '../domain/spoken-path.js';
@@ -30,6 +30,7 @@ import { pastedLinkIn, readsPastedLinks, readThePastedLink, type PastedLinkRead 
 import { readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
 import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
+import type { FilingSuggestion } from '@cockpit/shared';
 import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
 import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
 import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
@@ -79,6 +80,7 @@ import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PAR
 export type EnrichmentJob =
   | CleanUpJob
   | ReproposePanelsJob
+  | SuggestFilingsJob
   | ReadWhatItMeansJob
   | GuestArrivalJob
   | CheckPulledConnectionJob
@@ -136,6 +138,28 @@ export interface RewriteMergeJob {
   accountName: string;
   itemId: string;
   ask: RefreshAsk;
+  triggeredBy?: Trigger | undefined;
+}
+
+/**
+ * Asks for the ranked ways one waiting note could be filed ("Inbox filing
+ * suggestions: a waiting note only ever gets one Panel proposed", issue 2037).
+ * An Item and not its words, for `CleanUpJob`'s reasons: the note is read as it
+ * stands when this runs, after the clean-up has written its texts. Queued by the
+ * clean-up and by nothing else; a settled filing's refresh asks the same
+ * question of the notes it re-reads (`reproposePanels`).
+ */
+export interface SuggestFilingsJob {
+  kind: 'suggest-filings';
+  accountName: string;
+  itemId: string;
+  /**
+   * The row of what Cockpit changed the clean-up that queued this made: the
+   * Panel it ends with is written onto that row, so a capture is one row
+   * however many jobs made it. Absent for a job run by hand, which makes a row
+   * of its own.
+   */
+  attemptId?: string | undefined;
   triggeredBy?: Trigger | undefined;
 }
 
@@ -258,6 +282,13 @@ const triggerSchema = z.union([
 export const enrichmentJobSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('clean-up-a-note'),
+    accountName: z.string().min(1),
+    itemId: z.uuid(),
+    attemptId: z.uuid().optional(),
+    triggeredBy: triggerSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal('suggest-filings'),
     accountName: z.string().min(1),
     itemId: z.uuid(),
     attemptId: z.uuid().optional(),
@@ -432,7 +463,7 @@ export async function enqueueCleanUp(
     itemId,
     titleBefore: item.title,
     descriptionBefore: item.description,
-    // A capture's first pass proposes both texts and a Panel.
+    // A capture's first pass proposes the texts and, in a job of its own after them, where it could be filed (`suggestFilings`).
     looksAt: 'texts-and-panel',
     panelBeforeId: item.proposedPanelId,
     attemptedAt: new Date().toISOString(),
@@ -650,33 +681,6 @@ export async function cleanUpACapturedNote(
     return say(job.itemId, 'nothing was proposed: the texts are already edited and every field is already set');
   }
 
-  // Read fresh, for this call: the Panels this call may propose among are
-  // this account's own and change from one note to the next, which is why
-  // `cleanUpNote` takes them rather than closing over a fixed list ("Propose
-  // where a captured note belongs, without filing it there", issue 298).
-  //
-  // Falls back to none rather than declining the whole job - see
-  // `panelsOrEmpty`'s own comment for why - and the text cleanup below has no
-  // such dependency and must not be held hostage to a read the routing half
-  // alone needs.
-  //
-  // **None for an Item already on a Panel**, which is a note filed at capture:
-  // the person has answered what a proposal would ask ("File a note on Panels
-  // from Capture, skipping the Inbox", issue 1101), and the store would discard
-  // the answer anyway.
-  const panels = (await account.itemIsFiled(item.id)) ? [] : await panelsOrEmpty(account, item.workspaceId);
-
-  // This Workspace's decision history, capped and filtered to Panels that
-  // still exist, and what else it has captured lately and not yet filed -
-  // the two inputs that let a proposal learn from where notes actually get
-  // filed ("Learn where notes belong from where you actually file them",
-  // issue 299; "Cap the routing prompt to the last 50 decisions on panels
-  // that still exist, and drop the correction override", issue 450), read
-  // together in one round trip since nothing ever needs one without the
-  // other. Neither checks the Workspace still exists: an empty answer is
-  // already the right one for a Workspace this far gone, exactly as an empty
-  // `panels` list is above.
-  const { history, recentlyCaptured } = await account.routingContext(item.workspaceId, item.id);
   // Per account, not per Workspace - how this person writes is not a
   // property of which Workspace a note landed in ("Learn how you write from
   // the titles you correct", issue 394; `docs/text-learning.md`, "Scope: per
@@ -702,9 +706,6 @@ export async function cleanUpACapturedNote(
   try {
     read = await admission.run(() => ai.cleanUpNote(
       noteRead,
-      panels,
-      history,
-      recentlyCaptured,
       promptCorrections,
       promptStood,
       day,
@@ -899,89 +900,12 @@ export async function cleanUpACapturedNote(
     return;
   }
 
-  // A second, independent write, factored out because a settled filing's own
-  // re-proposal ("Re-propose the rest of the inbox the moment you file one",
-  // issue 300) writes the same thing from a call of its own that never
-  // touches the two texts above.
-  //
-  // **Settled before the outcome is recorded**, so the row names the Panel
-  // the item actually carries rather than one the store refused because the
-  // item was filed in the meantime ("Rename Rewrite history to Smart
-  // refinements, and show each field's change", issue 614).
-  //
-  // **Where the Item moved, the Panel read above was chosen among another
-  // Workspace's Panels**, so it is not used, and a proposal the Item already
-  // carries is withdrawn with it: the Panel is asked for again among the new
-  // Workspace's own, which is a second call, made only on a capture that named
-  // a Workspace other than the one the Item sat in ("Settle an Any workspace
-  // capture in the workspace you name", issue 1078).
-  //
-  // **A second call that fails proposes no Panel rather than failing the
-  // attempt**: the Item has already moved, and a retry would find it decided
-  // and never record the move, so the row keeps what the texts and fields did.
-  let proposedPanel = read.proposal.panel;
-  const itemNow = { id: item.id, workspaceId: fieldsSet.workspaceId ?? item.workspaceId };
-  if (itemNow.workspaceId !== item.workspaceId) {
-    try {
-      proposedPanel = await panelInTheNewWorkspace(
-        mayCall,
-        account,
-        ai,
-        itemNow.workspaceId,
-        {
-          id: item.id,
-          capturedMessage: item.capturedMessage,
-          title: written.applied ? read.proposal.title : item.title,
-          description: written.applied ? read.proposal.message : item.description,
-        },
-        { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
-      );
-    } catch (error) {
-      say(job.itemId, `no panel was asked for in the new workspace: ${error instanceof Error ? error.message : String(error)}`);
-      proposedPanel = null;
-    }
-  }
-  const routed = await applyProposedPanelIfAny(account, itemNow, proposedPanel, item.proposedPanelId);
-  if (routed === 'the item went while it was being read') {
-    say(job.itemId, `nothing was routed: ${routed}`);
-  }
-  const panelChanged = routed === 'routed' || routed === 'withdrawn';
-  await recordHistory(() =>
-    account.recordRewriteOutcome(attemptId, {
-      ...textsOutcome,
-      status: written.applied || fieldChanged || panelChanged ? 'rewritten' : 'left-as-is',
-      proposedPanelId: panelItCarries(routed, proposedPanel, item.proposedPanelId),
-      proposedPanelReason: routed === 'routed' ? (proposedPanel?.reason ?? null) : null,
-    }),
-  );
+  // Where it could be filed is a job of its own, asked once everything above
+  // has landed so the texts are never held up behind a second call, and read
+  // against the Workspace the Item is in by then - which a note that named one
+  // other than where it sat has moved it to ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed").
+  await enqueueSuggestFilings(env, job.accountName, job.itemId, job.triggeredBy, attemptId);
   await proposeAgain();
-}
-
-/**
- * The Panel a note belongs on among the Panels of the Workspace it was just
- * settled in, or none - asked with the same call a settled filing's refresh
- * uses (`choosePanel`), and not asked at all where the Workspace has no Panel
- * that takes items. An answer the model gave that cannot be used reads as none:
- * the proposal the Item carried was about another Workspace, and is withdrawn
- * all the same.
- */
-async function panelInTheNewWorkspace(
-  mayCall: () => Promise<Admission>,
-  account: Account,
-  ai: NonNullable<ReturnType<typeof aiFor>>,
-  workspaceId: string,
-  item: { id: string; capturedMessage: string; title: string; description: string | null },
-  callFor: Parameters<typeof ai.choosePanel>[4],
-): Promise<RoutingCandidate | null> {
-  const panels = await panelsOrEmpty(account, workspaceId);
-  if (panels.length === 0) return null;
-  // A call the guest's day cannot pay for proposes no Panel, as one that failed does.
-  // Read before the call is asked for, so a read that throws spends nothing.
-  const { history, recentlyCaptured } = await account.routingContext(workspaceId, item.id);
-  const admission = await mayCall();
-  if (!admission.admitted) return null;
-  const read = await admission.run(() => ai.choosePanel(item, panels, history, recentlyCaptured, callFor));
-  return 'panel' in read ? read.panel : null;
 }
 
 /**
@@ -1119,113 +1043,6 @@ async function whereTheNoteSays(
 }
 
 /**
- * The suggested Panel an item carries once `applyProposedPanelIfAny` has
- * answered: the one proposed where it landed, none where it was withdrawn,
- * and otherwise the one it already had - a proposal the store refused
- * changed nothing.
- */
-function panelItCarries(
-  routed: Awaited<ReturnType<typeof applyProposedPanelIfAny>>,
-  panel: RoutingCandidate | null,
-  current: string | null,
-): string | null {
-  if (routed === 'routed') return panel?.panelId ?? null;
-  if (routed === 'withdrawn') return null;
-  return current;
-}
-
-/**
- * Every live Panel that takes items, in one Workspace - or none, rather than
- * declining the whole job, where the Workspace itself has gone between
- * whatever read found this Workspace id and this one: a tombstone leaves its
- * Dashboards and Panels untouched, so this is the one place that race is
- * visible at all. An empty list is a safe answer to hand the model: its
- * schema's `panelId` enum then holds only the empty string, so it can
- * propose nothing but "no panel fits" - which is also what
- * `liveDestinationPanel` would answer for any Panel of a Workspace this far
- * gone, were one proposed anyway.
- *
- * Shared by `cleanUpACapturedNote` (moment 2) and `reproposePanels` below,
- * for the same reason `applyProposedPanelIfAny` beside it is: the read and
- * its one race are the same regardless of which call needs the Panels.
- */
-async function panelsOrEmpty(
-  account: Account,
-  workspaceId: string,
-): Promise<Awaited<ReturnType<Account['panelsThatTakeItems']>>> {
-  try {
-    return await account.panelsThatTakeItems(workspaceId);
-  } catch (error) {
-    if (error instanceof NotFoundInAccountError) return [];
-    throw error;
-  }
-}
-
-/**
- * Writes a proposed Panel onto an Item, withdraws its current one, or does
- * neither - naming no Panel is the common, welcome answer ("Proposing
- * nothing is a real answer and often the right one", issue 298), and where
- * the Item had no proposal already there is simply nothing to send, rather
- * than a value saying so. `command-service.ts` is where this is checked once
- * more, freshly, against the Panel and the Item as they actually stand by the
- * time this write lands - which is what makes this safe to call from a
- * refresh running well after the read that produced `panel`, and not only
- * from the same call that read it.
- *
- * **`currentProposedPanelId` is what tells "nothing new fits" apart from
- * "nothing ever did".** A freshly captured Item has no proposal to lose
- * either way, so moment 2 passing this always answers `null` here is a true
- * no-op, unchanged from before this parameter existed. A settled filing's
- * refresh of the rest of its Workspace's Inbox ("Re-propose the rest of the
- * inbox the moment you file one", issue 300) reads Items that may already
- * carry an earlier proposal, and where its own fresh read concludes nothing
- * fits any more, that proposal is exactly as wrong to leave standing as one
- * naming the wrong Panel would be (`docs/routing-learning.md`, "The rule": a
- * proposed routing may be replaced by the system at any time, without
- * asking) - replaced here with nothing, via `propose_item_panel`'s own
- * `panelId: null` withdrawal, rather than left for someone to notice.
- *
- * Shared by `cleanUpACapturedNote` (moment 2) and `reproposePanels` below
- * (the settle-triggered refresh), because the write and its one race are the
- * same regardless of which call proposed the Panel.
- *
- * **A write the store discarded answers so**, rather than `routed`: the Item
- * was filed, or the Panel went, since the read - and a rewrite-history row
- * must not claim a proposal nobody will see.
- */
-async function applyProposedPanelIfAny(
-  account: Account,
-  item: { id: string; workspaceId: string },
-  panel: RoutingCandidate | null,
-  currentProposedPanelId: string | null,
-): Promise<
-  | 'routed'
-  | 'withdrawn'
-  | 'no panel fit'
-  | 'the item went while it was being read'
-  | 'the item was filed or the panel went while it was being read'
-> {
-  if (!panel && currentProposedPanelId === null) return 'no panel fit';
-  try {
-    const written = await account.applyChange('propose_item_panel', {
-      commandId: crypto.randomUUID(),
-      issuedAt: new Date().toISOString(),
-      workspaceId: item.workspaceId,
-      itemId: item.id,
-      panelId: panel?.panelId ?? null,
-      reason: panel?.reason ?? '',
-      // Only where the call said how sure it is (issue 1107); none reads as clear.
-      ...(panel?.fit ? { fit: panel.fit } : {}),
-    });
-    if (!written.applied) return 'the item was filed or the panel went while it was being read';
-    return panel ? 'routed' : 'withdrawn';
-  } catch (error) {
-    if (error instanceof NotFoundInAccountError) return 'the item went while it was being read';
-    throw error;
-  }
-}
-
-/**
  * Asks for a settled filing to re-propose the panel for the rest of its
  * Workspace's Inbox, without making the filing wait for it ("Re-propose the
  * rest of the inbox the moment you file one", issue 300) - the same shape as
@@ -1313,12 +1130,13 @@ async function aLaterAskTookItsPlace(account: Account, refresh: string, ask: Ref
  * on every settle rather than only when the Inbox is opened, unbuilt as that
  * still is (`docs/routing-learning.md`, "The decision moments").
  *
- * **Only the destination is re-read.** The two texts were settled on the way
- * in and nothing here calls `propose_item_texts` - `choosePanel` asks for a
- * Panel and nothing else, on a cheaper model than the one that writes texts
- * ("Use a cheaper model for panel-only re-proposal", issue 583); a second
- * opinion on wording nobody asked for would be the app editing notes at
- * random.
+ * **Only where it could be filed is re-read.** The two texts were settled on
+ * the way in and nothing here calls `propose_item_texts` - `suggestFilings`
+ * ranks the ways to file the note and nothing else, on a cheaper model than
+ * the one that writes texts ("Use a cheaper model for panel-only
+ * re-proposal", issue 583; "Inbox filing suggestions: a waiting note only ever
+ * gets one Panel proposed", issue 2037); a second opinion on wording nobody
+ * asked for would be the app editing notes at random.
  *
  * **One Item's failure does not cost the rest.** A refresh that fails costs
  * nothing - the Item keeps the proposal it had - so a rate limit or a
@@ -1423,53 +1241,39 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
         }),
       );
 
-      // Panels, history and recent captures are each read fresh, and against
-      // the candidate's own Workspace rather than the one this refresh was
+      // Panels, history and open Items are each read fresh, and against the
+      // candidate's own Workspace rather than the one this refresh was
       // triggered from - an Item still undecided between Workspaces is read
       // exactly as `cleanUpACapturedNote` reads it, not as if it already
       // belonged where the settle that triggered this happened to be.
-      const panels = await panelsOrEmpty(account, candidate.workspaceId);
-      // With no Panel to offer, "none fits" is the only possible answer, so it
-      // is given without asking - still withdrawing any proposal left standing.
-      let read: PanelRead = { panel: null };
-      if (panels.length > 0) {
-        const { history, recentlyCaptured } = await account.routingContext(candidate.workspaceId, candidate.id);
-        read = await ai.choosePanel(candidate, panels, history, recentlyCaptured, {
-          accountName: job.accountName,
-          itemId: candidate.id,
-          triggeredBy: 'panel-settled',
-        });
-      }
-      if (!('panel' in read)) {
-        await recordHistory(() =>
-          account.recordRewriteOutcome(attemptId, {
-            status: 'left-as-is',
-            message: `nothing was refreshed: ${read.discarded}`,
-          }),
-        );
-        say(candidate.id, `nothing was refreshed: ${read.discarded}`);
-        continue;
-      }
-      const panel = read.panel;
-      const routed = await applyProposedPanelIfAny(account, candidate, panel, candidate.proposedPanelId);
-      const changed = routed === 'routed' || routed === 'withdrawn';
+      const suggested = await suggestFilingsFor(account, ai, async () => NOT_COUNTED, candidate, {
+        accountName: job.accountName,
+        itemId: candidate.id,
+        triggeredBy: 'panel-settled',
+      });
+      // The Panel the item carries now where the list landed, and the one it started with where it did not: never one it was refused.
+      const carried = await account.item(candidate.id);
+      const panelNow = suggested.landed ? (carried?.proposedPanelId ?? null) : candidate.proposedPanelId;
+      const changed = suggested.landed && panelNow !== candidate.proposedPanelId;
+      const message = !suggested.landed
+        ? suggested.message
+        : panelNow === null && candidate.proposedPanelId !== null
+          ? 'withdrew the panel proposed before: nothing fits any more'
+          : changed
+            ? 'proposed a panel'
+            : suggested.message;
       // The texts are never written here, so `titleAfter` and
       // `descriptionAfter` stay empty: a withdrawal is a change too, recorded
       // as one with no Panel named.
       await recordHistory(() =>
         account.recordRewriteOutcome(attemptId, {
           status: changed ? 'rewritten' : 'left-as-is',
-          proposedPanelId: panelItCarries(routed, panel, candidate.proposedPanelId),
-          proposedPanelReason: routed === 'routed' ? (panel?.reason ?? null) : null,
-          message:
-            routed === 'routed'
-              ? 'proposed a panel'
-              : routed === 'withdrawn'
-                ? 'withdrew the panel proposed before: nothing fits any more'
-                : `nothing was refreshed: ${routed}`,
+          proposedPanelId: panelNow,
+          proposedPanelReason: panelNow === null ? null : (carried?.proposedPanelReason ?? null),
+          message,
         }),
       );
-      say(candidate.id, changed ? routed : `nothing was refreshed: ${routed}`);
+      say(candidate.id, message);
     } catch (error) {
       // Worth trying again another time, but not worth losing the rest of
       // this refresh over: the queue's own retry is for the whole job, and a
@@ -1493,6 +1297,165 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
     }
   }
   if (!aCallFailed) await recordThatItRan();
+}
+
+/**
+ * Asks for a waiting note's filing suggestions to be worked out, without making
+ * the capture wait for them ("Inbox filing suggestions: a waiting note only
+ * ever gets one Panel proposed", issue 2037). Not debounced: one is asked for
+ * per clean-up, and a job run twice writes one list, the second replacing the
+ * first. **A queue that will not take the message loses the suggestions, not
+ * the note**, as for `enqueueCleanUp`: logged and swallowed.
+ */
+export async function enqueueSuggestFilings(
+  env: Env,
+  accountName: string,
+  itemId: string,
+  triggeredBy?: Trigger | undefined,
+  attemptId?: string,
+): Promise<void> {
+  if (!hasClaudeKey(env)) return;
+  const job: EnrichmentJob = { kind: 'suggest-filings', accountName, itemId, attemptId, triggeredBy };
+  try {
+    await env.ENRICHMENT.send(job);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        message: `item ${itemId} was not queued for filing suggestions: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+    );
+  }
+}
+
+/**
+ * Works out the ranked ways one waiting note could be filed and stores them on
+ * it, replacing the list it had (`suggest-a-filing.v1`).
+ *
+ * **A decision is a return and a failure is a throw**, as `cleanUpACapturedNote`
+ * splits them: no key, an Item gone, finished with, dismissed or already on a
+ * Panel, the guest's day spent and an answer that is not the schema all end
+ * quietly with the Item keeping the list it had; only the call itself is left
+ * to throw and be retried.
+ */
+export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<void> {
+  const ai = aiFor(env);
+  if (!ai) return say(job.itemId, `nothing was suggested: ${noClaudeKeyBecause(env)}`);
+
+  let account;
+  try {
+    account = await openAccount(env, job.accountName);
+  } catch (error) {
+    if (error instanceof AccountNotInRegisterError) return say(job.itemId, 'nothing was suggested: the account is no longer in the register');
+    throw error;
+  }
+  const item = await account.item(job.itemId);
+  if (!item) return say(job.itemId, 'nothing was suggested: no such item in this account');
+  if (!item.capturedMessage) return say(job.itemId, 'nothing was suggested: the item has no captured note');
+  if (!couldStillBeActedOn(item)) return say(job.itemId, 'nothing was suggested: the item is finished with or dismissed');
+  // Filed already, by hand or on the Panels the note named: the question is answered.
+  if (await account.itemIsFiled(item.id)) return say(job.itemId, 'nothing was suggested: the item is on a panel already');
+
+  // A capture's clean-up made the row this belongs on; anything else makes one of its own.
+  const ownRow = job.attemptId === undefined;
+  const attemptId = job.attemptId ?? crypto.randomUUID();
+  if (ownRow) {
+    await recordHistory(() =>
+      account.queueRewriteAttempt({
+        id: attemptId,
+        tenantId: job.accountName,
+        workspaceId: item.workspaceId,
+        itemId: item.id,
+        titleBefore: item.title,
+        descriptionBefore: item.description,
+        looksAt: 'panel',
+        panelBeforeId: item.proposedPanelId,
+        attemptedAt: new Date().toISOString(),
+      }),
+    );
+  }
+  try {
+    const suggested = await suggestFilingsFor(
+      account,
+      ai,
+      () => admitCall(env, job.accountName, account),
+      { ...item, capturedMessage: item.capturedMessage },
+      { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
+    );
+    const carried = suggested.landed ? await account.item(item.id) : null;
+    const changed = carried !== null && carried.proposedPanelId !== item.proposedPanelId;
+    // The clean-up's own row keeps what it settled and gains the Panel only where one landed.
+    if (ownRow || carried !== null) {
+      await recordHistory(() =>
+        account.recordRewriteOutcome(attemptId, {
+          status: changed ? 'rewritten' : 'left-as-is',
+          ...(ownRow ? { message: suggested.message } : { onlyThePanel: true, message: null }),
+          proposedPanelId: carried ? carried.proposedPanelId : item.proposedPanelId,
+          proposedPanelReason: carried ? carried.proposedPanelReason : null,
+        }),
+      );
+    }
+    say(job.itemId, suggested.message);
+  } catch (error) {
+    if (ownRow) {
+      await recordHistory(() =>
+        account.recordRewriteOutcome(attemptId, { status: 'failed', message: error instanceof Error ? error.message : String(error) }),
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Asks `suggestFilings` for one note and stores the answer, shared by the job
+ * a capture queues and a settled filing's refresh of the rest of an Inbox.
+ *
+ * Read fresh, against the Workspace the note is in: its Panels with their
+ * category headings, the last 50 filings, the 40 open Items nearest it in
+ * meaning (`filingContext`). **With nothing to file it on or under, no call is
+ * made** and an empty list is stored, so a list left standing for what has
+ * since gone is withdrawn. A call the guest's day cannot pay for, or an answer
+ * that is not the schema, stores nothing and leaves the list the note had.
+ * `landed` says whether the store was written to; what the store then drops as
+ * undoable is its own to decide (`suggestionsThatCouldBeDone`).
+ */
+async function suggestFilingsFor(
+  account: Account,
+  ai: NonNullable<ReturnType<typeof aiFor>>,
+  mayCall: () => Promise<Admission>,
+  note: { id: string; workspaceId: string; capturedMessage: string; title: string; description: string | null },
+  callFor: Parameters<typeof ai.suggestFilings>[4],
+): Promise<{ landed: boolean; message: string }> {
+  const context = await account.filingContext(note.id, note.workspaceId, EMBEDDING_MODEL);
+  const store = async (suggestions: FilingSuggestion[]) => {
+    try {
+      const written = await account.applyChange('propose_filing_suggestions', {
+        commandId: crypto.randomUUID(),
+        issuedAt: new Date().toISOString(),
+        workspaceId: note.workspaceId,
+        itemId: note.id,
+        suggestions,
+      });
+      return written.applied ? null : 'the item was filed, put inside another item, or finished while it was being read';
+    } catch (error) {
+      if (error instanceof NotFoundInAccountError) return 'the item went while it was being read';
+      throw error;
+    }
+  };
+  // Said of what the store kept, which can be less than what the model offered.
+  const report = async (refused: string | null) => {
+    if (refused !== null) return { landed: false, message: `nothing was suggested: ${refused}` };
+    const count = (await account.item(note.id))?.filingSuggestions?.length ?? 0;
+    return { landed: true, message: count === 0 ? 'nothing fits: no suggestions' : `suggested ${count} way(s) to file it` };
+  };
+
+  if (context.panels.length === 0 && context.items.length === 0) return report(await store([]));
+
+  const admission = await mayCall();
+  if (!admission.admitted) return { landed: false, message: `nothing was suggested: ${admission.why}` };
+  const read = await admission.run(() => ai.suggestFilings(note, context.panels, context.history, context.items, callFor));
+  if ('discarded' in read) return { landed: false, message: `nothing was suggested: ${read.discarded}` };
+  return report(await store(read.suggestions));
 }
 
 /**

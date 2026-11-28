@@ -3,8 +3,8 @@ import type { Env } from '../env.js';
 import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, type RetryPolicy, type Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey } from '../gateway/environment.js';
 import { recorderFor } from '../gateway/send.js';
-import { buildCleanUpANote } from './prompts/clean-up-a-note.v21.js';
-import { buildChooseAPanel, type ItemToPlace } from './prompts/choose-a-panel.v3.js';
+import { buildCleanUpANote } from './prompts/clean-up-a-note.v22.js';
+import { buildSuggestAFiling, type ItemOffered, type NoteToFile, type PanelOffered } from './prompts/suggest-a-filing.v1.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
@@ -21,16 +21,18 @@ import { readStory, type StoryWritten } from './story-text.js';
 import { readSentenceOffer, type SentenceOfferRead } from './sentence-offers.js';
 import type { RememberedSentence } from '../domain/remembered-sentences.js';
 import { readClaudeProposals, type ClaudeProposalsRead } from './claude-proposals.js';
-import { readPanelChoice, readPlace, readProposal, type PanelRead, type PlaceRead, type ProposalRead } from './note-texts.js';
+import { readPlace, readProposal, type PlaceRead, type ProposalRead } from './note-texts.js';
+import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
 import type { PastSend } from '../domain/claude-send-records.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
 
-export type { NoteTexts, PanelRead, PlaceRead, ProposalRead, ReadingCandidate, RoutingCandidate } from './note-texts.js';
+export type { NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
+export type { FilingsRead } from './filing-suggestions.js';
 export type { PageRead, PageSummary } from './page-summary.js';
-export type { ItemToPlace } from './prompts/choose-a-panel.v3.js';
+export type { ItemOffered, NoteToFile, PanelOffered } from './prompts/suggest-a-filing.v1.js';
 export type { ItemToPropose } from './prompts/propose-for-claude.v4.js';
 export type { EditToRemember } from './prompts/remember-a-sentence.v1.js';
 export type { SentenceOfferRead } from './sentence-offers.js';
@@ -48,8 +50,8 @@ export type { ClaudeProposalsRead } from './claude-proposals.js';
  * The prompt file each call is built from, as a record names it -
  * changed with the import above them when a prompt gets a new version.
  */
-const CLEAN_UP_A_NOTE = 'clean-up-a-note.v21';
-const CHOOSE_A_PANEL = 'choose-a-panel.v3';
+const CLEAN_UP_A_NOTE = 'clean-up-a-note.v22';
+const SUGGEST_A_FILING = 'suggest-a-filing.v1';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
 const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
@@ -82,32 +84,19 @@ export interface CallFor {
  * ("Clean up a captured note into a clear title and a fuller message", issue
  * 296), which also answers with the other ways the note could genuinely be
  * read ("Offer the other readings when a captured note says two things",
- * issue 297) and the Panel it fits best, where one plausibly fits ("Propose
- * the closest Panel at capture, and draw a less certain one dashed", issue
- * 1107) - one
- * call on capture, since both halves are wanted then. The re-read of the rest
- * of an inbox after a filing wants only the Panel, so it asks for only that
- * (`choosePanel`; issue 583) rather than paying for both and throwing one
- * away. A correction re-reads nothing: it shapes later captures only ("Cut
- * what cleaning up a captured note costs", issue 887).
+ * issue 297). Where it could be filed is `suggestFilings`'s, a call of its
+ * own after it and again after each filing ("Inbox filing suggestions: a
+ * waiting note only ever gets one Panel proposed", issue 2037). A correction
+ * re-reads nothing: it shapes later captures only ("Cut what cleaning up a
+ * captured note costs", issue 887).
  */
 export interface AiService {
   /**
-   * Reads a captured note and proposes what to call it, what it said, and
-   * which of the given Panels it belongs on.
-   *
-   * `panels` is the account's own, read fresh for this call - what the answer's
-   * `panel.panelId` is allowed to be, structurally, is that list and nothing
-   * else (`buildCleanUpANote`'s schema `enum`).
-   *
-   * `history` is the most recent 50 settled decisions for this note's
-   * workspace whose chosen Panel still exists, oldest first, and
-   * `recentlyCaptured` is what else has been captured there lately and not
-   * yet filed - the two inputs that let a proposal learn from where notes
-   * actually get filed ("Learn where notes belong from where you actually
-   * file them", issue 299; "Cap the routing prompt to the last 50 decisions
-   * on panels that still exist, and drop the correction override", issue
-   * 450).
+   * Reads a captured note and proposes what to call it and what it said, and
+   * reads the priority, due date, place and next step it states. It no longer
+   * chooses a Panel: `suggestFilings` ranks the ways it could be filed
+   * ("Inbox filing suggestions: a waiting note only ever gets one Panel
+   * proposed", issue 2037).
    *
    * `corrections` is every text this account corrected in the last 30 days,
    * oldest first, and `stood` is how many other proposals simply stood in
@@ -116,12 +105,7 @@ export interface AiService {
    * style ("Learn how you write from the titles you correct", issue 394;
    * "Cap the text-learning prompt to the last 30 days, and drop rules and
    * pinned examples as inputs", issue 451; `docs/text-learning.md`). Per
-   * account, unlike the routing inputs above.
-   *
-   * **No `rules` or `pinnedExamples` parameter.** Both were read into this
-   * prompt once; issue 451 stopped that, in favour of learning purely from
-   * what this account actually does. Both are still stored, and nothing
-   * reads or writes them.
+   * account, not per workspace.
    *
    * Answers a refusal rather than throwing for anything the model itself said:
    * an answer that will not parse or will not validate is a discarded proposal,
@@ -142,9 +126,6 @@ export interface AiService {
    */
   cleanUpNote(
     capturedMessage: string,
-    panels: readonly { id: string; name: string }[],
-    history: readonly DecisionHistoryEntry[],
-    recentlyCaptured: readonly string[],
     corrections: readonly TextCorrectionEntry[],
     stood: WhatStood | null,
     day: CaptureDay | null,
@@ -169,19 +150,21 @@ export interface AiService {
   summarisePage(link: string, wordsBeside: string, callFor: CallFor): Promise<PageRead>;
 
   /**
-   * Which of `panels` an Item belongs on, and nothing else - for a settled
-   * filing's refresh of the rest of the inbox, which writes only the Panel
-   * (`choose-a-panel.v3`, issue 583). `history` and `recentlyCaptured` are
-   * what `cleanUpNote` takes under the same names. Refuses and throws on
-   * the same terms as `cleanUpNote`.
+   * The ranked ways a waiting note could be filed - a task on one of `panels`,
+   * a sub-task of one of `items`, or extra information for one - up to nine,
+   * best first ("Inbox filing suggestions: a waiting note only ever gets one
+   * Panel proposed", issue 2037; `suggest-a-filing.v1`). `history` is what
+   * `routingContext` reads, the last 50 settled Panel filings. An answer that
+   * is not the schema is discarded, and the caller keeps the list it had.
+   * Refuses and throws on the same terms as `cleanUpNote`.
    */
-  choosePanel(
-    item: ItemToPlace,
-    panels: readonly { id: string; name: string }[],
+  suggestFilings(
+    note: NoteToFile,
+    panels: readonly PanelOffered[],
     history: readonly DecisionHistoryEntry[],
-    recentlyCaptured: readonly string[],
+    items: readonly ItemOffered[],
     callFor: CallFor,
-  ): Promise<PanelRead>;
+  ): Promise<FilingsRead>;
 
   /**
    * What to do with an Item - Cowork, Claude Code, or nothing - with a folder
@@ -348,29 +331,32 @@ export class ClaudeAiService implements AiService {
 
   async cleanUpNote(
     capturedMessage: string,
-    panels: readonly { id: string; name: string }[],
-    history: readonly DecisionHistoryEntry[],
-    recentlyCaptured: readonly string[],
     corrections: readonly TextCorrectionEntry[],
     stood: WhatStood | null,
     day: CaptureDay | null,
     callFor: CallFor,
   ): Promise<ProposalRead> {
-    const prompt = buildCleanUpANote({ panels, history, recentlyCaptured }, corrections, stood, day);
+    const prompt = buildCleanUpANote(corrections, stood, day);
     const answer = await this.#ask(prompt, capturedMessage, { ...callFor, operation: 'clean-up-a-note', promptVersion: CLEAN_UP_A_NOTE });
-    return 'refused' in answer ? { discarded: answer.refused } : readProposal(answer.text, panels.map((panel) => panel.id));
+    return 'refused' in answer ? { discarded: answer.refused } : readProposal(answer.text);
   }
 
-  async choosePanel(
-    item: ItemToPlace,
-    panels: readonly { id: string; name: string }[],
+  async suggestFilings(
+    note: NoteToFile,
+    panels: readonly PanelOffered[],
     history: readonly DecisionHistoryEntry[],
-    recentlyCaptured: readonly string[],
+    items: readonly ItemOffered[],
     callFor: CallFor,
-  ): Promise<PanelRead> {
-    const prompt = buildChooseAPanel(item, panels, history, recentlyCaptured);
-    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'choose-a-panel', promptVersion: CHOOSE_A_PANEL });
-    return 'refused' in answer ? { discarded: answer.refused } : readPanelChoice(answer.text, panels.map((panel) => panel.id));
+  ): Promise<FilingsRead> {
+    const prompt = buildSuggestAFiling(note, panels, history, items);
+    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'suggest-a-filing', promptVersion: SUGGEST_A_FILING });
+    return 'refused' in answer
+      ? { discarded: answer.refused }
+      : readFilingSuggestions(answer.text, {
+          panelIds: new Set(panels.map((panel) => panel.id)),
+          itemIds: new Set(items.map((item) => item.id)),
+          headings: new Map(panels.map((panel) => [panel.id, panel.categories])),
+        });
   }
 
   async resolvePlace(words: string, tree: readonly PlaceTreeWorkspace[], callFor: CallFor): Promise<PlaceRead> {
@@ -473,7 +459,7 @@ export class ClaudeAiService implements AiService {
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */
   async #ask(
-    // `effort` is null for a model that refuses the field (`choose-a-panel.v3`).
+    // `effort` is null for a model that refuses the field (`suggest-a-filing.v1`).
     prompt: {
       model: string;
       effort: 'low' | null;
@@ -554,7 +540,7 @@ export class ClaudeAiService implements AiService {
        * the schema no breakpoint of its own.
        *
        * Neither prompt can send an empty block, which the API refuses: each
-       * is left out where it has nothing to say. `choose-a-panel` runs on
+       * is left out where it has nothing to say. `suggest-a-filing` runs on
        * Haiku 4.5, which caches nothing shorter than 4,096 tokens, so its
        * breakpoints take effect only for an account with a long history.
        */

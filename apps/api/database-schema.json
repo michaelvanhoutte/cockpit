@@ -4431,6 +4431,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "category"
+            },
+            {
+              "name": "filing_suggestions",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "filingSuggestions"
             }
           ],
           "indexes": [

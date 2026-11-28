@@ -13,6 +13,7 @@ import {
   proposeForClaude,
   readWhatANoteMeans,
   reproposePanels,
+  suggestFilings,
   rewriteStory,
   rewriteMerge,
   type EnrichmentJob,
@@ -31,6 +32,8 @@ export {
   proposeForClaude,
   readWhatANoteMeans,
   reproposePanels,
+  suggestFilings,
+  enqueueSuggestFilings,
   rewriteStory,
   rewriteMerge,
   enqueueStoryRewrite,
@@ -281,6 +284,8 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
       return cleanUpACapturedNote(env, job, delivery);
     case 're-propose-panels':
       return reproposePanels(env, job);
+    case 'suggest-filings':
+      return suggestFilings(env, job);
     case 'propose-for-claude':
       return proposeForClaude(env, job);
     case 'rewrite-story':
@@ -310,6 +315,7 @@ function describe(job: EnrichmentJob): string {
   switch (job.kind) {
     case 'clean-up-a-note':
     case 'read-what-a-note-means':
+    case 'suggest-filings':
     case 'propose-for-claude':
     case 'rewrite-story':
     case 'rewrite-merge':

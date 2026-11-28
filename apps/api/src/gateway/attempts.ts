@@ -10,7 +10,7 @@
 
 /** What a call was for and who it was for - the same on every attempt at it. */
 export interface CallAbout {
-  /** What was asked: `clean-up-a-note`, `choose-a-panel`. */
+  /** What was asked: `clean-up-a-note`, `suggest-a-filing`. */
   operation: string;
   /** The prompt file the call was built from, e.g. `clean-up-a-note.v11`. */
   promptVersion: string | null;

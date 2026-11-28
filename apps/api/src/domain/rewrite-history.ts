@@ -32,6 +32,14 @@ export interface RewriteOutcome {
   message: string | null;
   titleAfter?: string | null;
   descriptionAfter?: string | null;
+  /**
+   * Writes only the Panel below onto a row whose texts an earlier outcome
+   * settled, and never downgrades its status: the call that ranks where a
+   * capture could be filed lands after the clean-up, on the same row ("Inbox
+   * filing suggestions: a waiting note only ever gets one Panel proposed", issue
+   * 2037).
+   */
+  onlyThePanel?: boolean;
   /** The suggested Panel the item carries once this settled - never one the store refused. */
   proposedPanelId?: string | null;
   proposedPanelReason?: string | null;

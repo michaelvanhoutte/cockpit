@@ -240,6 +240,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_CATEGORY,
     ONE_FLOW_PER_ITEM,
     PANEL_SHOW_CATEGORIES,
+    ITEM_FILING_SUGGESTIONS,
     COMBINED_TITLES_RENAMED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -3183,7 +3184,7 @@ const PANEL_SHOW_CATEGORIES: Change = {
 const COMBINED = 'Combined: ';
 
 /**
- * `0132-combined-titles-renamed`'s rows, as common table expressions after
+ * `0133-combined-titles-renamed`'s rows, as common table expressions after
  * `WITH RECURSIVE`: `named` is every Item titled "Combined: …", `made` the
  * Merge and Combine changes in the log, read only where `named` holds one,
  * `stripped` each Item whose title is still exactly the one its making change
@@ -3288,7 +3289,7 @@ const COMBINED_TITLES = (() => {
  *   tail, such as "X +…".
  */
 const COMBINED_TITLES_RENAMED: Change = {
-  name: '0132-combined-titles-renamed',
+  name: '0133-combined-titles-renamed',
   reports: {
     message: 'renamed the Items a Merge or Combine titled "Combined: …" to the title that followed it, and left the ones whose title is not what that change wrote',
     counts: {
@@ -3302,6 +3303,27 @@ const COMBINED_TITLES_RENAMED: Change = {
             UPDATE items SET title = renamed.title FROM renamed WHERE renamed.tenant_id = items.tenant_id AND renamed.id = items.id`,
     },
   ],
+};
+
+/**
+ * The ranked filing suggestions a waiting note carries ("Inbox filing
+ * suggestions: a waiting note only ever gets one Panel proposed", issue 2037):
+ * `items.filing_suggestions`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as having no suggestions, which is what each had. The
+ *   `proposed_panel_*` columns stay as they are and stay written.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so the list is not drawn there, and is kept for when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_FILING_SUGGESTIONS: Change = {
+  name: '0132-item-filing-suggestions',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `filing_suggestions` text' }],
 };
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */

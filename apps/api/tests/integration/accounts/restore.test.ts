@@ -505,12 +505,13 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0132-combined-titles-renamed` adds none, only renaming titles; the guest's demonstration adds rows only, and only to the guest.
+    // `0132-item-filing-suggestions` adds one; `0133-combined-titles-renamed` adds none, only renaming titles; the guest's demonstration adds rows only, and only to the guest.
+    items: ['filing_suggestions'],
   };
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0132-combined-titles-renamed` drops none; the guest's demonstration adds rows only.
+    // `0132-item-filing-suggestions` and `0133-combined-titles-renamed` drop none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -675,10 +676,16 @@ describe('Backup', () => {
         ...taken,
         // `0126-panel-new-sections-at` and the whiteboard columns' drop came after the rebuild, so a backup from before it has neither record, nor the column the first adds.
         changesApplied: taken.changesApplied.filter(
-          (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', '0131-panel-show-categories', WHITEBOARD_COLUMNS_DROPPED].includes(name),
+          (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', '0131-panel-show-categories', '0132-item-filing-suggestions', WHITEBOARD_COLUMNS_DROPPED].includes(name),
         ),
         // The demo's whiteboard rows are keyed by Panel, which is the shape this backup predates: it held none.
-        tables: { ...taken.tables, board_boxes: [], board_cards: [], panels: taken.tables.panels!.map(({ new_sections_at: _at, show_categories: _on, ...row }) => kindAsBefore(row)) },
+        tables: {
+          ...taken.tables,
+          board_boxes: [],
+          board_cards: [],
+          panels: taken.tables.panels!.map(({ new_sections_at: _at, show_categories: _on, ...row }) => kindAsBefore(row)),
+          items: taken.tables.items!.map(({ filing_suggestions: _suggestions, ...row }) => row),
+        },
       };
 
       // Over the account as it stands, which the restore drops whole first.

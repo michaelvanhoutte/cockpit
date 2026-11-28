@@ -34,7 +34,13 @@ import {
   textsOf,
   untilTheNoteHasBeenRead,
   readAgain,
+  suggestAgain,
+  theSuggestion,
+  untilTheNoteHasBeenSuggested,
+  untilTheNoteHasBeenReadAndSuggested,
+  duringThe,
   isACleanUp,
+  isASuggestion,
   routingOf,
   proposalShownFor,
   priorityOf,
@@ -55,6 +61,18 @@ import {
 } from './note-cleanup.support.js';
 
 aModelThatReads();
+
+/** What the call asking where a note could be filed carries as the account's decision history, without the open Items beside it. */
+function inTheHistory(): string {
+  const { system } = theSuggestion();
+  return system.slice(system.indexOf('Decision history'), system.indexOf('Open items nearest the note'));
+}
+
+/** Waits for a note to have been read as a given title, and then for its suggestions. */
+async function untilReadAs(itemId: string, title: string): Promise<void> {
+  await vi.waitFor(async () => expect((await textsOf(itemId))?.title).toBe(title), { timeout: 15_000, interval: 50 });
+  await untilTheNoteHasBeenSuggested(itemId);
+}
 
 describe('Capture', () => {
   describe('a note you capture is read back and given a title and a message of its own', () => {
@@ -81,18 +99,19 @@ describe('Capture', () => {
       expect(asked[0]!.system).toContain('You are part of Cockpit');
     });
 
-    it('is read by Sonnet 5.5, with what it learns from sent stable-first and cached after the instructions and after the history', async () => {
+    it('is read by Sonnet 5.5, with the rules cached and the day it was captured on after them, and nothing of where it could be filed', async () => {
       const itemId = await captureANote();
 
       await untilTheNoteHasBeenRead(itemId);
 
       const sent = asked[0]!;
       expect(sent.model).toBe('claude-sonnet-5-5');
-      expect(sent.blocks).toHaveLength(3);
-      expect(sent.blocks.map((block) => block.cache_control)).toEqual([{ type: 'ephemeral' }, { type: 'ephemeral' }, undefined]);
+      expect(sent.blocks).toHaveLength(2);
+      expect(sent.blocks.map((block) => block.cache_control)).toEqual([{ type: 'ephemeral' }, undefined]);
       expect(sent.blocks[0]!.text).toContain('Examples.');
-      expect(sent.blocks[1]!.text).toContain('Decision history');
-      expect(sent.blocks[2]!.text).toContain('Recently captured');
+      expect(sent.blocks[1]!.text).toContain('Captured on');
+      expect(sent.system).not.toContain('Decision history');
+      expect(sent.system).not.toContain('Panels:');
     });
 
     it('reads a note that belongs to no workspace yet, like any other', async () => {
@@ -256,19 +275,6 @@ describe('Capture', () => {
       );
     });
 
-    it('proposes nothing where the model names a panel without saying how sure it is', async () => {
-      const compliance = await aPanel('Compliance questions');
-      // Read once naming nothing, then again by hand, so the read that names a
-      // panel is the one this waits for to have finished.
-      const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
-      theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question' } } });
-
-      await handleQueue(batchOf({ kind: 'clean-up-a-note', accountName: ACCOUNT_NAME, itemId, attemptId: nextId() }), env);
-
-      expect(await proposalShownFor(itemId)).toEqual({ proposedPanelId: null, proposedPanelFit: null });
-    });
-
     /**
      * "File a note on Panels from Capture, skipping the Inbox" (issue 1101): a
      * note filed at capture has been answered by the person, so the model is
@@ -282,7 +288,9 @@ describe('Capture', () => {
       const itemId = await captureANote({ panelIds: [filedOn] });
       await untilTheNoteHasBeenRead(itemId);
       await untilTheChangeIsRecorded(itemId);
-      expect(asked.filter(isACleanUp).every((call) => !call.system.includes('Zebra budget'))).toBe(true);
+      // Run to its end here, so the case is not passing on the job not having got there yet.
+      await handleQueue(batchOf({ kind: 'suggest-filings', accountName: ACCOUNT_NAME, itemId }), env);
+      expect(asked.filter(isASuggestion)).toHaveLength(0);
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
     });
 
@@ -306,11 +314,14 @@ describe('Capture', () => {
      */
     it('never proposes a panel it did not itself offer', async () => {
       const foreign = nextId();
+      // One Panel to offer, so there is a call for the model to answer wrongly.
+      await aPanel('Compliance questions');
       theModelIs({ says: { ...A_READING, panel: { panelId: foreign, reason: 'not actually offered', fit: 'clear' } } });
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
+      expect(asked.filter(isASuggestion)).toHaveLength(1);
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
     });
 
@@ -327,13 +338,14 @@ describe('Capture', () => {
       // manual second read below is the only one that ever tries to, and the
       // race is on that write and nothing else.
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
       asked.length = 0;
       theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
-      reading.during = () => fileOnto(itemId, elsewhere);
+      reading.during = duringThe(isASuggestion, () => fileOnto(itemId, elsewhere));
 
-      await handleQueue(batchOf({ kind: 'clean-up-a-note', accountName: ACCOUNT_NAME, itemId, attemptId: nextId() }), env);
+      await handleQueue(batchOf({ kind: 'suggest-filings', accountName: ACCOUNT_NAME, itemId }), env);
 
+      expect(asked.filter(isASuggestion)).toHaveLength(1);
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
       expect(await isFiled(itemId)).toBe(true);
     });
@@ -347,17 +359,19 @@ describe('Capture', () => {
     it('discards the proposal when the panel it named was deleted while the note was being read', async () => {
       const compliance = await aPanel('Compliance questions');
       theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
-      reading.during = () =>
+      reading.during = duringThe(isASuggestion, () =>
         postChange('delete_panel', {
           commandId: nextId(),
           issuedAt: '2026-09-09T10:00:01.000Z',
           workspaceId: WORKSPACE_ID,
           panelId: compliance,
-        });
+        }),
+      );
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
+      expect(asked.filter(isASuggestion)).toHaveLength(1);
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
     });
 
@@ -369,16 +383,18 @@ describe('Capture', () => {
     it('discards the proposal when the item’s own workspace was deleted while the note was being read', async () => {
       const compliance = await aPanel('Compliance questions');
       theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
-      reading.during = () =>
+      reading.during = duringThe(isASuggestion, () =>
         postChange('delete_workspace', {
           commandId: nextId(),
           issuedAt: '2026-09-09T10:00:01.000Z',
           workspaceId: WORKSPACE_ID,
-        });
+        }),
+      );
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
+      expect(asked.filter(isASuggestion)).toHaveLength(1);
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
     });
 
@@ -403,6 +419,7 @@ describe('Capture', () => {
       theModelIs({ says: { ...SOMETHING_ELSE, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
 
       await handleQueue(batchOf({ kind: 'clean-up-a-note', accountName: ACCOUNT_NAME, itemId, attemptId: nextId() }), env);
+      await handleQueue(batchOf({ kind: 'suggest-filings', accountName: ACCOUNT_NAME, itemId }), env);
 
       expect((await textsOf(itemId))?.title).toBe(SOMETHING_ELSE.title);
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
@@ -414,10 +431,10 @@ describe('Capture', () => {
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('Compliance questions');
-      expect(asked[0]!.system).not.toContain('Reading list');
+      expect(theSuggestion().system).toContain('Compliance questions');
+      expect(theSuggestion().system).not.toContain('Reading list');
     });
   });
 
@@ -432,12 +449,12 @@ describe('Capture', () => {
       const nextUp = await aPanel('Next up');
       await neverPropose(nextUp, true);
 
-      await readAgain();
+      await suggestAgain();
       expect(asked[0]!.system).toContain('Compliance questions');
       expect(asked[0]!.system).not.toContain('Next up');
 
       await neverPropose(nextUp, false);
-      await readAgain();
+      await suggestAgain();
       expect(asked[0]!.system).toContain('Next up');
     });
 
@@ -447,13 +464,14 @@ describe('Capture', () => {
       // The first, automatic read proposes nothing; the second, run to its end
       // here, is the one whose write meets the flag.
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
+      asked.length = 0;
       theModelIs({ says: { ...A_READING, panel: { panelId: nextUp, reason: 'next in line', fit: 'clear' } } });
-      reading.during = () => neverPropose(nextUp, true);
+      reading.during = duringThe(isASuggestion, () => neverPropose(nextUp, true));
 
-      await handleQueue(batchOf({ kind: 'clean-up-a-note', accountName: ACCOUNT_NAME, itemId, attemptId: nextId() }), env);
+      await handleQueue(batchOf({ kind: 'suggest-filings', accountName: ACCOUNT_NAME, itemId }), env);
 
-      expect(asked).not.toHaveLength(0);
+      expect(asked.filter(isASuggestion)).toHaveLength(1);
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
     });
   });
@@ -480,12 +498,12 @@ describe('Capture', () => {
       expect(alsoShown.status).toBe(200);
       await neverPropose(nextUp, true);
 
-      await readAgain();
+      await suggestAgain();
       expect(asked[0]!.system).not.toContain('idea for the undo bar');
       expect(asked[0]!.system).toContain('part 11 audit trail question');
 
       await neverPropose(nextUp, false);
-      await readAgain();
+      await suggestAgain();
       expect(asked[0]!.system).toContain('idea for the undo bar');
     });
 
@@ -506,7 +524,7 @@ describe('Capture', () => {
       await neverPropose(nextUp, false);
       theModelIs({ says: A_READING });
 
-      await readAgain();
+      await suggestAgain();
       expect(asked[0]!.system).toContain('sign-off needed, who owns it');
       expect(asked[0]!.system).not.toContain('you proposed Next up');
     });
@@ -517,35 +535,36 @@ describe('Capture', () => {
    * the same model call reads the account's decision history and what else
    * has been captured lately - both rendered into the system prompt, which is
    * as far as an integration test can reach into a call whose actual routing
-   * is a live model's judgment call (tests/contract/clean-up-a-note.v21.test.ts
+   * is a live model's judgment call (tests/contract/clean-up-a-note.v22.test.ts
    * proves the judgment itself).
    */
-  describe('a proposal is asked with the account’s decision history and its recent, unfiled captures', () => {
-    it('says nothing was filed yet, and nothing else is waiting, for the first note of an account', async () => {
+  describe('a proposal is asked with the account’s decision history and the open items nearest the note', () => {
+    it('says nothing was filed yet for the first note of an account', async () => {
+      await aPanel('Compliance questions');
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('(nothing filed yet)');
-      expect(asked[0]!.system).toContain('(nothing else waiting right now)');
+      expect(theSuggestion().system).toContain('(nothing filed yet)');
+      expect(theSuggestion().system).toContain('Open items nearest the note');
     });
 
     it('names an earlier note and where it was filed, once one has been', async () => {
       const compliance = await aPanel('Compliance questions');
       theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
       const first = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenRead(first);
+      await untilTheNoteHasBeenReadAndSuggested(first);
       await moveOnto(first, compliance);
       asked.length = 0;
       theModelIs({ says: A_READING });
 
       const second = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenRead(second);
+      await untilTheNoteHasBeenReadAndSuggested(second);
 
-      expect(asked[0]!.system).toContain('part 11 audit trail question');
-      expect(asked[0]!.system).toContain('Compliance questions');
-      expect(asked[0]!.system).toContain('accepted the proposal');
+      expect(theSuggestion().system).toContain('part 11 audit trail question');
+      expect(theSuggestion().system).toContain('Compliance questions');
+      expect(theSuggestion().system).toContain('accepted the proposal');
     });
 
     it('names both the wrong and the right panel, once a proposal has been overridden', async () => {
@@ -553,16 +572,16 @@ describe('Capture', () => {
       const laurens = await aPanel('Laurens');
       theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
       const first = await captureANote({ message: 'sign-off needed, who owns it' });
-      await untilTheNoteHasBeenRead(first);
+      await untilTheNoteHasBeenReadAndSuggested(first);
       await moveOnto(first, laurens);
       asked.length = 0;
       theModelIs({ says: A_READING });
 
       const second = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenRead(second);
+      await untilTheNoteHasBeenReadAndSuggested(second);
 
       // The filing's own refresh can ask about where an item belongs first.
-      const cleanUp = asked.find(isACleanUp)!;
+      const cleanUp = theSuggestion();
       expect(cleanUp.system).toContain('Compliance questions');
       expect(cleanUp.system).toContain('Laurens');
       expect(cleanUp.system).toContain('but it was filed on Laurens instead');
@@ -581,15 +600,15 @@ describe('Capture', () => {
       const chosen = await aPanelOn(secondDashboard, 'Notes');
       theModelIs({ says: { ...A_READING, panel: { panelId: proposed, reason: 'looked like notes', fit: 'clear' } } });
       const first = await captureANote({ message: 'sign-off needed, who owns it' });
-      await untilTheNoteHasBeenRead(first);
+      await untilTheNoteHasBeenReadAndSuggested(first);
       await moveOnto(first, chosen);
       asked.length = 0;
       theModelIs({ says: A_READING });
 
       const second = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenRead(second);
+      await untilTheNoteHasBeenReadAndSuggested(second);
 
-      const cleanUp = asked.find(isACleanUp)!;
+      const cleanUp = theSuggestion();
       expect(cleanUp.system).toContain('you proposed Notes, but it was filed on Notes instead');
       expect(cleanUp.system).not.toContain('accepted the proposal');
     });
@@ -598,7 +617,7 @@ describe('Capture', () => {
       await alsoWorkspaces();
       const compliance = await aPanel('Compliance questions');
       const first = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenRead(first);
+      await untilTheNoteHasBeenReadAndSuggested(first);
       await moveOnto(first, compliance);
       asked.length = 0;
 
@@ -609,9 +628,10 @@ describe('Capture', () => {
         },
         { timeout: 15_000, interval: 50 },
       );
+      await untilTheNoteHasBeenSuggested(elsewhere);
 
-      expect(asked[0]!.system).toContain('(nothing filed yet)');
-      expect(asked[0]!.system).not.toContain('part 11 audit trail question');
+      expect(theSuggestion().system).toContain('(nothing filed yet)');
+      expect(theSuggestion().system).not.toContain('part 11 audit trail question');
     });
 
     /**
@@ -624,7 +644,7 @@ describe('Capture', () => {
     it('never carries a decision about a note that has since been dismissed', async () => {
       const compliance = await aPanel('Compliance questions');
       const dismissed = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenRead(dismissed);
+      await untilTheNoteHasBeenReadAndSuggested(dismissed);
       await moveOnto(dismissed, compliance);
       await postChange('set_dismissed', {
         commandId: nextId(),
@@ -636,25 +656,28 @@ describe('Capture', () => {
       asked.length = 0;
 
       const itemId = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('(nothing filed yet)');
-      expect(asked[0]!.system).not.toContain('part 11 audit trail question');
+      expect(theSuggestion().system).toContain('(nothing filed yet)');
+      expect(theSuggestion().system).not.toContain('part 11 audit trail question');
     });
 
-    it('names another note captured lately and not yet filed', async () => {
+    it('names another open item, with where it is', async () => {
+      theModelIs({ says: SOMETHING_ELSE });
       const waiting = await captureANote({ message: 'still sitting in the inbox' });
-      await untilTheNoteHasBeenRead(waiting);
+      await untilReadAs(waiting, SOMETHING_ELSE.title);
       asked.length = 0;
+      theModelIs({ says: A_READING });
 
       const itemId = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('still sitting in the inbox');
+      expect(theSuggestion().system).toContain(SOMETHING_ELSE.title);
+      expect(theSuggestion().system).toContain('in the inbox');
       // Not the note itself - it is not "another" note to its own call, and it
       // is sent as the message being asked about, never as part of the system
       // prompt's own reading material.
-      expect(asked[0]!.system).not.toContain('a second, unrelated note');
+      expect(theSuggestion().system).not.toContain('a second, unrelated note');
     });
 
     /**
@@ -664,30 +687,31 @@ describe('Capture', () => {
      * filed" for a note being proposed in any of them, this one included.
      */
     it('names an undecided note as well, which waits in every workspace’s inbox', async () => {
+      theModelIs({ says: SOMETHING_ELSE });
       const waiting = await captureANote({ message: 'where does this go', workspaceDecided: false });
-      await untilTheNoteHasBeenRead(waiting);
+      await untilReadAs(waiting, SOMETHING_ELSE.title);
       asked.length = 0;
+      theModelIs({ says: A_READING });
 
       const itemId = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('where does this go');
+      expect(theSuggestion().system).toContain(SOMETHING_ELSE.title);
     });
 
     it('leaves out a note once it has been filed', async () => {
       const compliance = await aPanel('Compliance questions');
       const filed = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenRead(filed);
+      await untilTheNoteHasBeenReadAndSuggested(filed);
       await moveOnto(filed, compliance);
       asked.length = 0;
 
       const itemId = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      // Named once, in the decision history - and not a second time in the
-      // recently-captured section, since filing is what takes it out of that
-      // set.
-      expect(asked[0]!.system.match(/part 11 audit trail question/g)).toHaveLength(1);
+      // Named once, in the decision history - and in the open items only as what it is now, filed on a panel.
+      expect(theSuggestion().system.match(/part 11 audit trail question/g)).toHaveLength(1);
+      expect(theSuggestion().system).toContain('on Compliance questions');
     });
   });
 
@@ -787,13 +811,13 @@ describe('Capture', () => {
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
       for (let n = 1; n <= droppedThrough; n += 1) {
-        expect(asked[0]!.system).not.toContain(`"${label(n)}"`);
+        expect(theSuggestion().system).not.toContain(`"${label(n)}"`);
       }
       for (let n = droppedThrough + 1; n <= count; n += 1) {
-        expect(asked[0]!.system).toContain(`"${label(n)}"`);
+        expect(theSuggestion().system).toContain(`"${label(n)}"`);
       }
     });
 
@@ -816,10 +840,10 @@ describe('Capture', () => {
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('"tied-kept"');
-      expect(asked[0]!.system).not.toContain('"tied-dropped"');
+      expect(theSuggestion().system).toContain('"tied-kept"');
+      expect(theSuggestion().system).not.toContain('"tied-dropped"');
     });
 
     it('excludes a decision outright once its panel has been deleted, however recent', async () => {
@@ -837,10 +861,10 @@ describe('Capture', () => {
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('"still-live-panel"');
-      expect(asked[0]!.system).not.toContain('"now-deleted-panel"');
+      expect(inTheHistory()).toContain('"still-live-panel"');
+      expect(inTheHistory()).not.toContain('"now-deleted-panel"');
     });
 
     /**
@@ -865,10 +889,10 @@ describe('Capture', () => {
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
-      await untilTheNoteHasBeenRead(itemId);
+      await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      expect(asked[0]!.system).toContain('"still-live-dashboard"');
-      expect(asked[0]!.system).not.toContain('"now-deleted-dashboard"');
+      expect(inTheHistory()).toContain('"still-live-dashboard"');
+      expect(inTheHistory()).not.toContain('"now-deleted-dashboard"');
     });
   });
 
@@ -1426,9 +1450,9 @@ describe('Triage', () => {
 
       asked.length = 0;
       await captureANote({ workspaceId: 'ws-atlas', itemId: nextId() });
-      await vi.waitFor(() => expect(asked.length).toBeGreaterThan(0), { timeout: 15_000, interval: 50 });
+      await vi.waitFor(() => expect(asked.some(isACleanUp)).toBe(true), { timeout: 15_000, interval: 50 });
 
-      expect(asked[0]!.system).toContain('My own way of saying it');
+      expect(asked.find(isACleanUp)!.system).toContain('My own way of saying it');
     });
 
     it('never surfaces a correction made in another account', async () => {

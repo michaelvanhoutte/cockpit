@@ -42,7 +42,7 @@ export function newParentTitle(items: readonly Pick<Item, 'title'>[]): string {
 /**
  * The title the store gives a Merge (`merge`) or a new parent (`parent`) from the one its tab sent. A tab from before
  * "Faithful text" (issue 2042), left open across the deploy, still sends "Combined: X +N", worked out there from the
- * same Items; the store takes this release's title instead, since `0132-combined-titles-renamed` has already run once
+ * same Items; the store takes this release's title instead, since `0133-combined-titles-renamed` has already run once
  * and never comes back to it. Told by its shape, not by X, which the tab read and the first Item may have changed
  * since: no dialog lets you type this title, so "Combined: " with this many Items' count, or cut with "…", is that
  * tab's. This release's own title, the first Item's, is kept as sent, as is anything else.

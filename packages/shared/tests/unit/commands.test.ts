@@ -6,6 +6,7 @@ import {
   endClaudeRunSchema,
   reportClaudeRunSchema,
   moveItemToPanelSchema,
+  proposeFilingSuggestionsSchema,
   proposeItemPanelSchema,
   proposeItemTextsSchema,
   putInsideSchema,
@@ -179,6 +180,41 @@ describe('Capture', () => {
       { situation: 'a withdrawal said to be the closest match', over: { panelId: null, reason: '', fit: 'closest' }, accepted: false },
     ])('is $situation accepted: $accepted', ({ over, accepted }) => {
       expect(proposeItemPanelSchema.safeParse(proposal(over)).success).toBe(accepted);
+    });
+  });
+});
+
+describe('Triage', () => {
+  /**
+   * "Inbox filing suggestions: a waiting note only ever gets one Panel proposed"
+   * (issue 2037): the list a waiting note carries is held to its shape before
+   * the store checks what could be done.
+   */
+  describe('a waiting note carries at most nine suggestions, each of a known kind and sureness with a reason', () => {
+    const panel = uuidv7();
+    const aSuggestion = (over: Record<string, unknown> = {}) => ({ kind: 'parent', itemId: uuidv7(), reason: 'part of that work', sureness: 'likely', ...over });
+    const proposal = (suggestions: unknown[]) => ({
+      commandId: uuidv7(),
+      issuedAt: '2026-09-09T10:00:00.000Z',
+      workspaceId: 'ws-work',
+      itemId: uuidv7(),
+      suggestions,
+    });
+
+    it.each([
+      { situation: 'none, which withdraws the list', suggestions: [], accepted: true },
+      { situation: 'a Panel under a category', suggestions: [{ kind: 'panel', panelId: panel, category: 'Invoices', reason: 'an invoice', sureness: 'sure' }], accepted: true },
+      { situation: 'a Panel with no category', suggestions: [{ kind: 'panel', panelId: panel, category: null, reason: 'an invoice', sureness: 'maybe' }], accepted: true },
+      { situation: 'a sub-task and extra information for one Item', suggestions: [aSuggestion(), aSuggestion({ kind: 'merge' })], accepted: true },
+      { situation: 'nine', suggestions: Array.from({ length: 9 }, () => aSuggestion()), accepted: true },
+      { situation: 'ten', suggestions: Array.from({ length: 10 }, () => aSuggestion()), accepted: false },
+      { situation: 'a kind there is not', suggestions: [aSuggestion({ kind: 'delete' })], accepted: false },
+      { situation: 'a sureness there is not', suggestions: [aSuggestion({ sureness: 'certain' })], accepted: false },
+      { situation: 'no reason', suggestions: [aSuggestion({ reason: '' })], accepted: false },
+      { situation: 'a Panel named as an Item', suggestions: [aSuggestion({ kind: 'panel' })], accepted: false },
+      { situation: 'a category over one line', suggestions: [{ kind: 'panel', panelId: panel, category: 'a\nb', reason: 'x', sureness: 'sure' }], accepted: false },
+    ])('is $situation accepted: $accepted', ({ suggestions, accepted }) => {
+      expect(proposeFilingSuggestionsSchema.safeParse(proposal(suggestions)).success).toBe(accepted);
     });
   });
 });

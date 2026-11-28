@@ -253,7 +253,7 @@ describe('Triage', () => {
       expect([await rowsOfWhatCockpitChangedFor(close), await rowsOfWhatCockpitChangedFor(far)]).toEqual([2, 1]);
     });
 
-    it('asks Haiku 4.5, with what it learns from sent stable-first and cached after the instructions and after the history', async () => {
+    it('asks Haiku 4.5, with what it learns from sent stable-first, cached after the instructions and after the history, and the open items last', async () => {
       await waitingInTheInbox(CLOSE_NOTE, TOWARDS.filed);
       await fileANote('an earlier filing', TOWARDS.other);
 
@@ -264,7 +264,7 @@ describe('Triage', () => {
       expect(model).toBe('claude-haiku-4-5');
       expect(blocks.map((block) => block.cache_control)).toEqual([{ type: 'ephemeral' }, { type: 'ephemeral' }, undefined]);
       expect(blocks[1]!.text).toContain('Decision history');
-      expect(blocks[2]!.text).toContain('Recently captured');
+      expect(blocks[2]!.text).toContain('Open items nearest the note');
     });
 
     it('a second refresh is judged against the filings since the first, not again against the first’s', async () => {

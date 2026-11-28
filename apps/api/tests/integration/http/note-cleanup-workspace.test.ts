@@ -14,6 +14,7 @@ import {
   captureANote,
   isACleanUp,
   isAPanelChoice,
+  untilTheNoteHasBeenSuggested,
   routingOf,
   historyOf,
   workspaceOf,
@@ -152,7 +153,7 @@ describe('Capture', () => {
   describe('the panel proposed follows the workspace the note settled the item in', () => {
     let workPanel: string;
     const PERSONAL_PANEL = 'ws-personal-panel-1';
-    /** The calls one capture makes: the clean-up, which names the first workspace's Panel, the read of the place, and the Panel choice. */
+    /** The calls one capture makes: the clean-up, the read of the place, and the call asking where it could be filed, which answers with the Panel `choosing` names. */
     const theModelNames = (workspace: string | undefined, choosing: unknown) =>
       theModelReadsAPlace(workspace === undefined ? null : { workspace }, {
         cleanUp: { panel: { panelId: workPanel, reason: 'a compliance question', fit: 'clear' } },
@@ -194,6 +195,7 @@ describe('Capture', () => {
 
       theModelNames('Personal', { panelId: '', reason: '', fit: '' });
       await handleQueue(batchOf({ kind: 'clean-up-a-note', accountName: ACCOUNT_NAME, itemId, attemptId: nextId() }), env);
+      await handleQueue(batchOf({ kind: 'suggest-filings', accountName: ACCOUNT_NAME, itemId }), env);
 
       expect(await workspaceOf(itemId)).toMatchObject({ workspaceId: 'ws-personal', decided: true });
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
@@ -206,14 +208,15 @@ describe('Capture', () => {
 
       const itemId = await captureANote({ workspaceDecided: false });
       await untilTheChangeIsRecorded(itemId);
+      await untilTheNoteHasBeenSuggested(itemId);
 
       expect(await workspaceOf(itemId)).toMatchObject({ workspaceId: 'ws-personal', decided: true });
       expect((await routingOf(itemId))?.proposed_panel_id).toBeNull();
       expect(asked.filter(isAPanelChoice)).toHaveLength(0);
     });
 
-    it('makes one call only, and keeps the panel it proposed, where the note names no place', async () => {
-      theModelNames(undefined, { panelId: PERSONAL_PANEL, reason: 'never asked', fit: 'clear' });
+    it('asks once where it could be filed, among the panels of the workspace it stays in, where the note names no place', async () => {
+      theModelNames(undefined, { panelId: workPanel, reason: 'a compliance question', fit: 'clear' });
 
       const itemId = await captureANote({ workspaceDecided: false });
       await untilTheChangeIsRecorded(itemId);
@@ -222,11 +225,13 @@ describe('Capture', () => {
         interval: 50,
       });
 
-      expect(asked).toHaveLength(1);
+      expect(asked.filter(isACleanUp)).toHaveLength(1);
+      expect(asked.filter(isAPanelChoice)).toHaveLength(1);
+      expect(asked.find(isAPanelChoice)!.system).not.toContain(PERSONAL_PANEL);
     });
 
-    it('asks for no panel, and keeps the panel it proposed, where the note names the workspace the item already sits in', async () => {
-      theModelNames(FIRST_WORKSPACE_NAME, { panelId: PERSONAL_PANEL, reason: 'never asked', fit: 'clear' });
+    it('asks once, among the panels of the workspace it already sits in, where the note names it', async () => {
+      theModelNames(FIRST_WORKSPACE_NAME, { panelId: workPanel, reason: 'a compliance question', fit: 'clear' });
 
       const itemId = await captureANote({ workspaceDecided: false });
       await untilTheChangeIsRecorded(itemId);
@@ -236,7 +241,7 @@ describe('Capture', () => {
       });
 
       expect(await workspaceOf(itemId)).toMatchObject({ workspaceId: WORKSPACE_ID, decided: true });
-      expect(asked.filter(isAPanelChoice)).toHaveLength(0);
+      expect(asked.filter(isAPanelChoice)).toHaveLength(1);
     });
 
     it('proposes no panel, and still records the move, where the panel choice fails', async () => {

@@ -15,6 +15,7 @@ import {
   panelNewSectionsAtSchema,
   panelGathers,
   panelTakesItems,
+  showsCategories,
   panelCategoriesAndSortFrom,
   themeOf,
   type Addition,
@@ -47,6 +48,7 @@ import type { AttachmentForDownload, AttachmentRow } from '../domain/attachments
 import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
 import type { MasterRow, SeriesRow } from '../domain/series.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
+import { CATEGORIES_LISTED_PER_PANEL, OPEN_ITEMS_READ, nearestOpenItems } from '../domain/filing-suggestions.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
 import type { ChildRow, ClosedCount } from '@cockpit/shared';
 import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
@@ -784,6 +786,7 @@ const itemColumns = {
   proposedPanelReason: items.proposedPanelReason,
   proposedPanelFit: items.proposedPanelFit,
   claudeProposals: items.claudeProposals,
+  filingSuggestions: items.filingSuggestions,
   sourceResolvedAt: items.sourceResolvedAt,
   nextAction: items.nextAction,
   completedAt: items.completedAt,
@@ -2195,6 +2198,17 @@ export function recordRewriteOutcome(
   attemptId: string,
   outcome: RewriteOutcome,
 ): void {
+  if (outcome.onlyThePanel) {
+    db.update(rewriteHistory)
+      .set({
+        status: outcome.status === 'rewritten' ? 'rewritten' : sql`${rewriteHistory.status}`,
+        proposedPanelId: outcome.proposedPanelId ?? null,
+        proposedPanelReason: outcome.proposedPanelReason ?? null,
+      })
+      .where(and(eq(rewriteHistory.tenantId, tenantId), eq(rewriteHistory.id, attemptId)))
+      .run();
+    return;
+  }
   // Every field set whole, never conditionally: a retry that lands on a row
   // an earlier delivery already wrote `titleAfter`/etc onto (a success,
   // later redelivered and this time failing) must leave the row's own
@@ -2693,8 +2707,112 @@ export function unfiledItemsInWorkspace(
 }
 
 /**
+ * What a suggestion call reads beside a waiting note, in one read ("Inbox
+ * filing suggestions: a waiting note only ever gets one Panel proposed", issue
+ * 2037): the Workspace's Panels that take Items and are not flagged Never
+ * propose, each with the category headings it already shows; the last 50
+ * settled Panel filings; and the `OPEN_ITEMS_READ` open Items of the Workspace
+ * nearest the note in meaning, nearest first.
+ *
+ * **Bounded by what Claude is sent, not by the account**: the Items are cut to
+ * forty and the headings to twelve a Panel. Reading the meanings to choose the
+ * forty grows with the Workspace's open Items, once per call. The Items inside
+ * the note are left out, since none could be filed under it. With no meaning
+ * for the note, or none for any Item, the forty most recently changed come
+ * instead (`nearestOpenItems`).
+ *
+ * `panels` is empty where the Workspace has gone, as `panelsThatTakeItems`
+ * answers `missing` for it and its caller reads as none.
+ */
+export function filingContextFor(
+  db: AccountDb,
+  tenantId: string,
+  note: { id: string; workspaceId: string },
+  model: string,
+): {
+  panels: { id: string; name: string; categories: string[] }[];
+  history: DecisionHistoryEntry[];
+  items: { id: string; title: string; description: string | null; panelName: string | null; fromSource: boolean }[];
+} {
+  const taking = getWorkspace(db, tenantId, note.workspaceId)
+    ? listPanelsInWorkspace(db, tenantId, note.workspaceId).filter((panel) => panelTakesItems(panel) && !panel.neverPropose)
+    : [];
+  const headings = new Map<string, string[]>();
+  for (const panel of taking.filter(showsCategories)) {
+    const rows = db.all<{ category: string }>(
+      sql`SELECT i.category AS category FROM panel_items f JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
+          WHERE f.tenant_id = ${tenantId} AND f.panel_id = ${panel.id} AND i.deleted_at IS NULL AND i.category IS NOT NULL
+          GROUP BY i.category ORDER BY count(*) DESC, i.category LIMIT ${CATEGORIES_LISTED_PER_PANEL}`,
+    );
+    headings.set(panel.id, rows.map((row) => row.category));
+  }
+
+  const inside = new Set(
+    db
+      .all<{ id: string }>(
+        sql`WITH RECURSIVE down(id) AS (
+               SELECT child_id FROM item_children WHERE tenant_id = ${tenantId} AND parent_id = ${note.id} AND deleted_at IS NULL
+               UNION
+               SELECT c.child_id FROM item_children c JOIN down ON c.parent_id = down.id
+                WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL)
+             SELECT id FROM down`,
+      )
+      .map((row) => row.id),
+  );
+  const open = db
+    .select({
+      id: items.id,
+      title: items.title,
+      description: items.description,
+      source: effectiveSource,
+      updatedAt: items.updatedAt,
+      reading: itemMeanings.reading,
+    })
+    .from(items)
+    .leftJoin(itemMeanings, and(eq(itemMeanings.itemId, items.id), eq(itemMeanings.tenantId, tenantId), eq(itemMeanings.model, model)))
+    .where(and(eq(items.tenantId, tenantId), eq(items.workspaceId, note.workspaceId), isNull(items.completedAt), isNull(items.deletedAt), ne(items.id, note.id)))
+    .all()
+    .filter((row) => !inside.has(row.id));
+  const noteReading = db
+    .select({ reading: itemMeanings.reading })
+    .from(itemMeanings)
+    .where(and(eq(itemMeanings.tenantId, tenantId), eq(itemMeanings.itemId, note.id), eq(itemMeanings.model, model)))
+    .get()?.reading;
+  const nearest = nearestOpenItems(noteReading ?? null, open.map((row) => ({ ...row, reading: row.reading ?? null })));
+
+  const places = new Map<string, string>();
+  if (nearest.length > 0) {
+    const ids = sql.join(
+      nearest.map((one) => sql`${one.id}`),
+      sql`, `,
+    );
+    for (const row of db.all<{ item_id: string; name: string }>(
+      sql`SELECT f.item_id AS item_id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
+          WHERE f.tenant_id = ${tenantId} AND f.item_id IN (${ids}) AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
+          ORDER BY f.created_at DESC`,
+    )) {
+      if (!places.has(row.item_id)) places.set(row.item_id, row.name);
+    }
+  }
+  return {
+    panels: taking.map((panel) => ({ id: panel.id, name: panel.name, categories: headings.get(panel.id) ?? [] })),
+    history: decisionHistoryForWorkspace(db, tenantId, note.workspaceId),
+    items: nearest.slice(0, OPEN_ITEMS_READ).map((one) => ({
+      id: one.id,
+      title: one.title,
+      description: one.description === null ? null : one.description.slice(0, 200),
+      panelName: places.get(one.id) ?? null,
+      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web',
+    })),
+  };
+}
+
+/** What `filingContextFor` answers. */
+export type FilingContext = ReturnType<typeof filingContextFor>;
+
+/**
  * One Item a settled filing's refresh reads again: the note and the two texts
- * it carries now are what the panel choice is read from (`choose-a-panel.v3`).
+ * it carries now are what the suggestions are read from (`suggest-a-filing.v1`).
  */
 export interface UnfiledCandidate {
   id: string;
