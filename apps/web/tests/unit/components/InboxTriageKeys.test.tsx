@@ -489,6 +489,22 @@ describe('Selection', () => {
       expect(await screen.findByRole('status')).toHaveTextContent('3 items moved');
     });
 
+    it('sends nothing more where Enter is pressed again while a merge is still being filed', async () => {
+      const offsite = anItem('Offsite');
+      const user = await showInbox([
+        { ...anItem('A'), filingSuggestions: [{ kind: 'merge', itemId: offsite.id, reason: 'a detail', sureness: 'sure' }] },
+        { ...anItem('B'), filingSuggestions: [{ kind: 'merge', itemId: offsite.id, reason: 'a detail', sureness: 'sure' }] },
+        offsite,
+      ]);
+      await select(user, 'A', 2);
+
+      // In the same turn, so the second and third arrive while the first is still being fetched and filed.
+      for (let press = 0; press < 3; press++) fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter' });
+
+      await waitFor(() => expect(sent().filter((one) => one.name === 'merge_items')).toHaveLength(1));
+      expect(sent().filter((one) => one.name === 'merge_items')).toHaveLength(1);
+    });
+
     it('files a selection that mixes the three ways each its own way, with one Undo for all', async () => {
       const company = anItem('Company');
       const offsite = anItem('Offsite');
@@ -506,7 +522,7 @@ describe('Selection', () => {
 
       await waitFor(() => expect(sent().map((one) => one.name).sort()).toEqual(['merge_items', 'move_item_to_panel', 'put_inside']));
       const status = await screen.findByRole('status');
-      expect(status).toHaveTextContent('3 notes filed, 1 had no suggestion');
+      await waitFor(() => expect(status).toHaveTextContent('3 notes filed, 1 had no suggestion'));
       expect(within(status).getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
 
       await user.click(within(status).getByRole('button', { name: 'Undo' }));

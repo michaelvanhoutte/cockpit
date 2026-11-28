@@ -116,8 +116,11 @@ export function fileOnTop(
   // offered so far, again as each part answers: a Panel's filing is fetched after the others and a stage-loss question
   // can hold a sub-task group, so the run is not complete at any one moment.
   const offered: { change: Undoable; notes: number }[] = [];
+  const answers: Promise<unknown>[] = [];
   const offerFor = (notes: number) => (change: Undoable) => {
-    if (parts === 1) return d.offerToUndo(change);
+    // Watched here, so a refusal that no bar is built from is not left unhandled, and so the press is held until answered.
+    if (change.unlessRefused) answers.push(change.unlessRefused.catch(() => undefined));
+    if (parts === 1) return d.offerToUndo(without > 0 && onPanels.length === 0 ? { ...change, what: `${change.what}, ${without} had no suggestion` } : change);
     offered.push({ change, notes });
     if (offered.length === 1) return d.offerToUndo(change);
     const changes = offered.map((one) => one.change);
@@ -142,5 +145,6 @@ export function fileOnTop(
   for (const group of groups.values()) {
     (group.kind === 'parent' ? putInside : mergeInto)({ ...d, offerToUndo: offerFor(group.notes.length) }, group.target, group.notes);
   }
-  return Promise.all(done).then(() => undefined);
+  // Held until every part has offered and been answered, so a press while it is still filing sends nothing more.
+  return Promise.all(done).then(() => Promise.all(answers)).then(() => undefined);
 }

@@ -522,7 +522,13 @@ export function ItemList({
         }),
       );
     // Only Panels to file on: today's filing, with its Show and Also show on… offered after.
-    if (chosen.every((item) => (topFor(item)?.kind ?? 'panel') === 'panel')) return toPanels(chosen, offerToUndo);
+    if (chosen.every((item) => (topFor(item)?.kind ?? 'panel') === 'panel')) {
+      filingOnTop.current = true;
+      void toPanels(chosen, offerToUndo).finally(() => {
+        filingOnTop.current = false;
+      });
+      return;
+    }
     // A sub-task group is put inside its Item and an extra-info group is merged into it: fetched on the first press.
     if (!data) return;
     // Pressed again while the first press is still being filed, it sends nothing more.
