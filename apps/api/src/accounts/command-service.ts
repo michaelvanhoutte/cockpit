@@ -2273,10 +2273,10 @@ export function runCommand<N extends CommandName>(
       const oneMillisecondAfter = (at: string) => new Date(Date.parse(at) + 1).toISOString();
       // Their words, in the order they were written: what each captured, its own description where that is not what
       // it captured ("Faithful text", issue 2042), then what was added to it.
-      // An original after the first that was typed with a title and a description captured nothing, and the merged Item
-      // keeps only the first's title: its title is a word too, or the rewrite could never say it.
+      // An original after the first that captured nothing (typed with a title, say) has its title as a word too: the merged
+      // Item keeps only the first's title, so the rewrite could never say it otherwise.
       const typedTitle = (original: (typeof originals)[number]) =>
-        original.id !== originals[0]?.id && !original.capturedMessage && original.description?.trim() ? [{ message: original.title, createdAt: original.createdAt, from: original.id }] : [];
+        original.id !== originals[0]?.id && !original.capturedMessage ? [{ message: original.title, createdAt: original.createdAt, from: original.id }] : [];
       const words = originals.flatMap((original) => [
         ...typedTitle(original),
         ...(original.capturedMessage ? [{ message: original.capturedMessage, createdAt: original.createdAt, from: original.id }] : []),

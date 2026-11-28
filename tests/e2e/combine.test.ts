@@ -88,8 +88,8 @@ test.describe('Triage', () => {
       await dialog.getByRole('button', { name: 'Combine' }).click();
 
       // The new Item is titled as the first one, so that title is shown once, by the Item that replaced them, and the second is gone.
-      await expect(inbox(page).getByText(first, { exact: true })).toHaveCount(1);
       await expect(inbox(page).getByText(second, { exact: true })).toHaveCount(0);
+      await expect(inbox(page).getByText(first, { exact: true })).toHaveCount(1);
 
       await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
 

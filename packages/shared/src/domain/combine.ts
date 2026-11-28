@@ -67,7 +67,8 @@ export function stitchedDescription(items: readonly Pick<Item, 'title' | 'descri
   const words = (item: Pick<Item, 'title' | 'description'>): string => {
     const description = item.description?.trim();
     // A description is kept with the title it was written under: the merged Item takes the first Item's title alone.
-    return description ? `${itemLabel(item)}: ${description}` : itemLabel(item);
+    // Unless the description already opens with it, as a captured note's does.
+    return description && !description.toLowerCase().startsWith(itemLabel(item).toLowerCase()) ? `${itemLabel(item)}: ${description}` : description || itemLabel(item);
   };
   const parts = [...(firstWords ? [firstWords] : []), ...others.map(words)];
   const added = addedWords(note);
