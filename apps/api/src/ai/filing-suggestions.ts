@@ -13,6 +13,15 @@ export type FilingsRead = { suggestions: FilingSuggestion[] } | { discarded: str
 export interface FilingsOffered {
   panelIds: ReadonlySet<string>;
   itemIds: ReadonlySet<string>;
+  /** The headings each Panel was listed with; where given, a category not among them is read as none. */
+  headings?: ReadonlyMap<string, readonly string[]>;
+}
+
+/** The heading as the Panel was listed with it, or null where the model made one up. */
+function offeredHeading(offered: FilingsOffered, panelId: string, named: string): string | null {
+  if (!offered.headings) return named;
+  const wanted = named.trim().toLowerCase();
+  return offered.headings.get(panelId)?.find((heading) => heading.trim().toLowerCase() === wanted) ?? null;
 }
 
 const answerSchema = z.object({ suggestions: z.array(z.unknown()) });
@@ -63,7 +72,7 @@ export function readFilingSuggestions(raw: unknown, offered: FilingsOffered): Fi
     const category = itemCategorySchema.safeParse(entry.data.category ?? '');
     const suggestion = filingSuggestionSchema.safeParse(
       kind === 'panel'
-        ? { kind, panelId: target, category: category.success ? category.data : null, reason, sureness }
+        ? { kind, panelId: target, category: category.success ? offeredHeading(offered, target, category.data) : null, reason, sureness }
         : { kind, itemId: target, reason, sureness },
     );
     if (!suggestion.success) continue;

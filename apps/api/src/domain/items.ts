@@ -651,7 +651,7 @@ export function applyProposedPanel(item: Item, cmd: ProposeItemPanelCommand): It
  * What a waiting note carries once its suggestions have been checked ("Inbox
  * filing suggestions: a waiting note only ever gets one Panel proposed", issue
  * 2037): the ranked list, replaced whole, and **the top Panel suggestion as the
- * proposed Panel**, which is what the chip drawn today reads (`#2040` stops
+ * proposed Panel**, which is what the chip drawn today reads (the issue "Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel" stops
  * writing it). With no Panel in the list the proposal is withdrawn, as a
  * refresh that found nothing fits has always done.
  *

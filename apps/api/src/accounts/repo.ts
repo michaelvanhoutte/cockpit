@@ -2791,7 +2791,7 @@ export function filingContextFor(
           WHERE f.tenant_id = ${tenantId} AND f.item_id IN (${ids}) AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
           ORDER BY f.created_at DESC`,
     )) {
-      places.set(row.item_id, row.name);
+      if (!places.has(row.item_id)) places.set(row.item_id, row.name);
     }
   }
   return {
@@ -2800,7 +2800,7 @@ export function filingContextFor(
     items: nearest.slice(0, OPEN_ITEMS_READ).map((one) => ({
       id: one.id,
       title: one.title,
-      description: one.description,
+      description: one.description === null ? null : one.description.slice(0, 200),
       panelName: places.get(one.id) ?? null,
       fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web',
     })),

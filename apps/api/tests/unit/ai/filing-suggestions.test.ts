@@ -65,6 +65,13 @@ describe('Triage', () => {
       expect(list.map((one) => one.kind === 'panel' && one.category)).toEqual(['Invoices', null]);
     });
 
+    it('reads a category the Panel was not listed with as none, and one it was listed with in the heading spelling', () => {
+      const withHeadings = { ...offered, headings: new Map([[panelIds[0]!, ['Invoices', 'Taxes']]]) };
+      const list = readFilingSuggestions(answer([{ ...aPanel(0), category: ' invoices ' }, { ...aPanel(1), category: 'Misc' }]), withHeadings);
+
+      expect(list).toMatchObject({ suggestions: [{ category: 'Invoices' }, { category: null }] });
+    });
+
     it('reads an empty answer as an empty list, which replaces the one the note had', () => {
       expect(readFilingSuggestions(answer([]), offered)).toEqual({ suggestions: [] });
     });

@@ -903,7 +903,7 @@ export async function cleanUpACapturedNote(
   // Where it could be filed is a job of its own, asked once everything above
   // has landed so the texts are never held up behind a second call, and read
   // against the Workspace the Item is in by then - which a note that named one
-  // other than where it sat has moved it to (issue 2037).
+  // other than where it sat has moved it to ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed").
   await enqueueSuggestFilings(env, job.accountName, job.itemId, job.triggeredBy, attemptId);
   await proposeAgain();
 }
@@ -1252,7 +1252,7 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
         triggeredBy: 'panel-settled',
       });
       // The Panel the item carries now where the list landed, and the one it started with where it did not: never one it was refused.
-      const carried = suggested.landed ? await account.item(candidate.id) : null;
+      const carried = await account.item(candidate.id);
       const panelNow = suggested.landed ? (carried?.proposedPanelId ?? null) : candidate.proposedPanelId;
       const changed = suggested.landed && panelNow !== candidate.proposedPanelId;
       const message = !suggested.landed

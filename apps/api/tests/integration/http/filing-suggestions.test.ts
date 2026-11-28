@@ -149,6 +149,46 @@ describe('Triage', () => {
       expect((await carried(note)).list).toEqual([aParent(mail)]);
     });
 
+    it('drops every merge for a note that is itself from a source, which Merge refuses, and keeps a parent', async () => {
+      const note = await aNote();
+      const other = await captureANote();
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec("UPDATE items SET source_connector = 'gmail' WHERE id = ?", note));
+
+      await theStoreIsGiven(note, [aMerge(other), aParent(other)]);
+
+      expect((await carried(note)).list).toEqual([aParent(other)]);
+    });
+
+    it('drops a parent whose Workspace is undecided, which add_children and put_inside refuse, and keeps it as a merge', async () => {
+      const note = await aNote();
+      const other = await captureANote();
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('UPDATE items SET workspace_decided = 0 WHERE id = ?', other));
+
+      await theStoreIsGiven(note, [aParent(other), aMerge(other)]);
+
+      expect((await carried(note)).list).toEqual([aMerge(other)]);
+    });
+
+    it('is discarded for a note already put inside another Item', async () => {
+      const note = await aNote();
+      const parent = await captureANote();
+      const put = await postChange('put_inside', {
+        commandId: nextId(),
+        issuedAt: '2026-09-09T10:00:01.000Z',
+        workspaceId: WORKSPACE_ID,
+        parentId: parent,
+        childIds: [note],
+        order: [note],
+        leaves: [],
+      });
+      expect(put.status).toBe(200);
+
+      const answer = await theStoreIsGiven(note, [aMerge(parent)]);
+
+      expect(answer).toMatchObject({ status: 'ok', value: { applied: false } });
+      expect((await carried(note)).list).toBeNull();
+    });
+
     it('keeps the same Item as a parent and as a merge', async () => {
       const note = await aNote();
       const other = await captureANote();

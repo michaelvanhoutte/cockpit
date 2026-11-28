@@ -23,8 +23,8 @@ export interface OpenItemMeaning {
  * **Falls back to recency rather than failing**: with no meaning for the note,
  * or none for any Item, the most recently changed come instead, newest first.
  * An Item with no meaning where others have one ranks after every one that
- * has, newest first among themselves, so a fresh Item the reading has not
- * reached is not hidden behind forty old ones. Ties go to the more recently
+ * has, newest first among themselves, so with forty read Items an Item the
+ * reading has not reached yet is left out until it is read. Ties go to the more recently
  * changed Item, then the id, so the same Workspace always answers the same.
  */
 export function nearestOpenItems<T extends OpenItemMeaning>(

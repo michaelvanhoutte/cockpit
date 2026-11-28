@@ -355,6 +355,7 @@ export class ClaudeAiService implements AiService {
       : readFilingSuggestions(answer.text, {
           panelIds: new Set(panels.map((panel) => panel.id)),
           itemIds: new Set(items.map((item) => item.id)),
+          headings: new Map(panels.map((panel) => [panel.id, panel.categories])),
         });
   }
 

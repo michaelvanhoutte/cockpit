@@ -70,6 +70,7 @@ import {
   getWorkspace,
   insertWorkspace,
   isItemFiled,
+  withNoLiveParent,
   lastDashboardPosition,
   lastWorkspacePosition,
   latestOccurrence,
@@ -701,7 +702,9 @@ function suggestionsThatCouldBeDone(
     const target = getItem(db, tenantId, suggestion.itemId);
     if (!target || !couldStillBeActedOn(target) || target.workspaceId !== note.workspaceId || target.id === note.id) continue;
     if (ancestorsAmong(db, tenantId, target.id, [note.id]).length > 0) continue;
-    if (suggestion.kind === 'merge' && itemFromASource([target])) continue;
+    // Merge refuses an original from a source, whichever of the two it is, and a parent must have a decided Workspace (`add_children`, `put_inside`).
+    if (suggestion.kind === 'merge' && itemFromASource([note, target])) continue;
+    if (suggestion.kind === 'parent' && !target.workspaceDecided) continue;
     kept.push(suggestion);
   }
   return kept;
@@ -2874,8 +2877,9 @@ export function runCommand<N extends CommandName>(
       if (!existing) throw new ItemNotFoundError(cmd.itemId);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
 
-      // An Item already on a Panel has answered what these suggest, so nothing is written, discarded as a stale Panel proposal is.
-      if (isItemFiled(db, tenantId, cmd.itemId)) {
+      // An Item already on a Panel, or put inside another Item, has answered what these suggest, so nothing is written, discarded as a stale Panel proposal is.
+      const inTheInbox = (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, cmd.itemId)}) AS inbox`)?.inbox ?? 1) === 1;
+      if (isItemFiled(db, tenantId, cmd.itemId) || !inTheInbox) {
         db.insert(commands).values(commandRow).run();
         applied = false;
       } else {
