@@ -827,7 +827,7 @@ describe('Capture', () => {
      * only matters once a cap makes inclusion, not merely display order,
      * depend on breaking the tie. Asserted here as deterministic, not as
      * correctly recency-ordered: `id` is the writing command's own uuidv7
-     * (`decisionIdFor`, `domain/filing-decisions.ts`), whose bytes
+     * (`ids.ts`), whose bytes
      * past the millisecond timestamp are random, so which of two
      * same-millisecond decisions this keeps is stable for a given stored
      * dataset rather than a genuine answer to which was written first.

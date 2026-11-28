@@ -494,6 +494,17 @@ describe('Triage', () => {
       expect((await learnedFrom()).map((entry) => entry.decidedAt)).toEqual([at(1), at(2), at(3), at(10), at(20)]);
     });
 
+    it('keeps an old filing newer than some of 50 new choices, and drops the oldest new one', async () => {
+      await choices('filing_decisions', 50, 1);
+      await choices('decision_history', 1, 100);
+
+      const dates = (await learnedFrom()).map((entry) => entry.decidedAt);
+
+      expect(dates).toHaveLength(50);
+      expect(dates[0]).toBe(at(2));
+      expect(dates.at(-1)).toBe(at(100));
+    });
+
     it('reads only the 50 newest new choices when 60 new exist, whatever the old record holds', async () => {
       await choices('decision_history', 5, 1);
       await choices('filing_decisions', 60, 100);

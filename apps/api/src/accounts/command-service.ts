@@ -3088,7 +3088,8 @@ export function runCommand<N extends CommandName>(
               settledItem,
               cmd,
               cmd.fileOnPanelIds.map((panelId) => panelNamedFor(db, tenantId, settledItem.workspaceId, panelId)),
-              isItemFiled(db, tenantId, cmd.itemId),
+              // Inside an Item counts as filed, as for a move to a Panel: only a note in the Inbox files for the first time.
+              isItemFiled(db, tenantId, cmd.itemId) || !isInTheInbox(db, tenantId, cmd.itemId),
             );
       if (filed !== null) panelsSkipped.push(...filed.skipped.map((panel) => panel.name));
       if (proposed === null && filed === null) {

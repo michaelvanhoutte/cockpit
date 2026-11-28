@@ -2181,24 +2181,19 @@ export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, works
   });
 
   // Oldest first, as the prompt reads them; the old record fills in under the new ones.
-  const old =
-    fresh.length >= FILING_CHOICES_LIMIT
-      ? []
-      : decisionHistoryForWorkspace(db, tenantId, workspaceId)
-          .slice(-(FILING_CHOICES_LIMIT - fresh.length))
-          .map(
-            (entry): FilingChoice => ({
-              kind: 'panel',
-              note: entry.capturedMessage ?? entry.itemTitle,
-              chosenId: entry.chosenPanelId,
-              chosenName: entry.chosenPanelName,
-              suggested:
-                entry.proposedPanelId !== null && entry.proposedPanelName !== null
-                  ? { kind: 'panel', id: entry.proposedPanelId, name: entry.proposedPanelName }
-                  : null,
-              decidedAt: entry.decidedAt,
-            }),
-          );
+  const old = decisionHistoryForWorkspace(db, tenantId, workspaceId).map(
+    (entry): FilingChoice => ({
+      kind: 'panel',
+      note: entry.capturedMessage ?? entry.itemTitle,
+      chosenId: entry.chosenPanelId,
+      chosenName: entry.chosenPanelName,
+      suggested:
+        entry.proposedPanelId !== null && entry.proposedPanelName !== null
+          ? { kind: 'panel', id: entry.proposedPanelId, name: entry.proposedPanelName }
+          : null,
+      decidedAt: entry.decidedAt,
+    }),
+  );
   // By date, not by table: a release rolled back after this one still writes the old record, and its rows are newer than some of the new ones.
   return [...old, ...fresh.reverse()].sort((a, b) => a.decidedAt.localeCompare(b.decidedAt)).slice(-FILING_CHOICES_LIMIT);
 }
