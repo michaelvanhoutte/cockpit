@@ -32,12 +32,12 @@ export interface FilingDecisionRow {
  * Panel. Null where nothing was suggested.
  */
 export function topSuggestionOf(
-  item: Pick<Item, 'filingSuggestions' | 'proposedPanelId' | 'proposedPanelReason'>,
+  item: Pick<Item, 'filingSuggestions' | 'proposedPanelId' | 'proposedPanelReason'> & { proposedPanelFit?: Item['proposedPanelFit'] },
 ): FilingSuggestion | null {
   const top = item.filingSuggestions?.[0];
   if (top) return top;
   if (item.proposedPanelId) {
-    return { kind: 'panel', panelId: item.proposedPanelId, category: null, reason: item.proposedPanelReason ?? 'proposed', sureness: 'likely' };
+    return { kind: 'panel', panelId: item.proposedPanelId, category: null, reason: item.proposedPanelReason ?? 'proposed', sureness: item.proposedPanelFit === 'clear' ? 'sure' : 'likely' };
   }
   return null;
 }

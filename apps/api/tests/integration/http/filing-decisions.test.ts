@@ -147,6 +147,19 @@ describe('Triage', () => {
       expect(await choicesFor(itemId)).toEqual([expect.objectContaining({ kind: 'panel', chosen_panel_id: falcon, top_suggestion: expect.objectContaining({ kind: 'panel', panelId: falcon }) })]);
     });
 
+    it.each([
+      { fit: 'clear', sureness: 'sure' },
+      { fit: 'closest', sureness: 'likely' },
+    ])('keeps how sure a Panel proposed before lists existed was: $fit is $sureness', async ({ fit, sureness }) => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const itemId = await anItem('Reply to Bart');
+      await inTheStore((sql) => sql.exec("UPDATE items SET proposed_panel_id = ?, proposed_panel_reason = 'sounds like Falcon', proposed_panel_fit = ? WHERE id = ?", falcon, fit, itemId));
+
+      expect((await move(itemId, falcon)).status).toBe(200);
+
+      expect(await choicesFor(itemId)).toEqual([expect.objectContaining({ top_suggestion: expect.objectContaining({ sureness }) })]);
+    });
+
     it('records a move with nothing suggested, for a note with no captured message too', async () => {
       const today = await aDashboard();
       const falcon = await aPanel(today, 'Falcon');
@@ -244,6 +257,46 @@ describe('Triage', () => {
       expect((await putInsideByDropping(parent, [note])).status).toBe(200);
 
       expect(await choicesFor(note)).toEqual(before);
+    });
+
+    it('records nothing more when a note put inside an Item is then moved to a Panel', async () => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const parent = await anItem('Plan the offsite');
+      const note = await anItem('Send Tom my feedback');
+      expect((await putInsideByAdding(parent, [note])).status).toBe(200);
+      const before = await choicesFor(note);
+
+      expect((await move(note, falcon)).status).toBe(200);
+
+      expect(await choicesFor(note)).toEqual(before);
+    });
+
+    it('records nothing more for a note put inside an Item again after that Item is finished', async () => {
+      const parent = await anItem('Plan the offsite');
+      const note = await anItem('Send Tom my feedback');
+      expect((await putInsideByAdding(parent, [note])).status).toBe(200);
+      await inTheStore((sql) => sql.exec("UPDATE items SET completed_at = '2026-09-01T00:00:00.000Z' WHERE id = ?", parent));
+      const before = await choicesFor(note);
+
+      expect((await putInsideByAdding(parent, [note])).status).toBe(200);
+      expect((await putInsideByDropping(parent, [note])).status).toBe(200);
+
+      expect(await choicesFor(note)).toEqual(before);
+    });
+
+    it('records nothing for the Item Combine makes where it files it on a Panel', async () => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const first = await anItem('Make dentist appointment');
+      const second = await anItem('Make sure I use the Ghent dentist');
+      await move(first, falcon);
+      await move(second, falcon, [second, first]);
+      const parent = nextId();
+
+      expect(
+        (await send('combine_under_new_parent', { workspaceId: WORKSPACE_ID, parentId: parent, title: 'Dentist', description: null, childIds: [first, second], panelId: falcon, dashboardId: null })).status,
+      ).toBe(200);
+
+      expect(await choicesFor(parent)).toEqual([]);
     });
 
     it('records a note merged into an Item it names, against that Item, and nothing for a Merge that names none', async () => {
@@ -431,6 +484,14 @@ describe('Triage', () => {
 
       expect(history).toHaveLength(50);
       expect(history.map((entry) => entry.decidedAt)).toEqual([...Array.from({ length: 40 }, (_, n) => at(21 + n)), ...Array.from({ length: 10 }, (_, n) => at(100 + n))]);
+    });
+
+    it('puts an old filing written after newer choices (a release rolled back) in date order among them', async () => {
+      await choices('filing_decisions', 3, 1);
+      await choices('decision_history', 1, 10);
+      await choices('filing_decisions', 1, 20);
+
+      expect((await learnedFrom()).map((entry) => entry.decidedAt)).toEqual([at(1), at(2), at(3), at(10), at(20)]);
     });
 
     it('reads only the 50 newest new choices when 60 new exist, whatever the old record holds', async () => {

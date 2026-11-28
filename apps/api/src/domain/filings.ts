@@ -353,7 +353,7 @@ export interface CaptureTarget extends FilingTarget {
  * is skipped too, and `skipped` returns them for the caller to say ("One flow
  * per Item", issue 1992): a person's own capture is refused before it gets
  * here, so this is a filing nobody typed (a pull, Merge, Combine). The
- * decision-history entry is the first filing's alone, as for any Item leaving
+ * filing choice is the first filing's alone, as for any Item leaving
  * the Inbox, and records no proposal because a new Item has none. A capture a source
  * made files as `bySource` says.
  */

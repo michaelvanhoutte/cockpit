@@ -918,7 +918,8 @@ function filingFactsFor(
     // As of the store's clock now, as the Workspace's read is made: an order
     // built on any read since names at least what this leaves required.
     heldOutOfTheRead: panel ? listFilingsOnPanelOutOfTheRead(db, tenantId, panel.id, finishedKeptAfter(new Date())) : [],
-    alreadyFiled: isItemFiled(db, tenantId, cmd.itemId),
+    // Inside an Item counts as filed too: only a note still in the Inbox files for the first time.
+    alreadyFiled: isItemFiled(db, tenantId, cmd.itemId) || !isInTheInbox(db, tenantId, cmd.itemId),
     proposedPanelNeverPropose: item?.proposedPanelId
       ? !!getPanel(db, tenantId, item.proposedPanelId)?.neverPropose
       : false,
@@ -1047,8 +1048,15 @@ function writeFilingWhereSaid(tx: InATransaction, tenantId: string, itemId: stri
  * `alreadyFiled` is, so what a second tab files finds the first's already
  * gone from the Inbox.
  */
-function notesInTheInbox(db: AccountDb, tenantId: string, candidates: readonly Item[]): Item[] {
-  return candidates.filter((one) => one.deletedAt === null && one.completedAt === null && isInTheInbox(db, tenantId, one.id));
+function notesInTheInbox(db: AccountDb, tenantId: string, candidates: readonly Item[], insideParentId?: string): Item[] {
+  return candidates.filter(
+    (one) =>
+      one.deletedAt === null &&
+      one.completedAt === null &&
+      // One already inside the parent is reordered, not filed: a finished parent leaves it in the Inbox.
+      (insideParentId === undefined || !isInside(db, tenantId, insideParentId, one.id)) &&
+      isInTheInbox(db, tenantId, one.id),
+  );
 }
 
 /**
@@ -1391,8 +1399,8 @@ export function runCommand<N extends CommandName>(
   };
 
   let applied = true;
-  // Set only by `move_item_to_panel`/`add_item_to_panel`, and only on the
-  // same `!alreadyFiled` branch that writes `filingDecisions` - the one
+  // Set only by `move_item_to_panel`/`add_item_to_panel`, `add_children`,
+  // `put_inside` and `merge_items`, and only where they write a `filingDecisions` row - the one
   // signal the HTTP layer needs to know a routing genuinely settled just
   // now, read off this atomic call rather than by asking `isItemFiled`
   // again itself, before and separately from it, and racing whatever moves
@@ -2229,7 +2237,7 @@ export function runCommand<N extends CommandName>(
       if (settling.length > 0) everyWorkspaceSees(commandRow);
       const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
       // A first filing of a note out of the Inbox is a choice Cockpit learns from, unless a source made it.
-      const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children);
+      const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children, parent.id);
       db.transaction((tx) => {
         for (const child of settling) {
           // Through `decideWorkspace`, as filing settles one, so its stamp never goes backwards.
@@ -2275,7 +2283,7 @@ export function runCommand<N extends CommandName>(
       if (settling.length > 0) everyWorkspaceSees(commandRow);
       // A child joining asks for its story, as `add_children` does; a reorder alone tells nothing new.
       const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
-      const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children);
+      const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children, parent.id);
       db.transaction((tx) => {
         for (const child of settling) {
           const settled = decideWorkspace(child, parent.workspaceId, cmd.issuedAt);
@@ -2746,7 +2754,8 @@ export function runCommand<N extends CommandName>(
             : itemParentsHolding(db, tenantId, cmd.childIds.slice(0, 1)).find(beside);
       db.transaction((tx) => {
         tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE, keepsStory: true }).run();
-        for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
+        // Filed by Cockpit for an Item it made, so nothing is learned from it (Combine's own dialog records nothing).
+        for (const decided of filings) writeFiling(tx, tenantId, item.id, { ...decided, decision: null });
         if (besideFirst) {
           putInside(tx, tenantId, besideFirst, [item.id], cmd.issuedAt);
           // In the first Item's place inside it, rather than at the end (issue 1876).

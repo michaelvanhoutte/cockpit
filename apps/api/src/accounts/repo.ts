@@ -2079,7 +2079,7 @@ export function decisionHistoryForWorkspace(
     // `id` breaks a tie in `decidedAt` deterministically rather than leaving
     // which side of the cap a tied row lands on to the query planner. Not a
     // finer-grained clock - `id` is the writing command's own uuidv7
-    // (`decisionHistoryEntryFor`, `domain/decision-history.ts`, `ids.ts`),
+    // (`ids.ts`),
     // whose bytes past the millisecond timestamp are random - so a tie is
     // resolved consistently for a given stored dataset, not by which of the
     // two was truly written first.
@@ -2199,7 +2199,8 @@ export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, works
               decidedAt: entry.decidedAt,
             }),
           );
-  return [...old, ...fresh.reverse()];
+  // By date, not by table: a release rolled back after this one still writes the old record, and its rows are newer than some of the new ones.
+  return [...old, ...fresh.reverse()].sort((a, b) => a.decidedAt.localeCompare(b.decidedAt)).slice(-FILING_CHOICES_LIMIT);
 }
 
 /** The most choices a suggestion call learns from. */
