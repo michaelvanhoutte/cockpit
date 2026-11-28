@@ -66,6 +66,8 @@ The desktop-app tools named here are missing from a terminal, scheduled or remot
 
 **Mark a chapter at each phase boundary** — scoping settled, built, review findings in, browser pass done — with `mark_chapter`, which is what lets a long thread be re-entered without scrolling it. Three to eight in a session, not one per tool call.
 
+**Look up the live state of every issue and pull request before saying what is left or what to run next**, never your memory of the plan, since other sessions build and merge work while this one waits: after "Inbox filing: only a Panel is ever proposed…" (issue 2036) was sliced, a session resumed days later told the engineer to build two children that had long merged.
+
 **Rename the session only when the deliverable it was started for changes**, with `mcp__ccd_session_mgmt__set_session_title` (`session_id: "self"`) on desktop, or in the cloud `mcp__claude-code-remote__set_session_title` with the session id `mcp__claude-code-remote__get_session` returns when called with no argument. A `/build` run keeps the title of the issue it was given through its children, units and follow-ups: the sidebar is how parallel threads are told apart, and a title that follows the latest task stops saying what the session is for.
 
 **`/where` prints this session's position** for a reader who has lost the thread.
