@@ -209,6 +209,8 @@
         "apps/web/src/components/MoveToPicker.tsx",
         "apps/web/src/undo.tsx",
         "apps/web/src/swipe.ts",
+        "apps/web/src/components/FilingWindow.tsx",
+        "apps/web/src/shownSuggestions.ts",
         "apps/api/src/domain/conversations.ts",
         "packages/shared/src/domain/conversation.ts",
         "apps/web/src/conversationLine.ts",

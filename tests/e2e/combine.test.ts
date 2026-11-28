@@ -205,14 +205,17 @@ test.describe('Triage', () => {
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog).toHaveCount(0);
 
-      // From one row's menu: the window's title and the list of Items to combine it with.
+      // From one row's menu, File… is the window: its title wraps in full rather than ending in an ellipsis, with its Sub-task list a switch away (issue 2039).
       await press(inbox(page).getByRole('button', { name: 'Clear' }), isMobile);
       await press(itemRow(page, first.slice(0, 20)).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Combine with…' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'File…' }), isMobile);
       const fromARow = page.getByRole('dialog');
-      await endsInAnEllipsis(fromARow.getByRole('heading', { name: /^Combine “/ }));
-      await fromARow.getByRole('textbox', { name: 'Find the Items to combine with' }).fill(second.slice(0, 20));
-      await endsInAnEllipsis(fromARow.getByRole('list', { name: 'Items to combine with' }).getByRole('button', { name: second.slice(0, 20) }));
+      const title = fromARow.getByRole('heading', { name: /^File “/ });
+      await expect(title).toBeVisible();
+      expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height > 30)).toBe(true);
+      await press(fromARow.getByText('Sub-task of an Item', { exact: true }), isMobile);
+      await fromARow.getByRole('searchbox').fill(second.slice(0, 20));
+      await endsInAnEllipsis(fromARow.locator('[data-choice]', { hasText: second.slice(0, 20) }).first().locator('span').first());
       await doesNotScrollSideways(page, fromARow);
     });
   });

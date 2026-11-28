@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { itemsOnPanel } from '@cockpit/shared';
@@ -426,9 +426,10 @@ describe('Panels', () => {
     it('files an Inbox row where Cockpit proposed when the proposal is accepted', async () => {
       const user = await show([anItem(BART, TITLES[BART]!, { proposedPanelId: 'p-falcon', proposedPanelReason: 'a Falcon question' })]);
 
-      await user.click(screen.getByRole('button', { name: /^Today ▸ Falcon/ }));
+      // The chip opens File… on an Inbox row; the row itself takes the proposal at once, with Alt held (issue 2039).
+      fireEvent.doubleClick(inboxRows().getByText('Reply to Bart').closest('li')!, { altKey: true });
 
-      expect(inboxRows().queryByText('Reply to Bart')).toBeNull();
+      await waitFor(() => expect(inboxRows().queryByText('Reply to Bart')).toBeNull());
       expect(titlesIn('Falcon')).toHaveLength(1);
     });
 
@@ -451,23 +452,6 @@ describe('Panels', () => {
     });
   });
   describe('a Panel made to file on shows with the Item on it the moment it is made, with the server still holding the answer', () => {
-    it('draws the new Panel with the row on it, and closes the question, when Move to… makes one', async () => {
-      const user = await show([anItem(BART, TITLES[BART]!)]);
-
-      await openRowMenu(user, 'inbox', 'Move to…');
-      await makeAPanelInMoveTo(user, 'Waiting on');
-
-      expect(titlesIn('Waiting on')).toEqual([expect.stringContaining('Reply to Bart')]);
-      expect(inboxRows().queryByText('Reply to Bart')).toBeNull();
-      expect(screen.queryByRole('dialog')).toBeNull();
-      // The filing waits its turn behind the Panel.
-      expect(waiting.map((request) => request.name)).toEqual(['add_panel']);
-      await answerNext();
-      await waitFor(() => expect(waiting.map((request) => request.name)).toEqual(['move_item_to_panel']));
-      await answerNext();
-      expect(heldOn(stored.panels.find((one) => one.name === 'Waiting on')!.id)).toEqual([BART]);
-    });
-
     it('draws the new Panel with every picked row on it when the bar’s Move to… makes one', async () => {
       const user = await show([anItem(BART, TITLES[BART]!), anItem(LISA, TITLES[LISA]!)]);
       await tick(user, 'Reply to Bart');
@@ -543,9 +527,9 @@ describe('Panels', () => {
     it('lands both of two quick moves onto the same Panel, the second’s order naming the first', async () => {
       const user = await show([anItem(BART, TITLES[BART]!), anItem(LISA, TITLES[LISA]!)]);
 
-      await openRowMenu(user, 'inbox', 'Move to…');
+      await openRowMenu(user, 'inbox', 'File…');
       await chooseInThePicker(user, 'Falcon');
-      await openRowMenu(user, 'inbox', 'Move to…');
+      await openRowMenu(user, 'inbox', 'File…');
       await chooseInThePicker(user, 'Falcon');
 
       expect(titlesIn('Falcon')).toHaveLength(2);
@@ -587,20 +571,6 @@ describe('Panels', () => {
       // The filing was never sent to be refused as well.
       expect(sentSoFar()).toEqual(['add_panel']);
     };
-
-    it('leaves the row in the Inbox, with no Panel, when Move to… made it', async () => {
-      const user = await show([anItem(BART, TITLES[BART]!)]);
-      await openRowMenu(user, 'inbox', 'Move to…');
-      await makeAPanelInMoveTo(user, 'Waiting on');
-      expect(titlesIn('Waiting on')).toHaveLength(1);
-
-      await act(async () => waiting.shift()!.refuse(new CommandRefused(409, LOCKED)));
-      await settle();
-
-      expect(onTheBoard('Waiting on')).toBeNull();
-      expect(inboxRows().getByText('Reply to Bart')).toBeVisible();
-      await saidOnce();
-    });
 
     it('leaves every picked row in the Inbox, and picked, when the bar’s Move to… made it', async () => {
       const user = await show([anItem(BART, TITLES[BART]!), anItem(LISA, TITLES[LISA]!)]);
@@ -652,7 +622,7 @@ describe('Panels', () => {
   describe('a refused filing goes back and says why', () => {
     it('puts the row back in the Inbox with the server’s words when the Panel changed on another device', async () => {
       const user = await show([anItem(BART, TITLES[BART]!), anItem(MAGGIE, TITLES[MAGGIE]!)]);
-      await openRowMenu(user, 'inbox', 'Move to…');
+      await openRowMenu(user, 'inbox', 'File…');
       await chooseInThePicker(user, 'Falcon');
       expect(inboxRows().queryByText('Reply to Bart')).toBeNull();
       // Another device files Maggie there before this one's answer arrives.

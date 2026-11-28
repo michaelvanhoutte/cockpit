@@ -1291,7 +1291,8 @@ export async function fileOnto(
 ): Promise<void> {
   if (on && typeof target !== 'string') throw new Error(`fileOnto names a panel on ${on} by its exact title, not by a pattern`);
   await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-  await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
+  // An Inbox row files with File…, a Panel row with Move to…; both list the Panels under their Dashboards.
+  await press(page.getByRole('menuitem', { name: /^(File…|Move to…)$/ }), isMobile);
   const picker = page.getByRole('dialog');
   await expect(picker).toBeVisible();
   await press(

@@ -189,16 +189,15 @@ test.describe('Triage', () => {
 
       await swipeRow(page, thought, 160);
 
-      // The same picker Move to… opens, and open on the row that was swiped, so
+      // The same window File… opens, and open on the row that was swiped, so
       // filing is one gesture on a phone and the same question either way. What
       // choosing a panel in it then does is the filing walk's own claim
       // (tests/e2e/filing.test.ts), not this one's.
       const picker = page.getByRole('dialog');
       await expect(picker).toBeVisible();
       await expect(picker).toContainText(thought);
-      // And it is the whole picker, not a stub of one: the search and this
-      // workspace's dashboards, the same as from the menu. (Not the Inbox: the
-      // row is in it already.)
+      // And it is the whole window, not a stub of one: the search and this
+      // workspace's dashboards, the same as from the menu.
       await expect(picker.getByRole('searchbox')).toBeVisible();
       await expect(picker.getByRole('heading', { level: 3 }).first()).toBeVisible();
     });
@@ -227,7 +226,7 @@ test.describe('Triage', () => {
    */
   test.describe('a thumb can read what letting go will do, before letting go', () => {
     for (const { situation, across, says } of [
-      { situation: 'swiping right, towards the picker', across: 160, says: 'Move to…' },
+      { situation: 'swiping right, towards the picker', across: 160, says: 'File…' },
       { situation: 'swiping left, towards dismissing', across: -160, says: 'Dismiss' },
     ]) {
       test(situation, async ({ page, isMobile }) => {

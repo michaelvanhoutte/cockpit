@@ -111,6 +111,8 @@ const MoveOrAddQuestion = lazy(() => import('./MoveOrAddQuestion'));
 const HeldRows = lazy(() => import('./HeldRows'));
 // Out of the initial bundle, as the other windows opened from a row are.
 const SendToClaudeWindow = lazy(() => import('./SendToClaudeWindow'));
+/** *File…* on an Inbox row: a chunk of its own, fetched on first open (issue 2039). */
+const FilingWindow = lazy(() => import('./FilingWindow'));
 
 /** A proposal group's header in the Inbox, and the Other heading after the groups, which must read as the same kind of header. */
 const PROPOSAL_HEADER =
@@ -378,6 +380,8 @@ export function ItemList({
   const offerToUndo = useUndo();
   const navigate = useNavigate();
   const [moving, setMoving] = useState<Item | null>(null);
+  /** The Inbox row whose *File…* window is open (issue 2039). */
+  const [filing, setFiling] = useState<Item | null>(null);
   /** The item being added to a second panel from its menu, if any. */
   const [adding, setAdding] = useState<Item | null>(null);
   /** The Item whose "Send to Claude…" window is open (issue 1159). */
@@ -1505,13 +1509,24 @@ export function ItemList({
       // row moves it as an Inbox row does, off every Panel.
       {...(gathered && !heldBy
         ? {}
-        : {
-            onMoveTo: (from: HTMLElement | null) => {
-              openedFrom.current = from;
-              setFailure(null);
-              setMoving(item);
-            },
-          })}
+        : panelId === null && !heldBy
+          ? {
+              // An Inbox row has one way to file: *File…*, which holds Move to…, Add as child of… and Combine with…
+              // for it, and which M, the chip and the swipe open as well (issue 2039).
+              asksToFile: true,
+              onMoveTo: (from: HTMLElement | null) => {
+                openedFrom.current = from;
+                setFailure(null);
+                setFiling(item);
+              },
+            }
+          : {
+              onMoveTo: (from: HTMLElement | null) => {
+                openedFrom.current = from;
+                setFailure(null);
+                setMoving(item);
+              },
+            })}
       onOpen={() => openItem(item.id)}
       openRun={runsByItem.get(item.id)}
       conversation={conversationOf(data?.conversations, item.id)}
@@ -1566,11 +1581,16 @@ export function ItemList({
             onAcceptRouting: acceptRoutingFor(item),
             onAcceptSelection: acceptSelection,
           })}
-      onAddAsChildOf={(from: HTMLElement | null) => {
-        addingAsChild.ask([item], from);
-      }}
-      // *Combine with…* from a row's menu: this row, and the Items the window asks to combine it with (issue 1826).
-      onCombine={(from: HTMLElement | null) => addingAsChild.combine([item.id], from)}
+      // Not on an Inbox row, whose *File…* offers both (issue 2039).
+      {...(panelId === null && !gathered && !heldBy
+        ? {}
+        : {
+            onAddAsChildOf: (from: HTMLElement | null) => {
+              addingAsChild.ask([item], from);
+            },
+            // *Combine with…* from a row's menu: this row, and the Items the window asks to combine it with (issue 1826).
+            onCombine: (from: HTMLElement | null) => addingAsChild.combine([item.id], from),
+          })}
       // *Split…* from a row's menu: the Item as blocks to take apart (issue 1828).
       onSplit={(from: HTMLElement | null) => addingAsChild.split(item.id, from)}
       {...(heldBy && onTakeOut ? { takeOutOf: { name: itemLabel(heldBy), onTakeOut: () => onTakeOut(item) } } : {})}
@@ -2116,6 +2136,36 @@ export function ItemList({
                 setAsking(null);
               }}
               refusal={refusalFor(asking.item)}
+            />
+          </Suspense>
+        </WhateverTheQuestionDoes>
+      )}
+
+      {filing && (
+        <WhateverTheQuestionDoes onFailure={() => setFiling(null)}>
+          <Suspense fallback={null}>
+            <FilingWindow
+              workspaceId={workspaceId}
+              item={filing}
+              onClose={() => setFiling(null)}
+              returnFocusTo={openedFrom.current}
+              onPanel={(target, category) => {
+                move(filing, target, 0);
+                if (category) {
+                  // A refusal is said above the rows, which leaves the move's Undo in the bar; Undo leaves the category as it is.
+                  const itemId = filing.id;
+                  const refused = (why: string) => setFailure({ itemId, why: `It did not become ${category}. ${why}` });
+                  send({
+                    name: 'set_item_category',
+                    payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: filing.id, category },
+                  }).then(
+                    (answer) => {
+                      if ((answer as { applied?: boolean } | undefined)?.applied === false) refused('It was changed elsewhere first.');
+                    },
+                    (failure: unknown) => refused(whyNotDone(failure)),
+                  );
+                }
+              }}
             />
           </Suspense>
         </WhateverTheQuestionDoes>

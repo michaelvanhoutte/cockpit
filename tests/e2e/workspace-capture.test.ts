@@ -156,7 +156,7 @@ test.describe('Capture', () => {
       // Waited for, so the move has landed before the Inbox is left: a row that
       // belongs here no longer offers to be moved here.
       await press(itemRow(page, note).getByRole('button', { name: 'Item actions' }), isMobile);
-      await expect(page.getByRole('menuitem', { name: 'Move to…' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'File…' })).toBeVisible();
       await expect(page.getByRole('menuitem', { name: 'Move to this workspace' })).toHaveCount(0);
       await page.keyboard.press('Escape');
 

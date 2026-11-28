@@ -334,7 +334,7 @@ describe('Triage', () => {
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
 
       const menu = await screen.findByRole('menu');
-      for (const [entry, key] of [['Open', 'O'], ['Move to…', 'M'], ['Dismiss', 'X']] as const) {
+      for (const [entry, key] of [['Open', 'O'], ['File…', 'M'], ['Dismiss', 'X']] as const) {
         expect(within(menu).getByRole('menuitem', { name: entry })).toHaveAttribute('data-key', key);
       }
       await user.click(within(menu).getByRole('menuitem', { name: /Status/ }));
@@ -468,7 +468,7 @@ describe('Selection', () => {
       });
 
       await waitFor(() => expect(moves()).toHaveLength(2));
-      expect(screen.queryByText('No Panel was proposed. M moves it.')).toBeNull();
+      expect(screen.queryByText('No Panel was proposed. M files it.')).toBeNull();
       expect(await screen.findByRole('status')).toHaveTextContent('2 items moved to their proposed Panels, 1 had no proposal');
     });
 
