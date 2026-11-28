@@ -3183,32 +3183,47 @@ const PANEL_SHOW_CATEGORIES: Change = {
 const COMBINED = 'Combined: ';
 
 /**
- * `0132-combined-titles-renamed`'s rows, as common table expressions: `named`
- * is every Item titled "Combined: …", `made` the Merge and Combine changes in
- * the log, read only where `named` holds one, and `renamed` each Item whose
- * title is still exactly the one its making change wrote, with the title it
- * gets: what followed the prefix, less the " +N" that change counted on.
+ * `0132-combined-titles-renamed`'s rows, as common table expressions after
+ * `WITH RECURSIVE`: `named` is every Item titled "Combined: …", `made` the
+ * Merge and Combine changes in the log, read only where `named` holds one,
+ * `stripped` each Item whose title is still exactly the one its making change
+ * wrote, with what followed the prefix, less the " +N" that change counted on.
+ * `chain` follows a title that is still "Combined: …" once stripped, because
+ * its first Item was itself a Merge or Combine, down to that Item's own, only
+ * while that Item's title is still exactly what the outer change read; and
+ * `renamed` is where each chain ends.
  */
 const COMBINED_TITLES = (() => {
   const rest = `substr(named.title, ${COMBINED.length + 1})`;
   const count = `' +' || (made.parts - 1)`;
-  return `named AS MATERIALIZED (
+  return `WITH RECURSIVE named AS MATERIALIZED (
     SELECT tenant_id, id, title FROM items WHERE substr(title, 1, ${COMBINED.length}) = '${COMBINED}'
   ),
   made AS MATERIALIZED (
     SELECT tenant_id,
            json_extract(payload, CASE name WHEN 'merge_items' THEN '$.itemId' ELSE '$.parentId' END) AS item_id,
+           json_extract(payload, CASE name WHEN 'merge_items' THEN '$.originalIds[0]' ELSE '$.childIds[0]' END) AS first_id,
            json_extract(payload, '$.title') AS title,
            json_array_length(payload, CASE name WHEN 'merge_items' THEN '$.originalIds' ELSE '$.childIds' END) AS parts
       FROM commands
      WHERE EXISTS (SELECT 1 FROM named) AND name IN ('merge_items', 'combine_under_new_parent')
   ),
-  renamed AS MATERIALIZED (
-    SELECT DISTINCT named.tenant_id, named.id,
+  stripped AS MATERIALIZED (
+    SELECT DISTINCT named.tenant_id, named.id, named.title AS was, made.first_id,
            CASE WHEN made.parts > 1 AND length(${rest}) > length(${count}) AND substr(${rest}, -length(${count})) = ${count}
                 THEN rtrim(substr(${rest}, 1, length(${rest}) - length(${count})))
                 ELSE ${rest} END AS title
       FROM named JOIN made ON made.tenant_id = named.tenant_id AND made.item_id = named.id AND made.title = named.title
+  ),
+  chain (tenant_id, id, title, first_id) AS (
+    SELECT tenant_id, id, title, first_id FROM stripped
+    UNION
+    SELECT chain.tenant_id, chain.id, part.title, part.first_id
+      FROM chain JOIN stripped AS part ON part.tenant_id = chain.tenant_id AND part.id = chain.first_id AND part.was = chain.title
+  ),
+  renamed AS MATERIALIZED (
+    SELECT DISTINCT tenant_id, id, title FROM chain
+     WHERE NOT EXISTS (SELECT 1 FROM stripped AS part WHERE part.tenant_id = chain.tenant_id AND part.id = chain.first_id AND part.was = chain.title)
   )`;
 })();
 
@@ -3240,7 +3255,8 @@ const COMBINED_TITLES = (() => {
  *   ran commit in one transaction (store.ts), so an account is wholly renamed
  *   or not at all, and another account's failure leaves this one alone.
  * - **Runs twice:** once recorded it never runs again, and sent again a
- *   renamed title no longer starts "Combined: ", so it changes nothing.
+ *   renamed title is no longer the one its making change wrote, so it changes
+ *   nothing.
  * - **Rows that already break the rule:** a title edited after the merge, one
  *   you typed starting "Combined: ", and an Item whose making change is not in
  *   the log are left as they are and counted, never guessed at. `reports`
@@ -3264,22 +3280,25 @@ const COMBINED_TITLES = (() => {
  *   backfill.
  * - **A backup restored from before it:** the restore replays the recorded
  *   changes, so this one applies the next time the account is opened.
- * - **Not covered:** a merge of an Item already titled "Combined: …" wrote
- *   the prefix twice; only the outer one is taken off, so the title still
- *   reads "Combined: …".
+ * - **A Merge or Combine of an Item it had already titled "Combined: …"**
+ *   wrote the prefix twice: the inner one is taken off too, to that Item's own
+ *   new title, only while that Item still reads what the outer change read;
+ *   otherwise the title keeps the inner "Combined: …", never guessed at.
+ * - **Not covered:** an old title cut with "…" inside its " +N" keeps that
+ *   tail, such as "X +…".
  */
 const COMBINED_TITLES_RENAMED: Change = {
   name: '0132-combined-titles-renamed',
   reports: {
     message: 'renamed the Items a Merge or Combine titled "Combined: …" to the title that followed it, and left the ones whose title is not what that change wrote',
     counts: {
-      renamed: { sql: `WITH ${COMBINED_TITLES} SELECT count(*) AS n FROM renamed` },
-      leftAsTheyAre: { sql: `WITH ${COMBINED_TITLES} SELECT count(*) AS n FROM named WHERE named.id NOT IN (SELECT id FROM renamed)` },
+      renamed: { sql: `${COMBINED_TITLES} SELECT count(*) AS n FROM renamed` },
+      leftAsTheyAre: { sql: `${COMBINED_TITLES} SELECT count(*) AS n FROM named WHERE named.id NOT IN (SELECT id FROM renamed)` },
     },
   },
   statements: [
     {
-      sql: `WITH ${COMBINED_TITLES}
+      sql: `${COMBINED_TITLES}
             UPDATE items SET title = renamed.title FROM renamed WHERE renamed.tenant_id = items.tenant_id AND renamed.id = items.id`,
     },
   ],

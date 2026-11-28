@@ -64,8 +64,13 @@ describe('Triage', () => {
       { situation: 'a title you typed starting "Combined:"', sent: 'Combined: Storm notes', made: 'merge' as const, expected: 'Combined: Storm notes' },
       { situation: 'a count that is not the number of Items', sent: 'Combined: Storm scene +2', made: 'merge' as const, expected: 'Combined: Storm scene +2' },
       { situation: "this release's own title", sent: 'Storm scene', made: 'merge' as const, expected: 'Storm scene' },
+      { situation: 'a first Item retitled since the tab read it', sent: 'Combined: storm thing +1', made: 'merge' as const, expected: 'Storm scene' },
     ])('$situation', ({ sent, made, expected }) => {
       expect(titleFromAnyTab(sent, [note('Storm scene'), note('Ferry')], made)).toBe(expected);
+    });
+
+    it('keeps the first Item\'s own title where that is itself "Combined: X +1", as this release sends it', () => {
+      expect(titleFromAnyTab('Combined: Storm scene +1', [note('Combined: Storm scene +1'), note('Ferry')], 'merge')).toBe('Combined: Storm scene +1');
     });
 
     it('recognises the title the older tab cut with an ellipsis, and gives a new parent its own cut', () => {

@@ -65,6 +65,7 @@ async function aMerge(title: string, parts = 2, userId: string = USER_ID): Promi
   for (let nth = 0; nth < parts; nth += 1) originalIds.push(await aNote(`Part ${nth + 1}`, userId));
   const itemId = nextId();
   await send('merge_items', { itemId, originalIds, title, description: 'Part 1\n\nPart 2' }, userId);
+  await titledAsTheReleaseBefore(itemId, title, userId === USER_ID ? ACCOUNT_NAME : OTHER_ACCOUNT_NAME);
   return itemId;
 }
 
@@ -73,7 +74,16 @@ async function aNewParent(title: string): Promise<string> {
   const childIds = [await aNote('Book the ferry'), await aNote('Pack the tent')];
   const parentId = nextId();
   await send('combine_under_new_parent', { parentId, title, description: null, childIds, panelId: null, dashboardId: null });
+  await titledAsTheReleaseBefore(parentId, title);
   return parentId;
+}
+
+/**
+ * The title the release before stored as sent. This release gives a "Combined: X +N" sent by such a tab its own title
+ * instead (`titleFromAnyTab`), so the Item is put back as the release before left it.
+ */
+async function titledAsTheReleaseBefore(itemId: string, title: string, name: string = ACCOUNT_NAME): Promise<void> {
+  await inStoreAsItIs(name, (sql) => sql.exec('UPDATE items SET title = ? WHERE id = ?', title, itemId));
 }
 
 /** The account put back to before the change, with whatever else `more` does to its store. */
@@ -181,6 +191,31 @@ describe('Triage', () => {
         },
         expected: 'Call the plumber',
       },
+      {
+        situation: 'a Merge whose first Item a Merge had titled "Combined: …", taken back to that Item’s own words',
+        make: async () => {
+          const inner = await aMerge('Combined: Fix the boiler +1');
+          const itemId = nextId();
+          const title = 'Combined: Combined: Fix the boiler +1 +1';
+          await send('merge_items', { itemId, originalIds: [inner, await aNote('Call the plumber')], title, description: 'D' });
+          await titledAsTheReleaseBefore(itemId, title);
+          return itemId;
+        },
+        expected: 'Fix the boiler',
+      },
+      {
+        situation: 'a Merge whose first Item a Merge had titled "Combined: …" and you have retitled since, keeping the inner prefix',
+        make: async () => {
+          const inner = await aMerge('Combined: Fix the boiler +1');
+          const itemId = nextId();
+          const title = 'Combined: Combined: Fix the boiler +1 +1';
+          await send('merge_items', { itemId, originalIds: [inner, await aNote('Call the plumber')], title, description: 'D' });
+          await titledAsTheReleaseBefore(itemId, title);
+          await send('set_title', { itemId: inner, title: 'Boiler' });
+          return itemId;
+        },
+        expected: 'Combined: Fix the boiler +1',
+      },
     ])('$situation', async ({ make, expected }) => {
       const itemId = await make();
       await asTheReleaseFindsIt();
@@ -198,6 +233,7 @@ describe('Triage', () => {
       const originalIds = [await aNote('Book the car in for its service', USER_ID, [panelId]), await aNote('Ask about the tyres')];
       const itemId = nextId();
       await send('merge_items', { itemId, originalIds, title: 'Combined: Book the car in for its service +1', description: 'Service and tyres' });
+      await titledAsTheReleaseBefore(itemId, 'Combined: Book the car in for its service +1');
       const before = await everythingButTheTitle(itemId);
       const corrections = () => inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('SELECT * FROM text_corrections').toArray());
       const correctionsBefore = await corrections();
