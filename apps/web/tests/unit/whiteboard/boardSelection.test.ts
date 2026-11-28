@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NOTHING_PICKED, type Selection } from '../../../src/selection';
-import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesInside, segmentTouches, stillDrawn } from '../../../src/whiteboard/boardSelection';
+import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesInside, segmentTouches, stillDrawn, withLines } from '../../../src/whiteboard/boardSelection';
 
 /**
  * F1: what is selected on an opened whiteboard is the Dashboard's pick ("Whiteboard:
@@ -102,6 +102,13 @@ describe('Whiteboard', () => {
 
       expect([[...both.links], [...both.lines]]).toEqual([['a1'], ['f1']]);
       expect([[...without.links], [...without.lines]]).toEqual([[], ['f1']]);
+    });
+
+    it('adds a rectangle’s lines to the ones already selected, for a rectangle drawn with a modifier held', () => {
+      const held = afterClickingALine(NO_LINES, { kind: 'link', id: 'a1' }, false);
+      const both = withLines(held, { links: new Set(['a2']), lines: new Set(['f1']) });
+
+      expect([[...both.links], [...both.lines]]).toEqual([['a1', 'a2'], ['f1']]);
     });
 
     it('lets go of a line removed meanwhile, and keeps the object when none went', () => {

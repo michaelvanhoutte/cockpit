@@ -115,3 +115,8 @@ export function linesInside(box: Box, segments: readonly (LineRef & { a: Point; 
   for (const segment of segments) if (segmentTouches(segment.a, segment.b, box)) (segment.kind === 'link' ? links : lines).add(segment.id);
   return { links, lines };
 }
+
+/** The lines of both: what a rectangle drawn with a modifier held adds to the lines already selected. */
+export function withLines(was: LinesSelected, added: LinesSelected): LinesSelected {
+  return { links: new Set([...was.links, ...added.links]), lines: new Set([...was.lines, ...added.lines]) };
+}

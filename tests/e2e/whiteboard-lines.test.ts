@@ -103,6 +103,16 @@ test.describe('Whiteboard', () => {
       await expect(arrow(page, ferryToStorm)).not.toHaveClass(/selected/);
       expect(await isSelected(page, ferry)).toBe(false);
 
+      // A plain click on the one card selected lets a selected arrow go, though the card's own selection does not change.
+      await card(page, harbour).click();
+      await ctrlClick(page, await arrowAt());
+      await expect(arrow(page, ferryToStorm)).toHaveClass(/selected/);
+      await page.waitForTimeout(400); // past a double-click's window, which would open the Item
+      await card(page, harbour).click();
+      await expect(arrow(page, ferryToStorm)).not.toHaveClass(/selected/);
+      expect(await isSelected(page, harbour)).toBe(true);
+      await page.mouse.click(first.x - 30, first.y - 30);
+
       // Escape lets a selected line go.
       await page.mouse.click((await arrowAt()).x, (await arrowAt()).y);
       await expect(arrow(page, ferryToStorm)).toHaveClass(/selected/);
@@ -120,8 +130,12 @@ test.describe('Whiteboard', () => {
       expect(Math.abs(menuBox.x - at.x)).toBeLessThan(40);
       expect(Math.abs(menuBox.y - at.y)).toBeLessThan(40);
       await expect(arrow(page, ferryToStorm)).toHaveClass(/selected/);
+      // Escape closes the menu and leaves the arrow selected; the next one lets it go.
       await page.keyboard.press('Escape');
       await noMenu();
+      await expect(arrow(page, ferryToStorm)).toHaveClass(/selected/);
+      await page.keyboard.press('Escape');
+      await expect(arrow(page, ferryToStorm)).not.toHaveClass(/selected/);
 
       // A right-click on a free line opens the line's menu.
       const on = await lineAt();
