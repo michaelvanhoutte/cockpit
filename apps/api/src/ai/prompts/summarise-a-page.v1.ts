@@ -24,7 +24,7 @@ The person's note, where given, is only a hint for which language to write in: n
  * and is written into the description only.
  *
  * Sonnet 5.5 at low effort, the clean-up's own measured choice
- * (`clean-up-a-note.v21`).
+ * (`clean-up-a-note.v22`).
  */
 export function buildSummariseAPage(link: string, wordsBeside = ''): {
   version: 'v1';

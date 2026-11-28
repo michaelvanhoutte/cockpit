@@ -22,6 +22,7 @@ import {
   workspaceOf,
   itemsDrawnIn,
   untilTheChangeIsRecorded,
+  untilTheNoteHasBeenSuggested,
   aPanel,
   moveOnto,
   panelsHolding,
@@ -227,6 +228,7 @@ describe('Capture', () => {
 
       await captureANote({ itemId, workspaceDecided: false });
       await untilTheChangeIsRecorded(itemId);
+      await untilTheNoteHasBeenSuggested(itemId);
 
       expect(await panelsHolding(itemId)).toEqual([]);
       expect(await workspaceOf(itemId)).toMatchObject({ workspaceId: PERSONAL, decided: true });

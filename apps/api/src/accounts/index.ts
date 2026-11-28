@@ -31,7 +31,7 @@ import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
-import type { ClaudeProposalContext, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { ClaudeProposalContext, FilingContext, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
@@ -206,6 +206,14 @@ export interface Account {
     workspaceId: string,
     excludeItemId: string,
   ): Promise<{ history: DecisionHistoryEntry[]; recentlyCaptured: string[] }>;
+  /**
+   * What a suggestion call reads beside a waiting note: the Panels it may be
+   * filed on with their category headings, the last 50 settled Panel filings
+   * and the open Items nearest it in meaning ("Inbox filing suggestions: a
+   * waiting note only ever gets one Panel proposed", issue 2037). Read by the
+   * enrichment job and by nothing else.
+   */
+  filingContext(noteId: string, workspaceId: string, model: string): Promise<FilingContext>;
   /**
    * The distinct time zones of the account's latest captures, most recent
    * first, and none where none carried one ("Read a due date you say when you
@@ -540,6 +548,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     panelsThatTakeItems: async (workspaceId) =>
       unwrap(await store.panelsThatTakeItems(accountName, workspaceId)),
     placeTree: async (workspaceId) => unwrap(await store.placeTree(accountName, workspaceId)),
+    filingContext: async (noteId, workspaceId, model) => unwrap(await store.filingContext(accountName, noteId, workspaceId, model)),
     routingContext: async (workspaceId, excludeItemId) =>
       unwrap(await store.routingContext(accountName, workspaceId, excludeItemId)),
     textLearningContext: async () => unwrap(await store.textLearningContext(accountName)),

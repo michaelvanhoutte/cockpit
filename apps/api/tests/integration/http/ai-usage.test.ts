@@ -246,7 +246,7 @@ describe('AI usage', () => {
 
       expect(record).toMatchObject({
         operation: 'clean-up-a-note',
-        prompt_version: 'clean-up-a-note.v21',
+        prompt_version: 'clean-up-a-note.v22',
         triggered_by: 'captured-in-app',
         account_name: ACCOUNT_NAME,
         user_id: USER_ID,
@@ -294,8 +294,8 @@ describe('AI usage', () => {
       expect(found.map((record) => record.item_id).sort()).toEqual([...waiting].sort());
       for (const record of found) {
         expect(record).toMatchObject({
-          operation: 'choose-a-panel',
-          prompt_version: 'choose-a-panel.v3',
+          operation: 'suggest-a-filing',
+          prompt_version: 'suggest-a-filing.v1',
           triggered_by: 'panel-settled',
           user_id: USER_ID,
           model: 'claude-haiku-4-5',

@@ -240,6 +240,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_CATEGORY,
     ONE_FLOW_PER_ITEM,
     PANEL_SHOW_CATEGORIES,
+    ITEM_FILING_SUGGESTIONS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3176,6 +3177,27 @@ const PANEL_NEW_SECTIONS_AT: Change = {
 const PANEL_SHOW_CATEGORIES: Change = {
   name: '0131-panel-show-categories',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `show_categories` integer' }],
+};
+
+/**
+ * The ranked filing suggestions a waiting note carries ("Inbox filing
+ * suggestions: a waiting note only ever gets one Panel proposed", issue 2037):
+ * `items.filing_suggestions`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as having no suggestions, which is what each had. The
+ *   `proposed_panel_*` columns stay as they are and stay written.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so the list is not drawn there, and is kept for when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_FILING_SUGGESTIONS: Change = {
+  name: '0132-item-filing-suggestions',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `filing_suggestions` text' }],
 };
 
 /** What a Gmail connection made in the core says until it is reconnected (`0066-gmail-connections-reconnect`). */

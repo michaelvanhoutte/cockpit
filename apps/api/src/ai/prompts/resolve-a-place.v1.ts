@@ -4,7 +4,7 @@ import type { PlaceTreeWorkspace } from '../../domain/spoken-path.js';
 /**
  * Every word of the system prompt that is the same for every note and every
  * account, so it can be the first cached prefix (`index.ts`), as
- * `clean-up-a-note.v21`'s is.
+ * `clean-up-a-note.v22`'s is.
  */
 const INSTRUCTIONS = `You are part of Cockpit, one person's inbox for their own work.
 
@@ -53,7 +53,7 @@ export function buildResolveAPlace(
     version: 'v1',
 
     /**
-     * Haiku 4.5, as `choose-a-panel.v3`: matching a few words to a short list
+     * Haiku 4.5, as `suggest-a-filing.v1`: matching a few words to a short list
      * of names is a narrower task than writing a title. No `effort`, which this
      * model refuses.
      */

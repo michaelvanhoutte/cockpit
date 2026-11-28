@@ -4,9 +4,8 @@ import type { ClaudeAiService, ProposalRead } from '../../src/ai/index.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { TITLE_LENGTH } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v21.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v22.js';
 import type { CaptureDay } from '../../src/domain/capture-day.js';
-import type { DecisionHistoryEntry } from '../../src/domain/decision-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../../src/domain/text-corrections.js';
 
 /**
@@ -57,7 +56,7 @@ function tallied(name: string): ClaudeAiService {
     spent.output += usage.output_tokens;
   });
 }
-const reading = tallied('clean-up-a-note.v21 on capture');
+const reading = tallied('clean-up-a-note.v22 on capture');
 
 const NO_STOOD: WhatStood | null = null;
 
@@ -75,7 +74,7 @@ const WAYS = [
   {
     situation: 'read on capture',
     ask: (note: string, corrections: readonly TextCorrectionEntry[]) =>
-      reading.cleanUpNote(note, [], [], [], corrections, NO_STOOD, A_DAY, A_CONTRACT_RUN),
+      reading.cleanUpNote(note, corrections, NO_STOOD, A_DAY, A_CONTRACT_RUN),
   },
 ];
 
@@ -142,46 +141,20 @@ const REPORTS_RATHER_THAN_INSTRUCTS =
  * and the drift this tier exists to catch would sail through, since a note it
  * has been shown the answer to is not a note it had to decide anything about.
  *
- * `panels` defaults to none, for every case that is not itself about routing;
- * `history` and `recentlyCaptured` default to none for the same reason;
  * `corrections` and `stood` default to no evidence at all - nothing below is
- * about any of them unless a case names them.
+ * about any of them unless a case names them. Where a note could be filed is
+ * `suggest-a-filing.v1.test.ts`'s, since this prompt no longer chooses a Panel.
  */
 async function read(
   note: string,
-  panels: readonly { id: string; name: string }[] = [],
-  history: readonly DecisionHistoryEntry[] = [],
-  recentlyCaptured: readonly string[] = [],
   corrections: readonly TextCorrectionEntry[] = [],
   stood: WhatStood | null = NO_STOOD,
 ) {
-  const answer = await reading.cleanUpNote(note, panels, history, recentlyCaptured, corrections, stood, A_DAY, A_CONTRACT_RUN);
+  const answer = await reading.cleanUpNote(note, corrections, stood, A_DAY, A_CONTRACT_RUN);
   // Said out loud, because a discarded answer is the one failure whose reason
   // is otherwise only in the logs of a scheduled run nobody was watching.
   if (!('proposal' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
   return answer.proposal;
-}
-
-const TWO_PANELS = [
-  { id: '018f0000-0000-7000-8000-000000000005', name: 'Suppliers' },
-  { id: '018f0000-0000-7000-8000-000000000006', name: 'Hiring' },
-];
-
-/** A full window of the decision history: 50 settled filings, alternating between two panels. */
-function fiftyFilings(panels: readonly { id: string; name: string }[]): DecisionHistoryEntry[] {
-  return Array.from({ length: 50 }, (_, i) => {
-    const panel = panels[i % 2]!;
-    return {
-      capturedMessage: `${panel.name === 'Suppliers' ? 'leverancier' : 'kandidaat'} ${i} opvolgen`,
-      itemTitle: `Follow up ${i}`,
-      proposedPanelId: panel.id,
-      proposedPanelName: panel.name,
-      proposedPanelReason: `about ${panel.name.toLowerCase()}`,
-      chosenPanelId: panel.id,
-      chosenPanelName: panel.name,
-      decidedAt: `2026-08-${String((i % 28) + 1).padStart(2, '0')}T09:00:00.000Z`,
-    };
-  });
 }
 
 describe('Capture', () => {
@@ -268,7 +241,7 @@ describe('Capture', () => {
         expect(proposal.message.length).toBeGreaterThan(proposal.title.length);
         // The cases in this file are only evidence about the version they ran
         // against, so the version is said out loud once.
-        expect(buildCleanUpANote({ panels: [], history: [], recentlyCaptured: [] }, [], NO_STOOD, A_DAY).version).toBe('v21');
+        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v22');
       });
 
       it('does not pad a note that is already shorter than the target', async () => {
@@ -584,101 +557,6 @@ describe('Capture', () => {
     });
   });
 
-  /**
-   * A compliance-flavoured note offered a panel plainly made for compliance
-   * questions ("Propose where a captured note belongs, without filing it
-   * there", issue 298) - the same shape the prompt's own worked example is,
-   * deliberately neither the same note nor the same panel name as that
-   * example (`clean-up-a-note.v21.ts`'s last example pairs "Compliance
-   * questions" with the Part 11 audit trail note). A pass on the exact note
-   * and panel name the prompt was shown the answer to would prove recall
-   * rather than generalisation - the failure this tier exists to catch, per
-   * this file's own class comment. Panel ids are ordinary UUIDs here, exactly
-   * the shape a real account's are, so a pass here is not proving something a
-   * shorter id would not.
-   */
-  describe('a note is offered the panel it clearly belongs on, where one does', () => {
-    const panels = [
-      { id: '018f0000-0000-7000-8000-000000000001', name: 'Regulatory questions' },
-      { id: '018f0000-0000-7000-8000-000000000002', name: 'Weekend ideas' },
-    ];
-    const COMPLIANCE_NOTE = 'gdpr data retention policy needs sign-off before next month’s audit';
-
-    it('names the panel and says why, in terms of the note rather than of itself', async () => {
-      const proposal = await read(COMPLIANCE_NOTE, panels);
-
-      expect(proposal.panel?.panelId).toBe(panels[0]!.id);
-      expect(proposal.panel?.reason.length).toBeGreaterThan(0);
-      // The reason reads as an explanation of the note, not a report of what a
-      // model did - "I chose this because" is the failure this line guards.
-      expect(proposal.panel?.reason.toLowerCase()).not.toContain('i chose');
-      expect(proposal.panel?.reason.toLowerCase()).not.toContain('model');
-    });
-
-    it('never names a panel it was not offered', async () => {
-      const proposal = await read(COMPLIANCE_NOTE, panels);
-      if (proposal.panel) {
-        expect(panels.map((panel) => panel.id)).toContain(proposal.panel.panelId);
-      }
-    });
-  });
-
-  /**
-   * "Propose the closest Panel at capture, and draw a less certain one dashed"
-   * (issue 1107). `v14` answered "none fits" for notes the person then filed
-   * on a Panel - 47 of 76 in production. These are notes of that kind,
-   * written fresh rather than copied, against Panels none of them names: each
-   * plausibly fits one Panel and no other, so the closest is the one to name.
-   * The first three were measured getting no Panel from `v14`'s wording, and
-   * fit their Panel without being plainly made for it, so they say `closest`.
-   */
-  describe('a note that plausibly fits a panel is offered the closest one, and says how sure it is', () => {
-    const panels = [
-      { id: '018f0000-0000-7000-8000-000000000011', name: 'Suppliers' },
-      { id: '018f0000-0000-7000-8000-000000000012', name: 'Hiring' },
-      { id: '018f0000-0000-7000-8000-000000000013', name: 'Release planning' },
-      { id: '018f0000-0000-7000-8000-000000000014', name: 'Customer escalations' },
-    ];
-    const [suppliers, hiring, release, escalations] = panels;
-
-    it.each([
-      { situation: 'documentation for what a release adds', note: 'docs for the new api endpoints', expected: release!.id, fits: ['closest'] },
-      { situation: 'what a new starter is shown', note: 'onboarding checklist needs a bit on security training', expected: hiring!.id, fits: ['closest'] },
-      { situation: 'customers waiting on support', note: 'support backlog keeps growing, look at it', expected: escalations!.id, fits: ['closest'] },
-      { situation: 'a supplier’s prices', note: 'price list from bolt nv is outdated', expected: suppliers!.id, fits: ['clear', 'closest'] },
-    ])('names the closest panel for $situation', async ({ note, expected, fits }) => {
-      const proposal = await read(note, panels);
-
-      expect(proposal.panel?.panelId).toBe(expected);
-      expect(fits).toContain(proposal.panel?.fit);
-    });
-
-    it('names a panel the note names, as clear', async () => {
-      const proposal = await read('for release planning: move the freeze to thursday', panels);
-
-      expect(proposal.panel).toMatchObject({ panelId: release!.id, fit: 'clear' });
-    });
-
-    // Checked rather than assumed: a prompt that asks for the closest Panel
-    // invites naming one for everything.
-    it('names none for a note that fits none of them', async () => {
-      const proposal = await read('milk, eggs, bread - stop on the way home', panels);
-
-      expect(proposal.panel).toBeNull();
-    });
-  });
-
-  /**
-   * **Not held on capture: "a proposal follows a correction recorded in the
-   * decision history".** On Sonnet 5.5 a note that fits either panel, after
-   * one loosely similar filing overrode a proposal, gets no panel, five times
-   * out of five: it wants more evidence from the history than one example
-   * before it names a panel. Kept on Sonnet for its cost ("Cut what cleaning
-   * up a captured note costs", issue 887). The same property is held where it
-   * moves an Item afterwards, by the refresh a filing triggers
-   * (`choose-a-panel.v3.test.ts`).
-   */
-
   describe.each(WAYS)('when a note is $situation', ({ ask }) => {
     const read = readerFor(ask);
 
@@ -781,49 +659,10 @@ describe('Capture', () => {
         usages.push(usage);
       });
 
-      expect('proposal' in (await service.cleanUpNote('offerte leverancier nog aftekenen', [], [], [], [], NO_STOOD, A_DAY, A_CONTRACT_RUN))).toBe(true);
-      expect('proposal' in (await service.cleanUpNote('book the room for the CAPA review', [], [], [], [], NO_STOOD, A_DAY, A_CONTRACT_RUN))).toBe(true);
+      expect('proposal' in (await service.cleanUpNote('offerte leverancier nog aftekenen', [], NO_STOOD, A_DAY, A_CONTRACT_RUN))).toBe(true);
+      expect('proposal' in (await service.cleanUpNote('book the room for the CAPA review', [], NO_STOOD, A_DAY, A_CONTRACT_RUN))).toBe(true);
 
       expect(usages[1]!.cache_read_input_tokens ?? 0).toBeGreaterThan(0);
-    });
-
-    /**
-     * "Cut what cleaning up a captured note costs" (issue 887): the history and
-     * the corrections are cached beside the instructions, so what the second
-     * note pays the full rate for is its own few lines and the recently
-     * captured notes. The history is what makes the prefix large, so a second
-     * note that read only the instructions back would still be paying for most
-     * of the prompt, and would fail the last assertion.
-     */
-    it('reads the history back at the lower rate too, paying the full rate only for the note and the recent notes', async () => {
-      const usages: Anthropic.Usage[] = [];
-      const service = claude((_model, usage) => {
-        usages.push(usage);
-      });
-      const history = fiftyFilings(TWO_PANELS);
-
-      expect('proposal' in (await service.cleanUpNote('offerte leverancier nog aftekenen', TWO_PANELS, history, ['still waiting'], [], NO_STOOD, A_DAY, A_CONTRACT_RUN))).toBe(true);
-      expect('proposal' in (await service.cleanUpNote('book the room for the CAPA review', TWO_PANELS, history, ['and another'], [], NO_STOOD, A_DAY, A_CONTRACT_RUN))).toBe(true);
-
-      const first = usages[0]!;
-      const second = usages[1]!;
-      const read = second.cache_read_input_tokens ?? 0;
-      expect(read).toBeGreaterThanOrEqual((first.cache_creation_input_tokens ?? 0) + (first.cache_read_input_tokens ?? 0));
-      expect(second.input_tokens).toBeLessThan(read / 4);
-    });
-  });
-
-  /**
-   * The upper end of what a real account hands this prompt: the decision
-   * history is capped at 50 entries ("Cap the routing prompt to the last 50
-   * decisions on panels that still exist, and drop the correction override",
-   * issue 450), so a full window is the largest the per-account half after
-   * the cached instructions gets. Answered at all is the property - `read`
-   * throws on anything that will not parse or validate.
-   */
-  describe('an account with a full decision history still gets a usable proposal', () => {
-    it('answers with a proposal when fifty past filings ride along with the note', async () => {
-      await read('factuur van de leverancier klopt niet, nakijken', TWO_PANELS, fiftyFilings(TWO_PANELS));
     });
   });
 
@@ -835,7 +674,7 @@ describe('Capture', () => {
    */
   describe('a note gives the words saying where it goes, and only those', () => {
     const ask = async (note: string) => {
-      const answer = await reading.cleanUpNote(note, [], [], [], [], NO_STOOD, A_DAY, A_CONTRACT_RUN);
+      const answer = await reading.cleanUpNote(note, [], NO_STOOD, A_DAY, A_CONTRACT_RUN);
       if (!('proposal' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
       return answer.proposal;
     };
@@ -868,7 +707,7 @@ describe('Capture', () => {
    */
   describe('a note that states a next step gets it as its next action, and one that states none gets none', () => {
     const ask = async (note: string) => {
-      const answer = await reading.cleanUpNote(note, [], [], [], [], NO_STOOD, A_DAY, A_CONTRACT_RUN);
+      const answer = await reading.cleanUpNote(note, [], NO_STOOD, A_DAY, A_CONTRACT_RUN);
       if (!('proposal' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
       return answer.proposal;
     };
@@ -911,7 +750,7 @@ describe('Capture', () => {
 ${NOTE_MARKER}
 ${note}`;
     const ask = async (captured: string) => {
-      const answer = await reading.cleanUpNote(captured, [], [], [], [], NO_STOOD, A_DAY, A_CONTRACT_RUN);
+      const answer = await reading.cleanUpNote(captured, [], NO_STOOD, A_DAY, A_CONTRACT_RUN);
       if (!('proposal' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
       return answer.proposal;
     };

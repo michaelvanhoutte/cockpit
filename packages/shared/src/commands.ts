@@ -10,6 +10,7 @@ import {
   capturedFromSchema,
   captureTimeZoneSchema,
   dashboardNameSchema,
+  filingSuggestionsSchema,
   followUpDaysSchema,
   itemCategorySchema,
   itemDescriptionSchema,
@@ -1231,6 +1232,24 @@ export const proposeItemPanelSchema = commandEnvelopeSchema
 export type ProposeItemPanelCommand = z.infer<typeof proposeItemPanelSchema>;
 
 /**
+ * propose_filing_suggestions — the ranked ways a waiting note could be filed,
+ * worked out by the enrichment job and replacing the list the Item carried
+ * ("Inbox filing suggestions: a waiting note only ever gets one Panel
+ * proposed", issue 2037). An empty list is an answer too: nothing fits, and
+ * whatever was there is withdrawn. The store checks every entry as it lands
+ * and drops what could not be done (a Panel gone, taking no Items or set to
+ * Never propose; an Item not open, of another Workspace, the note itself or
+ * inside it; a merge into an Item from a source), and the top Panel entry that
+ * survives is also the Item's proposed Panel, so the chip drawn today keeps
+ * working.
+ */
+export const proposeFilingSuggestionsSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  suggestions: filingSuggestionsSchema,
+});
+export type ProposeFilingSuggestionsCommand = z.infer<typeof proposeFilingSuggestionsSchema>;
+
+/**
  * propose_item_for_claude - what Cockpit proposes doing with an Item, sent by
  * the enrichment job ("Propose what to do with each item before you look",
  * issue 1161), replacing whatever the Item carried. `madeFrom` is the Item's
@@ -1551,6 +1570,7 @@ export const commandSchemas = {
   propose_item_texts: proposeItemTextsSchema,
   read_pasted_link: readPastedLinkSchema,
   propose_item_panel: proposeItemPanelSchema,
+  propose_filing_suggestions: proposeFilingSuggestionsSchema,
   propose_item_fields: proposeItemFieldsSchema,
   propose_item_for_claude: proposeItemForClaudeSchema,
   connect_source_account: connectSourceAccountSchema,
@@ -1590,6 +1610,7 @@ export type SelfSentCommandName =
   | 'propose_item_texts'
   | 'read_pasted_link'
   | 'propose_item_panel'
+  | 'propose_filing_suggestions'
   | 'propose_item_fields'
   | 'propose_item_for_claude'
   // Claude's rewrite of a parent's story ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827).

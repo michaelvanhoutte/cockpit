@@ -1,7 +1,7 @@
 import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import { asRead, FOLLOW_UP_DAYS, panelKindSchema, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
-import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, Item, StoredPanelKind } from '@cockpit/shared';
+import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -171,6 +171,7 @@ import {
   applyProposedFields,
   type FieldsSet,
   applyProposedPanel,
+  applyFilingSuggestions,
   applyClaudeProposals,
   applyProposedTexts,
   applyPastedLinkRead,
@@ -673,6 +674,40 @@ function liveDestinationPanel(
 }
 
 /**
+ * The suggestions of a list that could be done now, in their order ("Inbox
+ * filing suggestions: a waiting note only ever gets one Panel proposed", issue
+ * 2037): a Panel that is live, takes Items and is not set to Never propose
+ * (`liveDestinationPanel`), an Item that is open and in the note's Workspace,
+ * that is neither the note nor inside it, and for a merge one that did not come
+ * from a source. **Checked freshly, here**, never against the list the prompt
+ * was built from, which is what catches a Panel deleted or an Item finished in
+ * the moment between asking and this write. A category stays only on a Panel
+ * that shows categories.
+ */
+function suggestionsThatCouldBeDone(
+  db: AccountDb,
+  tenantId: string,
+  note: Item,
+  suggestions: readonly FilingSuggestion[],
+): FilingSuggestion[] {
+  const kept: FilingSuggestion[] = [];
+  for (const suggestion of suggestions) {
+    if (suggestion.kind === 'panel') {
+      if (!liveDestinationPanel(db, tenantId, note.workspaceId, suggestion.panelId)) continue;
+      const panel = getPanel(db, tenantId, suggestion.panelId);
+      kept.push(panel && showsCategories(panel) ? suggestion : { ...suggestion, category: null });
+      continue;
+    }
+    const target = getItem(db, tenantId, suggestion.itemId);
+    if (!target || !couldStillBeActedOn(target) || target.workspaceId !== note.workspaceId || target.id === note.id) continue;
+    if (ancestorsAmong(db, tenantId, target.id, [note.id]).length > 0) continue;
+    if (suggestion.kind === 'merge' && itemFromASource([target])) continue;
+    kept.push(suggestion);
+  }
+  return kept;
+}
+
+/**
  * Logs this change against the account rather than against one workspace, so
  * the stream tells *every* workspace its snapshot is stale (events.ts derives
  * invalidations from this column, and useServerEvents reads the sentinel).
@@ -969,7 +1004,7 @@ function writeFiling(
   // so an Item that returns to the Inbox and is filed again cannot have its
   // original proposal misattributed to a decision it was never shown for.
   tx.update(items)
-    .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null })
+    .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null, filingSuggestions: null })
     .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
     .run();
 }
@@ -995,7 +1030,7 @@ function writeFilingWhereSaid(tx: InATransaction, tenantId: string, itemId: stri
   writePanelOrders(tx, tenantId, filed.panels);
   tx.insert(decisionHistory).values(filed.decision).onConflictDoNothing().run();
   tx.update(items)
-    .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null })
+    .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null, filingSuggestions: null })
     .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
     .run();
 }
@@ -2826,6 +2861,26 @@ export function runCommand<N extends CommandName>(
         const updated = applyProposedPanel(existing, cmd);
         db.transaction((tx) => {
           // Both source columns, as the capture above (`asStored`, domain/items.ts).
+          storeItem(tx, tenantId, updated);
+          tx.insert(commands).values(commandRow).run();
+        });
+      }
+      break;
+    }
+    case 'propose_filing_suggestions': {
+      const cmd = payload as CommandPayload<'propose_filing_suggestions'>;
+      const existing = getItem(db, tenantId, cmd.itemId);
+      // The same 404 `propose_item_panel` answers with: the job carries an id from minutes ago.
+      if (!existing) throw new ItemNotFoundError(cmd.itemId);
+      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+
+      // An Item already on a Panel has answered what these suggest, so nothing is written, discarded as a stale Panel proposal is.
+      if (isItemFiled(db, tenantId, cmd.itemId)) {
+        db.insert(commands).values(commandRow).run();
+        applied = false;
+      } else {
+        const updated = applyFilingSuggestions(existing, suggestionsThatCouldBeDone(db, tenantId, existing, cmd.suggestions));
+        db.transaction((tx) => {
           storeItem(tx, tenantId, updated);
           tx.insert(commands).values(commandRow).run();
         });

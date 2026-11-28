@@ -1,6 +1,6 @@
-import { asNextAction, itemDescriptionSchema, itemTitleSchema, nextActionSchema, panelFitSchema, prioritySchema, type PanelFit, type Priority } from '@cockpit/shared';
+import { asNextAction, itemDescriptionSchema, itemTitleSchema, nextActionSchema, prioritySchema, type Priority } from '@cockpit/shared';
 import { z } from 'zod';
-import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v21.js';
+import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v22.js';
 import type { PlaceNamed } from '../domain/spoken-path.js';
 
 /**
@@ -49,22 +49,6 @@ export interface ReadingCandidate {
   meaning: string;
 }
 
-/**
- * The Panel a note belongs on, in the model's own field names - matching
- * `ReadingCandidate` above ("Propose where a captured note belongs, without
- * filing it there", issue 298).
- */
-export interface RoutingCandidate {
-  panelId: string;
-  reason: string;
-  /**
-   * How sure the proposal is ("Propose the closest Panel at capture, and draw
-   * a less certain one dashed", issue 1107) - null where the call was not
-   * asked, which is stored as nothing and read as `clear`.
-   */
-  fit: PanelFit | null;
-}
-
 /** What comes back, once it is known to be usable. */
 export interface NoteTexts {
   /** The language the model named for itself before writing either text. */
@@ -73,8 +57,6 @@ export interface NoteTexts {
   message: string;
   /** The other ways the note could be read, where the model genuinely found any. */
   readings: ReadingCandidate[];
-  /** The Panel this note belongs on, or null where nothing was proposed. */
-  panel: RoutingCandidate | null;
   /** The priority the note stated, or null where it stated none ("Read a priority you say when you capture", issue 1076). */
   priority: Priority | null;
   /** The day the note named as due, `YYYY-MM-DD`, or null where it named none ("Read a due date you say when you capture, on your own calendar", issue 1077). */
@@ -130,17 +112,6 @@ const readingSchema = z.object({
 });
 
 /**
- * The shape a panel proposal's two fields have to be, before it is even
- * checked against the ids the call actually offered - `readPanelCandidate`
- * below is where that second check happens, because it needs the list of
- * offered ids and a shape schema alone cannot carry one.
- */
-const panelCandidateShape = z.object({
-  panelId: z.string(),
-  reason: z.string(),
-});
-
-/**
  * Either the proposal, or why there is not one.
  *
  * A reason rather than a bare null: every one of these means the Item silently
@@ -173,17 +144,8 @@ export type ProposalRead = { proposal: NoteTexts } | { discarded: string };
  * not among them, and the readings that do fit are unaffected ("A reading
  * survives the same trip its title does", issue 297).
  *
- * **The panel is read the same way, and checked against `offeredPanelIds` on
- * top of its shape** ("Propose where a captured note belongs, without filing
- * it there", issue 298, "Never trust a panel id back") - an id the schema's
- * own `enum` should already have made impossible is checked again here rather
- * than assumed, exactly as `command-service.ts` checks a third time, freshly,
- * at the moment it would write. Anything that does not survive all of it - an
- * empty id, an id not offered, a reason or a fit left empty - reads as no
- * proposal, which is a real answer this call gives out loud on every note that
- * fits no Panel at all.
  */
-export function readProposal(raw: unknown, offeredPanelIds: readonly string[]): ProposalRead {
+export function readProposal(raw: unknown): ProposalRead {
   if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
 
   let parsed: unknown;
@@ -207,12 +169,7 @@ export function readProposal(raw: unknown, offeredPanelIds: readonly string[]): 
     return usable.success ? [usable.data] : [];
   });
 
-  const panel =
-    typeof parsed === 'object' && parsed !== null
-      ? readPanelCandidate((parsed as Record<string, unknown>).panel, offeredPanelIds)
-      : null;
-
-  // Read on its own like the panel: a priority outside the three is no
+  // Read on its own: a priority outside the three is no
   // priority, never a reason to discard the texts beside it (issue 1076).
   const priority =
     typeof parsed === 'object' && parsed !== null
@@ -242,7 +199,7 @@ export function readProposal(raw: unknown, offeredPanelIds: readonly string[]): 
       ? asNextAction(nextActionSchema.safeParse((parsed as Record<string, unknown>).nextAction).data)
       : null;
 
-  return { proposal: { ...read.data, readings, panel, priority, dueDate, place, nextAction } };
+  return { proposal: { ...read.data, readings, priority, dueDate, place, nextAction } };
 }
 
 /** The names a note's place words mean, or why nothing usable came back. */
@@ -281,61 +238,4 @@ export function readPlace(raw: unknown): PlaceRead {
       panels: read.data.panels.map((panel) => panel.trim()).filter((panel) => panel !== ''),
     },
   };
-}
-
-/**
- * Either the Panel an Item belongs on - `null` where none fits, a real answer
- * - or why nothing usable came back.
- */
-export type PanelRead = { panel: RoutingCandidate | null } | { discarded: string };
-
-/**
- * Reads a panel-only answer (`choose-a-panel.v3`), by the same rules
- * `readProposal` reads the `panel` riding on a full one.
- *
- * **An answer that is not a panel choice at all is discarded, not read as
- * "none fits"**, unlike the `panel` beside a title and message: there it
- * cannot sink the texts, but here it is the whole answer, and reading it as
- * none would withdraw a standing proposal on the strength of a reply that
- * said nothing. The Item keeps whatever proposal it had.
- */
-export function readPanelChoice(raw: unknown, offeredPanelIds: readonly string[]): PanelRead {
-  if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { discarded: 'the answer was not JSON' };
-  }
-
-  if (!panelCandidateShape.safeParse(parsed).success) {
-    return { discarded: 'the answer was not a panel choice' };
-  }
-  return { panel: readPanelCandidate(parsed, offeredPanelIds) };
-}
-
-/**
- * One panel proposal, checked against its shape and then against the ids this
- * call actually offered - the empty id, an id not offered, and a reason left
- * empty all read as "no proposal" rather than as a reason to throw away the
- * title and message riding beside it.
- *
- * A Panel named without a fit, or with one that is neither of the two, is read
- * as no proposal, as a missing reason is (issue 1107).
- */
-function readPanelCandidate(
-  raw: unknown,
-  offeredPanelIds: readonly string[],
-): RoutingCandidate | null {
-  const read = panelCandidateShape.safeParse(raw);
-  if (!read.success) return null;
-
-  const panelId = read.data.panelId.trim();
-  const reason = read.data.reason.trim();
-  if (panelId === '' || reason === '') return null;
-  if (!offeredPanelIds.includes(panelId)) return null;
-
-  const fit = panelFitSchema.safeParse((raw as Record<string, unknown>).fit);
-  return fit.success ? { panelId, reason, fit: fit.data } : null;
 }

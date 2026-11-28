@@ -224,7 +224,9 @@ import {
   connectionsOfConnector,
   textCorrectionsForAccount,
   unfiledItemsInWorkspace,
+  filingContextFor,
   type UnfiledCandidate,
+  type FilingContext,
 } from './repo.js';
 import { couldStillBeActedOn, pairOf, saidAgainBy } from '../domain/duplicates.js';
 import { foundItem, pageOfMatches, type FindAnswer, type ItemSearch } from '../domain/item-search.js';
@@ -748,6 +750,16 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       history: decisionHistoryForWorkspace(db, accountName, workspaceId),
       recentlyCaptured: recentlyCapturedUnfiled(db, accountName, workspaceId, excludeItemId),
     }));
+  }
+
+  /**
+   * What a suggestion call reads beside a waiting note: the Panels it may be
+   * filed on with their category headings, the last 50 settled Panel filings,
+   * and the open Items nearest it in meaning ("Inbox filing suggestions: a
+   * waiting note only ever gets one Panel proposed", issue 2037).
+   */
+  filingContext(accountName: string, noteId: string, workspaceId: string, model: string): Answer<FilingContext> {
+    return this.#answer(accountName, (db) => filingContextFor(db, accountName, { id: noteId, workspaceId }, model));
   }
 
   /**

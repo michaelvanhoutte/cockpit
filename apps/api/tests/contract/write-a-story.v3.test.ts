@@ -6,7 +6,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * The contract tier for writing a parent's story ("Brainstorming: a parent's
  * description goes stale as children join or leave", issue 1827): the real
  * Claude API and the real prompt, a behaviour suite run by hand and only when
- * named - `clean-up-a-note.v21.test.ts`'s class comment says why.
+ * named - `clean-up-a-note.v22.test.ts`'s class comment says why.
  *
  * **Behaviours, not shapes**: a story in the language the children are written
  * in; no name, date or amount the children do not carry; a description the

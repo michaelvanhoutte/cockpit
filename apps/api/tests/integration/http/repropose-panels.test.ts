@@ -14,6 +14,7 @@ import {
   startFromEmpty,
 } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
+import { suggestionsFrom } from './note-cleanup.support.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 
 /**
@@ -85,8 +86,8 @@ function stubTheModel(): void {
     // ("Enable prompt caching on the note-cleanup prompt", issue 584). Read here as the one text the model sees.
     const system = typeof sent.system === 'string' ? sent.system : sent.system.map((block) => block.text).join('\n\n');
     const content = sent.messages[0]!.content;
-    // A panel-only question is told apart by the answer it asks for.
-    const panelOnly = 'panelId' in sent.output_config.format.schema.properties;
+    // The question where a note could be filed is told apart by the answer it asks for.
+    const panelOnly = 'suggestions' in sent.output_config.format.schema.properties;
     const note = panelOnly ? (JSON.parse(/^Captured note: (.*)$/m.exec(content)![1]!) as string) : content;
     asked.push(note);
 
@@ -97,7 +98,7 @@ function stubTheModel(): void {
       type: 'message',
       role: 'assistant',
       model: 'claude-opus-5',
-      content: [{ type: 'text', text: JSON.stringify(panelOnly ? answer.says.panel : answer.says) }],
+      content: [{ type: 'text', text: JSON.stringify(panelOnly ? suggestionsFrom(answer.says) : answer.says) }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 1, output_tokens: 1 },
     });
@@ -738,7 +739,7 @@ describe('Suggestions', () => {
           return { says: proposing(compliance, 'a compliance question') };
         case 'a note the model makes nothing of':
           // Not a panel choice at all, so the answer is discarded.
-          return { says: { ...PROPOSES_NOTHING, panel: {} as typeof PROPOSES_NOTHING.panel } };
+          return { says: { ...PROPOSES_NOTHING, suggestions: 'none' } as unknown as typeof PROPOSES_NOTHING };
         case 'a note whose panel goes while it is read': {
           const deleted = await postChange('delete_panel', {
             commandId: nextId(),
@@ -802,10 +803,10 @@ describe('Suggestions', () => {
 
       const expected = [
         { situation: 'a panel fits', itemId: ids.fits, status: 'rewritten', panel: compliance, reason: 'a compliance question', message: /proposed a panel/ },
-        { situation: 'the model makes nothing of it', itemId: ids.madeNothingOf, status: 'left-as-is', panel: null, reason: null, message: /not a panel choice/ },
-        { situation: 'nothing fits, and nothing did before', itemId: ids.nothingFits, status: 'left-as-is', panel: null, reason: null, message: /no panel fit/ },
+        { situation: 'the model makes nothing of it', itemId: ids.madeNothingOf, status: 'left-as-is', panel: null, reason: null, message: /not a list of suggestions/ },
+        { situation: 'nothing fits, and nothing did before', itemId: ids.nothingFits, status: 'left-as-is', panel: null, reason: null, message: /nothing fits/ },
         { situation: 'nothing fits any more', itemId: ids.noLongerFits, status: 'rewritten', panel: null, reason: null, message: /withdrew the panel proposed before/ },
-        { situation: 'the panel goes while it is read', itemId: ids.panelGoes, status: 'left-as-is', panel: null, reason: null, message: /panel went/ },
+        { situation: 'the panel goes while it is read', itemId: ids.panelGoes, status: 'left-as-is', panel: null, reason: null, message: /nothing fits/ },
         { situation: 'the model cannot be reached', itemId: ids.fails, status: 'failed', panel: null, reason: null, message: /./ },
       ];
       for (const { situation, itemId, status, panel, reason, message } of expected) {

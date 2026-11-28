@@ -6,7 +6,7 @@ import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { GUEST_MODEL_CALLS_PER_DAY } from '../../../src/accounts/call-window.js';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
-import { A_READING, asked, isACleanUp, offering, proposing, splitting, theModelIs, writing } from './note-cleanup.support.js';
+import { A_READING, asked, isACleanUp, isASuggestion, offering, proposing, splitting, theModelIs, writing } from './note-cleanup.support.js';
 
 /**
  * Integration level, through the real Worker: the shared guest demo spends the
@@ -220,7 +220,7 @@ afterEach(() => {
 
 describe('Capture', () => {
   describe('the guest account makes the same calls to the model as any account', () => {
-    it('tidies a typed note up and proposes a Panel for it, each call counted once', async () => {
+    it('tidies a typed note up and suggests where to file it, each call counted once', async () => {
       const { filings } = await snapshot();
       const panelId = filings[0]!.panelId;
       theModelIs({ says: { ...A_READING, panel: { panelId, reason: 'it is about the invoice', fit: 'clear' } } });
@@ -232,10 +232,11 @@ describe('Capture', () => {
       const item = await itemOf(itemId);
       expect(item.title).toBe(A_READING.title);
       expect(item.proposedPanelId).toBe(panelId);
-      // The clean-up, and what to do with the Item once its words changed.
+      // The clean-up, where it could be filed, and what to do with the Item once its words changed.
       expect(asked.filter(isACleanUp)).toHaveLength(1);
+      expect(asked.filter(isASuggestion)).toHaveLength(1);
       expect(proposing.asked).toHaveLength(1);
-      expect(await spentToday()).toBe(2);
+      expect(await spentToday()).toBe(3);
     });
 
     it('summarises the page a link in a note names', async () => {

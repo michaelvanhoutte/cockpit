@@ -13,6 +13,7 @@ import {
   startFromEmpty,
 } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
+import { suggestionsFrom, untilTheNoteHasBeenSuggested } from './note-cleanup.support.js';
 import { enrichmentJobSchema, type EnrichmentJob } from '../../../src/jobs/enrichment.js';
 
 /**
@@ -63,6 +64,11 @@ function stubTheModel(): void {
     if (url.hostname !== 'api.anthropic.com') {
       throw new Error(`the suite tried to reach ${url.origin}`);
     }
+    const sent = JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body ?? '{}')) as {
+      output_config?: { format?: { schema?: { properties?: Record<string, unknown> } } };
+    };
+    // The call that asks where a note could be filed answers with a list, from the Panel a case says the model names.
+    const asksWhereToFile = 'suggestions' in (sent.output_config?.format?.schema?.properties ?? {});
     if (gate) await gate;
     if (answering === 'fails') throw new Error('the model could not be reached');
     return Response.json({
@@ -73,7 +79,7 @@ function stubTheModel(): void {
       content:
         answering === 'declines'
           ? []
-          : [{ type: 'text', text: JSON.stringify(answering.says) }],
+          : [{ type: 'text', text: JSON.stringify(asksWhereToFile ? suggestionsFrom(answering.says) : answering.says) }],
       stop_reason: answering === 'declines' ? 'refusal' : 'end_turn',
       usage: { input_tokens: 1, output_tokens: 1 },
     });
@@ -486,6 +492,7 @@ describe('Suggestions', () => {
         timeout: 15_000,
         interval: 50,
       });
+      await untilTheNoteHasBeenSuggested(itemId);
 
       const other = await captureANote({ itemId: nextId() });
       await vi.waitFor(async () => expect(await statusOf(other)).toBe('rewritten'), {
@@ -609,6 +616,7 @@ describe('Suggestions', () => {
         timeout: 15_000,
         interval: 50,
       });
+      await untilTheNoteHasBeenSuggested(itemId);
       const other = await captureANote({ itemId: nextId() });
       await vi.waitFor(async () => expect(await statusOf(other)).toBe('rewritten'), {
         timeout: 15_000,

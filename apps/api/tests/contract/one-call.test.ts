@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { EditToRemember, ItemToPlace, ItemToPropose, MergeBrief, ReplyBrief, StoryBrief } from '../../src/ai/index.js';
+import type { EditToRemember, ItemToPropose, MergeBrief, ReplyBrief, StoryBrief } from '../../src/ai/index.js';
+import type { NoteToFile } from '../../src/ai/index.js';
 import type { PlaceTreeWorkspace } from '../../src/domain/spoken-path.js';
 import { A_CONTRACT_RUN, claude, hasAKey } from './support/claude.js';
 
@@ -11,7 +12,7 @@ import { A_CONTRACT_RUN, claude, hasAKey } from './support/claude.js';
  * alike, because it is about five calls (`.github/workflows/contract.yml`). A
  * red check here means the API or the parsing moved, never the model's
  * judgement: what each prompt is held to is the behaviour suite beside it
- * (`clean-up-a-note.v21.test.ts` and the others), which runs only when it is
+ * (`clean-up-a-note.v22.test.ts` and the others), which runs only when it is
  * named and costs about a hundred calls.
  *
  * **Every prompt in `src/ai/prompts/` has a check here, named by its versioned
@@ -45,8 +46,8 @@ const TREE: PlaceTreeWorkspace[] = [
 describe('Capture', () => {
   hasAKey();
 
-  it('clean-up-a-note.v21 answers with a proposal, not a discard', async () => {
-    const answer = await asking.cleanUpNote(NOTE, PANELS, [], [], [], null, { date: '2026-10-13', weekday: 'Tuesday' }, A_CONTRACT_RUN);
+  it('clean-up-a-note.v22 answers with a proposal, not a discard', async () => {
+    const answer = await asking.cleanUpNote(NOTE, [], null, { date: '2026-10-13', weekday: 'Tuesday' }, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('proposal');
   });
 
@@ -68,10 +69,11 @@ describe('Capture', () => {
 describe('Triage', () => {
   hasAKey();
 
-  it('choose-a-panel.v3 answers with a panel choice, not a discard', async () => {
-    const item: ItemToPlace = { capturedMessage: NOTE, title: 'Book a dentist check-up', description: null };
-    const answer = await asking.choosePanel(item, PANELS, [], [], A_CONTRACT_RUN);
-    expect(answer, JSON.stringify(answer)).toHaveProperty('panel');
+  it('suggest-a-filing.v1 answers with a list of suggestions, not a discard', async () => {
+    const note: NoteToFile = { capturedMessage: NOTE, title: 'Book a dentist check-up', description: null };
+    const panels = PANELS.map((panel) => ({ ...panel, categories: [] }));
+    const answer = await asking.suggestFilings(note, panels, [], [], A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('suggestions');
   });
 });
 
