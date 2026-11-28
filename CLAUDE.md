@@ -53,7 +53,7 @@ gh api 'search/issues?q=repo:{owner}/{repo}+is:pr+<number>' --jq '.items[] | {nu
 **Work with no issue number needs the same check, asked of the files** — and asked again before you mark the pull request ready, since the pull request that supersedes yours can be open, and not yet touching your file, when you begin.
 
 ```bash
-for n in $(gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[].number'); do
+for n in $(gh api --paginate 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[].number'); do
   gh api --paginate repos/{owner}/{repo}/pulls/$n/files --jq '.[].filename' | grep -qx '<the file>' && echo "$n"
 done
 ```

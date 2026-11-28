@@ -24,7 +24,7 @@ export const ALLOWED = ['scripts/lib/pull-request-github.mjs'];
 const walk = (dir, keep) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : walk(path, keep);
+    if (entry.isDirectory()) return ['node_modules', 'worktrees'].includes(entry.name) ? [] : walk(path, keep);
     return keep(path) ? [path] : [];
   });
 

@@ -40,50 +40,74 @@ export function conclusion(runs) {
 /** A pull request GitHub reports as conflicted gets no checks; one whose state is not yet computed (null or `unknown`) is not conflicted. */
 export const conflicted = (pull) => pull.mergeable_state === 'dirty';
 
+/** How long a wait may last before it gives up, unless the caller sets another. */
+export const LIMIT_MS = 90 * 60_000;
+
 /**
- * Waits for the head commit's checks and ends the wait. `io` supplies `readPull()` (a REST pull request), `checkRuns(sha)`, `mark(words)`, `writeBody()`, `sleep(ms)` and `log(line)`; `record` is false for a branch that records nothing (a rules branch). Resolves to `{ code, conclusion }`: 0 green, 1 red or conflicted, 2 where the wait or the body write could not be done.
+ * Waits for the checks of `sha`, the commit just pushed (the pull request's head until its push registers), and ends the wait. `io` supplies `readPull()` (a REST pull request), `checkRuns(sha)`, `mark(words)`, `writeBody()`, `sleep(ms)`, `now()` and `log(line)`; `record` is false for a branch that records nothing (a rules branch). Resolves to `{ code, conclusion }`: 0 green, 1 red or conflicted, 2 where the wait or the body write could not be done.
+ *
+ * `ci-start` is marked after the first successful read, and every way out after it marks `ci-end` (`cancelled` for a refusal or a superseding push, `timed_out` for the limit) so the record never holds a start with no end.
  */
-export async function waitForChecks({ io, record = true }) {
-  const pull = await io.readPull();
-  if (conflicted(pull)) {
+export async function waitForChecks({ io, record = true, sha, limitMs = LIMIT_MS }) {
+  const first = await io.readPull();
+  if (conflicted(first)) {
     io.log('Conflicted: GitHub runs no checks on a conflicted pull request. Merge main in, fix the conflicts and push, then wait again.');
     return { code: 1, conclusion: null };
   }
-  const sha = pull.head.sha;
+  const awaited = sha ?? first.head.sha;
+  const before = first.head.sha;
+  const started = io.now();
   if (record) await io.mark(['ci-start']);
+
+  /** Ends the wait on `ended`: marks it, writes the body, and says which exit it is. A failed body write never turns a red exit green. */
+  const finish = async (ended, code, runs = []) => {
+    if (record) {
+      await io.mark(['ci-end', ended]);
+      try {
+        await io.writeBody();
+      } catch (error) {
+        io.log(`The wait ended ${ended}, and ci-end is in the local record, but the pull request body was not written: ${error?.message ?? error}. Run \`node scripts/pull-request.mjs <number> body\` to write it.`);
+        if (code === 0) code = 2;
+      }
+    }
+    for (const run of runs) io.log(`${run.name}\t${run.conclusion}`);
+    return { code, conclusion: ended };
+  };
 
   let previous = null;
   let runs = [];
   let unreadable = 0;
   for (;;) {
     try {
-      runs = await io.checkRuns(sha);
-      const head = (await io.readPull()).head.sha;
+      const pull = await io.readPull();
+      const head = pull.head.sha;
+      if (conflicted(pull) && runs.length === 0) {
+        io.log('Conflicted: GitHub runs no checks on a conflicted pull request. Merge main in, fix the conflicts and push, then wait again.');
+        return finish('cancelled', 1);
+      }
+      if (head !== awaited && head !== before) {
+        io.log(`The pull request's head is now ${head.slice(0, 7)}, a later push than the ${awaited.slice(0, 7)} this wait is for. Wait on the latest push instead.`);
+        return finish('cancelled', 2);
+      }
+      runs = await io.checkRuns(awaited);
       unreadable = 0;
-      if (settled({ runs, previous, head, sha })) break;
+      if (settled({ runs, previous, head, sha: awaited })) break;
       previous = runKeys(runs);
     } catch (error) {
       unreadable += 1;
       io.log(`Could not read the checks (${error?.message ?? error}); retrying.`);
       if (unreadable >= MAX_UNREADABLE) {
         io.log(`Gave up after ${MAX_UNREADABLE} unreadable polls in a row.`);
-        return { code: 2, conclusion: null };
+        return finish('cancelled', 2);
       }
+    }
+    if (io.now() - started >= limitMs) {
+      io.log(`Gave up: the checks had not settled after ${Math.round(limitMs / 60_000)} minutes.`);
+      return finish('timed_out', 2);
     }
     await io.sleep(POLL_MS);
   }
 
   const ended = conclusion(runs);
-  let code = ended === 'success' ? 0 : 1;
-  if (record) {
-    await io.mark(['ci-end', ended]);
-    try {
-      await io.writeBody();
-    } catch (error) {
-      io.log(`The checks ended ${ended}, and ci-end is in the local record, but the pull request body was not written: ${error?.message ?? error}. Run \`node scripts/pull-request.mjs <number> body\` to write it.`);
-      code = 2;
-    }
-  }
-  for (const run of runs) io.log(`${run.name}\t${run.conclusion}`);
-  return { code, conclusion: ended };
+  return finish(ended, ended === 'success' ? 0 : 1, runs);
 }

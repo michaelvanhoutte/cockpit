@@ -99,7 +99,8 @@ function runRun(number) {
     inputs = readRunInputs(number, {
       readIssue: (n) => {
         try {
-          return JSON.parse(gh(['api', `repos/{owner}/{repo}/issues/${n}`, '--jq', '{number, title}']));
+          const issue = JSON.parse(gh(['api', `repos/{owner}/{repo}/issues/${n}`, '--jq', '{number, title, pull_request}']));
+          return issue.pull_request ? null : { number: issue.number, title: issue.title };
         } catch (error) {
           if (/\(HTTP 404\)|not found/i.test(String(error?.stderr ?? error?.message))) return null;
           throw error;

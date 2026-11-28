@@ -6,8 +6,10 @@
 // keywords, which GitHub honours only on a pull request into the default branch.
 //
 
-/** `close`, `fix` or `resolve` in any tense and case, an optional colon, then `#N`. */
-const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*#(\d+)/gi;
+const REPO = 'michaelvanhoutte/cockpit';
+
+/** `close`, `fix` or `resolve` in any tense and case, whitespace or a colon, then `#N`, `owner/repo#N` or the issue's URL, for this repository. */
+const CLOSING = new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\\s+|:\\s*)(?:#|${REPO}#|https://github\\.com/${REPO}/issues/)(\\d+)\\b`, 'gi');
 
 /** The issue numbers a body closes, in order, each once. */
 export function closingIssues(body) {

@@ -9,7 +9,7 @@
 //
 // Exit 0: every check passed. Exit 1: a check failed, or the pull request is
 // conflicted (GitHub runs no checks on one; nothing is marked). Exit 2: the wait
-// or the body write could not be done - the cause is printed, and where ci-end
+// or the body write could not be done, or the checks had not settled after 90 minutes (`CI_WAIT_LIMIT_MS`), or a later push superseded the commit waited on - the cause is printed, and where ci-end
 // was marked the local record keeps it for `node scripts/pull-request.mjs
 // <number> body`. `--no-record` marks nothing and writes no body, for a branch
 // that records nothing (a rules branch). Run it from inside the repository.
@@ -19,7 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { POLL_MS, waitForChecks } from './lib/ci-wait.mjs';
+import { LIMIT_MS, POLL_MS, waitForChecks } from './lib/ci-wait.mjs';
 import { gh, readPull, writeRecordToBody } from './lib/gh.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,10 +29,11 @@ if (!/^\d+$/.test(number ?? '') || flags.some((flag) => flag !== '--no-record'))
   process.exit(2);
 }
 
+const limitMs = Number(process.env.CI_WAIT_LIMIT_MS) || LIMIT_MS;
 const interval = Number(process.env.CI_WAIT_INTERVAL_MS) || POLL_MS;
 
 const io = {
-  readPull: async () => readPull(number),
+  readPull: async () => readPull(number, process.cwd()),
   checkRuns: async (sha) =>
     gh(['api', '--paginate', `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '.check_runs[] | {name, status, conclusion}'])
       .split('\n')
@@ -42,13 +43,14 @@ const io = {
     const result = spawnSync(process.execPath, [join(root, 'scripts/session-record.mjs'), 'mark', ...words], { cwd: process.cwd(), encoding: 'utf8' });
     if (result.status !== 0) throw new Error(`could not mark ${words.join(' ')}: ${(result.stderr ?? '').trim()}`);
   },
-  writeBody: async () => writeRecordToBody(number),
+  writeBody: async () => writeRecordToBody(number, process.cwd()),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms === POLL_MS ? interval : ms)),
+  now: () => Date.now(),
   log: (line) => console.log(line),
 };
 
 try {
-  const { code } = await waitForChecks({ io, record: !flags.includes('--no-record') });
+  const { code } = await waitForChecks({ io, record: !flags.includes('--no-record'), sha: spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() || undefined, limitMs });
   process.exit(code);
 } catch (error) {
   console.error(`Could not wait: ${error?.message ?? error}`);

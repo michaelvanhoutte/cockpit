@@ -39,6 +39,15 @@ describe('pnpm cost:issue reads a REST pull request as it read a gh pr list row'
     assert.deepEqual(closes('Closes #12', 'feature'), []);
   });
 
+  it('the keyword needs whitespace or a colon before the reference', () => {
+    assert.deepEqual(closes('closes#9 and fixed-#8'), []);
+    assert.deepEqual(closes('closes:#9'), [9]);
+  });
+
+  it('this repository’s owner/repo#N and issue URL close too, another repository’s do not', () => {
+    assert.deepEqual(closes('Closes michaelvanhoutte/cockpit#6, fixes https://github.com/michaelvanhoutte/cockpit/issues/7, closes other/repo#8'), [6, 7]);
+  });
+
   it('a word that only ends in a keyword closes nothing', () => {
     assert.deepEqual(closes('This will disclose #9'), []);
   });
