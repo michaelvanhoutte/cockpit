@@ -1060,6 +1060,30 @@ function notesInTheInbox(db: AccountDb, tenantId: string, candidates: readonly I
 }
 
 /**
+ * The note as its suggestions were shown: a Panel flagged Never propose had no
+ * chip drawn, so it is not what the person overrode, as for a Panel filing.
+ */
+function withoutNeverProposed(tx: InATransaction, tenantId: string, note: Item): Item {
+  const named = [...(note.filingSuggestions ?? []).flatMap((one) => (one.kind === 'panel' ? [one.panelId] : [])), ...(note.proposedPanelId ? [note.proposedPanelId] : [])];
+  if (named.length === 0) return note;
+  const hidden = new Set(
+    tx
+      .select({ id: panels.id })
+      .from(panels)
+      .where(and(eq(panels.tenantId, tenantId), inArray(panels.id, [...new Set(named)]), eq(panels.neverPropose, true)))
+      .all()
+      .map((row) => row.id),
+  );
+  if (hidden.size === 0) return note;
+  const proposedHidden = note.proposedPanelId !== null && hidden.has(note.proposedPanelId);
+  return {
+    ...note,
+    filingSuggestions: note.filingSuggestions?.filter((one) => !(one.kind === 'panel' && hidden.has(one.panelId))) ?? null,
+    ...(proposedHidden ? { proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null } : {}),
+  };
+}
+
+/**
  * Records what was chosen for each of these notes, as a first filing inside or
  * into `chosenItemId`, and withdraws their suggestions in the same transaction
  * - spent the moment they are read into the record, as a Panel filing's are.
@@ -1073,7 +1097,7 @@ function recordFilingChoices(
   chosenItemId: string,
 ): void {
   for (const note of notes) {
-    tx.insert(filingDecisions).values(itemChoiceFor(kind, note, cmd, chosenItemId, notes.length > 1)).onConflictDoNothing().run();
+    tx.insert(filingDecisions).values(itemChoiceFor(kind, withoutNeverProposed(tx, tenantId, note), cmd, chosenItemId, notes.length > 1)).onConflictDoNothing().run();
     tx.update(items)
       .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null, filingSuggestions: null })
       .where(and(eq(items.tenantId, tenantId), eq(items.id, note.id)))

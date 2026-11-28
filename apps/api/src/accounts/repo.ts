@@ -2098,8 +2098,8 @@ export function decisionHistoryForWorkspace(
  * **Newest first from `filing_decisions`, then topped up from
  * `decision_history`** while fewer than fifty exist, the newest of the old
  * ones filling in, so an account is not left with nothing to learn from the day
- * this ships. The old record is no longer written; once fifty new choices exist
- * it is not read.
+ * this ships. The old record is no longer written; its rows are merged with the
+ * new ones by date, and the newest fifty kept.
  *
  * **Left out**, read now so a change puts a choice back: a choice whose note
  * was dismissed (a note merged away is not dismissed: merging it is the
@@ -2110,6 +2110,8 @@ export function decisionHistoryForWorkspace(
 export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, workspaceId: string): FilingChoice[] {
   const chosenPanels = alias(panels, 'chosen_panels');
   const chosenItems = alias(items, 'chosen_items');
+  const madeFromNote = alias(items, 'made_from_note');
+  const madeFromChosen = alias(items, 'made_from_chosen');
   const rows = db
     .select({
       kind: filingDecisions.kind,
@@ -2127,15 +2129,18 @@ export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, works
     .leftJoin(chosenPanels, eq(filingDecisions.chosenPanelId, chosenPanels.id))
     .leftJoin(dashboards, eq(chosenPanels.dashboardId, dashboards.id))
     .leftJoin(chosenItems, eq(filingDecisions.chosenItemId, chosenItems.id))
+    .leftJoin(madeFromNote, eq(items.mergedIntoId, madeFromNote.id))
+    .leftJoin(madeFromChosen, eq(chosenItems.mergedIntoId, madeFromChosen.id))
     .where(
       and(
         eq(filingDecisions.tenantId, tenantId),
         eq(filingDecisions.workspaceId, workspaceId),
-        or(isNull(items.deletedAt), isNotNull(items.mergedIntoId)),
+        // A note merged away stays while what it was merged into is still there (itself dismissed or merged on, it goes).
+        or(isNull(items.deletedAt), and(isNotNull(items.mergedIntoId), or(isNull(madeFromNote.deletedAt), isNotNull(madeFromNote.mergedIntoId)))),
         // A Panel choice's Panel is live and on a live Dashboard and not set to Never propose; an Item choice's Item is not dismissed.
         or(
           and(eq(filingDecisions.kind, 'panel'), isNotNull(chosenPanels.id), panelIsLive(chosenPanels), isNull(dashboards.deletedAt), eq(chosenPanels.neverPropose, false)),
-          and(ne(filingDecisions.kind, 'panel'), isNotNull(chosenItems.id), or(isNull(chosenItems.deletedAt), isNotNull(chosenItems.mergedIntoId))),
+          and(ne(filingDecisions.kind, 'panel'), isNotNull(chosenItems.id), or(isNull(chosenItems.deletedAt), and(isNotNull(chosenItems.mergedIntoId), or(isNull(madeFromChosen.deletedAt), isNotNull(madeFromChosen.mergedIntoId))))),
         ),
       ),
     )
@@ -2195,7 +2200,7 @@ export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, works
     }),
   );
   // By date, not by table: a release rolled back after this one still writes the old record, and its rows are newer than some of the new ones.
-  return [...old, ...fresh.reverse()].sort((a, b) => a.decidedAt.localeCompare(b.decidedAt)).slice(-FILING_CHOICES_LIMIT);
+  return [...old, ...fresh.reverse()].sort((a, b) => (a.decidedAt < b.decidedAt ? -1 : a.decidedAt > b.decidedAt ? 1 : 0)).slice(-FILING_CHOICES_LIMIT);
 }
 
 /** The most choices a suggestion call learns from. */

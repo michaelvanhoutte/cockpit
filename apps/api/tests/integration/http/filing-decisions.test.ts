@@ -150,6 +150,7 @@ describe('Triage', () => {
     it.each([
       { fit: 'clear', sureness: 'sure' },
       { fit: 'closest', sureness: 'likely' },
+      { fit: null, sureness: 'sure' },
     ])('keeps how sure a Panel proposed before lists existed was: $fit is $sureness', async ({ fit, sureness }) => {
       const falcon = await aPanel(await aDashboard(), 'Falcon');
       const itemId = await anItem('Reply to Bart');
@@ -257,6 +258,41 @@ describe('Triage', () => {
       expect((await putInsideByDropping(parent, [note])).status).toBe(200);
 
       expect(await choicesFor(note)).toEqual(before);
+    });
+
+    it('records a capture’s model-read filing on a Panel for a note in the Inbox only, not for one already put inside an Item', async () => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const parent = await anItem('Plan the offsite');
+      const inside = await anItem('Send Tom my feedback');
+      const loose = await anItem('Reply to Bart');
+      expect((await putInsideByAdding(parent, [inside])).status).toBe(200);
+      const before = await choicesFor(inside);
+
+      for (const itemId of [inside, loose]) {
+        const answer = await storeNamed(ACCOUNT_NAME).applyChange(ACCOUNT_NAME, 'propose_item_fields', {
+          commandId: nextId(),
+          issuedAt: AT,
+          workspaceId: WORKSPACE_ID,
+          itemId,
+          fileOnPanelIds: [falcon],
+        });
+        expect(answer.status).toBe('ok');
+      }
+
+      expect(await choicesFor(inside)).toEqual(before);
+      expect(await choicesFor(loose)).toEqual([expect.objectContaining({ kind: 'panel', chosen_panel_id: falcon })]);
+    });
+
+    it('leaves a Panel set to Never propose out of what a put-inside overrode', async () => {
+      const hidden = await aPanel(await aDashboard(), 'Hands off');
+      const parent = await anItem('Plan the offsite');
+      const note = await anItem('Send Tom my feedback');
+      await suggested(note, [aPanelSuggestion(hidden), aParentSuggestion(parent)]);
+      await send('set_panel_never_propose', { workspaceId: WORKSPACE_ID, panelId: hidden, neverPropose: true });
+
+      expect((await putInsideByAdding(parent, [note])).status).toBe(200);
+
+      expect(await choicesFor(note)).toEqual([expect.objectContaining({ kind: 'parent', top_suggestion: aParentSuggestion(parent) })]);
     });
 
     it('records nothing more when a note put inside an Item is then moved to a Panel', async () => {
@@ -524,6 +560,33 @@ describe('Triage', () => {
       const history = await learnedFrom();
 
       expect(history.map((entry) => entry.note)).toEqual(['choice-1', 'choice-3']);
+    });
+
+    it('leaves out a choice onto a Panel that was deleted, and one into an Item that was dismissed', async () => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const filedThere = await anItem('Reply to Bart');
+      const parent = await anItem('Plan the offsite');
+      const inside = await anItem('Send Tom my feedback');
+      expect((await move(filedThere, falcon)).status).toBe(200);
+      expect((await putInsideByAdding(parent, [inside])).status).toBe(200);
+      expect(await learnedFrom()).toHaveLength(2);
+      expect((await send('delete_panel', { workspaceId: WORKSPACE_ID, panelId: falcon })).status).toBe(200);
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('UPDATE items SET deleted_at = ? WHERE id = ?', at(50), parent));
+
+      expect(await learnedFrom()).toEqual([]);
+    });
+
+    it('leaves out the choice of a note merged away once what it was merged into is dismissed', async () => {
+      const into = await anItem('Make dentist appointment');
+      const filed = await anItem('Book the venue');
+      const parent = await anItem('Plan the offsite');
+      expect((await putInsideByAdding(parent, [filed])).status).toBe(200);
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('UPDATE items SET deleted_at = ?, merged_into_id = ? WHERE id = ?', at(50), into, filed));
+      expect((await learnedFrom()).map((entry) => entry.note)).toEqual(['Book the venue']);
+
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('UPDATE items SET deleted_at = ? WHERE id = ?', at(60), into));
+
+      expect(await learnedFrom()).toEqual([]);
     });
 
     it('keeps a merge choice whose Item was merged away, named by its title, and reads a sub-task choice by its Item', async () => {

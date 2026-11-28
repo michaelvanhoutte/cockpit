@@ -209,7 +209,7 @@ export interface FilingFacts {
    * None where not given.
    */
   heldOutOfTheRead?: readonly FilingRow[];
-  /** Whether the Item is on a Panel already, read before anything moves it. */
+  /** Whether the Item is on a Panel already, or inside an open Item (not in the Inbox), read before anything moves it. */
   alreadyFiled: boolean;
   /** Whether the Panel its open proposal names is flagged Never propose. */
   proposedPanelNeverPropose: boolean;
@@ -265,7 +265,7 @@ function proposalAsShown(item: Item, proposedPanelNeverPropose: boolean): Item {
  * settles once the filing lands. Never reads: `facts` says what the store holds.
  *
  * **A routing settles exactly once** - the first time an Item leaves the Inbox
- * for a real Panel - and `alreadyFiled` is what tells that filing from every
+ * for a real Panel (an Item put inside another has left it already) - and `alreadyFiled` is what tells that filing from every
  * reorganizing move after it ("Learn where notes belong from where you actually
  * file them", issue 299). Recording a later move would misattribute a stale
  * proposal to a decision it was never shown for.
@@ -415,7 +415,7 @@ export interface FiledWhereSaid {
  * 1116) - or null where nothing is filed. Never reads: `named` and
  * `alreadyFiled` say what the store holds when this is written.
  *
- * **First answer wins.** An Item already on a Panel, dismissed, finished with,
+ * **First answer wins.** An Item already on a Panel or inside an open Item, dismissed, finished with,
  * or in no Workspace yet is left alone, whatever the note said.
  *
  * **At the top of each Panel**, the rest of its order kept below. A Panel set

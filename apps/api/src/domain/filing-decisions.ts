@@ -37,7 +37,7 @@ export function topSuggestionOf(
   const top = item.filingSuggestions?.[0];
   if (top) return top;
   if (item.proposedPanelId) {
-    return { kind: 'panel', panelId: item.proposedPanelId, category: null, reason: item.proposedPanelReason ?? 'proposed', sureness: item.proposedPanelFit === 'clear' ? 'sure' : 'likely' };
+    return { kind: 'panel', panelId: item.proposedPanelId, category: null, reason: item.proposedPanelReason ?? 'proposed', sureness: item.proposedPanelFit === 'closest' ? 'likely' : 'sure' };
   }
   return null;
 }
