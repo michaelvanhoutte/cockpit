@@ -10,7 +10,7 @@
 
 **Ordering** puts rows in the order you choose by dragging one, wherever a list can be reordered — a tab strip included, which is how the Workspaces and a Workspace's Dashboards are moved. A Panel of items sorted by its fields is the exception: its rows go where the sort puts them and are not dragged to a new place, while the order you set is kept for when it goes back to Manual (see `docs/product/dashboards.md`).
 
-**Cockpit behaves as the applications people already use do**, since they bring those habits with them and should not have to learn ours; a departure needs a reason, stated in the rule that makes it. **So a click selects**: anything on screen that can be selected (a row, a whiteboard card, box or line) is selected alone by a single click, Ctrl or Cmd adding or removing it, a double-click opens what can be opened, and at a desk its menu opens on a right-click or the keyboard's menu key, and from its ⋮ where it has one. Whiteboard lines are still the exception, a click opening their menu, until "Whiteboard: Delete does nothing on several selected cards, boxes and lines…" (issue 2054) is built.
+**Cockpit behaves as the applications people already use do**, since they bring those habits with them and should not have to learn ours; a departure needs a reason, stated in the rule that makes it. **So a click selects**: anything on screen that can be selected (a row, a whiteboard card, box or line) is selected alone by a single click, Ctrl or Cmd adding or removing it, a double-click opens what can be opened, and at a desk its menu opens on a right-click or the keyboard's menu key, and from its ⋮ where it has one.
 
 **Live updates** carry a change made in one place to everywhere else it is shown, without a reload.
 
