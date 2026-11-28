@@ -29,7 +29,7 @@ export interface FilingDecisionRow {
 /**
  * What the Item was suggested first, as it stands right now: the head of its
  * ranked list. Null where nothing was suggested, which is where a Panel proposed
- * before lists existed leaves it, since no chip draws that any more (issue 2040).
+ * before lists existed leaves it, since no chip draws that any more ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040).
  */
 export function topSuggestionOf(item: Pick<Item, 'filingSuggestions'>): FilingSuggestion | null {
   return item.filingSuggestions?.[0] ?? null;

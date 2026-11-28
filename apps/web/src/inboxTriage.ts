@@ -226,7 +226,7 @@ export function acceptSelection(d: AcceptingSelection): void {
   const none = d.picked.length - chosen.length;
   if (d.picked.length === 0) return;
   if (chosen.length === 0) {
-    d.offerToUndo({ what: `${d.picked.length === 2 ? 'Neither' : 'None'} of the ${d.picked.length} selected had a proposed Panel` });
+    d.offerToUndo({ what: `${d.picked.length === 2 ? 'Neither' : 'None'} of the ${d.picked.length} selected had a suggestion` });
     return;
   }
   accepting = true;
@@ -280,13 +280,13 @@ export function acceptSelection(d: AcceptingSelection): void {
   };
   const panels = panelsOf(chosen);
   /**
-   * What the bar says of the run: what moved, how many had no proposal, which was
+   * What the bar says of the run: what moved, how many had no suggestion, which was
    * refused and why. A single Item keeps its title, which the bar shortens, never
    * what follows it.
    */
   const said = (landed: readonly Item[], refused: readonly { item: Item; error: unknown }[]) => {
     const rest = [
-      none > 0 && `${none} had no proposal`,
+      none > 0 && `${none} had no suggestion`,
       refused.length > 0 &&
         `“${itemLabel(refused[0]!.item)}”${refused.length > 1 ? ` and ${refused.length - 1} more were` : ' was'} refused: ${refusalFrom({ error: refused[0]!.error })}`,
     ].filter(Boolean);

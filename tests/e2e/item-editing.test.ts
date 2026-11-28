@@ -1899,7 +1899,7 @@ test.describe('Item editing', () => {
         await page.keyboard.press('Shift+J');
         await expect(page.getByText('2 selected', { exact: true })).toBeVisible();
         await page.keyboard.press('Enter');
-        await expect(page.getByRole('status')).toContainText('had a proposed Panel');
+        await expect(page.getByRole('status')).toContainText('had a suggestion');
         await expect(rows).toHaveCount(before);
         await rows.nth(1).focus();
         await page.keyboard.press('j');

@@ -9,7 +9,6 @@ import {
   workspaceIsDecided,
   type Item,
   type PanelColumns,
-  type PanelFit,
   filingsThatFile,
   stillOpen,
   dayOf,
@@ -482,6 +481,7 @@ export function ItemList({
    * 1112). Fetched on the first press, so none of it is in the initial bundle.
    */
   const acceptSelection = () => acceptEach(picked);
+  const filingOnTop = useRef(false);
 
   /**
    * Files each of `chosen` on its own proposed Panel, with one Undo: Enter on a
@@ -491,9 +491,9 @@ export function ItemList({
    * show on… as well.
    */
   const acceptEach = (chosen: readonly Item[]) => {
-    if (filingSeveral.filing) return;
+    if (filingSeveral.filing || filingOnTop.current) return;
     const toPanels = (notes: readonly Item[], offer: (change: Undoable) => void) =>
-      void import('../inboxTriage').then((follow) =>
+      import('../inboxTriage').then((follow) =>
         follow.acceptSelection({
           picked: notes,
           // The same reading the chip is drawn from, so a suggestion that is not drawn is not taken.
@@ -525,7 +525,10 @@ export function ItemList({
     if (chosen.every((item) => (topFor(item)?.kind ?? 'panel') === 'panel')) return toPanels(chosen, offerToUndo);
     // A sub-task group is put inside its Item and an extra-info group is merged into it: fetched on the first press.
     if (!data) return;
-    void import('../topFiling').then((follow) =>
+    // Pressed again while the first press is still being filed, it sends nothing more.
+    filingOnTop.current = true;
+    void import('../topFiling')
+      .then((follow) =>
       follow.fileOnTop({
         notes: chosen,
         topOf: topFor,
@@ -538,7 +541,10 @@ export function ItemList({
         readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
         onPanels: toPanels,
       }),
-    );
+      )
+      .finally(() => {
+        filingOnTop.current = false;
+      });
   };
 
   /**

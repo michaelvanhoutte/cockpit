@@ -540,12 +540,12 @@ export async function routingOf(itemId: string, accountName = ACCOUNT_NAME) {
       .toArray(),
   );
   if (!rows[0]) return null;
-  // The Panel the list names first: the proposed Panel columns are no longer written (issue 2040).
+  // The Panel the list names first: the proposed Panel columns are no longer written ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040).
   const listed = (JSON.parse(rows[0].filing_suggestions ?? '[]') as { kind: string; panelId?: string; reason: string }[]).find((one) => one.kind === 'panel');
   return { proposed_panel_id: listed?.panelId ?? null, proposed_panel_reason: listed?.reason ?? null };
 }
 
-/** What the proposed Panel columns hold, read straight out of the store: nothing writes them any more (issue 2040). */
+/** What the proposed Panel columns hold, read straight out of the store: nothing writes them any more ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040). */
 export async function proposalColumnsOf(itemId: string, accountName = ACCOUNT_NAME) {
   const rows = await inStoreAsItIs(accountName, (sql) =>
     sql

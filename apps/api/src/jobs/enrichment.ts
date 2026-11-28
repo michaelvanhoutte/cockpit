@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { FilingSuggestion } from '@cockpit/shared';
 import { asRead, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { GuestArrivalSource } from './guest-arrival.js';
@@ -30,7 +31,9 @@ import { pastedLinkIn, readsPastedLinks, readThePastedLink, type PastedLinkRead 
 import { readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
 import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
-import type { FilingSuggestion } from '@cockpit/shared';
+import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
+import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
+import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
 
 /**
  * The Panel an Item's list suggests first, which What Cockpit changed records as the one proposed. Read from the list,
@@ -41,9 +44,6 @@ function topPanelSuggested(item: { filingSuggestions?: readonly FilingSuggestion
   const top = (item.filingSuggestions ?? []).find((one) => one.kind === 'panel');
   return top?.kind === 'panel' ? { panelId: top.panelId, reason: top.reason } : null;
 }
-import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
-import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
-import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
 
 /**
  * Three jobs on the account's own classification: reading a captured note and

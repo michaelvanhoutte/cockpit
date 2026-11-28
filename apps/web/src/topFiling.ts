@@ -91,9 +91,10 @@ export function fileOnTop(
     notes: readonly Item[];
     topOf: (note: Item) => FilingSuggestion | undefined;
     items: ReadonlyMap<string, Item>;
-    onPanels: (notes: readonly Item[], offerToUndo: (change: Undoable) => void) => void;
+    /** Resolves once the Panel filing has offered its Undo. */
+    onPanels: (notes: readonly Item[], offerToUndo: (change: Undoable) => void) => Promise<unknown>;
   },
-): void {
+): Promise<void> | void {
   const onPanels = d.notes.filter((note) => d.topOf(note)?.kind === 'panel');
   const groups = new Map<string, { kind: 'parent' | 'merge'; target: Item; notes: Item[] }>();
   for (const note of d.notes) {
@@ -108,27 +109,38 @@ export function fileOnTop(
   }
   const parts = (onPanels.length > 0 ? 1 : 0) + groups.size;
   if (parts === 0) return;
+  const handed = onPanels.length + [...groups.values()].reduce((sum, group) => sum + group.notes.length, 0);
+  const without = d.notes.length - handed;
 
-  // One filing offers its own bar, with whatever it can say of itself. More than one offers one Undo for the run.
-  const offered: Undoable[] = [];
-  const offer = parts === 1 ? d.offerToUndo : (change: Undoable) => void offered.push(change);
-  if (onPanels.length > 0) d.onPanels(onPanels, offer);
+  // One filing offers its own bar, with whatever it can say of itself. More than one offers one Undo for what has been
+  // offered so far, again as each part answers: a Panel's filing is fetched after the others and a stage-loss question
+  // can hold a sub-task group, so the run is not complete at any one moment.
+  const offered: { change: Undoable; notes: number }[] = [];
+  const offerFor = (notes: number) => (change: Undoable) => {
+    if (parts === 1) return d.offerToUndo(change);
+    offered.push({ change, notes });
+    if (offered.length === 1) return d.offerToUndo(change);
+    const changes = offered.map((one) => one.change);
+    const undoable = changes.filter((one) => one.undo);
+    const refusals = changes.flatMap((one) => (one.unlessRefused ? [one.unlessRefused] : []));
+    const filed = offered.reduce((sum, one) => sum + one.notes, 0);
+    d.offerToUndo({
+      what: `${filed} notes filed${without > 0 ? `, ${without} had no suggestion` : ''}`,
+      // Gone only where every part was refused, as a part refused on its own leaves the rest to put back.
+      ...(refusals.length === changes.length ? { unlessRefused: Promise.any(refusals) } : {}),
+      ...(undoable.length === changes.length
+        ? {
+            undo: async () => {
+              for (const one of [...undoable].reverse()) await one.undo!();
+            },
+          }
+        : {}),
+    });
+  };
+  const done: Promise<unknown>[] = [];
+  if (onPanels.length > 0) done.push(d.onPanels(onPanels, offerFor(onPanels.length)));
   for (const group of groups.values()) {
-    (group.kind === 'parent' ? putInside : mergeInto)({ ...d, offerToUndo: offer }, group.target, group.notes);
+    (group.kind === 'parent' ? putInside : mergeInto)({ ...d, offerToUndo: offerFor(group.notes.length) }, group.target, group.notes);
   }
-  if (parts === 1 || offered.length === 0) return;
-  const undoable = offered.filter((change) => change.undo);
-  const refusals = offered.flatMap((change) => (change.unlessRefused ? [change.unlessRefused] : []));
-  d.offerToUndo({
-    what: `${d.notes.length} notes filed`,
-    // Gone only where every part was refused, as a part refused on its own leaves the rest to put back.
-    ...(refusals.length === offered.length ? { unlessRefused: Promise.any(refusals) } : {}),
-    ...(undoable.length === offered.length
-      ? {
-          undo: async () => {
-            for (const change of [...undoable].reverse()) await change.undo!();
-          },
-        }
-      : {}),
-  });
+  return Promise.all(done).then(() => undefined);
 }

@@ -226,7 +226,7 @@ async function routingOf(itemId: string): Promise<string | null> {
       )
       .toArray(),
   );
-  // The Panel the list names first: the proposed Panel columns are no longer written (issue 2040).
+  // The Panel the list names first: the proposed Panel columns are no longer written ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040).
   const listed = (JSON.parse(rows[0]?.filing_suggestions ?? '[]') as { kind: string; panelId?: string }[]).find((one) => one.kind === 'panel');
   return listed?.panelId ?? null;
 }
