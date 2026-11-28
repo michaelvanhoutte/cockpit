@@ -32,12 +32,14 @@ beforeEach(() => {
   } as unknown as typeof env.ENRICHMENT;
 });
 
-afterEach(() => {
-  env.ENRICHMENT = realQueue;
-});
-
 /** Lets what a change queues after it has answered settle. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+afterEach(async () => {
+  // What a change queues after it has answered still lands on the held binding, not the real one, which would run it after the store is gone.
+  await settled();
+  env.ENRICHMENT = realQueue;
+});
 
 const envelope = () => ({ commandId: nextId(), issuedAt: '2026-11-19T10:00:00.000Z', workspaceId: WORKSPACE_ID });
 
