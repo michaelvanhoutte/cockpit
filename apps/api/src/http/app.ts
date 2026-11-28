@@ -2122,7 +2122,10 @@ const routes = app
     // The Item it makes is filed where its originals were, so what to do with it is proposed as for any filing changed.
     // Only where it was made, so a resend buys nothing.
     if (result.applied) {
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
+      const accountName = c.get('visitor').accountName;
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
+      // Read for what it means as made, so a rewrite that never lands (no key, edited first, too much to read) leaves it read too.
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId, 'item-changed'));
     }
     return c.json(result, 200);
   })

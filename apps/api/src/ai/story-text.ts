@@ -16,11 +16,11 @@ const answerShape = z.object({ language: z.string(), story: z.string(), title: z
 
 /**
  * The title Claude proposed, on one line, or none where it is unusable: empty, past a name's length, or starting
- * "Combined:". A title that will not do costs the title only, never the story.
+ * "Combined:" or ending in a count such as " +1". A title that will not do costs the title only, never the story.
  */
 function proposedTitle(raw: string | undefined): string | undefined {
-  const title = raw?.replace(/\s+/gu, ' ').trim();
-  if (!title || title.length > NAME_MAX_LENGTH || /^combined:/iu.test(title)) return undefined;
+  const title = raw?.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  if (!title || title.length > NAME_MAX_LENGTH || /^combined:/iu.test(title) || /\s\+\d+$/u.test(title)) return undefined;
   return title;
 }
 
