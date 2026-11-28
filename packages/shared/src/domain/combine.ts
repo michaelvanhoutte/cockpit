@@ -49,7 +49,7 @@ function namedParts(items: readonly Pick<Item, 'title'>[]): string {
 const withinADescription = (text: string): string => cutAt(text, DESCRIPTION_MAX_LENGTH);
 
 /** A text as it reads aloud: no Markdown marks, one space between words, no case. */
-const asRead = (text: string): string => text.replace(/[*_`#>~[\]]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
+export const asRead = (text: string): string => text.replace(/[*_`#>~[\]]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
 
 /**
  * Whether a description opens with its own title, as a captured note's does:

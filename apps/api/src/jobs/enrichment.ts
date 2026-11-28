@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ReadPastedLinkCommand } from '@cockpit/shared';
+import { NAME_MAX_LENGTH, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { GuestArrivalSource } from './guest-arrival.js';
 import type { Account } from '../accounts/index.js';
@@ -1915,7 +1915,9 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
     sources.leftInAll > sources.left.length ||
     sources.left.some((word) => word.trim().length > STORY_CHILD_TEXT_READ) ||
     // What it says now carries what the person added while merging, which no original holds: a cut would lose it.
-    (sources.description?.trim().length ?? 0) > STORY_PARENT_TEXT_READ
+    // Its length beyond the words (and a title label and a break each) is that, so a long Merge of long notes still reads.
+    ((sources.description?.trim().length ?? 0) > STORY_PARENT_TEXT_READ &&
+      (sources.description?.trim().length ?? 0) > sources.left.reduce((sum, word) => sum + word.length + NAME_MAX_LENGTH + 4, 0))
   ) {
     return say(job.itemId, 'no merged text was written: there is more than one call can read, so the stitched text stays');
   }

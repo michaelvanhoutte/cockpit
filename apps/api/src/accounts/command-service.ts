@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import { FOLLOW_UP_DAYS, panelKindSchema, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, panelKindSchema, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
@@ -2271,8 +2271,6 @@ export function runCommand<N extends CommandName>(
       const held = itemChildrenHeldBy(db, tenantId, cmd.originalIds).filter((id) => !cmd.originalIds.includes(id) && !aboveIt.has(id));
       // Every time is written in one form (with milliseconds), since the times are compared as text: ".001Z" sorts before "Z".
       const atMs = (at: string, plus = 0) => new Date(Date.parse(at) + plus).toISOString();
-      // Compared as it reads: no Markdown marks, one space between words, no case.
-      const asRead = (text: string) => text.replace(/[*_`#>~[\]]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
       // Their words, in the order they were written: what each captured, its own description where that is not what
       // it captured ("Faithful text", issue 2042), then what was added to it.
       const words = originals.flatMap((original) => {
