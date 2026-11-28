@@ -7,7 +7,7 @@ import type { Undoable } from './undo';
 
 /**
  * What a key press does to the focused row ("Act on the focused Inbox row with
- * one key, and move on", issue 1111): Enter files it on its proposed Panel, Z
+ * one key, and move on", issue 1111): Enter files it by its top suggestion, Z
  * undoes the last change. Decided here, with the rest, so none of it is in the
  * initial bundle.
  */
