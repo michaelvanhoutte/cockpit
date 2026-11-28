@@ -46,14 +46,16 @@ pnpm dev
 **Check the issue is still open and unclaimed at the moment you start it.** Several sessions work this repository at once, so it can be closed by work that merged before your branch point, or while you read it. Fetching `main` is not this check.
 
 ```bash
-gh issue view <number> --json state,title,assignees
-gh pr list --state all --search <number> --json number,title,state
+gh api repos/{owner}/{repo}/issues/<number> --jq '{state, title, assignees: [.assignees[].login]}'
+gh api 'search/issues?q=repo:{owner}/{repo}+is:pr+<number>' --jq '.items[] | {number, title, state}'
 ```
 
 **Work with no issue number needs the same check, asked of the files** — and asked again before you mark the pull request ready, since the pull request that supersedes yours can be open, and not yet touching your file, when you begin.
 
 ```bash
-gh pr list --state open --json number,title,files --jq '.[] | select(any(.files[]; .path == "<the file>")) | "\(.number) \(.title)"'
+for n in $(gh api --paginate 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[].number'); do
+  gh api --paginate repos/{owner}/{repo}/pulls/$n/files --jq '.[].filename' | grep -qx '<the file>' && echo "$n"
+done
 ```
 
 ## Working in parallel
@@ -64,7 +66,7 @@ The desktop-app tools named here are missing from a terminal, scheduled or remot
 
 **Mark a chapter at each phase boundary** — scoping settled, built, review findings in, browser pass done — with `mark_chapter`, which is what lets a long thread be re-entered without scrolling it. Three to eight in a session, not one per tool call.
 
-**Rename the session with `set_session_title` only when the deliverable it was started for changes.** A `/build` run keeps the title of the issue it was given through its children, units and follow-ups: the sidebar is how parallel threads are told apart, and a title that follows the latest task stops saying what the session is for.
+**Rename the session only when the deliverable it was started for changes**, with `mcp__ccd_session_mgmt__set_session_title` (`session_id: "self"`) on desktop, or in the cloud `mcp__claude-code-remote__set_session_title` with the session id `mcp__claude-code-remote__get_session` returns when called with no argument. A `/build` run keeps the title of the issue it was given through its children, units and follow-ups: the sidebar is how parallel threads are told apart, and a title that follows the latest task stops saying what the session is for.
 
 **`/where` prints this session's position** for a reader who has lost the thread.
 
@@ -121,32 +123,15 @@ A pre-existing defect in what the issue builds or touches is a finding and gets 
 **Open the pull request as a draft while the work is unfinished, and mark it ready when it is done.** Nothing fires on the transition — `ci.yml` names no `types`, so it runs on every push — so the draft is a signal to whoever reads the list, not a gate.
 
 ```bash
-gh pr create --draft --title "..." --body "..."
-gh pr ready <number>
+gh api repos/{owner}/{repo}/pulls -f title="..." -f head=<branch> -f base=main -F body=@<file> -F draft=true
+node scripts/pull-request.mjs <number> ready
 ```
 
-**Check `gh pr view <number> --json mergeable,mergeStateStatus` before waiting on anything.** A `CONFLICTING` pull request gets no checks at all, so the waiter below would never return. That is one of the two cases this file permits merging `main` in for; the other is below.
+**Write the session record into the body after every push, and when you open and ready the pull request:** `node scripts/pull-request.mjs <number> body`. The waiter below does it after each wait; this covers a push whose wait you skip.
 
-**Opening the pull request is not the end of the task: wait for the checks to settle, then fix what they report.** Start the waiter on the push, in the background, from inside the repository — `git rev-parse` and gh's `{owner}/{repo}` both need the working directory.
+**Opening the pull request is not the end of the task: wait for the checks to settle, then fix what they report.** After each push, run `node scripts/ci-wait.mjs <number>` in the background (Bash `run_in_background`), from inside the repository. It refuses a conflicted pull request, which gets no checks — one of the two cases this file permits merging `main` in for; the other is below. Otherwise it marks `ci-start` and `ci-end`, writes the record to the body itself and prints each check. Do not poll by hand, and do not end a turn on a pending check.
 
-```bash
-node scripts/session-record.mjs mark ci-start
-sha=$(git rev-parse HEAD); before=
-while :; do
-  runs=$(gh api repos/{owner}/{repo}/commits/$sha/check-runs --jq '[.check_runs[] | .name + ":" + .status] | sort | .[]')
-  [ "$(gh pr view <number> --json headRefOid -q .headRefOid)" = "$sha" ] && [ -n "$runs" ] &&
-    [ "$runs" = "$before" ] && ! printf '%s\n' "$runs" | grep -qv ':completed$' && break
-  before=$runs; sleep 30
-done
-node scripts/session-record.mjs mark ci-end "$(gh api repos/{owner}/{repo}/commits/$sha/check-runs --jq '[.check_runs[].conclusion | select(. != "success" and . != "neutral" and . != "skipped")] | .[0] // "success"')"
-gh api repos/{owner}/{repo}/commits/$sha/check-runs --jq '.check_runs[] | [.name, .conclusion] | @tsv'
-```
-
-It names a SHA because for the seconds after a push GitHub's head is still the previous commit, whose checks are long green. It compares the whole list against the previous poll because a commit's checks are registered as their jobs start, so an early poll can find a complete set of *completed* runs with another still to appear. Do not poll by hand, and do not end a turn on a pending check.
-
-**A remote or cloud session has no `gh` to run that loop in.** Poll `pull_request_read`'s `get_check_runs`/`get` through the GitHub MCP tools, and schedule the next check with `send_later` rather than trusting the PR-activity webhook, which does not fire on every transition. Mark the same `ci-start` and `ci-end <conclusion>` around each push's wait, once per push, the conclusion being the first that is not `success`, `neutral` or `skipped`, else `success`.
-
-**A finding is not handled until its own review thread says so**, because a push only adds an *Outdated* badge and GitHub never resolves a thread itself. Reply naming the commit that fixed it and what changed, then resolve; where the fix did not land or was declined on purpose, reply saying which, with a one-line reason for a decline, and leave the thread open. Never resolve without a reply, and never on the strength of a commit message rather than the committed code. `gh pr view` does not show thread state — query `reviewThreads` for the ids, then `addPullRequestReviewThreadReply` and `resolveReviewThread`.
+**A finding is not handled until its own review thread says so**, because a push only adds an *Outdated* badge and GitHub never resolves a thread itself. Reply naming the commit that fixed it and what changed, then resolve; where the fix did not land or was declined on purpose, reply saying which, with a one-line reason for a decline, and leave the thread open. Never resolve without a reply, and never on the strength of a commit message rather than the committed code. `node scripts/pull-request.mjs <number> threads` lists the unresolved threads with their comment ids; reply with `gh api repos/{owner}/{repo}/pulls/<number>/comments/<comment_id>/replies -f body=...`, then `node scripts/pull-request.mjs <number> resolve <comment_id>`.
 
 **List each declined finding of a local `/code-review` or `/security-review` in the pull request body's `## Review` paragraph, with a one-line reason**, because local reviews post no thread and `/periodic-review` learns what the reviewer got wrong from the body.
 

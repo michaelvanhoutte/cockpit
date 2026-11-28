@@ -73,17 +73,17 @@ git worktree add .claude/worktrees/session-review-<branch> -b session-review/<br
 In that worktree: write step 5's edits, commit, run `pnpm test:scripts` and fix what it reports before going on, run `/code-review` at the level Review findings' own table gives a `documentation only` diff (`low`, no `/security-review`), then push and open it **ready, not draft**, since the person approved the content in chat. The body has one line per edit saying what changes for the agent, and nothing about the corrections declined.
 
 ```bash
-gh pr create --title "..." --body-file <file>
+gh api repos/{owner}/{repo}/pulls -f title="..." -f head=<branch> -f base=main -F body=@<file>
 ```
 
-**Wait for its checks with the waiter in CLAUDE.md, without the `session-record.mjs mark ci-*` lines**: the record times an issue, and a rules branch has none. A failing check is fixed and rechecked as for a product pull request, never merged red.
+**Wait for its checks with the waiter in CLAUDE.md, as `node scripts/ci-wait.mjs <number> --no-record`**: the record times an issue, and a rules branch has none. A failing check is fixed and rechecked as for a product pull request, never merged red.
 
 **Merge it whatever merge answer the session's own pull request got, but only when both hold just before the merge**:
 
 - `node scripts/merge-recheck.mjs <number>` exits 0.
 - `node scripts/local-changes.mjs` answers `documentation only`, so "no product code" is checked rather than promised.
 
-If either fails, do not merge, and tell the person why. `gh pr merge` run from a worktree can print "main is already used by worktree" after the merge has landed: confirm with `gh pr view <number> --json state`. Then remove the worktree with `git worktree remove`.
+If either fails, do not merge, and tell the person why. Merge with `gh api -X PUT repos/{owner}/{repo}/pulls/<number>/merge -f merge_method=squash`, then confirm it landed with `gh api repos/{owner}/{repo}/pulls/<number> --jq .merged`. Then remove the worktree with `git worktree remove`.
 
 ## Output
 

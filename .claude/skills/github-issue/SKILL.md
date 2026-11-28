@@ -108,7 +108,7 @@ One row per rule from What to build and per line of Failure modes, naming the on
 
 ### 2. Create, update, split
 
-- **File** (scoping): `gh issue create` with Problem, What to build and Out of scope, and the `unsliced` label, creating the label first if the repository has none. Check the title against the Title section first. Show the draft and file on confirmation.
-- **Add** (engineering-plan, design): `gh issue edit <number> --body-file` with the design sections added and everything else as it was.
-- **Finish** (engineering-plan, slicing, one unit): edit the same ticket to add Blocked by, Model and Test cases, and remove `unsliced`.
-- **Split** (engineering-plan, slicing, several units): `gh issue create` the children in dependency order, blockers first, so each "Blocked by" names a real number, each title checked against the Title section; then edit the original into the parent and remove `unsliced` from it. Children never carry `unsliced`. Never close or edit any other parent or tracking ticket as a side effect.
+- **File** (scoping): `gh api repos/{owner}/{repo}/issues -f title="..." -F body=@<file> -f 'labels[]=unsliced'` with Problem, What to build and Out of scope, creating the label first (`gh api repos/{owner}/{repo}/labels -f name=unsliced`) if the repository has none. Check the title against the Title section first. Show the draft and file on confirmation.
+- **Add** (engineering-plan, design): `gh api -X PATCH repos/{owner}/{repo}/issues/<number> -F body=@<file>` with the design sections added and everything else as it was.
+- **Finish** (engineering-plan, slicing, one unit): edit the same ticket to add Blocked by, Model and Test cases, and remove `unsliced` (`gh api -X DELETE repos/{owner}/{repo}/issues/<number>/labels/unsliced`).
+- **Split** (engineering-plan, slicing, several units): file the children as above in dependency order, blockers first, so each "Blocked by" names a real number, each title checked against the Title section; then edit the original into the parent and remove `unsliced` from it. Children never carry `unsliced`. Never close or edit any other parent or tracking ticket as a side effect.
