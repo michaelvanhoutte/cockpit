@@ -527,6 +527,19 @@ describe('Triage', () => {
       expect(merging.asked).toHaveLength(1);
     });
 
+    it('keeps the stitched description of long notes, spending no call, where a note typed while merging ends it', async () => {
+      const notes = [await aNote(`Make dentist appointment ${'a'.repeat(800)}`), await aNote(`Ghent dentist ${'b'.repeat(800)}`), await aNote(`Bring the card ${'c'.repeat(800)}`)];
+      const merged = nextId();
+      const stitched = [`Make dentist appointment ${'a'.repeat(800)}`, `Ghent dentist ${'b'.repeat(800)}`, `Bring the card ${'c'.repeat(800)}`, 'Before March'].join('\n\n');
+      expect((await postChange('merge_items', { ...envelope(), itemId: merged, originalIds: notes, title: 'Make dentist appointment', description: stitched })).status).toBe(200);
+      await vi.waitFor(() => expect(mergeRewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+
+      await mergesDelivered();
+
+      expect(merging.asked).toEqual([]);
+      expect(await shown(merged)).toMatchObject({ description: stitched });
+    });
+
     it('reads the merged Item for what it means as it was made, whether or not a rewrite ever lands', async () => {
       env.EMBEDDINGS_STAND_IN = 'true';
       try {
