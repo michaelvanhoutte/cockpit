@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemFromASource, mergedTitle, newParentTitle, panelTheFirstIsOn, parentDescription, stitchedDescription } from '../../../src/domain/combine.js';
+import { itemFromASource, mergedTitle, newParentTitle, panelTheFirstIsOn, parentDescription, stitchedDescription, titleFromAnyTab } from '../../../src/domain/combine.js';
 import { NAME_MAX_LENGTH, type Item } from '../../../src/domain/item.js';
 
 /**
@@ -54,6 +54,26 @@ describe('Triage', () => {
     it('is never empty, and is cut at what a description may hold', () => {
       expect(stitchedDescription([note('Only title'), note('')], '')).toBe('Untitled');
       expect(stitchedDescription([note('A', { description: 'x'.repeat(70_000) }), note('B')], '')).toHaveLength(60_000);
+    });
+  });
+
+  describe('a tab from before "Faithful text" still sending "Combined: …" gets this release\'s title', () => {
+    it.each([
+      { situation: 'a Merge', sent: 'Combined: Storm scene +1', made: 'merge' as const, expected: 'Storm scene' },
+      { situation: 'a new parent', sent: 'Combined: Storm scene +1', made: 'parent' as const, expected: 'Storm scene' },
+      { situation: 'a title you typed starting "Combined:"', sent: 'Combined: Storm notes', made: 'merge' as const, expected: 'Combined: Storm notes' },
+      { situation: 'a count that is not the number of Items', sent: 'Combined: Storm scene +2', made: 'merge' as const, expected: 'Combined: Storm scene +2' },
+      { situation: "this release's own title", sent: 'Storm scene', made: 'merge' as const, expected: 'Storm scene' },
+    ])('$situation', ({ sent, made, expected }) => {
+      expect(titleFromAnyTab(sent, [note('Storm scene'), note('Ferry')], made)).toBe(expected);
+    });
+
+    it('recognises the title the older tab cut with an ellipsis, and gives a new parent its own cut', () => {
+      const long = 'x'.repeat(150);
+      const sent = `Combined: ${'x'.repeat(NAME_MAX_LENGTH - 'Combined: '.length - 1)}…`;
+
+      expect(titleFromAnyTab(sent, [note(long), note('y')], 'merge')).toBe(long);
+      expect(titleFromAnyTab(sent, [note(long), note('y')], 'parent')).toBe(newParentTitle([note(long), note('y')]));
     });
   });
 

@@ -192,7 +192,7 @@ describe('Triage', () => {
   });
 
   describe('renaming a "Combined: …" title touches nothing else, and only a title its Merge or Combine wrote', () => {
-    it('keeps the renamed Item’s description, Panels, Additions and changed-at, and records no title correction', async () => {
+    it('keeps the renamed Item’s description, Panels, Additions and when it was last changed, and records no title correction', async () => {
       const panelId = nextId();
       await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name: 'Car', kind: 'items' });
       const originalIds = [await aNote('Book the car in for its service', USER_ID, [panelId]), await aNote('Ask about the tyres')];
@@ -226,7 +226,7 @@ describe('Triage', () => {
         make: async () => ({ itemId: await aNote('Combined: notes from the call'), title: 'Combined: notes from the call' }),
       },
       {
-        situation: 'an Item whose Merge is missing from the log',
+        situation: 'an Item whose Merge Cockpit has no record of',
         make: async () => ({ itemId: await aMerge('Combined: Car service +1'), title: 'Combined: Car service +1' }),
         whileTheReleaseFindsIt: (sql, itemId) => sql.exec(`DELETE FROM commands WHERE name = 'merge_items' AND json_extract(payload, '$.itemId') = ?`, itemId),
       },
@@ -307,7 +307,7 @@ describe('Triage', () => {
     });
   });
 
-  describe('renaming "Combined: …" titles reads the log only where an Item is titled so, and renames every one in one opening', () => {
+  describe('renaming "Combined: …" titles reads the Merges and Combines made only where an Item is titled so, and renames every one the first time the account is opened', () => {
     /** How many rows the change's counts and statement read and write, run as the store runs them. */
     const whatTheChangeTouches = () =>
       inStoreAsItIs(ACCOUNT_NAME, (sql) => {
@@ -338,7 +338,7 @@ describe('Triage', () => {
         }
       });
 
-    it('reads no more in an account with no "Combined: …" title however long its log, and writes nothing', async () => {
+    it('reads no more in an account with no "Combined: …" title however many changes it has had, and writes nothing', async () => {
       await aNote('Book the car in for its service');
       await aNote('Pack the tent');
       await open();
@@ -351,7 +351,7 @@ describe('Triage', () => {
       expect(long.written).toBe(0);
     });
 
-    it('renames 500 merged Items in one opening', async () => {
+    it('renames 500 merged Items the first time the account is opened', async () => {
       const ids = Array.from({ length: 500 }, (_, nth) => `0b000000-0000-7000-8000-${String(nth).padStart(12, '0')}`);
       // Opened first, so the tables the rows go into are there.
       await open();

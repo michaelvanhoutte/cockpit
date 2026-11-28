@@ -3214,8 +3214,10 @@ const COMBINED_TITLES = (() => {
 
 /**
  * Items a Merge or Combine titled "Combined: X +N" are renamed once, to "X"
- * ("Faithful text: Items merged before the fix still read…", issue 2043,
- * under issue 2035's decision 6). Only where the Item's title is
+ * ("Faithful text: Items merged before the fix still read…", issue 2043, under
+ * the decision "Items already titled by a merge or combine are renamed once" of
+ * "Merge, Split and note clean-up can change what you wrote…", issue 2035).
+ * Only where the Item's title is
  * still exactly what its making change (`merge_items` or
  * `combine_under_new_parent` in the log) wrote, so a title you typed or edited
  * is never touched; the " +N" is taken off only where it is the count that
@@ -3251,6 +3253,10 @@ const COMBINED_TITLES = (() => {
  *   has changed and the next opening tries again; inside it, it is rolled back
  *   whole; after it commits, it is recorded in the same transaction, so it
  *   never runs again.
+ * - **A tab from before "Faithful text" (issue 2042), open across the deploy:**
+ *   it still sends "Combined: X +N", and the store gives the Item this
+ *   release's title instead (`titleFromAnyTab`), so nothing is made after this
+ *   has run that it would have renamed.
  * - **Rolled back after it has run:** no release this runs beside writes
  *   "Combined: " any more ("Faithful text", issue 2042); one older than that
  *   would, and this change, once recorded, never revisits it: the softer floor

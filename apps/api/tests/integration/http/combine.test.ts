@@ -141,6 +141,24 @@ describe('Triage', () => {
     });
   });
 
+  describe('a tab from before "Faithful text" still sending "Combined: …" makes an Item titled as this release titles it', () => {
+    it.each([
+      { situation: 'a Merge', command: 'merge_items', body: (ids: string[], id: string) => ({ itemId: id, originalIds: ids, description: 'D' }) },
+      {
+        situation: 'a new parent',
+        command: 'combine_under_new_parent',
+        body: (ids: string[], id: string) => ({ parentId: id, childIds: ids, description: null, panelId: null, dashboardId: null }),
+      },
+    ])('$situation', async ({ command, body }) => {
+      const ids = [await aNote('Storm scene'), await aNote('Ferry')];
+      const made = nextId();
+
+      expect((await send(command, { ...body(ids, made), title: 'Combined: Storm scene +1' })).status).toBe(200);
+
+      expect(await rows('SELECT title FROM items WHERE id = ?', made)).toEqual([{ title: 'Storm scene' }]);
+    });
+  });
+
   describe('Undo after a Merge puts everything back exactly', () => {
     it('reopens the originals on their Panels with their files and takes the merged Item away', async () => {
       const [a, b, c] = [await aNote('Alpha'), await aNote('Bravo'), await aNote('Charlie')];
