@@ -474,7 +474,8 @@ describe('Connector management', () => {
       const pages = Array.from({ length: 101 }, (_, index) => `page-${index}`);
       runsIn(bringsIn(...pages));
       await connectedAndChecked();
-      for (const page of pages) await change('set_done', page, true);
+      // Sent together, as a hundred tabs would: one after another they took most of the case's time under a full run's load.
+      await Promise.all(pages.map((page) => change('set_done', page, true)));
 
       await checkMadeDueRuns();
 
