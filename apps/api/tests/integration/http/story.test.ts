@@ -502,6 +502,46 @@ describe('Triage', () => {
       expect(await shown(merged)).toMatchObject({ description: long });
     });
 
+    it('keeps the stitched description, spending no call, where what was added while merging runs past what one call reads', async () => {
+      const [first, second] = [await aNote('Make dentist appointment'), await aNote('Ghent dentist')];
+      const added = `Before March, ${'x'.repeat(2_100)}`;
+      const merged = nextId();
+      expect((await postChange('merge_items', { ...envelope(), itemId: merged, originalIds: [first, second], title: 'Make dentist appointment', description: added })).status).toBe(200);
+      await vi.waitFor(() => expect(mergeRewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+
+      await mergesDelivered();
+
+      expect(merging.asked).toEqual([]);
+      expect(await shown(merged)).toMatchObject({ description: added });
+    });
+
+    it('reads the merged Item for what it means as it was made, whether or not a rewrite ever lands', async () => {
+      env.EMBEDDINGS_STAND_IN = 'true';
+      try {
+        const merged = await aMerge();
+        await vi.waitFor(() => expect(held.filter((job) => job.kind === 'read-what-a-note-means' && job.itemId === merged)).toHaveLength(1), { timeout: 15_000, interval: 25 });
+      } finally {
+        env.EMBEDDINGS_STAND_IN = '';
+      }
+    });
+
+    it('reads what an original said in the order it was said, where two additions share a time', async () => {
+      const [first, second] = [await aNote('Make dentist appointment'), await aNote('Ghent dentist')];
+      const at = '2026-11-19T11:00:00.000Z';
+      // The ids sort the other way round from the order they were written in.
+      expect((await postChange('append_to_item', { ...envelope(), itemId: second, additionId: 'ffffffff-0000-7000-8000-000000000001', message: 'Zebra crossing first', issuedAt: at })).status).toBe(200);
+      expect((await postChange('append_to_item', { ...envelope(), itemId: second, additionId: '00000000-0000-7000-8000-000000000002', message: 'Alpine route second', issuedAt: at })).status).toBe(200);
+      const merged = nextId();
+      expect((await postChange('merge_items', { ...envelope(), itemId: merged, originalIds: [first, second], title: 'Make dentist appointment', description: 'stitched' })).status).toBe(200);
+      await vi.waitFor(() => expect(mergeRewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+
+      await mergesDelivered();
+
+      const item = merging.asked[0]!.item;
+      expect(item.indexOf('Zebra crossing first')).toBeGreaterThan(-1);
+      expect(item.indexOf('Zebra crossing first')).toBeLessThan(item.indexOf('Alpine route second'));
+    });
+
     it('leaves the stitched description and the first title where Claude fails, and asks the queue to try again', async () => {
       const merged = await aMerge();
       const before = await shown(merged);

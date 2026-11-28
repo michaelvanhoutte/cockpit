@@ -2269,28 +2269,42 @@ export function runCommand<N extends CommandName>(
       // holds the new Item, which would put an Item inside itself.
       const aboveIt = new Set(parents.flatMap((parentId) => ancestorsAmong(db, tenantId, parentId, itemChildrenHeldBy(db, tenantId, cmd.originalIds))));
       const held = itemChildrenHeldBy(db, tenantId, cmd.originalIds).filter((id) => !cmd.originalIds.includes(id) && !aboveIt.has(id));
-      // The description sorts straight after what was captured: additions are read in the order of their times, which tie otherwise.
-      const oneMillisecondAfter = (at: string) => new Date(Date.parse(at) + 1).toISOString();
+      // Every time is written in one form (with milliseconds), since the times are compared as text: ".001Z" sorts before "Z".
+      const atMs = (at: string, plus = 0) => new Date(Date.parse(at) + plus).toISOString();
+      // Compared as it reads: no Markdown marks, one space between words, no case.
+      const asRead = (text: string) => text.replace(/[*_`#>~[\]]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
       // Their words, in the order they were written: what each captured, its own description where that is not what
       // it captured ("Faithful text", issue 2042), then what was added to it.
-      // An original after the first that captured nothing (typed with a title, say) has its title as a word too: the merged
-      // Item keeps only the first's title, so the rewrite could never say it otherwise.
-      const typedTitle = (original: (typeof originals)[number]) =>
-        original.id !== originals[0]?.id && !original.capturedMessage ? [{ message: original.title, createdAt: original.createdAt, from: original.id }] : [];
-      const words = originals.flatMap((original) => [
-        ...typedTitle(original),
-        ...(original.capturedMessage ? [{ message: original.capturedMessage, createdAt: original.createdAt, from: original.id }] : []),
-        ...(original.description?.trim() && original.description.trim() !== original.capturedMessage?.trim()
-          ? [{ message: original.description, createdAt: oneMillisecondAfter(original.createdAt), from: original.id }]
-          : []),
-        ...db
-          .select({ message: itemAdditions.message, createdAt: itemAdditions.createdAt })
+      const words = originals.flatMap((original) => {
+        const additions = db
+          .select({ message: itemAdditions.message, createdAt: itemAdditions.createdAt, fromItemId: itemAdditions.fromItemId })
           .from(itemAdditions)
           .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, original.id)))
-          .orderBy(itemAdditions.createdAt)
-          .all()
-          .map((addition) => ({ ...addition, from: original.id })),
-      ]);
+          // Written in this order, so what shares a time keeps it.
+          .orderBy(itemAdditions.createdAt, sql`rowid`)
+          .all();
+        // A Merge of a Merge: its own captured words and its description are its originals' words joined, which its
+        // Additions already hold one by one, so they are not copied again; a description the person wrote is.
+        const isAMerge = additions.some((addition) => addition.fromItemId !== null);
+        const captured = isAMerge ? undefined : original.capturedMessage;
+        const description = original.description?.trim();
+        const ownDescription =
+          description && description !== original.capturedMessage?.trim() && (!isAMerge || original.textsSettledAt !== null) ? original.description : null;
+        // An original after the first has its title as a word where nothing it said holds it, as it does when it was
+        // typed with a title or you gave it one: the merged Item keeps only the first's title, so the rewrite could never say it otherwise.
+        const said = asRead([original.capturedMessage, ownDescription, ...additions.map((addition) => addition.message)].filter(Boolean).join(' '));
+        const titleIsLost =
+          original.id !== originals[0]?.id &&
+          !said.includes(asRead(original.title)) &&
+          (!original.capturedMessage || original.textsSettledAt !== null);
+        return [
+          ...(titleIsLost ? [{ message: original.title, createdAt: atMs(original.createdAt), from: original.id }] : []),
+          ...(captured ? [{ message: captured, createdAt: atMs(original.createdAt), from: original.id }] : []),
+          // The description sorts straight after what was captured: additions are read in the order of their times, which tie otherwise.
+          ...(ownDescription ? [{ message: ownDescription, createdAt: atMs(original.createdAt, 1), from: original.id }] : []),
+          ...additions.map((addition) => ({ message: addition.message, createdAt: atMs(addition.createdAt), from: original.id })),
+        ];
+      });
       // The thumbnail goes with its file: the first original's that has one, in the order they are named.
       const thumbnail = originals.find((original) => original.thumbnailAttachmentId)?.thumbnailAttachmentId ?? null;
       db.transaction((tx) => {
