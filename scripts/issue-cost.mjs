@@ -27,8 +27,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { readFlags } from './lib/operator.mjs';
+import { fromRest } from './lib/rest-pull-request.mjs';
 import { buildReport, marksByBranch, thisRepoProjectDirs } from './lib/issue-cost.mjs';
 import { NOT_RECORDED, RunRefused, buildRun, readRunInputs, showCost, showCount, showDuration, showTotal } from './lib/issue-run.mjs';
+
+/** Pull requests already read this run, by working directory. */
+const listed = new Map();
 
 let args;
 try {
@@ -95,9 +99,9 @@ function runRun(number) {
     inputs = readRunInputs(number, {
       readIssue: (n) => {
         try {
-          return JSON.parse(gh(['issue', 'view', String(n), '--json', 'number,title']));
+          return JSON.parse(gh(['api', `repos/{owner}/{repo}/issues/${n}`, '--jq', '{number, title}']));
         } catch (error) {
-          if (/Could not resolve to an issue|not found/i.test(String(error?.stderr ?? error?.message))) return null;
+          if (/\(HTTP 404\)|not found/i.test(String(error?.stderr ?? error?.message))) return null;
           throw error;
         }
       },
@@ -107,7 +111,7 @@ function runRun(number) {
           .filter(Boolean)
           .map(Number),
       listPullRequests: () =>
-        listPullRequests(repoRoot, 'number,headRefName,baseRefName,state,createdAt,mergedAt,closedAt,body,closingIssuesReferences'),
+        listPullRequests(repoRoot),
     });
   } catch (error) {
     if (!(error instanceof RunRefused)) throw error;
@@ -181,7 +185,7 @@ function makeIssueResolver(cwd) {
   let bodyPrs = [];
   let marksUnreadable = false;
   try {
-    issuePrs = listPullRequests(cwd, 'number,headRefName,closingIssuesReferences');
+    issuePrs = listPullRequests(cwd);
     for (const pr of issuePrs) {
       const issueNumber = pr.closingIssuesReferences?.[0]?.number;
       if (issueNumber && !byBranch.has(pr.headRefName)) byBranch.set(pr.headRefName, issueNumber);
@@ -195,7 +199,7 @@ function makeIssueResolver(cwd) {
   }
   // A second call, for the bodies the session records are read from: its failure loses the split and nothing else.
   try {
-    bodyPrs = listPullRequests(cwd, 'number,headRefName,body');
+    bodyPrs = listPullRequests(cwd);
   } catch (error) {
     if (error?.code !== 'ENOENT') {
       marksUnreadable = true;
@@ -210,14 +214,22 @@ function makeIssueResolver(cwd) {
   };
 }
 
-/** Every pull request in the repository with the given fields, newest first; the buffer is large because bodies are long. */
-function listPullRequests(cwd, fields) {
-  const output = execFileSync('gh', ['pr', 'list', '--state', 'all', '--limit', '2000', '--json', fields], {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return JSON.parse(output);
+/** Every pull request in the repository, over REST a page of 100 at a time, in the shape the `gh` list gave; the buffer is large because bodies are long. */
+function listPullRequests(cwd) {
+  if (!listed.has(cwd)) listed.set(cwd, readPullRequests(cwd));
+  return listed.get(cwd);
+}
+
+function readPullRequests(cwd) {
+  const output = execFileSync(
+    'gh',
+    ['api', '--paginate', 'repos/{owner}/{repo}/pulls?state=all&per_page=100', '--jq', '.[] | {number, state, created_at, merged_at, closed_at, body, head: {ref: .head.ref}, base: {ref: .base.ref}}'],
+    { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
+  );
+  return output
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => fromRest(JSON.parse(line)));
 }
 
 function printTable(fullReport) {

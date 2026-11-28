@@ -116,7 +116,7 @@ export function nativePath(root, file) {
  * fenced code blocks and inline code spans.
  *
  * Blanked rather than dropped, so every index is still its own line number and
- * a violation can name one. `gh issue view <number>` in a fenced block is an
+ * a violation can name one. `pnpm test` in a fenced block is an
  * instruction, not a citation, and a glob written in backticks is a path, not a
  * bold marker.
  *

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 //
 // The I/O around scripts/lib/real-device.mjs, which holds the decision.
-// /build runs this with the pull request number before `gh pr ready` and does
+// /build runs this with the pull request number before marking a pull request ready and does
 // not mark the pull request ready on a refusal.
 //
 // Usage: node scripts/real-device-gate.mjs <pull request number>
@@ -20,7 +20,7 @@ if (!/^\d+$/.test(number ?? '')) {
   process.exit(2);
 }
 
-const read = spawnSync('gh', ['pr', 'view', number, '--json', 'body', '-q', '.body'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const read = spawnSync('gh', ['api', `repos/{owner}/{repo}/pulls/${number}`, '--jq', '.body'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const body = read.error || read.status !== 0 ? null : read.stdout;
 const { ok, refusals } = realDeviceGate(body);
 if (!ok) {
