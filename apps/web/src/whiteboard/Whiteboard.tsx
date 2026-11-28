@@ -1412,11 +1412,13 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
 
         {!readOnly && tool !== 'select' && (
           <div
-            className="absolute inset-0 z-10 cursor-crosshair"
+            // touch-none: a finger drawing a line or box draws it, rather than being taken over by the browser as a scroll a few pixels in.
+            className="absolute inset-0 z-10 cursor-crosshair touch-none"
             {...(tool === 'box' ? { 'data-drawing-box': '' } : { 'data-drawing-line': '' })}
             onPointerDown={overlayDown}
             onPointerMove={overlayMove}
             onPointerUp={overlayUp}
+            onPointerCancel={() => setDrawing(null)}
           >
             {drawing && tool === 'line' && (
               <svg className="pointer-events-none absolute inset-0 h-full w-full">
