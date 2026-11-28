@@ -1582,7 +1582,7 @@ export function ItemList({
             onAcceptSelection: acceptSelection,
           })}
       // Not on an Inbox row, whose *File…* offers both (issue 2039).
-      {...(panelId === null && !heldBy
+      {...(panelId === null && !gathered && !heldBy
         ? {}
         : {
             onAddAsChildOf: (from: HTMLElement | null) => {
@@ -2152,10 +2152,17 @@ export function ItemList({
               onPanel={(target, category) => {
                 move(filing, target, 0);
                 if (category) {
-                  void send({
+                  // A refusal is said in the undo bar, as a category drop's is; the move's own Undo leaves the category as it is.
+                  const refused = (why: string) => offerToUndo({ what: `“${itemLabel(filing)}” did not become ${category}. ${why}` });
+                  send({
                     name: 'set_item_category',
                     payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: filing.id, category },
-                  });
+                  }).then(
+                    (answer) => {
+                      if ((answer as { applied?: boolean } | undefined)?.applied === false) refused('It was changed elsewhere first.');
+                    },
+                    (failure: unknown) => refused(whyNotDone(failure)),
+                  );
                 }
               }}
             />

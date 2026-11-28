@@ -1,7 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type KeyboardEvent, type ReactNode, useRef } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactNode, useRef } from 'react';
 import {
+  descendantIdsOf,
   itemFromASource,
   itemLabel,
   mergedTitle,
@@ -37,6 +38,9 @@ const MODES = [
   { value: 'parent', label: 'Sub-task of an Item', hint: 'It goes inside the Item you pick, as one of its steps' },
   { value: 'merge', label: 'Extra info for an Item', hint: 'It is not a task: its text is merged into the Item you pick' },
 ] as const;
+
+/** How long after a note was captured or changed its list is still being worked out; later, nothing is coming. */
+const WORKING_IT_OUT_FOR = 3 * 60_000;
 
 const rowClass =
   'flex w-full items-baseline gap-2 rounded py-1.5 pr-2 text-left text-sm text-ink hover:bg-accent-tint hover:text-accent-deep focus-visible:bg-accent-tint focus-visible:text-accent-deep focus-visible:outline-none';
@@ -93,18 +97,21 @@ export default function FilingWindow({
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<Kind>('panel');
   const box = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   // The note as the held copy has it now, which is where its list lands.
   const note = data?.items.find((one) => one.id === item.id) ?? item;
-  // An Item waiting in every Inbox belongs to no Workspace to hold anything in, so it is no target.
-  const open = (data?.items ?? []).filter((one) => stillOpen(one) && one.id !== item.id && workspaceIsDecided(one));
+  const rows = data?.children ?? [];
+  // An Item waiting in every Inbox belongs to no Workspace to hold anything in, so it is no target; nor is one inside the
+  // note, which would put it inside itself.
+  const inside = descendantIdsOf(rows, item.id);
+  const open = (data?.items ?? []).filter((one) => stillOpen(one) && one.id !== item.id && !inside.has(one.id) && workspaceIsDecided(one));
   const items = new Map(open.map((one) => [one.id, one]));
   const dashboards = data?.dashboards ?? [];
   const panels = (data?.panels ?? []).filter(panelTakesItems);
   const panelById = new Map(panels.map((p) => [p.id, p]));
   const dashboardName = new Map(dashboards.map((d) => [d.id, d.name]));
   const filings = (data?.filings ?? []).filter((f) => panelById.has(f.panelId));
-  const rows = data?.children ?? [];
 
   /**
    * An Item's place below its Workspace: Dashboard ▸ Panel for its first Panel, or the Inbox. One inside another has its
@@ -127,6 +134,13 @@ export default function FilingWindow({
     return parent ? panelOf(parent, depth + 1) : null;
   };
 
+  const workedOutUntil = Date.parse(note.updatedAt > note.createdAt ? note.updatedAt : note.createdAt) + WORKING_IT_OUT_FOR;
+  useEffect(() => {
+    if (note.filingSuggestions != null || now >= workedOutUntil) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), workedOutUntil - now + 1);
+    return () => window.clearTimeout(timer);
+  }, [note.filingSuggestions, now, workedOutUntil]);
+
   /** Merging is refused for an Item that finishes from a source, on either side. */
   const noteIsFromASource = itemFromASource([note]) !== undefined;
   const canTake = (one: FilingSuggestion): boolean => {
@@ -134,7 +148,9 @@ export default function FilingWindow({
     const target = items.get(one.itemId);
     return target !== undefined && (one.kind === 'parent' || (!noteIsFromASource && itemFromASource([target]) === undefined));
   };
-  const waiting = note.filingSuggestions == null;
+  // A list not stored yet is being worked out only for a while after the note was captured or changed. Past that nothing is
+  // running for it (it came before lists, the job had no key or failed, or a filing cleared it), so it reads as empty.
+  const waiting = note.filingSuggestions == null && now < workedOutUntil;
   const suggestions = shownSuggestions(note.filingSuggestions, canTake);
 
   const q = query.trim().toLowerCase();
@@ -198,7 +214,8 @@ export default function FilingWindow({
   const onKeyDown = (e: KeyboardEvent) => {
     const targets = [...(box.current?.querySelectorAll<HTMLElement>('[data-target]') ?? [])];
     const at = targets.indexOf(document.activeElement as HTMLElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    // The mode switch's own radios step with the arrows; only the search box and the rows are walked.
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !(e.target instanceof HTMLInputElement && e.target.type === 'radio')) {
       e.preventDefault();
       const next = e.key === 'ArrowDown' ? at + 1 : at - 1;
       (next < 0 ? document.getElementById('filing-search') : targets[Math.min(next, targets.length - 1)])?.focus();

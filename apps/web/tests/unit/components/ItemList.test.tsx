@@ -742,6 +742,15 @@ describe('Panels', () => {
       for (const kept of ['Move to…', 'Add as child of…', 'Combine with…']) expect(entries).toContain(kept);
     });
 
+    it('keeps Add as child of… and Combine with… on a whiteboard card’s menu, which is no Inbox row', async () => {
+      const user = await showList({ openDashboardId: TODAY.id, gathered: true });
+
+      const entries = await menuOf(user);
+
+      expect(entries).not.toContain('File…');
+      for (const kept of ['Add as child of…', 'Combine with…']) expect(entries).toContain(kept);
+    });
+
     it('opens File… for the row, on its menu entry', async () => {
       const user = await showList({ openDashboardId: TODAY.id });
 

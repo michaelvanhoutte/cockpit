@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ChildRow, Dashboard, Filing, FilingSuggestion, Item, Panel } from '@cockpit/shared';
@@ -204,16 +204,18 @@ describe('Triage', () => {
 
   describe('File… shows what it has, whatever the list is', () => {
     it.each([
-      { situation: 'a note whose first list has not landed says it is working it out', list: null, says: 'Working it out…' },
-      { situation: 'a held copy from before there were lists says it is working it out', list: undefined, says: 'Working it out…' },
-      { situation: 'a note with an empty list says there is nothing to suggest', list: [], says: 'Nothing to suggest' },
+      { situation: 'a note just captured, whose first list has not landed, says it is working it out', list: null, says: 'Working it out…', changed: new Date().toISOString() },
+      { situation: 'a held copy from before there were lists, just captured, says it is working it out', list: undefined, says: 'Working it out…', changed: new Date().toISOString() },
+      { situation: 'a note with no list long after it was captured (before lists, no job ran, or a filing cleared it) has nothing to suggest', list: null, says: 'Nothing to suggest', changed: '2026-08-31T08:00:00.000Z' },
+      { situation: 'a note with an empty list says there is nothing to suggest', list: [], says: 'Nothing to suggest', changed: new Date().toISOString() },
       {
         situation: 'a note whose only target has finished since says there is nothing to suggest',
         list: [suggestion({ kind: 'parent', itemId: '11111111-1111-7111-8111-0000000000ff' })],
         says: 'Nothing to suggest',
+        changed: new Date().toISOString(),
       },
-    ])('$situation', async ({ list, says }) => {
-      const { dialog } = await show(aNote(list));
+    ])('$situation', async ({ list, says, changed }) => {
+      const { dialog } = await show(aNote(list, { createdAt: changed, updatedAt: changed }));
 
       expect(within(dialog).getByText(says)).toBeInTheDocument();
       expect(suggested(dialog)).toEqual([]);
@@ -337,6 +339,48 @@ describe('Triage', () => {
 
       expect(suggested(dialog)).toEqual([]);
       expect(chosenFrom(dialog)).not.toContain('Somewhere');
+    });
+
+    it('turns Working it out… into Nothing to suggest once the list is late', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const justNow = new Date().toISOString();
+        held.items = [aNote(null, { createdAt: justNow, updatedAt: justNow })];
+        render(
+          <QueryClientProvider client={new QueryClient()}>
+            <UndoWhatJustHappened>
+              <FilingWindow workspaceId="ws" item={held.items[0]!} onClose={vi.fn()} onPanel={vi.fn()} />
+            </UndoWhatJustHappened>
+          </QueryClientProvider>,
+        );
+        expect(screen.getByText('Working it out…')).toBeInTheDocument();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(4 * 60_000);
+        });
+
+        expect(screen.getByText('Nothing to suggest')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('offers no Item inside the note, which would put the note inside itself', async () => {
+      held.children = [{ parentId: NOTE_ID, childId: LOOSE_ID } as ChildRow];
+      const { user, dialog } = await show(aNote([suggestion({ kind: 'parent', itemId: LOOSE_ID }), suggestion({ kind: 'merge', itemId: DENTIST_ID })]));
+
+      expect(suggested(dialog)).toEqual(['Extra info for Make dentist appointmentinWork ▸ InboxLikelyEnter']);
+      await user.click(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
+      expect(chosenFrom(dialog)).not.toContain('Pay the invoice');
+    });
+
+    it('leaves the arrow keys to the mode switch, which steps its own radios', async () => {
+      const { user, dialog } = await show(aNote([suggestion({ kind: 'panel', panelId: 'p-falcon' })]));
+
+      within(dialog).getByRole('radio', { name: 'Task on a Panel' }).focus();
+      await user.keyboard('{ArrowDown}');
+
+      expect(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' })).toBeChecked();
     });
 
     it('does not let Enter on an empty search file the first row of the list', async () => {
