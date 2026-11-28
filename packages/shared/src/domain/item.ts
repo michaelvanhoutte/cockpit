@@ -95,6 +95,46 @@ export const itemCategorySchema = z
   .refine((category) => isSingleLine(category), { message: 'A category is a single line, without tabs or line breaks.' });
 
 /**
+ * How sure a filing suggestion is ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed", issue
+ * 2037): `sure` where the note plainly belongs there, `likely` where it probably does, `maybe` where it is a guess.
+ * Ranked on one scale across the three kinds below.
+ */
+export const filingSurenessSchema = z.enum(['sure', 'likely', 'maybe']);
+export type FilingSureness = z.infer<typeof filingSurenessSchema>;
+
+/** How many suggestions a waiting note carries at most, and how many of one kind. */
+export const FILING_SUGGESTIONS_MOST = 9;
+export const FILING_SUGGESTIONS_MOST_OF_A_KIND = 3;
+
+const reasonShown = z.string().trim().min(1).max(300);
+
+/** An id a suggestion names, which is one the call offered: that check is the lock, so the shape here is only that there is one. */
+const suggestedId = z.string().trim().min(1).max(100);
+
+/**
+ * One way a waiting note could be filed ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed",
+ * issue 2037): as a task on a Panel (under a category where the Panel shows them), as a sub-task of an open Item, or as
+ * extra information merged into one. The target is checked by the account store as the list lands, and again by the
+ * screen against what is open now.
+ */
+export const filingSuggestionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('panel'),
+    panelId: suggestedId,
+    category: itemCategorySchema.nullable(),
+    reason: reasonShown,
+    sureness: filingSurenessSchema,
+  }),
+  z.object({ kind: z.literal('parent'), itemId: suggestedId, reason: reasonShown, sureness: filingSurenessSchema }),
+  z.object({ kind: z.literal('merge'), itemId: suggestedId, reason: reasonShown, sureness: filingSurenessSchema }),
+]);
+export type FilingSuggestion = z.infer<typeof filingSuggestionSchema>;
+
+/** The ranked list a waiting note carries: at most nine, best first. */
+export const filingSuggestionsSchema = filingSuggestionSchema.array().max(FILING_SUGGESTIONS_MOST);
+
+
+/**
  * Whether two categories are the same one: compared trimmed and ignoring
  * capitals, so *natuur* and *Natuur* are one. Not by the device's locale, so a
  * Turkish one does not make *Insect* and *insect* two; *İ* lowercases to an i
@@ -204,6 +244,8 @@ export const itemSchema = z.object({
   proposedPanelFit: panelFitSchema.nullable(),
   /** What Cockpit proposes doing with this Item - Cowork, Claude Code, or nothing - and null until it has ("Propose what to do with each item before you look", issue 1161). Replaced whole each time it is worked out again. */
   claudeProposals: claudeProposalsSchema.nullable(),
+  /** The ranked ways this waiting note could be filed, worked out in the background and replaced whole each time ('Inbox filing suggestions: a waiting note only ever gets one Panel proposed', issue 2037). Null until worked out. Optional, so a saved read from before it still draws and reads as none. */
+  filingSuggestions: filingSuggestionsSchema.nullable().optional(),
   /** The current, always-editable next-action label (functional-definition.md §6.1). */
   nextAction: z.string().nullable(),
   /** When this was finished with — a time rather than a flag ("An item is either yours to deal with or finished with", issue 154; architecture.md §4.4). App-owned: a re-sync never clears it. */

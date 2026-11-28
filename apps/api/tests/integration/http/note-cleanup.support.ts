@@ -28,7 +28,7 @@ import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
  * horizontal dependency - the model, at the network boundary, exactly as the
  * issuer is faked for signing in (tests/integration/issuer.ts). Whether the
  * real model obeys the prompt is the contract tier's question
- * (tests/contract/clean-up-a-note.v21.test.ts).
+ * (tests/contract/clean-up-a-note.v22.test.ts).
  *
  * **The queue is real.** The pool runs this Worker's declared consumer, so a
  * capture really does put a message on a queue and the consumer really does
@@ -272,7 +272,13 @@ export function theModelIs(answering: Answering): void {
                 text:
                   'text' in answering
                     ? answering.text
-                    : JSON.stringify('by' in answering ? answering.by({ system }) : answering.says),
+                    : JSON.stringify(
+                        isASuggestion({ system })
+                          ? suggestionsFrom('by' in answering ? answering.by({ system }) : answering.says)
+                          : 'by' in answering
+                            ? answering.by({ system })
+                            : answering.says,
+                      ),
               },
             ],
       stop_reason: answering === 'declines' ? 'refusal' : 'end_turn',
@@ -374,6 +380,52 @@ export async function readAgain(): Promise<void> {
   asked.splice(0, asked.length, ...asked.filter(isACleanUp));
 }
 
+/**
+ * Waits for the suggestions that follow a clean-up to have been worked out for
+ * a note ("Inbox filing suggestions: a waiting note only ever gets one Panel
+ * proposed", issue 2037): the list is stored whole, an empty one too, so the
+ * note carrying one is the sign. A call that stored nothing is not waited for.
+ */
+export async function untilTheNoteHasBeenSuggested(itemId: string, accountName = ACCOUNT_NAME): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      const rows = await inStoreAsItIs(accountName, (sql) =>
+        sql
+          .exec<{ filing_suggestions: string | null }>('SELECT filing_suggestions FROM items WHERE id = ? AND tenant_id = ?', itemId, accountName)
+          .toArray(),
+      );
+      expect(rows[0]?.filing_suggestions ?? null).not.toBeNull();
+    },
+    { timeout: 15_000, interval: 50 },
+  );
+}
+
+/** Waits for the note to have been read and then for its suggestions: what most cases that look at where it could be filed want. */
+export async function untilTheNoteHasBeenReadAndSuggested(itemId: string): Promise<void> {
+  await untilTheNoteHasBeenRead(itemId);
+  await untilTheNoteHasBeenSuggested(itemId);
+}
+
+/** The first call that asked where a note could be filed, which carries the Panels, the filings and the open Items it was read against. */
+export function theSuggestion(): (typeof asked)[number] {
+  const call = asked.find(isASuggestion);
+  if (!call) throw new Error('no call asked where a note could be filed');
+  return call;
+}
+
+/**
+ * Captures a note and waits until the call that asks where it could be filed
+ * has been made, keeping only that call: the way a case that reads what the
+ * model was sent for it gets it. A refresh a filing queued earlier can be
+ * asking about other notes meanwhile; those are not it.
+ */
+export async function suggestAgain(): Promise<void> {
+  asked.length = 0;
+  await captureANote({ itemId: nextId() });
+  await vi.waitFor(() => expect(asked.some((call) => isASuggestion(call) && call.note.includes(NOTE))).toBe(true), { timeout: 15_000, interval: 50 });
+  asked.splice(0, asked.length, ...asked.filter((call) => isASuggestion(call) && call.note.includes(NOTE)));
+}
+
 /** Whether a call is a note being cleaned up, by the worked examples only that prompt carries. */
 export const isACleanUp = (call: { system: string }) => call.system.includes('Examples.');
 
@@ -381,7 +433,27 @@ export const isACleanUp = (call: { system: string }) => call.system.includes('Ex
 export const isAPlaceRead = (call: { system: string }) => call.system.includes('Places:');
 
 /** Whether a call is a Panel being chosen for an item, which is every call that is neither of the two above. */
-export const isAPanelChoice = (call: { system: string }) => !isACleanUp(call) && !isAPlaceRead(call);
+export const isASuggestion = (call: { system: string }) => call.system.includes('You suggest where it could be filed');
+
+/** The same, under the name the cases that count Panel choices read best with. */
+export const isAPanelChoice = isASuggestion;
+
+/**
+ * What a suggestion call answers with, from what a case says the model does.
+ * A case says it as a reading with a `panel` beside it - the Panel the model
+ * would name - or as `{ suggestions }` where it is about the list itself; a
+ * Panel with no id, or no panel at all, is a model finding nowhere to file the
+ * note, and `fit: 'closest'` is how unsure it is.
+ */
+export function suggestionsFrom(answer: unknown): unknown {
+  if (typeof answer === 'object' && answer !== null && 'suggestions' in answer) return answer;
+  const named = answer as { panelId?: string; panel?: { panelId?: string; reason?: string; fit?: string } } | null;
+  const panel = named?.panel ?? (named?.panelId === undefined ? undefined : (named as { panelId: string; reason?: string; fit?: string }));
+  if (!panel?.panelId) return { suggestions: [] };
+  return {
+    suggestions: [{ kind: 'panel', target: panel.panelId, category: '', reason: panel.reason || 'a reason', sureness: panel.fit === 'closest' ? 'maybe' : 'sure' }],
+  };
+}
 
 /** What `reading.during` runs: `meanwhile`, during the first call of the kind `which` picks out, and during no other. */
 export function duringThe(
@@ -417,7 +489,8 @@ export function theModelReadsAPlace(
   theModelIs({
     by: (call) => {
       if (isACleanUp(call)) return { ...A_READING, ...cleanUp, ...(place === null ? {} : { place: 'the words saying where' }) };
-      if (!isAPlaceRead(call)) return choosing;
+      // What a case says the model names for the note is what the call that asks where it could be filed answers.
+      if (!isAPlaceRead(call)) return choosing ?? cleanUp;
       if (place === 'fails') throw new Error('the model could not be reached');
       return { workspace: place?.workspace ?? '', dashboard: place?.dashboard ?? '', panels: place?.panels ?? [] };
     },

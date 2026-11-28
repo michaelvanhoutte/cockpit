@@ -28,6 +28,7 @@ import type {
   AgentRunStatus,
   ClaudeDestination,
   ClaudeProposal,
+  FilingSuggestion,
   AssociationKind,
   ItemFormPresentation,
   ItemReading,
@@ -1050,6 +1051,16 @@ export const items = sqliteTable(
      * until worked out. No CHECK, for the reason `proposed_panel_id` has none.
      */
     claudeProposals: text('claude_proposals', { mode: 'json' }).$type<ClaudeProposal[]>(),
+    /**
+     * The ranked ways this waiting note could be filed, as one JSON list
+     * replaced whole ("Inbox filing suggestions: a waiting note only ever gets
+     * one Panel proposed", issue 2037): up to nine, each a Panel, a parent or a
+     * merge target with a reason and how sure. Written by
+     * `propose_filing_suggestions` alone, which checks every entry as it lands,
+     * and read back with the Item; never filtered or sorted on, so **no index**.
+     * NULL until worked out. No CHECK, for the reason `claude_proposals` has none.
+     */
+    filingSuggestions: text('filing_suggestions', { mode: 'json' }).$type<FilingSuggestion[]>(),
     /**
      * What kind of thing it is ("Capture a thought or an action, and see which
      * it is", issue 155). Nullable, which is what let it be added at all:

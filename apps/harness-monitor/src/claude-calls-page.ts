@@ -84,6 +84,7 @@ const FEATURE_NAMES: Record<string, string> = {
   'clean-up-a-note': 'Clean up a note',
   'propose-for-claude': 'Propose for Claude',
   'choose-a-panel': 'Choose a panel',
+  'suggest-a-filing': 'Suggest a filing',
   'remember-a-sentence': 'Remember a sentence',
   'resolve-a-place': 'Resolve a place',
   'draft-a-reply': 'Draft a reply',

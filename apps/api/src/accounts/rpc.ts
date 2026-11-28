@@ -19,7 +19,7 @@ import type {
 } from '@cockpit/shared';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
 import type { AccountBackup, ForeignRow } from './backup.js';
-import type { ClaudeProposalContext, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { ClaudeProposalContext, FilingContext, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
@@ -147,6 +147,12 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     workspaceId: string,
     excludeItemId: string,
   ): Awaitable<Answer<{ history: DecisionHistoryEntry[]; recentlyCaptured: string[] }>>;
+  /**
+   * What a suggestion call reads beside a waiting note ("Inbox filing
+   * suggestions: a waiting note only ever gets one Panel proposed", issue
+   * 2037). Read by the enrichment job and by nothing else.
+   */
+  filingContext(accountName: string, noteId: string, workspaceId: string, model: string): Awaitable<Answer<FilingContext>>;
   /**
    * The distinct time zones of the account's latest captures, most recent
    * first ("Read a due date you say when you capture, on your own calendar",

@@ -391,7 +391,7 @@ export const providerCalls = sqliteTable(
     id: integer('id').primaryKey(),
     /** When the attempt started. */
     at: text('at').notNull(),
-    /** What was asked: `clean-up-a-note`, `choose-a-panel`. */
+    /** What was asked: `clean-up-a-note`, `suggest-a-filing`. */
     operation: text('operation').notNull(),
     /** The prompt file the call was built from, e.g. `clean-up-a-note.v11`. */
     promptVersion: text('prompt_version'),
