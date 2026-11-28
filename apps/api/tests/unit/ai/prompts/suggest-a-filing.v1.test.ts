@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildSuggestAFiling, DESCRIPTION_SHOWN, ITEM_DESCRIPTION_SHOWN, type ItemOffered, type PanelOffered } from '../../../../src/ai/prompts/suggest-a-filing.v1.js';
-import type { DecisionHistoryEntry } from '../../../../src/domain/decision-history.js';
+import type { FilingChoice } from '../../../../src/domain/filing-decisions.js';
 
 /**
  * L1: what the suggestion call carries is a pure function of the note and what
@@ -18,14 +18,12 @@ const ITEMS: ItemOffered[] = [
   { id: '018f0000-0000-7000-8000-000000000101', title: 'Plan the Lisbon offsite', description: 'For the Ghent site.', panelName: 'Errands', fromSource: false },
   { id: '018f0000-0000-7000-8000-000000000102', title: 'Offer from the garage', description: null, panelName: null, fromSource: true },
 ];
-const A_DECISION: DecisionHistoryEntry = {
-  capturedMessage: 'gdpr retention question for legal',
-  itemTitle: 'Ask legal about GDPR retention',
-  proposedPanelId: PANELS[0]!.id,
-  proposedPanelName: 'Errands',
-  proposedPanelReason: 'a question',
-  chosenPanelId: PANELS[1]!.id,
-  chosenPanelName: 'Suppliers',
+const A_DECISION: FilingChoice = {
+  kind: 'panel',
+  note: 'gdpr retention question for legal',
+  chosenId: PANELS[1]!.id,
+  chosenName: 'Suppliers',
+  suggested: { kind: 'panel', id: PANELS[0]!.id, name: 'Errands' },
   decidedAt: '2026-09-01T09:00:00.000Z',
 };
 
@@ -88,6 +86,44 @@ describe('Triage', () => {
       expect(long.message).not.toContain('x'.repeat(DESCRIPTION_SHOWN + 1));
       expect(long.system.recent).toContain('y'.repeat(ITEM_DESCRIPTION_SHOWN));
       expect(long.system.recent).not.toContain('y'.repeat(ITEM_DESCRIPTION_SHOWN + 1));
+    });
+
+    /**
+     * "Inbox filing suggestions: Cockpit learns only from Panel filings" (issue 2038): each choice is shown by its
+     * way, and by whether it was what was suggested first.
+     */
+    describe('shows each past choice by its way and whether it followed what was suggested first', () => {
+      const history = (...choices: FilingChoice[]) => buildSuggestAFiling(NOTE, PANELS, choices, ITEMS).system.stable;
+      const choice = (over: Partial<FilingChoice>): FilingChoice => ({ ...A_DECISION, ...over });
+
+      it('reads a sub-task that followed the top suggestion as accepted', () => {
+        const stable = history(
+          choice({ kind: 'parent', note: 'send tom my feedback', chosenId: ITEMS[0]!.id, chosenName: 'Plan the Lisbon offsite', suggested: { kind: 'parent', id: ITEMS[0]!.id, name: 'Plan the Lisbon offsite' } }),
+        );
+
+        expect(stable).toContain('"send tom my feedback" — put inside the item "Plan the Lisbon offsite" as a sub-task (accepted the suggestion)');
+      });
+
+      it('reads a Panel choice where extra information was suggested first as overridden, naming both', () => {
+        const stable = history(
+          choice({ kind: 'panel', note: 'use the ghent dentist', chosenId: PANELS[0]!.id, chosenName: 'Errands', suggested: { kind: 'merge', id: ITEMS[0]!.id, name: 'Plan the Lisbon offsite' } }),
+        );
+
+        expect(stable).toContain('you suggested extra information for "Plan the Lisbon offsite", but it was filed on Errands instead');
+      });
+
+      it('reads the same Item suggested as a sub-task and chosen as extra information as overridden', () => {
+        const stable = history(
+          choice({ kind: 'merge', note: 'tom prefers email', chosenId: ITEMS[0]!.id, chosenName: 'Plan the Lisbon offsite', suggested: { kind: 'parent', id: ITEMS[0]!.id, name: 'Plan the Lisbon offsite' } }),
+        );
+
+        expect(stable).toContain('you suggested a sub-task of "Plan the Lisbon offsite", but it was merged into the item "Plan the Lisbon offsite" as extra information instead');
+      });
+
+      it('says nothing was suggested where nothing was, and where there are no choices yet', () => {
+        expect(history(choice({ suggested: null }))).toContain('(nothing was suggested)');
+        expect(history()).toContain('Decision history: (nothing filed yet)');
+      });
     });
 
     it('asks Haiku 4.5 with no effort, which that model refuses', () => {

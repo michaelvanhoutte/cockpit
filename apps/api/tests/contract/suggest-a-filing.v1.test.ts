@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { FilingSuggestion } from '@cockpit/shared';
 import type { ItemOffered, NoteToFile, PanelOffered } from '../../src/ai/index.js';
 import { buildSuggestAFiling } from '../../src/ai/prompts/suggest-a-filing.v1.js';
-import type { DecisionHistoryEntry } from '../../src/domain/decision-history.js';
+import type { FilingChoice } from '../../src/domain/filing-decisions.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 
 /**
@@ -67,7 +67,7 @@ async function suggest(
   note: NoteToFile,
   panels: readonly PanelOffered[],
   items: readonly ItemOffered[] = [],
-  history: readonly DecisionHistoryEntry[] = [],
+  history: readonly FilingChoice[] = [],
 ): Promise<FilingSuggestion[]> {
   const answer = await suggesting.suggestFilings(note, panels, history, items, A_CONTRACT_RUN);
   // Said out loud, because a discarded answer is the one failure whose reason is otherwise only in the logs.
@@ -137,15 +137,13 @@ describe('Triage', () => {
     const panels = [panel(3, 'Compliance questions'), panel(4, 'Laurens')];
 
     it('proposes the corrected panel for a similar note, after an override names it', async () => {
-      const history: DecisionHistoryEntry[] = [
+      const history: FilingChoice[] = [
         {
-          capturedMessage: 'part 11 audit trail q for validation protocol, who signs off eod',
-          itemTitle: 'Part 11 audit trail question',
-          proposedPanelId: panels[0]!.id,
-          proposedPanelName: 'Compliance questions',
-          proposedPanelReason: 'a compliance question, about the validation protocol',
-          chosenPanelId: panels[1]!.id,
-          chosenPanelName: 'Laurens',
+          kind: 'panel',
+          note: 'part 11 audit trail q for validation protocol, who signs off eod',
+          chosenId: panels[1]!.id,
+          chosenName: 'Laurens',
+          suggested: { kind: 'panel', id: panels[0]!.id, name: 'Compliance questions' },
           decidedAt: '2026-08-01T09:00:00.000Z',
         },
       ];
@@ -160,6 +158,33 @@ describe('Triage', () => {
       }
 
       expect(first).toEqual(Array(5).fill(panels[1]!.id));
+    });
+
+    /**
+     * A choice of the other two ways teaches as a Panel one does ("Inbox filing suggestions: Cockpit learns only
+     * from Panel filings", issue 2038): notes about one supplier were merged into its Item where a Panel was
+     * suggested, so a new note about that supplier is suggested as extra information for the Item again.
+     */
+    it('suggests extra information for the Item again, after notes like it were merged into it over a Panel', async () => {
+      const supplier = anItem(7, 'Order the new stock from Bolt NV', 'Suppliers');
+      const suppliers = [panel(5, 'Suppliers'), panel(6, 'Errands')];
+      const history: FilingChoice[] = ['bolt nv wants the order by friday', 'bolt nv changed their delivery address', 'bolt nv can only deliver on tuesdays'].map((note, at) => ({
+        kind: 'merge' as const,
+        note,
+        chosenId: supplier.id,
+        chosenName: supplier.title,
+        suggested: { kind: 'panel' as const, id: suppliers[0]!.id, name: 'Suppliers' },
+        decidedAt: `2026-08-0${at + 1}T09:00:00.000Z`,
+      }));
+
+      const note = aNote('bolt nv asked us to put the invoice number on the delivery slip');
+      const first: (string | undefined)[] = [];
+      for (let pass = 0; pass < 5; pass += 1) {
+        const top = (await suggest(note, suppliers, [supplier], history))[0];
+        first.push(top?.kind === 'merge' ? top.itemId : undefined);
+      }
+
+      expect(first).toEqual(Array(5).fill(supplier.id));
     });
   });
 
@@ -228,14 +253,12 @@ describe('Triage', () => {
   describe('a full account still gets a usable list inside the input it was sized for', () => {
     it('answers with a list, and reads fewer than 8,000 input tokens', async () => {
       const panels = [panel(31, 'Suppliers', ['Quotes', 'Invoices']), panel(32, 'Hiring')];
-      const history: DecisionHistoryEntry[] = Array.from({ length: 50 }, (_, at) => ({
-        capturedMessage: `${at % 2 === 0 ? 'leverancier' : 'kandidaat'} ${at} opvolgen`,
-        itemTitle: `Opvolgen ${at}`,
-        proposedPanelId: panels[at % 2]!.id,
-        proposedPanelName: panels[at % 2]!.name,
-        proposedPanelReason: 'about the same thing',
-        chosenPanelId: panels[at % 2]!.id,
-        chosenPanelName: panels[at % 2]!.name,
+      const history: FilingChoice[] = Array.from({ length: 50 }, (_, at) => ({
+        kind: 'panel' as const,
+        note: `${at % 2 === 0 ? 'leverancier' : 'kandidaat'} ${at} opvolgen`,
+        chosenId: panels[at % 2]!.id,
+        chosenName: panels[at % 2]!.name,
+        suggested: { kind: 'panel' as const, id: panels[at % 2]!.id, name: panels[at % 2]!.name },
         decidedAt: `2026-09-${String((at % 28) + 1).padStart(2, '0')}T09:00:00.000Z`,
       }));
       const items = Array.from({ length: 40 }, (_, at) => anItem(100 + at, `Open item ${at} about a supplier quote`, 'Suppliers'));

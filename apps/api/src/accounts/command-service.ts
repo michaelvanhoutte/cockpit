@@ -35,7 +35,7 @@ import {
   connectorAccounts,
   dashboards,
   DEAD_STATUS_VALUE,
-  decisionHistory,
+  filingDecisions,
   itemAdditions,
   itemConversations,
   items,
@@ -70,6 +70,7 @@ import {
   getWorkspace,
   insertWorkspace,
   isItemFiled,
+  isInTheInbox,
   withNoLiveParent,
   lastDashboardPosition,
   lastWorkspacePosition,
@@ -147,6 +148,7 @@ import {
   type FilingRow,
   type NamedPanel,
 } from '../domain/filings.js';
+import { itemChoiceFor } from '../domain/filing-decisions.js';
 import {
   LAYOUT_ROW_VALUES_PER_ROW,
   PLACEMENT_VALUES_PER_ROW,
@@ -1002,7 +1004,7 @@ function writeFiling(
     }
   }
   if (!decided.panelId || !decided.decision) return;
-  tx.insert(decisionHistory).values(decided.decision).onConflictDoNothing().run();
+  tx.insert(filingDecisions).values(decided.decision).onConflictDoNothing().run();
   // The proposal is spent the moment it is read into that entry - cleared here
   // so an Item that returns to the Inbox and is filed again cannot have its
   // original proposal misattributed to a decision it was never shown for.
@@ -1031,11 +1033,44 @@ function panelNamedFor(db: AccountDb, tenantId: string, workspaceId: string, pan
  */
 function writeFilingWhereSaid(tx: InATransaction, tenantId: string, itemId: string, filed: FiledWhereSaid): void {
   writePanelOrders(tx, tenantId, filed.panels);
-  tx.insert(decisionHistory).values(filed.decision).onConflictDoNothing().run();
+  tx.insert(filingDecisions).values(filed.decision).onConflictDoNothing().run();
   tx.update(items)
     .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null, filingSuggestions: null })
     .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
     .run();
+}
+
+/**
+ * The notes among these Items a first filing is being made for: in the Inbox now
+ * and still open ("Inbox filing suggestions: Cockpit learns only from Panel
+ * filings", issue 2038). Read before the filing is written, as a Panel filing's
+ * `alreadyFiled` is, so what a second tab files finds the first's already
+ * gone from the Inbox.
+ */
+function notesInTheInbox(db: AccountDb, tenantId: string, candidates: readonly Item[]): Item[] {
+  return candidates.filter((one) => one.deletedAt === null && one.completedAt === null && isInTheInbox(db, tenantId, one.id));
+}
+
+/**
+ * Records what was chosen for each of these notes, as a first filing inside or
+ * into `chosenItemId`, and withdraws their suggestions in the same transaction
+ * - spent the moment they are read into the record, as a Panel filing's are.
+ */
+function recordFilingChoices(
+  tx: InATransaction,
+  tenantId: string,
+  kind: 'parent' | 'merge',
+  notes: readonly Item[],
+  cmd: { commandId: string; workspaceId: string; issuedAt: string },
+  chosenItemId: string,
+): void {
+  for (const note of notes) {
+    tx.insert(filingDecisions).values(itemChoiceFor(kind, note, cmd, chosenItemId, notes.length > 1)).onConflictDoNothing().run();
+    tx.update(items)
+      .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null, filingSuggestions: null })
+      .where(and(eq(items.tenantId, tenantId), eq(items.id, note.id)))
+      .run();
+  }
 }
 
 /** Each Panel's order written whole: its filings taken out, and the order it is left with put in. */
@@ -1357,7 +1392,7 @@ export function runCommand<N extends CommandName>(
 
   let applied = true;
   // Set only by `move_item_to_panel`/`add_item_to_panel`, and only on the
-  // same `!alreadyFiled` branch that writes `decisionHistory` - the one
+  // same `!alreadyFiled` branch that writes `filingDecisions` - the one
   // signal the HTTP layer needs to know a routing genuinely settled just
   // now, read off this atomic call rather than by asking `isItemFiled`
   // again itself, before and separately from it, and racing whatever moves
@@ -2193,6 +2228,8 @@ export function runCommand<N extends CommandName>(
       const settling = children.filter((child) => !child.workspaceDecided);
       if (settling.length > 0) everyWorkspaceSees(commandRow);
       const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
+      // A first filing of a note out of the Inbox is a choice Cockpit learns from, unless a source made it.
+      const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children);
       db.transaction((tx) => {
         for (const child of settling) {
           // Through `decideWorkspace`, as filing settles one, so its stamp never goes backwards.
@@ -2200,9 +2237,11 @@ export function runCommand<N extends CommandName>(
           if (settled) settleWorkspace(tx, tenantId, child.id, settled);
         }
         putInside(tx, tenantId, parent.id, cmd.childIds, cmd.issuedAt);
+        recordFilingChoices(tx, tenantId, 'parent', notes, cmd, parent.id);
         tx.insert(commands).values(commandRow).run();
       });
       if (joining) storyOfItems.add(parent.id);
+      if (notes.length > 0) settledRouting = true;
       break;
     }
     case 'put_inside': {
@@ -2236,6 +2275,7 @@ export function runCommand<N extends CommandName>(
       if (settling.length > 0) everyWorkspaceSees(commandRow);
       // A child joining asks for its story, as `add_children` does; a reorder alone tells nothing new.
       const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
+      const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children);
       db.transaction((tx) => {
         for (const child of settling) {
           const settled = decideWorkspace(child, parent.workspaceId, cmd.issuedAt);
@@ -2251,9 +2291,11 @@ export function runCommand<N extends CommandName>(
           }
         }
         writeChildrenInOrder(tx, tenantId, parent.id, cmd.order, cmd.issuedAt);
+        recordFilingChoices(tx, tenantId, 'parent', notes, cmd, parent.id);
         tx.insert(commands).values(commandRow).run();
       });
       if (joining) storyOfItems.add(parent.id);
+      if (notes.length > 0) settledRouting = true;
       break;
     }
     case 'remove_child': {
@@ -2341,11 +2383,14 @@ export function runCommand<N extends CommandName>(
           ...additions.map((addition) => ({ message: addition.message, createdAt: atMs(addition.createdAt), from: original.id })),
         ];
       });
+      // A note merged into an Item it names is a first filing out of the Inbox, unless a source made it; a Merge that names none (Combine) records nothing.
+      const notes = fromTheSource || cmd.into === undefined ? [] : notesInTheInbox(db, tenantId, originals.filter((original) => original.id !== cmd.into));
       // The thumbnail goes with its file: the first original's that has one, in the order they are named.
       const thumbnail = originals.find((original) => original.thumbnailAttachmentId)?.thumbnailAttachmentId ?? null;
       db.transaction((tx) => {
         tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE, thumbnailAttachmentId: thumbnail }).run();
-        for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
+        // Filed where its originals were, by Cockpit and not by a person's choice, so nothing is learned from it.
+        for (const decided of filings) writeFiling(tx, tenantId, item.id, { ...decided, decision: null });
         for (const parentId of parents) putInside(tx, tenantId, parentId, [item.id], cmd.issuedAt);
         if (held.length > 0) putInside(tx, tenantId, item.id, held, cmd.issuedAt);
         for (const word of words) {
@@ -2372,8 +2417,10 @@ export function runCommand<N extends CommandName>(
         // Dismissed as merged, the originals leave every whiteboard; anything they held that the new Item does not is
         // in the Inbox now, and leaves too ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
         keepNoCardInTheInbox(tx, tenantId, [...cmd.originalIds, ...itemChildrenHeldBy(db, tenantId, cmd.originalIds)], true, cmd.issuedAt);
+        if (cmd.into !== undefined) recordFilingChoices(tx, tenantId, 'merge', notes, cmd, cmd.into);
         tx.insert(commands).values(commandRow).run();
       });
+      if (notes.length > 0) settledRouting = true;
       // Its description is written again from what the originals said, replacing the stitched one while that is
       // Claude's; what held the originals has lost them and gained it.
       mergeRewriteAsked.add(item.id);

@@ -6,7 +6,7 @@ import type {
   MoveItemToPanelCommand,
   StoredPanelKind,
 } from '@cockpit/shared';
-import { decisionHistoryEntryFor, type DecisionHistoryRow } from './decision-history.js';
+import { panelChoiceFor, type FilingDecisionRow } from './filing-decisions.js';
 import { decideWorkspace } from './items.js';
 
 /**
@@ -238,7 +238,7 @@ export interface FilingDecided {
   panelId: string | null;
   rows: FilingRow[];
   /** The decision to record: only the first filing out of the Inbox settles one. */
-  decision: DecisionHistoryRow | null;
+  decision: FilingDecisionRow | null;
 }
 
 /**
@@ -248,8 +248,15 @@ export interface FilingDecided {
  * an override of a chip nobody saw.
  */
 function proposalAsShown(item: Item, proposedPanelNeverPropose: boolean): Item {
-  return item.proposedPanelId && proposedPanelNeverPropose
-    ? { ...item, proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null }
+  const never = item.proposedPanelId;
+  return never && proposedPanelNeverPropose
+    ? {
+        ...item,
+        proposedPanelId: null,
+        proposedPanelReason: null,
+        proposedPanelFit: null,
+        filingSuggestions: item.filingSuggestions?.filter((one) => !(one.kind === 'panel' && one.panelId === never)),
+      }
     : item;
 }
 
@@ -326,7 +333,7 @@ function decideFiling(
     ],
     decision:
       panel && !facts.alreadyFiled && !facts.bySource
-        ? decisionHistoryEntryFor(proposalAsShown(item, facts.proposedPanelNeverPropose), cmd, panel.id)
+        ? panelChoiceFor(proposalAsShown(item, facts.proposedPanelNeverPropose), cmd, panel.id)
         : null,
   };
 }
@@ -399,7 +406,7 @@ export interface FiledWhereSaid {
   panels: { panelId: string; rows: FilingRow[] }[];
   /** Panels left unfiled because they follow another list than the first named ("One flow per Item", issue 1992). */
   skipped: NamedPanel[];
-  decision: DecisionHistoryRow;
+  decision: FilingDecisionRow;
 }
 
 /**
@@ -453,8 +460,8 @@ export function decideFilingWhereSaid(
         cmd.issuedAt,
       ),
     })),
-    decision: decisionHistoryEntryFor(
-      { ...item, proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null },
+    decision: panelChoiceFor(
+      { ...item, proposedPanelId: null, proposedPanelReason: null, filingSuggestions: null },
       { ...cmd, workspaceId: item.workspaceId },
       first.id,
     ),

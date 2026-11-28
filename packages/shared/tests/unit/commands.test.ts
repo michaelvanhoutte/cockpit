@@ -18,6 +18,7 @@ import {
   setItemCategorySchema,
   setReplyDaysSchema,
 } from '../../src/commands.js';
+import { mergeItemsSchema } from '../../src/commands-combine.js';
 
 describe('Capture', () => {
   describe('a capture missing what the app needs to track it, or carrying a type, is refused', () => {
@@ -620,6 +621,26 @@ describe('Item editing', () => {
       const parsed = setItemCategorySchema.safeParse({ ...base, category: given });
       expect(parsed.success).toBe(false);
       expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([says]);
+    });
+  });
+});
+
+/**
+ * L1: a Merge may say which of its originals the others were added to ("Inbox filing suggestions: Cockpit learns only from
+ * Panel filings", issue 2038), and that one is one of them. Whether the choice is recorded is the store's:
+ * apps/api/tests/integration/http/filing-decisions.test.ts.
+ */
+describe('Triage', () => {
+  describe('a Merge names the original the others were added to, or none', () => {
+    const [first, second, other] = [uuidv7(), uuidv7(), uuidv7()];
+    const base = { commandId: uuidv7(), issuedAt: '2026-11-28T10:00:00.000Z', workspaceId: 'ws-work', itemId: uuidv7(), originalIds: [first, second], title: 'Merged', description: 'Merged words' };
+
+    it.each([
+      { situation: 'an original', into: first, ok: true },
+      { situation: 'none, as Combine sends it', into: undefined, ok: true },
+      { situation: 'an Item that is not one of the originals', into: other, ok: false },
+    ])('takes or refuses $situation', ({ into, ok }) => {
+      expect(mergeItemsSchema.safeParse({ ...base, ...(into === undefined ? {} : { into }) }).success).toBe(ok);
     });
   });
 });

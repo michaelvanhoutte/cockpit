@@ -38,7 +38,7 @@ The last row is the one deliberate exception, and it exists so a stale proposal 
 
 **How sure a proposal is.** *Clear* where the note plainly belongs on the Panel, *closest* where it only fits there better than anywhere else. The system proposes the closest Panel whenever one plausibly fits and none only for a note that fits nothing, because a near miss costs one correction and "none" costs a search. A proposal that says neither reads as *clear*. Capture says which today; a re-proposal does not yet ("Re-propose the closest Panel too, with how sure it is", issue 1108).
 
-**Decision history.** An append-only record of every settled routing — the note text, what was proposed and how sure it was, what I chose, and how. It grows by one entry every time I settle something, and it is the only place learning lives: no training step, no separate feedback action.
+**Decision history.** An append-only record of every first filing out of the Inbox, of all three ways (a task on a Panel, a sub-task of an Item, extra information for an Item): the note text, what was suggested first, and what I chose (`filing_decisions`; a merge names the Item the note went into, and Combine's own dialog records nothing). It grows by one entry every time I settle something, and it is the only place learning lives: no training step, no separate feedback action. The prompt reads the last 50, topped up from the older Panel-only record (`decision_history`, no longer written) while fewer than 50 exist.
 
 ## 5. The rule
 

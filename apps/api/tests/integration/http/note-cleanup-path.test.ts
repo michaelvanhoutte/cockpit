@@ -263,13 +263,13 @@ describe('Capture', () => {
       expect(await panelsHolding(itemId)).toEqual([{ panelId: ADMIN, position: 0 }]);
       expect(await routingOf(itemId)).toEqual({ proposed_panel_id: null, proposed_panel_reason: null });
       expect(await fitOf(itemId)).toBeNull();
-      expect(await decisionsOn(itemId)).toEqual([expect.objectContaining({ proposed_panel_id: null, proposed_panel_fit: null })]);
+      expect(await decisionsOn(itemId)).toEqual([expect.objectContaining({ kind: 'panel', top_suggestion: null })]);
     });
   });
 
   describe('routing learns from a note filed where it said, as from your first filing', () => {
     it.each([
-      { situation: 'it is filed on one panel', place: { panels: ['Admin & money'] }, expected: [{ workspace_id: PERSONAL, chosen_panel_id: ADMIN, proposed_panel_id: null, proposed_panel_fit: null }] },
+      { situation: 'it is filed on one panel', place: { panels: ['Admin & money'] }, expected: [{ workspace_id: PERSONAL, kind: 'panel', chosen_panel_id: ADMIN, top_suggestion: null }] },
       { situation: 'nothing is filed', place: { panels: ['Groceries'] }, expected: [] },
     ])('records one decision, naming no proposal, where $situation', async ({ place, expected }) => {
       theModelReadsAPlace(place);

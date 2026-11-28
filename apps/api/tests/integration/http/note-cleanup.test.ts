@@ -526,7 +526,7 @@ describe('Capture', () => {
 
       await suggestAgain();
       expect(asked[0]!.system).toContain('sign-off needed, who owns it');
-      expect(asked[0]!.system).not.toContain('you proposed Next up');
+      expect(asked[0]!.system).not.toContain('you suggested Next up');
     });
   });
 
@@ -564,7 +564,7 @@ describe('Capture', () => {
 
       expect(theSuggestion().system).toContain('part 11 audit trail question');
       expect(theSuggestion().system).toContain('Compliance questions');
-      expect(theSuggestion().system).toContain('accepted the proposal');
+      expect(theSuggestion().system).toContain('accepted the suggestion');
     });
 
     it('names both the wrong and the right panel, once a proposal has been overridden', async () => {
@@ -609,8 +609,8 @@ describe('Capture', () => {
       await untilTheNoteHasBeenReadAndSuggested(second);
 
       const cleanUp = theSuggestion();
-      expect(cleanUp.system).toContain('you proposed Notes, but it was filed on Notes instead');
-      expect(cleanUp.system).not.toContain('accepted the proposal');
+      expect(cleanUp.system).toContain('you suggested Notes, but it was filed on Notes instead');
+      expect(cleanUp.system).not.toContain('accepted the suggestion');
     });
 
     it('never carries a decision made in another workspace', async () => {
@@ -728,7 +728,7 @@ describe('Capture', () => {
    * filing would enqueue a read for every one of many decisions and race the
    * fake model against the one capture each case is actually about. What is
    * under test is the query's cap and its filters, not the write path, which
-   * `decision-history.test.ts` already covers.
+   * `filing-decisions.test.ts` covers.
    */
   describe('the decision history a proposal reads is bounded by volume and by the panel still existing', () => {
     async function aSettledDecision(panelId: string, decidedAt: string, title: string): Promise<void> {

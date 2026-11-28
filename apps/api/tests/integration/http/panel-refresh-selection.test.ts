@@ -193,6 +193,37 @@ async function fileANote(note: string, reading: readonly number[]): Promise<void
   });
 }
 
+/** Captures a note, gives it a meaning, and puts it inside an Item out of the Inbox, as File… does - one settled filing of the second kind. */
+async function putANoteInside(note: string, reading: readonly number[]): Promise<void> {
+  const itemId = nextId();
+  const parentId = nextId();
+  for (const [id, message] of [[itemId, note], [parentId, 'a parent to put it inside']] as const) {
+    await postChange('capture_item', { commandId: nextId(), issuedAt: now(), workspaceId: WORKSPACE_ID, itemId: id, message });
+  }
+  await aMeaning(itemId, reading);
+  await postChange('add_children', { commandId: nextId(), issuedAt: now(), workspaceId: WORKSPACE_ID, parentId, childIds: [itemId] });
+}
+
+/** The same, merged into an Item the note names: a settled filing of the third kind. */
+async function mergeANoteInto(note: string, reading: readonly number[]): Promise<void> {
+  const itemId = nextId();
+  const into = nextId();
+  for (const [id, message] of [[itemId, note], [into, 'an item to merge it into']] as const) {
+    await postChange('capture_item', { commandId: nextId(), issuedAt: now(), workspaceId: WORKSPACE_ID, itemId: id, message });
+  }
+  await aMeaning(itemId, reading);
+  await postChange('merge_items', {
+    commandId: nextId(),
+    issuedAt: now(),
+    workspaceId: WORKSPACE_ID,
+    itemId: nextId(),
+    originalIds: [into, itemId],
+    title: 'Merged',
+    description: 'Merged words',
+    into,
+  });
+}
+
 async function rowsOfWhatCockpitChangedFor(itemId: string): Promise<number> {
   const rows = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
     sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM rewrite_history WHERE item_id = ?', itemId).toArray(),
@@ -251,6 +282,26 @@ describe('Triage', () => {
 
       expect([timesAskedAbout(CLOSE_NOTE), timesAskedAbout(FAR_NOTE)]).toEqual([2, 1]);
       expect([await rowsOfWhatCockpitChangedFor(close), await rowsOfWhatCockpitChangedFor(far)]).toEqual([2, 1]);
+    });
+
+    /**
+     * "Inbox filing suggestions: Cockpit learns only from Panel filings" (issue 2038): a note put inside an Item, or
+     * merged into one, is a filing the refresh weighs the waiting notes against, as a move to a Panel is.
+     */
+    it.each([
+      { way: 'put inside an Item', file: putANoteInside },
+      { way: 'merged into an Item', file: mergeANoteInto },
+    ])('asks about the close item and not the far one after a note is $way', async ({ file }) => {
+      await waitingInTheInbox(CLOSE_NOTE, TOWARDS.filed);
+      await waitingInTheInbox(FAR_NOTE, TOWARDS.unrelated);
+      await fileANote('an earlier filing', TOWARDS.other);
+      await runTheRefresh();
+      await aMomentLater();
+
+      await file('call jan about the invoice', TOWARDS.filed);
+      await runTheRefresh();
+
+      expect([timesAskedAbout(CLOSE_NOTE), timesAskedAbout(FAR_NOTE)]).toEqual([2, 1]);
     });
 
     it('asks Haiku 4.5, with what it learns from sent stable-first, cached after the instructions and after the history, and the open items last', async () => {

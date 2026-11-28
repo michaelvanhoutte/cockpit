@@ -47,6 +47,7 @@ import type { AccountDb } from './client.js';
 import type { AttachmentForDownload, AttachmentRow } from '../domain/attachments.js';
 import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
 import type { MasterRow, SeriesRow } from '../domain/series.js';
+import type { FilingChoice, FilingKind } from '../domain/filing-decisions.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import { CATEGORIES_LISTED_PER_PANEL, OPEN_ITEMS_READ, nearestOpenItems } from '../domain/filing-suggestions.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
@@ -72,6 +73,7 @@ import {
   connectorAccounts,
   dashboards,
   decisionHistory,
+  filingDecisions,
   duplicateSettlements,
   itemAdditions,
   itemChildren,
@@ -2088,6 +2090,129 @@ export function decisionHistoryForWorkspace(
 }
 
 /**
+ * The last `FILING_CHOICES_LIMIT` choices one Workspace's notes were filed by,
+ * oldest first, each with what was suggested first - what a suggestion call
+ * learns from ("Inbox filing suggestions: Cockpit learns only from Panel
+ * filings", issue 2038).
+ *
+ * **Newest first from `filing_decisions`, then topped up from
+ * `decision_history`** while fewer than fifty exist, the newest of the old
+ * ones filling in, so an account is not left with nothing to learn from the day
+ * this ships. The old record is no longer written; once fifty new choices exist
+ * it is not read.
+ *
+ * **Left out**, read now so a change puts a choice back: a choice whose note
+ * was dismissed (a note merged away is not dismissed: merging it is the
+ * choice), one onto a Panel that is deleted or set to Never propose, and one
+ * into an Item that was dismissed. An Item merged away since stays, named by
+ * its title.
+ */
+export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, workspaceId: string): FilingChoice[] {
+  const chosenPanels = alias(panels, 'chosen_panels');
+  const chosenItems = alias(items, 'chosen_items');
+  const rows = db
+    .select({
+      kind: filingDecisions.kind,
+      capturedMessage: items.capturedMessage,
+      itemTitle: items.title,
+      chosenPanelId: filingDecisions.chosenPanelId,
+      chosenPanelName: chosenPanels.name,
+      chosenItemId: filingDecisions.chosenItemId,
+      chosenItemTitle: chosenItems.title,
+      topSuggestion: filingDecisions.topSuggestion,
+      decidedAt: filingDecisions.decidedAt,
+    })
+    .from(filingDecisions)
+    .innerJoin(items, eq(filingDecisions.itemId, items.id))
+    .leftJoin(chosenPanels, eq(filingDecisions.chosenPanelId, chosenPanels.id))
+    .leftJoin(dashboards, eq(chosenPanels.dashboardId, dashboards.id))
+    .leftJoin(chosenItems, eq(filingDecisions.chosenItemId, chosenItems.id))
+    .where(
+      and(
+        eq(filingDecisions.tenantId, tenantId),
+        eq(filingDecisions.workspaceId, workspaceId),
+        or(isNull(items.deletedAt), isNotNull(items.mergedIntoId)),
+        // A Panel choice's Panel is live and on a live Dashboard and not set to Never propose; an Item choice's Item is not dismissed.
+        or(
+          and(eq(filingDecisions.kind, 'panel'), isNotNull(chosenPanels.id), panelIsLive(chosenPanels), isNull(dashboards.deletedAt), eq(chosenPanels.neverPropose, false)),
+          and(ne(filingDecisions.kind, 'panel'), isNotNull(chosenItems.id), or(isNull(chosenItems.deletedAt), isNotNull(chosenItems.mergedIntoId))),
+        ),
+      ),
+    )
+    // `id` breaks a tie in `decidedAt` deterministically, as `decisionHistoryForWorkspace` does.
+    .orderBy(desc(filingDecisions.decidedAt), desc(filingDecisions.id))
+    .limit(FILING_CHOICES_LIMIT)
+    .all();
+
+  // What was suggested first is named by looking its target up, once for all the rows.
+  const suggestedPanelIds = new Set<string>();
+  const suggestedItemIds = new Set<string>();
+  for (const row of rows) {
+    const top = row.topSuggestion;
+    if (!top) continue;
+    if (top.kind === 'panel') suggestedPanelIds.add(top.panelId);
+    else suggestedItemIds.add(top.itemId);
+  }
+  const panelNames = new Map<string, string>();
+  for (const ids of inGroups([...suggestedPanelIds])) {
+    for (const row of db.select({ id: panels.id, name: panels.name }).from(panels).where(and(eq(panels.tenantId, tenantId), inArray(panels.id, ids))).all()) {
+      panelNames.set(row.id, row.name);
+    }
+  }
+  const itemTitles = new Map<string, string>();
+  for (const ids of inGroups([...suggestedItemIds])) {
+    for (const row of db.select({ id: items.id, title: items.title }).from(items).where(and(eq(items.tenantId, tenantId), inArray(items.id, ids))).all()) {
+      itemTitles.set(row.id, row.title);
+    }
+  }
+
+  const fresh: FilingChoice[] = rows.map((row) => {
+    const top = row.topSuggestion;
+    const topId = top === null ? null : top.kind === 'panel' ? top.panelId : top.itemId;
+    const topName = top === null || topId === null ? null : ((top.kind === 'panel' ? panelNames : itemTitles).get(topId) ?? null);
+    return {
+      kind: row.kind as FilingKind,
+      note: row.capturedMessage ?? row.itemTitle,
+      chosenId: (row.kind === 'panel' ? row.chosenPanelId : row.chosenItemId)!,
+      chosenName: (row.kind === 'panel' ? row.chosenPanelName : row.chosenItemTitle)!,
+      suggested: top !== null && topId !== null && topName !== null ? { kind: top.kind, id: topId, name: topName } : null,
+      decidedAt: row.decidedAt,
+    };
+  });
+
+  // Oldest first, as the prompt reads them; the old record fills in under the new ones.
+  const old =
+    fresh.length >= FILING_CHOICES_LIMIT
+      ? []
+      : decisionHistoryForWorkspace(db, tenantId, workspaceId)
+          .slice(-(FILING_CHOICES_LIMIT - fresh.length))
+          .map(
+            (entry): FilingChoice => ({
+              kind: 'panel',
+              note: entry.capturedMessage ?? entry.itemTitle,
+              chosenId: entry.chosenPanelId,
+              chosenName: entry.chosenPanelName,
+              suggested:
+                entry.proposedPanelId !== null && entry.proposedPanelName !== null
+                  ? { kind: 'panel', id: entry.proposedPanelId, name: entry.proposedPanelName }
+                  : null,
+              decidedAt: entry.decidedAt,
+            }),
+          );
+  return [...old, ...fresh.reverse()];
+}
+
+/** The most choices a suggestion call learns from. */
+const FILING_CHOICES_LIMIT = 50;
+
+/** Ids cut into groups a query may name: a Durable Object's SQLite takes 100 bound values, and the tenant is one. */
+function inGroups(ids: readonly string[]): string[][] {
+  const groups: string[][] = [];
+  for (let from = 0; from < ids.length; from += IDS_PER_QUERY) groups.push(ids.slice(from, from + IDS_PER_QUERY));
+  return groups;
+}
+
+/**
  * The most `RECENTLY_CAPTURED_LIMIT` recently captured notes in one
  * workspace that are filed nowhere yet, most recent first - a signal
  * separate from settled history, read for the same call ("What has been
@@ -2653,6 +2778,11 @@ export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapp
                             AND ${finishedParentHolds ? sql`1 = 1` : sql`p.completed_at IS NULL`})`;
 }
 
+/** Whether an Item is in the Inbox: on no live Panel and inside no open Item. */
+export function isInTheInbox(db: AccountDb, tenantId: string, itemId: string): boolean {
+  return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId)}) AS inbox`)?.inbox ?? 1) === 1;
+}
+
 /**
  * Every item in one workspace's Inbox that has a captured note - the rest of
  * the inbox a settled filing re-proposes ("Re-propose the rest of the inbox
@@ -2731,7 +2861,7 @@ export function filingContextFor(
   model: string,
 ): {
   panels: { id: string; name: string; categories: string[] }[];
-  history: DecisionHistoryEntry[];
+  history: FilingChoice[];
   items: { id: string; title: string; description: string | null; panelName: string | null; fromSource: boolean }[];
 } {
   const taking = getWorkspace(db, tenantId, note.workspaceId)
@@ -2796,7 +2926,7 @@ export function filingContextFor(
   }
   return {
     panels: taking.map((panel) => ({ id: panel.id, name: panel.name, categories: headings.get(panel.id) ?? [] })),
-    history: decisionHistoryForWorkspace(db, tenantId, note.workspaceId),
+    history: filingChoicesForWorkspace(db, tenantId, note.workspaceId),
     items: nearest.slice(0, OPEN_ITEMS_READ).map((one) => ({
       id: one.id,
       title: one.title,
@@ -2830,8 +2960,10 @@ export interface UnfiledCandidate {
  * (`itemsToReadAgain`, `domain/panel-refresh.ts`; "Cut what cleaning up a
  * captured note costs", issue 887).
  *
- * **A filing is a `decision_history` row**, the record of a settled routing
- * and the same one that fires the refresh. A reading emptied because its
+ * **A filing is a `filing_decisions` row**, the record of a note's first filing
+ * out of the Inbox, of any of the three kinds, and the same one that fires the
+ * refresh ("Inbox filing suggestions: Cockpit learns only from Panel filings",
+ * issue 2038). A reading emptied because its
  * Item's texts were reads as none (`forgetMeaning`).
  */
 export function filingMeaningsSince(
@@ -2843,20 +2975,20 @@ export function filingMeaningsSince(
 ): (number[] | null)[] {
   return db
     .select({ reading: itemMeanings.reading })
-    .from(decisionHistory)
+    .from(filingDecisions)
     .leftJoin(
       itemMeanings,
       and(
-        eq(itemMeanings.itemId, decisionHistory.itemId),
+        eq(itemMeanings.itemId, filingDecisions.itemId),
         eq(itemMeanings.tenantId, tenantId),
         eq(itemMeanings.model, model),
       ),
     )
     .where(
       and(
-        eq(decisionHistory.tenantId, tenantId),
-        eq(decisionHistory.workspaceId, workspaceId),
-        gt(decisionHistory.decidedAt, since),
+        eq(filingDecisions.tenantId, tenantId),
+        eq(filingDecisions.workspaceId, workspaceId),
+        gt(filingDecisions.decidedAt, since),
       ),
     )
     .all()
