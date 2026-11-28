@@ -1644,9 +1644,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * What every command endpoint returns. `applied: false` = idempotent replay.
  *
  * `settledRouting` is `true` only for `move_item_to_panel`/`add_item_to_panel`,
- * and only where the write landed an Item on a real Panel for the first time
- * - the same fact `command-service.ts` computes once, atomically, to decide
- * whether to write `decisionHistory` ("Learn where notes belong from where
+ * `add_children`, `put_inside` and `merge_items`, and only where the write
+ * filed a note out of the Inbox for the first time - the same fact
+ * `command-service.ts` computes once, atomically, to decide
+ * whether to write `filingDecisions` ("Learn where notes belong from where
  * you actually file them", issue 299), surfaced here so a caller that needs
  * to know can read it off this one call rather than asking again, separately
  * and racily, before it ("Re-propose the rest of the inbox the moment you

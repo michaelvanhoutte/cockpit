@@ -1,5 +1,5 @@
 import { FILING_SUGGESTIONS_MOST, FILING_SUGGESTIONS_MOST_OF_A_KIND, filingSurenessSchema } from '@cockpit/shared';
-import type { DecisionHistoryEntry } from '../../domain/decision-history.js';
+import { followedTheSuggestion, type FilingChoice, type FilingKind } from '../../domain/filing-decisions.js';
 
 /**
  * The one waiting note ways of filing are being suggested for: what was
@@ -70,7 +70,7 @@ Give each suggestion a reason of a few words, about the note and where it goes r
 
 After these instructions you are given what is this account's own: the panels it has set up, its decision history, and the open items nearest the note in meaning.
 
-The decision history is this account's most recent settled filings on panels, oldest first, with what was proposed and what they actually chose. It is the only place learning happens here - there is no separate training step. Recent entries say what is live right now; older ones still say how this person files in general, and both matter, but where they disagree favor the recent one - a project can go quiet for a while and an older habit can still hold. Where an entry shows one panel was proposed and they filed it on another, that correction outweighs an entry where they simply accepted what was proposed - it names a wrong answer as well as a right one, so read it as the stronger signal. The history says nothing about sub-tasks and extra information, which are judged from the note and the open items alone.
+The decision history is this account's most recent settled filings, oldest first, of all three ways: a task on a panel, a sub-task of an item and extra information for an item, each with what was suggested first and what they actually chose. It is the only place learning happens here - there is no separate training step. Recent entries say what is live right now; older ones still say how this person files in general, and both matter, but where they disagree favor the recent one - a project can go quiet for a while and an older habit can still hold. Where an entry shows one way or place was suggested and they chose another, that correction outweighs an entry where they simply accepted what was suggested - it names a wrong answer as well as a right one, so read it as the stronger signal. It also shows which way this person files notes like these: one they put inside an item rather than on a panel, or merged into one, says how they read that kind of note.
 
 The open items are the ones nearest the note in meaning, not every open item there is, so a suggestion is never owed to one of them.`;
 
@@ -91,7 +91,7 @@ The open items are the ones nearest the note in meaning, not every open item the
 export function buildSuggestAFiling(
   note: NoteToFile,
   panels: readonly PanelOffered[],
-  history: readonly DecisionHistoryEntry[],
+  history: readonly FilingChoice[],
   items: readonly ItemOffered[],
 ): {
   version: 'v1';
@@ -183,20 +183,32 @@ function renderPanels(panels: readonly PanelOffered[]): string {
   return `Panels:\n${lines.join('\n')}`;
 }
 
-/** The decision history in the words `choose-a-panel` read it in, which is Panel filings only. */
-function renderHistory(history: readonly DecisionHistoryEntry[]): string {
+/** What a choice did, in the words a person files in: onto a panel, inside an item, or into one. */
+function didWhat(kind: FilingKind, name: string): string {
+  if (kind === 'panel') return `filed on ${name}`;
+  const item = JSON.stringify(shown(name, 120));
+  return kind === 'parent' ? `put inside the item ${item} as a sub-task` : `merged into the item ${item} as extra information`;
+}
+
+function suggestedAs(suggested: NonNullable<FilingChoice['suggested']>): string {
+  if (suggested.kind === 'panel') return suggested.name;
+  return `${suggested.kind === 'parent' ? 'a sub-task of' : 'extra information for'} ${JSON.stringify(shown(suggested.name, 120))}`;
+}
+
+/** The decision history, a line per choice: what was chosen, and whether it was what was suggested first. */
+function renderHistory(history: readonly FilingChoice[]): string {
   if (history.length === 0) return 'Decision history: (nothing filed yet)';
 
   const lines = history.map((entry) => {
     const date = entry.decidedAt.slice(0, 10);
-    const note = entry.capturedMessage ?? entry.itemTitle;
+    const done = didWhat(entry.kind, entry.chosenName);
     const outcome =
-      entry.proposedPanelId === null
-        ? `filed on ${entry.chosenPanelName} (nothing was proposed)`
-        : entry.proposedPanelId === entry.chosenPanelId
-          ? `filed on ${entry.chosenPanelName} (accepted the proposal)`
-          : `you proposed ${entry.proposedPanelName}, but it was filed on ${entry.chosenPanelName} instead`;
-    return `${date}: "${note}" — ${outcome}`;
+      entry.suggested === null
+        ? `${done} (nothing was suggested)`
+        : followedTheSuggestion(entry)
+          ? `${done} (accepted the suggestion)`
+          : `you suggested ${suggestedAs(entry.suggested)}, but it was ${done} instead`;
+    return `${date}: "${shown(entry.note, 300)}" — ${outcome}`;
   });
 
   return `Decision history, oldest first:\n${lines.join('\n')}`;

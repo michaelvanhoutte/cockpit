@@ -754,7 +754,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * What a suggestion call reads beside a waiting note: the Panels it may be
-   * filed on with their category headings, the last 50 settled Panel filings,
+   * filed on with their category headings, the last 50 filing choices,
    * and the open Items nearest it in meaning ("Inbox filing suggestions: a
    * waiting note only ever gets one Panel proposed", issue 2037).
    */

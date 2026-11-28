@@ -357,10 +357,10 @@ describe('Triage', () => {
         recorded
           ? expect.objectContaining({
               itemId: 'b',
-              proposedPanelId: 'reading',
-              proposedPanelReason: 'it is a book',
-              proposedPanelFit: 'closest',
+              kind: 'panel',
+              topSuggestion: expect.objectContaining({ kind: 'panel', panelId: 'reading', reason: 'it is a book' }),
               chosenPanelId: 'falcon',
+              chosenItemId: null,
             })
           : null,
       );
@@ -382,14 +382,26 @@ describe('Triage', () => {
       expect(decided(decideMoveToPanel(moving('b', null, []), facts({ panel: null }))).decision).toBeNull();
     });
 
-    it('records no proposal where the panel it named is flagged Never propose, whose chip was not drawn', () => {
+    it('records no suggestion where the panel it named is flagged Never propose, whose chip was not drawn', () => {
       const outcome = decided(
         decideMoveToPanel(moving('b', 'falcon', ['b']), facts({ item: proposed, proposedPanelNeverPropose: true })),
       );
 
-      expect(outcome.decision).toEqual(
-        expect.objectContaining({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null, chosenPanelId: 'falcon' }),
-      );
+      expect(outcome.decision).toEqual(expect.objectContaining({ topSuggestion: null, chosenPanelId: 'falcon' }));
+    });
+
+    it('records the head of the list the note carried as what was suggested, whatever kind it is', () => {
+      const listed = anItem({
+        proposedPanelId: 'reading',
+        filingSuggestions: [
+          { kind: 'merge', itemId: 'other', reason: 'adds a detail', sureness: 'sure' },
+          { kind: 'panel', panelId: 'reading', category: null, reason: 'it is a book', sureness: 'likely' },
+        ],
+      });
+
+      const outcome = decided(decideMoveToPanel(moving('b', 'falcon', ['b']), facts({ item: listed })));
+
+      expect(outcome.decision).toEqual(expect.objectContaining({ topSuggestion: expect.objectContaining({ kind: 'merge', itemId: 'other' }) }));
     });
 
     it.each([
@@ -445,10 +457,9 @@ describe('Capture', () => {
       expect(decideFilingWhereSaid(item, SAID, [named(), null], false)?.decision).toEqual(
         expect.objectContaining({
           workspaceId: 'ws-work',
+          kind: 'panel',
           chosenPanelId: 'falcon',
-          proposedPanelId: null,
-          proposedPanelReason: null,
-          proposedPanelFit: null,
+          topSuggestion: null,
         }),
       );
     });

@@ -4,7 +4,7 @@ import { TASK_TYPE_ID, WORKSPACE_ID, asUser, inTheStore, seedRegister, startFrom
 
 /**
  * Integration level, through the real Worker (`asUser`), the same reasoning
- * `decision-history.test.ts` beside this file gives: whether editing a text
+ * `filing-decisions.test.ts` beside this file gives: whether editing a text
  * appends or updates a `text_corrections` row is a fact about the store, not
  * about a pure function - `textCorrectionFor` (apps/api/src/domain/text-
  * corrections.ts) is unit-tested for its own branching (the empty-title

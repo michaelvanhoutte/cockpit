@@ -3139,6 +3139,121 @@
           ]
         },
         {
+          "name": "filing_decisions",
+          "strict": true,
+          "queriedAs": "filingDecisions",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "workspaces",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "item_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "items",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "itemId"
+            },
+            {
+              "name": "kind",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "kind"
+            },
+            {
+              "name": "chosen_panel_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "panels",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "chosenPanelId"
+            },
+            {
+              "name": "chosen_item_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "items",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "chosenItemId"
+            },
+            {
+              "name": "top_suggestion",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "topSuggestion"
+            },
+            {
+              "name": "decided_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "decidedAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "filing_decisions_tenant_workspace_decided",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id",
+                "decided_at"
+              ]
+            }
+          ]
+        },
+        {
           "name": "hidden_dashboard_agents",
           "strict": true,
           "queriedAs": "hiddenDashboardAgents",

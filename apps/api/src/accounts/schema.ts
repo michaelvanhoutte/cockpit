@@ -1723,6 +1723,65 @@ export const decisionHistory = sqliteTable(
 );
 
 /**
+ * One row per first filing out of the Inbox, of any of the three kinds ("Inbox
+ * filing suggestions: Cockpit learns only from Panel filings", issue 2038):
+ * a task put on a Panel (`panel`), a note put inside an Item (`parent`), or a
+ * note merged into one (`merge`). What the suggest prompt learns from
+ * (`filingChoicesForWorkspace`, `repo.ts`) and what the refresh after a filing
+ * weighs the waiting notes against; it replaces `decision_history`, which is
+ * no longer written and is read only to fill the prompt up to fifty.
+ *
+ * **Append-only.** Nothing is updated or deleted: an Undo of a filing removes
+ * no row, as an Undo never removed one from `decision_history`.
+ *
+ * **`id` is the choosing command's own id**, so a command sent twice writes one
+ * row; where one command files several notes, each row's id is that id and the
+ * note's. The row is written in the transaction of the filing, only for the
+ * first filing of a note that is in the Inbox, so two tabs filing one note write
+ * the first's alone.
+ *
+ * **Exactly one of `chosen_panel_id` and `chosen_item_id`**, and which one is
+ * the `kind`, checked by the table. For `merge`, `chosen_item_id` is the Item
+ * the note went into, and `item_id` the note; the Item the merge made is on
+ * neither. Both reference their tables, which tombstone rather than delete, so
+ * a choice naming an Item since merged away still resolves.
+ *
+ * **`top_suggestion`** is the first of the note's ranked list at that moment, as
+ * JSON, or NULL where it had none (a note the clean-up filed where it said, a
+ * filing before any suggestion was made).
+ */
+export const filingDecisions = sqliteTable(
+  'filing_decisions',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    itemId: text('item_id')
+      .notNull()
+      .references(() => items.id, { onDelete: 'restrict' }),
+    kind: text('kind').$type<'panel' | 'parent' | 'merge'>().notNull(),
+    chosenPanelId: text('chosen_panel_id').references(() => panels.id, { onDelete: 'restrict' }),
+    chosenItemId: text('chosen_item_id').references(() => items.id, { onDelete: 'restrict' }),
+    topSuggestion: text('top_suggestion', { mode: 'json' }).$type<FilingSuggestion>(),
+    decidedAt: text('decided_at').notNull(),
+  },
+  (t) => [
+    // The prompt's last fifty per Workspace, newest first, and the refresh's choices since its last run: one access pattern, as `decision_history` has.
+    index('filing_decisions_tenant_workspace_decided').on(t.tenantId, t.workspaceId, t.decidedAt),
+    check('filing_decisions_kind_is_known', sql.raw(`kind IN ('panel', 'parent', 'merge')`)),
+    check(
+      'filing_decisions_names_what_its_kind_chose',
+      sql.raw(
+        `(kind = 'panel' AND chosen_panel_id IS NOT NULL AND chosen_item_id IS NULL) OR (kind IN ('parent', 'merge') AND chosen_item_id IS NOT NULL AND chosen_panel_id IS NULL)`,
+      ),
+    ),
+    check('filing_decisions_decided_at_is_timestamp', isTimestamp('decided_at')),
+  ],
+);
+
+/**
  * What one Item means, as a vector ("Flag a captured note that says what
  * another one already said", issue 407).
  *

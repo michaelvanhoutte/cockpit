@@ -366,7 +366,7 @@ describe('Connector management', () => {
       if (later) await nextCheck(nowNamed('m-1', ['Customer Atlas']));
 
       expect(await panelsOf('m-1')).toEqual([atlas]);
-      const decisions = await inTheStore((sql) => sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM decision_history').toArray());
+      const decisions = await inTheStore((sql) => sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM filing_decisions').toArray());
       expect(decisions[0]!.n).toBe(0);
       // No time it landed, so Capture's most-used Panels never count it.
       const landed = await inTheStore((sql) => sql.exec('SELECT filed_at FROM panel_items WHERE panel_id = ?', atlas).toArray());
