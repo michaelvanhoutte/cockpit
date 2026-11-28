@@ -50,7 +50,14 @@ const io = {
 };
 
 try {
-  const { code } = await waitForChecks({ io, record: !flags.includes('--no-record'), sha: spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() || undefined, limitMs });
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  const branch = (await io.readPull()).head.ref;
+  const remote = spawnSync('git', ['ls-remote', 'origin', `refs/heads/${branch}`], { encoding: 'utf8' }).stdout.split(/\s+/)[0];
+  if (!head || head !== remote) {
+    console.error(`HEAD ${head.slice(0, 7) || '(unreadable)'} is not pushed to the pull request's branch ${branch} (origin has ${remote.slice(0, 7) || 'no such branch'}). Push, then wait.`);
+    process.exit(2);
+  }
+  const { code } = await waitForChecks({ io, record: !flags.includes('--no-record'), sha: head, limitMs });
   process.exit(code);
 } catch (error) {
   console.error(`Could not wait: ${error?.message ?? error}`);

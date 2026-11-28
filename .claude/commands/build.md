@@ -77,7 +77,7 @@ A parent holds no work of its own, so once its last child has merged it is finis
 ```bash
 gh api repos/{owner}/{repo}/issues/<number>/parent --jq '.number'
 gh api repos/{owner}/{repo}/issues/<parent>/sub_issues --paginate --jq '.[] | [.number, .title, .state, .state_reason] | @tsv'
-gh api repos/{owner}/{repo}/issues/<child>/timeline --paginate --jq '.[] | select(.event == "cross-referenced" and .source.issue.pull_request.merged_at and (.source.issue.body // "" | test("(?i)(close[sd]?|fix(e[sd])?|resolve[sd]?)(\\s+|:\\s*)#<child>\\b"))) | [.source.issue.number, .source.issue.pull_request.merged_at] | @tsv'
+gh api repos/{owner}/{repo}/issues/<child>/timeline --paginate --jq '.[] | select(.event == "cross-referenced" and .source.issue.pull_request.merged_at and (.source.issue.body // "" | test("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?)(\\s+|:\\s*)(#|michaelvanhoutte/cockpit#|https://github.com/michaelvanhoutte/cockpit/issues/)<child>\\b"))) | [.source.issue.number, .source.issue.pull_request.merged_at] | @tsv'
 ```
 
 - **Count the child just merged as closed** whatever its `state` says, since GitHub closes it from the pull request's closing keyword a little after the merge.

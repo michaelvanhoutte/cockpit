@@ -146,11 +146,11 @@ describe('The waiter waits on the commit just pushed', () => {
     assert.deepEqual(steps(calls), ['mark ci-start', 'mark ci-end success', 'body']);
   });
 
-  it('a head that is neither the old nor the awaited commit (a later push) ends the wait with exit 2 and a ci-end', async () => {
+  it('a head that is neither the old nor the awaited commit (a later push) ends the wait with exit 2, marking no ci-end and writing no body', async () => {
     const { io, calls } = waiter({ pulls: [at('old'), at('later')] });
     const { code } = await waitForChecks({ io, sha: 'new' });
     assert.equal(code, 2);
-    assert.deepEqual(steps(calls), ['mark ci-start', 'mark ci-end cancelled', 'body']);
+    assert.deepEqual(steps(calls), ['mark ci-start']);
     assert.match(calls.join('\n'), /a later push/);
   });
 });
@@ -179,6 +179,40 @@ describe('A conflict that GitHub computes after the push, and a wait that never 
     const { code } = await waitForChecks({ io, sha: 'abc' });
     assert.equal(code, 2);
     assert.deepEqual(steps(calls), ['mark ci-start', 'mark ci-end cancelled', 'body']);
+  });
+
+  it('dirty on the old head just after a push does not refuse, at the first read or in the loop', async () => {
+    const { io, calls } = waiter({ pulls: [at('old', 'dirty'), at('old', 'dirty'), at('new', 'clean')], polls: [[run('a')]] });
+    const { code } = await waitForChecks({ io, sha: 'new' });
+    assert.equal(code, 0);
+    assert.ok(!calls.join('\n').includes('Conflicted'));
+  });
+
+  it('dirty on the awaited head is a conflict at the first read', async () => {
+    const { io, calls } = waiter({ pulls: [at('new', 'dirty')] });
+    const { code } = await waitForChecks({ io, sha: 'new' });
+    assert.equal(code, 1);
+    assert.deepEqual(steps(calls), []);
+  });
+
+  it('the timed-out and unreadable exits print the last poll’s checks, so the unfinished one shows', async () => {
+    const { io, calls } = waiter({ polls: [[run('a'), run('slow', 'in_progress')]] });
+    await waitForChecks({ io, sha: 'abc', limitMs: 60_000 });
+    assert.match(calls.join('\n'), /log slow\tnull/);
+  });
+
+  it('a refused ci-end mark still prints the checks, writes the body, and keeps the checks’ exit', async () => {
+    const { io, calls } = waiter({ polls: [[run('a', 'completed', 'failure')]] });
+    const mark = io.mark;
+    io.mark = async (words) => {
+      if (words[0] === 'ci-end') throw new Error('needs a ci-start');
+      return mark(words);
+    };
+    const { code } = await waitForChecks({ io, sha: 'abc' });
+    assert.equal(code, 1);
+    assert.ok(calls.includes('body'));
+    assert.match(calls.join('\n'), /ci-end failure was not recorded/);
+    assert.match(calls.join('\n'), /log a\tfailure/);
   });
 
   it('the first read failing marks nothing', async () => {
