@@ -505,8 +505,7 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0132-item-filing-suggestions` adds the one (`0133-filing-decisions` adds a table, below); the guest's demonstration adds rows only, and only to the guest.
-    items: ['filing_suggestions'],
+    // `0133-filing-decisions` adds a table (below) and `0134-combined-titles-renamed` none, only renaming titles; the guest's demonstration adds rows only, and only to the guest.
   };
 
   /** The tables the last two changes create: a backup from before them carries no rows for one, as it could not have had the table. */
@@ -514,8 +513,7 @@ describe('Backup', () => {
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0130-one-flow-per-item` drops none (the five columns `0129-whiteboard-dashboard-columns-dropped` drops are gone
-    // before it, so a backup taken here never had them); the guest's demonstration adds rows only.
+    // `0133-filing-decisions` and `0134-combined-titles-renamed` drop none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */

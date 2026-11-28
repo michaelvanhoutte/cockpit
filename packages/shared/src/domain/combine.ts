@@ -39,6 +39,20 @@ export function newParentTitle(items: readonly Pick<Item, 'title'>[]): string {
   return clipped(mergedTitle(items));
 }
 
+/**
+ * The title the store gives a Merge (`merge`) or a new parent (`parent`) from the one its tab sent. A tab from before
+ * "Faithful text" (issue 2042), left open across the deploy, still sends "Combined: X +N", worked out there from the
+ * same Items; the store takes this release's title instead, since `0134-combined-titles-renamed` has already run once
+ * and never comes back to it. Told by its shape, not by X, which the tab read and the first Item may have changed
+ * since: no dialog lets you type this title, so "Combined: " with this many Items' count, or cut with "…", is that
+ * tab's. This release's own title, the first Item's, is kept as sent, as is anything else.
+ */
+export function titleFromAnyTab(sent: string, items: readonly Pick<Item, 'title'>[], made: 'merge' | 'parent'): string {
+  const ours = made === 'merge' ? mergedTitle(items) : newParentTitle(items);
+  const olderTabs = sent.startsWith('Combined: ') && (sent.endsWith(` +${items.length - 1}`) || (sent.endsWith('…') && sent.length <= NAME_MAX_LENGTH));
+  return olderTabs && sent !== ours ? ours : sent;
+}
+
 /** "“A”, “B” and “C”", for a sentence naming the parts. */
 function namedParts(items: readonly Pick<Item, 'title'>[]): string {
   const titles = items.map((item) => `“${itemLabel(item)}”`);

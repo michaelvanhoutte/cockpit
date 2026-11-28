@@ -242,6 +242,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_SHOW_CATEGORIES,
     ITEM_FILING_SUGGESTIONS,
     FILING_DECISIONS,
+    COMBINED_TITLES_RENAMED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3178,6 +3179,131 @@ const PANEL_NEW_SECTIONS_AT: Change = {
 const PANEL_SHOW_CATEGORIES: Change = {
   name: '0131-panel-show-categories',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `show_categories` integer' }],
+};
+
+/** What Combine put before the first Item's title until "Faithful text" (issue 2042) stopped writing it. */
+const COMBINED = 'Combined: ';
+
+/**
+ * `0134-combined-titles-renamed`'s rows, as common table expressions after
+ * `WITH RECURSIVE`: `named` is every Item titled "Combined: …", `made` the
+ * Merge and Combine changes in the log, read only where `named` holds one,
+ * `stripped` each Item whose title is still exactly the one its making change
+ * wrote, with what followed the prefix, less the " +N" that change counted on.
+ * `chain` follows a title that is still "Combined: …" once stripped, because
+ * its first Item was itself a Merge or Combine, down to that Item's own, only
+ * while that Item's title is still exactly what the outer change read; and
+ * `renamed` is where each chain ends.
+ */
+const COMBINED_TITLES = (() => {
+  const rest = `substr(named.title, ${COMBINED.length + 1})`;
+  const count = `' +' || (made.parts - 1)`;
+  return `WITH RECURSIVE named AS MATERIALIZED (
+    SELECT tenant_id, id, title FROM items WHERE substr(title, 1, ${COMBINED.length}) = '${COMBINED}'
+  ),
+  made AS MATERIALIZED (
+    SELECT tenant_id,
+           json_extract(payload, CASE name WHEN 'merge_items' THEN '$.itemId' ELSE '$.parentId' END) AS item_id,
+           json_extract(payload, CASE name WHEN 'merge_items' THEN '$.originalIds[0]' ELSE '$.childIds[0]' END) AS first_id,
+           json_extract(payload, '$.title') AS title,
+           json_array_length(payload, CASE name WHEN 'merge_items' THEN '$.originalIds' ELSE '$.childIds' END) AS parts
+      FROM commands
+     WHERE EXISTS (SELECT 1 FROM named) AND name IN ('merge_items', 'combine_under_new_parent')
+  ),
+  stripped AS MATERIALIZED (
+    SELECT DISTINCT named.tenant_id, named.id, named.title AS was, made.first_id,
+           CASE WHEN made.parts > 1 AND length(${rest}) > length(${count}) AND substr(${rest}, -length(${count})) = ${count}
+                THEN rtrim(substr(${rest}, 1, length(${rest}) - length(${count})))
+                ELSE ${rest} END AS title
+      FROM named JOIN made ON made.tenant_id = named.tenant_id AND made.item_id = named.id AND made.title = named.title
+  ),
+  chain (tenant_id, id, title, first_id) AS (
+    SELECT tenant_id, id, title, first_id FROM stripped
+    UNION
+    SELECT chain.tenant_id, chain.id, part.title, part.first_id
+      FROM chain JOIN stripped AS part ON part.tenant_id = chain.tenant_id AND part.id = chain.first_id AND part.was = chain.title
+  ),
+  renamed AS MATERIALIZED (
+    SELECT DISTINCT tenant_id, id, title FROM chain
+     WHERE NOT EXISTS (SELECT 1 FROM stripped AS part WHERE part.tenant_id = chain.tenant_id AND part.id = chain.first_id AND part.was = chain.title)
+  )`;
+})();
+
+/**
+ * Items a Merge or Combine titled "Combined: X +N" are renamed once, to "X"
+ * ("Faithful text: Items merged before the fix still read…", issue 2043, under
+ * the decision "Items already titled by a merge or combine are renamed once" of
+ * "Merge, Split and note clean-up can change what you wrote…", issue 2035).
+ * Only where the Item's title is
+ * still exactly what its making change (`merge_items` or
+ * `combine_under_new_parent` in the log) wrote, so a title you typed or edited
+ * is never touched; the " +N" is taken off only where it is the count that
+ * change made, so a title of your own ending in "+1" keeps it, and one cut
+ * with "…" keeps its words and the "…". Every status, a dismissed, finished
+ * or merged-away Item's included. `items.title` is all it writes: no
+ * changed-at, no change in the log, nothing announced and no title correction
+ * (`text_corrections`), so text learning never reads it as one of yours.
+ *
+ * Its failure modes:
+ *
+ * - **What is rewritten, and why that is allowed**: the issue decided it, and
+ *   it cannot be put back but from a backup. `pnpm backup:export` of staging
+ *   and production runs before the release carrying it is deployed and
+ *   promoted.
+ * - **Reads, and no bound value lists**: every Item's title once per
+ *   statement; the log only where an Item is titled "Combined: …", once per
+ *   statement and never per Item.
+ * - **If it stops halfway:** it cannot; the statement and the record that it
+ *   ran commit in one transaction (store.ts), so an account is wholly renamed
+ *   or not at all, and another account's failure leaves this one alone.
+ * - **Runs twice:** once recorded it never runs again, and sent again a
+ *   renamed title is no longer the one its making change wrote, so it changes
+ *   nothing.
+ * - **Rows that already break the rule:** a title edited after the merge, one
+ *   you typed starting "Combined: ", and an Item whose making change is not in
+ *   the log are left as they are and counted, never guessed at. `reports`
+ *   counts the renamed and the left before the statement runs, and the store
+ *   logs both on one line once it has, where either is above 0: read it in each
+ *   environment after its first openings.
+ * - **What is in each environment:** staging and production hold real merges;
+ *   nothing is re-seeded to test it.
+ * - **The windows it can be interrupted in:** before the transaction, nothing
+ *   has changed and the next opening tries again; inside it, it is rolled back
+ *   whole; after it commits, it is recorded in the same transaction, so it
+ *   never runs again.
+ * - **A tab from before "Faithful text" (issue 2042), open across the deploy:**
+ *   it still sends "Combined: X +N", and the store gives the Item this
+ *   release's title instead (`titleFromAnyTab`), so nothing is made after this
+ *   has run that it would have renamed.
+ * - **Rolled back after it has run:** no release this runs beside writes
+ *   "Combined: " any more ("Faithful text", issue 2042); one older than that
+ *   would, and this change, once recorded, never revisits it: the softer floor
+ *   docs/deployment.md ("Migrations and rollback") describes for a one-shot
+ *   backfill.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ * - **A Merge or Combine of an Item it had already titled "Combined: …"**
+ *   wrote the prefix twice: the inner one is taken off too, to that Item's own
+ *   new title, only while that Item still reads what the outer change read;
+ *   otherwise the title keeps the inner "Combined: …", never guessed at.
+ * - **Not covered:** an old title cut with "…" inside its " +N" keeps that
+ *   tail, such as "X +…".
+ */
+const COMBINED_TITLES_RENAMED: Change = {
+  name: '0134-combined-titles-renamed',
+  reports: {
+    message: 'renamed the Items a Merge or Combine titled "Combined: …" to the title that followed it, and left the ones whose title is not what that change wrote',
+    counts: {
+      renamed: { sql: `${COMBINED_TITLES} SELECT count(*) AS n FROM renamed` },
+      leftAsTheyAre: { sql: `${COMBINED_TITLES} SELECT count(*) AS n FROM named WHERE named.id NOT IN (SELECT id FROM renamed)` },
+    },
+  },
+  statements: [
+    {
+      sql: `${COMBINED_TITLES}
+            UPDATE items SET title = renamed.title FROM renamed WHERE renamed.tenant_id = items.tenant_id AND renamed.id = items.id`,
+    },
+  ],
 };
 
 /**
