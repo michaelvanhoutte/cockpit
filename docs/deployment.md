@@ -134,7 +134,10 @@ restored over.** Production is the work itself. Staging accumulates old rows on
 purpose, and those rows are the only proof that a migration — and the code either
 side of it — still reads what is already there, which is what
 expand-then-contract in "Migrations and rollback" exists to keep true. Take a
-`pnpm backup:export` before anything that writes to either. This is about the
+`pnpm backup:export --env production` before anything that writes to production.
+Staging needs no backup before an update (a merge, a store change, a command that
+rewrites rows), since a lost staging row costs a test fixture, not anyone's work;
+nothing may still delete, wipe or restore over it. This is about the
 work: three things may still remove *that*, and each is named where it is
 argued — a recovery, in "Migrations and rollback", the F3 suite deleting its
 own, under "Deferred, with reasons", and an admin deleting somebody, which takes
@@ -559,7 +562,7 @@ pnpm duplicates:backfill --env production --user tenant-anna --batch 50 --stop-a
 | `--batch` | how many notes one request reads, 1 to 100, 25 by default |
 | `--stop-after` | stop once this many notes have been read, and say what is left |
 
-**It never writes to a note itself**, only to what a note means and which notes repeat each other — `pnpm backup:export` first, the same as any other command that writes to a deployed environment. A note that already has a reading is not read again, so re-running costs nothing for what was done and is how a run that stopped is finished — and a note with nothing written on it is counted and named rather than passed over. A note's own pairs are recomputed each time it is read, not merely appended to, so a reading taken under a since-retired model can lose a pair a person could see before; nothing here deletes a *note*. It skips the guest account, which is reset nightly, so naming it explicitly with `--user` is the only way to spend a reading there. **A command rather than a change to the store**, because a change that has shipped may never be edited and this has to stay re-runnable.
+**It never writes to a note itself**, only to what a note means and which notes repeat each other — `pnpm backup:export` first on production, the same as any other command that writes to it. A note that already has a reading is not read again, so re-running costs nothing for what was done and is how a run that stopped is finished — and a note with nothing written on it is counted and named rather than passed over. A note's own pairs are recomputed each time it is read, not merely appended to, so a reading taken under a since-retired model can lose a pair a person could see before; nothing here deletes a *note*. It skips the guest account, which is reset nightly, so naming it explicitly with `--user` is the only way to spend a reading there. **A command rather than a change to the store**, because a change that has shipped may never be edited and this has to stay re-runnable.
 
 **Pacing it is the operator's, and `--stop-after` is the lever.** A reading is one Workers AI call per note, and a few thousand notes in one sitting can pass the day's included neurons, past which Workers AI is billed ("The environments"); nothing schedules this, so to stay inside them, stop and run it again tomorrow, which picks up exactly where it left off. Left alone it reads everything in one go — the deliberate choice while an account holds hundreds of notes rather than thousands, and the counts it prints are what say when that stops being true.
 

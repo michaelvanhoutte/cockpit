@@ -15,7 +15,7 @@ pnpm dev
 
 ## Deployed data is real
 
-**Nothing may delete, re-seed, wipe or restore over production or staging.** Both hold real data, and staging's existing rows are the only proof that a migration, and the code either side of it, still reads what is already there. So migrations are expand-then-contract, and `pnpm backup:export` runs before anything that writes to either. Restated here from `docs/deployment.md`, the document of record, because a session that never opens it still has to obey; the exceptions it allows are in its "The environments" and "Migrations and rollback".
+**Nothing may delete, re-seed, wipe or restore over production or staging.** Both hold real data, and staging's existing rows are the only proof that a migration, and the code either side of it, still reads what is already there. So migrations are expand-then-contract, and `pnpm backup:export --env production` runs before anything that writes to production. Staging needs no backup before an update (a merge, a store change, a command that rewrites rows), since a lost staging row costs a test fixture, not anyone's work. Restated here from `docs/deployment.md`, the document of record, because a session that never opens it still has to obey; the exceptions it allows are in its "The environments" and "Migrations and rollback".
 
 ## Writing
 
