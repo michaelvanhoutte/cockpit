@@ -125,6 +125,50 @@ describe('Triage', () => {
       expect(await rows('SELECT id FROM item_additions WHERE item_id = ?', merged)).toEqual([]);
     });
 
+    const wordsFrom = (merged: string, original: string) =>
+      rows<{ message: string }>('SELECT message FROM item_additions WHERE item_id = ? AND from_item_id = ? ORDER BY created_at, rowid', merged, original).then((found) =>
+        found.map((row) => row.message),
+      );
+
+    it("keeps a description after the words it was written under, even where the Item was captured at a whole second", async () => {
+      const dentist = nextId();
+      expect((await send('capture_item', { itemId: dentist, message: 'Make dentist appointment', issuedAt: '2026-11-19T10:00:00Z' })).status).toBe(200);
+      expect((await send('set_description', { itemId: dentist, description: 'Dr. Peeters, before March', issuedAt: '2026-11-19T10:05:00.000Z' })).status).toBe(200);
+      const merged = nextId();
+
+      expect((await send('merge_items', { itemId: merged, originalIds: [dentist, await aNote('Gulls')], title: 'Make dentist appointment', description: 'stitched' })).status).toBe(200);
+
+      const stamped = await rows<{ message: string; created_at: string }>('SELECT message, created_at FROM item_additions WHERE item_id = ? AND from_item_id = ? ORDER BY created_at', merged, dentist);
+      expect(stamped.map((row) => row.message)).toEqual(['Make dentist appointment', 'Dr. Peeters, before March']);
+      expect(stamped.every((row) => /\.\d{3}Z$/.test(row.created_at))).toBe(true);
+    });
+
+    it("keeps the title you gave a later original that its captured words do not say, and not one they do", async () => {
+      const [first, retitled, same] = [await aNote('Make dentist appointment'), await aNote('thing about the ferry'), await aNote('Gulls')];
+      expect((await send('set_title', { itemId: retitled, title: 'Crossing plan' })).status).toBe(200);
+      expect((await send('set_title', { itemId: same, title: 'gulls' })).status).toBe(200);
+      const merged = nextId();
+
+      expect((await send('merge_items', { itemId: merged, originalIds: [first, retitled, same], title: 'Make dentist appointment', description: 'stitched' })).status).toBe(200);
+
+      expect(await wordsFrom(merged, retitled)).toEqual(['Crossing plan', 'thing about the ferry']);
+      expect(await wordsFrom(merged, same)).toEqual(['Gulls']);
+    });
+
+    it("copies the words of a Merge of a Merge once, not as its stitched words, Claude's description and its Additions", async () => {
+      const [a, b, c] = [await aNote('Storm over the ferry'), await aNote('Captain asleep'), await aNote('Gulls')];
+      const inner = nextId();
+      expect((await send('merge_items', { itemId: inner, originalIds: [a, b], title: 'Storm over the ferry', description: 'Storm over the ferry\n\nCaptain asleep' })).status).toBe(200);
+      // Claude's rewrite of it, as the merge rewrite writes one.
+      await inTheStore((sql) => sql.exec('UPDATE items SET description = ? WHERE id = ?', 'The storm hit the ferry while the captain slept.', inner));
+      const outer = nextId();
+
+      expect((await send('merge_items', { itemId: outer, originalIds: [inner, c], title: 'Storm over the ferry', description: 'stitched' })).status).toBe(200);
+
+      expect(await wordsFrom(outer, inner)).toEqual(['Storm over the ferry', 'Captain asleep']);
+      expect(await wordsFrom(outer, c)).toEqual(['Gulls']);
+    });
+
     it('refuses an Item from a source, naming it, and changes nothing', async () => {
       const [a, b] = [await aNote('Mine'), await aNote('From the mail')];
       await inTheStore((sql) => {

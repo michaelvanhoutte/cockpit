@@ -51,6 +51,16 @@ describe('Triage', () => {
       expect(stitchedDescription([note('Make dentist appointment'), note('B', { description: 'Use the Ghent dentist' })], '')).toBe('B: Use the Ghent dentist');
     });
 
+    it('adds no title to a description that opens with it, whatever its newlines, Markdown or case', () => {
+      const first = note('A', { description: 'About A' });
+      expect(stitchedDescription([first, note('Buy milk and eggs', { description: 'buy milk\nand eggs, two litres' })], '')).toBe('About A\n\nbuy milk\nand eggs, two litres');
+      expect(stitchedDescription([first, note('Buy milk', { description: '**Buy milk** today' })], '')).toBe('About A\n\n**Buy milk** today');
+    });
+
+    it('keeps the title of a description that only begins with the same letters', () => {
+      expect(stitchedDescription([note('A', { description: 'About A' }), note('Call', { description: 'Callum rang' })], '')).toBe('About A\n\nCall: Callum rang');
+    });
+
     it('is never empty, and is cut at what a description may hold', () => {
       expect(stitchedDescription([note('Only title'), note('')], '')).toBe('Untitled');
       expect(stitchedDescription([note('A', { description: 'x'.repeat(70_000) }), note('B')], '')).toHaveLength(60_000);

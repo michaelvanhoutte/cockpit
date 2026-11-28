@@ -1281,7 +1281,8 @@ export function storySources(
     .select({ message: itemAdditions.message })
     .from(itemAdditions)
     .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, itemId), isNotNull(itemAdditions.fromItemId)))
-    .orderBy(itemAdditions.createdAt)
+    // Written in the order they were said, so what shares a time keeps it.
+    .orderBy(itemAdditions.createdAt, sql`rowid`)
     .limit(limit)
     .all()
     .map((addition) => ({ title: addition.message, description: null }));

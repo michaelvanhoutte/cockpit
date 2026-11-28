@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ReadPastedLinkCommand } from '@cockpit/shared';
+import { asRead, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { GuestArrivalSource } from './guest-arrival.js';
 import type { Account } from '../accounts/index.js';
@@ -32,7 +32,7 @@ import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
 import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
 import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
-import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ } from '../domain/story.js';
+import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
 
 /**
  * Three jobs on the account's own classification: reading a captured note and
@@ -1913,7 +1913,11 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
   // More than the brief can carry: a rewrite would leave out what it cannot see, so the stitched text, which holds every word, stays.
   if (
     sources.leftInAll > sources.left.length ||
-    sources.left.some((word) => word.trim().length > STORY_CHILD_TEXT_READ)
+    sources.left.some((word) => word.trim().length > STORY_CHILD_TEXT_READ) ||
+    // What it says now ends with what the person added while merging, which no original holds: a cut would lose it.
+    // Where it ends with an original's own words there is no note, so a long Merge of long notes still reads.
+    ((sources.description?.trim().length ?? 0) > STORY_PARENT_TEXT_READ &&
+      !sources.left.some((word) => asRead(sources.description ?? '').endsWith(asRead(word))))
   ) {
     return say(job.itemId, 'no merged text was written: there is more than one call can read, so the stitched text stays');
   }

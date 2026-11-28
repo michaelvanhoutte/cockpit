@@ -48,6 +48,20 @@ function namedParts(items: readonly Pick<Item, 'title'>[]): string {
 /** Cut to what a description may hold. */
 const withinADescription = (text: string): string => cutAt(text, DESCRIPTION_MAX_LENGTH);
 
+/** A text as it reads aloud: no Markdown marks, one space between words, no case. */
+export const asRead = (text: string): string => text.replace(/[*_`#>~[\]]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
+
+/**
+ * Whether a description opens with its own title, as a captured note's does:
+ * whatever the newlines, Markdown marks or case, and ending at a word, so
+ * "Call" is not found at the start of "Callum rang".
+ */
+export function opensWithItsTitle(description: string, title: string): boolean {
+  const read = asRead(description);
+  const named = asRead(title);
+  return named !== '' && read.startsWith(named) && !/^[\p{L}\p{N}]/u.test(read.slice(named.length));
+}
+
 /** What the person typed under "Anything to add?", on one line. */
 function addedWords(note: string): string {
   return note.trim().replace(/\s+/g, ' ');
@@ -68,7 +82,7 @@ export function stitchedDescription(items: readonly Pick<Item, 'title' | 'descri
     const description = item.description?.trim();
     // A description is kept with the title it was written under: the merged Item takes the first Item's title alone.
     // Unless the description already opens with it, as a captured note's does.
-    return description && !description.toLowerCase().startsWith(itemLabel(item).toLowerCase()) ? `${itemLabel(item)}: ${description}` : description || itemLabel(item);
+    return description && !opensWithItsTitle(description, itemLabel(item)) ? `${itemLabel(item)}: ${description}` : description || itemLabel(item);
   };
   const parts = [...(firstWords ? [firstWords] : []), ...others.map(words)];
   const added = addedWords(note);

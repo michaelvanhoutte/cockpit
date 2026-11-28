@@ -84,6 +84,8 @@ describe('Triage', () => {
       { situation: 'a title past a name\'s length', title: 'x'.repeat(61), asked: true, read: { story: 'A story.' } },
       { situation: 'a title starting "Combined:"', title: 'combined: Storm +1', asked: true, read: { story: 'A story.' } },
       { situation: 'a title on two lines', title: 'The\ncrossing', asked: true, read: { story: 'A story.', title: 'The crossing' } },
+      { situation: 'a title with a control character in it', title: 'The\u0007 cross\u0000ing', asked: true, read: { story: 'A story.', title: 'The cross ing' } },
+      { situation: 'a title ending with a count', title: 'The crossing +1', asked: true, read: { story: 'A story.' } },
     ])('$situation', ({ title, asked, read }) => {
       expect(readStory(story(title), asked)).toEqual(read);
     });
