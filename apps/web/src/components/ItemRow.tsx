@@ -123,6 +123,7 @@ export function ItemRow({
   liftedFromParent,
   receiving = false,
   onMoveTo,
+  asksToFile = false,
   onAddTo,
   onOpen,
   onRemoveFromHere,
@@ -218,6 +219,11 @@ export function ItemRow({
    * because one dialog per row would be a dozen dialogs in an Inbox of a dozen.
    */
   onMoveTo?: (openedFrom: HTMLElement | null) => void;
+  /**
+   * That `onMoveTo` opens *File…* rather than *Move to…* ("Inbox filing suggestions: putting a note inside an Item or
+   * merging it is buried in the row menu", issue 2039): an Inbox row's menu entry, swipe band and chip say and do that.
+   */
+  asksToFile?: boolean;
   /**
    * Asked to show this item on a second panel as well, and to stop showing it
    * on this one ("Ask whether to move an item to a panel or add it to one",
@@ -1035,7 +1041,7 @@ export function ItemRow({
               onMoveTo(trigger.current);
             }}
           >
-            Move to…
+            {asksToFile ? 'File…' : 'Move to…'}
           </M.Item>
         ),
         onAddTo && (
@@ -1433,7 +1439,7 @@ export function ItemRow({
           import('../inboxTriage').then(
             (follow) =>
               follow.triageGroup(press, row, onFileGroup ?? onAcceptRouting, show, () =>
-                setRowNotice('No Panel was proposed. M moves it.'),
+                setRowNotice('No Panel was proposed. M files it.'),
               ),
             () => undefined,
           );
@@ -1463,7 +1469,7 @@ export function ItemRow({
                 row,
                 { accept: onAcceptRouting, move: onMoveTo, done: closeIt, dismiss, open: onOpen },
                 show,
-                () => setRowNotice('No Panel was proposed. M moves it.'),
+                () => setRowNotice('No Panel was proposed. M files it.'),
               ),
             () => undefined,
           );
@@ -1564,7 +1570,7 @@ export function ItemRow({
           Put inside
         </span>
       )}
-      <WhatLettingGoWouldDo across={gone} />
+      <WhatLettingGoWouldDo across={gone} fileWord={asksToFile} />
       {/* The row itself, which is what moves: the band above has to stay where
           the finger uncovered it, so the transform cannot be on the `li` any
           more. Everything the row is made of - its padding, its spacing - came
@@ -1876,7 +1882,9 @@ export function ItemRow({
                 aria-label={routingLabel}
                 onClick={(event) => {
                   event.stopPropagation();
-                  onAcceptRouting();
+                  // On an Inbox row the chip opens *File…*; the keys still file at once.
+                  if (asksToFile && onMoveTo) onMoveTo(event.currentTarget);
+                  else onAcceptRouting();
                 }}
               >
                 {inProposalGroup ? (
@@ -2055,7 +2063,7 @@ export function ItemRow({
  * names in the row's own menu, and a band that appears and vanishes under a
  * finger has nothing to tell it.
  */
-function WhatLettingGoWouldDo({ across }: { across: number }) {
+function WhatLettingGoWouldDo({ across, fileWord = false }: { across: number; fileWord?: boolean }) {
   // Asked with no vertical component because `across` has already had that rule
   // applied to it - a thumb scrolling the list has left it at zero, and zero is
   // what promises nothing. Derived here rather than handed in beside the
@@ -2094,7 +2102,7 @@ function WhatLettingGoWouldDo({ across }: { across: number }) {
             ways to the same action are not two things to learn. Filing keeps its
             ellipsis because it opens the picker rather than making a move that
             has already been decided. */}
-        {Math.abs(across) >= ROOM_FOR_THE_WORD && (filing ? 'Move to…' : 'Dismiss')}
+        {Math.abs(across) >= ROOM_FOR_THE_WORD && (filing ? (fileWord ? 'File…' : 'Move to…') : 'Dismiss')}
       </span>
     </span>
   );

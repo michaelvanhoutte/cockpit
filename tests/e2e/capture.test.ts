@@ -125,7 +125,7 @@ async function putTheSpokenNotesAway(page: Page, isMobile: boolean): Promise<voi
   expect(moved, 'this walk’s spoken note never landed in the Inbox').toBeGreaterThanOrEqual(1);
   // Moved once no row that belongs here offers to be moved here.
   await press(spoken.first().getByRole('button', { name: 'Item actions' }), isMobile);
-  await expect(page.getByRole('menuitem', { name: 'Move to…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'File…' })).toBeVisible();
   await expect(move).toHaveCount(0);
   await page.keyboard.press('Escape');
 }

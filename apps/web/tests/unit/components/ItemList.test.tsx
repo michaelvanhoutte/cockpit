@@ -358,7 +358,7 @@ describe('Item editing', () => {
     it('names it by its title rather than by its next action, in the picker', async () => {
       const user = await showList({ items: [WITH_A_NEXT_ACTION], openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
 
       expect(dialog).toHaveTextContent('Part 11');
       expect(dialog).not.toHaveTextContent('Ask Novy about the part 11 tolerances');
@@ -372,7 +372,7 @@ describe('Item editing', () => {
       );
       const user = await showList({ items: [WITH_A_NEXT_ACTION], openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       const offer = await screen.findByRole('status');
@@ -386,6 +386,13 @@ describe('Item editing', () => {
 async function openThePicker(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Item actions' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+  return screen.findByRole('dialog');
+}
+
+/** File… is an Inbox row's one way to file, and its Panels are one choice away (issue 2039). */
+async function openFiling(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Item actions' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'File…' }));
   return screen.findByRole('dialog');
 }
 
@@ -424,18 +431,24 @@ beforeEach(() => {
 });
 
 describe('Panels', () => {
+  // An Inbox row files with File…; Move to… is a Panel row's, so these are asked of one (issue 2039).
   describe('moving an item offers every panel of the workspace, the dashboard you are on first', () => {
+    const onFalcon = () => {
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+    };
+
     it('puts the open dashboard’s panels above the other dashboards’', async () => {
-      const user = await showList({ openDashboardId: RESEARCH.id });
+      onFalcon();
+      const user = await showList({ openDashboardId: RESEARCH.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
 
-      expect(offered(dialog)).toEqual(['To read', 'Falcon', 'Anna']);
+      expect(offered(dialog)).toEqual(['Inboxoff every panel', 'To read', 'Anna']);
     });
 
     it('offers the Inbox as somewhere to put it back', async () => {
       held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id });
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-anna' });
 
       const dialog = await openThePicker(user);
 
@@ -443,14 +456,15 @@ describe('Panels', () => {
     });
 
     it('offers the panels most recently filed into above the dashboards', async () => {
+      onFalcon();
       localStorage.setItem('cockpit.recent-panels.ws-work', JSON.stringify(['p-reading', 'p-anna']));
-      const user = await showList({ openDashboardId: TODAY.id });
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
 
-      // The recent two first, each saying which dashboard it is on, then every
-      // dashboard in turn.
-      expect(offered(dialog).slice(0, 2)).toEqual(['To readon Research', 'Annaon Today']);
+      // After the Inbox, which this row is on a Panel to be put back in: the recent two, each saying which dashboard
+      // it is on, then every dashboard in turn.
+      expect(offered(dialog).slice(1, 3)).toEqual(['To readon Research', 'Annaon Today']);
     });
 
     /**
@@ -471,8 +485,9 @@ describe('Panels', () => {
         ...held.panels,
         { ...aPanel('p-words', TODAY.id, 'What matters'), kind },
       ];
+      onFalcon();
       localStorage.setItem('cockpit.recent-panels.ws-work', JSON.stringify(['p-words', 'p-anna']));
-      const user = await showList({ openDashboardId: TODAY.id });
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
 
@@ -482,7 +497,7 @@ describe('Panels', () => {
     it('still opens for a workspace whose only dashboard has no panels', async () => {
       held.dashboards = [TODAY];
       held.panels = [];
-      const user = await showList({ openDashboardId: TODAY.id });
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-gone' });
 
       const dialog = await openThePicker(user);
 
@@ -496,7 +511,7 @@ describe('Panels', () => {
       held.filings = [{ panelId: 'p-falcon', itemId: held.items[1]!.id, position: 0 }];
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       expect(held.mutate).toHaveBeenCalledWith(
@@ -522,7 +537,7 @@ describe('Panels', () => {
       held.filings = [{ panelId: 'p-falcon', itemId: finished.id, position: 0 }];
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       // Both of them named. Which comes first is not the claim: a row the panel
@@ -541,7 +556,7 @@ describe('Panels', () => {
 
     it('sends no order when it is being put back in the Inbox, which has none', async () => {
       held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id });
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-anna' });
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: /^Inbox/ }));
@@ -557,7 +572,7 @@ describe('Panels', () => {
       held.mutate = vi.fn();
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       expect(JSON.parse(localStorage.getItem('cockpit.recent-panels.ws-work') ?? '[]')).toEqual([
@@ -571,11 +586,11 @@ describe('Panels', () => {
       held.refuses = new CommandRefused(409, 'this panel changed while you were looking at it');
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('this panel changed while you were looking at it');
 
-      await openThePicker(user);
+      await openFiling(user);
 
       expect(screen.queryByRole('alert')).toBeNull();
     });
@@ -588,11 +603,11 @@ describe('Panels', () => {
 
       const [first, second] = await screen.findAllByRole('button', { name: 'Item actions' });
       await user.click(first!);
-      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'File…' }));
       await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Falcon' }));
       // The second Item's question is open when the first one's refusal arrives.
       await user.click(second!);
-      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'File…' }));
       const dialog = await screen.findByRole('dialog');
       lateAnswer.reject(new CommandRefused(409, 'this panel changed while you were looking at it'));
 
@@ -605,7 +620,7 @@ describe('Panels', () => {
       held.answer = new Promise(() => {});
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -617,7 +632,7 @@ describe('Panels', () => {
       held.refuses = new CommandRefused(409, 'this panel changed while you were looking at it');
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
@@ -626,7 +641,7 @@ describe('Panels', () => {
     it('sends nothing when the question is cancelled', async () => {
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
       expect(held.mutate).not.toHaveBeenCalled();
@@ -665,10 +680,11 @@ describe('Panels', () => {
       expect(screen.queryByText(/^→/)).toBeNull();
     });
 
-    it('sends the same move the picker would, naming the panel proposed', async () => {
-      const user = await showList({ items: [proposed] });
+    it('sends the same move the picker would, naming the panel proposed, when taken at once', async () => {
+      await showList({ items: [proposed] });
 
-      await user.click(screen.getByRole('button', { name: /^Today ▸ Falcon/ }));
+      // The chip opens File…, and a double-click with Alt held (like Enter on the row) takes the proposal there and then.
+      fireEvent.doubleClick(screen.getByRole('listitem'), { altKey: true });
 
       expect(held.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -686,7 +702,7 @@ describe('Panels', () => {
 
     // "Propose the closest Panel at capture, and draw a less certain one dashed" (issue 1107).
     it.each([
-      { situation: 'a closest match says so, and is taken the same', fit: 'closest', hover: 'Today ▸ Falcon - Closest match: a Falcon question' },
+      { situation: 'a closest match says so, and opens File… the same', fit: 'closest', hover: 'Today ▸ Falcon - Closest match: a Falcon question' },
       { situation: 'a clear one does not', fit: 'clear', hover: 'Today ▸ Falcon - a Falcon question' },
       { situation: 'one from before it was said reads as clear', fit: null, hover: 'Today ▸ Falcon - a Falcon question' },
       { situation: 'one restored from a copy kept before it reads as clear', fit: undefined, hover: 'Today ▸ Falcon - a Falcon question' },
@@ -695,12 +711,45 @@ describe('Panels', () => {
 
       await user.click(screen.getByRole('button', { name: hover }));
 
-      expect(held.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'move_item_to_panel',
-          payload: expect.objectContaining({ itemId: BART.id, panelId: 'p-falcon' }),
-        }),
-      );
+      // On an Inbox row the chip is one more way into File… (issue 2039): nothing is filed until a choice is made there.
+      expect(await screen.findByRole('dialog')).toHaveTextContent('File “Reply to Bart”');
+      expect(held.mutate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('an Inbox row files with File…, and a Panel row keeps its menu', () => {
+    const menuOf = async (user: Awaited<ReturnType<typeof showList>>) => {
+      await user.click(await screen.findByRole('button', { name: 'Item actions' }));
+      return (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent ?? '');
+    };
+
+    it('offers File… on an Inbox row, in place of Move to…, Add as child of… and Combine with…', async () => {
+      const user = await showList({ openDashboardId: TODAY.id });
+
+      const entries = await menuOf(user);
+
+      expect(entries).toContain('File…');
+      for (const gone of ['Move to…', 'Add as child of…', 'Combine with…']) expect(entries).not.toContain(gone);
+    });
+
+    it('keeps Move to…, Add as child of… and Combine with… on a Panel row, with no File…', async () => {
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      const entries = await menuOf(user);
+
+      expect(entries).not.toContain('File…');
+      for (const kept of ['Move to…', 'Add as child of…', 'Combine with…']) expect(entries).toContain(kept);
+    });
+
+    it('opens File… for the row, on its menu entry', async () => {
+      const user = await showList({ openDashboardId: TODAY.id });
+
+      const dialog = await openFiling(user);
+
+      expect(dialog).toHaveTextContent('File “Reply to Bart”');
+      expect(within(dialog).getByText('Suggested')).toBeVisible();
+      expect(within(dialog).getByText('Or choose yourself')).toBeVisible();
     });
   });
 
@@ -730,33 +779,6 @@ describe('Panels', () => {
       expect(held.mutate.mock.calls.map(([sent]) => (sent as { name: string }).name)).not.toContain(
         'move_item_to_panel',
       );
-    });
-  });
-
-  describe('Move to… from a row opens on the Dashboard of the panel proposed for it', () => {
-    const proposed = { ...BART, proposedPanelId: 'p-reading', proposedPanelReason: 'a reading' };
-    const firstDashboard = (dialog: HTMLElement) =>
-      within(dialog).getAllByRole('heading', { level: 3 })[0]!.textContent;
-
-    it('puts that Dashboard first and marks the panel', async () => {
-      const user = await showList({ items: [proposed] });
-
-      const dialog = await openThePicker(user);
-
-      expect(firstDashboard(dialog)).toMatch(/^Research/);
-      expect(within(dialog).getByRole('button', { name: /^To read/ })).toHaveAttribute('aria-current', 'true');
-    });
-
-    it.each([
-      { situation: 'has no proposal', item: BART, flagged: false },
-      { situation: 'is proposed a panel flagged Never propose', item: proposed, flagged: true },
-    ])('opens as it always did for an item that $situation', async ({ item, flagged }) => {
-      held.panels = held.panels.map((panel) => (panel.id === 'p-reading' ? { ...panel, neverPropose: flagged } : panel));
-      const user = await showList({ items: [item] });
-
-      const dialog = await openThePicker(user);
-
-      expect(within(dialog).queryByText('proposed')).toBeNull();
     });
   });
 
@@ -1136,7 +1158,7 @@ describe('Panels', () => {
       movesFor(BART.id);
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
       expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” moved to Falcon');
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
@@ -1164,7 +1186,7 @@ describe('Panels', () => {
       movesFor(BART.id);
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
@@ -1194,7 +1216,7 @@ describe('Panels', () => {
       movesFor(BART.id);
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
@@ -1208,7 +1230,7 @@ describe('Panels', () => {
     it('says the Inbox by name when that is where it went', async () => {
       movesFor(BART.id);
       held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id });
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-anna' });
 
       const dialog = await openThePicker(user);
       await user.click(within(dialog).getByRole('button', { name: /^Inbox/ }));
@@ -1225,7 +1247,7 @@ describe('Panels', () => {
       );
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -1238,7 +1260,7 @@ describe('Panels', () => {
       held.refuses = new Error('network down');
       const user = await showList({ openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent('That did not reach the server. Try again.');
@@ -1734,7 +1756,7 @@ describe('Panels', () => {
     it('names no Panel for a row in the Inbox, which is on none', async () => {
       const user = await showList({ items: [BART], openDashboardId: TODAY.id });
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
 
       const payload = held.mutate.mock.calls[0]![0].payload as Record<string, unknown>;
@@ -2154,65 +2176,6 @@ describe('Capture', () => {
    */
   const NOWHERE = { ...anItem('11111111-1111-7111-8111-000000000009', 'Where does this go'), workspaceDecided: false };
 
-  describe('an item belonging to no workspace is offered the Inboxes first', () => {
-    it('lists every workspace, in the order of the tabs, above the panels', async () => {
-      const user = await showList({ items: [NOWHERE] });
-
-      const dialog = await openThePicker(user);
-
-      expect(offered(dialog)).toEqual([
-        'Workthe one you are in',
-        'Home',
-        'Falcon',
-        'Anna',
-        'To read',
-      ]);
-    });
-
-    it('offers an item that belongs here the one Inbox, as it always did', async () => {
-      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
-      const user = await showList();
-
-      const dialog = await openThePicker(user);
-
-      expect(offered(dialog)[0]).toBe('Inboxoff every panel');
-    });
-
-    /**
-     * An empty list is still a list, so offering the workspaces before they
-     * have arrived drew a heading with nothing under it - and took the plain
-     * Inbox away with it, leaving an item that belongs nowhere with nowhere to
-     * be put.
-     */
-    it('falls back to this workspace’s Inbox until the workspaces have arrived', async () => {
-      held.workspaces = [];
-      const user = await showList({ items: [NOWHERE] });
-
-      const dialog = await openThePicker(user);
-
-      expect(offered(dialog)[0]).toBe('Inboxoff every panel');
-    });
-
-    it.each([
-      { situation: 'the workspace you are in', pick: 'Workthe one you are in', into: 'ws-work' },
-      { situation: 'another workspace', pick: 'Home', into: 'ws-home' },
-    ])('sends the move in $situation when its Inbox is chosen', async ({ pick, into }) => {
-      const user = await showList({ items: [NOWHERE] });
-
-      const dialog = await openThePicker(user);
-      await user.click(within(dialog).getByRole('button', { name: pick }));
-
-      expect(held.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'move_item_to_panel',
-          // The workspace chosen, not the one being looked at: that is the
-          // whole of what picking another workspace's Inbox means.
-          payload: expect.objectContaining({ workspaceId: into, panelId: null, order: [] }),
-        }),
-      );
-    });
-  });
-
   describe('deciding where an item belongs is not offered back, because it cannot be taken back', () => {
     it.each([
       {
@@ -2230,7 +2193,7 @@ describe('Capture', () => {
       const user = await showList({ items: [item] });
       held.mutate = vi.fn();
 
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getAllByRole('button', { name: 'Falcon' })[0]!);
 
       expect(screen.queryByRole('button', { name: 'Undo' }) !== null).toBe(offersTheWayBack);
@@ -3678,6 +3641,7 @@ describe('Panels', () => {
    * MoveToPicker.test.tsx's; what is asked here is what the list sends, and
    * what the person reads afterwards.
    */
+  // Made from Move to…, which a Panel's row keeps; File… on an Inbox row has no + (issue 2039).
   describe('a panel made from the picker is filed into straight away, and named for what it is', () => {
     const sentNames = () =>
       (held.send.mock.calls as unknown as [{ name: string }][]).map(([args]) => args.name);
@@ -3713,7 +3677,8 @@ describe('Panels', () => {
 
     it('makes a panel of items on that dashboard, then moves the item into it, and the way back names it', async () => {
       held.mutate = vi.fn();
-      const user = await showList({ openDashboardId: TODAY.id });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
       await nameOneUnder(user, dialog, 'Research', '  Waiting on  ');
@@ -3775,7 +3740,8 @@ describe('Panels', () => {
       held.send = vi.fn(() =>
         Promise.reject(new CommandRefused(409, 'A panel with that name is already on this dashboard.')),
       );
-      const user = await showList({ openDashboardId: TODAY.id });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
       await nameOneUnder(user, dialog, 'Today', 'Falcon');
@@ -3792,7 +3758,8 @@ describe('Panels', () => {
 
     it('leaves the panel standing and says the filing’s refusal above the rows when the filing is refused', async () => {
       held.refuses = new CommandRefused(409, 'The order sent is not the order of that panel any more');
-      const user = await showList({ openDashboardId: TODAY.id });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
       await nameOneUnder(user, dialog, 'Today', 'Waiting on');
@@ -3808,7 +3775,8 @@ describe('Panels', () => {
         `cockpit.dashboard-filter.${RESEARCH.id}`,
         JSON.stringify({ statuses: [], priorities: ['high'], due: null, text: '', attachments: 'any' }),
       );
-      const user = await showList({ openDashboardId: TODAY.id });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
 
@@ -3840,20 +3808,20 @@ describe('Panels', () => {
   describe('a move of one item onto a panel offers Show and Also show on…, and nothing else does', () => {
     it.each([
       {
-        situation: 'moved from the menu’s Move to…',
+        situation: 'moved from the menu’s File…',
         offers: ['Show', 'Also show on…', 'Undo'],
         make: async () => {
           const user = await showList({ openDashboardId: TODAY.id });
-          const dialog = await openThePicker(user);
+          const dialog = await openFiling(user);
           await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
         },
       },
       {
-        situation: 'moved by its proposal chip',
+        situation: 'moved by taking its proposal at once',
         offers: ['Show', 'Also show on…', 'Undo'],
         make: async () => {
-          const user = await showList({ items: [proposed] });
-          await user.click(screen.getByRole('button', { name: /^Today ▸ Falcon/ }));
+          await showList({ items: [proposed] });
+          fireEvent.doubleClick(screen.getByRole('listitem'), { altKey: true });
         },
       },
       {
@@ -3869,7 +3837,7 @@ describe('Panels', () => {
         offers: ['Undo'],
         make: async () => {
           held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }];
-          const user = await showList({ openDashboardId: TODAY.id });
+          const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-anna' });
           const dialog = await openThePicker(user);
           await user.click(within(dialog).getByRole('button', { name: /^Inbox/ }));
         },
@@ -3906,7 +3874,7 @@ describe('Panels', () => {
           const undecided = { ...BART, workspaceDecided: false };
           held.items = [undecided];
           const user = await showList({ items: [undecided] });
-          const dialog = await openThePicker(user);
+          const dialog = await openFiling(user);
           await user.click(within(dialog).getAllByRole('button', { name: 'Falcon' })[0]!);
         },
       },
@@ -3922,7 +3890,7 @@ describe('Panels', () => {
     it('opens the picker leaving out every panel the item is on by then, and offers Undo of the add alone', async () => {
       landing();
       const user = await showList({ openDashboardId: TODAY.id });
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
       // What the re-read after the move finds, and a move made meanwhile in
       // another tab: the item is on Falcon, and now also on Anna.
@@ -3959,7 +3927,7 @@ describe('Panels', () => {
     it('asks the router for that dashboard, as the panel is found when it is pressed', async () => {
       landing();
       const user = await showList({ openDashboardId: TODAY.id });
-      const dialog = await openThePicker(user);
+      const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'To read' }));
       // The panel was moved to another dashboard before Show was pressed.
       held.panels = held.panels.map((panel) =>
@@ -4331,9 +4299,8 @@ describe('Triage', () => {
   });
 
   describe('inside a group the chip of a row reads File, and outside it names the Dashboard and Panel', () => {
-    it('reads File, filled when clear and dashed when closest, and files that row on the Panel of the group', async () => {
-      const clear = proposedFor('Fal1', 'p-falcon');
-      const user = await showInbox([clear, proposedFor('Fal2', 'p-falcon', 'closest')]);
+    it('reads File, filled when clear and dashed when closest, and opens File… for that row', async () => {
+      const user = await showInbox([proposedFor('Fal1', 'p-falcon'), proposedFor('Fal2', 'p-falcon', 'closest')]);
 
       const [first, second] = screen.getAllByRole('button', { name: /^Today ▸ Falcon/ });
       expect(first).toHaveTextContent(/^File$/);
@@ -4343,12 +4310,8 @@ describe('Triage', () => {
 
       await user.click(first!);
 
-      expect(held.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'move_item_to_panel',
-          payload: expect.objectContaining({ itemId: clear.id, panelId: 'p-falcon' }),
-        }),
-      );
+      expect(await screen.findByRole('dialog')).toHaveTextContent('File “Fal1”');
+      expect(held.mutate).not.toHaveBeenCalled();
     });
 
     it('keeps the full chip on a row after the groups', async () => {
@@ -5245,7 +5208,8 @@ describe('Panels', () => {
 
     it('asks nothing of an Item with no stage', async () => {
       held.stageLists = [];
-      const user = await showList({ items: [BART, CHAPTER] });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: CHAPTER.id, position: 1 }];
+      const user = await showList({ items: [BART, CHAPTER], panelId: 'p-falcon' });
       held.items = [BART, CHAPTER];
       const row = screen.getByText('Reply to Bart').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));
@@ -5264,7 +5228,8 @@ describe('Panels', () => {
 
     it('offers the other open Items and sends what was picked', async () => {
       held.items = [BART, CHAPTER];
-      const user = await showList({ items: [BART, CHAPTER] });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: CHAPTER.id, position: 1 }];
+      const user = await showList({ items: [BART, CHAPTER], panelId: 'p-falcon' });
 
       const bart = screen.getByText('Reply to Bart').closest('li')!;
       await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
@@ -5275,7 +5240,7 @@ describe('Panels', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
       expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id], order: [BART.id], leaves: [] }) }),
+        expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id], order: [BART.id], leaves: [{ itemId: BART.id, panelId: 'p-falcon' }] }) }),
       );
       expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” added to Chapter 3');
     });
@@ -5342,7 +5307,8 @@ describe('Panels', () => {
     it('offers no Item waiting in every Inbox, which belongs to no Workspace to hold anything in', async () => {
       const waiting = { ...anItem('11111111-1111-7111-8111-000000000031', 'Somewhere'), workspaceDecided: false };
       held.items = [BART, CHAPTER, waiting];
-      const user = await showList({ items: [BART, CHAPTER, waiting] });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: CHAPTER.id, position: 1 }, { panelId: 'p-falcon', itemId: waiting.id, position: 2 }];
+      const user = await showList({ items: [BART, CHAPTER, waiting], panelId: 'p-falcon' });
 
       const bart = screen.getByText('Reply to Bart').closest('li')!;
       await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
@@ -5530,7 +5496,8 @@ describe('Triage', () => {
 
     it('forgets the parent picked when another Item is added to a Combine asked from a row', async () => {
       held.items = [BART, LISA, MAGGIE, CHAPTER];
-      const user = await showList({ items: [BART, LISA, MAGGIE, CHAPTER] });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: MAGGIE.id, position: 2 }, { panelId: 'p-falcon', itemId: CHAPTER.id, position: 3 }];
+      const user = await showList({ items: [BART, LISA, MAGGIE, CHAPTER], panelId: 'p-falcon' });
       const row = screen.getByText('Reply to Lisa').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));
       await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
@@ -5547,7 +5514,8 @@ describe('Triage', () => {
 
     it('falls back to a new parent when Merge is greyed under a choice of it, as a source Item is added', async () => {
       held.items = [BART, LISA, FROM_MAIL];
-      const user = await showList({ items: [BART, LISA, FROM_MAIL] });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: FROM_MAIL.id, position: 2 }];
+      const user = await showList({ items: [BART, LISA, FROM_MAIL], panelId: 'p-falcon' });
       const row = screen.getByText('Reply to Lisa').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));
       await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
@@ -5575,7 +5543,8 @@ describe('Triage', () => {
 
     it('asks which Items to combine a row with, from its menu, and sends them with it', async () => {
       held.items = [BART, LISA, MAGGIE];
-      const user = await showList({ items: [BART, LISA, MAGGIE] });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: MAGGIE.id, position: 2 }];
+      const user = await showList({ items: [BART, LISA, MAGGIE], panelId: 'p-falcon' });
 
       const row = screen.getByText('Reply to Lisa').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));
@@ -5596,7 +5565,8 @@ describe('Triage', () => {
     it('offers no Item waiting in every Inbox to combine a row with', async () => {
       const waiting = { ...anItem('11111111-1111-7111-8111-000000000042', 'Somewhere'), workspaceDecided: false };
       held.items = [BART, LISA, waiting];
-      const user = await showList({ items: [BART, LISA, waiting] });
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: waiting.id, position: 2 }];
+      const user = await showList({ items: [BART, LISA, waiting], panelId: 'p-falcon' });
 
       const row = screen.getByText('Reply to Lisa').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));

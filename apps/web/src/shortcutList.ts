@@ -43,7 +43,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { does: 'Next / previous row', keys: ['J', 'K'], or: ['↓', '↑'] },
       { does: 'File on its proposed Panel', keys: ['Enter'] },
       { does: 'File its whole group', keys: ['⇧Enter'] },
-      { does: 'Move to…', keys: ['M'] },
+      { does: 'File…', keys: ['M'] },
       { does: 'Mark done', keys: ['D'] },
       { does: 'Dismiss', keys: ['X'] },
       { does: 'Open', keys: ['O'] },

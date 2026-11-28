@@ -98,7 +98,7 @@ test.describe('Panels', () => {
       isMobile,
     }) => {
       const title = uniqueTitle('Reply to Bart');
-      // More panels than the dialog has room for, so the picker's list scrolls;
+      // More panels than the window has room for, so its list scrolls;
       // the one filed onto is the last, found by searching for it.
       const panel = uniqueTitle('Last');
       const { dashboard } = await ownDashboardWithAPanel(page, isMobile, {
@@ -110,39 +110,19 @@ test.describe('Panels', () => {
       await expect(inbox(page).getByText(title)).toBeVisible();
 
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'File…' }), isMobile);
       const picker = page.getByRole('dialog');
       const find = picker.getByRole('searchbox');
-      const cancel = picker.getByRole('button', { name: 'Cancel' });
 
-      // Opens at its top, with the search ready to type in.
+      // Opens with the search ready to type in, and the whole window on the screen: its Cancel is reachable however many panels there are.
       await expect(find).toBeFocused();
       await expect(find).toBeInViewport({ ratio: 1 });
-      const heading = picker.getByRole('heading', { name: dashboard, level: 3 });
-      await expect(heading).toBeVisible();
+      await expect(picker.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+      await expect(picker.getByRole('heading', { name: dashboard, level: 3 })).toBeVisible();
 
-      // Scrolled part-way through the dashboard's panels, its name is still at
-      // the top of the list. Other dashboards from the account may come first,
-      // so it is this one's section that is scrolled into.
-      // What is pinned is the heading's row, which carries its + beside it.
-      await heading.evaluate((h) => {
-        const scroller = h.closest('div.overflow-y-auto')!;
-        const into = h.closest('section')!.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-        scroller.scrollTop += into + 100;
-      });
-      const pinned = heading.locator('..');
-      const listTop = (await picker.locator('div.overflow-y-auto').boundingBox())!.y;
-      await expect
-        .poll(async () => Math.abs((await pinned.boundingBox())!.y - listTop))
-        .toBeLessThan(2);
-
-      // A search that leaves one match moves neither the dialog nor Cancel.
-      const before = { picker: await picker.boundingBox(), cancel: await cancel.boundingBox() };
+      // A search leaves the one match, and Enter files it.
       await find.fill(panel);
       await expect(picker.getByRole('button', { name: panel, exact: true })).toBeVisible();
-      expect(await picker.boundingBox()).toEqual(before.picker);
-      expect(await cancel.boundingBox()).toEqual(before.cancel);
-
       await find.press('Enter');
       await expect(picker).toHaveCount(0);
 
@@ -194,9 +174,9 @@ test.describe('Panels', () => {
     }) => {
       const title = uniqueTitle('Reply to Bart');
       const made = uniqueTitle('Waiting on');
-      const { dashboard } = await ownDashboardWithAPanel(page, isMobile, { inTheInbox: [title] });
+      // On a Panel already: Move to… is a Panel row's, where an Inbox row files with File… (issue 2039).
+      const { dashboard, panel } = await ownDashboardWithAPanel(page, isMobile, { onThePanel: [title] });
 
-      await goToTheInbox(page, isMobile);
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
       const picker = page.getByRole('dialog');
@@ -208,18 +188,16 @@ test.describe('Panels', () => {
       await filed;
 
       await expect(picker).toHaveCount(0);
-      await expect(inbox(page).getByText(title)).toHaveCount(0);
+      await expect(page.getByRole('region', { name: panel }).getByText(title)).toHaveCount(0);
       const offer = page.getByRole('status');
       await expect(offer).toContainText(`moved to ${made}`);
-      await goToTheDashboard(page, dashboard, isMobile);
       await expect(page.getByRole('region', { name: made }).getByText(title)).toBeVisible();
 
       await press(offer.getByRole('button', { name: 'Undo' }), isMobile);
 
-      // The item is back, and the panel it was filed into is still there, empty.
+      // The item is back where it was, and the panel it was filed into is still there, empty.
       await expect(page.getByRole('region', { name: made }).getByText(title)).toHaveCount(0);
-      await goToTheInbox(page, isMobile);
-      await expect(inbox(page).getByText(title)).toBeVisible();
+      await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
       const recent = page.getByRole('dialog').getByRole('heading', { name: 'Recently used' });

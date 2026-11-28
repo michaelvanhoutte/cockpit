@@ -525,6 +525,55 @@ describe('Triage', () => {
     });
   });
 
+  // File… on an Inbox row ("Inbox filing suggestions: putting a note inside an Item or merging it is buried in the row menu", issue 2039).
+  describe('an Inbox row says File… where a Panel row says Move to…, and every way in opens the same window', () => {
+    it('names File… in its swipe band, its menu and the key that opens it', async () => {
+      const user = userEvent.setup();
+      onAScreen(A_DESK);
+      aRow({ onMoveTo: vi.fn(), extra: { asksToFile: true, inInbox: true } });
+
+      swipeAndHold({ dx: 160 });
+      expect(namedByTheRow()?.textContent).toBe('File…');
+      lift(screen.getByRole('listitem'), 160);
+      await user.click(screen.getByLabelText('Item actions'));
+
+      const entry = await screen.findByRole('menuitem', { name: 'File…' });
+      expect(entry).toHaveAttribute('data-key', 'M');
+      expect(screen.queryByRole('menuitem', { name: 'Move to…' })).toBeNull();
+    });
+
+    it('opens File… from the chip, handing over the chip, and files nothing', async () => {
+      const user = userEvent.setup();
+      const opened = vi.fn();
+      const taken = vi.fn();
+      aRow({
+        onMoveTo: opened,
+        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        onAcceptRouting: taken,
+        extra: { asksToFile: true },
+      });
+
+      await user.click(screen.getByRole('button', { name: /Compliance questions/ }));
+
+      expect(opened).toHaveBeenCalledWith(screen.getByRole('button', { name: /Compliance questions/ }));
+      expect(taken).not.toHaveBeenCalled();
+    });
+
+    it('still takes the proposal when the chip is pressed on a row that is not an Inbox row’s', async () => {
+      const user = userEvent.setup();
+      const taken = vi.fn();
+      aRow({
+        onMoveTo: vi.fn(),
+        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        onAcceptRouting: taken,
+      });
+
+      await user.click(screen.getByRole('button', { name: /Compliance questions/ }));
+
+      expect(taken).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('a row being swiped names the action, and stops naming it when the gesture ends', () => {
     // What the words are for each distance is apps/web/tests/unit/swipe.test.ts;
     // what is only true here is that the row draws them at all, and takes them
