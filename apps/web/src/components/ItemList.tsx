@@ -2152,8 +2152,9 @@ export function ItemList({
               onPanel={(target, category) => {
                 move(filing, target, 0);
                 if (category) {
-                  // A refusal is said in the undo bar, as a category drop's is; the move's own Undo leaves the category as it is.
-                  const refused = (why: string) => offerToUndo({ what: `“${itemLabel(filing)}” did not become ${category}. ${why}` });
+                  // A refusal is said above the rows, which leaves the move's Undo in the bar; Undo leaves the category as it is.
+                  const itemId = filing.id;
+                  const refused = (why: string) => setFailure({ itemId, why: `It did not become ${category}. ${why}` });
                   send({
                     name: 'set_item_category',
                     payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: filing.id, category },

@@ -102,10 +102,10 @@ export default function FilingWindow({
   // The note as the held copy has it now, which is where its list lands.
   const note = data?.items.find((one) => one.id === item.id) ?? item;
   const rows = data?.children ?? [];
-  // An Item waiting in every Inbox belongs to no Workspace to hold anything in, so it is no target; nor is one inside the
-  // note, which would put it inside itself.
+  // An Item waiting in every Inbox belongs to no Workspace to hold anything in, so it is no target.
+  const open = (data?.items ?? []).filter((one) => stillOpen(one) && one.id !== item.id && workspaceIsDecided(one));
+  // One inside the note is no place to put the note, which would put it inside itself; merging into it is no loop.
   const inside = descendantIdsOf(rows, item.id);
-  const open = (data?.items ?? []).filter((one) => stillOpen(one) && one.id !== item.id && !inside.has(one.id) && workspaceIsDecided(one));
   const items = new Map(open.map((one) => [one.id, one]));
   const dashboards = data?.dashboards ?? [];
   const panels = (data?.panels ?? []).filter(panelTakesItems);
@@ -134,7 +134,8 @@ export default function FilingWindow({
     return parent ? panelOf(parent, depth + 1) : null;
   };
 
-  const workedOutUntil = Date.parse(note.updatedAt > note.createdAt ? note.updatedAt : note.createdAt) + WORKING_IT_OUT_FOR;
+  // A copy with no readable time has nothing to wait out.
+  const workedOutUntil = Date.parse(note.updatedAt > note.createdAt ? note.updatedAt : note.createdAt) + WORKING_IT_OUT_FOR || 0;
   useEffect(() => {
     if (note.filingSuggestions != null || now >= workedOutUntil) return;
     const timer = window.setTimeout(() => setNow(Date.now()), workedOutUntil - now + 1);
@@ -146,7 +147,7 @@ export default function FilingWindow({
   const canTake = (one: FilingSuggestion): boolean => {
     if (one.kind === 'panel') return panelById.has(one.panelId);
     const target = items.get(one.itemId);
-    return target !== undefined && (one.kind === 'parent' || (!noteIsFromASource && itemFromASource([target]) === undefined));
+    return target !== undefined && (one.kind === 'parent' ? !inside.has(one.itemId) : !noteIsFromASource && itemFromASource([target]) === undefined);
   };
   // A list not stored yet is being worked out only for a while after the note was captured or changed. Past that nothing is
   // running for it (it came before lists, the job had no key or failed, or a filing cleared it), so it reads as empty.
@@ -227,7 +228,7 @@ export default function FilingWindow({
   };
 
   /** Panels by Dashboard, or open Items by the Panel they are on and then the Inbox. */
-  const choosable = (one: Item) => mode !== 'merge' || (!noteIsFromASource && itemFromASource([one]) === undefined);
+  const choosable = (one: Item) => (mode === 'merge' ? !noteIsFromASource && itemFromASource([one]) === undefined : !inside.has(one.id));
   const groups: { name: string; rows: { id: string; label: string }[] }[] =
     mode === 'panel'
       ? dashboards.map((d) => ({

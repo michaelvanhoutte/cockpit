@@ -365,13 +365,15 @@ describe('Triage', () => {
       }
     });
 
-    it('offers no Item inside the note, which would put the note inside itself', async () => {
+    it('offers no Item inside the note to put it in, which would put the note inside itself, but still lets it be merged into', async () => {
       held.children = [{ parentId: NOTE_ID, childId: LOOSE_ID } as ChildRow];
-      const { user, dialog } = await show(aNote([suggestion({ kind: 'parent', itemId: LOOSE_ID }), suggestion({ kind: 'merge', itemId: DENTIST_ID })]));
+      const { user, dialog } = await show(aNote([suggestion({ kind: 'parent', itemId: LOOSE_ID }), suggestion({ kind: 'merge', itemId: LOOSE_ID })]));
 
-      expect(suggested(dialog)).toEqual(['Extra info for Make dentist appointmentinWork ▸ InboxLikelyEnter']);
+      expect(suggested(dialog)).toEqual(['Extra info for Pay the invoiceinWork ▸ InboxLikelyEnter']);
       await user.click(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
       expect(chosenFrom(dialog)).not.toContain('Pay the invoice');
+      await user.click(within(dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      expect(chosenFrom(dialog)).toContain('Pay the invoice');
     });
 
     it('leaves the arrow keys to the mode switch, which steps its own radios', async () => {
