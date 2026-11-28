@@ -3,9 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   CHILDREN_ADDED_AT_ONCE,
-  combinedTitle,
+  mergedTitle,
   itemFromASource,
   itemLabel,
+  newParentTitle,
   panelTheFirstIsOn,
   parentDescription,
   stillOpen,
@@ -91,7 +92,7 @@ export default function CombineDialog({
   const combine = () => {
     if (!data) return;
     if (choice !== 'new-parent') return combineNow();
-    const title = combinedTitle(chosen);
+    const title = newParentTitle(chosen);
     const losses = lossesOf(data, chosen.map((item) => item.id), { kind: 'inside', parent: `“${title}”` });
     afterAsking(stageLossLine(losses, { kind: 'inside', parent: `“${title}”` }), combineNow);
   };
@@ -100,7 +101,7 @@ export default function CombineDialog({
     if (!data) return;
     const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
     const childIds = chosen.map((item) => item.id);
-    const title = combinedTitle(chosen);
+    const title = choice === 'merge' ? mergedTitle(chosen) : newParentTitle(chosen);
     // An Item in no Workspace yet is drawn in every Inbox, so the others' reads are stale once it is merged or settled.
     const everyInbox = <T,>(answer: Promise<T>): Promise<T> => {
       if (chosen.some((item) => !workspaceIsDecided(item))) {

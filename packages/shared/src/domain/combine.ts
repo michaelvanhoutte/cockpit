@@ -23,10 +23,20 @@ function clipped(text: string): string {
   return text.length <= NAME_MAX_LENGTH ? text : `${cutAt(text, NAME_MAX_LENGTH - 1).trimEnd()}…`;
 }
 
-/** The new Item's title: the first Item's, and how many more are with it. */
-export function combinedTitle(items: readonly Pick<Item, 'title'>[]): string {
-  const first = items[0] ? itemLabel(items[0]) : 'Items';
-  return clipped(`Combined: ${first}${items.length > 1 ? ` +${items.length - 1}` : ''}`);
+/**
+ * The title a Merge keeps: the first Item's own, whole, with no prefix and no
+ * count ("Faithful text", issue 2042). The first picked is the one merged into.
+ */
+export function mergedTitle(items: readonly Pick<Item, 'title'>[]): string {
+  return items[0] ? itemLabel(items[0]) : 'Items';
+}
+
+/**
+ * The title a new parent shows until Claude's proposed one replaces it: the
+ * first Item's, within a Panel's name length where it is longer.
+ */
+export function newParentTitle(items: readonly Pick<Item, 'title'>[]): string {
+  return clipped(mergedTitle(items));
 }
 
 /** "“A”, “B” and “C”", for a sentence naming the parts. */
@@ -44,17 +54,26 @@ function addedWords(note: string): string {
 }
 
 /**
- * A Merge's description, stitched: what the person added, then each part under
- * its own title, in the order picked. Never empty, and never past what a
- * description may hold.
+ * A Merge's description, stitched: what the person added, then the first
+ * Item's own description (the Item merged into keeps its words), then each
+ * other original's words, in the order picked, each with its title where it has
+ * a description, which the merged Item's own title would otherwise lose. An
+ * original with no description is its title, which is all it said. Never
+ * empty, and never past what a description may hold.
  */
 export function stitchedDescription(items: readonly Pick<Item, 'title' | 'description'>[], note: string): string {
-  const parts = items.map((item) => {
-    const words = item.description?.trim();
-    return words ? `${itemLabel(item)}\n${words}` : itemLabel(item);
-  });
+  const [first, ...others] = items;
+  const firstWords = first?.description?.trim();
+  const words = (item: Pick<Item, 'title' | 'description'>): string => {
+    const description = item.description?.trim();
+    // A description is kept with the title it was written under: the merged Item takes the first Item's title alone.
+    // Unless the description already opens with it, as a captured note's does.
+    return description && !description.toLowerCase().startsWith(itemLabel(item).toLowerCase()) ? `${itemLabel(item)}: ${description}` : description || itemLabel(item);
+  };
+  const parts = [...(firstWords ? [firstWords] : []), ...others.map(words)];
   const added = addedWords(note);
-  return withinADescription([...(added ? [added] : []), ...parts].join('\n\n'));
+  const text = [...(added ? [added] : []), ...parts].join('\n\n');
+  return withinADescription(text === '' && first ? itemLabel(first) : text);
 }
 
 /** A new parent's description: which Items it brings together, and what the person added. */

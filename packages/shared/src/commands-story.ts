@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { commandEnvelopeSchema } from './commands.js';
 import { DESCRIPTION_MAX_LENGTH } from './domain/item.js';
+import { panelNameSchema } from './domain/panel.js';
 
 /**
  * The commands that keep a parent's story ("Brainstorming: a parent's
@@ -44,10 +45,17 @@ export type KeepMyStoryCommand = z.infer<typeof keepMyStorySchema>;
  * propose_story - Claude's rewrite, sent by the enrichment job. Replaces the
  * description while it is still Claude's; once it is yours it is held as the
  * Item's `storyProposal` for a Review instead.
+ *
+ * `title` is the title Claude proposes for what Combine made ("Faithful text",
+ * issue 2042), which replaces the one shown only while the texts are still
+ * Claude's. `dropIfYours` is a Merge's rewrite: once the description is yours
+ * it is dropped, and no Review is held.
  */
 export const proposeStorySchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   story: z.string().trim().min(1).max(DESCRIPTION_MAX_LENGTH),
+  title: panelNameSchema.optional(),
+  dropIfYours: z.boolean().optional(),
 });
 export type ProposeStoryCommand = z.infer<typeof proposeStorySchema>;
 

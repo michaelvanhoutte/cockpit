@@ -87,14 +87,13 @@ test.describe('Triage', () => {
       await dialog.getByRole('radio', { name: /Merge into one new Item/ }).check();
       await dialog.getByRole('button', { name: 'Combine' }).click();
 
-      const merged = `Combined: ${first} +1`;
-      await expect(inbox(page).getByText(merged, { exact: true })).toBeVisible();
-      for (const title of [first, second]) await expect(inbox(page).getByText(title, { exact: true })).toHaveCount(0);
+      // The new Item is titled as the first one, so that title is shown once, by the Item that replaced them, and the second is gone.
+      await expect(inbox(page).getByText(second, { exact: true })).toHaveCount(0);
+      await expect(inbox(page).getByText(first, { exact: true })).toHaveCount(1);
 
       await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
 
-      for (const title of [first, second]) await expect(inbox(page).getByText(title, { exact: true })).toBeVisible();
-      await expect(inbox(page).getByText(merged, { exact: true })).toHaveCount(0);
+      for (const title of [first, second]) await expect(inbox(page).getByText(title, { exact: true })).toHaveCount(1);
 
       // Split: the note of two ideas, opened from its row's menu. Claude cannot be asked in this stack, so one card holds both blocks.
       await press(itemRow(page, rent).getByRole('button', { name: 'Item actions' }), isMobile);
@@ -152,12 +151,10 @@ test.describe('Triage', () => {
       await expect(page.getByText('2 selected')).toBeVisible();
       await combineThem(page, isMobile).then((combine) => combine.getByRole('button', { name: 'Combine' }).click());
 
-      const parent = `Combined: ${onPanelOne} +1`;
-      await expect(panel.getByText(parent, { exact: true })).toBeVisible();
-      await expect(panel.getByText(onPanelOne, { exact: true })).toHaveCount(1);
+      // The new parent shows the first Item's title until Claude's replaces it, so that title is on two rows: the parent and the child inside it.
+      await expect(panel.getByText(onPanelOne, { exact: true })).toHaveCount(2);
       await expect(panel.getByText(onPanelTwo, { exact: true })).toHaveCount(1);
       await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
-      await expect(panel.getByText(parent, { exact: true })).toHaveCount(0);
       await expect(panel.getByText(onPanelOne, { exact: true })).toHaveCount(1);
       await expect(panel.getByText(onPanelTwo, { exact: true })).toHaveCount(1);
     });

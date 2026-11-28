@@ -1244,6 +1244,12 @@ export interface StorySources {
   title: string;
   description: string | null;
   keepsStory: boolean;
+  /** Whether the texts are yours (`textsSettledAt` set): a Merge's rewrite is then dropped. */
+  textsSettled: boolean;
+  /** The words a Merge's originals left on it as Additions, in the order written, at most `limit`: what its description is rewritten from. */
+  left: string[];
+  /** How many such words there are in all, of which `left` are the first. */
+  leftInAll: number;
   children: { title: string; description: string | null }[];
   /** How many Items it holds in all, of which `children` are the first. */
   held: number;
@@ -1286,8 +1292,9 @@ export function storySources(
           sql`SELECT count(*) AS n FROM item_additions WHERE tenant_id = ${tenantId} AND item_id = ${itemId} AND from_item_id IS NOT NULL`,
         )?.n ?? left.length);
   const children = [...left, ...rows].slice(0, limit);
+  const leftWords = left.map((addition) => addition.title);
   const held = Math.max(holder.childrenCount ?? 0, rows.length) + leftInAll;
-  return { workspaceId: holder.workspaceId, title: holder.title, description: holder.description, keepsStory: holder.keepsStory === true, children, held };
+  return { workspaceId: holder.workspaceId, title: holder.title, description: holder.description, keepsStory: holder.keepsStory === true, textsSettled: holder.textsSettledAt !== null, left: leftWords, leftInAll, children, held };
 }
 
 /** What `splitSources` reads: the Item's words, Additions and files, which `splitBlocksOf` makes blocks of. */

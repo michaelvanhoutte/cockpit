@@ -9,7 +9,7 @@ import {
 import { ACCOUNT_WIDE, UNTITLED, stageChoicesOf, textsFromCapture, uuidv7, type Item } from '@cockpit/shared';
 import { ConflictInAccountError, NotFoundInAccountError, RefusedByAccountError, openAccount, putAttachment, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
-import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning, enqueueRepropose, enqueueStoryRewrite } from '../jobs/enrichment.js';
+import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning, enqueueRepropose, enqueueStoryRewrite, enqueueMergeRewrite } from '../jobs/enrichment.js';
 import { REPORT_RUN, readReport, reportRunTool } from './report-run.js';
 import { FIND_ITEMS, describeFound, findItemsTool, readFind, refusePanel } from './find-items.js';
 import {
@@ -487,7 +487,10 @@ async function update(
   // the Item out of every Item holding it.
   for (const result of applied.results) {
     for (const itemId of result.rewriteStoryOf ?? []) ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId));
-    for (const itemId of result.storyAskedOf ?? []) ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId, { anyway: true }));
+    for (const itemId of result.storyAskedOf ?? []) {
+      ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId, { anyway: true, withTitle: (result.titleAskedOf ?? []).includes(itemId) }));
+    }
+    for (const itemId of result.mergeRewriteOf ?? []) ctx.waitUntil(enqueueMergeRewrite(env, accountName, itemId));
   }
   // A text written here is queued for the same follow-up work the form's edit
   // queues (duplicate mark, meaning, Claude's proposal), once it was applied.

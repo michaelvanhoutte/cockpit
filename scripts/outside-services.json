@@ -23,13 +23,14 @@
         "apps/api/tests/contract/one-call.test.ts",
         "apps/api/tests/contract/choose-a-panel.v3.test.ts",
         "apps/api/tests/contract/clean-up-a-note.v21.test.ts",
+        "apps/api/tests/contract/merge-items.v1.test.ts",
         "apps/api/tests/contract/draft-a-reply.v1.test.ts",
         "apps/api/tests/contract/propose-for-claude.v4.test.ts",
         "apps/api/tests/contract/remember-a-sentence.v1.test.ts",
         "apps/api/tests/contract/resolve-a-place.v1.test.ts",
         "apps/api/tests/contract/propose-a-split.v2.test.ts",
         "apps/api/tests/contract/summarise-a-page.v1.test.ts",
-        "apps/api/tests/contract/write-a-story.v2.test.ts"
+        "apps/api/tests/contract/write-a-story.v3.test.ts"
       ]
     },
     {

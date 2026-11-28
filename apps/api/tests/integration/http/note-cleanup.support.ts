@@ -125,6 +125,20 @@ export const writing: { asked: { system: string; item: string }[]; answer: unkno
 };
 
 /**
+ * The calls joining a Merge's description ("Faithful text", issue 2042), kept
+ * apart and answered apart for the same reason. `answer` is what the model
+ * writes; `fails` makes the call itself fail.
+ */
+export const merging: { asked: { system: string; item: string }[]; answer: unknown; fails: boolean } = {
+  asked: [],
+  answer: { language: 'English', description: 'A joined description.' },
+  fails: false,
+};
+
+/** Whether a call is a merge being joined, by the sentence only that prompt carries. */
+export const isAMerge = (call: { system: string }) => call.system.includes('Someone has merged several items into one');
+
+/**
  * The calls proposing how to split an Item ("Brainstorming: a note holding
  * several ideas can't be taken apart", issue 1828), kept apart and answered
  * apart for the same reason. `answer` is what the model proposes; `fails` makes
@@ -183,6 +197,19 @@ export function theModelIs(answering: Answering): void {
         role: 'assistant',
         model: sent.model,
         content: [{ type: 'text', text: JSON.stringify(splitting.answer) }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 1, output_tokens: 1 },
+      });
+    }
+    if (isAMerge({ system })) {
+      merging.asked.push({ system, item: sent.messages[0]!.content });
+      if (merging.fails) throw new Error('the model could not be reached');
+      return Response.json({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: sent.model,
+        content: [{ type: 'text', text: JSON.stringify(merging.answer) }],
         stop_reason: 'end_turn',
         usage: { input_tokens: 1, output_tokens: 1 },
       });
@@ -684,6 +711,9 @@ export function aModelThatReads(): void {
     writing.asked.length = 0;
     writing.answer = { language: 'English', story: 'A story of what it holds.' };
     writing.fails = false;
+    merging.asked.length = 0;
+    merging.answer = { language: 'English', description: 'A joined description.' };
+    merging.fails = false;
     splitting.asked.length = 0;
     splitting.answer = { language: 'English', items: [] };
     splitting.fails = false;

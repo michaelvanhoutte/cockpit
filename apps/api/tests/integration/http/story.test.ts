@@ -3,7 +3,7 @@ import { env } from 'cloudflare:test';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, inStoreAsItIs } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
-import { aModelThatReads, batchOf, captureANote, nextId, postChange, writing } from './note-cleanup.support.js';
+import { aModelThatReads, batchOf, captureANote, merging, nextId, postChange, writing } from './note-cleanup.support.js';
 import { connected, mcp } from './connected-apps.support.js';
 
 /**
@@ -12,7 +12,7 @@ import { connected, mcp } from './connected-apps.support.js';
  * real Worker, the real consumer and the real store, with the model faked at the
  * network boundary and the queue held at its binding, drained by hand. Whether
  * the real model writes a story that holds is the contract tier's
- * (tests/contract/write-a-story.v2.test.ts); the decision on what to do with
+ * (tests/contract/write-a-story.v3.test.ts); the decision on what to do with
  * what it wrote is apps/api/tests/unit/domain/story.test.ts.
  */
 
@@ -284,7 +284,7 @@ describe('Triage', () => {
       expect(rewrites()).toEqual([]);
       const merged = nextId();
       expect((await postChange('merge_items', { ...envelope(), itemId: merged, originalIds: [a, b], title: 'T', description: 'D' })).status).toBe(200);
-      await untilRewrites(2);
+      await untilRewrites(1);
       held = [];
 
       expect((await postChange('unmerge_items', { ...envelope(), itemId: merged, originalIds: [a, b] })).status).toBe(200);
@@ -374,20 +374,6 @@ describe('Triage', () => {
   });
 
   describe('what a story is written from, and what follows it', () => {
-    it('writes a Merge\'s first story from what the originals said and from the Items they held', async () => {
-      const [a, b, held3] = [await aNote('Book flights to Lisbon'), await aNote('Hotel in Alfama'), await aNote('Renew passport')];
-      await addChildren(a, [held3]);
-      const merged = nextId();
-      expect((await postChange('merge_items', { ...envelope(), itemId: merged, originalIds: [a, b], title: 'Lisbon', description: 'Stitched' })).status).toBe(200);
-      await vi.waitFor(() => expect(rewrites().some((job) => job.kind === 'rewrite-story' && job.itemId === merged)).toBe(true), { timeout: 15_000 });
-      held = held.filter((job) => job.kind === 'rewrite-story' && job.itemId === merged);
-
-      await delivered();
-
-      expect(writing.asked).toHaveLength(1);
-      for (const words of ['Book flights to Lisbon', 'Hotel in Alfama', 'Renew passport']) expect(writing.asked[0]!.item).toContain(words);
-    });
-
     it('writes nothing for a story asked for by name once nothing is held, rather than calling it empty', async () => {
       const parentId = await aParent({ keeps: false });
       const child = await aNote();
@@ -414,6 +400,193 @@ describe('Triage', () => {
       const proposals = () => held.filter((job) => job.kind === 'propose-for-claude').map((job) => (job as { itemId: string }).itemId);
       await vi.waitFor(() => expect(proposals()).toContain(replaced), { timeout: 15_000 });
       expect(proposals()).not.toContain(reviewed);
+    });
+  });
+
+  describe("a Merge's description is joined by its own prompt, one call for one merge, never by the story's", () => {
+    /** The merge rewrites asked for so far. */
+    const mergeRewrites = () => held.filter((job) => job.kind === 'rewrite-merge');
+
+    /** Delivers every merge rewrite held, through the real consumer. */
+    async function mergesDelivered(): Promise<void> {
+      const asked = mergeRewrites();
+      held = held.filter((job) => job.kind !== 'rewrite-merge');
+      for (const job of asked) await handleQueue(batchOf(job), env);
+    }
+
+    /** What the Item shows: its title, its description, and whose the texts are. */
+    async function shown(itemId: string) {
+      const rows = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql
+          .exec<{ title: string; description: string | null; texts_settled_at: string | null; story_proposal: string | null }>(
+            'SELECT title, description, texts_settled_at, story_proposal FROM items WHERE id = ? AND tenant_id = ?',
+            itemId,
+            ACCOUNT_NAME,
+          )
+          .toArray(),
+      );
+      return rows[0]!;
+    }
+
+    async function aMerge(): Promise<string> {
+      const [dentist, ghent] = [await aNote('Make dentist appointment'), await aNote('make sure I use the Ghent dentist')];
+      expect((await postChange('set_description', { ...envelope(), itemId: dentist, description: 'Dr. Peeters, before March' })).status).toBe(200);
+      const merged = nextId();
+      expect(
+        (
+          await postChange('merge_items', {
+            ...envelope(),
+            itemId: merged,
+            originalIds: [dentist, ghent],
+            title: 'Make dentist appointment',
+            description: 'Dr. Peeters, before March\n\nmake sure I use the Ghent dentist',
+          })
+        ).status,
+      ).toBe(200);
+      await vi.waitFor(() => expect(mergeRewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+      return merged;
+    }
+
+    it('queues one merge rewrite and no story call for one merge', async () => {
+      const merged = await aMerge();
+      await settled();
+
+      expect(mergeRewrites()[0]).toMatchObject({ kind: 'rewrite-merge', itemId: merged });
+      expect(mergeRewrites()).toHaveLength(1);
+      expect(rewrites()).toEqual([]);
+    });
+
+    it("asks the merge prompt, never the story's, with every original's words in the order they were written", async () => {
+      const merged = await aMerge();
+
+      await mergesDelivered();
+
+      expect(writing.asked).toEqual([]);
+      expect(merging.asked).toHaveLength(1);
+      const item = merging.asked[0]!.item;
+      for (const words of ['Make dentist appointment', 'Dr. Peeters, before March', 'make sure I use the Ghent dentist']) expect(item).toContain(words);
+      expect(item.indexOf('Make dentist appointment')).toBeLessThan(item.indexOf('Dr. Peeters'));
+      expect(item.indexOf('Dr. Peeters')).toBeLessThan(item.indexOf('Ghent'));
+      expect(await shown(merged)).toMatchObject({ title: 'Make dentist appointment' });
+    });
+
+    it("shows Claude's description when nothing was edited before the rewrite landed", async () => {
+      const merged = await aMerge();
+
+      await mergesDelivered();
+
+      expect(await shown(merged)).toMatchObject({ description: 'A joined description.', texts_settled_at: null, story_proposal: null });
+    });
+
+    it('keeps your description and drops the rewrite, holding no Review, when you edited it first', async () => {
+      const merged = await aMerge();
+      expect((await postChange('set_description', { ...envelope(), itemId: merged, description: 'My own words' })).status).toBe(200);
+
+      await mergesDelivered();
+
+      expect(merging.asked).toEqual([]);
+      expect(await shown(merged)).toMatchObject({ description: 'My own words', story_proposal: null });
+    });
+
+    it('keeps the stitched description, spending no call, where it holds more than one call can read', async () => {
+      const [first, second] = [await aNote('Make dentist appointment'), await aNote('Ghent dentist')];
+      const long = `Dr. Peeters ${'x'.repeat(2_100)}`;
+      expect((await postChange('set_description', { ...envelope(), itemId: first, description: long })).status).toBe(200);
+      const merged = nextId();
+      expect((await postChange('merge_items', { ...envelope(), itemId: merged, originalIds: [first, second], title: 'Make dentist appointment', description: long })).status).toBe(200);
+      await vi.waitFor(() => expect(mergeRewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+
+      await mergesDelivered();
+
+      expect(merging.asked).toEqual([]);
+      expect(await shown(merged)).toMatchObject({ description: long });
+    });
+
+    it('leaves the stitched description and the first title where Claude fails, and asks the queue to try again', async () => {
+      const merged = await aMerge();
+      const before = await shown(merged);
+      merging.fails = true;
+      let retried = false;
+      const failing = batchOf(mergeRewrites()[0]!);
+      failing.messages[0]!.retry = () => {
+        retried = true;
+      };
+
+      await handleQueue(failing, env);
+
+      expect(retried).toBe(true);
+      expect(await shown(merged)).toEqual(before);
+      expect(before).toMatchObject({ title: 'Make dentist appointment', description: 'Dr. Peeters, before March\n\nmake sure I use the Ghent dentist' });
+    });
+  });
+
+  describe("a new parent from Combine shows the first Item's title until Claude's proposed one replaces it, while you have not edited it", () => {
+    async function aCombine(): Promise<{ parentId: string; story: EnrichmentJob }> {
+      const [first, second] = [await aNote('Storm scene'), await aNote('Ferry scene')];
+      const parentId = nextId();
+      expect(
+        (
+          await postChange('combine_under_new_parent', {
+            ...envelope(),
+            parentId,
+            title: 'Storm scene',
+            description: 'This brings together Storm scene and Ferry scene.',
+            childIds: [first, second],
+            panelId: null,
+            dashboardId: null,
+          })
+        ).status,
+      ).toBe(200);
+      await untilRewrites(1);
+      return { parentId, story: rewrites()[0]! };
+    }
+
+    async function titleOf(itemId: string): Promise<string> {
+      const rows = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec<{ title: string }>('SELECT title FROM items WHERE id = ? AND tenant_id = ?', itemId, ACCOUNT_NAME).toArray(),
+      );
+      return rows[0]!.title;
+    }
+
+    it("asks for a title on the one story call, and writes it while the texts are Claude's", async () => {
+      const { parentId, story } = await aCombine();
+      expect(story).toMatchObject({ itemId: parentId, anyway: true, withTitle: true });
+      writing.answer = { language: 'English', story: 'The crossing, in two scenes.', title: 'The crossing' };
+
+      await delivered();
+
+      expect(writing.asked).toHaveLength(1);
+      expect(writing.asked[0]!.system).toContain('in the title field');
+      expect(await titleOf(parentId)).toBe('The crossing');
+      expect(await storyOf(parentId)).toMatchObject({ description: 'The crossing, in two scenes.' });
+    });
+
+    it('keeps the title you edited, and holds the story for a Review', async () => {
+      const { parentId } = await aCombine();
+      expect((await postChange('set_title', { ...envelope(), itemId: parentId, title: 'My chapter' })).status).toBe(200);
+      writing.answer = { language: 'English', story: 'The crossing, in two scenes.', title: 'The crossing' };
+
+      await delivered();
+
+      expect(await titleOf(parentId)).toBe('My chapter');
+      expect(await storyOf(parentId)).toMatchObject({ story_proposal: 'The crossing, in two scenes.' });
+    });
+
+    it("leaves the first Item's title where Claude proposes none usable", async () => {
+      const { parentId } = await aCombine();
+      writing.answer = { language: 'English', story: 'The crossing, in two scenes.', title: 'Combined: Storm scene +1' };
+
+      await delivered();
+
+      expect(await titleOf(parentId)).toBe('Storm scene');
+    });
+
+    it('asks for no title on a story a joining child asks for later', async () => {
+      const parentId = await aParent();
+      await addChildren(parentId, [await aNote('Storm scene')]);
+      await untilRewrites(1);
+
+      expect(rewrites()[0]).not.toHaveProperty('withTitle');
     });
   });
 

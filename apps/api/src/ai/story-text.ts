@@ -1,5 +1,6 @@
+import { NAME_MAX_LENGTH } from '@cockpit/shared';
 import { z } from 'zod';
-import { STORY_LENGTH_LIMIT } from './prompts/write-a-story.v2.js';
+import { STORY_LENGTH_LIMIT } from './prompts/write-a-story.v3.js';
 
 /**
  * Reading what the model wrote as a parent's story ("Keep its story up to
@@ -9,11 +10,21 @@ import { STORY_LENGTH_LIMIT } from './prompts/write-a-story.v2.js';
  */
 
 /** The story as the description will hold it, or why Claude wrote none - which changes nothing. */
-export type StoryWritten = { story: string } | { discarded: string };
+export type StoryWritten = { story: string; title?: string } | { discarded: string };
 
-const answerShape = z.object({ language: z.string(), story: z.string() });
+const answerShape = z.object({ language: z.string(), story: z.string(), title: z.string().optional() });
 
-export function readStory(raw: unknown): StoryWritten {
+/**
+ * The title Claude proposed, on one line, or none where it is unusable: empty, past a name's length, or starting
+ * "Combined:". A title that will not do costs the title only, never the story.
+ */
+function proposedTitle(raw: string | undefined): string | undefined {
+  const title = raw?.replace(/\s+/gu, ' ').trim();
+  if (!title || title.length > NAME_MAX_LENGTH || /^combined:/iu.test(title)) return undefined;
+  return title;
+}
+
+export function readStory(raw: unknown, withTitle = false): StoryWritten {
   if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
   let parsed: unknown;
   try {
@@ -26,5 +37,6 @@ export function readStory(raw: unknown): StoryWritten {
   const story = answer.data.story.replace(/\r\n?/g, '\n').trim();
   if (story === '') return { discarded: 'the story was empty' };
   if (story.length > STORY_LENGTH_LIMIT) return { discarded: 'the story was too long' };
-  return { story };
+  const title = withTitle ? proposedTitle(answer.data.title) : undefined;
+  return { story, ...(title ? { title } : {}) };
 }

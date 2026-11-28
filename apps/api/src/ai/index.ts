@@ -11,7 +11,9 @@ import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
 import { buildProposeForClaude, type ItemToPropose } from './prompts/propose-for-claude.v4.js';
 import { buildRememberASentence, type EditToRemember } from './prompts/remember-a-sentence.v1.js';
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
-import { buildWriteAStory, type StoryBrief } from './prompts/write-a-story.v2.js';
+import { buildWriteAStory, type StoryBrief } from './prompts/write-a-story.v3.js';
+import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
+import { readMergedText, type MergeWritten } from './merge-text.js';
 import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v2.js';
 import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
@@ -34,8 +36,10 @@ export type { EditToRemember } from './prompts/remember-a-sentence.v1.js';
 export type { SentenceOfferRead } from './sentence-offers.js';
 export type { ReplyBrief } from './prompts/draft-a-reply.v1.js';
 export type { ReplyWritten } from './reply-body.js';
-export type { StoryBrief } from './prompts/write-a-story.v2.js';
+export type { StoryBrief } from './prompts/write-a-story.v3.js';
 export type { StoryWritten } from './story-text.js';
+export type { MergeBrief } from './prompts/merge-items.v1.js';
+export type { MergeWritten } from './merge-text.js';
 export type { SplitBrief } from './prompts/propose-a-split.v2.js';
 export type { SplitProposed } from './split-cards.js';
 export type { ClaudeProposalsRead } from './claude-proposals.js';
@@ -51,7 +55,8 @@ const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
 const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
-const WRITE_A_STORY = 'write-a-story.v2';
+const WRITE_A_STORY = 'write-a-story.v3';
+const MERGE_ITEMS = 'merge-items.v1';
 const PROPOSE_A_SPLIT = 'propose-a-split.v2';
 
 /** Whom and what a call is for, as its record names it ("Record every Claude call Cockpit makes", issue 917). */
@@ -218,6 +223,13 @@ export interface AiService {
    * `cleanUpNote`.
    */
   writeAStory(brief: StoryBrief, callFor: CallFor): Promise<StoryWritten>;
+
+  /**
+   * A Merge's description, joined from what its originals said ("Faithful
+   * text", issue 2042): every fact kept, nothing added. Refuses and throws on
+   * the same terms as `cleanUpNote`.
+   */
+  mergeItems(brief: MergeBrief, callFor: CallFor): Promise<MergeWritten>;
 
   /**
    * The Items an Item could be split into, each with the blocks that go in it
@@ -427,7 +439,13 @@ export class ClaudeAiService implements AiService {
   async writeAStory(brief: StoryBrief, callFor: CallFor): Promise<StoryWritten> {
     const prompt = buildWriteAStory(brief);
     const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'write-a-story', promptVersion: WRITE_A_STORY });
-    return 'refused' in answer ? { discarded: answer.refused } : readStory(answer.text);
+    return 'refused' in answer ? { discarded: answer.refused } : readStory(answer.text, brief.proposeTitle === true);
+  }
+
+  async mergeItems(brief: MergeBrief, callFor: CallFor): Promise<MergeWritten> {
+    const prompt = buildMergeItems(brief);
+    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'merge-items', promptVersion: MERGE_ITEMS });
+    return 'refused' in answer ? { discarded: answer.refused } : readMergedText(answer.text);
   }
 
   async proposeASplit(brief: SplitBrief, callFor: CallFor): Promise<SplitProposed> {

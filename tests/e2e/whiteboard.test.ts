@@ -447,10 +447,10 @@ test.describe('Whiteboard', () => {
       const dialog = page.getByRole('dialog', { name: 'Combine 2 Items' });
       const combined = answerTo(page, 'combine_under_new_parent');
       await dialog.getByRole('button', { name: 'Combine', exact: true }).click();
-      const parent = `Combined: ${chapter} +1`;
+      // Titled as the first Item, never "Combined:": the Item itself is inside it now, so the board has one card by that name.
+      const parent = chapter;
       expect(((await combined).request().postDataJSON() as { onBoard?: { panelId?: string } }).onBoard?.panelId).toBe(plan.id);
-      await expect(topCard(page, parent)).toBeVisible();
-      await expect(topCard(page, chapter)).toHaveCount(0);
+      await expect(topCard(page, parent)).toHaveCount(1);
       await expect(whiteboard.getByRole('list', { name: `Inside ${parent}` }).getByText(waves)).toBeVisible();
     });
   });

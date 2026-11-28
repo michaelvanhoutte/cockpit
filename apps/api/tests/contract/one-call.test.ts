@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { EditToRemember, ItemToPlace, ItemToPropose, ReplyBrief, StoryBrief } from '../../src/ai/index.js';
+import type { EditToRemember, ItemToPlace, ItemToPropose, MergeBrief, ReplyBrief, StoryBrief } from '../../src/ai/index.js';
 import type { PlaceTreeWorkspace } from '../../src/domain/spoken-path.js';
 import { A_CONTRACT_RUN, claude, hasAKey } from './support/claude.js';
 
@@ -122,7 +122,7 @@ describe('Triage', () => {
     expect(answer, JSON.stringify(answer)).toHaveProperty('body');
   });
 
-  it('write-a-story.v2 answers with a story, not a discard', async () => {
+  it('write-a-story.v3 answers with a story, not a discard', async () => {
     const brief: StoryBrief = {
       title: 'Chapter 3, the crossing',
       description: null,
@@ -134,6 +134,17 @@ describe('Triage', () => {
     };
     const answer = await asking.writeAStory(brief, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('story');
+  });
+
+  it('merge-items.v1 answers with a description, not a discard', async () => {
+    const brief: MergeBrief = {
+      title: 'Make dentist appointment',
+      description: null,
+      words: ['Make dentist appointment', 'Dr. Peeters, before March', 'make sure I use the Ghent dentist'],
+      held: 3,
+    };
+    const answer = await asking.mergeItems(brief, A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('description');
   });
 
   it('propose-a-split.v2 answers with cards, not a discard', async () => {

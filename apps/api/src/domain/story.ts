@@ -50,13 +50,30 @@ export function childrenForStory(children: readonly StoryChild[]): { read: Story
  *
  * `updatedAt` is left where it is, for the reason `applyProposedTexts` gives.
  */
-export function applyProposedStory(item: Item, story: string, at: string): Item | null {
+export function applyProposedStory(
+  item: Item,
+  story: string,
+  at: string,
+  { title, dropIfYours = false }: { title?: string | undefined; dropIfYours?: boolean } = {},
+): Item | null {
   if (item.textsSettledAt === null) {
-    if (item.description === story && !item.storyProposal) return null;
+    // A proposed title rides on the first story of what Combine made, and replaces the one shown only while the texts are Claude's.
+    const newTitle = title !== undefined && title !== item.title ? title : null;
+    if (item.description === story && !item.storyProposal && newTitle === null) return null;
     // `textsProposedAt` goes too: the person's next edit corrects the story, not a clean-up that never wrote it.
     // The clean-up's other readings were of the words replaced, so picking one would undo the story.
-    return { ...item, description: story, storyProposal: null, storyProposedAt: null, textsProposedAt: null, readings: null };
+    return {
+      ...item,
+      ...(newTitle === null ? {} : { title: newTitle }),
+      description: story,
+      storyProposal: null,
+      storyProposedAt: null,
+      textsProposedAt: null,
+      readings: null,
+    };
   }
+  // A Merge's rewrite is dropped once the description is yours: nothing waits for a Review.
+  if (dropIfYours) return null;
   if (item.description === story) {
     // The person's own words already say it: nothing to review, and a Review left waiting is moot.
     return item.storyProposal ? { ...item, storyProposal: null, storyProposedAt: null } : null;
