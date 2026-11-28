@@ -11,6 +11,8 @@ import {
   applyNodeChanges,
   useNodesInitialized,
   useReactFlow,
+  useStore,
+  useStoreApi,
   useViewport,
   type FinalConnectionState,
   type Node,
@@ -38,7 +40,7 @@ import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTh
 import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
-import { afterSelectingOnTheBoard } from './boardSelection';
+import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, linesInside, stillDrawn, type LineRef, type LinesSelected } from './boardSelection';
 import { Dots, FreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, edgeTypes, linkEdgeOf, type LinkEdge } from './BoardLinks';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
@@ -405,7 +407,7 @@ function keepTyped() {
   if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
 }
 
-/** A link clicked (the POC's): its kind, its own label, and *Remove link*. */
+/** A link right-clicked (the POC's was clicked): its kind, its own label, and *Remove link*. */
 function LinkMenu({
   at,
   link,
@@ -455,7 +457,7 @@ function LinkMenu({
   );
 }
 
-/** A free line clicked, or just drawn: its label, and *Remove line*. */
+/** A free line right-clicked, or just drawn: its label, and *Remove line*. */
 function LineMenu({
   at,
   line,
@@ -537,6 +539,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const latest = useLatestSnapshot();
   const offerToUndo = useUndo();
   const flow = useReactFlow<FlowNode, LinkEdge>();
+  const flowStore = useStoreApi();
   const initialised = useNodesInitialized();
   const { zoom } = useViewport();
   const [tool, setTool] = useState<Tool>('select');
@@ -558,7 +561,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const [lineMenu, setLineMenu] = useState<{ lineId: string; at: { x: number; y: number } } | null>(null);
   /** Whether Escape has something to leave: full screen, a tool other than Select, a box or line being drawn, or a link or line menu. Read by the key listener, which is not re-made as these change. */
   const escapable = useRef(false);
-  escapable.current = full || tool !== 'select' || drawing !== null || linkMenu !== null || lineMenu !== null;
+  /** The arrows and free lines selected, beside the cards and boxes the board's flow selects: a line is no Item, so it is never part of the pick. */
+  const [linesSelected, setLinesSelected] = useState<LinesSelected>(NO_LINES);
   const [pending, setPending] = useState<Pending | null>(null);
   const [line, setLine] = useState<string | null>(null);
   const [boxMenu, setBoxMenu] = useState<{ boxId: string; at: { x: number; y: number } } | null>(null);
@@ -655,14 +659,20 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (now.length > 0) setUnfolded((was) => new Set([...was, ...now]));
   }, [board.cards]);
 
+  // ---- Lines selected: arrows and free lines, still drawn ----
+  const linesNow = useMemo(
+    () => stillDrawn(linesSelected, new Set((allLinks ?? []).map((one) => one.id)), new Set(board.lines.map((one) => one.id))),
+    [linesSelected, allLinks, board.lines],
+  );
+
   // ---- Links: every one with both Items drawn here, as a card or inside an unfolded card ----
   const edges = useMemo(
     () =>
       linksDrawn(allLinks ?? [], kinds, board, items, (itemId) => (unfolded.has(itemId) ? childIdsOf(data?.children ?? [], itemId) : [])).map((drawn) =>
         // A link whose menu is open is drawn as one under the pointer is.
-        linkEdgeOf(drawn, { hovered: hoveredLink === drawn.link.id || linkMenu?.linkId === drawn.link.id, showLabels }),
+        linkEdgeOf(drawn, { hovered: hoveredLink === drawn.link.id || linkMenu?.linkId === drawn.link.id, selected: linesNow.links.has(drawn.link.id), showLabels }),
       ),
-    [allLinks, kinds, board, unfolded, data?.children, items, hoveredLink, linkMenu?.linkId, showLabels],
+    [allLinks, kinds, board, unfolded, data?.children, items, hoveredLink, linkMenu?.linkId, linesNow, showLabels],
   );
 
   // ---- Selection: the Dashboard's, shown on its cards and written by selecting them ----
@@ -670,6 +680,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const selectedItemIds = selectedCards.map((node) => node.data.itemId).join(',');
   const scope = dashboardScope(dashboardId);
   const { picked } = useSelection(scope);
+  // Escape also lets lines go; it is claimed for them only when nothing else selected is left for the next Escape to reach.
+  escapable.current =
+    full || tool !== 'select' || drawing !== null || linkMenu !== null || lineMenu !== null || (linesCount(linesNow) > 0 && picked.size === 0 && !nodes.some((node) => node.selected));
   // Cards selected here pick their Items for the whole Dashboard, so their rows in the column are picked and the pick
   // stays once the board is closed; the pick is read afresh, and left alone where the cards selected are the ones it selected.
   useEffect(() => {
@@ -842,6 +855,64 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     offerToUndo({ what: 'Line removed', unlessRefused: answer, undo: () => send({ name: 'restore_line', payload: { ...envelope(), lineId: line.id } }) });
   };
 
+  // ---- Lines selected as cards are; their menu opens on right-click, a long press or the menu key ----
+  /** A click on an arrow or free line: it alone, or toggled with Shift, Ctrl or Cmd held. */
+  const selectLine = (ref: LineRef, additive: boolean) => {
+    setLinkMenu(null);
+    setLineMenu(null);
+    setLinesSelected((was) => afterClickingALine(was, ref, additive));
+    if (!additive) setNodes((was) => (was.some((node) => node.selected) ? was.map((node) => (node.selected ? { ...node, selected: false } : node)) : was));
+  };
+  const openLineMenu = (ref: LineRef, at: { x: number; y: number }) => {
+    const selectedAlready = (ref.kind === 'link' ? linesNow.links : linesNow.lines).has(ref.id);
+    if (!selectedAlready) selectLine(ref, false);
+    if (ref.kind === 'link') setLinkMenu({ linkId: ref.id, at });
+    else setLineMenu({ lineId: ref.id, at });
+  };
+  /** The menu key (or Shift+F10) on the board's one selected line opens its menu at the middle of it; true when it did. */
+  const openMenuOfSelectedLine = (): boolean => {
+    if (readOnly || !(wrapper.current?.contains(document.activeElement) ?? false)) return false;
+    if (nodesNow.current.some((node) => node.selected) || linesCount(linesNow) !== 1) return false;
+    const link = [...linesNow.links][0];
+    if (link !== undefined) {
+      const path = wrapper.current!.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${CSS.escape(link)}"] .react-flow__edge-path`)?.getBoundingClientRect();
+      if (!path) return false;
+      openLineMenu({ kind: 'link', id: link }, { x: path.left + path.width / 2, y: path.top + path.height / 2 });
+      return true;
+    }
+    const line = board.lines.find((one) => linesNow.lines.has(one.id));
+    if (!line) return false;
+    openLineMenu({ kind: 'line', id: line.id }, flow.flowToScreenPosition({ x: (line.x1 + line.x2) / 2, y: (line.y1 + line.y2) / 2 }));
+    return true;
+  };
+  const menuOfSelectedLine = useRef(openMenuOfSelectedLine);
+  menuOfSelectedLine.current = openMenuOfSelectedLine;
+
+  // The rectangle dragged on the board takes in the lines it touches, as it does the cards: arrows by the path drawn, free lines by their ends.
+  const selectionRect = useStore((state) => (state.userSelectionActive ? state.userSelectionRect : null));
+  useEffect(() => {
+    const dom = flowStore.getState().domNode?.getBoundingClientRect();
+    if (!selectionRect || readOnly || !dom) return;
+    const left = dom.left + selectionRect.x;
+    const top = dom.top + selectionRect.y;
+    const segments: Parameters<typeof linesInside>[1][number][] = [];
+    for (const edge of edges) {
+      const path = wrapper.current?.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${CSS.escape(edge.id)}"] .react-flow__edge-path`);
+      const matrix = path?.getScreenCTM();
+      if (!path || !matrix) continue;
+      const [from, to] = [path.getPointAtLength(0), path.getPointAtLength(path.getTotalLength())];
+      const a = new DOMPoint(from.x, from.y).matrixTransform(matrix);
+      const b = new DOMPoint(to.x, to.y).matrixTransform(matrix);
+      segments.push({ kind: 'link', id: edge.id, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } });
+    }
+    for (const line of board.lines) {
+      segments.push({ kind: 'line', id: line.id, a: flow.flowToScreenPosition({ x: line.x1, y: line.y1 }), b: flow.flowToScreenPosition({ x: line.x2, y: line.y2 }) });
+    }
+    setLinesSelected(linesInside({ left, top, right: left + selectionRect.width, bottom: top + selectionRect.height }, segments));
+    // Only the rectangle moving takes lines in or lets them go.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionRect]);
+
   // ---- Rename in place: a click on the title of what is selected, or F2 ----
   const titlePressed = (event: React.PointerEvent, wasSelected: boolean) => {
     pressedAt.current = { x: event.clientX, y: event.clientY, wasSelected };
@@ -948,7 +1019,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   /** Where a node now sits on the board itself. */
   const absoluteNow = (node: FlowNode) => flow.getInternalNode(node.id)?.internals.positionAbsolute ?? node.position;
 
+  /** Whether the last press, or key, was held with Shift, Ctrl or Cmd: a card selected then is added to what is selected, lines too, and not instead of it. */
+  const addingToSelection = useRef(false);
   const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
+    // A card or box selected on its own lets the selected lines go, as it lets go of the other cards.
+    if (!addingToSelection.current && changes.some((change) => change.type === 'select' && change.selected)) setLinesSelected(NO_LINES);
     setNodes((was) => applyNodeChanges(changes.filter((change) => change.type !== 'remove'), was));
   }, []);
 
@@ -1142,7 +1217,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         setRenamingId(lone.id);
         return;
       }
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        if (menuOfSelectedLine.current()) event.preventDefault();
+        return;
+      }
       if (event.key !== 'Escape') return;
+      setLinesSelected(NO_LINES);
       // Claims the key only when there was something to leave, so the next Escape reaches the selection held beside the board.
       if (escapable.current) event.preventDefault();
       if (full) setFull(false);
@@ -1214,6 +1294,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       <div
         ref={wrapper}
         data-whiteboard={panelId}
+        onPointerDownCapture={(event) => {
+          addingToSelection.current = event.shiftKey || event.ctrlKey || event.metaKey;
+        }}
+        onKeyDownCapture={() => {
+          addingToSelection.current = false;
+        }}
         onDragOver={onDragOver}
         onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as globalThis.Node | null) && setDropTargetId(null)}
         onDrop={onDrop}
@@ -1230,8 +1316,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           connectOnClick={false}
           connectionLineStyle={{ stroke: lineInk(kind), strokeWidth: 2, ...(DASHES[kind.style] ? { strokeDasharray: DASHES[kind.style] } : {}) }}
           onEdgeClick={(event, edge) => {
+            if (!readOnly) selectLine({ kind: 'link', id: edge.id }, event.shiftKey || event.ctrlKey || event.metaKey);
+          }}
+          onEdgeContextMenu={(event, edge) => {
             if (readOnly) return;
-            setLinkMenu({ linkId: edge.id, at: { x: event.clientX, y: event.clientY } });
+            event.preventDefault();
+            openLineMenu({ kind: 'link', id: edge.id }, { x: event.clientX, y: event.clientY });
           }}
           onEdgeMouseEnter={(_, edge) => setHoveredLink(edge.id)}
           onEdgeMouseLeave={() => setHoveredLink(null)}
@@ -1245,7 +1335,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
             if (node.type === 'card') ctx.cardMenu(node.id, { x: event.clientX, y: event.clientY });
             else setBoxMenu({ boxId: node.id, at: { x: event.clientX, y: event.clientY } });
           }}
-          onPaneClick={() => setLine(null)}
+          onPaneClick={() => {
+            setLine(null);
+            setLinesSelected(NO_LINES);
+          }}
+          onSelectionStart={() => setLinesSelected(NO_LINES)}
           minZoom={0.1}
           maxZoom={2.5}
           zoomOnDoubleClick={false}
@@ -1279,7 +1373,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         >
           {grid && <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.4} color="var(--color-shade)" style={{ opacity: 0.25 }} />}
           <ViewportPortal>
-            <FreeLines lines={board.lines} readOnly={readOnly} onPress={(one, at) => setLineMenu({ lineId: one.id, at })} />
+            <FreeLines lines={board.lines} selected={linesNow.lines} readOnly={readOnly} onSelect={(one, additive) => selectLine({ kind: 'line', id: one.id }, additive)} onMenu={(one, at) => openLineMenu({ kind: 'line', id: one.id }, at)} />
             {pending && pendingAt && (
               // A box being drawn, named in its header before it is made.
               <div
@@ -1549,7 +1643,7 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
     return [...boxes, ...cards];
   }, [board, items, picked]);
   const edges = useMemo(
-    () => linksDrawn(data?.whiteboards?.links ?? [], kinds, board, items, () => []).map((drawn) => linkEdgeOf(drawn, { hovered: false, showLabels: false })),
+    () => linksDrawn(data?.whiteboards?.links ?? [], kinds, board, items, () => []).map((drawn) => linkEdgeOf(drawn, { hovered: false, selected: false, showLabels: false })),
     [data?.whiteboards?.links, kinds, board, items],
   );
   // Fitted to its cards, boxes and free lines together, again whenever what is on it, or the room it has, changes.
@@ -1622,7 +1716,7 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
           proOptions={{ hideAttribution: true }}
         >
           <ViewportPortal>
-            <FreeLines lines={board.lines} readOnly onPress={NOTHING} />
+            <FreeLines lines={board.lines} selected={new Set()} readOnly onSelect={NOTHING} onMenu={NOTHING} />
           </ViewportPortal>
         </ReactFlow>
         {empty && <p className="absolute inset-x-3 top-1/2 -translate-y-1/2 text-center text-sm text-ink-faint">Nothing on this whiteboard yet.</p>}

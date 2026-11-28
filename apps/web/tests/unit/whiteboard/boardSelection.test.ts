@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NOTHING_PICKED, type Selection } from '../../../src/selection';
-import { afterSelectingOnTheBoard } from '../../../src/whiteboard/boardSelection';
+import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesInside, segmentTouches, stillDrawn } from '../../../src/whiteboard/boardSelection';
 
 /**
  * F1: what is selected on an opened whiteboard is the Dashboard's pick ("Whiteboard:
@@ -30,9 +30,17 @@ describe('Whiteboard', () => {
 
     it.each([
       { situation: 'only a box selected, which is no Item and so no card', was: picking('ferry', 'storm') },
+      { situation: 'only arrows and free lines selected, which are no Item either', was: picking('ferry', 'storm') },
       { situation: 'nothing selected, the empty board clicked', was: picking('ferry') },
     ])('ends the pick when $situation', ({ was }) => {
       expect(afterSelectingOnTheBoard(was, [], DRAWN)).toBe(NOTHING_PICKED);
+    });
+
+    it('picks the Item of the card selected beside lines, and nothing else', () => {
+      // Lines are never passed in: the board hands over the cards it has selected, and a line is none.
+      const next = afterSelectingOnTheBoard(NOTHING_PICKED, ['ferry'], DRAWN);
+
+      expect([...next.picked]).toEqual(['ferry']);
     });
 
     it.each([
@@ -76,6 +84,58 @@ describe('Whiteboard', () => {
 
       expect(afterSelectingOnTheBoard(was, ['ferry', 'storm'], DRAWN).reachingFrom).toBe('storm');
       expect(afterSelectingOnTheBoard(was, ['ferry', 'harbour'], DRAWN).reachingFrom).toBe('harbour');
+    });
+  });
+
+  describe('arrows and free lines are selected as cards are', () => {
+    it('a click selects a line alone, and lets go of the one selected before', () => {
+      const first = afterClickingALine(NO_LINES, { kind: 'link', id: 'a1' }, false);
+      const second = afterClickingALine(first, { kind: 'line', id: 'f1' }, false);
+
+      expect([[...first.links], [...first.lines]]).toEqual([['a1'], []]);
+      expect([[...second.links], [...second.lines]]).toEqual([[], ['f1']]);
+    });
+
+    it('Shift, Ctrl or Cmd adds a line to the lines selected, and a second one takes it out', () => {
+      const both = afterClickingALine(afterClickingALine(NO_LINES, { kind: 'link', id: 'a1' }, false), { kind: 'line', id: 'f1' }, true);
+      const without = afterClickingALine(both, { kind: 'link', id: 'a1' }, true);
+
+      expect([[...both.links], [...both.lines]]).toEqual([['a1'], ['f1']]);
+      expect([[...without.links], [...without.lines]]).toEqual([[], ['f1']]);
+    });
+
+    it('lets go of a line removed meanwhile, and keeps the object when none went', () => {
+      const selected = afterClickingALine(afterClickingALine(NO_LINES, { kind: 'link', id: 'a1' }, false), { kind: 'line', id: 'f1' }, true);
+
+      expect(stillDrawn(selected, new Set(['a1']), new Set(['f1']))).toBe(selected);
+      const trimmed = stillDrawn(selected, new Set(), new Set(['f1']));
+      expect([[...trimmed.links], [...trimmed.lines]]).toEqual([[], ['f1']]);
+    });
+  });
+
+  describe('a rectangle takes in the lines any part of which is inside it', () => {
+    const box = { left: 10, top: 10, right: 50, bottom: 50 };
+
+    it.each([
+      { situation: 'one end inside', a: { x: 20, y: 20 }, b: { x: 200, y: 200 }, touches: true },
+      { situation: 'both ends inside', a: { x: 20, y: 20 }, b: { x: 40, y: 40 }, touches: true },
+      { situation: 'crossing it with both ends outside', a: { x: 0, y: 30 }, b: { x: 100, y: 30 }, touches: true },
+      { situation: 'a diagonal crossing a corner', a: { x: 0, y: 40 }, b: { x: 20, y: 0 }, touches: true },
+      { situation: 'passing beside it', a: { x: 0, y: 0 }, b: { x: 100, y: 5 }, touches: false },
+      { situation: 'a diagonal missing the corner', a: { x: 0, y: 15 }, b: { x: 15, y: 0 }, touches: false },
+      { situation: 'ending short of it', a: { x: 100, y: 30 }, b: { x: 60, y: 30 }, touches: false },
+    ])('$situation: $touches', ({ a, b, touches }) => {
+      expect(segmentTouches(a, b, box)).toBe(touches);
+    });
+
+    it('sorts the lines it takes in into arrows and free lines', () => {
+      const taken = linesInside(box, [
+        { kind: 'link', id: 'a1', a: { x: 0, y: 30 }, b: { x: 100, y: 30 } },
+        { kind: 'link', id: 'a2', a: { x: 0, y: 0 }, b: { x: 100, y: 5 } },
+        { kind: 'line', id: 'f1', a: { x: 20, y: 20 }, b: { x: 30, y: 30 } },
+      ]);
+
+      expect([[...taken.links], [...taken.lines]]).toEqual([['a1'], ['f1']]);
     });
   });
 });

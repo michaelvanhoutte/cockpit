@@ -11,7 +11,10 @@ import { DASHES, lineInk, nearestSides, type DrawnLink, type End, type Rect } fr
  * a grey dashed line between two points of the board, its label at its middle.
  */
 
-export type LinkEdgeData = { drawn: DrawnLink; hovered: boolean; showLabels: boolean };
+export type LinkEdgeData = { drawn: DrawnLink; hovered: boolean; selected: boolean; showLabels: boolean };
+
+/** What a selected line is drawn in, as a selected card's border is. */
+export const SELECTED_INK = 'var(--color-accent)';
 export type LinkEdge = Edge<LinkEdgeData, 'link'>;
 
 /**
@@ -59,8 +62,8 @@ export function LinkEdgeView({ id, source, target, data, markerEnd }: EdgeProps<
   const ends = nearestSides(frameOf(from, drawn.from, zoom), frameOf(to, drawn.to, zoom));
   const [path, labelX, labelY] = getStraightPath({ sourceX: ends.from.x, sourceY: ends.from.y, targetX: ends.to.x, targetY: ends.to.y });
   const { kind } = drawn;
-  const ink = lineInk(kind);
-  const width = data.hovered ? 2.75 : 1.75;
+  const ink = data.selected ? SELECTED_INK : lineInk(kind);
+  const width = data.hovered || data.selected ? 2.75 : 1.75;
   const label = drawn.link.label ?? (data.showLabels || data.hovered ? kind.name : null);
   return (
     <>
@@ -108,26 +111,55 @@ export const edgeTypes = { link: LinkEdgeView };
 export const LINK_CONNECTION_MODE = ConnectionMode.Loose;
 
 /** One drawn link as the board's flow takes it: an arrowhead for a kind that has one, in the board's units so it is one size whatever the stroke. */
-export function linkEdgeOf(drawn: DrawnLink, state: { hovered: boolean; showLabels: boolean }): LinkEdge {
+export function linkEdgeOf(drawn: DrawnLink, state: { hovered: boolean; selected: boolean; showLabels: boolean }): LinkEdge {
   return {
     id: drawn.link.id,
+    selected: state.selected,
     source: drawn.from.cardId,
     target: drawn.to.cardId,
     type: 'link',
-    ...(drawn.kind.arrow ? { markerEnd: { type: MarkerType.ArrowClosed, color: lineInk(drawn.kind), width: 28, height: 28, markerUnits: 'userSpaceOnUse' } } : {}),
+    ...(drawn.kind.arrow ? { markerEnd: { type: MarkerType.ArrowClosed, color: state.selected ? SELECTED_INK : lineInk(drawn.kind), width: 28, height: 28, markerUnits: 'userSpaceOnUse' } } : {}),
     data: { drawn, ...state },
   };
 }
 
-/** A board's free lines, in the board's own units, each pressed to change its label or remove it. */
-export function FreeLines({ lines, readOnly, onPress }: { lines: readonly BoardLine[]; readOnly: boolean; onPress: (line: BoardLine, at: { x: number; y: number }) => void }) {
+/**
+ * A board's free lines, in the board's own units: a click selects one as a click on a card does (Shift, Ctrl or Cmd
+ * toggles), and its menu opens on a right-click, a long press (the browser's context menu) or the menu key.
+ */
+export function FreeLines({
+  lines,
+  selected,
+  readOnly,
+  onSelect,
+  onMenu,
+}: {
+  lines: readonly BoardLine[];
+  selected: ReadonlySet<string>;
+  readOnly: boolean;
+  onSelect: (line: BoardLine, additive: boolean) => void;
+  onMenu: (line: BoardLine, at: { x: number; y: number }) => void;
+}) {
+  const click = (line: BoardLine) => (event: React.MouseEvent) => onSelect(line, event.shiftKey || event.ctrlKey || event.metaKey);
+  const menu = (line: BoardLine) => (event: React.MouseEvent) => {
+    event.preventDefault();
+    onMenu(line, { x: event.clientX, y: event.clientY });
+  };
   // Under the cards and boxes, which the board draws before what it portals: a press on a card where a line crosses it is the card's.
   return (
     <div className="absolute" style={{ left: 0, top: 0, zIndex: -1 }}>
       <svg className="pointer-events-none absolute overflow-visible" style={{ left: 0, top: 0, width: 1, height: 1 }} aria-hidden="true">
         {lines.map((line) => (
-          <g key={line.id} data-free-line={line.label || line.id}>
-            <line x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="var(--color-ink-soft)" strokeWidth={2} strokeDasharray="10 6" />
+          <g key={line.id} data-free-line={line.label || line.id} {...(selected.has(line.id) ? { 'data-selected': '' } : {})}>
+            <line
+              x1={line.x1}
+              y1={line.y1}
+              x2={line.x2}
+              y2={line.y2}
+              stroke={selected.has(line.id) ? SELECTED_INK : 'var(--color-ink-soft)'}
+              strokeWidth={selected.has(line.id) ? 3 : 2}
+              strokeDasharray="10 6"
+            />
             <line
               x1={line.x1}
               y1={line.y1}
@@ -135,8 +167,16 @@ export function FreeLines({ lines, readOnly, onPress }: { lines: readonly BoardL
               y2={line.y2}
               stroke="transparent"
               strokeWidth={14}
-              style={{ pointerEvents: readOnly ? 'none' : 'stroke', cursor: 'pointer' }}
-              onClick={(event) => onPress(line, { x: event.clientX, y: event.clientY })}
+              tabIndex={readOnly ? -1 : 0}
+              style={{ pointerEvents: readOnly ? 'none' : 'stroke', cursor: 'pointer', outline: 'none' }}
+              onClick={click(line)}
+              onContextMenu={menu(line)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelect(line, event.shiftKey || event.ctrlKey || event.metaKey);
+                }
+              }}
             />
           </g>
         ))}
@@ -146,8 +186,17 @@ export function FreeLines({ lines, readOnly, onPress }: { lines: readonly BoardL
           <div
             key={line.id}
             className="absolute whitespace-nowrap px-1 text-xs font-semibold tracking-wide text-ink-soft"
-            style={{ left: (line.x1 + line.x2) / 2, top: (line.y1 + line.y2) / 2, transform: 'translate(-50%, -50%)', pointerEvents: readOnly ? 'none' : 'all', background: 'var(--color-surface)', cursor: 'pointer' }}
-            onClick={(event) => onPress(line, { x: event.clientX, y: event.clientY })}
+            style={{
+              left: (line.x1 + line.x2) / 2,
+              top: (line.y1 + line.y2) / 2,
+              transform: 'translate(-50%, -50%)',
+              pointerEvents: readOnly ? 'none' : 'all',
+              background: 'var(--color-surface)',
+              cursor: 'pointer',
+              ...(selected.has(line.id) ? { color: SELECTED_INK } : {}),
+            }}
+            onClick={click(line)}
+            onContextMenu={menu(line)}
             data-line-label={line.label}
           >
             {line.label}

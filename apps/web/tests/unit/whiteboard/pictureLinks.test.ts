@@ -24,18 +24,18 @@ describe('Whiteboard', () => {
   describe('the still picture of a whiteboard draws every link the opened board draws', () => {
     it('draws two cards linked by Leads to as an arrow between them', () => {
       const [drawn] = linksDrawn([aLink('storm', 'ferry')], KINDS, { cards: [aCard('storm'), aCard('ferry')] }, live('storm', 'ferry'), nothingUnfolded);
-      const edge = linkEdgeOf(drawn!, { hovered: false, showLabels: false });
+      const edge = linkEdgeOf(drawn!, { hovered: false, selected: false, showLabels: false });
       expect([edge.source, edge.target, edge.markerEnd !== undefined]).toEqual(['card-storm', 'card-ferry', true]);
     });
 
     it('draws a link of a kind with no arrowhead without one', () => {
       const [drawn] = linksDrawn([aLink('storm', 'ferry', { kindId: RELATED.id })], KINDS, { cards: [aCard('storm'), aCard('ferry')] }, live('storm', 'ferry'), nothingUnfolded);
-      expect(linkEdgeOf(drawn!, { hovered: false, showLabels: false }).markerEnd).toBeUndefined();
+      expect(linkEdgeOf(drawn!, { hovered: false, selected: false, showLabels: false }).markerEnd).toBeUndefined();
     });
 
     it('carries a link’s own label to be drawn', () => {
       const [drawn] = linksDrawn([aLink('storm', 'ferry', { label: 'Echoes' })], KINDS, { cards: [aCard('storm'), aCard('ferry')] }, live('storm', 'ferry'), nothingUnfolded);
-      expect(linkEdgeOf(drawn!, { hovered: false, showLabels: false }).data?.drawn.link.label).toBe('Echoes');
+      expect(linkEdgeOf(drawn!, { hovered: false, selected: false, showLabels: false }).data?.drawn.link.label).toBe('Echoes');
     });
 
     it('draws a link to an Item inside an unfolded parent card to that Item', () => {
