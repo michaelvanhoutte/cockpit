@@ -169,6 +169,17 @@ describe('Triage', () => {
       expect((await carried(note)).list).toEqual([aMerge(other)]);
     });
 
+    it('is discarded for a note finished while the model was asked', async () => {
+      const note = await aNote();
+      const other = await captureANote();
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec("UPDATE items SET completed_at = '2026-09-09T10:00:02.000Z' WHERE id = ?", note));
+
+      const answer = await theStoreIsGiven(note, [aMerge(other)]);
+
+      expect(answer).toMatchObject({ status: 'ok', value: { applied: false } });
+      expect((await carried(note)).list).toBeNull();
+    });
+
     it('is discarded for a note already put inside another Item', async () => {
       const note = await aNote();
       const parent = await captureANote();

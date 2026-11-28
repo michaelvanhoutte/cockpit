@@ -84,7 +84,7 @@ The open items are the ones nearest the note in meaning, not every open item the
  * Sent in the three parts `clean-up-a-note` is: `instructions`, then `stable`,
  * the Panels and the decision history, which change only on a filing, then
  * `recent`, the open Items, which change with every note. The note is the user
- * message, so every note of one refresh shares the first two. Haiku 4.5 caches
+ * message, so every note of one refresh shares the first two, and the schema names no Item id, which would differ per note and so break that sharing. Haiku 4.5 caches
  * nothing under 4,096 tokens, so the first two pay off only once an account has
  * a long enough history.
  */
@@ -101,7 +101,6 @@ export function buildSuggestAFiling(
   message: string;
   schema: Record<string, unknown>;
 } {
-  const targets = [...panels.map((panel) => panel.id), ...items.map((item) => item.id)];
   return {
     version: 'v1',
 
@@ -149,8 +148,7 @@ export function buildSuggestAFiling(
               },
               target: {
                 type: 'string',
-                enum: targets,
-                description: 'The id of the panel (for panel) or of the open item (for parent and merge), copied exactly from the lists above.',
+                description: 'The id of the panel (for panel) or of the open item (for parent and merge), copied exactly from the lists above. The reader checks it against what was offered, so the schema stays the same for every note.',
               },
               category: {
                 type: 'string',

@@ -678,7 +678,7 @@ function liveDestinationPanel(
  * The suggestions of a list that could be done now, in their order ("Inbox
  * filing suggestions: a waiting note only ever gets one Panel proposed", issue
  * 2037): a Panel that is live, takes Items and is not set to Never propose
- * (`liveDestinationPanel`), an Item that is open and in the note's Workspace,
+ * (`liveDestinationPanel`), an Item that is open and in the note's Workspace, a parent that has a decided Workspace, a merge only where neither the note nor the target is from a source,
  * that is neither the note nor inside it, and for a merge one that did not come
  * from a source. **Checked freshly, here**, never against the list the prompt
  * was built from, which is what catches a Panel deleted or an Item finished in
@@ -2879,7 +2879,7 @@ export function runCommand<N extends CommandName>(
 
       // An Item already on a Panel, or put inside another Item, has answered what these suggest, so nothing is written, discarded as a stale Panel proposal is.
       const inTheInbox = (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, cmd.itemId)}) AS inbox`)?.inbox ?? 1) === 1;
-      if (isItemFiled(db, tenantId, cmd.itemId) || !inTheInbox) {
+      if (isItemFiled(db, tenantId, cmd.itemId) || !inTheInbox || !couldStillBeActedOn(existing)) {
         db.insert(commands).values(commandRow).run();
         applied = false;
       } else {

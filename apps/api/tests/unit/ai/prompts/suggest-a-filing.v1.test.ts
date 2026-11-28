@@ -63,13 +63,14 @@ describe('Triage', () => {
       expect(instructions).toContain('at most 9 suggestions and at most 3 of any one way');
     });
 
-    it('lets the answer name only a Panel or open Item it was offered, and say how sure it is', () => {
+    it('carries the same schema for every note, and says how sure each suggestion is', () => {
       const schema = prompt.schema as {
         properties: { suggestions: { items: { properties: Record<string, { enum?: string[] }>; required: string[] } } };
       };
       const entry = schema.properties.suggestions.items;
 
-      expect(entry.properties.target!.enum).toEqual([...PANELS.map((panel) => panel.id), ...ITEMS.map((item) => item.id)]);
+      // No id list: it would differ per note and break the shared cache; the reader holds the answer to what was offered.
+      expect(entry.properties.target!.enum).toBeUndefined();
       expect(entry.properties.kind!.enum).toEqual(['panel', 'parent', 'merge']);
       expect(entry.properties.sureness!.enum).toEqual(['sure', 'likely', 'maybe']);
       expect(entry.required).toEqual(['kind', 'target', 'category', 'reason', 'sureness']);

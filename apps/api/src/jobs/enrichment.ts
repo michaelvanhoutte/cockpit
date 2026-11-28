@@ -1436,7 +1436,7 @@ async function suggestFilingsFor(
         itemId: note.id,
         suggestions,
       });
-      return written.applied ? null : 'the item was filed while it was being read';
+      return written.applied ? null : 'the item was filed, put inside another item, or finished while it was being read';
     } catch (error) {
       if (error instanceof NotFoundInAccountError) return 'the item went while it was being read';
       throw error;
