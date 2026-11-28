@@ -76,6 +76,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
   {
+    place: 'On a whiteboard',
+    column: 2,
+    rows: [{ does: 'Delete what is selected', keys: ['Delete'], or: ['Backspace'] }],
+  },
+  {
     place: 'Capture',
     column: 2,
     rows: [{ does: 'Capture the note', keys: ['Ctrl Enter'] }],

@@ -2202,6 +2202,8 @@ const routes = app
   .openapi(commandRoute('set_box_collapsed'), async (c) => c.json(await change(c, 'set_box_collapsed', c.req.valid('json')), 200))
   .openapi(commandRoute('delete_box'), async (c) => c.json(await change(c, 'delete_box', c.req.valid('json')), 200))
   .openapi(commandRoute('restore_box'), async (c) => c.json(await change(c, 'restore_box', c.req.valid('json')), 200))
+  .openapi(commandRoute('remove_from_board'), async (c) => c.json(await change(c, 'remove_from_board', c.req.valid('json')), 200))
+  .openapi(commandRoute('restore_to_board'), async (c) => c.json(await change(c, 'restore_to_board', c.req.valid('json')), 200))
   .openapi(commandRoute('set_dashboard_view'), async (c) => c.json(await change(c, 'set_dashboard_view', c.req.valid('json')), 200))
   .openapi(commandRoute('set_dashboard_split'), async (c) => c.json(await change(c, 'set_dashboard_split', c.req.valid('json')), 200))
   // Links between Items, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).

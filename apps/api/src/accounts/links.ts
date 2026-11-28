@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { alias, union } from 'drizzle-orm/sqlite-core';
 import type { CommandPayload } from '@cockpit/shared';
 import {
@@ -19,6 +19,8 @@ import { getItem, getWorkspace, itemsOfTheRead, type ItemsOfTheRead } from './re
 import { ItemNotFoundError, WorkspaceNotFoundError } from './command-service.js';
 import { isALiveWhiteboardOf, isTheWorkspaces, liveWhiteboardsOf, whiteboardTheChangeNames } from './whiteboard-panels.js';
 import { foldName } from '../domain/names.js';
+import { linkComesBack, type NamedThing } from '../domain/board-removal.js';
+import { inBatchesOf } from '../domain/statements.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 type Db = AccountDb | InATransaction;
@@ -263,6 +265,72 @@ function lineOf(db: Db, tenantId: string, workspaceId: string, lineId: string) {
   return line;
 }
 
+/** Whether a removed link may come back: not while either Item is dismissed, nor where the two are linked that way again. */
+function linkCameBack(db: Db, tenantId: string, link: typeof itemLinks.$inferSelect): boolean {
+  const anItemDismissed = [link.fromItemId, link.toItemId].some((id) => getItem(db as AccountDb, tenantId, id)?.deletedAt !== null);
+  return linkComesBack({ anItemDismissed, linkedAgain: linkedAlready(db, tenantId, link.workspaceId, link, link.id) });
+}
+
+// --- what a Delete on a board's selection does to links and free lines -----------------
+
+/** What each named link is: this Workspace's and live, removed already, or not a link between this Workspace's Items. */
+export function linkFacts(db: Db, tenantId: string, workspaceId: string, linkIds: readonly string[]): NamedThing[] {
+  const rows = new Map(
+    inBatchesOf([...new Set(linkIds)], 2)
+      .flatMap((batch) => db.select().from(itemLinks).where(and(eq(itemLinks.tenantId, tenantId), inArray(itemLinks.id, batch))).all())
+      .map((row) => [row.id, row] as const),
+  );
+  return [...new Set(linkIds)].map((id) => {
+    const row = rows.get(id);
+    return { kind: 'link', id, is: !row || row.workspaceId !== workspaceId ? 'foreign' : row.deletedAt === null ? 'live' : 'removed' };
+  });
+}
+
+/** What each named free line is: on that whiteboard Panel and live, removed already, or not on it. */
+export function lineFacts(db: Db, tenantId: string, panelId: string, lineIds: readonly string[]): NamedThing[] {
+  const rows = new Map(
+    inBatchesOf([...new Set(lineIds)], 2)
+      .flatMap((batch) => db.select().from(boardLines).where(and(eq(boardLines.tenantId, tenantId), inArray(boardLines.id, batch))).all())
+      .map((row) => [row.id, row] as const),
+  );
+  return [...new Set(lineIds)].map((id) => {
+    const row = rows.get(id);
+    return { kind: 'line', id, is: !row || row.panelId !== panelId ? 'foreign' : row.deletedAt === null ? 'live' : 'removed' };
+  });
+}
+
+/** Removes the live links and lines named, under the one stamp of the change. */
+export function removeLinksAndLines(tx: InATransaction, tenantId: string, ids: { linkIds: readonly string[]; lineIds: readonly string[] }, at: string): void {
+  for (const batch of inBatchesOf([...ids.linkIds], 2)) {
+    tx.update(itemLinks).set({ deletedAt: at }).where(and(eq(itemLinks.tenantId, tenantId), inArray(itemLinks.id, batch), isNull(itemLinks.deletedAt))).run();
+  }
+  for (const batch of inBatchesOf([...ids.lineIds], 2)) {
+    tx.update(boardLines).set({ deletedAt: at }).where(and(eq(boardLines.tenantId, tenantId), inArray(boardLines.id, batch), isNull(boardLines.deletedAt))).run();
+  }
+}
+
+/** Brings back the removed lines named, and each removed link `restore_link` would bring back. Answers how many came back. */
+export function restoreLinksAndLines(tx: InATransaction, tenantId: string, ids: { linkIds: readonly string[]; lineIds: readonly string[] }): number {
+  let back = 0;
+  for (const batch of inBatchesOf([...ids.linkIds], 2)) {
+    for (const link of tx.select().from(itemLinks).where(and(eq(itemLinks.tenantId, tenantId), inArray(itemLinks.id, batch))).all()) {
+      if (link.deletedAt === null || !linkCameBack(tx, tenantId, link)) continue;
+      tx.update(itemLinks).set({ deletedAt: null }).where(and(eq(itemLinks.tenantId, tenantId), eq(itemLinks.id, link.id))).run();
+      back += 1;
+    }
+  }
+  for (const batch of inBatchesOf([...ids.lineIds], 2)) {
+    const gone = tx.select({ id: boardLines.id }).from(boardLines).where(and(eq(boardLines.tenantId, tenantId), inArray(boardLines.id, batch), sql`${boardLines.deletedAt} IS NOT NULL`)).all();
+    if (gone.length === 0) continue;
+    tx.update(boardLines)
+      .set({ deletedAt: null })
+      .where(and(eq(boardLines.tenantId, tenantId), inArray(boardLines.id, gone.map((row) => row.id))))
+      .run();
+    back += gone.length;
+  }
+  return back;
+}
+
 type CommandRow = typeof commands.$inferInsert;
 const LINK_COMMANDS = [
   'link_items',
@@ -349,9 +417,7 @@ export function runLinkCommand<N extends LinkCommandName>(db: AccountDb, tenantI
       const cmd = payload as CommandPayload<'restore_link'>;
       const link = linkOf(db, tenantId, cmd.workspaceId, cmd.linkId);
       if (link.deletedAt === null) return recordOnly();
-      // Not while either Item is dismissed, nor where the two are linked that way again.
-      const gone = [link.fromItemId, link.toItemId].some((id) => getItem(db, tenantId, id)?.deletedAt !== null);
-      if (gone || linkedAlready(db, tenantId, cmd.workspaceId, link, link.id)) return recordOnly();
+      if (!linkCameBack(db, tenantId, link)) return recordOnly();
       return write((tx) => tx.update(itemLinks).set({ deletedAt: null }).where(and(eq(itemLinks.tenantId, tenantId), eq(itemLinks.id, link.id))).run());
     }
     case 'add_line_kind': {

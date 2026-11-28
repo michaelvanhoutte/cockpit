@@ -151,6 +151,7 @@ describe('Shortcuts', () => {
         'Picking several Inbox rows',
         'Docked Item form',
         'On a Panel’s row',
+        'On a whiteboard',
         'Capture',
       ]);
       render(<KeyboardShortcutsWindow onClose={() => undefined} />);
@@ -163,6 +164,7 @@ describe('Shortcuts', () => {
         'Docked Item form',
         'On an Inbox row',
         'On a Panel’s row',
+        'On a whiteboard',
         'Capture',
       ]);
       expect(SHORTCUTS_FOOTER).toBe('None of these act while you type in a field. Esc closes this list.');
@@ -178,6 +180,7 @@ describe('Shortcuts', () => {
       expect(rowOf('On an Inbox row', 'Next / previous row')).toHaveTextContent('JKor↓↑');
       expect(rowOf('On an Inbox row', 'File its whole group')).toHaveTextContent('⇧Enter');
       expect(rowOf('Capture', 'Capture the note')).toHaveTextContent('Ctrl Enter');
+      expect(rowOf('On a whiteboard', 'Delete what is selected')).toHaveTextContent('DeleteorBackspace');
       expect(within(rowOf('Anywhere', 'This list')).getByText('?').tagName).toBe('KBD');
       expect(rowOf('Picking several Inbox rows', 'Drop the selection')).toHaveTextContent('Esc');
     });

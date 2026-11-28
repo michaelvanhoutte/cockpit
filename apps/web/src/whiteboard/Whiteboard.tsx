@@ -40,6 +40,8 @@ import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTh
 import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
+import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, tooManySaid, whatRemovalTakes, whatWentSaid } from './boardDelete';
+import { rememberWhatWasRemoved } from './boardDrawn';
 import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, linesInside, stillDrawn, withLines, type LineRef, type LinesSelected } from './boardSelection';
 import { Dots, FreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, edgeTypes, linkEdgeOf, type LinkEdge } from './BoardLinks';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
@@ -864,6 +866,61 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     offerToUndo({ what: 'Line removed', unlessRefused: answer, undo: () => send({ name: 'restore_line', payload: { ...envelope(), lineId: line.id } }) });
   };
 
+  // ---- Delete: everything selected on this board goes at once, as one change with one Undo ----
+  /** What the board has selected, as the ids one *remove from board* names. */
+  const selectionToRemove = () =>
+    removalOfSelection(
+      board,
+      { nodeIds: nodesNow.current.filter((node) => node.selected && !node.hidden).map((node) => node.id), linkIds: linesNow.links, lineIds: linesNow.lines },
+      new Set(linksOnBoard.map((drawn) => drawn.link.id)),
+    );
+  const deleteSelection = (removal = selectionToRemove()) => {
+    const named = howManyNamed(removal);
+    if (readOnly || named === 0) return;
+    // Over the bound nothing is sent and nothing moves: the bar says to select fewer.
+    if (named > DELETE_AT_MOST) {
+      offerToUndo({ what: tooManySaid(named) });
+      return;
+    }
+    setLinkMenu(null);
+    setLineMenu(null);
+    setHoveredLink(null);
+    const taken = whatRemovalTakes({ cards: board.cards, boxes: board.boxes, links: allLinks ?? [], lines: board.lines }, panelId, removal);
+    const answer = send({ name: 'remove_from_board', payload: { ...envelope(), panelId, ...removal } });
+    // Refused, the screen draws it all back and the bar says why.
+    answer.catch((failure: unknown) => offerToUndo({ what: `Nothing was deleted. ${whyNotDone(failure)}` }));
+    offerToUndo({
+      what: whatWentSaid(taken),
+      unlessRefused: answer,
+      undo: () => {
+        const restore = envelope();
+        // Drawn back at once from what this tab removed, ahead of the answer.
+        rememberWhatWasRemoved(restore.commandId, taken);
+        return send({ name: 'restore_to_board', payload: { ...restore, panelId, ...removal } });
+      },
+    });
+  };
+  /** Delete or Backspace with the keyboard on this board; true when it removed the selection. */
+  const deleteKeyPressed = (event: KeyboardEvent): boolean => {
+    const removal = selectionToRemove();
+    const typing = event.target instanceof HTMLElement && (/INPUT|TEXTAREA/.test(event.target.tagName) || event.target.isContentEditable);
+    const acts = deleteKeyActs({
+      key: event.key,
+      modified: event.ctrlKey || event.metaKey || event.altKey || event.shiftKey,
+      repeat: event.repeat,
+      defaultPrevented: event.defaultPrevented,
+      typing,
+      windowOpen: document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null,
+      focusOnBoard: wrapper.current?.contains(document.activeElement) ?? false,
+      readOnly,
+      named: howManyNamed(removal),
+    });
+    if (acts) deleteSelection(removal);
+    return acts;
+  };
+  const deleteKeyNow = useRef(deleteKeyPressed);
+  deleteKeyNow.current = deleteKeyPressed;
+
   // ---- Lines selected as cards are; their menu opens on right-click, a long press or the menu key ----
   /** A click on an arrow or free line: it alone, or toggled with Shift, Ctrl or Cmd held. */
   const selectLine = (ref: LineRef, additive: boolean) => {
@@ -1228,6 +1285,10 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         event.preventDefault();
         stopRenameLater();
         setRenamingId(lone.id);
+        return;
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (deleteKeyNow.current(event)) event.preventDefault();
         return;
       }
       if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {

@@ -9,6 +9,7 @@ import {
   setDismissedSchema,
 } from './commands.js';
 import {
+  BOARD_REMOVAL_AT_MOST,
   CARDS_PUT_BACK_AT_ONCE,
   boardCoordinateSchema,
   boxLabelSchema,
@@ -220,6 +221,42 @@ export type DeleteLineCommand = z.infer<typeof deleteLineSchema>;
 export const restoreLineSchema = commandEnvelopeSchema.extend({ lineId: z.uuid() });
 export type RestoreLineCommand = z.infer<typeof restoreLineSchema>;
 
+/** A board selection's ids by kind, as `remove_from_board` and `restore_to_board` name them. */
+const selectionFields = {
+  panelId: z.uuid(),
+  cardIds: z.array(z.uuid()),
+  boxIds: z.array(z.uuid()),
+  linkIds: z.array(z.uuid()),
+  lineIds: z.array(z.uuid()),
+};
+
+/** One thing at least and `BOARD_REMOVAL_AT_MOST` at most, all kinds together. */
+const withinTheBound = (cmd: { cardIds: unknown[]; boxIds: unknown[]; linkIds: unknown[]; lineIds: unknown[] }) => {
+  const all = cmd.cardIds.length + cmd.boxIds.length + cmd.linkIds.length + cmd.lineIds.length;
+  return all >= 1 && all <= BOARD_REMOVAL_AT_MOST;
+};
+
+/**
+ * remove_from_board — **Delete** on a board's selection ("Whiteboard: Delete
+ * does nothing on several selected cards, boxes and lines…", issue 2058): the
+ * cards taken off, the boxes deleted with everything inside them and the links
+ * and free lines removed, all of one whiteboard Panel, in one transaction under
+ * one stamp. An id already removed is as good as done; an id not on that Panel
+ * of that Workspace, a link not between that Workspace's Items or a Panel that is
+ * not live refuses the whole change. At most `BOARD_REMOVAL_AT_MOST` ids in all.
+ */
+export const removeFromBoardSchema = commandEnvelopeSchema.extend(selectionFields).refine(withinTheBound, { message: `Name between 1 and ${BOARD_REMOVAL_AT_MOST} things to remove.`, path: ['cardIds'] });
+export type RemoveFromBoardCommand = z.infer<typeof removeFromBoardSchema>;
+
+/**
+ * restore_to_board — the Undo of `remove_from_board`, with the same ids: each
+ * kind's own Undo rule, boxes first (a box inside another comes after it), then
+ * cards, links and lines. A card whose Item is in the Inbox, dismissed or on that
+ * board again stays off, and so does a link to a dismissed Item or one made again.
+ */
+export const restoreToBoardSchema = commandEnvelopeSchema.extend(selectionFields).refine(withinTheBound, { message: `Name between 1 and ${BOARD_REMOVAL_AT_MOST} things to restore.`, path: ['cardIds'] });
+export type RestoreToBoardCommand = z.infer<typeof restoreToBoardSchema>;
+
 /**
  * Whether a change that would leave an Item in the Inbox while it has cards
  * takes those cards off every board as well (an Item in the Inbox is never on a
@@ -275,5 +312,7 @@ export const boardCommandSchemas = {
   set_line_label: setLineLabelSchema,
   delete_line: deleteLineSchema,
   restore_line: restoreLineSchema,
+  remove_from_board: removeFromBoardSchema,
+  restore_to_board: restoreToBoardSchema,
   ...takingCardsOffSchemas,
 } as const;
