@@ -1872,7 +1872,7 @@ test.describe('Item editing', () => {
         const filing = inbox(page).locator('li[data-item-row]').filter({ hasText: captured });
         await filing.focus();
         await page.keyboard.press('Enter');
-        await expect(inbox(page).getByRole('alert')).toContainText('No Panel was proposed');
+        await expect(inbox(page).getByRole('alert')).toContainText('Nothing was suggested');
         await expect(filing).toBeVisible();
         const filed = answeredTo('move_item_to_panel');
         await page.keyboard.press('m');
@@ -1899,7 +1899,7 @@ test.describe('Item editing', () => {
         await page.keyboard.press('Shift+J');
         await expect(page.getByText('2 selected', { exact: true })).toBeVisible();
         await page.keyboard.press('Enter');
-        await expect(page.getByRole('status')).toContainText('had a proposed Panel');
+        await expect(page.getByRole('status')).toContainText('had a suggestion');
         await expect(rows).toHaveCount(before);
         await rows.nth(1).focus();
         await page.keyboard.press('j');

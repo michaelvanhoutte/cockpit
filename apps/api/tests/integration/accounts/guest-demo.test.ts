@@ -251,7 +251,7 @@ describe('Accounts', () => {
 
         expect(inbox.length, `${name}'s inbox`).toBeGreaterThanOrEqual(2);
         expect(inbox.length, `${name}'s inbox`).toBeLessThanOrEqual(3);
-        const suggested = inbox.flatMap((item) => (item.proposedPanelId ? [item.proposedPanelId] : []));
+        const suggested = inbox.flatMap((item) => (item.filingSuggestions ?? []).flatMap((one) => (one.kind === 'panel' ? [one.panelId] : [])));
         expect(suggested.length, `${name}'s suggestions`).toBeGreaterThan(0);
         for (const panelId of suggested) {
           expect(snapshot.panels.map((panel) => panel.id), `${name} suggests a panel it lacks`).toContain(

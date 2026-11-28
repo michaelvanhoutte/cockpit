@@ -136,29 +136,14 @@ describe('Triage', () => {
       expect(await choicesFor(itemId)).toEqual([{ kind: 'panel', chosen_panel_id: anna, chosen_item_id: null, top_suggestion: aPanelSuggestion(falcon) }]);
     });
 
-    it('records the Panel proposed before lists existed as what was suggested, where the note has no list', async () => {
-      const today = await aDashboard();
-      const falcon = await aPanel(today, 'Falcon');
-      const itemId = await anItem('Reply to Bart');
-      await inTheStore((sql) => sql.exec("UPDATE items SET proposed_panel_id = ?, proposed_panel_reason = 'sounds like Falcon' WHERE id = ?", falcon, itemId));
-
-      expect((await move(itemId, falcon)).status).toBe(200);
-
-      expect(await choicesFor(itemId)).toEqual([expect.objectContaining({ kind: 'panel', chosen_panel_id: falcon, top_suggestion: expect.objectContaining({ kind: 'panel', panelId: falcon }) })]);
-    });
-
-    it.each([
-      { fit: 'clear', sureness: 'sure' },
-      { fit: 'closest', sureness: 'likely' },
-      { fit: null, sureness: 'sure' },
-    ])('keeps how sure a Panel proposed before lists existed was: $fit is $sureness', async ({ fit, sureness }) => {
+    it.each([null, 'clear', 'closest'])('records nothing suggested for a Panel proposed before lists existed (fit %s), which no chip draws any more', async (fit) => {
       const falcon = await aPanel(await aDashboard(), 'Falcon');
       const itemId = await anItem('Reply to Bart');
       await inTheStore((sql) => sql.exec("UPDATE items SET proposed_panel_id = ?, proposed_panel_reason = 'sounds like Falcon', proposed_panel_fit = ? WHERE id = ?", falcon, fit, itemId));
 
       expect((await move(itemId, falcon)).status).toBe(200);
 
-      expect(await choicesFor(itemId)).toEqual([expect.objectContaining({ top_suggestion: expect.objectContaining({ sureness }) })]);
+      expect(await choicesFor(itemId)).toEqual([expect.objectContaining({ kind: 'panel', chosen_panel_id: falcon, top_suggestion: null })]);
     });
 
     it('records a move with nothing suggested, for a note with no captured message too', async () => {

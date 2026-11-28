@@ -204,27 +204,31 @@ async function moveToInbox(itemId: string, workspaceId = WORKSPACE_ID): Promise<
 async function fitOf(itemId: string): Promise<string | null> {
   const rows = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
     sql
-      .exec<{ proposed_panel_fit: string | null }>(
-        'SELECT proposed_panel_fit FROM items WHERE id = ? AND tenant_id = ?',
+      .exec<{ filing_suggestions: string | null }>(
+        'SELECT filing_suggestions FROM items WHERE id = ? AND tenant_id = ?',
         itemId,
         ACCOUNT_NAME,
       )
       .toArray(),
   );
-  return rows[0]?.proposed_panel_fit ?? null;
+  // How sure the list is of its first Panel, as the chip reads it: a Panel only fits how sure it is, the rest is the closest one.
+  const listed = (JSON.parse(rows[0]?.filing_suggestions ?? '[]') as { kind: string; sureness: string }[]).find((one) => one.kind === 'panel');
+  return listed ? (listed.sureness === 'sure' ? 'clear' : 'closest') : null;
 }
 
 async function routingOf(itemId: string): Promise<string | null> {
   const rows = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
     sql
-      .exec<{ proposed_panel_id: string | null }>(
-        'SELECT proposed_panel_id FROM items WHERE id = ? AND tenant_id = ?',
+      .exec<{ filing_suggestions: string | null }>(
+        'SELECT filing_suggestions FROM items WHERE id = ? AND tenant_id = ?',
         itemId,
         ACCOUNT_NAME,
       )
       .toArray(),
   );
-  return rows[0]?.proposed_panel_id ?? null;
+  // The Panel the list names first: the proposed Panel columns are no longer written ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040).
+  const listed = (JSON.parse(rows[0]?.filing_suggestions ?? '[]') as { kind: string; panelId?: string }[]).find((one) => one.kind === 'panel');
+  return listed?.panelId ?? null;
 }
 
 type RewriteRow = {
@@ -265,15 +269,16 @@ async function anUnfiledNote(note: string, proposedPanelId: string | null = null
     sql.exec(
       `INSERT INTO items
          (id, tenant_id, workspace_id, source, captured_message, title, description, status, unseen,
-          proposed_panel_id, proposed_panel_reason, created_at, updated_at)
-       VALUES (?, ?, ?, 'internal', ?, ?, 'What it said before', 'to_process', 0, ?, ?, ?, ?)`,
+          filing_suggestions, created_at, updated_at)
+       VALUES (?, ?, ?, 'internal', ?, ?, 'What it said before', 'to_process', 0, ?, ?, ?)`,
       itemId,
       ACCOUNT_NAME,
       WORKSPACE_ID,
       note,
       `Before: ${note}`,
-      proposedPanelId,
-      proposedPanelId === null ? null : 'an earlier reason',
+      proposedPanelId === null
+        ? null
+        : JSON.stringify([{ kind: 'panel', panelId: proposedPanelId, category: null, reason: 'an earlier reason', sureness: 'sure' }]),
       nextIssuedAt(),
       nextIssuedAt(),
     ),
@@ -692,13 +697,13 @@ describe('Triage', () => {
         sql.exec(
           `INSERT INTO items
              (id, tenant_id, workspace_id, source, captured_message, title, status, unseen,
-              proposed_panel_id, proposed_panel_reason, proposed_panel_fit, created_at, updated_at)
-           VALUES (?, ?, ?, 'internal', ?, 'Typed by hand', 'to_process', 0, ?, 'a compliance question', 'closest', ?, ?)`,
+              filing_suggestions, created_at, updated_at)
+           VALUES (?, ?, ?, 'internal', ?, 'Typed by hand', 'to_process', 0, ?, ?, ?)`,
           waiting,
           ACCOUNT_NAME,
           WORKSPACE_ID,
           'a note that will not fit any more',
-          compliance,
+          JSON.stringify([{ kind: 'panel', panelId: compliance, category: null, reason: 'a compliance question', sureness: 'likely' }]),
           nextIssuedAt(),
           nextIssuedAt(),
         ),

@@ -920,9 +920,9 @@ function filingFactsFor(
     heldOutOfTheRead: panel ? listFilingsOnPanelOutOfTheRead(db, tenantId, panel.id, finishedKeptAfter(new Date())) : [],
     // Inside an Item counts as filed too: only a note still in the Inbox files for the first time.
     alreadyFiled: isItemFiled(db, tenantId, cmd.itemId) || !isInTheInbox(db, tenantId, cmd.itemId),
-    proposedPanelNeverPropose: item?.proposedPanelId
-      ? !!getPanel(db, tenantId, item.proposedPanelId)?.neverPropose
-      : false,
+    neverProposedPanelIds: [
+      ...new Set((item?.filingSuggestions ?? []).flatMap((one) => (one.kind === 'panel' ? [one.panelId] : []))),
+    ].filter((id) => !!getPanel(db, tenantId, id)?.neverPropose),
     sources: named.map((id) => {
       const from = getPanel(db, tenantId, id);
       return {

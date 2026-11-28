@@ -41,7 +41,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     column: 2,
     rows: [
       { does: 'Next / previous row', keys: ['J', 'K'], or: ['↓', '↑'] },
-      { does: 'File on its proposed Panel', keys: ['Enter'] },
+      { does: 'File it by its top suggestion', keys: ['Enter'] },
       { does: 'File its whole group', keys: ['⇧Enter'] },
       { does: 'File…', keys: ['M'] },
       { does: 'Mark done', keys: ['D'] },
@@ -56,7 +56,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     rows: [
       { does: 'Extend the pick down / up', keys: ['⇧J', '⇧K'] },
       { does: 'Drop the selection', keys: ['Esc'] },
-      { does: 'File each on its proposed Panel', keys: ['Enter'] },
+      { does: 'File each by its top suggestion', keys: ['Enter'] },
     ],
   },
   {

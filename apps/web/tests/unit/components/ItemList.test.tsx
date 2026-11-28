@@ -6,6 +6,7 @@ import type {
   ChildRow,
   Dashboard,
   Filing,
+  FilingSuggestion,
   FilterGroup,
   Item,
   Panel,
@@ -27,6 +28,7 @@ import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { A_PHONE, onAScreen } from '../onAScreen';
+import { extraInfoFor, subTaskOf, taskOn } from '../support/suggestions';
 import { settleTheShowRequest, useShowRequest } from '../../../src/showItem';
 
 /**
@@ -193,6 +195,7 @@ function anItem(id: string, title: string): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
+    filingSuggestions: null,
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
@@ -657,27 +660,28 @@ describe('Panels', () => {
    * resolves to a Panel's name, and that taking it needs no dialog at all.
    */
   describe('a proposed panel is drawn as a chip, and taken with one click', () => {
-    const proposed = { ...BART, proposedPanelId: 'p-falcon', proposedPanelReason: 'a Falcon question' };
+    const proposed = { ...BART, filingSuggestions: [taskOn('p-falcon', 'sure', 'a Falcon question')] };
 
-    it('draws the dashboard and the panel proposed, resolved from the id the item carries', async () => {
+    it('draws what it does and the panel, resolved from the id the item carries', async () => {
       await showList({ items: [proposed] });
 
-      const chip = screen.getByRole('button', { name: 'Today ▸ Falcon - a Falcon question' });
-      expect(chip).toHaveTextContent('→ Today ▸ Falcon');
-      expect(chip).toHaveAttribute('title', 'Today ▸ Falcon - a Falcon question');
+      const hover = 'Task on Falcon (Today ▸ Falcon) - a Falcon question (Claude is sure)';
+      const chip = screen.getByRole('button', { name: hover });
+      expect(chip).toHaveTextContent('Task on Falcon');
+      expect(chip).toHaveAttribute('title', hover);
     });
 
     it('draws nothing where the dashboard of the panel proposed is not in the snapshot', async () => {
       held.dashboards = [RESEARCH];
       await showList({ items: [proposed] });
 
-      expect(screen.queryByText(/^→/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Task on/ })).toBeNull();
     });
 
     it('draws nothing where the panel proposed no longer exists', async () => {
-      await showList({ items: [{ ...BART, proposedPanelId: 'p-gone', proposedPanelReason: 'a reason' }] });
+      await showList({ items: [{ ...BART, filingSuggestions: [taskOn('p-gone')] }] });
 
-      expect(screen.queryByText(/^→/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Task on/ })).toBeNull();
     });
 
     it('sends the same move the picker would, naming the panel proposed, when taken at once', async () => {
@@ -697,19 +701,21 @@ describe('Panels', () => {
     it('offers no chip once the item is filed - the only place a proposal is drawn', async () => {
       await showList({ items: [proposed], panelId: 'p-falcon' });
 
-      expect(screen.queryByText(/^→/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Task on/ })).toBeNull();
     });
 
-    // "Propose the closest Panel at capture, and draw a less certain one dashed" (issue 1107).
+    // "Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel" (issue 2040).
     it.each([
-      { situation: 'a closest match says so, and opens File… the same', fit: 'closest', hover: 'Today ▸ Falcon - Closest match: a Falcon question' },
-      { situation: 'a clear one does not', fit: 'clear', hover: 'Today ▸ Falcon - a Falcon question' },
-      { situation: 'one from before it was said reads as clear', fit: null, hover: 'Today ▸ Falcon - a Falcon question' },
-      { situation: 'one restored from a copy kept before it reads as clear', fit: undefined, hover: 'Today ▸ Falcon - a Falcon question' },
-    ])('$situation', async ({ fit, hover }) => {
-      const user = await showList({ items: [{ ...proposed, proposedPanelFit: fit as Item['proposedPanelFit'] }] });
+      { situation: 'a sure one is green', sureness: 'sure' as const, said: 'sure', colour: 'text-cat-green' },
+      { situation: 'a likely one is amber', sureness: 'likely' as const, said: 'fairly sure', colour: 'text-cat-amber' },
+      { situation: 'a guess is grey', sureness: 'maybe' as const, said: 'guessing', colour: 'text-cat-grey' },
+    ])('$situation, and opens File… the same', async ({ sureness, said, colour }) => {
+      const user = await showList({ items: [{ ...BART, filingSuggestions: [taskOn('p-falcon', sureness, 'a Falcon question')] }] });
 
-      await user.click(screen.getByRole('button', { name: hover }));
+      const chip = screen.getByRole('button', { name: /^Task on Falcon/ });
+      expect(chip).toHaveAttribute('title', `Task on Falcon (Today ▸ Falcon) - a Falcon question (Claude is ${said})`);
+      expect(chip.className).toContain(colour);
+      await user.click(chip);
 
       // On an Inbox row the chip is one more way into File… (issue 2039): nothing is filed until a choice is made there.
       expect(await screen.findByRole('dialog')).toHaveTextContent('File “Reply to Bart”');
@@ -764,7 +770,7 @@ describe('Panels', () => {
 
   /** "Keep a Panel out of proposals with Never propose" (issue 848). */
   describe('a chip naming a panel flagged Never propose is not drawn and cannot be taken', () => {
-    const proposed = { ...BART, proposedPanelId: 'p-falcon', proposedPanelReason: 'a Falcon question' };
+    const proposed = { ...BART, filingSuggestions: [taskOn('p-falcon', 'sure', 'a Falcon question')] };
     const flagFalcon = (neverPropose: boolean) => {
       held.panels = held.panels.map((panel) => (panel.id === 'p-falcon' ? { ...panel, neverPropose } : panel));
     };
@@ -776,7 +782,7 @@ describe('Panels', () => {
       flagFalcon(flagged);
       await showList({ items: [proposed] });
 
-      expect(screen.queryAllByText(/^→/)).toHaveLength(chips);
+      expect(screen.queryAllByRole('button', { name: /^Task on Falcon/ })).toHaveLength(chips);
     });
 
     it('files nothing when the row is alt-double-clicked', async () => {
@@ -3812,7 +3818,7 @@ describe('Panels', () => {
   const landing = () => {
     held.mutate = vi.fn();
   };
-  const proposed = { ...BART, proposedPanelId: 'p-falcon', proposedPanelReason: 'a Falcon question' };
+  const proposed = { ...BART, filingSuggestions: [taskOn('p-falcon', 'sure', 'a Falcon question')] };
 
   describe('a move of one item onto a panel offers Show and Also show on…, and nothing else does', () => {
     it.each([
@@ -3960,9 +3966,7 @@ describe('Triage', () => {
   let made = 0;
   const proposedFor = (title: string, panelId: string | null, fit: 'clear' | 'closest' = 'clear'): Item => ({
     ...anItem(`22222222-2222-7222-8222-${String(made++).padStart(12, '0')}`, title),
-    proposedPanelId: panelId,
-    proposedPanelReason: 'a reason',
-    proposedPanelFit: panelId ? fit : null,
+    filingSuggestions: panelId ? [taskOn(panelId, fit === 'clear' ? 'sure' : 'maybe')] : null,
   });
   const showInbox = (items: Item[]) => showList({ items, groupByProposal: true });
   // The group headings only: the `Other` heading has no name to select by.
@@ -3988,9 +3992,9 @@ describe('Triage', () => {
         headers: [],
       },
       {
-        situation: 'a clear and a closest proposal for one Panel share a group that counts the closest',
+        situation: 'a sure and a guess for one Panel share a group',
         items: [proposedFor('Aaa', 'p-falcon'), proposedFor('Bbb', 'p-falcon', 'closest')],
-        headers: ['→ Today ▸ Falcon · 2 (1 closest)'],
+        headers: ['→ Today ▸ Falcon · 2'],
       },
       {
         situation: 'an Item with no proposal joins no group',
@@ -4192,7 +4196,7 @@ describe('Triage', () => {
       const show = await regrouping([a, b, c]);
       expect(otherHeading()).toBeNull();
 
-      show([{ ...a, proposedPanelId: 'p-falcon', proposedPanelReason: 'r', proposedPanelFit: 'clear' }, { ...b, proposedPanelId: 'p-falcon', proposedPanelReason: 'r', proposedPanelFit: 'clear' }, c]);
+      show([{ ...a, filingSuggestions: [taskOn('p-falcon')] }, { ...b, filingSuggestions: [taskOn('p-falcon')] }, c]);
 
       await waitFor(() => expect(otherHeading()).toHaveTextContent('Other · 1'));
     });
@@ -4213,7 +4217,7 @@ describe('Triage', () => {
       const show = await regrouping([a, b, c, d]);
       expect(otherHeading()).toHaveTextContent('Other · 2');
 
-      show([a, b, { ...c, proposedPanelId: 'p-falcon', proposedPanelReason: 'r', proposedPanelFit: 'clear' }, d]);
+      show([a, b, { ...c, filingSuggestions: [taskOn('p-falcon')] }, d]);
 
       await waitFor(() => expect(otherHeading()).toHaveTextContent('Other · 1'));
     });
@@ -4307,15 +4311,15 @@ describe('Triage', () => {
     });
   });
 
-  describe('inside a group the chip of a row reads File, and outside it names the Dashboard and Panel', () => {
-    it('reads File, filled when clear and dashed when closest, and opens File… for that row', async () => {
+  describe('inside a group the chip of a row reads File, and outside it names what it does and to what', () => {
+    it('reads File, coloured by how sure it is, and opens File… for that row', async () => {
       const user = await showInbox([proposedFor('Fal1', 'p-falcon'), proposedFor('Fal2', 'p-falcon', 'closest')]);
 
-      const [first, second] = screen.getAllByRole('button', { name: /^Today ▸ Falcon/ });
+      const [first, second] = screen.getAllByRole('button', { name: /^Task on Falcon/ });
       expect(first).toHaveTextContent(/^File$/);
       expect(second).toHaveTextContent(/^File$/);
-      expect(first!.className).toContain('bg-accent-tint');
-      expect(second!.className).toContain('outline-dashed');
+      expect(first!.className).toContain('text-cat-green');
+      expect(second!.className).toContain('text-cat-grey');
 
       await user.click(first!);
 
@@ -4326,7 +4330,152 @@ describe('Triage', () => {
     it('keeps the full chip on a row after the groups', async () => {
       await showInbox([proposedFor('Fal1', 'p-falcon'), proposedFor('Fal2', 'p-falcon'), proposedFor('Ann1', 'p-anna')]);
 
-      expect(screen.getByRole('button', { name: /^Today ▸ Anna/ })).toHaveTextContent('→ Today ▸ Anna');
+      expect(screen.getByRole('button', { name: /^Task on Anna/ })).toHaveTextContent('Task on Anna');
+    });
+  });
+
+  /**
+   * "Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel" (issue 2040): the chip, the
+   * groups and the quick ways read the top of a note's list, whichever of the three ways it names.
+   */
+  describe('the chip, groups, Enter and File all act on the top suggestion of any kind', () => {
+    const COMPANY = anItem('33333333-3333-7333-8333-000000000001', 'Company X proposal');
+    const OTHER = anItem('33333333-3333-7333-8333-000000000002', 'Plan the offsite');
+    const note = (title: string, ...list: FilingSuggestion[]): Item => ({
+      ...anItem(`44444444-4444-7444-8444-${String(made++).padStart(12, '0')}`, title),
+      filingSuggestions: list,
+    });
+    const showNotes = (notes: Item[], targets: Item[] = [COMPANY, OTHER]) => {
+      held.items = [...notes, ...targets];
+      sendThatFiles();
+      return showInbox(notes);
+    };
+    const sent = (name: string) =>
+      held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> }).filter((one) => one.name === name);
+
+    describe('the chip names it, coloured by how sure it is', () => {
+      it.each([
+        { situation: 'a sub-task', list: [subTaskOf(COMPANY.id, 'sure')], words: 'Sub-task of Company X proposal', colour: 'text-cat-green' },
+        { situation: 'extra info', list: [extraInfoFor(COMPANY.id, 'likely')], words: 'Extra info for Company X proposal', colour: 'text-cat-amber' },
+        { situation: 'a Panel', list: [taskOn('p-falcon', 'maybe')], words: 'Task on Falcon', colour: 'text-cat-grey' },
+      ])('$situation', async ({ list, words, colour }) => {
+        await showNotes([note('Aaa', ...list)]);
+
+        const chip = screen.getByRole('button', { name: new RegExp(`^${words}`) });
+        expect(chip).toHaveTextContent(words);
+        expect(chip.className).toContain(colour);
+      });
+
+      it('reads the next one where the top one’s Item has finished since', async () => {
+        const finished = { ...COMPANY, completedAt: '2026-09-01T10:00:00.000Z' };
+        await showNotes([note('Aaa', subTaskOf(COMPANY.id, 'sure'), taskOn('p-falcon', 'likely'))], [finished, OTHER]);
+
+        expect(screen.queryByRole('button', { name: /^Sub-task of/ })).toBeNull();
+        expect(screen.getByRole('button', { name: /^Task on Falcon/ })).toBeVisible();
+      });
+
+      it('draws no chip for an empty list', async () => {
+        await showNotes([note('Aaa')]);
+
+        expect(screen.queryByRole('button', { name: /^(Task on|Sub-task of|Extra info for)/ })).toBeNull();
+      });
+    });
+
+    describe('rows group under what their top suggestion names', () => {
+      it('puts two rows whose top is the same Item as extra info in one group, the header naming the Item and the count', async () => {
+        await showNotes([note('Aaa', extraInfoFor(COMPANY.id)), note('Bbb', extraInfoFor(COMPANY.id))]);
+
+        expect(headers()).toEqual(['Extra info for Company X proposal · 2']);
+      });
+
+      it('leaves one row alone with its target under no group at all', async () => {
+        await showNotes([note('Aaa', extraInfoFor(COMPANY.id)), note('Bbb', subTaskOf(OTHER.id))]);
+
+        expect(headers()).toEqual([]);
+        expect(otherHeading()).toBeNull();
+      });
+
+      it('makes two groups of the same Item as a sub-task and as extra info', async () => {
+        await showNotes([
+          note('Aaa', subTaskOf(COMPANY.id)),
+          note('Bbb', extraInfoFor(COMPANY.id)),
+          note('Ccc', subTaskOf(COMPANY.id)),
+          note('Ddd', extraInfoFor(COMPANY.id)),
+          note('Eee', taskOn('p-falcon')),
+        ]);
+
+        expect(headers()).toEqual(['Sub-task of Company X proposal · 2', 'Extra info for Company X proposal · 2']);
+        expect(otherHeading()).toHaveTextContent('Other · 1');
+      });
+
+      it('draws the Panels’ groups first, then the Items’', async () => {
+        await showNotes([
+          note('Aaa', extraInfoFor(COMPANY.id)),
+          note('Bbb', extraInfoFor(COMPANY.id)),
+          note('Ccc', taskOn('p-falcon')),
+          note('Ddd', taskOn('p-falcon')),
+        ]);
+
+        expect(headers()).toEqual(['→ Today ▸ Falcon · 2', 'Extra info for Company X proposal · 2']);
+      });
+    });
+
+    describe('the fast ways take the top suggestion at once', () => {
+      it('puts a row inside its Item on an Alt-double-click, as Enter does, with Undo', async () => {
+        const notes = [note('Aaa', subTaskOf(COMPANY.id))];
+        await showNotes(notes);
+
+        fireEvent.doubleClick(screen.getByRole('listitem'), { altKey: true });
+
+        await waitFor(() => expect(sent('put_inside')).toHaveLength(1));
+        expect(sent('put_inside')[0]!.payload).toMatchObject({ parentId: COMPANY.id, childIds: [notes[0]!.id] });
+        expect(await screen.findByRole('status')).toHaveTextContent('added to Company X proposal');
+        expect(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })).toBeVisible();
+      });
+
+      it('moves a row to its Panel and gives it the category the suggestion named', async () => {
+        const notes = [note('Aaa', taskOn('p-falcon', 'sure', 'a reason', 'Birds'))];
+        await showNotes(notes);
+
+        fireEvent.doubleClick(screen.getByRole('listitem'), { altKey: true });
+
+        await waitFor(() => expect(sent('set_item_category')).toHaveLength(1));
+        expect(sent('set_item_category')[0]!.payload).toMatchObject({ itemId: notes[0]!.id, category: 'Birds' });
+        expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon' }) }));
+      });
+
+      it('files File all on an Extra info group of three as one merge into the Item, titled as it, with one Undo', async () => {
+        const notes = [note('Aaa', extraInfoFor(COMPANY.id)), note('Bbb', extraInfoFor(COMPANY.id, 'likely')), note('Ccc', extraInfoFor(COMPANY.id, 'maybe'))];
+        const user = await showNotes(notes);
+
+        await user.click(screen.getByRole('button', { name: 'File all' }));
+
+        await waitFor(() => expect(sent('merge_items')).toHaveLength(1));
+        expect(sent('merge_items')[0]!.payload).toMatchObject({
+          originalIds: [COMPANY.id, ...notes.map((one) => one.id)],
+          into: COMPANY.id,
+          title: 'Company X proposal',
+        });
+        const status = await screen.findByRole('status');
+        expect(status).toHaveTextContent('3 notes merged into “Company X proposal”');
+        await user.click(within(status).getByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(sent('unmerge_items')).toHaveLength(1));
+        expect(sent('unmerge_items')[0]!.payload).toMatchObject({ originalIds: [COMPANY.id, ...notes.map((one) => one.id)] });
+      });
+
+      it('files File all on a Sub-task group as all put inside, with one Undo', async () => {
+        const notes = [note('Aaa', subTaskOf(COMPANY.id)), note('Bbb', subTaskOf(COMPANY.id)), note('Ccc', subTaskOf(COMPANY.id))];
+        const user = await showNotes(notes);
+
+        await user.click(screen.getByRole('button', { name: 'File all' }));
+
+        await waitFor(() => expect(sent('put_inside').length).toBeGreaterThan(0));
+        expect(sent('put_inside').flatMap((one) => one.payload.childIds as string[]).sort()).toEqual(notes.map((one) => one.id).sort());
+        expect(sent('put_inside').every((one) => one.payload.parentId === COMPANY.id)).toBe(true);
+        expect(await screen.findByRole('status')).toHaveTextContent('3 Items added to Company X proposal');
+        expect(within(screen.getByRole('status')).getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+      });
+
     });
   });
 });

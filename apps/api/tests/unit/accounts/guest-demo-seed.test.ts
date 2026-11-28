@@ -83,8 +83,8 @@ function itemsWritten(statements: readonly Statement[]): WrittenItem[] {
         title: String(p[9]),
         dueDate: p[13],
         startedAt: p[14],
-        claudeProposals: p[20] === null ? null : JSON.parse(String(p[20])),
-        createdAt: String(p[21]),
+        claudeProposals: p[18] === null ? null : JSON.parse(String(p[18])),
+        createdAt: String(p[19]),
       };
     });
 }

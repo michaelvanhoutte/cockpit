@@ -1644,7 +1644,7 @@ test.describe('Panels', () => {
       const [panel, row] = isMobile
         ? ['Admin & money', 'Look into a cheaper energy tariff']
         : ['Errands', "Mum's birthday on the 24th - present?"];
-      const suggestion = `→ Day to day ▸ ${panel}`;
+      const suggestion = `Task on ${panel}`;
       await page.goto('/signin');
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
@@ -1671,6 +1671,7 @@ test.describe('Panels', () => {
       const stillThere = inbox(page).getByRole('listitem').filter({ hasText: row });
       await expect(stillThere).toBeVisible();
       await expect(stillThere).not.toContainText(suggestion);
+      await expect(stillThere).not.toContainText(`Task on ${renamed}`);
 
       // The guest's items arrive proposed for Claude as well ("Propose what to
       // do with each item before you look", issue 1161), so the same account

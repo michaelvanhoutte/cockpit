@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +14,15 @@ import { UndoWhatJustHappened } from '../../../src/undo';
 import { DockedItemContext, type DockedItem } from '../../../src/itemForm';
 import { useCommand, useSendCommand } from '../../../src/api/queries';
 import { aClipboard } from '../support/clipboard';
+
+/** The chip's usual proposal: a task on a Panel, sure of it. */
+const ON_A_PANEL = {
+  kind: 'panel' as const,
+  target: 'Compliance questions',
+  place: 'Day to day ▸ Compliance questions',
+  reason: 'a compliance question',
+  sureness: 'sure' as const,
+};
 
 /** A read of the Workspace, which the row never makes: what it draws is what the tab already holds. */
 const readTheWorkspace = vi.hoisted(() => vi.fn(() => new Promise<never>(() => {})));
@@ -124,7 +134,7 @@ function aRow({
     onPick: (withShift: boolean) => void;
     onEndSelection: () => void;
   };
-  routingProposal?: { dashboardName: string; panelName: string; reason: string };
+  routingProposal?: NonNullable<ComponentProps<typeof ItemRow>['routingProposal']>;
   onAcceptRouting?: () => void;
   mayBeADuplicate?: boolean;
   onSettleNotADuplicate?: () => void;
@@ -548,7 +558,7 @@ describe('Triage', () => {
       const taken = vi.fn();
       aRow({
         onMoveTo: opened,
-        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        routingProposal: ON_A_PANEL,
         onAcceptRouting: taken,
         extra: { asksToFile: true },
       });
@@ -564,7 +574,7 @@ describe('Triage', () => {
       const taken = vi.fn();
       aRow({
         onMoveTo: vi.fn(),
-        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        routingProposal: ON_A_PANEL,
         onAcceptRouting: taken,
       });
 
@@ -1001,17 +1011,28 @@ describe('Item editing', () => {
       expect(screen.queryByText(/^→/) !== null).toBe(false);
     });
 
-    it('names the dashboard and the panel, and holds both then the reason on hover and as its name', () => {
+    it('names what it does and to what, and holds where, why and how sure on hover and as its name', () => {
+      aRow({ routingProposal: ON_A_PANEL, onAcceptRouting: () => {} });
+
+      const hover = 'Task on Compliance questions (Day to day ▸ Compliance questions) - a compliance question (Claude is sure)';
+      const chip = screen.getByRole('button', { name: hover });
+      expect(chip).toHaveTextContent('Task on Compliance questions');
+      expect(chip).toHaveAttribute('title', hover);
+    });
+
+    it.each([
+      { kind: 'parent' as const, words: 'Sub-task of Company X proposal' },
+      { kind: 'merge' as const, words: 'Extra info for Company X proposal' },
+    ])('says $words for an Item, with the kind whole and the name cut', ({ kind, words }) => {
       aRow({
-        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        routingProposal: { kind, target: 'Company X proposal', place: '', reason: 'about their proposal', sureness: 'likely' },
         onAcceptRouting: () => {},
       });
 
-      const chip = screen.getByRole('button', {
-        name: 'Day to day ▸ Compliance questions - a compliance question',
-      });
-      expect(chip).toHaveTextContent('→ Day to day ▸ Compliance questions');
-      expect(chip).toHaveAttribute('title', 'Day to day ▸ Compliance questions - a compliance question');
+      const chip = screen.getByRole('button', { name: new RegExp(`^${words}`) });
+      expect(chip).toHaveTextContent(words);
+      expect(chip.querySelector('.shrink-0')?.textContent).toBe(`${words.slice(0, words.indexOf('Company')).trimEnd()}\u00a0`);
+      expect(chip.querySelector('.truncate')?.textContent).toBe('Company X proposal');
     });
 
     it('takes the proposal with one click, and lets nothing else on the row hear it', async () => {
@@ -1019,12 +1040,12 @@ describe('Item editing', () => {
       const onAcceptRouting = vi.fn();
       const onOpen = vi.fn();
       aRow({
-        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        routingProposal: ON_A_PANEL,
         onAcceptRouting,
         onOpen,
       });
 
-      await user.click(screen.getByRole('button', { name: /^Day to day ▸ Compliance questions/ }));
+      await user.click(screen.getByRole('button', { name: /^Task on Compliance questions/ }));
 
       expect(onAcceptRouting).toHaveBeenCalledOnce();
       expect(onOpen).not.toHaveBeenCalled();
@@ -1032,40 +1053,39 @@ describe('Item editing', () => {
   });
 
   /**
-   * "Propose the closest Panel at capture, and draw a less certain one dashed"
-   * (issue 1107). Dashed and fainter is a look jsdom cannot see, so it is held
-   * by the chip's classes; the words and the click are what a person gets.
+   * "Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel" (issue 2040). The colour is a
+   * look jsdom cannot see, so it is held by the chip's classes; the words and the click are what a person gets.
    */
-  describe('a closest-match proposal is drawn dashed and fainter, says so on hover, and is taken like any other', () => {
-    const place = { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' };
-
+  describe('the chip is coloured by how sure Claude is, says so on hover, and is taken like any other', () => {
     it.each([
-      {
-        situation: 'a closest match',
-        fit: 'closest' as const,
-        hover: 'Day to day ▸ Compliance questions - Closest match: a compliance question',
-        dashed: true,
-      },
-      { situation: 'a clear one', fit: 'clear' as const, hover: 'Day to day ▸ Compliance questions - a compliance question', dashed: false },
-      { situation: 'one that says nothing', fit: undefined, hover: 'Day to day ▸ Compliance questions - a compliance question', dashed: false },
-    ])('$situation', async ({ fit, hover, dashed }) => {
+      { sureness: 'sure' as const, said: 'sure', colour: 'text-cat-green' },
+      { sureness: 'likely' as const, said: 'fairly sure', colour: 'text-cat-amber' },
+      { sureness: 'maybe' as const, said: 'guessing', colour: 'text-cat-grey' },
+    ])('$sureness is $colour', async ({ sureness, said, colour }) => {
       const user = userEvent.setup();
       const onAcceptRouting = vi.fn();
-      aRow({ routingProposal: { ...place, ...(fit ? { fit } : {}) }, onAcceptRouting });
+      aRow({ routingProposal: { ...ON_A_PANEL, sureness }, onAcceptRouting });
 
-      const chip = screen.getByRole('button', { name: hover });
-      expect(chip).toHaveAttribute('title', hover);
-      expect(chip).toHaveTextContent('→ Day to day ▸ Compliance questions');
-      expect(chip.className.includes('outline-dashed')).toBe(dashed);
-      expect(chip.className.includes('bg-accent-tint')).toBe(!dashed);
+      const chip = screen.getByRole('button', { name: /^Task on Compliance questions/ });
+      expect(chip.getAttribute('title')).toContain(`(Claude is ${said})`);
+      expect(chip.className).toContain(colour);
+      expect(chip.className).not.toContain('outline-dashed');
 
       await user.click(chip);
       expect(onAcceptRouting).toHaveBeenCalledOnce();
     });
+
+    it('says only File under a group header, which names what the group is filed on, still coloured', () => {
+      aRow({ routingProposal: { ...ON_A_PANEL, sureness: 'maybe' }, onAcceptRouting: () => {}, extra: { inProposalGroup: true } });
+
+      const chip = screen.getByRole('button', { name: /^Task on Compliance questions/ });
+      expect(chip).toHaveTextContent(/^File$/);
+      expect(chip.className).toContain('text-cat-grey');
+    });
   });
 
   describe('an alt-double-click takes the panel Cockpit proposed, and a plain double-click still opens the row', () => {
-    const proposal = { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' };
+    const proposal = ON_A_PANEL;
 
     it('takes the proposal with alt held, and does not open the form', () => {
       const onAcceptRouting = vi.fn();
@@ -1369,10 +1389,10 @@ describe('Item editing', () => {
     // reads `window.setTimeout`, which fake ones do not reach here.
     it.each([
       { where: 'the row', target: () => screen.getByRole('listitem') },
-      { where: 'a control of its own', target: () => screen.getByRole('button', { name: /^Day to day ▸ Compliance questions/ }) },
+      { where: 'a control of its own', target: () => screen.getByRole('button', { name: /^Task on Compliance questions/ }) },
     ])('opens nothing on a long press by touch on ', async ({ target }) => {
       aRow({
-        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        routingProposal: ON_A_PANEL,
         onAcceptRouting: () => {},
       });
 
@@ -3159,13 +3179,13 @@ describe('Selection', () => {
       const onPick = vi.fn();
       const onOpen = vi.fn();
       aRow({
-        routingProposal: { dashboardName: 'Day to day', panelName: 'Compliance questions', reason: 'a compliance question' },
+        routingProposal: ON_A_PANEL,
         onAcceptRouting,
         onOpen,
         selecting: { picked: false, revealed: true, held: true, onPickAlone: () => {}, onPick, onEndSelection: vi.fn() },
       });
 
-      await user.click(screen.getByRole('button', { name: /^Day to day ▸ Compliance questions/ }));
+      await user.click(screen.getByRole('button', { name: /^Task on Compliance questions/ }));
 
       expect(onAcceptRouting).toHaveBeenCalledOnce();
       expect(onOpen).not.toHaveBeenCalled();

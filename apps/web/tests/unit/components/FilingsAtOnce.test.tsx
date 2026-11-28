@@ -14,6 +14,7 @@ import { ItemForm } from '../../../src/components/ItemForm';
 import { ItemList } from '../../../src/components/ItemList';
 import { resetStanding } from '../../../src/offline';
 import { UndoWhatJustHappened } from '../../../src/undo';
+import { taskOn } from '../support/suggestions';
 
 /**
  * Filing an Item as each surface does it, with the server holding the answer -
@@ -424,7 +425,7 @@ describe('Panels', () => {
     });
 
     it('files an Inbox row where Cockpit proposed when the proposal is accepted', async () => {
-      const user = await show([anItem(BART, TITLES[BART]!, { proposedPanelId: 'p-falcon', proposedPanelReason: 'a Falcon question' })]);
+      const user = await show([anItem(BART, TITLES[BART]!, { filingSuggestions: [taskOn('p-falcon', 'sure', 'a Falcon question')] })]);
 
       // The chip opens File… on an Inbox row; the row itself takes the proposal at once, with Alt held (issue 2039).
       fireEvent.doubleClick(inboxRows().getByText('Reply to Bart').closest('li')!, { altKey: true });

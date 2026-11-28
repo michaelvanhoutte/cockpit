@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { FilingSuggestion } from '@cockpit/shared';
 import { asRead, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { GuestArrivalSource } from './guest-arrival.js';
@@ -30,10 +31,19 @@ import { pastedLinkIn, readsPastedLinks, readThePastedLink, type PastedLinkRead 
 import { readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
 import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
-import type { FilingSuggestion } from '@cockpit/shared';
 import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
 import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
 import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
+
+/**
+ * The Panel an Item's list suggests first, which What Cockpit changed records as the one proposed. Read from the list,
+ * since the proposed Panel columns are no longer written ("Inbox filing suggestions: the row's chip, groups, Enter and
+ * File all only know a Panel", issue 2040).
+ */
+function topPanelSuggested(item: { filingSuggestions?: readonly FilingSuggestion[] | null | undefined }): { panelId: string; reason: string } | null {
+  const top = (item.filingSuggestions ?? []).find((one) => one.kind === 'panel');
+  return top?.kind === 'panel' ? { panelId: top.panelId, reason: top.reason } : null;
+}
 
 /**
  * Three jobs on the account's own classification: reading a captured note and
@@ -465,7 +475,7 @@ export async function enqueueCleanUp(
     descriptionBefore: item.description,
     // A capture's first pass proposes the texts and, in a job of its own after them, where it could be filed (`suggestFilings`).
     looksAt: 'texts-and-panel',
-    panelBeforeId: item.proposedPanelId,
+    panelBeforeId: topPanelSuggested(item)?.panelId ?? null,
     attemptedAt: new Date().toISOString(),
   };
   await recordHistory(() => account.queueRewriteAttempt(attempt));
@@ -851,7 +861,7 @@ export async function cleanUpACapturedNote(
     account.recordRewriteOutcome(attemptId, {
       ...textsOutcome,
       status: written.applied || fieldChanged ? 'rewritten' : 'left-as-is',
-      proposedPanelId: item.proposedPanelId,
+      proposedPanelId: topPanelSuggested(item)?.panelId ?? null,
     }),
   );
   // Which language it answered in, said out loud, because that is the rule
@@ -1236,7 +1246,7 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
           titleBefore: candidate.title,
           descriptionBefore: candidate.description,
           looksAt: 'panel',
-          panelBeforeId: candidate.proposedPanelId,
+          panelBeforeId: topPanelSuggested(candidate)?.panelId ?? null,
           attemptedAt: new Date().toISOString(),
         }),
       );
@@ -1253,11 +1263,12 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
       });
       // The Panel the item carries now where the list landed, and the one it started with where it did not: never one it was refused.
       const carried = await account.item(candidate.id);
-      const panelNow = suggested.landed ? (carried?.proposedPanelId ?? null) : candidate.proposedPanelId;
-      const changed = suggested.landed && panelNow !== candidate.proposedPanelId;
+      const was = topPanelSuggested(candidate)?.panelId ?? null;
+      const panelNow = suggested.landed ? (topPanelSuggested(carried ?? { filingSuggestions: null })?.panelId ?? null) : was;
+      const changed = suggested.landed && panelNow !== was;
       const message = !suggested.landed
         ? suggested.message
-        : panelNow === null && candidate.proposedPanelId !== null
+        : panelNow === null && was !== null
           ? 'withdrew the panel proposed before: nothing fits any more'
           : changed
             ? 'proposed a panel'
@@ -1269,7 +1280,7 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
         account.recordRewriteOutcome(attemptId, {
           status: changed ? 'rewritten' : 'left-as-is',
           proposedPanelId: panelNow,
-          proposedPanelReason: panelNow === null ? null : (carried?.proposedPanelReason ?? null),
+          proposedPanelReason: panelNow === null ? null : (topPanelSuggested(carried ?? { filingSuggestions: null })?.reason ?? null),
           message,
         }),
       );
@@ -1369,7 +1380,7 @@ export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<
         titleBefore: item.title,
         descriptionBefore: item.description,
         looksAt: 'panel',
-        panelBeforeId: item.proposedPanelId,
+        panelBeforeId: topPanelSuggested(item)?.panelId ?? null,
         attemptedAt: new Date().toISOString(),
       }),
     );
@@ -1383,15 +1394,16 @@ export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<
       { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
     );
     const carried = suggested.landed ? await account.item(item.id) : null;
-    const changed = carried !== null && carried.proposedPanelId !== item.proposedPanelId;
+    const before = topPanelSuggested(item)?.panelId ?? null;
+    const changed = carried !== null && (topPanelSuggested(carried)?.panelId ?? null) !== before;
     // The clean-up's own row keeps what it settled and gains the Panel only where one landed.
     if (ownRow || carried !== null) {
       await recordHistory(() =>
         account.recordRewriteOutcome(attemptId, {
           status: changed ? 'rewritten' : 'left-as-is',
           ...(ownRow ? { message: suggested.message } : { onlyThePanel: true, message: null }),
-          proposedPanelId: carried ? carried.proposedPanelId : item.proposedPanelId,
-          proposedPanelReason: carried ? carried.proposedPanelReason : null,
+          proposedPanelId: carried ? (topPanelSuggested(carried)?.panelId ?? null) : before,
+          proposedPanelReason: carried ? (topPanelSuggested(carried)?.reason ?? null) : null,
         }),
       );
     }

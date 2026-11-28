@@ -121,9 +121,10 @@ function anItem(title: string, proposedPanelId: string | null = null): Item {
     textsSettledAt: null,
     textsProposedAt: null,
     readings: null,
-    proposedPanelId,
-    proposedPanelReason: proposedPanelId ? 'It reads like Falcon work' : null,
+    proposedPanelId: null,
+    proposedPanelReason: null,
     proposedPanelFit: null,
+    filingSuggestions: proposedPanelId ? [{ kind: 'panel', panelId: proposedPanelId, category: null, reason: 'It reads like Falcon work', sureness: 'sure' }] : null,
     claudeProposals: null,
     seriesId: null,
     waitingSince: null,
@@ -233,7 +234,7 @@ describe('Triage', () => {
 
       await user.keyboard('{Enter}');
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('No Panel was proposed');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was suggested');
       expect(sent()).toHaveLength(0);
       expect(rowOfTitle('First')).toHaveFocus();
     });
@@ -468,8 +469,8 @@ describe('Selection', () => {
       });
 
       await waitFor(() => expect(moves()).toHaveLength(2));
-      expect(screen.queryByText('No Panel was proposed. M files it.')).toBeNull();
-      expect(await screen.findByRole('status')).toHaveTextContent('2 items moved to their proposed Panels, 1 had no proposal');
+      expect(screen.queryByText('Nothing was suggested. M files it.')).toBeNull();
+      expect(await screen.findByRole('status')).toHaveTextContent('2 items moved to their proposed Panels, 1 had no suggestion');
     });
 
     it('sends one filing per Item, each to its own proposal', async () => {
@@ -488,6 +489,49 @@ describe('Selection', () => {
       expect(await screen.findByRole('status')).toHaveTextContent('3 items moved');
     });
 
+    it('sends nothing more where Enter is pressed again while a merge is still being filed', async () => {
+      const offsite = anItem('Offsite');
+      const user = await showInbox([
+        { ...anItem('A'), filingSuggestions: [{ kind: 'merge', itemId: offsite.id, reason: 'a detail', sureness: 'sure' }] },
+        { ...anItem('B'), filingSuggestions: [{ kind: 'merge', itemId: offsite.id, reason: 'a detail', sureness: 'sure' }] },
+        offsite,
+      ]);
+      await select(user, 'A', 2);
+
+      // In the same turn, so the second and third arrive while the first is still being fetched and filed.
+      for (let press = 0; press < 3; press++) fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter' });
+
+      await waitFor(() => expect(sent().filter((one) => one.name === 'merge_items')).toHaveLength(1));
+      expect(sent().filter((one) => one.name === 'merge_items')).toHaveLength(1);
+    });
+
+    it('files a selection that mixes the three ways each its own way, with one Undo for all', async () => {
+      const company = anItem('Company');
+      const offsite = anItem('Offsite');
+      const user = await showInbox([
+        { ...anItem('A'), filingSuggestions: [{ kind: 'parent', itemId: company.id, reason: 'a step', sureness: 'sure' }] },
+        { ...anItem('B'), filingSuggestions: [{ kind: 'merge', itemId: offsite.id, reason: 'a detail', sureness: 'likely' }] },
+        anItem('C', FALCON.id),
+        anItem('D'),
+        company,
+        offsite,
+      ]);
+      await select(user, 'A', 4);
+
+      await user.keyboard('{Enter}');
+
+      await waitFor(() => expect(sent().map((one) => one.name).sort()).toEqual(['merge_items', 'move_item_to_panel', 'put_inside']));
+      const status = await screen.findByRole('status');
+      await waitFor(() => expect(status).toHaveTextContent('3 notes filed, 1 had no suggestion'));
+      expect(within(status).getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+
+      await user.click(within(status).getByRole('button', { name: 'Undo' }));
+
+      // The Panel's move is in the one Undo too, not only the two filings that offered at the press.
+      await waitFor(() => expect(sent().map((one) => one.name)).toEqual(expect.arrayContaining(['unmerge_items', 'remove_child'])));
+      expect(sent().filter((one) => one.name === 'move_item_to_panel')).toHaveLength(2);
+    });
+
     it('leaves an Item with no proposal where it is, and the bar says how many had none', async () => {
       const user = await showInbox([anItem('A', FALCON.id), anItem('B'), anItem('C', HARBOR.id)]);
       await select(user, 'A', 3);
@@ -496,7 +540,7 @@ describe('Selection', () => {
 
       await waitFor(() => expect(moves()).toHaveLength(2));
       expect(screen.getByText('B')).toBeInTheDocument();
-      expect(await screen.findByRole('status')).toHaveTextContent('2 items moved to their proposed Panels, 1 had no proposal');
+      expect(await screen.findByRole('status')).toHaveTextContent('2 items moved to their proposed Panels, 1 had no suggestion');
       expect(selectedCount()).toBeNull();
       expect(rowOfTitle('B')).toHaveClass('row-picked');
     });
@@ -507,7 +551,7 @@ describe('Selection', () => {
 
       await user.keyboard('{Enter}');
 
-      expect(await screen.findByRole('status')).toHaveTextContent('“A” moved to Falcon, 2 had no proposal');
+      expect(await screen.findByRole('status')).toHaveTextContent('“A” moved to Falcon, 2 had no suggestion');
     });
 
     it('moves nothing and names the refusal when the only filing is refused', async () => {
@@ -521,7 +565,7 @@ describe('Selection', () => {
 
       const bar = await screen.findByRole('status');
       await waitFor(() =>
-        expect(bar).toHaveTextContent('1 had no proposal, “A” was refused: That Panel no longer exists.'),
+        expect(bar).toHaveTextContent('1 had no suggestion, “A” was refused: That Panel no longer exists.'),
       );
       expect(within(bar).queryByRole('button', { name: 'Undo' })).toBeNull();
     });
@@ -532,7 +576,7 @@ describe('Selection', () => {
 
       await user.keyboard('{Enter}');
 
-      expect(await screen.findByRole('status')).toHaveTextContent('Neither of the 2 selected had a proposed Panel');
+      expect(await screen.findByRole('status')).toHaveTextContent('Neither of the 2 selected had a suggestion');
       expect(sent()).toHaveLength(0);
       expect(selectedCount()).toBe('2 selected');
     });
@@ -634,7 +678,7 @@ describe('Triage', () => {
 
       await shiftEnter(user);
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('No Panel was proposed');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was suggested');
       expect(sent()).toHaveLength(0);
       expect(rowOfTitle('Plain')).toHaveFocus();
     });
