@@ -358,6 +358,16 @@ describe('Accounts', () => {
       expect(held.length).toBeLessThanOrEqual(14);
     });
 
+    it('lays Personal’s Day to day out two Panels to a row', () => {
+      const personal = GUEST_DEMO.find((workspace) => workspace.name === 'Personal')!;
+      const dayToDay = personal.dashboards.find((dashboard) => dashboard.name === 'Day to day')!;
+
+      expect(dayToDay.rows.map((row) => row.panels.map((panel) => panel.name))).toEqual([
+        ['Due this week', 'Errands'],
+        ['Admin & money', 'Volleyball committee'],
+      ]);
+    });
+
     it('files every Item of the landing’s storyline or priorities board on one of its workstream Panels', () => {
       const landing = GUEST_DEMO[0]!.dashboards[0]!;
       const [storyline, priorities, ...workstreams] = landing.rows;

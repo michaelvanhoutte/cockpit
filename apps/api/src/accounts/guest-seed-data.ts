@@ -627,6 +627,10 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
                   { title: 'Ask the dentist about a night guard', note: true },
                 ],
               },
+            ],
+          },
+          {
+            panels: [
               {
                 name: 'Admin & money',
                 items: [
