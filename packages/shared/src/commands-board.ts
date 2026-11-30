@@ -248,7 +248,8 @@ const sideKeptSchema = z.object({ side: lineEndSideSchema, x: boardCoordinateSch
 /**
  * hold_ends: sent behind a drag: each free line of one whiteboard Panel with an
  * end held to what the drag moved keeps the side that end showed facing the other
- * end, and its point there. A line removed meanwhile, or an end no longer held, is
+ * end (or its own, for a line between two dots of one card, box or Item), and its
+ * point there. A line removed meanwhile, or an end no longer held, is
  * left as it is; a line not on that Panel refuses the whole change. At most
  * `HELD_LINES_AT_ONCE` lines; a drag holding more sends several.
  */

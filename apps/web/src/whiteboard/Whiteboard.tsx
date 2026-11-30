@@ -697,7 +697,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const scope = dashboardScope(dashboardId);
   const { picked } = useSelection(scope);
   // Escape also lets lines go; it is claimed for them only when nothing else selected is left for the next Escape to reach.
-  const somethingElseToLeave = full || tool !== 'select' || drawing !== null || linkMenu !== null || lineMenu !== null;
+  // A selected free line's end being dragged by its grip ("Whiteboard lines: a free line drawn to a card's dot is left behind when the card moves…", issue 2066).
+  const [regrip, setRegrip] = useState<{ lineId: string; end: LineEnd; fixed: Point; at: Point } | null>(null);
+  const somethingElseToLeave = full || tool !== 'select' || drawing !== null || regrip !== null || linkMenu !== null || lineMenu !== null;
   escapeLeavesOthers.current = somethingElseToLeave;
   escapable.current = somethingElseToLeave || (linesCount(linesNow) > 0 && picked.size === 0 && !nodes.some((node) => node.selected));
   // Cards selected here pick their Items for the whole Dashboard, so their rows in the column are picked and the pick
@@ -1185,7 +1187,6 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   };
 
   // ---- A selected free line's ends are grips: dragging one moves that end, snapping to a dot in reach (issue 2066) ----
-  const [regrip, setRegrip] = useState<{ lineId: string; end: LineEnd; fixed: Point; at: Point } | null>(null);
   /** Where a grip being dragged would land: on the dot in reach, exactly, or under the pointer. */
   const gripLanding = (clientX: number, clientY: number): { at: Point; dot: PageDot | null } => {
     const dot = nearestDot(dotsOnBoard(), { x: clientX, y: clientY });

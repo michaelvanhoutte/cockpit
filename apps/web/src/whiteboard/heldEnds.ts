@@ -101,7 +101,8 @@ export interface EndsKept {
 /**
  * Once a drag is let go, each free line with an end held to what it moved (`moved`
  * says whether a card or box moved, itself or inside a box that did) keeps the
- * sides its held ends showed while it moved, facing the other end, and the points
+ * sides its held ends showed while it moved, facing the other end (or their own,
+ * for a line between two dots of one card, box or Item), and the points
  * there: those of its held ends whose side or point changed. A line whose ends
  * changed in neither is not named.
  */
