@@ -499,6 +499,8 @@ describe('Item editing', () => {
     /** Opens a row's menu and its *Wait for reply…*, and accepts the days it starts on with Enter. */
     async function waitThreeDays(user: ReturnType<typeof userEvent.setup>, title: string) {
       await user.click(within(rowOf(title)).getByLabelText('Item actions'));
+      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
+      await user.keyboard('{ArrowRight}');
       await user.click(await screen.findByRole('menuitem', { name: 'Wait for reply…' }));
       expect(await screen.findByLabelText('Days to wait')).toHaveValue(3);
       await user.keyboard('{Enter}');

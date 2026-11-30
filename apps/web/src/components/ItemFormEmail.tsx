@@ -1,14 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { conversationOf, itemLabel, workspaceIsDecided, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
-import { EMAIL_IN_A_NEW_CHILD, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { conversationOf, itemLabel, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
+import { emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
 import { useUndo } from '../undo';
 import { EmailButton } from './EmailButton';
 
 /**
- * *Email…* or *Reply…*, and *Email in a new child…* after it, on the Item's form, among the fields' own buttons
+ * *Write…* or *Reply…* on the Item's form, among the fields' own buttons
  * ("Item form: Split… and Email… take a row each under the description, squeezing it — move them onto the fields line beside Wait for reply… and + Attach", issue
- * 1935): **Reply…** where the Item follows a conversation, **Email…** where it
+ * 1935): **Reply…** where the Item follows a conversation, **Write…** where it
  * follows none ("Email… makes a Gmail draft the Item then follows", issue
  * 1708). Fetched with the form, apart from the initial bundle; nothing where the
  * Item is finished or no mailbox of the Workspace can make a draft.
@@ -53,18 +53,6 @@ export default function ItemFormEmail({
           void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item!), followed: held, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
         }}
       />
-      {/* Beside it, with the same mailboxes (issue 1925): a new conversation in a child, whatever the Item follows; only an Item of a Workspace can have a child made in it. */}
-      {workspaceIsDecided(item!) && (
-        <EmailButton
-          entry={{ ...entry, label: EMAIL_IN_A_NEW_CHILD }}
-          className={className}
-          disabled={disabled}
-          sourceNames={sourceNames}
-          onEmail={(mailbox) => {
-            void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item!), inNewChild: true, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
-          }}
-        />
-      )}
     </>
   );
 }

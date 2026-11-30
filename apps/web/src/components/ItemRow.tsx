@@ -37,7 +37,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
 import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
-import { EMAIL_IN_A_NEW_CHILD, draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { replyDaysHeld } from '../replyDays';
 import { momentDayMonthLabel } from '../dateFormat';
@@ -436,10 +436,6 @@ export function ItemRow({
   const emailEntry = emailEntryFor(conversation, mailboxes, lastMailboxIn(workspaceId));
   const emailWith = (mailbox: Mailbox) => {
     void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), followed: conversation, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
-  };
-  /** *Email in a new child…* (issue 1925): the same mailboxes, a new conversation in a child of this Item, whatever it follows. */
-  const emailInANewChildWith = (mailbox: Mailbox) => {
-    void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), inNewChild: true, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
   /** Whether this is a desk-width screen (768px and up): where the Status submenu has room beside the menu, and the row's phone layout's switch (`onAPhone`). Watched, so a window resized under an open menu is answered. */
   const roomBesideTheMenu = useRoomForTheInbox();
@@ -1167,53 +1163,49 @@ export function ItemRow({
       // wait is no status: "Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953). Choosing the state it is already in
       // changes nothing.
       [
-        // Email… or Reply… (issue 1708): one mailbox is used as it is; several
-        // are asked between, the last used first. The draft opens in a tab the
-        // choice itself opens, so no pop-up blocker refuses it.
+        // One Email entry: Write… on an Item that follows nothing, Reply… on one that follows an email (issue 1708). One mailbox is
+        // used as it is; several are asked between, the last used first. The draft opens in a tab the choice itself opens, so no
+        // pop-up blocker refuses it.
         ...(emailEntry
           ? [
-              [`email`, emailEntry.label, emailWith],
-              // A child is made inside an Item of a Workspace: one the Inbox has not placed in any has none to make it in.
-              ...(undecided ? [] : [[`email-in-a-new-child`, EMAIL_IN_A_NEW_CHILD, emailInANewChildWith]]),
-            ].map(([key, label, onEmail]) =>
-              emailEntry.mailboxes.length === 1 ? (
-                <M.Item key={key as string} className={menuItemClass} onSelect={() => (onEmail as (mailbox: Mailbox) => void)(emailEntry.mailboxes[0]!)}>
-                  {label as string}
-                </M.Item>
-              ) : (
-                <M.Sub key={key as string}>
-                  <M.SubTrigger className={subTriggerClass}>
-                    <span>{label as string}</span>
-                    <span aria-hidden="true" className="text-xs text-ink-faint">
-                      ▸
-                    </span>
-                  </M.SubTrigger>
-                  <M.Portal>
-                    <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
-                      <div className={fromHeadingClass}>From</div>
-                      {emailEntry.mailboxes.map((mailbox) => (
-                        <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => (onEmail as (mailbox: Mailbox) => void)(mailbox)}>
-                          <MailboxChoice mailbox={mailbox} names={sourceNames} />
-                        </M.Item>
-                      ))}
-                    </M.SubContent>
-                  </M.Portal>
-                </M.Sub>
-              ),
-            )
-          : []),
-        <M.Item key="wait" className={menuItemClass} onSelect={askToWait}>
-          {waiting ? 'Wait again…' : 'Wait for reply…'}
-        </M.Item>,
-        // Beside Status, never in it ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
-        ...(waiting
-          ? [
-              <M.Item key="stop-waiting" className={menuItemClass} onSelect={stopWaiting}>
-                Stop waiting
-              </M.Item>,
+              <M.Sub key="email">
+                <M.SubTrigger className={subTriggerClass}>
+                  <span>Email</span>
+                  <span aria-hidden="true" className="text-xs text-ink-faint">
+                    ▸
+                  </span>
+                </M.SubTrigger>
+                <M.Portal>
+                  <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX} style={{ width: SUBMENU_WIDTH_PX }} className={mailboxMenuClass}>
+                    {emailEntry.mailboxes.length === 1 ? (
+                      <M.Item className={menuItemClass} onSelect={() => emailWith(emailEntry.mailboxes[0]!)}>
+                        {emailEntry.label}
+                      </M.Item>
+                    ) : (
+                      <M.Sub>
+                        <M.SubTrigger className={subTriggerClass}>
+                          <span>{emailEntry.label}</span>
+                          <span aria-hidden="true" className="text-xs text-ink-faint">
+                            ▸
+                          </span>
+                        </M.SubTrigger>
+                        <M.Portal>
+                          <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX} className={mailboxMenuClass}>
+                            <div className={fromHeadingClass}>From</div>
+                            {emailEntry.mailboxes.map((mailbox) => (
+                              <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => emailWith(mailbox)}>
+                                <MailboxChoice mailbox={mailbox} names={sourceNames} />
+                              </M.Item>
+                            ))}
+                          </M.SubContent>
+                        </M.Portal>
+                      </M.Sub>
+                    )}
+                  </M.SubContent>
+                </M.Portal>
+              </M.Sub>,
             ]
-          : []),
-        <M.Sub key="status">
+          : []),        <M.Sub key="status">
           <M.SubTrigger className={subTriggerClass}>
             <span>Status</span>{' '}
             <span className="text-xs text-ink-faint">
@@ -1231,6 +1223,16 @@ export function ItemRow({
               className="z-floating max-h-[60vh] overflow-y-auto rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
             >
               {statusEntries(M, keyed)}
+              {/* The wait for a reply, asked for or asked again, then Stop waiting: below the statuses it is no status of (issue 1953). */}
+              <M.Separator className="my-1 h-px bg-shade/10" />
+              <M.Item key="wait" className={menuItemClass} onSelect={askToWait}>
+                {waiting ? 'Wait again…' : 'Wait for reply…'}
+              </M.Item>
+              {waiting && (
+                <M.Item key="stop-waiting" className={menuItemClass} onSelect={stopWaiting}>
+                  Stop waiting
+                </M.Item>
+              )}
             </M.SubContent>
           </M.Portal>
         </M.Sub>,

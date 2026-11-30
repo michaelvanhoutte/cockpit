@@ -275,6 +275,7 @@ test.describe('Triage', () => {
       await expect(inbox(page)).toBeVisible();
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Wait for reply…' }), isMobile);
       await expect(page.getByLabel('Days to wait')).toBeFocused();
       await page.keyboard.press('Enter');
@@ -283,6 +284,7 @@ test.describe('Triage', () => {
       await expect(itemRow(page, thought).getByText('Due in 3d', { exact: true })).toBeVisible();
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Wait again…' }), isMobile);
       await press(page.getByRole('button', { name: '14 days' }), isMobile);
 
@@ -323,6 +325,7 @@ test.describe('Triage', () => {
         await page.reload();
         await expect(inbox(page)).toBeVisible();
         await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
         await press(page.getByRole('menuitem', { name: 'Wait for reply…' }), isMobile);
         await expect(page.getByLabel('Days to wait')).toHaveValue('7');
       } finally {
@@ -368,8 +371,9 @@ test.describe('Triage', () => {
         await page.keyboard.press('Escape');
         // Stopped at once, whether or not the Workspace has been read back yet: the number just chosen is drawn over the tab's copy.
 
-        // The row menu's own Stop waiting, beside Status ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
+        // The row menu's own Stop waiting, under Status ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
         await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
         await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
 
         await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);

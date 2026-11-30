@@ -411,7 +411,7 @@ test.describe("Triage", () => {
     });
   });
 
-  test.describe("Email… opens the draft it made in a new tab, and Reply… with points asks Claude for the draft; the row says the draft is started, or that Claude drafted it", () => {
+  test.describe("Email ▸ Write… opens the draft it made in a new tab, and Reply… with points asks Claude for the draft; the row says the draft is started, or that Claude drafted it", () => {
     test("opens a tab at the mailbox’s draft and reads Gmail · Draft started, In progress; then Reply… asks what Claude should say, opens the draft holding what was written and reads Claude drafted an answer; asked again, the same draft is written again", async ({
       page,
       isMobile,
@@ -434,7 +434,8 @@ test.describe("Triage", () => {
       const row = itemRow(page, purpose);
       await expect(row).toBeVisible();
       await press(row.getByRole("button", { name: "Item actions" }), isMobile);
-      await press(page.getByRole("menuitem", { name: "Email…" }), isMobile);
+      await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
+      await press(page.getByRole("menuitem", { name: "Write…" }), isMobile);
       // Where Claude can write the draft the press first asks what it should say; Write it myself makes the empty draft.
       const [tab] = await Promise.all([
         page.waitForEvent("popup"),
@@ -534,92 +535,8 @@ test.describe("Triage", () => {
     });
   });
 
-  /**
-   * "Email in a new child…: right-click an Item to start a mail in a child of its own, made with the draft and gone if the draft is" (issue 1925).
-   * Only a browser shows the tab opened at the click and the child drawn
-   * unfolded under its Item on a Panel and inside its Board card; what the store
-   * makes and takes away is apps/api/tests/integration/connectors/drafts-on-the-host.test.ts's.
-   */
-  test.describe("Email in a new child… opens the draft it made in a new tab, and draws the child unfolded under its Item", () => {
-    test("right-click on a Panel's row opens a tab at the mailbox's draft and the child reads Gmail · Draft started under it, and the Item's Board card unfolds to it", async ({
-      page,
-      isMobile,
-    }) => {
-      test.skip(isMobile, "a phone has no Connections, only Appearance");
-      await openFirstWorkspace(page, isMobile);
-      const workspace = uniqueTitle("Emailed in a child");
-      await makeWorkspace(page, workspace, isMobile);
-      await switchTo(page, workspace, isMobile);
-      await connectedByStar(page, isMobile);
-      await page
-        .context()
-        .route("https://mail.google.com/**", (route) =>
-          route.fulfill({ body: "the draft" }),
-        );
-
-      // One Item on a list Panel and on a Board, both arranged through the API; the page is read after.
-      const company = uniqueTitle("Acme");
-      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle("Recruiting"), [
-        "Companies",
-        "Pipeline",
-      ]);
-      const [companies, pipeline] = dashboard.panels as [
-        (typeof dashboard.panels)[number],
-        (typeof dashboard.panels)[number],
-      ];
-      await giveToAPanel(page, companies, [company]);
-      await arrange(page, "add_item_to_panel", {
-        itemId: companies.itemIds[0],
-        panelId: pipeline.id,
-        order: [companies.itemIds[0]],
-      });
-      await arrange(page, "set_panel_settings", { panelId: pipeline.id, view: "board" });
-      await page.reload();
-      await openDashboard(page, dashboard.name, isMobile);
-
-      const onThePanel = page
-        .locator("[data-panel-cell]")
-        .filter({ has: page.getByText("Companies", { exact: true }) });
-      const row = onThePanel.getByRole("listitem").filter({ hasText: company }).first();
-      await expect(row).toBeVisible();
-      await row.click({ button: "right" });
-      await press(page.getByRole("menuitem", { name: "Email in a new child…" }), isMobile);
-      const [tab] = await Promise.all([
-        page.waitForEvent("popup"),
-        press(page.getByRole("button", { name: "Write it myself" }), isMobile),
-      ]);
-
-      await expect(tab).toHaveURL(/#drafts\?compose=[B-Zb-z]+$/);
-      // The child sits unfolded under its Item, reading as an Item after Email…; the Item reads as it did.
-      await expect(onThePanel.getByText("Gmail · Draft started")).toBeVisible();
-      await expect(onThePanel.getByRole("button", { name: `Fold ${company}` })).toBeVisible();
-      await expect(onThePanel.getByText("1 of 1 done")).toHaveCount(0);
-      await expect(onThePanel.getByText("0 of 1 done")).toBeVisible();
-      // Its Board card unfolded to the same child, and holds no draft line of its own.
-      const card = page.locator(`[data-card="${companies.itemIds[0]}"]`);
-      await expect(card.getByRole("button", { name: `Fold ${company}` })).toHaveAttribute(
-        "aria-expanded",
-        "true",
-      );
-      await expect(card.getByText("Gmail · Draft started")).toBeVisible();
-      await tab.close();
-
-      await openSettings(page, "Connections", isMobile);
-      await chooseRowAction(page, MAILBOX, "Disconnect", isMobile);
-      await press(
-        page.getByRole("button", { name: `Yes, disconnect ${MAILBOX}` }),
-        isMobile,
-      );
-      await expect(
-        page.getByRole("dialog").getByText(/Nothing connected yet/),
-      ).toBeVisible();
-      await closeSettings(page, isMobile);
-      await deleteWorkspace(page, workspace, isMobile);
-    });
-  });
-
   test.describe("a followed LinkedIn conversation’s row says LinkedIn, and opens LinkedIn", () => {
-    test("reads LinkedIn · Steven wrote, then replied on a later notification, opens linkedin.com, and offers no Email…", async ({
+    test("reads LinkedIn · Steven wrote, then replied on a later notification, opens linkedin.com, and offers no Email ▸", async ({
       page,
       isMobile,
     }) => {
@@ -828,7 +745,7 @@ test.describe("Triage", () => {
     });
   });
 
-  test.describe("Email… with an Outlook connection opens the draft it made in a new tab, and the row follows the draft", () => {
+  test.describe("Email ▸ Write… with an Outlook connection opens the draft it made in a new tab, and the row follows the draft", () => {
     test("opens a tab at the mailbox’s draft and reads Outlook · Draft started, then waiting for a reply once the draft is sent", async ({
       page,
       isMobile,
@@ -867,7 +784,8 @@ test.describe("Triage", () => {
       const row = itemRow(page, purpose);
       await expect(row).toBeVisible();
       await press(row.getByRole("button", { name: "Item actions" }), isMobile);
-      await press(page.getByRole("menuitem", { name: "Email…" }), isMobile);
+      await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
+      await press(page.getByRole("menuitem", { name: "Write…" }), isMobile);
       // Outlook too asks first what Claude should say; Write it myself makes the empty draft.
       const [tab] = await Promise.all([
         page.waitForEvent("popup"),
@@ -947,7 +865,8 @@ test.describe("Triage", () => {
       const row = itemRow(page, purpose);
       await expect(row).toBeVisible();
       await press(row.getByRole("button", { name: "Item actions" }), isMobile);
-      await press(page.getByRole("menuitem", { name: /^Email…/ }), isMobile);
+      await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
+      await press(page.getByRole("menuitem", { name: /^Write…/ }), isMobile);
 
       const heading = page.getByText("From", { exact: true });
       await expect(heading).toBeVisible();
