@@ -11,10 +11,12 @@ import {
 import {
   BOARD_REMOVAL_AT_MOST,
   CARDS_PUT_BACK_AT_ONCE,
+  HELD_LINES_AT_ONCE,
   boardCoordinateSchema,
   boxLabelSchema,
   boxSizeSchema,
   dashboardViewSchema,
+  lineEndSideSchema,
   lineKindNameSchema,
   lineLabelSchema,
   lineStyleSchema,
@@ -197,7 +199,19 @@ export type DeleteLineKindCommand = z.infer<typeof deleteLineKindSchema>;
 export const restoreLineKindSchema = commandEnvelopeSchema.extend({ kindId: z.string().min(1) });
 export type RestoreLineKindCommand = z.infer<typeof restoreLineKindSchema>;
 
-/** draw_line — **Draw line**: a free line between two points of one whiteboard Panel, with an optional label. */
+/**
+ * The dot a free line's end is held to, as a change names it ("Whiteboard lines: a
+ * free line drawn to a card's dot is left behind when the card moves…", issue
+ * 2066): a card or box of the line's board, the Item inside that card's unfolded
+ * card or null, and the side. One naming anything not of that board is refused.
+ */
+export const heldEndCommandSchema = z.object({ on: z.uuid(), inside: z.uuid().nullable(), side: lineEndSideSchema });
+
+/**
+ * draw_line — **Draw line**: a free line between two points of one whiteboard
+ * Panel, with an optional label, and each end held to the dot it was drawn to or
+ * loose. A tab of the release before sends no held ends: both are loose.
+ */
 export const drawLineSchema = commandEnvelopeSchema.extend({
   lineId: z.uuid(),
   panelId: boardPanelId,
@@ -206,8 +220,50 @@ export const drawLineSchema = commandEnvelopeSchema.extend({
   x2: boardCoordinateSchema,
   y2: boardCoordinateSchema,
   label: lineLabelSchema,
+  start: heldEndCommandSchema.nullable().optional(),
+  end: heldEndCommandSchema.nullable().optional(),
 });
 export type DrawLineCommand = z.infer<typeof drawLineSchema>;
+
+/** Which end of a free line: where it was drawn from, or to. */
+const lineEndSchema = z.enum(['start', 'end']);
+
+/**
+ * move_line_end — one end of a selected free line dragged by its grip: its new
+ * point, and the dot it is held to there or none. The line keeps its id and
+ * label; the Undo is the same change with the end's old point and dot.
+ */
+export const moveLineEndSchema = commandEnvelopeSchema.extend({
+  lineId: z.uuid(),
+  end: lineEndSchema,
+  x: boardCoordinateSchema,
+  y: boardCoordinateSchema,
+  held: heldEndCommandSchema.nullable(),
+});
+export type MoveLineEndCommand = z.infer<typeof moveLineEndSchema>;
+
+/** The side one held end shows once its card or box was let go, and where that dot is. */
+const sideKeptSchema = z.object({ side: lineEndSideSchema, x: boardCoordinateSchema, y: boardCoordinateSchema });
+
+/**
+ * hold_ends — sent behind a drag: each free line of one whiteboard Panel with an
+ * end held to what the drag moved keeps the side that end showed facing the other
+ * end, and its point there. A line removed meanwhile, or an end no longer held, is
+ * left as it is; a line not on that Panel refuses the whole change. At most
+ * `HELD_LINES_AT_ONCE` lines; a drag holding more sends several.
+ */
+export const holdEndsSchema = commandEnvelopeSchema.extend({
+  panelId: z.uuid(),
+  lines: z
+    .array(
+      z
+        .object({ lineId: z.uuid(), start: sideKeptSchema.optional(), end: sideKeptSchema.optional() })
+        .refine((line) => line.start !== undefined || line.end !== undefined, { message: 'Name at least one end.', path: ['start'] }),
+    )
+    .min(1)
+    .max(HELD_LINES_AT_ONCE),
+});
+export type HoldEndsCommand = z.infer<typeof holdEndsSchema>;
 
 /** set_line_label — a free line's label typed; empty is none. */
 export const setLineLabelSchema = commandEnvelopeSchema.extend({ lineId: z.uuid(), label: lineLabelSchema });
@@ -315,6 +371,8 @@ export const boardCommandSchemas = {
   delete_line_kind: deleteLineKindSchema,
   restore_line_kind: restoreLineKindSchema,
   draw_line: drawLineSchema,
+  move_line_end: moveLineEndSchema,
+  hold_ends: holdEndsSchema,
   set_line_label: setLineLabelSchema,
   delete_line: deleteLineSchema,
   restore_line: restoreLineSchema,

@@ -2217,6 +2217,9 @@ const routes = app
   .openapi(commandRoute('delete_line_kind'), async (c) => c.json(await change(c, 'delete_line_kind', c.req.valid('json')), 200))
   .openapi(commandRoute('restore_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'restore_line_kind', c.req.valid('json')), 200))
   .openapi(commandRoute('draw_line'), async (c) => c.json(await change(c, 'draw_line', c.req.valid('json')), 200))
+  // A free line's ends held to their dots ("Whiteboard lines: a free line drawn to a card's dot is left behind when the card moves…", issue 2066).
+  .openapi(commandRoute('move_line_end'), async (c) => c.json(await change(c, 'move_line_end', c.req.valid('json')), 200))
+  .openapi(commandRoute('hold_ends'), async (c) => c.json(await change(c, 'hold_ends', c.req.valid('json')), 200))
   .openapi(commandRoute('set_line_label'), async (c) => c.json(await change(c, 'set_line_label', c.req.valid('json')), 200))
   .openapi(commandRoute('delete_line'), async (c) => c.json(await change(c, 'delete_line', c.req.valid('json')), 200))
   .openapi(commandRoute('restore_line'), async (c) => c.json(await change(c, 'restore_line', c.req.valid('json')), 200))

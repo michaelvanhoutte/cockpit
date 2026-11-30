@@ -171,15 +171,41 @@ export const itemLinkSchema = z.object({
 });
 export type ItemLink = z.infer<typeof itemLinkSchema>;
 
+/** How many free lines one *hold ends* names at most: those held to what one drag moved. */
+export const HELD_LINES_AT_ONCE = 100;
+
+/** The sides of a card, box or Item a line's end can be held to, one dot on each. */
+export const LINE_END_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+export type LineEndSide = (typeof LINE_END_SIDES)[number];
+export const lineEndSideSchema = z.enum(LINE_END_SIDES);
+
+/**
+ * The dot a free line's end is held to ("Whiteboard lines: a free line drawn to a
+ * card's dot is left behind when the card moves…", issue 2066): the card or box on
+ * the line's board (`on`), the Item inside that card's unfolded card the dot is
+ * on (`inside`, null for the card's or box's own), and its side. The device
+ * decides which dot the end shows each time it draws; this is the one chosen.
+ */
+export const heldEndSchema = z.object({
+  on: z.string(),
+  inside: z.string().nullable(),
+  side: lineEndSideSchema,
+});
+export type HeldEnd = z.infer<typeof heldEndSchema>;
+
 export const boardLineSchema = z.object({
   id: z.string(),
   /** The whiteboard Panel it is drawn on (issue 1917). */
   panelId: z.string(),
+  /** Where each end was last drawn: where it is drawn when it is loose, or held to something no longer on the board. */
   x1: z.number(),
   y1: z.number(),
   x2: z.number(),
   y2: z.number(),
   label: z.string(),
+  /** The dot each end is held to, null for a loose end; absent in a read kept from before held ends (issue 2066). */
+  start: heldEndSchema.nullable().optional(),
+  end: heldEndSchema.nullable().optional(),
 });
 export type BoardLine = z.infer<typeof boardLineSchema>;
 

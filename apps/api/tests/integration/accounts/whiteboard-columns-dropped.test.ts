@@ -142,14 +142,14 @@ describe('Whiteboard', () => {
       const cardId = nextId();
       await ok('place_card', { cardId, panelId: second, itemId, boxId, x: 5, y: 6 });
       const lineId = nextId();
-      await ok('draw_line', { lineId, panelId: second, x1: 1, y1: 2, x2: 3, y2: 4, label: '' });
+      await ok('draw_line', { lineId, panelId: second, x1: 1, y1: 2, x2: 3, y2: 4, label: '', start: null, end: null });
       const dashboardId = nextId();
       await ok('add_dashboard', { dashboardId, panelId: nextId(), name: 'Plot' });
 
       const read = await snapshot();
       expect(read.whiteboards.boxes).toContainEqual(expect.objectContaining({ id: boxId, panelId: second }));
       expect(read.whiteboards.cards).toContainEqual({ id: cardId, panelId: second, itemId, boxId, x: 5, y: 6 });
-      expect(read.whiteboards.lines).toContainEqual({ id: lineId, panelId: second, x1: 1, y1: 2, x2: 3, y2: 4, label: '' });
+      expect(read.whiteboards.lines).toContainEqual({ id: lineId, panelId: second, x1: 1, y1: 2, x2: 3, y2: 4, label: '', start: null, end: null });
       expect(read.whiteboards.cards.filter((card) => card.panelId === board)).toHaveLength(1);
       expect(read.dashboards.map((dashboard) => [dashboard.id, dashboard.name])).toContainEqual([dashboardId, 'Plot']);
     });

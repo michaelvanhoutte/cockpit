@@ -765,6 +765,9 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'edit_line_kind',
   'delete_line_kind',
   'draw_line',
+  // A free line's end moved by its grip, and the sides its ends keep after a drag (issue 2066).
+  'move_line_end',
+  'hold_ends',
   'set_line_label',
   'delete_line',
 ]);

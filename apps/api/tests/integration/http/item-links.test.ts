@@ -267,7 +267,7 @@ describe('Whiteboard', () => {
       const lineId = nextId();
       await ok('draw_line', { lineId, panelId: board, x1: 0, y1: 0, x2: 300, y2: 120, label: '' });
       const on = async (panelId: string) => (await snapshot()).whiteboards.lines.filter((line) => line.panelId === panelId);
-      expect(await on(board)).toEqual([{ id: lineId, panelId: board, x1: 0, y1: 0, x2: 300, y2: 120, label: '' }]);
+      expect(await on(board)).toEqual([{ id: lineId, panelId: board, x1: 0, y1: 0, x2: 300, y2: 120, label: '', start: null, end: null }]);
       expect(await on(other)).toEqual([]);
       await ok('set_line_label', { lineId, label: 'Act two' });
       expect((await on(board))[0]!.label).toBe('Act two');

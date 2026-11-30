@@ -131,9 +131,28 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
       };
     }
     case 'draw_line': {
-      const { lineId, panelId, x1, y1, x2, y2, label } = change.payload;
+      const { lineId, panelId, x1, y1, x2, y2, label, start = null, end = null } = change.payload;
       if (panelId === undefined || boards.lines.some((one) => one.id === lineId)) return snapshot;
-      return lines((all) => [...all, { id: lineId, panelId, x1, y1, x2, y2, label }]);
+      return lines((all) => [...all, { id: lineId, panelId, x1, y1, x2, y2, label, start, end }]);
+    }
+    // A free line's ends held to their dots ("Whiteboard lines: a free line drawn to a card's dot is left behind when the card moves…", issue 2066).
+    case 'move_line_end': {
+      const { lineId, end, x, y, held } = change.payload;
+      const moved = end === 'start' ? { x1: x, y1: y, start: held } : { x2: x, y2: y, end: held };
+      return lines((all) => all.map((one) => (one.id === lineId ? { ...one, ...moved } : one)));
+    }
+    case 'hold_ends': {
+      const kept = new Map(change.payload.lines.map((one) => [one.lineId, one]));
+      return lines((all) =>
+        all.map((one) => {
+          const sides = kept.get(one.id);
+          if (!sides) return one;
+          // Only an end still held keeps a side, as the server does.
+          const start = sides.start && one.start ? { x1: sides.start.x, y1: sides.start.y, start: { ...one.start, side: sides.start.side } } : {};
+          const end = sides.end && one.end ? { x2: sides.end.x, y2: sides.end.y, end: { ...one.end, side: sides.end.side } } : {};
+          return { ...one, ...start, ...end };
+        }),
+      );
     }
     case 'set_line_label':
       return lines((all) => all.map((one) => (one.id === change.payload.lineId ? { ...one, label: change.payload.label } : one)));

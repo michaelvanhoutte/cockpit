@@ -243,6 +243,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_FILING_SUGGESTIONS,
     FILING_DECISIONS,
     COMBINED_TITLES_RENAMED,
+    BOARD_LINE_HELD_ENDS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3179,6 +3180,41 @@ const PANEL_NEW_SECTIONS_AT: Change = {
 const PANEL_SHOW_CATEGORIES: Change = {
   name: '0131-panel-show-categories',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `show_categories` integer' }],
+};
+
+/** A free line end's side: one of the four, or null for a loose end. */
+const aSideOrNull = (column: string) => `CHECK (${column} IN ('top', 'right', 'bottom', 'left'))`;
+
+/**
+ * The dot each end of a free line is held to ("Whiteboard lines: a free line
+ * drawn to a card's dot is left behind when the card moves…", issue 2066):
+ * `board_lines.start_on`, `start_inside`, `start_side` and the same three for
+ * `end`; `schema.ts` says what they carry. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: six `ADD COLUMN`s,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every line reads as having two loose ends, which is what each had.
+ * - **Rows the new rule rejects:** none; each CHECK constrains only a side that
+ *   is not null.
+ * - **If it stops halfway, or runs twice:** the six statements and the record
+ *   that they ran commit in one transaction, so a failure leaves none of them
+ *   and the change is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns on
+ *   insert and never reads these, so its lines are loose there, and the held
+ *   ends written meanwhile are used again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const BOARD_LINE_HELD_ENDS: Change = {
+  name: '0135-board-line-held-ends',
+  statements: [
+    { sql: 'ALTER TABLE `board_lines` ADD COLUMN `start_on` text' },
+    { sql: 'ALTER TABLE `board_lines` ADD COLUMN `start_inside` text' },
+    { sql: `ALTER TABLE \`board_lines\` ADD COLUMN \`start_side\` text ${aSideOrNull('start_side')}` },
+    { sql: 'ALTER TABLE `board_lines` ADD COLUMN `end_on` text' },
+    { sql: 'ALTER TABLE `board_lines` ADD COLUMN `end_inside` text' },
+    { sql: `ALTER TABLE \`board_lines\` ADD COLUMN \`end_side\` text ${aSideOrNull('end_side')}` },
+  ],
 };
 
 /** What Combine put before the first Item's title until "Faithful text" (issue 2042) stopped writing it. */

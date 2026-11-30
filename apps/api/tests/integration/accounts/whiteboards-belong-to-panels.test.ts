@@ -22,6 +22,8 @@ import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, inTheS
 const CHANGE = '0123-whiteboards-belong-to-panels';
 /** The drop of the columns this change leaves unused, which no store from before it has run either. */
 const COLUMNS_DROPPED = '0129-whiteboard-dashboard-columns-dropped';
+/** The held ends added to the free lines' table later, which no store from before it has either. */
+const HELD_ENDS = '0135-board-line-held-ends';
 const AT = '2026-11-20T10:00:00.000Z';
 const GONE = '2026-11-21T10:00:00.000Z';
 const OTHER_DASHBOARD = 'dash-plot';
@@ -83,7 +85,7 @@ async function asBeforeTheChange(arrange: (sql: SqlStorage) => void = () => unde
     for (const statement of tablesBefore()) sql.exec(statement.sql);
     sql.exec('ALTER TABLE dashboards ADD COLUMN layout_view text');
     sql.exec('ALTER TABLE dashboards ADD COLUMN split_share real');
-    sql.exec('DELETE FROM account_changes WHERE name IN (?, ?)', CHANGE, COLUMNS_DROPPED);
+    sql.exec('DELETE FROM account_changes WHERE name IN (?, ?, ?)', CHANGE, COLUMNS_DROPPED, HELD_ENDS);
     arrange(sql);
   });
   await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => state.storage.put('kept-beside', 1));
@@ -144,11 +146,13 @@ describe('Whiteboard', () => {
         ['b-people', plan!.id, 'b-companies'],
       ]);
       expect(whiteboards.cards).toEqual([{ id: 'c-acme', panelId: plan!.id, itemId: 'i-acme', boxId: 'b-people', x: 30, y: 40 }]);
-      expect(whiteboards.lines).toEqual([{ id: 'l-leads', panelId: plan!.id, x1: 0, y1: 0, x2: 50, y2: 60, label: 'leads' }]);
+      expect(whiteboards.lines).toEqual([{ id: 'l-leads', panelId: plan!.id, x1: 0, y1: 0, x2: 50, y2: 60, label: 'leads', start: null, end: null }]);
       // Every row kept as it was, the card taken off included for its Undo, now naming the Panel instead of the Dashboard.
       const after = await boardRows();
       for (const table of Object.keys(before)) {
-        expect(after[table], table).toEqual(before[table]!.map(({ dashboard_id: _dashboard, ...row }) => ({ ...row, panel_id: plan!.id })));
+        // A free line gains loose ends from the later held ends change (issue 2066).
+        const heldEnds = table === 'board_lines' ? { start_on: null, start_inside: null, start_side: null, end_on: null, end_inside: null, end_side: null } : {};
+        expect(after[table], table).toEqual(before[table]!.map(({ dashboard_id: _dashboard, ...row }) => ({ ...row, panel_id: plan!.id, ...heldEnds })));
       }
       const arranged = await inStoreAsItIs(ACCOUNT_NAME, (sql) => ({
         cells: sql
