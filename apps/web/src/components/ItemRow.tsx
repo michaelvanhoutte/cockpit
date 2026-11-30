@@ -1157,10 +1157,10 @@ export function ItemRow({
           </M.Item>
         ),
       ),
-      // The wait for a reply asked for or asked again, then *Stop waiting*
-      // ("Set an Item Waiting for reply", issue 1463), and Status: one row
-      // showing where the item stands, a submenu of its statuses alone (the
-      // wait is no status: "Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953). Choosing the state it is already in
+      // Email, then Status: one row showing where the item stands, a submenu of
+      // its statuses and, below them, the wait for a reply asked for or asked
+      // again, then *Stop waiting* ("Set an Item Waiting for reply", issue
+      // 1463; the wait is no status: "Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953). Choosing the state it is already in
       // changes nothing.
       [
         // One Email entry: Write… on an Item that follows nothing, Reply… on one that follows an email (issue 1708). One mailbox is
@@ -1190,7 +1190,7 @@ export function ItemRow({
                           </span>
                         </M.SubTrigger>
                         <M.Portal>
-                          <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX} className={mailboxMenuClass}>
+                          <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
                             <div className={fromHeadingClass}>From</div>
                             {emailEntry.mailboxes.map((mailbox) => (
                               <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => emailWith(mailbox)}>
@@ -1205,7 +1205,8 @@ export function ItemRow({
                 </M.Portal>
               </M.Sub>,
             ]
-          : []),        <M.Sub key="status">
+          : []),
+        <M.Sub key="status">
           <M.SubTrigger className={subTriggerClass}>
             <span>Status</span>{' '}
             <span className="text-xs text-ink-faint">
