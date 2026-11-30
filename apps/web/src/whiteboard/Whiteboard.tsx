@@ -1216,6 +1216,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     dotLit.current?.classList.remove('board-dot-snap');
     dotLit.current = null;
   };
+  // Leaving Draw line any way but a pointer event on the overlay (a key, the toolbar) must not leave dots showing.
+  useEffect(() => {
+    if (tool !== 'line') hideDots();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool]);
   const overlayDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const at = local(event.clientX, event.clientY);
@@ -1263,10 +1268,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       setLineMenu({ lineId, at: { x: event.clientX, y: event.clientY } });
       return;
     }
-    const topLeft = { x: snap(Math.min(a.x, b.x)), y: snap(Math.min(a.y, b.y)) };
+    // A box's corners are rounded to the grid before its size is taken, so its far edge lands on the grid line the pointer was nearest.
+    const [sa, sb] = [{ x: snap(a.x), y: snap(a.y) }, { x: snap(b.x), y: snap(b.y) }];
+    const topLeft = { x: Math.min(sa.x, sb.x), y: Math.min(sa.y, sb.y) };
     const parent = boxAt(board.boxes, topLeft);
     const place = relativeTo(board.boxes, parent, topLeft);
-    setPending({ ...place, w: Math.max(MIN_BOX.w, snap(Math.abs(b.x - a.x))), h: Math.max(MIN_BOX.h, snap(Math.abs(b.y - a.y))), parentBoxId: parent?.id ?? null });
+    setPending({ ...place, w: Math.max(MIN_BOX.w, Math.abs(sb.x - sa.x)), h: Math.max(MIN_BOX.h, Math.abs(sb.y - sa.y)), parentBoxId: parent?.id ?? null });
   };
   const drawn = (label: string | null) => {
     const was = pending;
