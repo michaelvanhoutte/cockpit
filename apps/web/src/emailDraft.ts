@@ -11,12 +11,9 @@ import { DRAFT_STARTING_PREFIX, isDraftStarting, isLinkedInConversation, type Co
  * *Draft started* from the click, before any answer.
  */
 
-/** What *Email in a new child…* is called, beside *Email…* or *Reply…* (issue 1925). */
-export const EMAIL_IN_A_NEW_CHILD = 'Email in a new child…';
-
 /** What an Item's entry says and which mailboxes it offers, last used first; null where none is offered. */
 export interface EmailEntry {
-  label: 'Email…' | 'Reply…' | typeof EMAIL_IN_A_NEW_CHILD;
+  label: 'Write…' | 'Reply…';
   mailboxes: Mailbox[];
 }
 
@@ -24,7 +21,7 @@ export interface EmailEntry {
  * The entry an Item offers: none without a mailbox, on an Item following a
  * LinkedIn conversation (answered in LinkedIn), or one following a conversation
  * no mailbox's connector reads. *Reply…* where it follows one a mailbox reads,
- * offering only that connector's; *Email…* otherwise. Several are offered last
+ * offering only that connector's; *Write…* otherwise. Several are offered last
  * used first, which the menu asks between; one is used as it is.
  */
 export function emailEntryFor(
@@ -38,7 +35,7 @@ export function emailEntryFor(
   if (offered.length === 0) return null;
   const last = offered.find((one) => one.sourceAccountId === lastUsed);
   return {
-    label: followed ? 'Reply…' : 'Email…',
+    label: followed ? 'Reply…' : 'Write…',
     mailboxes: last ? [last, ...offered.filter((one) => one !== last)] : offered,
   };
 }
@@ -96,8 +93,6 @@ export function lastMailboxIn(workspaceId: string): string | null {
 
 /** The Items a click on *Email…* is making a draft for, with the connector it is made at, until the Workspace read says so itself. */
 const starting = new Map<string, string>();
-/** What an Item's id carries in `starting` while *Email in a new child…* waits, apart from a draft on the Item itself (issue 1925). */
-const IN_A_NEW_CHILD = '#child';
 const listeners = new Set<() => void>();
 
 function changed(): void {
@@ -135,14 +130,11 @@ export async function emailFromItem(
     followed?: Conversation | undefined;
     /** How each source's website wants an address on a phone: where the device is one, the draft opens there (issue 1837). */
     phoneLinks?: DeclaredPhoneLinks;
-    /** *Email in a new child…* (issue 1925): the draft is made in a child of the Item, which draws itself once the Workspace is read; the Item is drawn as it was. */
-    inNewChild?: boolean;
   },
   offer: (undo: { what: string }) => void,
 ): Promise<void> {
   const { mailbox } = ask;
-  // Not the Item's own key: the Item itself is not starting a draft, so it is not drawn In progress.
-  const itemId = ask.inNewChild ? `${ask.itemId}${IN_A_NEW_CHILD}` : ask.itemId;
+  const { itemId } = ask;
   // A second press while the first is still making its draft makes no second draft.
   if (starting.has(itemId)) return;
   let tab: Window | null;

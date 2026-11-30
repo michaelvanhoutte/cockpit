@@ -3836,7 +3836,7 @@ describe('Item editing', () => {
    * Email… asks which of several mailboxes as the row's menu does; what the
    * menu reads like is EmailButton's, drawn here through the form.
    */
-  describe('Email… on the form asks which of several mailboxes under a From heading, each with its source', () => {
+  describe('Write… on the form asks which of several mailboxes under a From heading, each with its source', () => {
     it('opens with From, then each mailbox its name over its source', async () => {
       held.alsoNamed = { outlook: 'Outlook' };
       held.mailboxes = [
@@ -3846,7 +3846,7 @@ describe('Item editing', () => {
       const user = userEvent.setup();
       await theForm();
 
-      await user.click(await screen.findByRole('button', { name: 'Email…' }));
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
 
       const asked = await screen.findAllByRole('menuitem');
       expect(screen.getByText('From')).toBeInTheDocument();
@@ -3855,11 +3855,10 @@ describe('Item editing', () => {
   });
 
   /**
-   * "Email in a new child…: right-click an Item to start a mail in a child of
-   * its own, made with the draft and gone if the draft is" (issue 1925): the
-   * form's button beside Email… or Reply….
+   * The form offers Write… or Reply… and nothing that makes a child: Email in a new
+   * child… is gone from it.
    */
-  describe('Email in a new child… on the form sits beside Email… or Reply…, and asks for the draft in a child', () => {
+  describe('the form offers Write… or Reply…, never Email in a new child…', () => {
     const WORK = { sourceAccountId: 'sa-work', connectorId: 'gmail', name: 'michael@work.example' };
     const FOLLOWING: Conversation = {
       itemId: 'item-1',
@@ -3886,33 +3885,36 @@ describe('Item editing', () => {
       localStorage.clear();
     });
 
-    it('is shown beside Email… on an Item following nothing, and asks the mailbox for the draft in a new child of the Item', async () => {
+    it('offers Write… alone on an Item following nothing, and asks the mailbox for the draft on that Item', async () => {
+      // Answered, so the Item is not left starting a draft for the cases after this one.
+      vi.mocked(makeADraft).mockResolvedValue('https://mail.google.com/mail/#drafts');
       held.mailboxes = [WORK];
       const user = await theForm();
 
-      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
-      await user.click(screen.getByRole('button', { name: 'Email in a new child…' }));
+      expect(await screen.findByRole('button', { name: 'Write…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Write…' }));
 
-      await waitFor(() =>
-        expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work', inNewChild: true })),
-      );
+      await waitFor(() => expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work' })));
+      expect(vi.mocked(makeADraft).mock.calls[0]![2]).not.toHaveProperty('inNewChild');
     });
 
-    it('is shown beside Reply… on an Item following a conversation', async () => {
+    it('offers Reply… alone on an Item following a conversation', async () => {
       held.mailboxes = [WORK];
       held.conversations = [FOLLOWING];
       await theForm();
 
       expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Email in a new child…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Write…' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
     });
 
-    it('is not shown on an Item no Workspace holds yet, which has none to make a child in', async () => {
+    it('offers Write… on an Item no Workspace holds yet', async () => {
       held.mailboxes = [WORK];
       await theForm(anItem({ workspaceDecided: false }));
 
-      expect(await screen.findByRole('button', { name: 'Email…' })).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Write…' })).toBeVisible();
     });
   });
 
@@ -5431,12 +5433,12 @@ describe('Item editing', () => {
 
   /**
    * "Move Split… and Email… onto the fields line of an Item's form" (issue
-   * 1935): at a desk the line ends … Wait for reply… · Email… · + Attach · Split…,
+   * 1935): at a desk the line ends … Wait for reply… · Write… · + Attach · Split…,
    * and a phone's page while editing has the same four among its chips. What a
    * press does is the draft's and the window's own tests'; one press of each is
    * kept here so a miswired handler fails.
    */
-  describe('Email…, Reply… and Split… are among the fields’ buttons, in the order Wait for reply…, Email…, + Attach, Split…', () => {
+  describe('Write…, Reply… and Split… are among the fields’ buttons, in the order Wait for reply…, Write…, + Attach, Split…', () => {
     const GMAIL: Mailbox = { sourceAccountId: 'sa-gmail', connectorId: 'gmail', name: 'anna@example.com' };
     const followed = (): Conversation => ({
       itemId: 'item-1',
@@ -5451,7 +5453,7 @@ describe('Item editing', () => {
       startedAt: '2026-11-04T09:00:00.000Z',
       withWhom: 'steven@noels.be',
     });
-    const NAMES = ['Wait for reply…', 'Email…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…'];
+    const NAMES = ['Wait for reply…', 'Write…', 'Reply…', '+ Attach', 'Split…'];
     /** The buttons of the fields line or chips row that are about mail, attaching or splitting, in the order drawn. */
     const onTheLine = async () => {
       const fields = within(await screen.findByRole('group', { name: 'Fields' }));
@@ -5473,22 +5475,22 @@ describe('Item editing', () => {
       aMailbox();
       held.itemFormPresentation = presentation;
       await theForm();
-      await screen.findByRole('button', { name: 'Email…' });
+      await screen.findByRole('button', { name: 'Write…' });
 
-      expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', 'Email in a new child…', '+ Attach', 'Split…']);
+      expect(await onTheLine()).toEqual(['Wait for reply…', 'Write…', '+ Attach', 'Split…']);
       const attach = screen.getByRole('button', { name: '+ Attach' });
-      for (const name of ['Email…', 'Split…']) {
+      for (const name of ['Write…', 'Split…']) {
         expect(screen.getByRole('button', { name })).toHaveClass(...attach.className.split(' ').filter(Boolean));
       }
     });
 
-    it('puts Reply… in Email…’s place for an Item that follows a conversation, and none by the conversation', async () => {
+    it('puts Reply… in Write…’s place for an Item that follows a conversation, and none by the conversation', async () => {
       aMailbox();
       held.conversations = [followed()];
       await theForm();
       await screen.findByRole('button', { name: 'Reply…' });
 
-      expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…']);
+      expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', '+ Attach', 'Split…']);
       const section = within(screen.getByRole('region', { name: 'Conversation' }));
       expect(section.getByRole('link', { name: 'Open the latest email in Gmail' })).toBeVisible();
       expect(section.queryByRole('button', { name: /Reply|Email/ })).toBeNull();
@@ -5511,7 +5513,7 @@ describe('Item editing', () => {
       else await screen.findByRole('region', { name: 'Conversation' });
     };
 
-    it('offers neither Email… nor Split… for an Item finished with', async () => {
+    it('offers neither Write… nor Split… for an Item finished with', async () => {
       aMailbox();
       held.conversations = [followed()];
       await theForm(anItem({ completedAt: '2026-11-01T10:00:00.000Z' }));
@@ -5519,12 +5521,12 @@ describe('Item editing', () => {
       // The Conversation section is drawn by the chunk that once held Reply…, so its arrival is the signal.
       await theFetchedPartsHaveSettled('the Conversation section');
       expect(screen.getByRole('button', { name: '+ Attach' })).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Write…' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Split…' })).toBeNull();
     });
 
-    it('offers no Email… where no mailbox can make a draft, and Split… all the same', async () => {
+    it('offers no Write… where no mailbox can make a draft, and Split… all the same', async () => {
       held.mailboxes = [];
       await theForm();
 
@@ -5532,11 +5534,11 @@ describe('Item editing', () => {
       expect(await onTheLine()).toEqual(['Wait for reply…', '+ Attach', 'Split…']);
     });
 
-    it('takes neither Email… nor Split… while a save is in flight, as + Attach is taken', async () => {
+    it('takes neither Write… nor Split… while a save is in flight, as + Attach is taken', async () => {
       aMailbox();
       held.itemFormPresentation = 'centered';
       const user = await theForm();
-      await screen.findByRole('button', { name: 'Email…' });
+      await screen.findByRole('button', { name: 'Write…' });
       await screen.findByRole('button', { name: 'Split…' });
       let letItLand: (() => void) | undefined;
       held.send.mockImplementation(
@@ -5550,8 +5552,7 @@ describe('Item editing', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       await waitFor(() => expect(screen.getByRole('button', { name: '+ Attach' })).toBeDisabled());
-      expect(screen.getByRole('button', { name: 'Email…' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Email in a new child…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Write…' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled();
       letItLand?.();
       await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
@@ -5597,7 +5598,7 @@ describe('Item editing', () => {
       expect(held.close).toHaveBeenCalled();
     });
 
-    describe('Email… asks for a draft and the conversation says Draft started', () => {
+    describe('Write… asks for a draft and the conversation says Draft started', () => {
       const answers: ((link: string) => void)[] = [];
       beforeEach(() => {
         vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, opener: {}, close: vi.fn() } as unknown as Window);
@@ -5615,12 +5616,12 @@ describe('Item editing', () => {
         aMailbox();
         const user = await theForm();
 
-        await user.click(await screen.findByRole('button', { name: 'Email…' }));
+        await user.click(await screen.findByRole('button', { name: 'Write…' }));
 
         await waitFor(() => expect(makeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-gmail' })));
         expect(await screen.findByText(/Draft started/)).toBeInTheDocument();
         // The conversation says so in the button's place; a second press would be dropped.
-        expect(screen.queryByRole('button', { name: 'Email…' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Write…' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
       });
     });
@@ -5653,7 +5654,6 @@ describe('Item editing', () => {
 
           await waitFor(() => expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled());
           expect(section.getByRole('button', { name: 'Reply…' })).toBeDisabled();
-          expect(section.getByRole('button', { name: 'Email in a new child…' })).toBeDisabled();
           letItLand?.();
         });
       } finally {
@@ -5668,10 +5668,10 @@ describe('Item editing', () => {
         await atPhoneWidth(390, async () => {
           await theEditingPhonePage();
 
-          expect(await onTheLine()).toEqual(['Wait for reply…', 'Email…', 'Email in a new child…', '+ Attach', 'Split…']);
+          expect(await onTheLine()).toEqual(['Wait for reply…', 'Write…', '+ Attach', 'Split…']);
           const attach = screen.getByRole('button', { name: '+ Attach' });
           expect(attach).toHaveClass('h-9');
-          for (const name of ['Email…', 'Split…']) {
+          for (const name of ['Write…', 'Split…']) {
             expect(screen.getByRole('button', { name })).toHaveClass(...attach.className.split(' ').filter(Boolean));
           }
         });
@@ -5683,7 +5683,7 @@ describe('Item editing', () => {
         await atPhoneWidth(390, async () => {
           await theEditingPhonePage();
 
-          expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', 'Email in a new child…', '+ Attach', 'Split…']);
+          expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', '+ Attach', 'Split…']);
           expect(within(screen.getByRole('region', { name: 'Conversation' })).queryByRole('button', { name: /Reply/ })).toBeNull();
         });
       });
@@ -5698,16 +5698,15 @@ describe('Item editing', () => {
           expect(await screen.findByRole('button', { name: 'Split…' })).toBeInTheDocument();
           const section = within(screen.getByRole('region', { name: 'Conversation' }));
           expect(await section.findByRole('button', { name: 'Reply…' })).toBeInTheDocument();
-          expect(section.getByRole('button', { name: 'Email in a new child…' })).toBeInTheDocument();
         });
       });
 
-      it('read-only, an Item that follows none has Email… where it was', async () => {
+      it('read-only, an Item that follows none has Write… where it was', async () => {
         aMailbox();
         await atPhoneWidth(390, async () => {
           await thePhonePage();
 
-          expect(await screen.findByRole('button', { name: 'Email…' })).toBeInTheDocument();
+          expect(await screen.findByRole('button', { name: 'Write…' })).toBeInTheDocument();
           expect(screen.queryByRole('group', { name: 'Fields' })).toBeNull();
         });
       });

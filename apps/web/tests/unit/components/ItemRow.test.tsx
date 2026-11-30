@@ -273,6 +273,27 @@ async function chooseStatusOpen(user: ReturnType<typeof userEvent.setup>, state:
   await user.keyboard('{Enter}');
 }
 
+/** Opens a submenu of the menu already open (Email, Status), by keyboard, and waits for its first entry. */
+async function openSubmenu(user: ReturnType<typeof userEvent.setup>, trigger: RegExp, firstEntry: RegExp | string) {
+  (await screen.findByRole('menuitem', { name: trigger })).focus();
+  await user.keyboard('{ArrowRight}');
+  await screen.findByRole('menuitem', { name: firstEntry });
+}
+
+/** Opens the menu from the three dots and picks an entry under Email ▸ (Write…, Reply…). */
+async function chooseEmail(user: ReturnType<typeof userEvent.setup>, entry: string | RegExp = 'Write…') {
+  await user.click(screen.getByLabelText('Item actions'));
+  await openSubmenu(user, /^Email/, entry);
+  await user.click(screen.getByRole('menuitem', { name: entry }));
+}
+
+/** Opens the menu from the three dots and picks an entry under Status ▸ below the statuses (Wait for reply…, Wait again…, Stop waiting). */
+async function chooseWait(user: ReturnType<typeof userEvent.setup>, entry: string) {
+  await user.click(screen.getByLabelText('Item actions'));
+  await openSubmenu(user, /^Status/, entry);
+  await user.click(screen.getByRole('menuitem', { name: entry }));
+}
+
 /** Opens the menu from the three dots and picks one of Status's states. */
 async function chooseStatus(user: ReturnType<typeof userEvent.setup>, state: string) {
   await user.click(screen.getByLabelText('Item actions'));
@@ -1171,7 +1192,6 @@ describe('Item editing', () => {
         '---',
         'Send to Claude…',
         '---',
-        'Wait for reply…',
         expect.stringMatching(/^Status/),
         '---',
         'Dismiss',
@@ -1190,7 +1210,6 @@ describe('Item editing', () => {
         '---',
         'Move to…',
         '---',
-        'Wait for reply…',
         expect.stringMatching(/^Status/),
         '---',
         'Dismiss',
@@ -1718,7 +1737,7 @@ describe('Triage', () => {
       expect(screen.getByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
     });
 
-    it('a waiting Item in a stage wears the stage and the wait together, and its Status offers the stages and no wait entry', async () => {
+    it('a waiting Item in a stage wears the stage and the wait together, and its Status offers the stages, then the wait entries below them', async () => {
       const user = userEvent.setup();
       aRow({ item: { ...inInterview, waitingSince: '2026-11-10T10:00:00.000Z' }, extra: { stages: { ...JOBS, named: 'Interview' } } });
 
@@ -1728,7 +1747,7 @@ describe('Triage', () => {
       (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
       await user.keyboard('{ArrowRight}');
       expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeChecked();
-      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Wait again…', 'Stop waiting']);
     });
 
     it('choosing a stage starts the Item at it', async () => {
@@ -2174,7 +2193,7 @@ describe('Triage', () => {
       await screen.findByLabelText('Days to wait');
       await user.keyboard('{Escape}');
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await screen.findByRole('menuitem', { name: 'Wait again…' });
+      await openSubmenu(user, /^Status/, 'Wait again…');
       await user.keyboard('{Escape}');
 
       await waitFor(() => expect(screen.getByRole('button', { name: 'Item actions' })).toHaveFocus());
@@ -2324,8 +2343,10 @@ describe('Triage', () => {
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
 
-      expect(await screen.findByRole('menuitem', { name: entry })).toBeVisible();
-      expect(screen.getByRole('menuitem', { name: /^Status/ })).toHaveTextContent(status);
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent(status);
+      expect(screen.queryByRole('menuitem', { name: entry })).toBeNull();
+      await openSubmenu(user, /^Status/, entry);
+      expect(screen.getByRole('menuitem', { name: entry })).toBeVisible();
     });
 
     it.each([
@@ -2336,8 +2357,7 @@ describe('Triage', () => {
       const user = userEvent.setup();
       const { send, mutate } = aRow({ item: anItem({ waitingSince: '2026-08-12T10:00:00.000Z' }) });
 
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Wait again…' }));
+      await chooseWait(user, 'Wait again…');
       const box = await screen.findByLabelText('Days to wait');
       if (press === null) await user.keyboard('{Enter}');
       else if (/^\d+$/u.test(press)) {
@@ -2368,8 +2388,7 @@ describe('Triage', () => {
       const user = userEvent.setup();
       const { send } = aRow(followUpDays === undefined ? {} : { followUpDays });
 
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Wait for reply…' }));
+      await chooseWait(user, 'Wait for reply…');
 
       expect(await screen.findByLabelText('Days to wait')).toHaveValue(days);
       await user.keyboard('{Enter}');
@@ -2380,27 +2399,24 @@ describe('Triage', () => {
     it.each([
       { situation: 'a waiting Item', over: { startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' } },
       { situation: 'an Item that is not waiting', over: {} },
-    ])('the Status submenu of $situation lists the statuses and nothing about the wait', async ({ over }) => {
+    ])('the Status submenu of $situation lists the statuses, then a divider and the wait entries', async ({ over }) => {
       const user = userEvent.setup();
       aRow({ item: anItem(over) });
 
       await user.click(screen.getByLabelText('Item actions'));
-      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
-      await user.keyboard('{ArrowRight}');
+      await openSubmenu(user, /^Status/, /^Wait/);
 
-      expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
-        'To do',
-        'In progress',
-        'Done',
-      ]);
-      // Only the Status submenu's own trigger and the row menu's entries stay: none of them is about a wait but the top level's.
-      expect(screen.queryAllByRole('menuitem', { name: /wait/i }).map((entry) => entry.textContent)).toEqual(
-        'waitingSince' in over ? ['Wait again…', 'Stop waiting'] : ['Wait for reply…'],
-      );
-      expect(within(screen.getAllByRole('menu').at(-1)!).queryAllByRole('menuitem')).toEqual([]);
+      const submenu = screen.getAllByRole('menu').at(-1)!;
+      expect(
+        Array.from(submenu.querySelectorAll('[role="menuitemradio"], [role="menuitem"], [role="separator"]')).map((node) =>
+          node.getAttribute('role') === 'separator' ? '---' : (node.textContent ?? '').replace('✓', ''),
+        ),
+      ).toEqual(['To do', 'In progress', 'Done', '---', ...('waitingSince' in over ? ['Wait again…', 'Stop waiting'] : ['Wait for reply…'])]);
+      // The row menu itself carries no wait entry any more.
+      expect(within(screen.getAllByRole('menu')[0]!).queryAllByRole('menuitem', { name: /wait/i })).toEqual([]);
     });
 
-    it('offers Wait again… then Stop waiting at the top of the row menu while the Item waits, and Stop waiting alone ends the wait, sending the reply delay and the device’s zone', async () => {
+    it('offers Wait again… then Stop waiting under Status while the Item waits, and Stop waiting alone ends the wait, sending the reply delay and the device’s zone', async () => {
       const user = userEvent.setup();
       const { send, mutate } = aRow({
         item: anItem({ startedAt: '2026-08-11T10:00:00.000Z', waitingSince: '2026-08-12T10:00:00.000Z' }),
@@ -2409,6 +2425,7 @@ describe('Triage', () => {
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
       expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent('In progress');
+      await openSubmenu(user, /^Status/, 'Wait again…');
       const waitEntries = screen.getAllByRole('menuitem').map((entry) => entry.textContent).filter((text) => /wait/i.test(text ?? ''));
       expect(waitEntries).toEqual(['Wait again…', 'Stop waiting']);
       await user.click(screen.getByRole('menuitem', { name: 'Stop waiting' }));
@@ -2422,11 +2439,13 @@ describe('Triage', () => {
     });
 
     it('a right-click on the row opens the same wait entries as the three dots', async () => {
+      const user = userEvent.setup();
       aRow({ item: anItem({ waitingSince: '2026-08-12T10:00:00.000Z' }) });
 
       fireEvent.contextMenu(screen.getByText('Make appointment with Novy'));
+      await openSubmenu(user, /^Status/, 'Wait again…');
 
-      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent).filter((text) => /wait/i.test(text ?? ''))).toEqual([
+      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent).filter((text) => /wait/i.test(text ?? ''))).toEqual([
         'Wait again…',
         'Stop waiting',
       ]);
@@ -2437,7 +2456,7 @@ describe('Triage', () => {
       aRow();
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await screen.findByRole('menuitem', { name: /^Status/ });
+      await openSubmenu(user, /^Status/, 'Wait for reply…');
 
       expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
     });
@@ -2446,8 +2465,7 @@ describe('Triage', () => {
       const user = userEvent.setup();
       const { send } = aRow();
 
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Wait for reply…' }));
+      await chooseWait(user, 'Wait for reply…');
       const box = await screen.findByLabelText('Days to wait');
       await user.clear(box);
       await user.type(box, `${typed}{Enter}`);
@@ -3465,7 +3483,7 @@ describe('Item editing', () => {
 });
 
 describe('Triage', () => {
-  describe('Email… offers the Workspace’s mailboxes, asking which only where there are several, the last used first', () => {
+  describe('Email ▸ Write… offers the Workspace’s mailboxes, asking which only where there are several, the last used first', () => {
     const WORK: Mailbox = { sourceAccountId: 'sa-work', connectorId: 'gmail', name: 'michael@work.example' };
     const HOME: Mailbox = { sourceAccountId: 'sa-home', connectorId: 'gmail', name: 'michael@home.example' };
     const FOLLOWED: Conversation = {
@@ -3506,13 +3524,13 @@ describe('Triage', () => {
       localStorage.clear();
     });
 
-    it('offers no Email… where the Workspace has no mailbox', async () => {
+    it('offers no Email ▸ where the Workspace has no mailbox', async () => {
       const user = userEvent.setup();
       aRow({ extra: { mailboxes: [] } });
 
       await user.click(screen.getByLabelText('Item actions'));
 
-      expect(await screen.findByRole('menuitem', { name: 'Wait for reply…' })).toBeInTheDocument();
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toBeInTheDocument();
       expect(screen.queryByRole('menuitem', { name: /^Email/ })).toBeNull();
     });
 
@@ -3521,8 +3539,7 @@ describe('Triage', () => {
       mockMakeADraft.mockReturnValue(stillMaking());
       aRow({ extra: { mailboxes: [WORK] } });
 
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email…' }));
+      await chooseEmail(user);
 
       expect(window.open).toHaveBeenCalledWith('', '_blank');
       await waitFor(() =>
@@ -3538,8 +3555,7 @@ describe('Triage', () => {
       mockMakeADraft.mockResolvedValue('https://mail.google.com/mail/#drafts?compose=m-1');
       aRow({ extra: { mailboxes: [WORK] } });
 
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email…' }));
+      await chooseEmail(user);
 
       await waitFor(() => expect(opened.location.href).toBe('https://mail.google.com/mail/#drafts?compose=m-1'));
     });
@@ -3570,22 +3586,21 @@ describe('Triage', () => {
           opens: 'https://mail.google.com/mail/mu/mp/?authuser=michael%40work.example#cv/All%20Mail/t-1',
         },
         {
-          situation: 'Email…, on a phone',
-          label: 'Email…',
+          situation: 'Write…, on a phone',
+          label: 'Write…',
           phone: true,
           extra: {},
           opens: 'https://mail.google.com/mail/mu/mp/?authuser=michael%40work.example#tl/Drafts',
         },
         { situation: 'Reply…, on a computer', label: 'Reply…', phone: false, extra: { conversation: FOLLOWED }, opens: MADE },
-        { situation: 'Email…, on a computer', label: 'Email…', phone: false, extra: {}, opens: MADE },
+        { situation: 'Write…, on a computer', label: 'Write…', phone: false, extra: {}, opens: MADE },
       ])('$situation', async ({ label, phone, extra, opens }) => {
         const user = userEvent.setup();
         if (phone) aPhone();
         mockMakeADraft.mockResolvedValue(MADE);
         aRow({ extra: { mailboxes: [WORK], phoneLinks: PHONE_LINKS, ...extra } });
 
-        await user.click(screen.getByLabelText('Item actions'));
-        await user.click(await screen.findByRole('menuitem', { name: label }));
+        await chooseEmail(user, label);
 
         await waitFor(() => expect(opened.location.href).toBe(opens));
       });
@@ -3598,8 +3613,7 @@ describe('Triage', () => {
       );
       aRow({ extra: { mailboxes: [WORK] } });
 
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email…' }));
+      await chooseEmail(user);
 
       expect(await screen.findByText(/is back as it was\. Couldn't make the draft: Google no longer accepts the sign-in/)).toBeInTheDocument();
       expect(opened.close).toHaveBeenCalled();
@@ -3619,8 +3633,7 @@ describe('Triage', () => {
       mockMakeADraft.mockRejectedValue(failure);
       aRow({ extra: { mailboxes: [WORK] } });
 
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email…' }));
+      await chooseEmail(user);
 
       expect(await screen.findByText(new RegExp(failure.message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
       expect(screen.queryByText(/is back as it was/)).toBeNull();
@@ -3631,10 +3644,8 @@ describe('Triage', () => {
       mockMakeADraft.mockReturnValue(stillMaking());
       aRow({ extra: { mailboxes: [WORK] } });
 
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email…' }));
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email…' }));
+      await chooseEmail(user);
+      await chooseEmail(user);
 
       await waitFor(() => expect(mockMakeADraft).toHaveBeenCalled());
       expect(mockMakeADraft).toHaveBeenCalledTimes(1);
@@ -3648,7 +3659,7 @@ describe('Triage', () => {
       aRow({ extra: { mailboxes: [WORK, HOME] } });
 
       await user.click(screen.getByLabelText('Item actions'));
-      (await screen.findByRole('menuitem', { name: /^Email…/ })).focus();
+      await openSubmenu(user, /^Email/, 'Write…');
       await user.keyboard('{ArrowRight}');
       const asked = await screen.findAllByRole('menuitem', { name: /^michael@/ });
 
@@ -3660,83 +3671,44 @@ describe('Triage', () => {
     });
 
     it.each([
-      { situation: 'a followed Gmail conversation', conversation: FOLLOWED, offers: 'Reply…' },
+      { situation: 'following nothing', conversation: undefined, offers: ['Write…'] },
+      { situation: 'a followed Gmail conversation', conversation: FOLLOWED, offers: ['Reply…'] },
       { situation: 'a followed LinkedIn conversation', conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc' }, offers: null },
       { situation: 'a followed Outlook conversation no mailbox reads', conversation: { ...FOLLOWED, source: 'outlook' }, offers: null },
-    ])('offers $offers on an Item following $situation', async ({ conversation, offers }) => {
+    ])('offers $offers under Email ▸ on an Item $situation, and nothing else there', async ({ conversation, offers }) => {
       const user = userEvent.setup();
-      aRow({ extra: { mailboxes: [WORK], conversation } });
+      aRow({ extra: { mailboxes: [WORK], ...(conversation ? { conversation } : {}) } });
 
       await user.click(screen.getByLabelText('Item actions'));
-      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
+      await screen.findByRole('menuitem', { name: /^Status/ });
 
-      expect(screen.queryByRole('menuitem', { name: /^(Email|Reply)…/ })?.textContent ?? null).toBe(offers);
+      if (!offers) {
+        expect(screen.queryByRole('menuitem', { name: /^Email/ })).toBeNull();
+        return;
+      }
+      await openSubmenu(user, /^Email/, offers[0]!);
+      expect(within(screen.getAllByRole('menu').at(-1)!).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(offers);
     });
 
-    // Issue 1925: Email in a new child… is offered wherever Email… or Reply… is, and nowhere else.
-    it.each([
-      { situation: 'following nothing', extra: { mailboxes: [WORK] }, shown: true },
-      { situation: 'following a Gmail conversation', extra: { mailboxes: [WORK], conversation: FOLLOWED }, shown: true },
-      { situation: 'in a Workspace with no mailbox', extra: { mailboxes: [] }, shown: false },
-      { situation: 'following a LinkedIn conversation', extra: { mailboxes: [WORK], conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc' } }, shown: false },
-    ])('offers Email in a new child… on an Item $situation: $shown', async ({ extra, shown }) => {
-      const user = userEvent.setup();
-      aRow({ extra });
-
-      await user.click(screen.getByLabelText('Item actions'));
-      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
-
-      expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' }) !== null).toBe(shown);
-    });
-
-    it('says no new child was made, not that the Item is back as it was, where the mailbox will not make the draft', async () => {
-      const user = userEvent.setup();
-      mockMakeADraft.mockRejectedValue(
-        new DraftRefused("Couldn't make the draft: Google no longer accepts the sign-in. Connect again.", 502, true),
-      );
-      aRow({ extra: { mailboxes: [WORK] } });
-
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email in a new child…' }));
-
-      expect(await screen.findByText(/no new child was made\. Couldn't make the draft: Google no longer accepts the sign-in/)).toBeInTheDocument();
-      expect(screen.queryByText(/is back as it was/)).toBeNull();
-      expect(opened.close).toHaveBeenCalled();
-    });
-
-    it('offers no Email in a new child… on an Item no Workspace holds yet, which has none to make a child in', async () => {
+    it('offers Email ▸ Write… on an Item no Workspace holds yet, and no Email in a new child… anywhere', async () => {
       const user = userEvent.setup();
       aRow({ item: anItem({ workspaceDecided: false }), extra: { mailboxes: [WORK] } });
 
       await user.click(screen.getByLabelText('Item actions'));
-      await screen.findByRole('menuitem', { name: 'Wait for reply…' });
+      await openSubmenu(user, /^Email/, 'Write…');
 
-      expect(screen.getByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();
       expect(screen.queryByRole('menuitem', { name: 'Email in a new child…' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Email…' })).toBeNull();
     });
 
-    it('asks for the draft in a new child of the Item, drawing the Item as it was while it waits', async () => {
-      const user = userEvent.setup();
-      mockMakeADraft.mockReturnValue(stillMaking());
-      aRow({ extra: { mailboxes: [WORK] } });
-
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email in a new child…' }));
-
-      expect(window.open).toHaveBeenCalledWith('', '_blank');
-      await waitFor(() =>
-        expect(mockMakeADraft).toHaveBeenCalledWith('ws-work', 'item-1', expect.objectContaining({ sourceAccountId: 'sa-work', inNewChild: true })),
-      );
-      expect(screen.queryByText('Gmail · Draft started')).toBeNull();
-    });
-
-    it('asks which mailbox, the last used first, as Email… does', async () => {
+    it('asks which mailbox for Write… with the last used first, and the menu is its own: Email ▸ holds just Write…', async () => {
       const user = userEvent.setup();
       localStorage.setItem('cockpit.lastMailbox', JSON.stringify({ 'ws-work': 'sa-home' }));
       aRow({ extra: { mailboxes: [WORK, HOME] } });
 
       await user.click(screen.getByLabelText('Item actions'));
-      (await screen.findByRole('menuitem', { name: /^Email in a new child…/ })).focus();
+      await openSubmenu(user, /^Email/, 'Write…');
+      expect(screen.queryByRole('menuitem', { name: /^Email in a new child…/ })).toBeNull();
       await user.keyboard('{ArrowRight}');
 
       const asked = await screen.findAllByRole('menuitem', { name: /@/ });
@@ -3753,7 +3725,7 @@ describe('Triage', () => {
     const theChoice = async (mailboxes: Mailbox[], user = userEvent.setup()) => {
       aRow({ extra: { mailboxes, sourceNames: NAMES } });
       await user.click(screen.getByLabelText('Item actions'));
-      (await screen.findByRole('menuitem', { name: /^Email…/ })).focus();
+      await openSubmenu(user, /^Email/, 'Write…');
       await user.keyboard('{ArrowRight}');
       return user;
     };
@@ -3819,7 +3791,7 @@ describe('Triage', () => {
 
       await user.click(screen.getByLabelText('Item actions'));
 
-      expect(await screen.findByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();
+      await openSubmenu(user, /^Email/, 'Write…');
       expect(screen.queryByText('From')).toBeNull();
     });
   });
@@ -3868,14 +3840,13 @@ describe('Triage', () => {
       localStorage.clear();
     });
 
-    /** The row, the box beside it, and Email… (or Reply…) pressed. */
-    async function pressed(extra: Partial<React.ComponentProps<typeof ItemRow>>, label = 'Email…') {
+    /** The row, the box beside it, and Email ▸ Write… (or Reply…) pressed. */
+    async function pressed(extra: Partial<React.ComponentProps<typeof ItemRow>>, label = 'Write…') {
       const user = userEvent.setup();
       render(<DraftAsk />);
       // An Item of its own: an earlier case's draft that never answers keeps its Item "starting" for the rest of the file.
       aRow({ item: anItem({ id: 'item-box' }), extra });
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: label }));
+      await chooseEmail(user, label);
       return user;
     }
 
@@ -3960,8 +3931,7 @@ describe('Triage', () => {
       await user.type(await screen.findByRole('textbox', { name: QUESTION }), 'only after 8pm');
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-      await user.click(screen.getByLabelText('Item actions'));
-      await user.click(await screen.findByRole('menuitem', { name: 'Email…' }));
+      await chooseEmail(user);
 
       expect(await screen.findByRole('textbox', { name: QUESTION })).toHaveValue('');
     });
