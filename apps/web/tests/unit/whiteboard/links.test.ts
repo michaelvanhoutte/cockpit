@@ -92,7 +92,7 @@ describe('Whiteboard', () => {
     it('draws a free line on its board and its label once typed', () => {
       const drawn = boardDrawnAhead(aSnapshot(), { name: 'draw_line', payload: { ...envelope, lineId: 'line', panelId: 'board', x1: 0, y1: 0, x2: 100, y2: 40, label: '' } });
       const labelled = boardDrawnAhead(drawn, { name: 'set_line_label', payload: { ...envelope, lineId: 'line', label: 'Act two' } });
-      expect(labelled.whiteboards!.lines).toEqual([{ id: 'line', panelId: 'board', x1: 0, y1: 0, x2: 100, y2: 40, label: 'Act two' }]);
+      expect(labelled.whiteboards!.lines).toEqual([{ id: 'line', panelId: 'board', x1: 0, y1: 0, x2: 100, y2: 40, label: 'Act two', start: null, end: null }]);
     });
   });
 });

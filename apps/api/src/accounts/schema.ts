@@ -1585,8 +1585,16 @@ export const itemLinks = sqliteTable(
  * A free line on one whiteboard Panel (*Draw line*, "Brainstorming: the
  * whiteboard can't show how Items connect", issue 1831): two points on the
  * board itself and an optional label, empty for none. It belongs to that
- * Panel's board alone (`panel_id`, issue 1917) and joins nothing. Tombstoned:
+ * Panel's board alone (`panel_id`, issue 1917). Tombstoned:
  * *Remove line* stamps `deleted_at`, and its Undo clears it.
+ *
+ * Each end may be held to a dot ("Whiteboard lines: a free line drawn to a
+ * card's dot is left behind when the card moves…", issue 2066): `start_on` and
+ * `end_on` name a card or a box of the same board, so they point at no table,
+ * as `board_boxes.parent_box_id` does; `*_inside` the Item inside that card's
+ * unfolded card whose dot it is, or null; `*_side` the side. All null is a loose
+ * end. The points stay the last place each end was drawn, where it is drawn
+ * while what it is held to is off the board.
  */
 export const boardLines = sqliteTable(
   'board_lines',
@@ -1603,6 +1611,12 @@ export const boardLines = sqliteTable(
     label: text('label').notNull(),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
+    startOn: text('start_on'),
+    startInside: text('start_inside'),
+    startSide: text('start_side'),
+    endOn: text('end_on'),
+    endInside: text('end_inside'),
+    endSide: text('end_side'),
   },
   (t) => [
     // A board's free lines, for the Workspace's read.
@@ -1611,6 +1625,9 @@ export const boardLines = sqliteTable(
       .where(sql`${t.deletedAt} IS NULL`),
     check('board_lines_created_at_is_timestamp', isTimestamp('created_at')),
     check('board_lines_deleted_at_is_timestamp', isTimestamp('deleted_at')),
+    // Written by `ALTER TABLE … ADD COLUMN`, so each is the column's own CHECK in the store.
+    check('board_lines_start_side_is_a_side', sql.raw(`start_side IN ('top', 'right', 'bottom', 'left')`)),
+    check('board_lines_end_side_is_a_side', sql.raw(`end_side IN ('top', 'right', 'bottom', 'left')`)),
   ],
 );
 

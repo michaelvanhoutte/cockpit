@@ -245,7 +245,7 @@ import {
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, NotPlaceableError, OnWhiteboardsError, listWhiteboards } from './board.js';
 import { WhiteboardMovedError } from './whiteboard-panels.js';
-import { FixedLineKindError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
+import { FixedLineKindError, HeldEndNotOnTheBoardError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
 import type { StageList } from '@cockpit/shared/stages';
 import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
 import { bringUpToDate, type Change } from './up-to-date.js';
@@ -2240,7 +2240,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof CardNotFoundError ||
         error instanceof LinkNotFoundError ||
         error instanceof LineKindNotFoundError ||
-        error instanceof LineNotFoundError
+        error instanceof LineNotFoundError ||
+        error instanceof HeldEndNotOnTheBoardError
       ) {
         return { status: 'missing', what: error.message };
       }

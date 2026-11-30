@@ -170,7 +170,8 @@ function whiteboardsBeforeTheirPanels(sql: SqlStorage): void {
   }
   sql.exec('ALTER TABLE dashboards ADD COLUMN layout_view text');
   sql.exec('ALTER TABLE dashboards ADD COLUMN split_share real');
-  sql.exec(`DELETE FROM account_changes WHERE name IN ('0123-whiteboards-belong-to-panels', '0129-whiteboard-dashboard-columns-dropped')`);
+  // `0135-board-line-held-ends` came later too, and adds to the `board_lines` made again here.
+  sql.exec(`DELETE FROM account_changes WHERE name IN ('0123-whiteboards-belong-to-panels', '0129-whiteboard-dashboard-columns-dropped', '0135-board-line-held-ends')`);
 }
 
 /** `panels` as the release before left it, and the change unrecorded, with no copy of the store in memory believing itself up to date. */

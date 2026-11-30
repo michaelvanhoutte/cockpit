@@ -2212,6 +2212,60 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "deletedAt"
+            },
+            {
+              "name": "start_on",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "startOn"
+            },
+            {
+              "name": "start_inside",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "startInside"
+            },
+            {
+              "name": "start_side",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "startSide"
+            },
+            {
+              "name": "end_on",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "endOn"
+            },
+            {
+              "name": "end_inside",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "endInside"
+            },
+            {
+              "name": "end_side",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "endSide"
             }
           ],
           "indexes": [

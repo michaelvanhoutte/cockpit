@@ -7,14 +7,16 @@ import {
   fixedLineKindId,
   withFixedLineKinds,
   type BoardLine,
+  type HeldEnd,
   type ItemLink,
+  type LineEndSide,
   type LineKind,
   type LineKindRole,
   type LineStyle,
   type Swatch,
 } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
-import { boardLines, commands, dashboards, itemLinks, items, lineKinds, panels } from './schema.js';
+import { boardBoxes, boardCards, boardLines, commands, dashboards, itemLinks, items, lineKinds, panels } from './schema.js';
 import { getItem, getWorkspace, itemsOfTheRead, type ItemsOfTheRead } from './repo.js';
 import { ItemNotFoundError, WorkspaceNotFoundError } from './command-service.js';
 import { isALiveWhiteboardOf, isTheWorkspaces, liveWhiteboardsOf, whiteboardTheChangeNames } from './whiteboard-panels.js';
@@ -55,6 +57,23 @@ export class LineNotFoundError extends Error {
   constructor(lineId: string) {
     super(`line ${lineId} not found`);
     this.name = 'LineNotFoundError';
+  }
+}
+
+/** A free line moved, or its end set, after it was removed. A 404, said in words a person reads. */
+export class LineRemovedError extends LineNotFoundError {
+  constructor(lineId: string) {
+    super(lineId);
+    this.message = 'This line was removed.';
+    this.name = 'LineRemovedError';
+  }
+}
+
+/** A line's end held to a card, box or Item that is not of the line's board. A 404, as anything a change names that is not there. */
+export class HeldEndNotOnTheBoardError extends Error {
+  constructor(id: string) {
+    super(`${id} is not on this line’s whiteboard`);
+    this.name = 'HeldEndNotOnTheBoardError';
   }
 }
 
@@ -140,16 +159,65 @@ export function listLinks(db: Db, tenantId: string, workspaceId: string, of: Ite
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** The live free lines of a Workspace's live whiteboard Panels, through `board_lines_tenant_panel`. */
+/** The live free lines of a Workspace's live whiteboard Panels, through `board_lines_tenant_panel`, with the dot each end is held to. */
 export function linesOfTheBoards(db: Db, tenantId: string, workspaceId: string) {
   return db
-    .select({ id: boardLines.id, panelId: boardLines.panelId, x1: boardLines.x1, y1: boardLines.y1, x2: boardLines.x2, y2: boardLines.y2, label: boardLines.label })
+    .select({
+      id: boardLines.id,
+      panelId: boardLines.panelId,
+      x1: boardLines.x1,
+      y1: boardLines.y1,
+      x2: boardLines.x2,
+      y2: boardLines.y2,
+      label: boardLines.label,
+      startOn: boardLines.startOn,
+      startInside: boardLines.startInside,
+      startSide: boardLines.startSide,
+      endOn: boardLines.endOn,
+      endInside: boardLines.endInside,
+      endSide: boardLines.endSide,
+    })
     .from(dashboards)
     // Driven from the Workspace's Dashboards and their Panels, as `boxesOfTheBoards` is.
     .crossJoin(panels)
     .crossJoin(boardLines)
     .where(and(liveWhiteboardsOf(tenantId, workspaceId), eq(boardLines.tenantId, panels.tenantId), eq(boardLines.panelId, panels.id), isNull(boardLines.deletedAt)))
     .orderBy(asc(boardLines.createdAt), asc(boardLines.id));
+}
+
+/** One end's three columns as the read carries them: null where the end is loose. */
+function heldEndOf(on: string | null, inside: string | null, side: string | null): HeldEnd | null {
+  return on !== null && side !== null ? { on, inside, side: side as LineEndSide } : null;
+}
+
+/** A free line as the read carries it. */
+function boardLineOf(row: ReturnType<ReturnType<typeof linesOfTheBoards>['all']>[number]): BoardLine {
+  const { startOn, startInside, startSide, endOn, endInside, endSide, ...line } = row;
+  return { ...line, start: heldEndOf(startOn, startInside, startSide), end: heldEndOf(endOn, endInside, endSide) };
+}
+
+/** An end's three columns as a change writes them: all null for a loose end. */
+function endColumns(end: 'start' | 'end', held: HeldEnd | null | undefined) {
+  return end === 'start'
+    ? { startOn: held?.on ?? null, startInside: held?.inside ?? null, startSide: held?.side ?? null }
+    : { endOn: held?.on ?? null, endInside: held?.inside ?? null, endSide: held?.side ?? null };
+}
+
+/**
+ * Refuses an end held to anything but a card or box of the line's own board: a
+ * box has no Item inside it to be held to, and an Item inside a card is one of
+ * the Workspace's. A card or box taken off that board is still of it, so the
+ * Undo of a move can hold the end to it again.
+ */
+function heldEndOnTheBoard(db: Db, tenantId: string, workspaceId: string, panelId: string, held: HeldEnd | null | undefined): void {
+  if (!held) return;
+  const card = db.select({ panelId: boardCards.panelId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, held.on))).get();
+  const box = card ? undefined : db.select({ panelId: boardBoxes.panelId }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, held.on))).get();
+  if ((card ?? box)?.panelId !== panelId) throw new HeldEndNotOnTheBoardError(held.on);
+  if (held.inside === null) return;
+  if (box) throw new HeldEndNotOnTheBoardError(held.inside);
+  const item = getItem(db as AccountDb, tenantId, held.inside);
+  if (!item || item.workspaceId !== workspaceId) throw new HeldEndNotOnTheBoardError(held.inside);
 }
 
 /** What the Workspace's read carries of links, kinds and free lines. */
@@ -160,7 +228,7 @@ export function listLinksKindsAndLines(
   of: ItemsOfTheRead,
 ): { lineKinds: LineKind[]; links: ItemLink[]; lines: BoardLine[] } {
   const kinds = lineKindsOf(db, tenantId, workspaceId);
-  return { lineKinds: kinds, links: listLinks(db, tenantId, workspaceId, of, kinds), lines: linesOfTheBoards(db, tenantId, workspaceId).all() };
+  return { lineKinds: kinds, links: listLinks(db, tenantId, workspaceId, of, kinds), lines: linesOfTheBoards(db, tenantId, workspaceId).all().map(boardLineOf) };
 }
 
 // --- the commands -----------------------------------------------------------------
@@ -343,6 +411,8 @@ const LINK_COMMANDS = [
   'delete_line_kind',
   'restore_line_kind',
   'draw_line',
+  'move_line_end',
+  'hold_ends',
   'set_line_label',
   'delete_line',
   'restore_line',
@@ -480,12 +550,69 @@ export function runLinkCommand<N extends LinkCommandName>(db: AccountDb, tenantI
         return recordOnly();
       }
       const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
+      heldEndOnTheBoard(db, tenantId, cmd.workspaceId, board.id, cmd.start);
+      heldEndOnTheBoard(db, tenantId, cmd.workspaceId, board.id, cmd.end);
       return write((tx) =>
         tx
           .insert(boardLines)
-          .values({ id: cmd.lineId, tenantId, panelId: board.id, x1: cmd.x1, y1: cmd.y1, x2: cmd.x2, y2: cmd.y2, label: cmd.label, createdAt: cmd.issuedAt })
+          .values({
+            id: cmd.lineId,
+            tenantId,
+            panelId: board.id,
+            x1: cmd.x1,
+            y1: cmd.y1,
+            x2: cmd.x2,
+            y2: cmd.y2,
+            label: cmd.label,
+            createdAt: cmd.issuedAt,
+            ...endColumns('start', cmd.start),
+            ...endColumns('end', cmd.end),
+          })
           .run(),
       );
+    }
+    case 'move_line_end': {
+      const cmd = payload as CommandPayload<'move_line_end'>;
+      const line = lineOf(db, tenantId, cmd.workspaceId, cmd.lineId);
+      if (line.deletedAt !== null) throw new LineRemovedError(cmd.lineId);
+      heldEndOnTheBoard(db, tenantId, cmd.workspaceId, line.panelId, cmd.held);
+      const point = cmd.end === 'start' ? { x1: cmd.x, y1: cmd.y } : { x2: cmd.x, y2: cmd.y };
+      return write((tx) =>
+        tx
+          .update(boardLines)
+          .set({ ...point, ...endColumns(cmd.end, cmd.held) })
+          .where(and(eq(boardLines.tenantId, tenantId), eq(boardLines.id, line.id)))
+          .run(),
+      );
+    }
+    case 'hold_ends': {
+      const cmd = payload as CommandPayload<'hold_ends'>;
+      if (!isALiveWhiteboardOf(db, tenantId, cmd.workspaceId, cmd.panelId)) throw new LineNotFoundError(cmd.lines[0]!.lineId);
+      const named = new Map(cmd.lines.map((one) => [one.lineId, one]));
+      // One row per line read, in statements of a bounded number of values.
+      const rows = inBatchesOf([...named.keys()], 2).flatMap((batch) =>
+        db
+          .select({ id: boardLines.id, panelId: boardLines.panelId, deletedAt: boardLines.deletedAt, startOn: boardLines.startOn, endOn: boardLines.endOn })
+          .from(boardLines)
+          .where(and(eq(boardLines.tenantId, tenantId), inArray(boardLines.id, batch)))
+          .all(),
+      );
+      const found = new Map(rows.map((row) => [row.id, row]));
+      for (const lineId of named.keys()) if (found.get(lineId)?.panelId !== cmd.panelId) throw new LineNotFoundError(lineId);
+      // A line removed meanwhile, or an end let go of since, keeps what it has.
+      const writes = rows.flatMap((row) => {
+        const kept = named.get(row.id)!;
+        if (row.deletedAt !== null) return [];
+        const set = {
+          ...(kept.start && row.startOn !== null ? { x1: kept.start.x, y1: kept.start.y, startSide: kept.start.side } : {}),
+          ...(kept.end && row.endOn !== null ? { x2: kept.end.x, y2: kept.end.y, endSide: kept.end.side } : {}),
+        };
+        return Object.keys(set).length > 0 ? [{ id: row.id, set }] : [];
+      });
+      if (writes.length === 0) return recordOnly();
+      return write((tx) => {
+        for (const one of writes) tx.update(boardLines).set(one.set).where(and(eq(boardLines.tenantId, tenantId), eq(boardLines.id, one.id))).run();
+      });
     }
     case 'set_line_label':
     case 'delete_line':

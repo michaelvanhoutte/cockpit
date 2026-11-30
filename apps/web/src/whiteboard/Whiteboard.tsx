@@ -43,10 +43,11 @@ import { BoardCard } from './BoardCard';
 import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid } from './boardDelete';
 import { rememberWhatWasRemoved } from './boardDrawn';
 import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, linesInside, stillDrawn, withLines, type LineRef, type LinesSelected } from './boardSelection';
-import { Dots, FreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, edgeTypes, linkEdgeOf, type LinkEdge } from './BoardLinks';
+import { Dots, HeldFreeLines, LINK_CONNECTION_MODE, freeLinesAsDrawn, LineBeingDrawn, LineEndBeingMoved, edgeTypes, heldFrameOf, linkEdgeOf, type Grips, type LinkEdge } from './BoardLinks';
+import { endMoved, endsKeptAfterDrag, heldEndOf, inChangesOfAtMost, type LineEnd } from './heldEnds';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
-import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot } from './snapping';
+import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot, type Point } from './snapping';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
 import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, whyNotPlaceable, type Board } from './layout';
@@ -696,7 +697,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const scope = dashboardScope(dashboardId);
   const { picked } = useSelection(scope);
   // Escape also lets lines go; it is claimed for them only when nothing else selected is left for the next Escape to reach.
-  const somethingElseToLeave = full || tool !== 'select' || drawing !== null || linkMenu !== null || lineMenu !== null;
+  // A selected free line's end being dragged by its grip ("Whiteboard lines: a free line drawn to a card's dot is left behind when the card moves…", issue 2066).
+  const [regrip, setRegrip] = useState<{ lineId: string; end: LineEnd; fixed: Point; at: Point } | null>(null);
+  const somethingElseToLeave = full || tool !== 'select' || drawing !== null || regrip !== null || linkMenu !== null || lineMenu !== null;
   escapeLeavesOthers.current = somethingElseToLeave;
   escapable.current = somethingElseToLeave || (linesCount(linesNow) > 0 && picked.size === 0 && !nodes.some((node) => node.selected));
   // Cards selected here pick their Items for the whole Dashboard, so their rows in the column are picked and the pick
@@ -859,7 +862,14 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     // A line under 12 board units long draws nothing, as Draw line's.
     if (Math.hypot(b.x - a.x, b.y - a.y) < 12) return;
     const lineId = uuidv7();
-    void run({ name: 'draw_line', payload: { ...envelope(), lineId, panelId, x1: a.x, y1: a.y, x2: b.x, y2: b.y, label: '' } }, 'The line was not drawn.');
+    // Each end that landed on a dot is held to it (issue 2066).
+    void run(
+      {
+        name: 'draw_line',
+        payload: { ...envelope(), lineId, panelId, x1: a.x, y1: a.y, x2: b.x, y2: b.y, label: '', start: heldEndOf(from), end: onDot ? heldEndOf(onDot.anchor) : null },
+      },
+      'The line was not drawn.',
+    );
     setLineMenu({ lineId, at: pointer });
   };
   const removeLink = (linkId: string) => {
@@ -954,6 +964,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (ref.kind === 'link') setLinkMenu({ linkId: ref.id, at });
     else setLineMenu({ lineId: ref.id, at });
   };
+  /** The free lines where they are drawn, each held end on its dot (issue 2066). */
+  const linesAsDrawn = () => freeLinesAsDrawn(board.lines, (id) => flow.getInternalNode(id), flow.getZoom(), wrapper.current);
   /** The menu key (or Shift+F10) on the board's one selected line opens its menu at the middle of it; true when it did. */
   const openMenuOfSelectedLine = (): boolean => {
     if (readOnly || !(wrapper.current?.contains(document.activeElement) ?? false)) return false;
@@ -965,7 +977,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       openLineMenu({ kind: 'link', id: link }, { x: path.left + path.width / 2, y: path.top + path.height / 2 });
       return true;
     }
-    const line = board.lines.find((one) => linesNow.lines.has(one.id));
+    const line = linesAsDrawn().find((one) => linesNow.lines.has(one.id));
     if (!line) return false;
     openLineMenu({ kind: 'line', id: line.id }, flow.flowToScreenPosition({ x: (line.x1 + line.x2) / 2, y: (line.y1 + line.y2) / 2 }));
     return true;
@@ -990,7 +1002,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       const b = new DOMPoint(to.x, to.y).matrixTransform(matrix);
       segments.push({ kind: 'link', id: edge.id, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } });
     }
-    for (const line of board.lines) {
+    for (const line of linesAsDrawn()) {
       segments.push({ kind: 'line', id: line.id, a: flow.flowToScreenPosition({ x: line.x1, y: line.y1 }), b: flow.flowToScreenPosition({ x: line.x2, y: line.y2 }) });
     }
     setLinesSelected(withLines(rectangleStartedWith.current, linesInside({ left, top, right: left + selectionRect.width, bottom: top + selectionRect.height }, segments)));
@@ -1133,6 +1145,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       setDropAsk({ at: pointer, targetCardId: over.id, itemId: held.itemId, fromCardId: held.id, lifted: null });
       return;
     }
+    const moved = new Set<string>();
     for (const node of dragged) {
       const at = absoluteNow(node);
       if (node.type === 'card') {
@@ -1141,6 +1154,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         const into = boxAt(board.boxes, { x: at.x + 12, y: at.y + 12 });
         const place = into ? relativeTo(board.boxes, into, at) : { x: Math.round(at.x), y: Math.round(at.y) };
         if ((into?.id ?? null) === card.boxId && place.x === card.x && place.y === card.y) continue;
+        moved.add(card.id);
         void run({ name: 'move_card', payload: { ...envelope(), cardId: card.id, boxId: into?.id ?? null, ...place } }, 'The card was not moved.');
       } else {
         const box = boxOf(node.id);
@@ -1148,10 +1162,87 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         const into = boxAt(board.boxes, { x: at.x + 12, y: at.y + 12 }, boxesWithin(board.boxes, box.id));
         const place = into ? relativeTo(board.boxes, into, at) : { x: Math.round(at.x), y: Math.round(at.y) };
         if ((into?.id ?? null) === box.parentBoxId && place.x === box.x && place.y === box.y) continue;
+        moved.add(box.id);
         void run({ name: 'move_box', payload: { ...envelope(), boxId: box.id, parentBoxId: into?.id ?? null, ...place } }, 'The box was not moved.');
       }
     }
+    keepTheSidesFacing(moved);
   };
+  /**
+   * Behind a drag's moves, the free lines held to what it moved keep the sides their held ends showed while it moved,
+   * facing the other end, for everyone (issue 2066): one change for every hundred such lines.
+   */
+  const keepTheSidesFacing = (moved: ReadonlySet<string>) => {
+    if (moved.size === 0) return;
+    const nodeOf = (id: string) => flow.getInternalNode(id);
+    const movedHere = (held: { on: string }) => {
+      for (let node = nodeOf(held.on); node; node = node.parentId ? nodeOf(node.parentId) : undefined) if (moved.has(node.id)) return true;
+      return false;
+    };
+    const within = wrapper.current;
+    const kept = endsKeptAfterDrag(board.lines, (held) => heldFrameOf(nodeOf, held, flow.getZoom(), within), movedHere);
+    for (const lines of inChangesOfAtMost(kept)) {
+      void run({ name: 'hold_ends', payload: { ...envelope(), panelId, lines } }, 'The lines were not kept on their dots.');
+    }
+  };
+
+  // ---- A selected free line's ends are grips: dragging one moves that end, snapping to a dot in reach (issue 2066) ----
+  /** Where a grip being dragged would land: on the dot in reach, exactly, or under the pointer. */
+  const gripLanding = (clientX: number, clientY: number): { at: Point; dot: PageDot | null } => {
+    const dot = nearestDot(dotsOnBoard(), { x: clientX, y: clientY });
+    return { at: dot ? flowOfDot(dot) : flow.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false }), dot };
+  };
+  const grips: Grips | null = (() => {
+    const only = [...linesNow.lines];
+    if (readOnly || only.length !== 1 || linesNow.links.size > 0 || nodes.some((node) => node.selected)) return null;
+    return {
+      lineId: only[0]!,
+      dragging: regrip?.end ?? null,
+      onDown: (line, end, ends, event) => {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setLineMenu(null);
+        setRegrip({ lineId: line.id, end, fixed: end === 'start' ? ends.end : ends.start, at: ends[end] });
+      },
+      onMove: (event) => {
+        if (!regrip) return;
+        const { at, dot } = gripLanding(event.clientX, event.clientY);
+        showDots(event.currentTarget, event.clientX, event.clientY, dot);
+        setRegrip({ ...regrip, at });
+      },
+      onUp: (event) => {
+        const moving = regrip;
+        setRegrip(null);
+        hideDots();
+        const line = moving && board.lines.find((one) => one.id === moving.lineId);
+        if (!moving || !line) return;
+        const { at, dot } = gripLanding(event.clientX, event.clientY);
+        const was = moving.end === 'start' ? { x: line.x1, y: line.y1, held: line.start ?? null } : { x: line.x2, y: line.y2, held: line.end ?? null };
+        const to = endMoved({ was, letGoAt: at, onDot: dot?.anchor ?? null, otherEnd: moving.fixed, grid: grid ? GRID : null });
+        if (!to) return;
+        const answer = send({ name: 'move_line_end', payload: { ...envelope(), lineId: line.id, end: moving.end, ...to } });
+        answer.catch(() => {});
+        offerToUndo({
+          what: 'Line end moved',
+          unlessRefused: answer,
+          undo: () => send({ name: 'move_line_end', payload: { ...envelope(), lineId: line.id, end: moving.end, x: was.x, y: was.y, held: was.held } }),
+        });
+      },
+      onCancel: () => {
+        setRegrip(null);
+        hideDots();
+      },
+    };
+  })();
+  // A grip whose line is let go or removed mid-drag hears no pointerup: the drag ends with it.
+  const gripLineId = grips?.lineId ?? null;
+  useEffect(() => {
+    if (!regrip || regrip.lineId === gripLineId) return;
+    setRegrip(null);
+    hideDots();
+  }, [regrip, gripLineId]);
 
   /** A double-click opens only when both clicks hit the same card, in time, with no key held. */
   const onNodeClick = (event: React.MouseEvent, node: FlowNode) => {
@@ -1261,7 +1352,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       if (Math.hypot(endX - rect.left - drawing.x0, endY - rect.top - drawing.y0) < 12 || Math.hypot(x2 - x1, y2 - y1) < 12) return;
       const lineId = uuidv7();
       void run(
-        { name: 'draw_line', payload: { ...envelope(), lineId, panelId, x1, y1, x2, y2, label: '' } },
+        {
+          name: 'draw_line',
+          // Each end that landed on a dot is held to it (issue 2066).
+          payload: { ...envelope(), lineId, panelId, x1, y1, x2, y2, label: '', start: fromDot ? heldEndOf(fromDot.anchor) : null, end: endDot ? heldEndOf(endDot.anchor) : null },
+        },
         'The line was not drawn.',
       );
       setLineMenu({ lineId, at: { x: event.clientX, y: event.clientY } });
@@ -1380,6 +1475,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       setDrawing(null);
       setLinkMenu(null);
       setLineMenu(null);
+      // A grip being dragged is let go where it was.
+      setRegrip(null);
+      hideDots();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1536,7 +1634,15 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         >
           {grid && <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.4} color="var(--color-shade)" style={{ opacity: 0.25 }} />}
           <ViewportPortal>
-            <FreeLines lines={board.lines} selected={linesNow.lines} readOnly={readOnly} onSelect={(one, additive) => selectLine({ kind: 'line', id: one.id }, additive)} onMenu={(one, at) => openLineMenu({ kind: 'line', id: one.id }, at)} />
+            <HeldFreeLines
+              lines={board.lines}
+              selected={linesNow.lines}
+              readOnly={readOnly}
+              grips={grips}
+              onSelect={(one, additive) => selectLine({ kind: 'line', id: one.id }, additive)}
+              onMenu={(one, at) => openLineMenu({ kind: 'line', id: one.id }, at)}
+            />
+            {regrip && <LineEndBeingMoved fixed={regrip.fixed} at={regrip.at} />}
             {pending && pendingAt && (
               // A box being drawn, named in its header before it is made.
               <div
@@ -1818,7 +1924,9 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
   // Fitted to its cards, boxes and free lines together, again whenever what is on it, or the room it has, changes.
   const fit = useCallback(() => {
     const shown = flow.getNodes().filter((node) => !node.hidden);
-    const bounds = pictureBounds(shown.length > 0 ? flow.getNodesBounds(shown) : null, board.lines);
+    // Held ends where they are drawn, on their dots (issue 2066).
+    const lines = freeLinesAsDrawn(board.lines, (id) => flow.getInternalNode(id), flow.getZoom(), area.current);
+    const bounds = pictureBounds(shown.length > 0 ? flow.getNodesBounds(shown) : null, lines);
     if (bounds) void flow.fitBounds(bounds, { padding: 0.08 });
   }, [flow, board.lines]);
   useEffect(() => {
@@ -1885,7 +1993,7 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
           proOptions={{ hideAttribution: true }}
         >
           <ViewportPortal>
-            <FreeLines lines={board.lines} selected={new Set()} readOnly onSelect={NOTHING} onMenu={NOTHING} />
+            <HeldFreeLines lines={board.lines} selected={new Set()} readOnly onSelect={NOTHING} onMenu={NOTHING} />
           </ViewportPortal>
         </ReactFlow>
         {empty && <p className="absolute inset-x-3 top-1/2 -translate-y-1/2 text-center text-sm text-ink-faint">Nothing on this whiteboard yet.</p>}
