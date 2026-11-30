@@ -64,7 +64,7 @@ export interface DrawnEnd extends Point {
  * while either end's card or box is dragged, each held end is on the side facing
  * the other end instead; and a chosen dot from which the line would run back
  * across its own frame gives way to the facing one. A line between two dots of
- * one card, box or Item crosses it on purpose, so both keep their dots.
+ * one card, box or Item crosses it on purpose, so both keep their dots, moving or not.
  */
 export function endsDrawn(line: BoardLine, frameOf: (held: HeldEnd) => HeldFrame | null): { start: DrawnEnd; end: DrawnEnd } {
   const startHeld = line.start ?? null;
@@ -75,12 +75,14 @@ export function endsDrawn(line: BoardLine, frameOf: (held: HeldEnd) => HeldFrame
   const centre = (rect: Rect): Point => ({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
   const startPoint = { x: line.x1, y: line.y1 };
   const endPoint = { x: line.x2, y: line.y2 };
-  const startChosen = s && startHeld ? (moving ? sideToward(s.rect, e ? centre(e.rect) : endPoint) : startHeld.side) : null;
-  const endChosen = e && endHeld ? (moving ? sideToward(e.rect, s ? centre(s.rect) : startPoint) : endHeld.side) : null;
+  // Two ends on one frame keep their own dots even while it moves: facing each other, both would be on one dot.
+  const sameFrame = Boolean(s && e && startHeld!.on === endHeld!.on && s.inside === e.inside);
+  const facing = moving && !sameFrame;
+  const startChosen = s && startHeld ? (facing ? sideToward(s.rect, e ? centre(e.rect) : endPoint) : startHeld.side) : null;
+  const endChosen = e && endHeld ? (facing ? sideToward(e.rect, s ? centre(s.rect) : startPoint) : endHeld.side) : null;
   // Where each end is before the check below: its chosen dot, or the point it is drawn at.
   const startAt = s && startChosen ? sideAt(s.rect, startChosen) : startPoint;
   const endAt = e && endChosen ? sideAt(e.rect, endChosen) : endPoint;
-  const sameFrame = Boolean(s && e && startHeld!.on === endHeld!.on && s.inside === e.inside);
   const drawn = (held: HeldEnd | null, frame: HeldFrame | null, chosen: Side | null, other: Point, stored: Point): DrawnEnd => {
     if (!held || !frame || !chosen) return { ...stored, dot: null };
     const side = sameFrame ? chosen : keptSide(frame.rect, chosen, other);

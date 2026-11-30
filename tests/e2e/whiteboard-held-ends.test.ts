@@ -73,8 +73,10 @@ test.describe('Whiteboard', () => {
       // Selected: the two dots its ends are held to are lit, and each end has a grip.
       await opened(page).locator('[data-line-label="Act two"]').click();
       await expect(opened(page).locator('[data-line-grip]')).toHaveCount(2);
-      await expect(card(page, ferry).locator('.react-flow__handle-right')).toHaveClass(/board-dot-held/);
-      await expect(card(page, storm).locator('.react-flow__handle-left')).toHaveClass(/board-dot-held/);
+      // A dot is hidden until lit or hovered, and the pointer is on the line between the cards.
+      await expect(card(page, ferry).locator('.react-flow__handle-right')).toHaveCSS('opacity', '1');
+      await expect(card(page, storm).locator('.react-flow__handle-left')).toHaveCSS('opacity', '1');
+      await expect(card(page, ferry).locator('.react-flow__handle-left')).toHaveCSS('opacity', '0');
 
       // The end's grip dragged to beside the box's top dot: that end moves there, and no line is drawn.
       const drawnLines: string[] = [];

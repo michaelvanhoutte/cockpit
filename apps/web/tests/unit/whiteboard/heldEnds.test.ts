@@ -64,6 +64,8 @@ describe('Whiteboard', () => {
       { situation: 'its card being dragged', line: aLine({ start: held('ferry', 'right'), end: held('storm', 'left') }), moving: ['storm'], rects: { storm: { ...STORM, x: 0, y: 400 } }, sides: ['bottom', 'top'] },
       { situation: 'its chosen dot would run back across its own card', line: aLine({ start: held('ferry', 'left'), end: held('storm', 'left') }), moving: [], sides: ['right', 'left'] },
       { situation: 'both ends on two dots of one box', line: aLine({ start: held('ferry', 'left'), end: held('ferry', 'right') }), moving: [], sides: ['left', 'right'] },
+      // Facing each other, both ends would be on one dot.
+      { situation: 'both ends on two dots of one box being dragged', line: aLine({ start: held('ferry', 'left'), end: held('ferry', 'right') }), moving: ['ferry'], sides: ['left', 'right'] },
       { situation: 'the other end loose, below: the facing side judged against its point', line: aLine({ start: held('ferry', 'top'), x2: 100, y2: 600 }), moving: [], sides: ['bottom', null] },
     ])('$situation', ({ line, moving, rects, sides }) => {
       const drawn = endsDrawn(line, frames({ ferry: FERRY, storm: STORM, ...rects }, moving));
@@ -88,6 +90,13 @@ describe('Whiteboard', () => {
       expect(kept).toHaveLength(1);
       expect(kept[0]!.start?.side).toBe('top');
       expect(kept[0]!.end?.side).toBe('bottom');
+    });
+
+    it('keeps both dots of a line between two dots of one box it moved', () => {
+      const across = aLine({ id: 'across', start: held('ferry', 'left'), end: held('ferry', 'right'), x1: 0, y1: 50, x2: 200, y2: 50 });
+      expect(endsKeptAfterDrag([across], frames({ ferry: { ...FERRY, y: 300 } }), movedOnly(['ferry']))).toEqual([
+        { lineId: 'across', start: { side: 'left', x: 0, y: 350 }, end: { side: 'right', x: 200, y: 350 } },
+      ]);
     });
 
     it('names nothing for a drag of what no line is held to', () => {

@@ -43,7 +43,7 @@ import { BoardCard } from './BoardCard';
 import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid } from './boardDelete';
 import { rememberWhatWasRemoved } from './boardDrawn';
 import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, linesInside, stillDrawn, withLines, type LineRef, type LinesSelected } from './boardSelection';
-import { Dots, HeldFreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, LineEndBeingMoved, edgeTypes, heldFrameOf, linkEdgeOf, type Grips, type LinkEdge } from './BoardLinks';
+import { Dots, HeldFreeLines, LINK_CONNECTION_MODE, freeLinesAsDrawn, LineBeingDrawn, LineEndBeingMoved, edgeTypes, heldFrameOf, linkEdgeOf, type Grips, type LinkEdge } from './BoardLinks';
 import { endMoved, endsKeptAfterDrag, heldEndOf, inChangesOfAtMost, type LineEnd } from './heldEnds';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
@@ -962,6 +962,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (ref.kind === 'link') setLinkMenu({ linkId: ref.id, at });
     else setLineMenu({ lineId: ref.id, at });
   };
+  /** The free lines where they are drawn, each held end on its dot (issue 2066). */
+  const linesAsDrawn = () => freeLinesAsDrawn(board.lines, (id) => flow.getInternalNode(id), flow.getZoom(), wrapper.current);
   /** The menu key (or Shift+F10) on the board's one selected line opens its menu at the middle of it; true when it did. */
   const openMenuOfSelectedLine = (): boolean => {
     if (readOnly || !(wrapper.current?.contains(document.activeElement) ?? false)) return false;
@@ -973,7 +975,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       openLineMenu({ kind: 'link', id: link }, { x: path.left + path.width / 2, y: path.top + path.height / 2 });
       return true;
     }
-    const line = board.lines.find((one) => linesNow.lines.has(one.id));
+    const line = linesAsDrawn().find((one) => linesNow.lines.has(one.id));
     if (!line) return false;
     openLineMenu({ kind: 'line', id: line.id }, flow.flowToScreenPosition({ x: (line.x1 + line.x2) / 2, y: (line.y1 + line.y2) / 2 }));
     return true;
@@ -998,7 +1000,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       const b = new DOMPoint(to.x, to.y).matrixTransform(matrix);
       segments.push({ kind: 'link', id: edge.id, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } });
     }
-    for (const line of board.lines) {
+    for (const line of linesAsDrawn()) {
       segments.push({ kind: 'line', id: line.id, a: flow.flowToScreenPosition({ x: line.x1, y: line.y1 }), b: flow.flowToScreenPosition({ x: line.x2, y: line.y2 }) });
     }
     setLinesSelected(withLines(rectangleStartedWith.current, linesInside({ left, top, right: left + selectionRect.width, bottom: top + selectionRect.height }, segments)));
@@ -1233,6 +1235,13 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       },
     };
   })();
+  // A grip whose line is let go or removed mid-drag hears no pointerup: the drag ends with it.
+  const gripLineId = grips?.lineId ?? null;
+  useEffect(() => {
+    if (!regrip || regrip.lineId === gripLineId) return;
+    setRegrip(null);
+    hideDots();
+  }, [regrip, gripLineId]);
 
   /** A double-click opens only when both clicks hit the same card, in time, with no key held. */
   const onNodeClick = (event: React.MouseEvent, node: FlowNode) => {
@@ -1465,6 +1474,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       setDrawing(null);
       setLinkMenu(null);
       setLineMenu(null);
+      // A grip being dragged is let go where it was.
+      setRegrip(null);
+      hideDots();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1527,7 +1539,6 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         [data-whiteboard] [data-nested-item]:hover > .board-dot, [data-whiteboard] [data-dots-on] > .board-dot { opacity: 1; }
         [data-whiteboard] .board-dot.connectingto, [data-whiteboard] .board-dot.board-dot-snap { opacity: 1; background: var(--color-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 35%, transparent); }
         [data-whiteboard] [data-nested-item] > .board-dot { width: 8px; height: 8px; }
-        [data-whiteboard] .board-dot.board-dot-held { opacity: 1; background: var(--color-accent); }
         [data-whiteboard] .board-dot:hover { background: var(--color-accent); }
         [data-whiteboard] .board-dot.board-dot-unseen { visibility: hidden; }
       `}</style>
@@ -1912,7 +1923,9 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
   // Fitted to its cards, boxes and free lines together, again whenever what is on it, or the room it has, changes.
   const fit = useCallback(() => {
     const shown = flow.getNodes().filter((node) => !node.hidden);
-    const bounds = pictureBounds(shown.length > 0 ? flow.getNodesBounds(shown) : null, board.lines);
+    // Held ends where they are drawn, on their dots (issue 2066).
+    const lines = freeLinesAsDrawn(board.lines, (id) => flow.getInternalNode(id), flow.getZoom(), area.current);
+    const bounds = pictureBounds(shown.length > 0 ? flow.getNodesBounds(shown) : null, lines);
     if (bounds) void flow.fitBounds(bounds, { padding: 0.08 });
   }, [flow, board.lines]);
   useEffect(() => {

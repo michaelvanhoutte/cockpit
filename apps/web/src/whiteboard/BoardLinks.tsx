@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { BaseEdge, ConnectionMode, EdgeLabelRenderer, Handle, MarkerType, Position, getStraightPath, useInternalNode, useStore, useStoreApi, type Edge, type EdgeProps, type InternalNode } from '@xyflow/react';
 import type { BoardLine, HeldEnd } from '@cockpit/shared/board';
 import { DASHES, lineInk, nearestSides, type DrawnLink, type End, type Rect } from './links';
@@ -86,21 +85,23 @@ export function heldFrameOf(nodeOf: (id: string) => InternalNode | undefined, he
   return { rect: child ?? own, inside: child ? held.inside : null, moving: isMoving(nodeOf, held.on) };
 }
 
-/** The dots the selected free lines' ends are held to, lit while they are selected. */
-function useLitDots(dots: readonly Anchor[], within: ParentNode | null) {
-  const key = dots.map((dot) => `${dot.nodeId}|${handleIdOf(dot.inside, dot.side)}`).join(',');
-  useEffect(() => {
-    if (!key || !within) return;
-    const lit = key.split(',').flatMap((one) => {
-      const [nodeId, handleId] = one.split('|') as [string, string];
-      const el = within.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(nodeId)}"] .react-flow__handle[data-handleid="${CSS.escape(handleId)}"]`);
-      return el ? [el] : [];
-    });
-    for (const el of lit) el.classList.add('board-dot-held');
-    return () => {
-      for (const el of lit) el.classList.remove('board-dot-held');
-    };
-  }, [key, within]);
+/**
+ * The dots the selected free lines' ends are held to, lit while they are selected: by a rule
+ * naming each, since a class added to a dot is overwritten whenever the board renders it again.
+ */
+function LitDots({ dots }: { dots: readonly Anchor[] }) {
+  if (dots.length === 0 || typeof CSS === 'undefined') return null;
+  const named = dots.map((dot) => `[data-whiteboard] .react-flow__node[data-id="${CSS.escape(dot.nodeId)}"] .react-flow__handle[data-handleid="${CSS.escape(handleIdOf(dot.inside, dot.side))}"]`);
+  return <style>{`${named.join(',\n')} { opacity: 1; background: var(--color-accent); }`}</style>;
+}
+
+/** The free lines with each held end where it is drawn, on its dot (issue 2066): what a selection rectangle, a menu or a fit reads. */
+export function freeLinesAsDrawn(lines: readonly BoardLine[], nodeOf: (id: string) => InternalNode | undefined, zoom: number, within: ParentNode | null): BoardLine[] {
+  return lines.map((line) => {
+    if (!line.start && !line.end) return line;
+    const ends = endsDrawn(line, (held) => heldFrameOf(nodeOf, held, zoom, within));
+    return { ...line, x1: ends.start.x, y1: ends.start.y, x2: ends.end.x, y2: ends.end.y };
+  });
 }
 
 export function LinkEdgeView({ id, source, target, data, markerEnd }: EdgeProps<LinkEdge>) {
@@ -275,8 +276,18 @@ export interface Grips {
  * ends are held to, and `grips` puts a grip on each end of one.
  */
 export function HeldFreeLines({ grips = null, ...props }: Parameters<typeof FreeLines>[0] & { grips?: Grips | null }) {
-  // Drawn again as anything on the board moves, a card being dragged included.
+  // Drawn again as anything on the board moves, a card being dragged included,
   useStore((state) => state.nodes);
+  // and as what an end is held to is measured again, which a picture's nodes never hear of.
+  const heldOn = [...new Set(props.lines.flatMap((line) => [line.start?.on, line.end?.on]).filter((on): on is string => !!on))];
+  useStore((state) =>
+    heldOn
+      .map((on) => {
+        const node = state.nodeLookup.get(on);
+        return node ? `${node.measured.width}x${node.measured.height}@${node.internals.positionAbsolute.x},${node.internals.positionAbsolute.y}` : '';
+      })
+      .join(';'),
+  );
   const zoom = useStore((state) => state.transform[2]);
   const store = useStoreApi();
   const { nodeLookup, domNode } = store.getState();
@@ -287,10 +298,10 @@ export function HeldFreeLines({ grips = null, ...props }: Parameters<typeof Free
     if (props.selected.has(line.id)) for (const end of [ends.start, ends.end]) if (end.dot) lit.push(end.dot);
     return { line: { ...line, x1: ends.start.x, y1: ends.start.y, x2: ends.end.x, y2: ends.end.y }, ends };
   });
-  useLitDots(lit, domNode);
   const gripped = grips ? placed.find((one) => one.line.id === grips.lineId) : undefined;
   return (
     <>
+      <LitDots dots={lit} />
       <FreeLines {...props} lines={placed.map((one) => one.line)} />
       {grips &&
         gripped &&

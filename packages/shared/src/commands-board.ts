@@ -208,7 +208,7 @@ export type RestoreLineKindCommand = z.infer<typeof restoreLineKindSchema>;
 export const heldEndCommandSchema = z.object({ on: z.uuid(), inside: z.uuid().nullable(), side: lineEndSideSchema });
 
 /**
- * draw_line — **Draw line**: a free line between two points of one whiteboard
+ * draw_line (**Draw line**): a free line between two points of one whiteboard
  * Panel, with an optional label, and each end held to the dot it was drawn to or
  * loose. A tab of the release before sends no held ends: both are loose.
  */
@@ -229,7 +229,7 @@ export type DrawLineCommand = z.infer<typeof drawLineSchema>;
 const lineEndSchema = z.enum(['start', 'end']);
 
 /**
- * move_line_end — one end of a selected free line dragged by its grip: its new
+ * move_line_end: one end of a selected free line dragged by its grip: its new
  * point, and the dot it is held to there or none. The line keeps its id and
  * label; the Undo is the same change with the end's old point and dot.
  */
@@ -246,7 +246,7 @@ export type MoveLineEndCommand = z.infer<typeof moveLineEndSchema>;
 const sideKeptSchema = z.object({ side: lineEndSideSchema, x: boardCoordinateSchema, y: boardCoordinateSchema });
 
 /**
- * hold_ends — sent behind a drag: each free line of one whiteboard Panel with an
+ * hold_ends: sent behind a drag: each free line of one whiteboard Panel with an
  * end held to what the drag moved keeps the side that end showed facing the other
  * end, and its point there. A line removed meanwhile, or an end no longer held, is
  * left as it is; a line not on that Panel refuses the whole change. At most
