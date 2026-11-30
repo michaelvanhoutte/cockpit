@@ -186,7 +186,7 @@ export const linkEndSchema = z.enum(['from', 'to']);
 export type LinkEnd = z.infer<typeof linkEndSchema>;
 
 /**
- * move_link_end — one end of a selected link dragged by its grip on one
+ * move_link_end: one end of a selected link dragged by its grip on one
  * whiteboard Panel (issue 2067): let go on another dot of the same Item, only
  * that board's side changes; on another Item's dot, the link joins that Item,
  * keeping its id, kind and label, and the side is held there. `side` null keeps

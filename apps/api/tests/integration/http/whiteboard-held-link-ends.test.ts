@@ -180,6 +180,21 @@ describe('Whiteboard', () => {
       expect(await sidesRead()).toEqual([{ panelId: b.board, linkId: link.linkId, from: 'right', to: 'left' }]);
     });
 
+    it('leaves every other board’s sides when an end joins another Item, so its Undo puts the link back on them', async () => {
+      const b = await twoBoards();
+      const link = aLink(b.ferry, b.storm, { panelId: b.board, fromSide: 'right', toSide: 'left' });
+      await ok('link_items', link);
+      await ok('move_link_end', { linkId: link.linkId, panelId: b.second, end: 'to', itemId: b.storm, side: 'top' });
+      await ok('move_link_end', { linkId: link.linkId, panelId: b.board, end: 'to', itemId: b.acme, side: 'top' });
+      await ok('move_link_end', { linkId: link.linkId, panelId: b.board, end: 'to', itemId: b.storm, side: 'left' });
+      expect(await rowsOf(link.linkId)).toEqual(
+        [
+          { panel_id: b.board, from_side: 'right', to_side: 'left' },
+          { panel_id: b.second, from_side: null, to_side: 'top' },
+        ].sort((x, y) => (x.panel_id < y.panel_id ? -1 : 1)),
+      );
+    });
+
     it('lets an Undo put back an end that had no side, keeping no side', async () => {
       const b = await twoBoards();
       const link = aLink(b.ferry, b.storm);

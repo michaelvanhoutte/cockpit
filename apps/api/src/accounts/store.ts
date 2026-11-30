@@ -2270,7 +2270,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof PanelOrderStaleError ||
         // A kind named as one the Workspace has, as a Panel's name can be taken.
         error instanceof LineKindNameTakenError ||
-        // A link's end moved onto the Item at its other end, or onto one linked to it that way already (issue 2067).
+        // A link's end moved onto the Item at its other end, or onto one linked to it that way already ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
         error instanceof LinkEndRefusedError
       ) {
         return { status: 'conflict', what: error.message };

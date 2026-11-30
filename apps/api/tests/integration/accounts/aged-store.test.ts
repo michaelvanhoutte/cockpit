@@ -679,6 +679,13 @@ const rowsFor: {
     },
   },
   {
+    // That link's sides on the Panel (`0136-board-link-ends`), for the next update to meet.
+    table: 'board_link_ends',
+    sql: `INSERT INTO board_link_ends (id, tenant_id, panel_id, link_id, from_side, to_side, created_at)
+          VALUES ('pn-before:ln-before', ?, 'pn-before', 'ln-before', 'bottom', NULL, ?)`,
+    params: (name) => [name, AT],
+  },
+  {
     // A Workspace's stage list (`0119-stage-lists`), for the next update to meet.
     table: 'stage_lists',
     sql: `INSERT INTO stage_lists (id, tenant_id, workspace_id, stages, created_at, updated_at)

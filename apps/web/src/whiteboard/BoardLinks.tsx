@@ -10,9 +10,9 @@ import { handleIdOf, type Anchor, type Point } from './snapping';
  * How a whiteboard draws a link and a free line ("Brainstorming: the
  * whiteboard can't show how Items connect", issue 1831), from the POC's: a
  * link is a straight line between its two Items, from the dot each end is held
- * to on this board or the side facing the other (issue 2067), in its
- * kind's style and colour, under the cards, with its own label or, on hover,
- * with its menu open or with *Show labels*, its kind's name as plain text. A free line is
+ * to on this board or the side facing the other ("Whiteboard lines: a link
+ * ignores the dots it was drawn between…", issue 2067), in its kind's style and
+ * colour, under the cards, with its own label or, on hover, with its menu open or with *Show labels*, its kind's name as plain text. A free line is
  * a grey dashed line between two points of the board, its label at its middle.
  */
 
@@ -115,10 +115,10 @@ export interface LinkGrips {
 export const LinkGripsContext = createContext<LinkGrips | null>(null);
 
 /** One end of a link as the board measures it: its card's frame or its Item's inside an unfolded card, and whether it is being dragged. */
-function linkFrameOf(node: InternalNode, end: End, zoom: number, nodeOf: (id: string) => InternalNode | undefined): LinkFrame & { inside: string | null } {
+function linkFrameOf(node: InternalNode, end: End, zoom: number, nodeOf: (id: string) => InternalNode | undefined, within: ParentNode | null): LinkFrame & { inside: string | null } {
   const { x, y } = node.internals.positionAbsolute;
   const card = { x, y, w: node.measured.width ?? 0, h: node.measured.height ?? 0 };
-  const child = end.inside !== null ? childFrameOf(node, end.cardId, end.inside, zoom, null) : null;
+  const child = end.inside !== null ? childFrameOf(node, end.cardId, end.inside, zoom, within) : null;
   return { rect: child ?? card, inside: child ? end.inside : null, moving: isMoving(nodeOf, node.id) };
 }
 
@@ -126,13 +126,14 @@ export function LinkEdgeView({ id, source, target, data, markerEnd }: EdgeProps<
   const from = useInternalNode(source);
   const to = useInternalNode(target);
   const zoom = useStore((state) => state.transform[2]);
-  const { nodeLookup } = useStoreApi().getState();
+  // Measured inside this board, so a card the page shows on another board too is never the one measured.
+  const { nodeLookup, domNode } = useStoreApi().getState();
   const grips = useContext(LinkGripsContext);
   if (!from || !to || !data) return null;
   const { drawn } = data;
   const nodeOf = (one: string) => nodeLookup.get(one) as InternalNode | undefined;
-  const fromFrame = linkFrameOf(from, drawn.from, zoom, nodeOf);
-  const toFrame = linkFrameOf(to, drawn.to, zoom, nodeOf);
+  const fromFrame = linkFrameOf(from, drawn.from, zoom, nodeOf, domNode);
+  const toFrame = linkFrameOf(to, drawn.to, zoom, nodeOf, domNode);
   // Each end on the dot it is held to on this board, or facing the other (issue 2067).
   const ends = linkEndsDrawn(fromFrame, toFrame, data.held);
   const gripped = grips && grips.linkId === drawn.link.id ? grips : null;

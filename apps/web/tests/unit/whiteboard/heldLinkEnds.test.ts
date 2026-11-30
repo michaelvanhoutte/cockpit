@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import type { BoardLinkEnds, ItemLink, Whiteboards } from '@cockpit/shared/board';
+import { fixedLineKindId, type BoardLinkEnds, type ItemLink, type Whiteboards } from '@cockpit/shared/board';
 import { boardDrawnAhead } from '../../../src/whiteboard/boardDrawn';
 import { holdEndsChanges, linkEndMoved, linkEndsDrawn, linkSidesKeptAfterDrag, type EndsKept, type LinkFrame } from '../../../src/whiteboard/heldEnds';
 import { boardOf } from '../../../src/whiteboard/layout';
@@ -85,11 +85,16 @@ describe('Whiteboard', () => {
       { situation: 'on an Item inside an unfolded card', onDot: { nodeId: 'acme', inside: 'scene', side: 'right' as const }, sent: { itemId: 'scene', side: 'right' } },
       { situation: 'on a box’s dot: nothing, the end goes back', onDot: { nodeId: 'places', inside: null, side: 'top' as const }, sent: null },
       { situation: 'in open space: nothing', onDot: null, sent: null },
-      { situation: 'back on the dot it was on: nothing', onDot: { nodeId: 'storm', inside: null, side: 'left' as const }, sent: null },
+      { situation: 'back on the side held there: nothing', onDot: { nodeId: 'storm', inside: null, side: 'left' as const }, sent: null },
       { situation: 'on the Item at the other end: nothing', onDot: { nodeId: 'ferry', inside: null, side: 'top' as const }, sent: null },
       { situation: 'on an Item the other end’s card holds: nothing', onDot: { nodeId: 'ferry', inside: 'scene', side: 'top' as const }, sent: null },
     ])('$situation', ({ onDot, sent }) => {
       expect(linkEndMoved({ was, other, onDot, itemOf })).toEqual(sent);
+    });
+
+    it('holds an end drawn facing with no side held when let go on the dot it is drawn on', () => {
+      const onDot = { nodeId: 'storm', inside: null, side: 'left' as const };
+      expect(linkEndMoved({ was: { ...was, side: null }, other, onDot, itemOf })).toEqual({ itemId: 'storm-item', side: 'left' });
     });
   });
 
@@ -109,6 +114,16 @@ describe('Whiteboard', () => {
       expect(boardOf(drawn, 'other').linkSides.size).toBe(0);
     });
 
+    it('draws nothing, sides included, for a link the other way round by a kind with no arrowhead, which the server counts as the one there', () => {
+      const related = fixedLineKindId('ws', 'related');
+      const before = aSnapshot([{ ...link, kindId: related }]);
+      const drawn = boardDrawnAhead(before, {
+        name: 'link_items',
+        payload: { ...envelope, linkId: 'again', fromItemId: 'storm-item', toItemId: 'ferry-item', kindId: related, panelId: 'board', fromSide: 'left', toSide: 'right' },
+      });
+      expect(drawn).toBe(before);
+    });
+
     it('draws a link from a tab of the release before with no sides', () => {
       const drawn = boardDrawnAhead(aSnapshot(), { name: 'link_items', payload: { ...envelope, linkId: 'link', fromItemId: 'ferry-item', toItemId: 'storm-item', kindId: 'kind' } });
       expect(drawn.whiteboards!.links).toHaveLength(1);
@@ -122,6 +137,15 @@ describe('Whiteboard', () => {
       });
       expect(drawn.whiteboards!.links).toEqual([{ ...link, toItemId: 'acme-item' }]);
       expect(drawn.whiteboards!.linkEnds).toEqual([{ panelId: 'board', linkId: 'link', from: 'right', to: 'top' }]);
+    });
+
+    it('keeps every other board’s sides when an end moves, as the server does', () => {
+      const other = { panelId: 'other', linkId: 'link', from: 'top', to: 'bottom' } as const;
+      const drawn = boardDrawnAhead(aSnapshot([link], [{ panelId: 'board', linkId: 'link', from: 'right', to: 'left' }, other]), {
+        name: 'move_link_end',
+        payload: { ...envelope, linkId: 'link', panelId: 'board', end: 'to', itemId: 'acme-item', side: 'top' },
+      });
+      expect(drawn.whiteboards!.linkEnds).toContainEqual(other);
     });
 
     it('draws nothing for an end moved onto the Item at its other end', () => {

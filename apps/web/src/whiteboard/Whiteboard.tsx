@@ -100,6 +100,8 @@ type PageDot = Dot & { el: HTMLElement };
 const PHONE_ZOOM = 0.8;
 const DOUBLE_MS = 350;
 const NARROW = 700;
+/** How far, in screen pixels, a link's grip has to travel before letting it go moves its end. */
+const GRIP_CLICK_SLOP = 4;
 
 interface Ctx {
   readOnly: boolean;
@@ -707,7 +709,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   // A selected free line's end being dragged by its grip ("Whiteboard lines: a free line drawn to a card's dot is left behind when the card moves…", issue 2066).
   const [regrip, setRegrip] = useState<{ lineId: string; end: LineEnd; fixed: Point; at: Point } | null>(null);
   // A selected link's end being dragged by its grip ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
-  const [linkRegrip, setLinkRegrip] = useState<{ linkId: string; end: LinkEnd; fixed: Point; at: Point } | null>(null);
+  const [linkRegrip, setLinkRegrip] = useState<{ linkId: string; end: LinkEnd; down: Point; fixed: Point; at: Point } | null>(null);
   const somethingElseToLeave = full || tool !== 'select' || drawing !== null || regrip !== null || linkRegrip !== null || linkMenu !== null || lineMenu !== null;
   escapeLeavesOthers.current = somethingElseToLeave;
   escapable.current = somethingElseToLeave || (linesCount(linesNow) > 0 && picked.size === 0 && !nodes.some((node) => node.selected));
@@ -1223,7 +1225,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         setLinkMenu(null);
-        setLinkRegrip({ linkId: drawn.link.id, end, fixed: end === 'from' ? ends.to : ends.from, at: ends[end] });
+        setLinkRegrip({ linkId: drawn.link.id, end, down: { x: event.clientX, y: event.clientY }, fixed: end === 'from' ? ends.to : ends.from, at: ends[end] });
       },
       onMove: (event) => {
         if (!linkRegrip) return;
@@ -1237,6 +1239,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         hideDots();
         const drawn = moving && linksOnBoard.find((one) => one.link.id === moving.linkId);
         if (!moving || !drawn) return;
+        // A grip clicked rather than dragged moves nothing, though the facing dot under it is not the side held.
+        if (Math.hypot(event.clientX - moving.down.x, event.clientY - moving.down.y) < GRIP_CLICK_SLOP) return;
         const { dot } = gripLanding(event.clientX, event.clientY);
         const held = board.linkSides.get(drawn.link.id);
         const [here, there] = moving.end === 'from' ? [drawn.from, drawn.to] : [drawn.to, drawn.from];

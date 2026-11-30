@@ -127,15 +127,16 @@ test.describe('Whiteboard', () => {
       await expect(opened(page).locator('[data-link-grip]')).toHaveCount(2);
       await expect(card(page, storm).locator('.react-flow__handle-bottom')).toHaveCSS('opacity', '1');
 
-      // Its end dragged to open space goes back, and nothing is sent.
+      // Its grip clicked, and its end dragged to open space, go back, and nothing is sent.
       const linkMoves: string[] = [];
       page.on('request', (request) => request.url().endsWith('/v1/commands/move_link_end') && linkMoves.push(request.url()));
       const toGrip = await centre(opened(page).locator('[data-link-grip="to"]'));
+      await page.mouse.click(toGrip.x, toGrip.y);
+      await expect(opened(page).locator('[data-link-grip]')).toHaveCount(2);
       await page.mouse.move(toGrip.x, toGrip.y);
       await page.mouse.down();
       await page.mouse.move(toGrip.x, toGrip.y + 160, { steps: 10 });
       await page.mouse.up();
-      expect(linkMoves).toEqual([]);
       expect(near((await linkEndsOf(page, linkId)).to, await dotOf(card(page, storm), 'bottom'))).toBe(true);
 
       // Dragged beside Acme's top dot: the link moves to Acme, keeping its label, and one Undo brings it back to Storm.
@@ -146,6 +147,8 @@ test.describe('Whiteboard', () => {
       await page.mouse.move(onAcme.x + 8, onAcme.y - 8, { steps: 10 });
       await page.mouse.up();
       expect((await linkMoved).status()).toBe(200);
+      // Only this move was sent: a request from the click or the drop in open space would have gone out before it.
+      expect(linkMoves).toHaveLength(1);
       await expect.poll(async () => near((await linkEndsOf(page, linkId)).to, await dotOf(card(page, acme), 'top'))).toBe(true);
       await expect(opened(page).locator('[data-link-label="sails to"]')).toHaveCount(1);
       const linkUndone = answerTo(page, 'move_link_end');

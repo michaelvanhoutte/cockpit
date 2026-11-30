@@ -89,8 +89,11 @@ export class LinkRemovedError extends LinkNotFoundError {
 
 /** A link's sides kept on a whiteboard that does not hold both its Items (issue 2067). A 404, as anything a change names that is not there. */
 export class LinkNotOnTheBoardError extends Error {
+  /** The whiteboard named, kept off the message, which the undo bar shows a person. */
+  readonly panelId: string;
   constructor(panelId: string) {
-    super(`this link’s Items are not both on whiteboard ${panelId}`);
+    super('One of this link’s Items is no longer on this whiteboard.');
+    this.panelId = panelId;
     this.name = 'LinkNotOnTheBoardError';
   }
 }
@@ -250,7 +253,8 @@ function heldEndOnTheBoard(db: Db, tenantId: string, workspaceId: string, panelI
  * The sides links are held to on a Workspace's live whiteboard Panels ("Whiteboard
  * lines: a link ignores the dots it was drawn between…", issue 2067), through
  * `board_link_ends_tenant_panel_link` by its first two columns, driven from the
- * Panels as the free lines' read is.
+ * Panels as the free lines' read is. A removed link's sides, kept for its Undo,
+ * are passed over here, its link looked up by primary key.
  */
 export function linkEndsOfTheBoards(db: Db, tenantId: string, workspaceId: string) {
   return db
@@ -258,7 +262,17 @@ export function linkEndsOfTheBoards(db: Db, tenantId: string, workspaceId: strin
     .from(dashboards)
     .crossJoin(panels)
     .crossJoin(boardLinkEnds)
-    .where(and(liveWhiteboardsOf(tenantId, workspaceId), eq(boardLinkEnds.tenantId, panels.tenantId), eq(boardLinkEnds.panelId, panels.id)))
+    .crossJoin(itemLinks)
+    .where(
+      and(
+        liveWhiteboardsOf(tenantId, workspaceId),
+        eq(boardLinkEnds.tenantId, panels.tenantId),
+        eq(boardLinkEnds.panelId, panels.id),
+        eq(itemLinks.id, boardLinkEnds.linkId),
+        eq(itemLinks.tenantId, boardLinkEnds.tenantId),
+        isNull(itemLinks.deletedAt),
+      ),
+    )
     .orderBy(asc(boardLinkEnds.panelId), asc(boardLinkEnds.linkId));
 }
 
@@ -572,6 +586,7 @@ export function runLinkCommand<N extends LinkCommandName>(db: AccountDb, tenantI
       if (joins && linkedAlready(db, tenantId, cmd.workspaceId, { ...ends, kindId: link.kindId }, link.id)) throw new LinkEndRefusedError('These two are already linked that way.');
       return write((tx) => {
         // Its id, kind and label stay: only the Item at that end changes.
+        // Every other board's sides stay, so its Undo puts the link back on them as it was.
         if (joins) tx.update(itemLinks).set(ends).where(and(eq(itemLinks.tenantId, tenantId), eq(itemLinks.id, link.id))).run();
         writeSides(tx, tenantId, cmd.panelId, link.id, cmd.end === 'from' ? { fromSide: cmd.side } : { toSide: cmd.side }, cmd.issuedAt);
       });

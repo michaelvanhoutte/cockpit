@@ -229,9 +229,11 @@ export function linkSidesKeptAfterDrag<E>(
 /**
  * What a link's grip let go does on one board: on another dot of the same Item,
  * that end's side only; on another Item's dot, the link joins that Item there.
- * Nothing on a box, on open space, back on the dot it was on, on the Item at the
- * other end, or on a card's dot where the other end is an Item that card holds
- * (or the other way round), which no board draws.
+ * Nothing on a box, on open space, on the side already held there, on the Item
+ * at the other end, or on a card's dot where the other end is an Item that card
+ * holds (or the other way round), which no board draws. A side not held yet, the
+ * end drawn facing, is held by letting go on that dot. A grip clicked without
+ * being dragged is the board's to ignore before asking this.
  */
 export function linkEndMoved(args: {
   was: { itemId: string; cardId: string; inside: string | null; side: Side | null };

@@ -1,5 +1,5 @@
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import type { BoardBox, BoardCard, BoardLine, BoardLinkEnds, ItemLink, LineKind, Whiteboards } from '@cockpit/shared/board';
+import { withFixedLineKinds, type BoardBox, type BoardCard, type BoardLine, type BoardLinkEnds, type ItemLink, type LineKind, type Whiteboards } from '@cockpit/shared/board';
 import { drawInChunkWith, type Drawn } from '../drawnAhead';
 import { whatRemovalTakes, withRestored, type Taken } from './boardDelete';
 
@@ -105,7 +105,13 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
     // Links, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
     case 'link_items': {
       const { linkId, fromItemId, toItemId, kindId, panelId, fromSide = null, toSide = null } = change.payload;
-      const already = boards.links.some((one) => one.id === linkId || (one.fromItemId === fromItemId && one.toItemId === toItemId && one.kindId === kindId));
+      // Either way round for a kind with no arrowhead, as the server counts the same link.
+      const undirected = withFixedLineKinds(snapshot.workspace.id, boards.lineKinds).find((one) => one.id === kindId)?.arrow === false;
+      const already = boards.links.some(
+        (one) =>
+          one.id === linkId ||
+          (one.kindId === kindId && ((one.fromItemId === fromItemId && one.toItemId === toItemId) || (undirected && one.fromItemId === toItemId && one.toItemId === fromItemId))),
+      );
       if (already) return snapshot;
       const linked = links((all) => [...all, { id: linkId, fromItemId, toItemId, kindId, label: null }]);
       // Drawn on the sides it was drawn between, on the board it was drawn on ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
