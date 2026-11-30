@@ -49,7 +49,7 @@ export function CaptureWindow({
   }, [open, onClose]);
 
   return (
-    <ManageWindow title="Capture" open={open} onClose={onClose} tall>
+    <ManageWindow title="Capture" open={open} onClose={onClose} tall roomy>
       <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto">
         <Suspense fallback={null}>
           {/* A Panel's + came to add one note, so the window goes once it is kept; the tab and `C` stay for the next. */}

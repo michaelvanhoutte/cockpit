@@ -64,6 +64,8 @@ function aServer() {
     /** Why the transcriber turns a recording down, where it does. */
     transcriptionRefused: null as Error | null,
     transcribeCalls: 0,
+    /** The language each recording was sent with, in order; undefined for none named. */
+    transcribedIn: [] as (string | undefined)[],
     /** Transcriptions that came back with words. */
     transcribed: 0,
     /** Looked at as each capture arrives: what the phone still holds then. */
@@ -122,8 +124,9 @@ function aServer() {
       return { ok: true, applied: true };
     },
     // The stand-in hears whatever the recording's bytes spell.
-    transcribe: async (recording) => {
+    transcribe: async (recording, _signal, language) => {
       server.transcribeCalls += 1;
+      server.transcribedIn.push(language);
       await new Promise((resolve) => setImmediate(resolve));
       if (!server.reachable) throw new TypeError('Failed to fetch');
       if (server.transcriptionRefused) throw server.transcriptionRefused;
@@ -1105,6 +1108,34 @@ describe('Offline', () => {
 
       expect(server.transcribeCalls).toBe(1);
       expect(outbox.getShown().map((entry) => needsWords(entry))).toEqual([true, true]);
+      outbox.stop();
+    });
+  });
+
+  describe('a spoken note is transcribed in the language it was recorded under, whenever it is sent', () => {
+    it.each([
+      { situation: 'recorded under Dutch', language: 'nl' as const },
+      { situation: 'recorded under English', language: 'en' as const },
+      { situation: 'recorded under none, or written before a language could be named', language: undefined },
+    ])('$situation', async ({ language }) => {
+      const server = aServer();
+      server.reachable = false;
+      const outbox = aTab(server);
+      await outbox.addRecorded({ ...spoken('Ring the plumber'), language });
+      await settled();
+      const [waiting] = outbox.getShown();
+      expect(waiting?.recording?.language).toBe(language);
+      // Nothing named is no field at all, as on an entry from before.
+      if (!language) expect(waiting?.recording).not.toHaveProperty('language');
+
+      // The first try, with no connection, was made in it too.
+      expect(server.transcribedIn).toEqual([language]);
+      server.transcribedIn.length = 0;
+      server.reachable = true;
+      await outbox.send();
+      await settled();
+
+      expect(server.transcribedIn).toEqual([language]);
       outbox.stop();
     });
   });

@@ -12,7 +12,8 @@ import { TRANSCRIPTION_MODEL, base64Of } from '../../src/transcription/index.js'
  * **What only this tier can prove:** that Workers AI accepts the two formats
  * phones record - WebM/Opus from Chrome on Android and MP4/AAC from Safari on
  * iOS - and writes down what was said in them, in English and in Dutch, saying
- * which language it heard. Every tier below answers with words the test wrote
+ * which language it heard, with its voice detection on and with a language named
+ * or not ("Dictate in Capture with a language named", issue 2076). Every tier below answers with words the test wrote
  * itself.
  *
  * **The samples are synthetic speech, recorded by a browser.** Windows' English
@@ -33,14 +34,15 @@ interface Heard {
   language: string | undefined;
 }
 
-async function transcribe(file: string): Promise<Heard> {
+async function transcribe(file: string, named: 'en' | 'nl' | undefined): Promise<Heard> {
   const audio = new Uint8Array(readFileSync(join(import.meta.dirname, 'recordings', file)));
   const answer = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${TRANSCRIPTION_MODEL}`,
     {
       method: 'POST',
       headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ audio: base64Of(audio) }),
+      // What the Worker asks of the model: voice detection always, and the language where one was named.
+      body: JSON.stringify({ audio: base64Of(audio), vad_filter: true, ...(named ? { language: named } : {}) }),
     },
   );
   if (!answer.ok) throw new Error(`${TRANSCRIPTION_MODEL} answered ${answer.status} for ${file}: ${await answer.text()}`);
@@ -50,10 +52,10 @@ async function transcribe(file: string): Promise<Heard> {
 }
 
 const SAMPLES = [
-  { situation: 'English, recorded as WebM/Opus', file: 'english.webm', language: 'en', words: ['milk', 'dentist'] },
-  { situation: 'English, recorded as MP4/AAC', file: 'english.m4a', language: 'en', words: ['milk', 'dentist'] },
-  { situation: 'Dutch, recorded as WebM/Opus', file: 'dutch.webm', language: 'nl', words: ['melk', 'tandarts'] },
-  { situation: 'Dutch, recorded as MP4/AAC', file: 'dutch.m4a', language: 'nl', words: ['melk', 'tandarts'] },
+  { situation: 'English, recorded as WebM/Opus, named English', file: 'english.webm', named: 'en', language: 'en', words: ['milk', 'dentist'] },
+  { situation: 'English, recorded as MP4/AAC, nothing named', file: 'english.m4a', named: undefined, language: 'en', words: ['milk', 'dentist'] },
+  { situation: 'Dutch, recorded as WebM/Opus, nothing named', file: 'dutch.webm', named: undefined, language: 'nl', words: ['melk', 'tandarts'] },
+  { situation: 'Dutch, recorded as MP4/AAC, named Dutch', file: 'dutch.m4a', named: 'nl', language: 'nl', words: ['melk', 'tandarts'] },
 ] as const;
 
 const heard: Record<string, Heard | Error> = {};
@@ -61,7 +63,7 @@ const heard: Record<string, Heard | Error> = {};
 beforeAll(async () => {
   if (!accountId || !apiToken) return;
   for (const sample of SAMPLES) {
-    heard[sample.file] = await transcribe(sample.file).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+    heard[sample.file] = await transcribe(sample.file, sample.named).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
   }
 }, 120_000);
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DictationLanguage } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import { callThrough, inRealTime, NEVER_RETRIED, type CallAbout, type Outcome, type Recorder } from '../gateway/attempts.js';
 import { recorderFor } from '../gateway/send.js';
@@ -17,14 +18,15 @@ import { recorderFor } from '../gateway/send.js';
  */
 export interface Transcriber {
   /**
-   * The words said in `audio`, as the model wrote them: Dutch or English, which
-   * it tells apart itself. Throws where the call failed, and answers an empty
-   * string for a recording with no speech in it.
+   * The words said in `audio`, as the model wrote them: in `language` where one
+   * is named, and otherwise in the language it hears in the speech, with the
+   * silence and noise around the speech cut first. Throws where the call
+   * failed, and answers an empty string for a recording with no speech in it.
    */
-  transcribe(audio: Uint8Array, forAccount: string): Promise<string>;
+  transcribe(audio: Uint8Array, forAccount: string, language?: DictationLanguage): Promise<string>;
 }
 
-/** Whisper large-v3-turbo: $0.0005 an audio minute, and it detects the language itself. */
+/** Whisper large-v3-turbo: $0.0005 an audio minute. It detects the language itself unless one is named. */
 export const TRANSCRIPTION_MODEL = '@cf/openai/whisper-large-v3-turbo';
 
 /**
@@ -77,7 +79,7 @@ export class WhisperTranscriber implements Transcriber {
   }
 
   /** One call through the gateway, never repeated here: a retry is the person tapping again. */
-  async transcribe(audio: Uint8Array, forAccount: string): Promise<string> {
+  async transcribe(audio: Uint8Array, forAccount: string, language?: DictationLanguage): Promise<string> {
     const about: CallAbout = {
       operation: 'transcribe-a-recording',
       promptVersion: null,
@@ -91,7 +93,13 @@ export class WhisperTranscriber implements Transcriber {
     return callThrough(
       about,
       async () => {
-        const answer = await this.#ai.run(TRANSCRIPTION_MODEL, { audio: base64Of(audio) });
+        const answer = await this.#ai.run(TRANSCRIPTION_MODEL, {
+          audio: base64Of(audio),
+          // Whisper's own voice detection, always: it cuts the silence and noise before the language is guessed,
+          // so a recording that begins with a pause is not written in a language nobody spoke (issue 2076).
+          vad_filter: true,
+          ...(language ? { language } : {}),
+        });
         const read = whisperAnswerSchema.safeParse(answer);
         if (!read.success) throw new Error(`${TRANSCRIPTION_MODEL} answered with something that is not a transcription`);
         return { value: read.data.text.trim(), tokens: null };

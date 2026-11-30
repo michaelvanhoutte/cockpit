@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { UseStore } from 'idb-keyval';
-import { ACCOUNT_WIDE, uuidv7, type CommandResult, type Priority } from '@cockpit/shared';
+import { ACCOUNT_WIDE, uuidv7, type CommandResult, type DictationLanguage, type Priority } from '@cockpit/shared';
 import { changes } from './api/changes';
 import { CommandRefused, sendCommand, uploadAttachment } from './api/client';
 import { readForAnnouncement } from './api/snapshotReads';
@@ -21,6 +21,7 @@ import {
   itemOf,
   keptPayload,
   landedWhole,
+  languageOfRecording,
   needsWords,
   nextWait,
   outcomeOf,
@@ -82,7 +83,7 @@ export interface Sender {
   append: (payload: ReturnType<typeof additionPayload>, signal: AbortSignal) => Promise<CommandResult | undefined>;
   upload: (args: Parameters<typeof uploadAttachment>[0] & { signal: AbortSignal }) => Promise<unknown>;
   /** A spoken note's recording, as words. */
-  transcribe: (recording: Blob, signal: AbortSignal) => Promise<string>;
+  transcribe: (recording: Blob, signal: AbortSignal, language?: DictationLanguage) => Promise<string>;
 }
 
 export const serverSender: Sender = {
@@ -97,8 +98,8 @@ export const serverSender: Sender = {
   },
   upload: uploadAttachment,
   // Fetched when a recording is first sent, so none of it is in the first bundle.
-  transcribe: async (recording, signal) =>
-    (await import('./api/transcription')).transcribeRecording(recording, signal),
+  transcribe: async (recording, signal, language) =>
+    (await import('./api/transcription')).transcribeRecording(recording, signal, language),
 };
 
 /**
@@ -163,6 +164,8 @@ export interface NewRecordedCapture {
   decided: boolean;
   recording: Blob;
   seconds: number;
+  /** The language it was recorded under, which it keeps whatever is chosen by the time it is sent; none where none was named. */
+  language?: DictationLanguage | undefined;
 }
 
 /**
@@ -436,6 +439,7 @@ export class CaptureOutbox {
         bytes: await bytesOf(capture.recording),
         seconds: capture.seconds,
         transcribed: false,
+        ...(capture.language ? { language: capture.language } : {}),
       },
       landed: false,
       refused: null,
@@ -602,7 +606,7 @@ export class CaptureOutbox {
       try {
         const sound = new Blob([recording.bytes], { type: recording.type });
         words = await this.timed(
-          (signal) => this.deps.sender.transcribe(sound, signal),
+          (signal) => this.deps.sender.transcribe(sound, signal, languageOfRecording(recording)),
           transcribeTimeoutMs(recording.bytes.byteLength, this.noteTimeout()),
         );
       } catch (error) {

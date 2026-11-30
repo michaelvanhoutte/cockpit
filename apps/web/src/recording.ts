@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MAX_RECORDING_SECONDS, uuidv7 } from '@cockpit/shared';
+import { MAX_RECORDING_SECONDS, uuidv7, type DictationLanguage } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import { TooManyTranscriptions, transcribeRecording } from './api/transcription';
 import { DICTATION_BLOCKED, DICTATION_FAILED, DICTATION_NO_MICROPHONE } from './dictation';
@@ -12,9 +12,13 @@ import { soundOf, type KeptRecording, type KeptRecordings } from './keptRecordin
  *
  * **Nothing here listens.** The phone's recorder keeps the sound; on stop the
  * whole recording goes to the Worker and the words come back in one piece. So
- * there is no provisional text, no language to choose - Whisper tells English
- * from Dutch itself - and no engine that ends on its own: a recording stops when
- * it is tapped off, or at the limit.
+ * there is no provisional text and no engine that ends on its own: a recording
+ * stops when it is tapped off, or at the limit.
+ *
+ * **A language may be named, and is fixed when the recording stops** ("Dictate in
+ * Capture with a language named", issue 2076): the EN/NL tag's choice at that
+ * moment travels with the recording, wherever it waits and however late it is
+ * sent. Named none, Whisper tells English from Dutch itself.
  *
  * Imported by the Capture form and the Car view ("Dictate in the Car view with
  * Whisper", issue 1042), which are fetched behind the shell (`captureForm.ts`),
@@ -243,7 +247,8 @@ export function useRecordedDictation({
   onWords,
   transcriber,
   record,
-  transcribe = transcribeRecording,
+  transcribe = (sound, language) => transcribeRecording(sound, undefined, language),
+  language: languageNow,
   limitSeconds = MAX_RECORDING_SECONDS,
   keeping = null,
   onRecording,
@@ -255,11 +260,13 @@ export function useRecordedDictation({
    * connection, from the recording", issue 1045). It stays *Transcribing…*
    * until this settles, and `onWords` is then never called.
    */
-  onRecording?: (recording: Blob, seconds: number) => Promise<void>;
+  onRecording?: (recording: Blob, seconds: number, language: DictationLanguage | null) => Promise<void>;
   /** Whether the Worker can transcribe, as `/health` says; false until known. */
   transcriber: boolean;
   record?: StartRecording | null;
-  transcribe?: (recording: Blob) => Promise<string>;
+  transcribe?: (recording: Blob, language?: DictationLanguage) => Promise<string>;
+  /** The language the tag names as a recording stops, or null for none; read once, then it travels with the recording. */
+  language?: () => DictationLanguage | null;
   limitSeconds?: number;
   /** Where a recording waits for its words; none, and a recording whose words do not come back is lost. */
   keeping?: KeptRecordings | null;
@@ -274,6 +281,8 @@ export function useRecordedDictation({
   words.current = onWords;
   const transcribeNow = useRef(transcribe);
   transcribeNow.current = transcribe;
+  const languageOf = useRef(languageNow);
+  languageOf.current = languageNow;
   const keeper = useRef(keeping);
   keeper.current = keeping;
   const handOver = useRef(onRecording);
@@ -330,12 +339,12 @@ export function useRecordedDictation({
    * where it cannot be kept. Held as a first attempt before it is written, so
    * it is never offered for Retry while it is still on its way.
    */
-  const keepIt = async (sound: Blob, length: number): Promise<string | null> => {
+  const keepIt = async (sound: Blob, length: number, language: DictationLanguage | null): Promise<string | null> => {
     if (!keeper.current) return null;
     const id = uuidv7();
     holding(id, 'first');
     try {
-      await keeper.current.keep(sound, length, id);
+      await keeper.current.keep(sound, length, id, language ?? undefined);
       return id;
     } catch {
       holding(id, null);
@@ -364,8 +373,8 @@ export function useRecordedDictation({
    * false where the form closed first and the recording stays. Throws where
    * the words did not come back.
    */
-  const carryOver = async (sound: Blob, id: string | null): Promise<boolean> => {
-    const text = await transcribeNow.current(sound);
+  const carryOver = async (sound: Blob, id: string | null, language: DictationLanguage | null): Promise<boolean> => {
+    const text = await transcribeNow.current(sound, language ?? undefined);
     let delivered = false;
     const putIn = () => {
       if (!mounted.current) return false;
@@ -389,6 +398,8 @@ export function useRecordedDictation({
     if (!ended) return Promise.resolve(true);
     session.current = null;
     stopTimers();
+    // Fixed here: whatever the tag says later, this recording is transcribed in this.
+    const language = languageOf.current?.() ?? null;
     setPhase('transcribing');
     const run = (async () => {
       let id: string | null = null;
@@ -402,11 +413,11 @@ export function useRecordedDictation({
         }
         // Handed over even where the view has gone meanwhile: it is the recording's keeper, not the view.
         if (handOver.current) {
-          await handOver.current(sound, length);
+          await handOver.current(sound, length, language);
           return true;
         }
-        id = await keepIt(sound, length);
-        const heard = await carryOver(sound, id);
+        id = await keepIt(sound, length, language);
+        const heard = await carryOver(sound, id, language);
         if (heard && atTheLimit && mounted.current) setNotice(DICTATION_STOPPED_AT_THE_LIMIT);
         return heard;
       } catch (failure) {
@@ -458,7 +469,7 @@ export function useRecordedDictation({
         return;
       }
       try {
-        await carryOver(soundOf(one), id);
+        await carryOver(soundOf(one), id, one.language ?? null);
       } catch (failure) {
         if (refusedAsEmpty(failure)) await dropEmpty(id);
         else if (mounted.current) setError(whyNotTranscribed(failure, true));

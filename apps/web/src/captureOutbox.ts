@@ -1,4 +1,4 @@
-import type { CommandPayload, Priority } from '@cockpit/shared';
+import { dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 
 /**
@@ -42,6 +42,13 @@ export interface WaitingRecording {
   seconds: number;
   /** Its words are in the entry's message; it is not sent to be transcribed again. */
   transcribed: boolean;
+  /**
+   * The language it was recorded under, sent with it whenever it is sent
+   * ("Dictate in Capture with a language named", issue 2076). Absent means none
+   * named, as on one written before this existed; the entry's version is
+   * unchanged, so an older build sends none.
+   */
+  language?: DictationLanguage;
 }
 
 /**
@@ -150,6 +157,12 @@ function readRecording(raw: unknown): WaitingRecording | null {
   // Asked of the shape, not by `instanceof`: what IndexedDB hands back can be another realm's ArrayBuffer.
   if (typeof one.bytes !== 'object' || one.bytes === null || typeof one.bytes.byteLength !== 'number') return null;
   return one as WaitingRecording;
+}
+
+/** The language a waiting recording was made under, or none: a value this build does not know is no language. */
+export function languageOfRecording(recording: WaitingRecording): DictationLanguage | undefined {
+  const language = dictationLanguageSchema.safeParse(recording.language);
+  return language.success ? language.data : undefined;
 }
 
 /** Whether an entry is a spoken note still waiting to be transcribed. */
