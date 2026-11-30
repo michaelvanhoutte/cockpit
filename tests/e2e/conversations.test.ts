@@ -474,6 +474,7 @@ test.describe("Triage", () => {
       await expect(followedRow.getByText("Gmail · Steven replied just now")).toBeVisible();
 
       await press(followedRow.getByRole("button", { name: "Item actions" }), isMobile);
+      await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
       await press(page.getByRole("menuitem", { name: "Reply…", exact: true }), isMobile);
       const box = page.getByRole("dialog", {
         name: /Anything Claude should say/,
@@ -507,6 +508,7 @@ test.describe("Triage", () => {
 
       // Asked again while Claude's draft is unchanged, Claude writes the same draft again in place (issue 1732).
       await press(followedRow.getByRole("button", { name: "Item actions" }), isMobile);
+      await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
       await press(page.getByRole("menuitem", { name: "Reply…", exact: true }), isMobile);
       await expect(box).toBeVisible();
       await box.getByRole("textbox").fill("friday instead");
