@@ -46,6 +46,7 @@ import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, lin
 import { Dots, FreeLines, LINK_CONNECTION_MODE, LineBeingDrawn, edgeTypes, linkEdgeOf, type LinkEdge } from './BoardLinks';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
+import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot } from './snapping';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
 import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, whyNotPlaceable, type Board } from './layout';
@@ -91,6 +92,8 @@ type BoxData = { box: BoardBox };
 type CardNode = Node<CardData, 'card'>;
 type BoxNode = Node<BoxData, 'box'>;
 type FlowNode = CardNode | BoxNode;
+/** A dot as the page has it: where it is on screen, and its element. */
+type PageDot = Dot & { el: HTMLElement };
 
 const PHONE_ZOOM = 0.8;
 const DOUBLE_MS = 350;
@@ -149,6 +152,7 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
         now={ctx.now}
         children={ctx.childrenOf(item.id)}
         attachmentIdsOf={ctx.attachmentIdsOf}
+        childDots={(childId) => <Dots readOnly={ctx.readOnly} prefix={`in:${childId}:`} />}
         unfolded={ctx.unfolded.has(item.id)}
         onUnfold={() => ctx.toggleUnfolded(item.id)}
         {...(ctx.readOnly ? {} : { onMenu: (at: { x: number; y: number }) => ctx.cardMenu(id, at) })}
@@ -212,6 +216,7 @@ function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
         ...(colour ? { borderColor: ink(colour) } : {}),
       }}
     >
+      <Dots readOnly={ctx.readOnly} />
       {!ctx.readOnly && !box.collapsed && (
         <NodeResizer
           isVisible={selected}
@@ -636,6 +641,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           width: box.w,
           height: box.collapsed ? BOX_HEAD : box.h,
           hidden: hiddenByCollapse(board.boxes, box.parentBoxId),
+          // Under the lines, which stay under the cards: a line across a box shows over its fill.
+          zIndex: -1,
           selected: selected.has(box.id),
           data: { box },
         }),
@@ -821,19 +828,39 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   };
 
   // ---- Links, their kinds, and free lines ----
-  /** A dot dragged from a card and let go on another card, or on an Item inside an unfolded one, links their Items. */
+  /**
+   * A dot dragged from a card, a box or an Item inside an unfolded card, and let go: an end within reach of a dot lands
+   * on it. Two Items (a card, or an Item inside an unfolded card) are linked, as a drag to a card's body has always done;
+   * a box at either end, or an end let go in open space, draws a free line ("Whiteboard lines: ends don't snap to dots…", issue 2065).
+   */
   const onConnectEnd = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
-    const fromCard = state.fromNode ? cardOf(state.fromNode.id) : undefined;
     const pointer = pointerOf(event);
-    if (readOnly || !fromCard || !pointer) return;
+    const from = anchorOf(state.fromHandle);
+    if (readOnly || !from || !pointer) return;
+    const dots = dotsOnBoard();
+    const onDot = nearestDot(dots, pointer);
+    const itemOf = (anchor: { nodeId: string; inside: string | null }) => anchor.inside ?? cardOf(anchor.nodeId)?.itemId ?? null;
     const under = typeof document === 'undefined' ? null : document.elementFromPoint(pointer.x, pointer.y);
     // An Item inside the card the drag began from is what that card holds, and no board draws a link to it.
-    const insideFrom = under?.closest('.react-flow__node')?.getAttribute('data-id') === fromCard.id;
-    const nested = insideFrom ? null : (under?.closest('[data-nested-item]')?.getAttribute('data-nested-item') ?? null);
-    const onCard = cardAt(flow.screenToFlowPosition(pointer), new Set([fromCard.id])) ?? (state.toNode ? cardOf(state.toNode.id) : undefined);
-    const toItemId = nested ?? onCard?.itemId ?? null;
-    if (!toItemId || toItemId === fromCard.itemId) return;
-    void run({ name: 'link_items', payload: { ...envelope(), linkId: uuidv7(), fromItemId: fromCard.itemId, toItemId, kindId: kind.id } }, 'The link was not made.');
+    const overOwnFrame = under?.closest('.react-flow__node')?.getAttribute('data-id') === from.nodeId;
+    const nested = overOwnFrame ? null : (under?.closest('[data-nested-item]')?.getAttribute('data-nested-item') ?? null);
+    const toNode = state.toNode && state.toNode.id !== from.nodeId ? cardOf(state.toNode.id) : undefined;
+    const onCard = cardAt(flow.screenToFlowPosition(pointer), new Set([from.nodeId])) ?? toNode;
+    const made = whatTheDragMakes({ from, to: onDot?.anchor ?? null, bodyItemId: nested ?? onCard?.itemId ?? null, overOwnFrame, itemOf });
+    if (made.make === 'nothing') return;
+    if (made.make === 'link') {
+      void run({ name: 'link_items', payload: { ...envelope(), linkId: uuidv7(), fromItemId: made.fromItemId, toItemId: made.toItemId, kindId: kind.id } }, 'The link was not made.');
+      return;
+    }
+    const start = dots.find((dot) => dot.anchor.nodeId === from.nodeId && dot.anchor.inside === from.inside && dot.anchor.side === from.side);
+    if (!start) return;
+    const a = pointSent(flowOfDot(start), flowOfDot(start), null);
+    const b = pointSent(onDot ? flowOfDot(onDot) : null, flow.screenToFlowPosition(pointer, { snapToGrid: false }), grid ? GRID : null);
+    // A line under 12 board units long draws nothing, as Draw line's.
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 12) return;
+    const lineId = uuidv7();
+    void run({ name: 'draw_line', payload: { ...envelope(), lineId, panelId, x1: a.x, y1: a.y, x2: b.x, y2: b.y, label: '' } }, 'The line was not drawn.');
+    setLineMenu({ lineId, at: pointer });
   };
   const removeLink = (linkId: string) => {
     setLinkMenu(null);
@@ -1156,29 +1183,78 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     const rect = wrapper.current!.getBoundingClientRect();
     return { x: clientX - rect.left, y: clientY - rect.top };
   };
+  // ---- A line's ends snap to the nearest dot within reach, and the dots of what is under the pointer show ----
+  /** Every dot on the page, with where its centre is on screen. */
+  const dotsOnBoard = (): PageDot[] =>
+    [...(wrapper.current?.querySelectorAll<HTMLElement>('.react-flow__handle.board-dot:not(.board-dot-unseen)') ?? [])].flatMap((el) => {
+      const anchor = anchorOf({ nodeId: el.closest('.react-flow__node')?.getAttribute('data-id') ?? '', id: el.getAttribute('data-handleid') });
+      const at = el.getBoundingClientRect();
+      // A dot with no size is on a card or box that is not drawn.
+      return anchor && at.width > 0 ? [{ anchor, x: at.left + at.width / 2, y: at.top + at.height / 2, el }] : [];
+    });
+  /** Where a dot is on the board, exactly: the flow's own conversion would round it to the grid. */
+  const flowOfDot = (dot: Dot) => flow.screenToFlowPosition({ x: dot.x, y: dot.y }, { snapToGrid: false });
+  const dotsShown = useRef<HTMLElement[]>([]);
+  const dotLit = useRef<HTMLElement | null>(null);
+  const startDot = useRef<PageDot | null>(null);
+  /** The dots of what is under the pointer show, and the one a line's end would snap to is lit. */
+  const showDots = (overlay: HTMLElement, clientX: number, clientY: number, dot: PageDot | null) => {
+    for (const el of dotsShown.current) el.removeAttribute('data-dots-on');
+    const under = (typeof document === 'undefined' ? [] : document.elementsFromPoint(clientX, clientY)).find((el) => !overlay.contains(el));
+    const shown = [under?.closest<HTMLElement>('[data-nested-item]'), under?.closest<HTMLElement>('[data-card-id]'), under?.closest<HTMLElement>('[data-box]')].filter(
+      (el): el is HTMLElement => Boolean(el),
+    );
+    for (const el of shown) el.setAttribute('data-dots-on', '');
+    dotsShown.current = shown;
+    dotLit.current?.classList.remove('board-dot-snap');
+    dot?.el.classList.add('board-dot-snap');
+    dotLit.current = dot?.el ?? null;
+  };
+  const hideDots = () => {
+    for (const el of dotsShown.current) el.removeAttribute('data-dots-on');
+    dotsShown.current = [];
+    dotLit.current?.classList.remove('board-dot-snap');
+    dotLit.current = null;
+  };
   const overlayDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const at = local(event.clientX, event.clientY);
     event.currentTarget.setPointerCapture(event.pointerId);
-    setDrawing({ x0: at.x, y0: at.y, x1: at.x, y1: at.y });
+    const start = tool === 'line' ? nearestDot(dotsOnBoard(), { x: event.clientX, y: event.clientY }) : null;
+    startDot.current = start;
+    const rect = wrapper.current!.getBoundingClientRect();
+    const x0 = start ? start.x - rect.left : at.x;
+    const y0 = start ? start.y - rect.top : at.y;
+    setDrawing({ x0, y0, x1: x0, y1: y0 });
   };
   const overlayMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const end = tool === 'line' ? nearestDot(dotsOnBoard(), { x: event.clientX, y: event.clientY }) : null;
+    if (tool === 'line') showDots(event.currentTarget, event.clientX, event.clientY, end);
     if (!drawing) return;
     const at = local(event.clientX, event.clientY);
-    setDrawing({ ...drawing, x1: at.x, y1: at.y });
+    const rect = wrapper.current!.getBoundingClientRect();
+    setDrawing({ ...drawing, x1: end ? end.x - rect.left : at.x, y1: end ? end.y - rect.top : at.y });
   };
   const overlayUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!drawing) return;
     setDrawing(null);
     setTool('select');
+    hideDots();
     const rect = wrapper.current!.getBoundingClientRect();
-    const a = flow.screenToFlowPosition({ x: drawing.x0 + rect.left, y: drawing.y0 + rect.top });
-    const b = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    const fromDot = startDot.current;
+    startDot.current = null;
+    const endDot = tool === 'line' ? nearestDot(dotsOnBoard(), { x: event.clientX, y: event.clientY }) : null;
+    const endX = endDot ? endDot.x : event.clientX;
+    const endY = endDot ? endDot.y : event.clientY;
+    const a = flow.screenToFlowPosition({ x: drawing.x0 + rect.left, y: drawing.y0 + rect.top }, { snapToGrid: false });
+    const b = flow.screenToFlowPosition({ x: endX, y: endY }, { snapToGrid: false });
     const snap = (v: number) => (grid ? Math.round(v / GRID) * GRID : Math.round(v));
     if (tool === 'line') {
       // A press with no drag draws nothing, nor a line under 12 board units long once snapped; a line drawn asks for its label at once, which may be left empty.
-      const [x1, y1, x2, y2] = [snap(a.x), snap(a.y), snap(b.x), snap(b.y)];
-      if (Math.hypot(event.clientX - rect.left - drawing.x0, event.clientY - rect.top - drawing.y0) < 12 || Math.hypot(x2 - x1, y2 - y1) < 12) return;
+      // An end on a dot is exactly there, and one let go elsewhere is rounded to the grid when it is on.
+      const { x: x1, y: y1 } = pointSent(fromDot ? a : null, a, grid ? GRID : null);
+      const { x: x2, y: y2 } = pointSent(endDot ? b : null, b, grid ? GRID : null);
+      if (Math.hypot(endX - rect.left - drawing.x0, endY - rect.top - drawing.y0) < 12 || Math.hypot(x2 - x1, y2 - y1) < 12) return;
       const lineId = uuidv7();
       void run(
         { name: 'draw_line', payload: { ...envelope(), lineId, panelId, x1, y1, x2, y2, label: '' } },
@@ -1355,7 +1431,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     <BoardContext.Provider value={ctx}>
       <style>{`
         [data-whiteboard] .board-dot { width: 10px; height: 10px; background: var(--color-surface); border: 2px solid var(--color-accent); opacity: 0; transition: opacity .12s; }
-        [data-whiteboard] .react-flow__node-card:hover .board-dot, [data-whiteboard] .react-flow__node-card.selected .board-dot, [data-whiteboard] .react-flow__node-card .board-dot.connectingfrom { opacity: 1; }
+        [data-whiteboard] [data-card-id]:hover > .board-dot, [data-whiteboard] .react-flow__node-card.selected [data-card-id] > .board-dot, [data-whiteboard] .board-dot.connectingfrom,
+        [data-whiteboard] [data-box]:hover > .board-dot, [data-whiteboard] .react-flow__node-box.selected [data-box] > .board-dot,
+        [data-whiteboard] [data-nested-item]:hover > .board-dot, [data-whiteboard] [data-dots-on] > .board-dot { opacity: 1; }
+        [data-whiteboard] .board-dot.connectingto, [data-whiteboard] .board-dot.board-dot-snap { opacity: 1; background: var(--color-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 35%, transparent); }
+        [data-whiteboard] [data-nested-item] > .board-dot { width: 8px; height: 8px; }
         [data-whiteboard] .board-dot:hover { background: var(--color-accent); }
         [data-whiteboard] .board-dot.board-dot-unseen { visibility: hidden; }
       `}</style>
@@ -1381,6 +1461,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           onNodesChange={onNodesChange}
           onConnectEnd={onConnectEnd}
           connectionMode={LINK_CONNECTION_MODE}
+          // The reach is in screen pixels, so it is this many board units at the zoom the board is at.
+          connectionRadius={SNAP_REACH / zoom}
           connectOnClick={false}
           connectionLineStyle={{ stroke: lineInk(kind), strokeWidth: 2, ...(DASHES[kind.style] ? { strokeDasharray: DASHES[kind.style] } : {}) }}
           onEdgeClick={(event, edge) => {
@@ -1471,7 +1553,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
             onPointerDown={overlayDown}
             onPointerMove={overlayMove}
             onPointerUp={overlayUp}
-            onPointerCancel={() => setDrawing(null)}
+            onPointerCancel={() => {
+              setDrawing(null);
+              hideDots();
+            }}
+            onPointerLeave={() => !drawing && hideDots()}
           >
             {drawing && tool === 'line' && (
               <svg className="pointer-events-none absolute inset-0 h-full w-full">

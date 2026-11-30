@@ -18,22 +18,25 @@ export const SELECTED_INK = 'var(--color-accent)';
 export type LinkEdge = Edge<LinkEdgeData, 'link'>;
 
 /**
- * A dot on each side of a card, shown on hover: drag one to another card to
- * link the two. A box has none. A board only to look at keeps them, unseen and
- * not to be dragged, since the board draws a link only between dots.
+ * A dot on each side of a card, a box, or an Item inside an unfolded card
+ * ("Whiteboard lines: ends don't snap to dots…", issue 2065), shown on hover:
+ * drag one to another to link two Items or to draw a free line, and a line's
+ * end let go near one snaps onto it. `prefix` names an Item's dots
+ * (`in:<itemId>:`) apart from its card's. A board only to look at keeps them,
+ * unseen and not to be dragged, since the board draws a link only between dots.
  */
-export function Dots({ readOnly }: { readOnly: boolean }) {
+export function Dots({ readOnly, prefix = '' }: { readOnly: boolean; prefix?: string }) {
   return (
     <>
       {([Position.Top, Position.Right, Position.Bottom, Position.Left] as const).map((side) => (
         <Handle
           key={side}
-          id={side}
+          id={`${prefix}${side}`}
           type="source"
           position={side}
           isConnectable={!readOnly}
           className={readOnly ? 'board-dot board-dot-unseen' : 'board-dot'}
-          aria-label={`Link from the ${side} side`}
+          aria-label={prefix ? `Link from the ${side} side of an Item inside` : `Link from the ${side} side`}
         />
       ))}
     </>
