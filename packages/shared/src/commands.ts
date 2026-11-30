@@ -700,7 +700,7 @@ export type StopWaitingCommand = z.infer<typeof stopWaitingSchema>;
 
 /**
  * stop_following - *Stop following* on the row's *Email ▸* and the form ("Mail
- * follow-up: an email picked in Capture makes a second Item…", issue 2068): the
+ * follow-up: an Item can't stop following an email", issue 2071): the
  * Item follows no conversation any more and its wait ends, in one change. **The
  * follow is removed, not marked stopped**, because a stopped follow is still
  * drawn and replied in. The status and the due date stay, as *Stop waiting*

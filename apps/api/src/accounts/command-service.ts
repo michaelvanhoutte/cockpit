@@ -3764,8 +3764,8 @@ export function runCommand<N extends CommandName>(
     }
     case 'stop_following': {
       // The Item follows nothing and its wait ends, in one transaction ("Mail
-      // follow-up: an email picked in Capture makes a second Item…", issue
-      // 2068). The follow is removed, not marked stopped: a stopped one is still
+      // follow-up: an Item can't stop following an email", issue
+      // 2071). The follow is removed, not marked stopped: a stopped one is still
       // drawn and replied in. The status and due date stay, as *Stop waiting*
       // leaves them. Refused on a finished or dismissed Item as it is.
       const cmd = payload as CommandPayload<'stop_following'>;
