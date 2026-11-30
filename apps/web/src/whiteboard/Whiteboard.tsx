@@ -1219,7 +1219,6 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   // Leaving Draw line any way but a pointer event on the overlay (a key, the toolbar) must not leave dots showing.
   useEffect(() => {
     if (tool !== 'line') hideDots();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool]);
   const overlayDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
