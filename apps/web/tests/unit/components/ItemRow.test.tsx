@@ -3672,9 +3672,9 @@ describe('Triage', () => {
 
     it.each([
       { situation: 'following nothing', conversation: undefined, offers: ['Write…'] },
-      { situation: 'a followed Gmail conversation', conversation: FOLLOWED, offers: ['Reply…'] },
+      { situation: 'a followed Gmail conversation', conversation: FOLLOWED, offers: ['Reply…', 'Stop following'] },
       { situation: 'a followed LinkedIn conversation', conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc' }, offers: null },
-      { situation: 'a followed Outlook conversation no mailbox reads', conversation: { ...FOLLOWED, source: 'outlook' }, offers: null },
+      { situation: 'a followed Outlook conversation no mailbox reads', conversation: { ...FOLLOWED, source: 'outlook' }, offers: ['Stop following'] },
     ])('offers $offers under Email ▸ on an Item $situation, and nothing else there', async ({ conversation, offers }) => {
       const user = userEvent.setup();
       aRow({ extra: { mailboxes: [WORK], ...(conversation ? { conversation } : {}) } });
@@ -3688,6 +3688,37 @@ describe('Triage', () => {
       }
       await openSubmenu(user, /^Email/, offers[0]!);
       expect(within(screen.getAllByRole('menu').at(-1)!).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(offers);
+    });
+
+    it('Stop following under Email ▸ sends stop_following for the Item, and no wait command', async () => {
+      const user = userEvent.setup();
+      const { send, mutate } = aRow({ item: anItem({ waitingSince: '2026-08-12T10:00:00.000Z' }), extra: { mailboxes: [WORK], conversation: FOLLOWED } });
+
+      await chooseEmail(user, 'Stop following');
+
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ name: 'stop_following', payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work' }) });
+    });
+
+    it('says why in the undo bar where Stop following is refused', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ extra: { mailboxes: [WORK], conversation: FOLLOWED } });
+      send.mockRejectedValueOnce(new Error('That item is locked.'));
+
+      await chooseEmail(user, 'Stop following');
+
+      expect(await screen.findByText(/still follows its email/)).toBeVisible();
+    });
+
+    it('offers no Stop following on a finished Item', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ completedAt: '2026-08-12T10:00:00.000Z' }), extra: { mailboxes: [WORK], conversation: FOLLOWED } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findByRole('menuitem', { name: /^Status/ });
+
+      expect(screen.queryByRole('menuitem', { name: 'Stop following' })).toBeNull();
     });
 
     it('offers Email ▸ Write… on an Item no Workspace holds yet, and no Email in a new child… anywhere', async () => {

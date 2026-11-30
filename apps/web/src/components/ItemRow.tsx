@@ -12,6 +12,8 @@ import {
   itemHasOpenReadings,
   asNextAction,
   itemLabel,
+  isDraftStarting,
+  isLinkedInConversation,
   isWaiting,
   itemStatus,
   pickOf,
@@ -500,6 +502,16 @@ export function ItemRow({
   const stopWaiting = () => {
     send({ name: 'stop_waiting', payload: { ...envelope(), replyDays: replyDaysHeld(queryClient, workspaceId), timeZone: deviceTimeZone() ?? 'UTC' } }).catch(
       (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
+    );
+  };
+  /**
+   * *Stop following* (issue 2071): offered where the Item follows an email, which is neither one still being started nor a LinkedIn one (answered in LinkedIn, not an email). Drawn
+   * at once, with no undo bar, as *Stop waiting* is; a refusal puts the line and the pill back and the bar says why.
+   */
+  const canStopFollowing = conversation !== undefined && !isDraftStarting(conversation) && !isLinkedInConversation(conversation) && !draftingAt && !item.completedAt;
+  const stopFollowing = () => {
+    send({ name: 'stop_following', payload: envelope() }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” still follows its email. ${whyNotDone(failure)}` }),
     );
   };
   const askToWait = () => {
@@ -1166,7 +1178,8 @@ export function ItemRow({
         // One Email entry: Write… on an Item that follows nothing, Reply… on one that follows an email (issue 1708). One mailbox is
         // used as it is; several are asked between, the last used first. The draft opens in a tab the choice itself opens, so no
         // pop-up blocker refuses it.
-        ...(emailEntry
+        // *Stop following* closes it, where the Item follows an email (issue 2071).
+        ...(emailEntry || canStopFollowing
           ? [
               <M.Sub key="email">
                 <M.SubTrigger className={subTriggerClass}>
@@ -1177,7 +1190,7 @@ export function ItemRow({
                 </M.SubTrigger>
                 <M.Portal>
                   <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX} style={{ width: SUBMENU_WIDTH_PX }} className={mailboxMenuClass}>
-                    {emailEntry.mailboxes.length === 1 ? (
+                    {!emailEntry ? null : emailEntry.mailboxes.length === 1 ? (
                       <M.Item className={menuItemClass} onSelect={() => emailWith(emailEntry.mailboxes[0]!)}>
                         {emailEntry.label}
                       </M.Item>
@@ -1200,6 +1213,11 @@ export function ItemRow({
                           </M.SubContent>
                         </M.Portal>
                       </M.Sub>
+                    )}
+                    {canStopFollowing && (
+                      <M.Item className={menuItemClass} onSelect={stopFollowing}>
+                        Stop following
+                      </M.Item>
                     )}
                   </M.SubContent>
                 </M.Portal>

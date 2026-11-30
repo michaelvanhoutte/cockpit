@@ -226,6 +226,29 @@ describe('Item editing', () => {
       expect(shown(read(copy, BART)!)).not.toEqual(expected);
     });
 
+    describe('stop following', () => {
+      const followed = (itemId: string) => ({ itemId, source: 'gmail', conversationId: `t-${itemId}`, link: 'https://mail.example/t' }) as never;
+      const stop = (itemId: string) => ({ name: 'stop_following', payload: envelope(itemId) }) as CommandArgs;
+
+      it('draws the Item following nothing and not waiting at once, its status and due date as they were, and another Item’s email untouched', () => {
+        const copy = {
+          ...workspace([anItem(BART, { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z', dueDate: '2026-10-25' }), anItem(LISA)]),
+          conversations: [followed(BART), followed(LISA)],
+        } as unknown as WorkspaceSnapshot;
+
+        const drawn = drawnAhead(copy, stop(BART));
+
+        expect(drawn.conversations?.map((one) => one.itemId)).toEqual([LISA]);
+        expect([itemStatus(read(drawn, BART)!), read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual(['in_progress', null, '2026-10-25']);
+      });
+
+      it('draws nothing for an Item that follows nothing and does not wait', () => {
+        const copy = workspace([anItem(BART)]);
+
+        expect(drawnAhead(copy, stop(BART))).toBe(copy);
+      });
+    });
+
     it('moves no due date for a stop of a wait on an Item no longer waiting, as the server writes nothing', () => {
       const copy = workspace([anItem(BART, { waitingSince: null, dueDate: '2026-10-25' }), anItem(LISA)]);
       const change = { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 1, timeZone: 'Europe/Brussels' } } as CommandArgs;

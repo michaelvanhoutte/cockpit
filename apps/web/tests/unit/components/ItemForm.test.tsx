@@ -3910,6 +3910,29 @@ describe('Item editing', () => {
       expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
     });
 
+    it('offers Stop following beside Reply… on an Item following a conversation, and sends stop_following for the Item', async () => {
+      held.mailboxes = [WORK];
+      held.conversations = [FOLLOWING];
+      const user = await theForm();
+
+      await user.click(await screen.findByRole('button', { name: 'Stop following' }));
+
+      await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_following']));
+      expect(sent()[0]).toMatchObject({ payload: { itemId: 'item-1', workspaceId: 'ws-work' } });
+    });
+
+    it('offers no Stop following on an Item following nothing, or on a finished one', async () => {
+      held.mailboxes = [WORK];
+      await theForm();
+      expect(await screen.findByRole('button', { name: 'Write…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Stop following' })).toBeNull();
+
+      cleanup();
+      held.conversations = [FOLLOWING];
+      await theForm(anItem({ completedAt: '2026-11-05T09:00:00.000Z' }));
+      expect(screen.queryByRole('button', { name: 'Stop following' })).toBeNull();
+    });
+
     it('offers Write… on an Item no Workspace holds yet', async () => {
       held.mailboxes = [WORK];
       await theForm(anItem({ workspaceDecided: false }));

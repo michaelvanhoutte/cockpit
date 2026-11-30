@@ -699,6 +699,21 @@ export const stopWaitingSchema = commandEnvelopeSchema
 export type StopWaitingCommand = z.infer<typeof stopWaitingSchema>;
 
 /**
+ * stop_following - *Stop following* on the row's *Email ▸* and the form ("Mail
+ * follow-up: an email picked in Capture makes a second Item…", issue 2068): the
+ * Item follows no conversation any more and its wait ends, in one change. **The
+ * follow is removed, not marked stopped**, because a stopped follow is still
+ * drawn and replied in. The status and the due date stay, as *Stop waiting*
+ * leaves them, and a draft started in the mailbox stays there. Refused on a
+ * finished or dismissed Item, as *Stop waiting* is; sent twice, the second
+ * changes nothing.
+ */
+export const stopFollowingSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+});
+export type StopFollowingCommand = z.infer<typeof stopFollowingSchema>;
+
+/**
  * send_item_to_claude — an Item sent to Cowork or Claude Code from its row,
  * recorded as a Run that is *Sent* just before the browser opens the
  * `claude://` address ("Send an item to Cowork or Claude Code with its prompt
@@ -1539,6 +1554,7 @@ export const commandSchemas = {
   set_started: setStartedSchema,
   wait_for_reply: waitForReplySchema,
   stop_waiting: stopWaitingSchema,
+  stop_following: stopFollowingSchema,
   send_item_to_claude: sendItemToClaudeSchema,
   report_claude_run: reportClaudeRunSchema,
   end_claude_run: endClaudeRunSchema,
