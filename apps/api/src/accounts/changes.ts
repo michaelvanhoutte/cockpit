@@ -244,6 +244,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     FILING_DECISIONS,
     COMBINED_TITLES_RENAMED,
     BOARD_LINE_HELD_ENDS,
+    BOARD_LINK_ENDS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3214,6 +3215,53 @@ const BOARD_LINE_HELD_ENDS: Change = {
     { sql: 'ALTER TABLE `board_lines` ADD COLUMN `end_on` text' },
     { sql: 'ALTER TABLE `board_lines` ADD COLUMN `end_inside` text' },
     { sql: `ALTER TABLE \`board_lines\` ADD COLUMN \`end_side\` text ${aSideOrNull('end_side')}` },
+  ],
+};
+
+/**
+ * The sides each link is held to on each whiteboard Panel ("Whiteboard lines: a
+ * link ignores the dots it was drawn between…", issue 2067): the
+ * `board_link_ends` table and its unique index; `schema.ts` says what it carries.
+ * Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `CREATE TABLE` and
+ *   one index, and no statement that reads or writes a row. Every link has no
+ *   row, so it is drawn facing, as it was.
+ * - **Rows the new rule rejects:** none; the table starts empty, and each side's
+ *   CHECK constrains only a side that is not null.
+ * - **If it stops halfway, or runs twice:** both statements and the record that
+ *   they ran commit in one transaction, so a failure leaves neither and the
+ *   change is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release never names the table, so
+ *   its links are drawn facing, and the sides written meanwhile are used again
+ *   when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened; a backup
+ *   holding its rows has them inserted after `item_links` and `panels`, which its
+ *   foreign keys order.
+ */
+const BOARD_LINK_ENDS: Change = {
+  name: '0136-board-link-ends',
+  statements: [
+    {
+      sql: `CREATE TABLE \`board_link_ends\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`panel_id\` text NOT NULL,
+	\`link_id\` text NOT NULL,
+	\`from_side\` text,
+	\`to_side\` text,
+	\`created_at\` text NOT NULL,
+	FOREIGN KEY (\`panel_id\`) REFERENCES \`panels\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`link_id\`) REFERENCES \`item_links\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "board_link_ends_from_side_is_a_side" CHECK(from_side IN ('top', 'right', 'bottom', 'left')),
+	CONSTRAINT "board_link_ends_to_side_is_a_side" CHECK(to_side IN ('top', 'right', 'bottom', 'left')),
+	${timestampCheck('board_link_ends', 'created_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `board_link_ends_tenant_panel_link` ON `board_link_ends` (`tenant_id`,`panel_id`,`link_id`)',
+    },
   ],
 };
 

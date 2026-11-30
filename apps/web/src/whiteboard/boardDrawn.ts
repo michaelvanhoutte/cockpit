@@ -1,5 +1,5 @@
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import type { BoardBox, BoardCard, BoardLine, ItemLink, LineKind, Whiteboards } from '@cockpit/shared/board';
+import type { BoardBox, BoardCard, BoardLine, BoardLinkEnds, ItemLink, LineKind, Whiteboards } from '@cockpit/shared/board';
 import { drawInChunkWith, type Drawn } from '../drawnAhead';
 import { whatRemovalTakes, withRestored, type Taken } from './boardDelete';
 
@@ -36,6 +36,13 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
     lineKinds: was.lineKinds ?? [],
     links: was.links ?? [],
     lines: was.lines ?? [],
+    linkEnds: was.linkEnds ?? [],
+  };
+  /** One link's sides on one board set, the others left as they are: a row is made only to hold a side, as the server makes it. */
+  const sidesSet = (all: BoardLinkEnds[], panelId: string, linkId: string, sides: Partial<Pick<BoardLinkEnds, 'from' | 'to'>>): BoardLinkEnds[] => {
+    if (all.some((one) => one.panelId === panelId && one.linkId === linkId)) return all.map((one) => (one.panelId === panelId && one.linkId === linkId ? { ...one, ...sides } : one));
+    if (!sides.from && !sides.to) return all;
+    return [...all, { panelId, linkId, from: sides.from ?? null, to: sides.to ?? null }];
   };
   const cards = (update: (cards: BoardCard[]) => BoardCard[]) => ({ ...snapshot, whiteboards: { ...boards, cards: update(boards.cards) } });
   const boxes = (update: (boxes: BoardBox[]) => BoardBox[]) => ({ ...snapshot, whiteboards: { ...boards, boxes: update(boards.boxes) } });
@@ -97,9 +104,23 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
     }
     // Links, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
     case 'link_items': {
-      const { linkId, fromItemId, toItemId, kindId } = change.payload;
+      const { linkId, fromItemId, toItemId, kindId, panelId, fromSide = null, toSide = null } = change.payload;
       const already = boards.links.some((one) => one.id === linkId || (one.fromItemId === fromItemId && one.toItemId === toItemId && one.kindId === kindId));
-      return already ? snapshot : links((all) => [...all, { id: linkId, fromItemId, toItemId, kindId, label: null }]);
+      if (already) return snapshot;
+      const linked = links((all) => [...all, { id: linkId, fromItemId, toItemId, kindId, label: null }]);
+      // Drawn on the sides it was drawn between, on the board it was drawn on ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
+      if (panelId === undefined || (!fromSide && !toSide)) return linked;
+      return { ...linked, whiteboards: { ...linked.whiteboards, linkEnds: sidesSet(boards.linkEnds ?? [], panelId, linkId, { from: fromSide, to: toSide }) } };
+    }
+    case 'move_link_end': {
+      const { linkId, panelId, end, itemId, side } = change.payload;
+      const moved = boards.links.find((one) => one.id === linkId);
+      if (!moved) return snapshot;
+      const ends = end === 'from' ? { fromItemId: itemId } : { toItemId: itemId };
+      // Onto the Item at its other end the server refuses it, so nothing is drawn.
+      if ((end === 'from' ? moved.toItemId : moved.fromItemId) === itemId) return snapshot;
+      const relinked = links((all) => all.map((one) => (one.id === linkId ? { ...one, ...ends } : one)));
+      return { ...relinked, whiteboards: { ...relinked.whiteboards, linkEnds: sidesSet(boards.linkEnds ?? [], panelId, linkId, { [end]: side }) } };
     }
     case 'set_link_kind':
       return link(change.payload.linkId, { kindId: change.payload.kindId });
@@ -143,7 +164,7 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
     }
     case 'hold_ends': {
       const kept = new Map(change.payload.lines.map((one) => [one.lineId, one]));
-      return lines((all) =>
+      const held = lines((all) =>
         all.map((one) => {
           const sides = kept.get(one.id);
           if (!sides) return one;
@@ -153,6 +174,16 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
           return { ...one, ...start, ...end };
         }),
       );
+      // A link's side is kept where that end has one held on this board already, as the server does (issue 2067).
+      const keptLinks = new Map((change.payload.links ?? []).map((one) => [one.linkId, one]));
+      if (keptLinks.size === 0) return held;
+      const { panelId } = change.payload;
+      const ends = (boards.linkEnds ?? []).map((one) => {
+        const sides = one.panelId === panelId ? keptLinks.get(one.linkId) : undefined;
+        if (!sides) return one;
+        return { ...one, ...(sides.from && one.from ? { from: sides.from } : {}), ...(sides.to && one.to ? { to: sides.to } : {}) };
+      });
+      return { ...held, whiteboards: { ...held.whiteboards, linkEnds: ends } };
     }
     case 'set_line_label':
       return lines((all) => all.map((one) => (one.id === change.payload.lineId ? { ...one, label: change.payload.label } : one)));

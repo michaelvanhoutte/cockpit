@@ -1,5 +1,6 @@
 import { itemLabel, panelTakesItems, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
+import type { LinkSides } from './heldEnds';
 
 /**
  * Where a whiteboard Panel draws its boxes and cards ("Brainstorming: give
@@ -22,9 +23,11 @@ export interface Board {
   cards: BoardCard[];
   /** Its free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831). */
   lines: BoardLine[];
+  /** The sides its links are held to, by link ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067); a link not named is drawn facing. */
+  linkSides: ReadonlyMap<string, LinkSides>;
 }
 
-/** One whiteboard Panel's boxes, parents before what they hold, its cards and its free lines. A box naming a parent not on the board sits on open space. */
+/** One whiteboard Panel's boxes, parents before what they hold, its cards, its free lines and its links' sides. A box naming a parent not on the board sits on open space. */
 export function boardOf(snapshot: WorkspaceSnapshot | undefined, panelId: string): Board {
   const all = snapshot?.whiteboards;
   const boxes = (all?.boxes ?? []).filter((box) => box.panelId === panelId);
@@ -39,7 +42,8 @@ export function boardOf(snapshot: WorkspaceSnapshot | undefined, panelId: string
     .filter((card) => card.panelId === panelId)
     .map((card) => (card.boxId && !ids.has(card.boxId) ? { ...card, boxId: null } : card));
   const lines = (all?.lines ?? []).filter((line) => line.panelId === panelId);
-  return { boxes: [...placed].sort((a, b) => depth(a) - depth(b)), cards, lines };
+  const linkSides = new Map((all?.linkEnds ?? []).filter((one) => one.panelId === panelId).map((one) => [one.linkId, { from: one.from, to: one.to }]));
+  return { boxes: [...placed].sort((a, b) => depth(a) - depth(b)), cards, lines, linkSides };
 }
 
 /** A rectangle on the board itself. */

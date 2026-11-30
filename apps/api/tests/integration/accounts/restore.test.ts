@@ -127,7 +127,7 @@ async function emptyTheStore(name: string): Promise<void> {
       .toArray()
       .map((row) => row.name);
     // Children before parents, the same order a restore drops in.
-    for (const table of ['item_links', 'line_kinds', 'board_lines', 'board_cards', 'board_boxes', 'panel_placements', 'layout_rows', 'panel_items', 'item_children', 'associations', 'commands', 'rewrite_history', 'items', 'layouts', 'screen_sizes', 'panels', 'dashboards', 'item_types', 'workspaces', 'account_changes']) {
+    for (const table of ['board_link_ends', 'item_links', 'line_kinds', 'board_lines', 'board_cards', 'board_boxes', 'panel_placements', 'layout_rows', 'panel_items', 'item_children', 'associations', 'commands', 'rewrite_history', 'items', 'layouts', 'screen_sizes', 'panels', 'dashboards', 'item_types', 'workspaces', 'account_changes']) {
       if (tables.includes(table)) sql.exec(`DROP TABLE IF EXISTS "${table}"`);
     }
     for (const table of tables) sql.exec(`DROP TABLE IF EXISTS "${table}"`);

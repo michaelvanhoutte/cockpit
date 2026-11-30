@@ -245,7 +245,7 @@ import {
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, NotPlaceableError, OnWhiteboardsError, listWhiteboards } from './board.js';
 import { WhiteboardMovedError } from './whiteboard-panels.js';
-import { FixedLineKindError, HeldEndNotOnTheBoardError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkNotFoundError } from './links.js';
+import { FixedLineKindError, HeldEndNotOnTheBoardError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkEndRefusedError, LinkNotFoundError, LinkNotOnTheBoardError } from './links.js';
 import type { StageList } from '@cockpit/shared/stages';
 import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
 import { bringUpToDate, type Change } from './up-to-date.js';
@@ -2241,7 +2241,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof LinkNotFoundError ||
         error instanceof LineKindNotFoundError ||
         error instanceof LineNotFoundError ||
-        error instanceof HeldEndNotOnTheBoardError
+        error instanceof HeldEndNotOnTheBoardError ||
+        error instanceof LinkNotOnTheBoardError
       ) {
         return { status: 'missing', what: error.message };
       }
@@ -2268,7 +2269,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // panel whose items have moved on.
         error instanceof PanelOrderStaleError ||
         // A kind named as one the Workspace has, as a Panel's name can be taken.
-        error instanceof LineKindNameTakenError
+        error instanceof LineKindNameTakenError ||
+        // A link's end moved onto the Item at its other end, or onto one linked to it that way already (issue 2067).
+        error instanceof LinkEndRefusedError
       ) {
         return { status: 'conflict', what: error.message };
       }

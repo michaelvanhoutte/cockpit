@@ -43,8 +43,9 @@ import { BoardCard } from './BoardCard';
 import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid } from './boardDelete';
 import { rememberWhatWasRemoved } from './boardDrawn';
 import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, linesInside, stillDrawn, withLines, type LineRef, type LinesSelected } from './boardSelection';
-import { Dots, HeldFreeLines, LINK_CONNECTION_MODE, freeLinesAsDrawn, LineBeingDrawn, LineEndBeingMoved, edgeTypes, heldFrameOf, linkEdgeOf, type Grips, type LinkEdge } from './BoardLinks';
-import { endMoved, endsKeptAfterDrag, heldEndOf, inChangesOfAtMost, type LineEnd } from './heldEnds';
+import { Dots, HeldFreeLines, LINK_CONNECTION_MODE, LinkGripsContext, freeLinesAsDrawn, LineBeingDrawn, LineEndBeingMoved, edgeTypes, heldFrameOf, linkEdgeOf, type Grips, type LinkEdge, type LinkGrips } from './BoardLinks';
+import { endMoved, endsKeptAfterDrag, heldEndOf, holdEndsChanges, linkEndMoved, linkSidesKeptAfterDrag, type LineEnd } from './heldEnds';
+import type { LinkEnd } from '@cockpit/shared/board-commands';
 import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
 import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot, type Point } from './snapping';
@@ -686,9 +687,15 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     () =>
       linksOnBoard.map((drawn) =>
         // A link whose menu is open is drawn as one under the pointer is.
-        linkEdgeOf(drawn, { hovered: hoveredLink === drawn.link.id || linkMenu?.linkId === drawn.link.id, selected: linesNow.links.has(drawn.link.id), showLabels }),
+        linkEdgeOf(drawn, {
+          hovered: hoveredLink === drawn.link.id || linkMenu?.linkId === drawn.link.id,
+          selected: linesNow.links.has(drawn.link.id),
+          showLabels,
+          // The sides it is held to on this board ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
+          held: board.linkSides.get(drawn.link.id) ?? null,
+        }),
       ),
-    [linksOnBoard, hoveredLink, linkMenu?.linkId, linesNow, showLabels],
+    [linksOnBoard, hoveredLink, linkMenu?.linkId, linesNow, showLabels, board.linkSides],
   );
 
   // ---- Selection: the Dashboard's, shown on its cards and written by selecting them ----
@@ -699,7 +706,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   // Escape also lets lines go; it is claimed for them only when nothing else selected is left for the next Escape to reach.
   // A selected free line's end being dragged by its grip ("Whiteboard lines: a free line drawn to a card's dot is left behind when the card moves…", issue 2066).
   const [regrip, setRegrip] = useState<{ lineId: string; end: LineEnd; fixed: Point; at: Point } | null>(null);
-  const somethingElseToLeave = full || tool !== 'select' || drawing !== null || regrip !== null || linkMenu !== null || lineMenu !== null;
+  // A selected link's end being dragged by its grip ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
+  const [linkRegrip, setLinkRegrip] = useState<{ linkId: string; end: LinkEnd; fixed: Point; at: Point } | null>(null);
+  const somethingElseToLeave = full || tool !== 'select' || drawing !== null || regrip !== null || linkRegrip !== null || linkMenu !== null || lineMenu !== null;
   escapeLeavesOthers.current = somethingElseToLeave;
   escapable.current = somethingElseToLeave || (linesCount(linesNow) > 0 && picked.size === 0 && !nodes.some((node) => node.selected));
   // Cards selected here pick their Items for the whole Dashboard, so their rows in the column are picked and the pick
@@ -852,7 +861,14 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     const made = whatTheDragMakes({ from, to: onDot?.anchor ?? null, bodyItemId: nested ?? onCard?.itemId ?? null, overOwnFrame, itemOf });
     if (made.make === 'nothing') return;
     if (made.make === 'link') {
-      void run({ name: 'link_items', payload: { ...envelope(), linkId: uuidv7(), fromItemId: made.fromItemId, toItemId: made.toItemId, kindId: kind.id } }, 'The link was not made.');
+      // Held on this board to the dot it was drawn from, and to the one it was let go on, if any (issue 2067).
+      void run(
+        {
+          name: 'link_items',
+          payload: { ...envelope(), linkId: uuidv7(), fromItemId: made.fromItemId, toItemId: made.toItemId, kindId: kind.id, panelId, fromSide: from.side, toSide: onDot?.anchor.side ?? null },
+        },
+        'The link was not made.',
+      );
       return;
     }
     const start = dots.find((dot) => dot.anchor.nodeId === from.nodeId && dot.anchor.inside === from.inside && dot.anchor.side === from.side);
@@ -1180,11 +1196,77 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       return false;
     };
     const within = wrapper.current;
-    const kept = endsKeptAfterDrag(board.lines, (held) => heldFrameOf(nodeOf, held, flow.getZoom(), within), movedHere);
-    for (const lines of inChangesOfAtMost(kept)) {
-      void run({ name: 'hold_ends', payload: { ...envelope(), panelId, lines } }, 'The lines were not kept on their dots.');
+    const zoomNow = flow.getZoom();
+    const kept = endsKeptAfterDrag(board.lines, (held) => heldFrameOf(nodeOf, held, zoomNow, within), movedHere);
+    // The links held to what moved keep their facing sides on this board too ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
+    const endFrame = (end: { cardId: string; inside: string | null }) => heldFrameOf(nodeOf, { on: end.cardId, inside: end.inside, side: 'top' }, zoomNow, within);
+    const keptLinks = linkSidesKeptAfterDrag(
+      linksOnBoard.map((drawn) => ({ linkId: drawn.link.id, held: board.linkSides.get(drawn.link.id), from: drawn.from, to: drawn.to })),
+      endFrame,
+      (end) => movedHere({ on: end.cardId }),
+    );
+    for (const change of holdEndsChanges(kept, keptLinks)) {
+      void run({ name: 'hold_ends', payload: { ...envelope(), panelId, ...change } }, 'The lines were not kept on their dots.');
     }
   };
+
+  // ---- A selected link's ends are grips: dragging one moves that end to another dot of its Item, or to another Item (issue 2067) ----
+  const linkGrips: LinkGrips | null = (() => {
+    const only = [...linesNow.links];
+    if (readOnly || only.length !== 1 || linesNow.lines.size > 0 || nodes.some((node) => node.selected)) return null;
+    return {
+      linkId: only[0]!,
+      dragging: linkRegrip?.end ?? null,
+      onDown: (drawn, end, ends, event) => {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setLinkMenu(null);
+        setLinkRegrip({ linkId: drawn.link.id, end, fixed: end === 'from' ? ends.to : ends.from, at: ends[end] });
+      },
+      onMove: (event) => {
+        if (!linkRegrip) return;
+        const { at, dot } = gripLanding(event.clientX, event.clientY);
+        showDots(event.currentTarget, event.clientX, event.clientY, dot);
+        setLinkRegrip({ ...linkRegrip, at });
+      },
+      onUp: (event) => {
+        const moving = linkRegrip;
+        setLinkRegrip(null);
+        hideDots();
+        const drawn = moving && linksOnBoard.find((one) => one.link.id === moving.linkId);
+        if (!moving || !drawn) return;
+        const { dot } = gripLanding(event.clientX, event.clientY);
+        const held = board.linkSides.get(drawn.link.id);
+        const [here, there] = moving.end === 'from' ? [drawn.from, drawn.to] : [drawn.to, drawn.from];
+        const was = { itemId: moving.end === 'from' ? drawn.link.fromItemId : drawn.link.toItemId, ...here, side: held?.[moving.end] ?? null };
+        const other = { itemId: moving.end === 'from' ? drawn.link.toItemId : drawn.link.fromItemId, ...there };
+        const to = linkEndMoved({ was, other, onDot: dot?.anchor ?? null, itemOf: (anchor) => anchor.inside ?? cardOf(anchor.nodeId)?.itemId ?? null });
+        // A box, open space, the dot it was on or the Item at the other end: the end goes back where it was.
+        if (!to) return;
+        const answer = send({ name: 'move_link_end', payload: { ...envelope(), linkId: drawn.link.id, panelId, end: moving.end, ...to } });
+        // Refused, the bar says why: the two are linked that way already, or what it names has gone.
+        answer.catch((failure: unknown) => offerToUndo({ what: `The link end was not moved. ${whyNotDone(failure)}` }));
+        offerToUndo({
+          what: 'Link end moved',
+          unlessRefused: answer,
+          undo: () => send({ name: 'move_link_end', payload: { ...envelope(), linkId: drawn.link.id, panelId, end: moving.end, itemId: was.itemId, side: was.side } }),
+        });
+      },
+      onCancel: () => {
+        setLinkRegrip(null);
+        hideDots();
+      },
+    };
+  })();
+  // A grip whose link is let go or removed mid-drag hears no pointerup: the drag ends with it.
+  const gripLinkId = linkGrips?.linkId ?? null;
+  useEffect(() => {
+    if (!linkRegrip || linkRegrip.linkId === gripLinkId) return;
+    setLinkRegrip(null);
+    hideDots();
+  }, [linkRegrip, gripLinkId]);
 
   // ---- A selected free line's ends are grips: dragging one moves that end, snapping to a dot in reach (issue 2066) ----
   /** Where a grip being dragged would land: on the dot in reach, exactly, or under the pointer. */
@@ -1477,6 +1559,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       setLineMenu(null);
       // A grip being dragged is let go where it was.
       setRegrip(null);
+      setLinkRegrip(null);
       hideDots();
     };
     window.addEventListener('keydown', onKey);
@@ -1533,6 +1616,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
 
   return (
     <BoardContext.Provider value={ctx}>
+      {/* The selected link's grips, which its edge draws (issue 2067). */}
+      <LinkGripsContext.Provider value={linkGrips}>
       <style>{`
         [data-whiteboard] .board-dot { width: 10px; height: 10px; background: var(--color-surface); border: 2px solid var(--color-accent); opacity: 0; transition: opacity .12s; }
         [data-whiteboard] [data-card-id]:hover > .board-dot, [data-whiteboard] .react-flow__node-card.selected [data-card-id] > .board-dot, [data-whiteboard] .board-dot.connectingfrom,
@@ -1643,6 +1728,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
               onMenu={(one, at) => openLineMenu({ kind: 'line', id: one.id }, at)}
             />
             {regrip && <LineEndBeingMoved fixed={regrip.fixed} at={regrip.at} />}
+            {linkRegrip && <LineEndBeingMoved fixed={linkRegrip.fixed} at={linkRegrip.at} />}
             {pending && pendingAt && (
               // A box being drawn, named in its header before it is made.
               <div
@@ -1850,6 +1936,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         onCancel={() => setDeleting(null)}
         onConfirm={() => deleting && deleteBox(deleting)}
       />
+      </LinkGripsContext.Provider>
     </BoardContext.Provider>
   );
 }
@@ -1918,7 +2005,11 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
     return [...boxes, ...cards];
   }, [board, items, picked]);
   const edges = useMemo(
-    () => linksDrawn(data?.whiteboards?.links ?? [], kinds, board, items, () => []).map((drawn) => linkEdgeOf(drawn, { hovered: false, selected: false, showLabels: false })),
+    () =>
+      linksDrawn(data?.whiteboards?.links ?? [], kinds, board, items, () => []).map((drawn) =>
+        // On the sides each is held to on this board, as the opened board draws it (issue 2067).
+        linkEdgeOf(drawn, { hovered: false, selected: false, showLabels: false, held: board.linkSides.get(drawn.link.id) ?? null }),
+      ),
     [data?.whiteboards?.links, kinds, board, items],
   );
   // Fitted to its cards, boxes and free lines together, again whenever what is on it, or the room it has, changes.

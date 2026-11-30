@@ -4120,12 +4120,23 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
  * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0126-panel-new-sections-at` adds, nor the Items' null endings `0128-item-ending` adds, nor their null categories `0129-item-category` adds, nor their null filing suggestions `0132-item-filing-suggestions` adds,
- * nor the kind `0122-panels-without-kind-rules` stores a Filter as.
+ * nor the kind `0122-panels-without-kind-rules` stores a Filter as, nor `0136-board-link-ends`' empty table.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
   const rows = (table: string) => (kept[table] ?? []) as Record<string, unknown>[];
   const panelIds = new Set(rows('panels').map((row) => row.id));
-  const { item_children: _held, board_boxes: _boxes, board_cards: _cards, line_kinds: _kinds, item_links: _links, board_lines: _lines, stage_lists: _stages, filing_decisions: _choices, ...rest } = kept;
+  const {
+    item_children: _held,
+    board_boxes: _boxes,
+    board_cards: _cards,
+    line_kinds: _kinds,
+    item_links: _links,
+    board_lines: _lines,
+    board_link_ends: _linkEnds,
+    stage_lists: _stages,
+    filing_decisions: _choices,
+    ...rest
+  } = kept;
   return {
     ...rest,
     items: rows('items')

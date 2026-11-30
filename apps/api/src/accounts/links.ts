@@ -7,6 +7,7 @@ import {
   fixedLineKindId,
   withFixedLineKinds,
   type BoardLine,
+  type BoardLinkEnds,
   type HeldEnd,
   type ItemLink,
   type LineEndSide,
@@ -16,7 +17,7 @@ import {
   type Swatch,
 } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
-import { boardBoxes, boardCards, boardLines, commands, dashboards, itemLinks, items, lineKinds, panels } from './schema.js';
+import { boardBoxes, boardCards, boardLinkEnds, boardLines, commands, dashboards, itemChildren, itemLinks, items, lineKinds, panels } from './schema.js';
 import { getItem, getWorkspace, itemsOfTheRead, type ItemsOfTheRead } from './repo.js';
 import { ItemNotFoundError, WorkspaceNotFoundError } from './command-service.js';
 import { isALiveWhiteboardOf, isTheWorkspaces, liveWhiteboardsOf, whiteboardTheChangeNames } from './whiteboard-panels.js';
@@ -74,6 +75,31 @@ export class HeldEndNotOnTheBoardError extends Error {
   constructor(id: string) {
     super(`${id} is not on this line’s whiteboard`);
     this.name = 'HeldEndNotOnTheBoardError';
+  }
+}
+
+/** A link's end moved after it was removed (issue 2067). A 404, said in words a person reads. */
+export class LinkRemovedError extends LinkNotFoundError {
+  constructor(linkId: string) {
+    super(linkId);
+    this.message = 'This link was removed.';
+    this.name = 'LinkRemovedError';
+  }
+}
+
+/** A link's sides kept on a whiteboard that does not hold both its Items (issue 2067). A 404, as anything a change names that is not there. */
+export class LinkNotOnTheBoardError extends Error {
+  constructor(panelId: string) {
+    super(`this link’s Items are not both on whiteboard ${panelId}`);
+    this.name = 'LinkNotOnTheBoardError';
+  }
+}
+
+/** A link's end moved onto the Item at its other end, or onto one linked to it that way already (issue 2067). A 409: both Items are there, and the link cannot join them so. */
+export class LinkEndRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LinkEndRefusedError';
   }
 }
 
@@ -220,15 +246,38 @@ function heldEndOnTheBoard(db: Db, tenantId: string, workspaceId: string, panelI
   if (!item || item.workspaceId !== workspaceId) throw new HeldEndNotOnTheBoardError(held.inside);
 }
 
-/** What the Workspace's read carries of links, kinds and free lines. */
+/**
+ * The sides links are held to on a Workspace's live whiteboard Panels ("Whiteboard
+ * lines: a link ignores the dots it was drawn between…", issue 2067), through
+ * `board_link_ends_tenant_panel_link` by its first two columns, driven from the
+ * Panels as the free lines' read is.
+ */
+export function linkEndsOfTheBoards(db: Db, tenantId: string, workspaceId: string) {
+  return db
+    .select({ panelId: boardLinkEnds.panelId, linkId: boardLinkEnds.linkId, from: boardLinkEnds.fromSide, to: boardLinkEnds.toSide })
+    .from(dashboards)
+    .crossJoin(panels)
+    .crossJoin(boardLinkEnds)
+    .where(and(liveWhiteboardsOf(tenantId, workspaceId), eq(boardLinkEnds.tenantId, panels.tenantId), eq(boardLinkEnds.panelId, panels.id)))
+    .orderBy(asc(boardLinkEnds.panelId), asc(boardLinkEnds.linkId));
+}
+
+/** What the Workspace's read carries of links, kinds and free lines, and the sides of the links it carries on each board. */
 export function listLinksKindsAndLines(
   db: Db,
   tenantId: string,
   workspaceId: string,
   of: ItemsOfTheRead,
-): { lineKinds: LineKind[]; links: ItemLink[]; lines: BoardLine[] } {
+): { lineKinds: LineKind[]; links: ItemLink[]; lines: BoardLine[]; linkEnds: BoardLinkEnds[] } {
   const kinds = lineKindsOf(db, tenantId, workspaceId);
-  return { lineKinds: kinds, links: listLinks(db, tenantId, workspaceId, of, kinds), lines: linesOfTheBoards(db, tenantId, workspaceId).all().map(boardLineOf) };
+  const links = listLinks(db, tenantId, workspaceId, of, kinds);
+  // A removed link, or one touching a dismissed Item, is in no read, and nor are its sides.
+  const read = new Set(links.map((link) => link.id));
+  const linkEnds = linkEndsOfTheBoards(db, tenantId, workspaceId)
+    .all()
+    .filter((row) => read.has(row.linkId))
+    .map((row) => ({ ...row, from: row.from as LineEndSide | null, to: row.to as LineEndSide | null }));
+  return { lineKinds: kinds, links, lines: linesOfTheBoards(db, tenantId, workspaceId).all().map(boardLineOf), linkEnds };
 }
 
 // --- the commands -----------------------------------------------------------------
@@ -333,6 +382,49 @@ function lineOf(db: Db, tenantId: string, workspaceId: string, lineId: string) {
   return line;
 }
 
+/** Whether a whiteboard Panel draws an Item: as a live card of its own, or inside a live card of an Item holding it. */
+function boardHolds(db: Db, tenantId: string, panelId: string, itemId: string): boolean {
+  const cardOf = (id: string) =>
+    db
+      .select({ id: boardCards.id })
+      .from(boardCards)
+      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, panelId), eq(boardCards.itemId, id), isNull(boardCards.deletedAt)))
+      .get() !== undefined;
+  if (cardOf(itemId)) return true;
+  const parents = db
+    .select({ parentId: itemChildren.parentId })
+    .from(itemChildren)
+    .where(and(eq(itemChildren.tenantId, tenantId), eq(itemChildren.childId, itemId), isNull(itemChildren.deletedAt)))
+    .all();
+  return parents.some((parent) => cardOf(parent.parentId));
+}
+
+/** Refuses sides kept on anything but a live whiteboard of this Workspace drawing both Items. */
+function linkOnTheBoard(db: Db, tenantId: string, workspaceId: string, panelId: string, itemIds: readonly string[]): void {
+  if (!isALiveWhiteboardOf(db, tenantId, workspaceId, panelId)) throw new LinkNotOnTheBoardError(panelId);
+  for (const itemId of itemIds) if (!boardHolds(db, tenantId, panelId, itemId)) throw new LinkNotOnTheBoardError(panelId);
+}
+
+/**
+ * Writes the sides named of one link on one board, leaving the other end's as it
+ * is: a row is made only to hold a side, so a side let go of where none was kept
+ * writes nothing.
+ */
+function writeSides(tx: InATransaction, tenantId: string, panelId: string, linkId: string, sides: { fromSide?: LineEndSide | null; toSide?: LineEndSide | null }, at: string): void {
+  const chosen = sides.fromSide != null || sides.toSide != null;
+  if (!chosen) {
+    tx.update(boardLinkEnds)
+      .set(sides)
+      .where(and(eq(boardLinkEnds.tenantId, tenantId), eq(boardLinkEnds.panelId, panelId), eq(boardLinkEnds.linkId, linkId)))
+      .run();
+    return;
+  }
+  tx.insert(boardLinkEnds)
+    .values({ id: `${panelId}:${linkId}`, tenantId, panelId, linkId, fromSide: sides.fromSide ?? null, toSide: sides.toSide ?? null, createdAt: at })
+    .onConflictDoUpdate({ target: [boardLinkEnds.tenantId, boardLinkEnds.panelId, boardLinkEnds.linkId], set: sides })
+    .run();
+}
+
 /** Whether a removed link may come back: not while either Item is dismissed, nor where the two are linked that way again. */
 function linkCameBack(db: Db, tenantId: string, link: typeof itemLinks.$inferSelect): boolean {
   const anItemDismissed = [link.fromItemId, link.toItemId].some((id) => getItem(db as AccountDb, tenantId, id)?.deletedAt !== null);
@@ -402,6 +494,7 @@ export function restoreLinksAndLines(tx: InATransaction, tenantId: string, ids: 
 type CommandRow = typeof commands.$inferInsert;
 const LINK_COMMANDS = [
   'link_items',
+  'move_link_end',
   'set_link_kind',
   'set_link_label',
   'unlink_items',
@@ -451,12 +544,36 @@ export function runLinkCommand<N extends LinkCommandName>(db: AccountDb, tenantI
       itemToLink(db, tenantId, cmd.workspaceId, cmd.fromItemId);
       itemToLink(db, tenantId, cmd.workspaceId, cmd.toItemId);
       kindToDrawWith(db, tenantId, cmd.workspaceId, cmd.kindId);
+      // The sides it was drawn between, kept on the board it was drawn on (issue 2067).
+      const sides = cmd.panelId !== undefined && (cmd.fromSide != null || cmd.toSide != null) ? { panelId: cmd.panelId, fromSide: cmd.fromSide ?? null, toSide: cmd.toSide ?? null } : null;
+      if (sides) linkOnTheBoard(db, tenantId, cmd.workspaceId, sides.panelId, [cmd.fromItemId, cmd.toItemId]);
       if (linkedAlready(db, tenantId, cmd.workspaceId, cmd, null)) return recordOnly();
       return write((tx) => {
         writeFixedKinds(tx, tenantId, cmd.workspaceId, cmd.issuedAt);
         tx.insert(itemLinks)
           .values({ id: cmd.linkId, tenantId, workspaceId: cmd.workspaceId, fromItemId: cmd.fromItemId, toItemId: cmd.toItemId, kindId: cmd.kindId, createdAt: cmd.issuedAt })
           .run();
+        if (sides) writeSides(tx, tenantId, sides.panelId, cmd.linkId, { fromSide: sides.fromSide, toSide: sides.toSide }, cmd.issuedAt);
+      });
+    }
+    case 'move_link_end': {
+      const cmd = payload as CommandPayload<'move_link_end'>;
+      const link = linkOf(db, tenantId, cmd.workspaceId, cmd.linkId);
+      if (link.deletedAt !== null) throw new LinkRemovedError(cmd.linkId);
+      const was = cmd.end === 'from' ? link.fromItemId : link.toItemId;
+      const other = cmd.end === 'from' ? link.toItemId : link.fromItemId;
+      const joins = cmd.itemId !== was;
+      if (joins) {
+        if (cmd.itemId === other) throw new LinkEndRefusedError('A link can’t join an Item to itself.');
+        itemToLink(db, tenantId, cmd.workspaceId, cmd.itemId);
+      }
+      linkOnTheBoard(db, tenantId, cmd.workspaceId, cmd.panelId, [cmd.itemId, other]);
+      const ends = cmd.end === 'from' ? { fromItemId: cmd.itemId, toItemId: other } : { fromItemId: other, toItemId: cmd.itemId };
+      if (joins && linkedAlready(db, tenantId, cmd.workspaceId, { ...ends, kindId: link.kindId }, link.id)) throw new LinkEndRefusedError('These two are already linked that way.');
+      return write((tx) => {
+        // Its id, kind and label stay: only the Item at that end changes.
+        if (joins) tx.update(itemLinks).set(ends).where(and(eq(itemLinks.tenantId, tenantId), eq(itemLinks.id, link.id))).run();
+        writeSides(tx, tenantId, cmd.panelId, link.id, cmd.end === 'from' ? { fromSide: cmd.side } : { toSide: cmd.side }, cmd.issuedAt);
       });
     }
     case 'set_link_kind':
@@ -587,7 +704,9 @@ export function runLinkCommand<N extends LinkCommandName>(db: AccountDb, tenantI
     }
     case 'hold_ends': {
       const cmd = payload as CommandPayload<'hold_ends'>;
-      if (!isALiveWhiteboardOf(db, tenantId, cmd.workspaceId, cmd.panelId)) throw new LineNotFoundError(cmd.lines[0]!.lineId);
+      if (!isALiveWhiteboardOf(db, tenantId, cmd.workspaceId, cmd.panelId)) {
+        throw cmd.lines[0] ? new LineNotFoundError(cmd.lines[0].lineId) : new LinkNotFoundError(cmd.links?.[0]?.linkId ?? '');
+      }
       const named = new Map(cmd.lines.map((one) => [one.lineId, one]));
       // One row per line read, in statements of a bounded number of values.
       const rows = inBatchesOf([...named.keys()], 2).flatMap((batch) =>
@@ -609,9 +728,43 @@ export function runLinkCommand<N extends LinkCommandName>(db: AccountDb, tenantI
         };
         return Object.keys(set).length > 0 ? [{ id: row.id, set }] : [];
       });
-      if (writes.length === 0) return recordOnly();
+      // The links held to what the drag moved keep their sides on this board alone (issue 2067).
+      const namedLinks = new Map((cmd.links ?? []).map((one) => [one.linkId, one]));
+      const linkRows = inBatchesOf([...namedLinks.keys()], 2).flatMap((batch) =>
+        db
+          .select({ id: itemLinks.id, workspaceId: itemLinks.workspaceId, deletedAt: itemLinks.deletedAt })
+          .from(itemLinks)
+          .where(and(eq(itemLinks.tenantId, tenantId), inArray(itemLinks.id, batch)))
+          .all(),
+      );
+      const linksFound = new Map(linkRows.map((row) => [row.id, row]));
+      for (const linkId of namedLinks.keys()) if (linksFound.get(linkId)?.workspaceId !== cmd.workspaceId) throw new LinkNotFoundError(linkId);
+      const live = linkRows.filter((row) => row.deletedAt === null).map((row) => row.id);
+      const sideRows = inBatchesOf(live, 3).flatMap((batch) =>
+        db
+          .select({ linkId: boardLinkEnds.linkId, fromSide: boardLinkEnds.fromSide, toSide: boardLinkEnds.toSide })
+          .from(boardLinkEnds)
+          .where(and(eq(boardLinkEnds.tenantId, tenantId), eq(boardLinkEnds.panelId, cmd.panelId), inArray(boardLinkEnds.linkId, batch)))
+          .all(),
+      );
+      // A side is kept only where that end has one held on this board, as a free line's loose end is left loose.
+      const linkWrites = sideRows.flatMap((row) => {
+        const kept = namedLinks.get(row.linkId)!;
+        const set = {
+          ...(kept.from && row.fromSide !== null ? { fromSide: kept.from } : {}),
+          ...(kept.to && row.toSide !== null ? { toSide: kept.to } : {}),
+        };
+        return Object.keys(set).length > 0 ? [{ linkId: row.linkId, set }] : [];
+      });
+      if (writes.length === 0 && linkWrites.length === 0) return recordOnly();
       return write((tx) => {
         for (const one of writes) tx.update(boardLines).set(one.set).where(and(eq(boardLines.tenantId, tenantId), eq(boardLines.id, one.id))).run();
+        for (const one of linkWrites) {
+          tx.update(boardLinkEnds)
+            .set(one.set)
+            .where(and(eq(boardLinkEnds.tenantId, tenantId), eq(boardLinkEnds.panelId, cmd.panelId), eq(boardLinkEnds.linkId, one.linkId)))
+            .run();
+        }
       });
     }
     case 'set_line_label':
