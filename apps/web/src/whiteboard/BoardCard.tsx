@@ -40,7 +40,10 @@ export function BoardCard({
   attachmentIdsOf,
   stageName = null,
   picked = false,
+  childDots,
 }: {
+  /** The dots drawn on each Item inside the unfolded card ("Whiteboard lines: ends don't snap to dots…", issue 2065). */
+  childDots?: (childId: string) => ReactNode;
   /** The Item is picked on its Dashboard: the card is filled as a picked row is. */
   picked?: boolean;
   /** The name of the stage it is at, which an In progress card says in place of *In progress* ("Board view: an Item's step in a process can't be recorded", issue 1895). */
@@ -156,12 +159,14 @@ export function BoardCard({
             <li
               key={child.id}
               data-nested-item={child.id}
+              className="relative"
               onDoubleClick={(event) => {
                 if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
                 event.stopPropagation();
                 onOpenChild?.(child.id);
               }}
             >
+              {childDots?.(child.id)}
               <BoardCard item={child} sourceNames={sourceNames} now={now} nested {...(attachmentIdsOf ? { attachmentIdsOf } : {})} />
             </li>
           ))}
