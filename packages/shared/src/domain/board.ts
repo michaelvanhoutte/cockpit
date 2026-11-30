@@ -19,6 +19,8 @@ export const BOARD_EXTENT = 1_000_000;
 export const BOX_LABEL_MAX_LENGTH = 200;
 /** How many cards one *put back* names at most: a selection's worth. */
 export const CARDS_PUT_BACK_AT_ONCE = 100;
+/** How many things (cards, boxes, links and free lines together) one *remove from board* names at most: the Delete key's selection. */
+export const BOARD_REMOVAL_AT_MOST = 500;
 
 export const boardCoordinateSchema = z.number().min(-BOARD_EXTENT).max(BOARD_EXTENT);
 export const boxSizeSchema = z.number().positive().max(BOARD_EXTENT);

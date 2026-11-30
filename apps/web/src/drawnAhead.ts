@@ -753,6 +753,9 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_box_colour',
   'set_box_collapsed',
   'delete_box',
+  // A selection removed from a board and brought back with it (issue 2058).
+  'remove_from_board',
+  'restore_to_board',
   // Links, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
   'link_items',
   'set_link_kind',

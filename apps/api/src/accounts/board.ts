@@ -4,7 +4,7 @@ import { whereTheCardsAre, type BoardBox, type BoardCard, type ItemOnWhiteboards
 import type { AccountDb } from './client.js';
 import { boardBoxes, boardCards, commands, dashboards, panels } from './schema.js';
 import { getItem, withNoLiveParent, type ItemsOfTheRead } from './repo.js';
-import { listLinksKindsAndLines } from './links.js';
+import { LineNotFoundError, LinkNotFoundError, lineFacts, linkFacts, listLinksKindsAndLines, removeLinksAndLines, restoreLinksAndLines } from './links.js';
 import { ItemNotFoundError } from './command-service.js';
 import {
   WhiteboardMovedError,
@@ -16,6 +16,7 @@ import {
   whiteboardTheChangeNames,
 } from './whiteboard-panels.js';
 import { inBatchesOf } from '../domain/statements.js';
+import { boxesParentsFirst, decideRemoval, decideRestore, type BoardThing, type NamedThing } from '../domain/board-removal.js';
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 type Db = AccountDb | InATransaction;
@@ -392,6 +393,92 @@ function boxesWithin(db: Db, tenantId: string, box: { id: string; panelId: strin
     .map((row) => row.id);
 }
 
+/** What each named card is on this whiteboard Panel: live, taken off already, or not on it. */
+function cardFacts(db: Db, tenantId: string, panelId: string, cardIds: readonly string[]): NamedThing[] {
+  const ids = [...new Set(cardIds)];
+  const rows = new Map(
+    inBatchesOf(ids, 2)
+      .flatMap((batch) => db.select().from(boardCards).where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.id, batch))).all())
+      .map((row) => [row.id, row] as const),
+  );
+  return ids.map((id) => {
+    const row = rows.get(id);
+    return { kind: 'card', id, is: !row || row.panelId !== panelId ? 'foreign' : row.deletedAt === null ? 'live' : 'removed' };
+  });
+}
+
+/** What each named box is on this whiteboard Panel: live, deleted already, or not on it. */
+function boxFacts(db: Db, tenantId: string, panelId: string, boxIds: readonly string[]): NamedThing[] {
+  const ids = [...new Set(boxIds)];
+  const rows = new Map(
+    inBatchesOf(ids, 2)
+      .flatMap((batch) => db.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), inArray(boardBoxes.id, batch))).all())
+      .map((row) => [row.id, row] as const),
+  );
+  return ids.map((id) => {
+    const row = rows.get(id);
+    return { kind: 'box', id, is: !row || row.panelId !== panelId ? 'foreign' : row.deletedAt === null ? 'live' : 'removed' };
+  });
+}
+
+/** The 404 for the first thing a selection names that is not this whiteboard's. */
+function notOnThisBoard({ kind, id }: { kind: BoardThing; id: string }): Error {
+  return kind === 'card' ? new CardNotFoundError(id) : kind === 'box' ? new BoxNotFoundError(id) : kind === 'link' ? new LinkNotFoundError(id) : new LineNotFoundError(id);
+}
+
+/** Every named thing's facts, for one Panel of one Workspace. */
+function factsOfTheSelection(
+  db: Db,
+  tenantId: string,
+  workspaceId: string,
+  cmd: { panelId: string; cardIds: string[]; boxIds: string[]; linkIds: string[]; lineIds: string[] },
+): NamedThing[] {
+  return [
+    ...cardFacts(db, tenantId, cmd.panelId, cmd.cardIds),
+    ...boxFacts(db, tenantId, cmd.panelId, cmd.boxIds),
+    ...linkFacts(db, tenantId, workspaceId, cmd.linkIds),
+    ...lineFacts(db, tenantId, cmd.panelId, cmd.lineIds),
+  ];
+}
+
+/**
+ * Brings a deleted box back with everything its delete took (what carries its
+ * stamp), inside its parent box where that is live, else on open space. A card
+ * whose Item has since gone to the Inbox, been dismissed or been placed again on
+ * that board stays off. Answers whether the box was brought back; with `onlyStamp`, only a box deleted under that stamp is.
+ */
+function bringBoxBack(tx: InATransaction, tenantId: string, boxId: string, onlyStamp?: string): boolean {
+  const box = tx.select().from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, boxId))).get();
+  if (!box || box.deletedAt === null || (onlyStamp !== undefined && box.deletedAt !== onlyStamp)) return false;
+  const stamp = box.deletedAt;
+  const within = boxesWithin(tx, tenantId, box, stamp);
+  const parentGone = box.parentBoxId !== null && !liveBox(tx, tenantId, box.parentBoxId);
+  for (const batch of inBatchesOf(within, 3)) {
+    tx.update(boardBoxes)
+      .set({ deletedAt: null })
+      .where(and(eq(boardBoxes.tenantId, tenantId), inArray(boardBoxes.id, batch), eq(boardBoxes.deletedAt, stamp)))
+      .run();
+  }
+  if (parentGone) {
+    // On open space where it was drawn, its position having been its parent's.
+    const origin = originOf(tx, tenantId, box.parentBoxId!);
+    tx.update(boardBoxes)
+      .set({ parentBoxId: null, x: box.x + origin.x, y: box.y + origin.y })
+      .where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, box.id)))
+      .run();
+  }
+  const cardIds = inBatchesOf(within, 3).flatMap((batch) =>
+    tx
+      .select({ id: boardCards.id })
+      .from(boardCards)
+      .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.boxId, batch), eq(boardCards.deletedAt, stamp)))
+      .all()
+      .map((row) => row.id),
+  );
+  putBack(tx, tenantId, { cardIds });
+  return true;
+}
+
 type CommandRow = typeof commands.$inferInsert;
 type BoardCommandName =
   | 'place_card'
@@ -406,6 +493,8 @@ type BoardCommandName =
   | 'set_box_collapsed'
   | 'delete_box'
   | 'restore_box'
+  | 'remove_from_board'
+  | 'restore_to_board'
   | 'set_dashboard_view'
   | 'set_dashboard_split';
 
@@ -425,6 +514,8 @@ const BOARD_COMMANDS = new Set<string>([
   'set_box_collapsed',
   'delete_box',
   'restore_box',
+  'remove_from_board',
+  'restore_to_board',
   'set_dashboard_view',
   'set_dashboard_split',
 ]);
@@ -616,36 +707,75 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
       if (!box || !isTheWorkspaces(db, tenantId, cmd.workspaceId, box.panelId)) throw new BoxNotFoundError(cmd.boxId);
       if (box.deletedAt === null) return recordOnly();
       if (!isALiveWhiteboardOf(db, tenantId, cmd.workspaceId, box.panelId)) throw new BoxNotFoundError(cmd.boxId);
-      const stamp = box.deletedAt;
-      const within = boxesWithin(db, tenantId, box, stamp);
-      const parentGone = box.parentBoxId !== null && !liveBox(db, tenantId, box.parentBoxId);
       db.transaction((tx) => {
-        for (const batch of inBatchesOf(within, 3)) {
-          tx.update(boardBoxes)
-            .set({ deletedAt: null })
-            .where(and(eq(boardBoxes.tenantId, tenantId), inArray(boardBoxes.id, batch), eq(boardBoxes.deletedAt, stamp)))
-            .run();
-        }
-        if (parentGone) {
-          // On open space where it was drawn, its position having been its parent's.
-          const origin = originOf(tx, tenantId, box.parentBoxId!);
-          tx.update(boardBoxes)
-            .set({ parentBoxId: null, x: box.x + origin.x, y: box.y + origin.y })
-            .where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, box.id)))
-            .run();
-        }
-        const cardIds = inBatchesOf(within, 3).flatMap((batch) =>
-          tx
-            .select({ id: boardCards.id })
-            .from(boardCards)
-            .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.boxId, batch), eq(boardCards.deletedAt, stamp)))
-            .all()
-            .map((row) => row.id),
-        );
-        putBack(tx, tenantId, { cardIds });
+        bringBoxBack(tx, tenantId, box.id);
         record(tx);
       });
       return true;
+    }
+    case 'remove_from_board': {
+      const cmd = payload as CommandPayload<'remove_from_board'>;
+      // A Panel that is not a live whiteboard of this Workspace ends it before anything else is read.
+      const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
+      const decision = decideRemoval(factsOfTheSelection(db, tenantId, cmd.workspaceId, { ...cmd, panelId: board.id }));
+      if ('refused' in decision) throw notOnThisBoard(decision.refused);
+      const { cardIds, boxIds, linkIds, lineIds } = decision.removes;
+      if (cardIds.length + boxIds.length + linkIds.length + lineIds.length === 0) return recordOnly();
+      // Each box takes the boxes inside it, to any depth, and the cards in any of them.
+      const within = [...new Set(boxIds.flatMap((id) => boxesWithin(db, tenantId, { id, panelId: board.id }, null)))];
+      db.transaction((tx) => {
+        // One stamp on all of it: the Undo brings back what carries it.
+        for (const batch of inBatchesOf(within, 3)) {
+          tx.update(boardCards)
+            .set({ deletedAt: cmd.issuedAt })
+            .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.boxId, batch), isNull(boardCards.deletedAt)))
+            .run();
+          tx.update(boardBoxes)
+            .set({ deletedAt: cmd.issuedAt })
+            .where(and(eq(boardBoxes.tenantId, tenantId), inArray(boardBoxes.id, batch), isNull(boardBoxes.deletedAt)))
+            .run();
+        }
+        for (const batch of inBatchesOf(cardIds, 2)) {
+          tx.update(boardCards)
+            .set({ deletedAt: cmd.issuedAt })
+            .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.id, batch), isNull(boardCards.deletedAt)))
+            .run();
+        }
+        removeLinksAndLines(tx, tenantId, { linkIds, lineIds }, cmd.issuedAt);
+        record(tx);
+      });
+      return true;
+    }
+    case 'restore_to_board': {
+      const cmd = payload as CommandPayload<'restore_to_board'>;
+      const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
+      const named = factsOfTheSelection(db, tenantId, cmd.workspaceId, { ...cmd, panelId: board.id });
+      const refused = decideRestore(named);
+      if (refused) throw notOnThisBoard(refused.refused);
+      const boxes = named
+        .filter((thing) => thing.kind === 'box' && thing.is === 'removed')
+        .flatMap((thing) => {
+          const box = db.select({ id: boardBoxes.id, parentBoxId: boardBoxes.parentBoxId }).from(boardBoxes).where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.id, thing.id))).get();
+          return box ? [box] : [];
+        });
+      let back = 0;
+      db.transaction((tx) => {
+        // Boxes first, a box inside another after it, so a card comes back inside the box it was in.
+        // Only what this removal took, which carries its stamp: what someone else took off first stays off.
+        for (const id of boxesParentsFirst(boxes)) back += bringBoxBack(tx, tenantId, id, cmd.removedAt) ? 1 : 0;
+        const ours = inBatchesOf([...new Set(cmd.cardIds)], 3).flatMap((batch) =>
+          tx
+            .select({ id: boardCards.id })
+            .from(boardCards)
+            .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.id, batch), eq(boardCards.deletedAt, cmd.removedAt)))
+            .all()
+            .map((row) => row.id),
+        );
+        back += putBack(tx, tenantId, { cardIds: ours });
+        back += restoreLinksAndLines(tx, tenantId, { linkIds: [...new Set(cmd.linkIds)], lineIds: [...new Set(cmd.lineIds)] }, cmd.removedAt);
+        record(tx);
+      });
+      return back > 0;
     }
     case 'set_dashboard_view':
     case 'set_dashboard_split':

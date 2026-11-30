@@ -1,6 +1,7 @@
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine, ItemLink, LineKind, Whiteboards } from '@cockpit/shared/board';
 import { drawInChunkWith, type Drawn } from '../drawnAhead';
+import { whatRemovalTakes, withRestored, type Taken } from './boardDelete';
 
 /**
  * A whiteboard Panel's own changes drawn the moment they are made ("Brainstorming:
@@ -8,9 +9,22 @@ import { drawInChunkWith, type Drawn } from '../drawnAhead';
  * make them, so a card dragged stays where it was let go and a box drawn is
  * there at once. Registered with the queue's drawing when the whiteboard's
  * chunk is fetched (`drawInChunkWith`); nothing is sent from a board before then.
- * Bringing a deleted box, link, kind or line back has no copy to draw from and
- * waits for the read.
+ * Bringing a deleted box, link, kind or line back by its own Undo has no copy to
+ * draw from and waits for the read; **a restore to board is the exception**, drawn
+ * back at once from the rows the tab removed (`rememberWhatWasRemoved`).
  */
+
+/**
+ * The rows a Delete took off, kept by the id of the restore command that would put
+ * them back, so its drawing has them once the read has dropped them from the held
+ * copy. Few and small: the oldest goes past twenty.
+ */
+const removedByTab = new Map<string, Taken>();
+export function rememberWhatWasRemoved(restoreCommandId: string, taken: Taken): void {
+  removedByTab.set(restoreCommandId, taken);
+  for (const old of [...removedByTab.keys()].slice(0, Math.max(0, removedByTab.size - 20))) removedByTab.delete(old);
+}
+
 export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapshot {
   if (!('workspaceId' in change.payload) || change.payload.workspaceId !== snapshot.workspace.id) return snapshot;
   // A read kept from the release before carries no links, kinds or lines.
@@ -125,6 +139,28 @@ export function boardDrawnAhead(snapshot: WorkspaceSnapshot, change: Drawn): Wor
       return lines((all) => all.map((one) => (one.id === change.payload.lineId ? { ...one, label: change.payload.label } : one)));
     case 'delete_line':
       return lines((all) => all.filter((one) => one.id !== change.payload.lineId));
+    // A selection's removal and its Undo ("Whiteboard: Delete does nothing on several selected cards, boxes and lines…", issue 2058).
+    case 'remove_from_board': {
+      const taken = whatRemovalTakes(boards, change.payload.panelId, change.payload);
+      const gone = (rows: readonly { id: string }[]) => new Set(rows.map((one) => one.id));
+      const [cardIds, boxIds, linkIds, lineIds] = [gone(taken.cards), gone(taken.boxes), gone(taken.links), gone(taken.lines)];
+      return {
+        ...snapshot,
+        whiteboards: {
+          ...boards,
+          cards: boards.cards.filter((one) => !cardIds.has(one.id)),
+          boxes: boards.boxes.filter((one) => !boxIds.has(one.id)),
+          links: boards.links.filter((one) => !linkIds.has(one.id)),
+          lines: boards.lines.filter((one) => !lineIds.has(one.id)),
+        },
+      };
+    }
+    case 'restore_to_board': {
+      const taken = removedByTab.get(change.payload.commandId);
+      if (!taken) return snapshot;
+      const back = withRestored(boards, taken, new Set(snapshot.items.map((item) => item.id)));
+      return { ...snapshot, whiteboards: { ...boards, ...back } };
+    }
     default:
       return snapshot;
   }
