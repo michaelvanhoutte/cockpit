@@ -1,19 +1,22 @@
+import { createContext, useContext } from 'react';
 import { BaseEdge, ConnectionMode, EdgeLabelRenderer, Handle, MarkerType, Position, getStraightPath, useInternalNode, useStore, useStoreApi, type Edge, type EdgeProps, type InternalNode } from '@xyflow/react';
 import type { BoardLine, HeldEnd } from '@cockpit/shared/board';
-import { DASHES, lineInk, nearestSides, type DrawnLink, type End, type Rect } from './links';
-import { endsDrawn, type HeldFrame, type LineEnd } from './heldEnds';
+import type { LinkEnd } from '@cockpit/shared/board-commands';
+import { DASHES, lineInk, type DrawnLink, type End, type Rect } from './links';
+import { endsDrawn, linkEndsDrawn, type HeldFrame, type LineEnd, type LinkEndDrawn, type LinkFrame, type LinkSides } from './heldEnds';
 import { handleIdOf, type Anchor, type Point } from './snapping';
 
 /**
  * How a whiteboard draws a link and a free line ("Brainstorming: the
  * whiteboard can't show how Items connect", issue 1831), from the POC's: a
- * link is a straight line between the nearest sides of its two cards, in its
- * kind's style and colour, under the cards, with its own label or, on hover,
- * with its menu open or with *Show labels*, its kind's name as plain text. A free line is
+ * link is a straight line between its two Items, from the dot each end is held
+ * to on this board or the side facing the other ("Whiteboard lines: a link
+ * ignores the dots it was drawn between…", issue 2067), in its kind's style and
+ * colour, under the cards, with its own label or, on hover, with its menu open or with *Show labels*, its kind's name as plain text. A free line is
  * a grey dashed line between two points of the board, its label at its middle.
  */
 
-export type LinkEdgeData = { drawn: DrawnLink; hovered: boolean; selected: boolean; showLabels: boolean };
+export type LinkEdgeData = { drawn: DrawnLink; hovered: boolean; selected: boolean; showLabels: boolean; held?: LinkSides | null | undefined };
 
 /** What a selected line is drawn in, as a selected card's border is. */
 export const SELECTED_INK = 'var(--color-accent)';
@@ -57,13 +60,6 @@ function childFrameOf(node: InternalNode, cardId: string, inside: string, zoom: 
   return { x: x + (inner.left - outer.left) / zoom, y: y + (inner.top - outer.top) / zoom, w: inner.width / zoom, h: inner.height / zoom };
 }
 
-/** Where one end is on the board: its card, or the Item inside its parent's unfolded card, measured from the page where the board scales it. */
-function frameOf(node: InternalNode, end: End, zoom: number): Rect {
-  const { x, y } = node.internals.positionAbsolute;
-  const card = { x, y, w: node.measured.width ?? 0, h: node.measured.height ?? 0 };
-  return (end.inside !== null && childFrameOf(node, end.cardId, end.inside, zoom, null)) || card;
-}
-
 /** A card or box is being dragged when it, or a box it sits in, is. */
 function isMoving(nodeOf: (id: string) => InternalNode | undefined, nodeId: string): boolean {
   for (let node = nodeOf(nodeId); node; node = node.parentId ? nodeOf(node.parentId) : undefined) if (node.dragging) return true;
@@ -104,13 +100,49 @@ export function freeLinesAsDrawn(lines: readonly BoardLine[], nodeOf: (id: strin
   });
 }
 
+/** A grip on each end of the one link selected, which a drag moves to another dot of its Item or to another Item (issue 2067). */
+export interface LinkGrips {
+  linkId: string;
+  /** The end being dragged, whose grip is not drawn while the line being moved is. */
+  dragging: LinkEnd | null;
+  onDown: (drawn: DrawnLink, end: LinkEnd, ends: { from: LinkEndDrawn; to: LinkEndDrawn }, event: React.PointerEvent<HTMLDivElement>) => void;
+  onMove: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onUp: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onCancel: () => void;
+}
+
+/** The selected link's grips, given to the board's link the board draws (none on a board only to look at). */
+export const LinkGripsContext = createContext<LinkGrips | null>(null);
+
+/** One end of a link as the board measures it: its card's frame or its Item's inside an unfolded card, and whether it is being dragged. */
+function linkFrameOf(node: InternalNode, end: End, zoom: number, nodeOf: (id: string) => InternalNode | undefined, within: ParentNode | null): LinkFrame & { inside: string | null } {
+  const { x, y } = node.internals.positionAbsolute;
+  const card = { x, y, w: node.measured.width ?? 0, h: node.measured.height ?? 0 };
+  const child = end.inside !== null ? childFrameOf(node, end.cardId, end.inside, zoom, within) : null;
+  return { rect: child ?? card, inside: child ? end.inside : null, moving: isMoving(nodeOf, node.id) };
+}
+
 export function LinkEdgeView({ id, source, target, data, markerEnd }: EdgeProps<LinkEdge>) {
   const from = useInternalNode(source);
   const to = useInternalNode(target);
   const zoom = useStore((state) => state.transform[2]);
+  // Measured inside this board, so a card the page shows on another board too is never the one measured.
+  const { nodeLookup, domNode } = useStoreApi().getState();
+  const grips = useContext(LinkGripsContext);
   if (!from || !to || !data) return null;
   const { drawn } = data;
-  const ends = nearestSides(frameOf(from, drawn.from, zoom), frameOf(to, drawn.to, zoom));
+  const nodeOf = (one: string) => nodeLookup.get(one) as InternalNode | undefined;
+  const fromFrame = linkFrameOf(from, drawn.from, zoom, nodeOf, domNode);
+  const toFrame = linkFrameOf(to, drawn.to, zoom, nodeOf, domNode);
+  // Each end on the dot it is held to on this board, or facing the other (issue 2067).
+  const ends = linkEndsDrawn(fromFrame, toFrame, data.held);
+  const gripped = grips && grips.linkId === drawn.link.id ? grips : null;
+  const lit: Anchor[] = data.selected
+    ? [
+        { nodeId: source, inside: fromFrame.inside, side: ends.from.side },
+        { nodeId: target, inside: toFrame.inside, side: ends.to.side },
+      ]
+    : [];
   const [path, labelX, labelY] = getStraightPath({ sourceX: ends.from.x, sourceY: ends.from.y, targetX: ends.to.x, targetY: ends.to.y });
   const { kind } = drawn;
   const ink = data.selected ? SELECTED_INK : lineInk(kind);
@@ -149,6 +181,37 @@ export function LinkEdgeView({ id, source, target, data, markerEnd }: EdgeProps<
           </div>
         </EdgeLabelRenderer>
       )}
+      {(lit.length > 0 || gripped) && (
+        <EdgeLabelRenderer>
+          <LitDots dots={lit} />
+          {gripped &&
+            (['from', 'to'] as const).map((end) => (
+              <div
+                key={end}
+                data-link-grip={end}
+                className="nodrag nopan absolute rounded-full"
+                style={{
+                  transform: `translate(-50%, -50%) translate(${ends[end].x}px, ${ends[end].y}px)`,
+                  left: 0,
+                  top: 0,
+                  width: 14 / zoom,
+                  height: 14 / zoom,
+                  zIndex: 1000,
+                  background: 'var(--color-surface)',
+                  border: `${2 / zoom}px solid var(--color-accent)`,
+                  cursor: 'move',
+                  pointerEvents: 'all',
+                  touchAction: 'none',
+                  opacity: gripped.dragging === end ? 0 : 1,
+                }}
+                onPointerDown={(event) => gripped.onDown(drawn, end, ends, event)}
+                onPointerMove={gripped.onMove}
+                onPointerUp={gripped.onUp}
+                onPointerCancel={gripped.onCancel}
+              />
+            ))}
+        </EdgeLabelRenderer>
+      )}
     </>
   );
 }
@@ -162,7 +225,7 @@ export const edgeTypes = { link: LinkEdgeView };
 export const LINK_CONNECTION_MODE = ConnectionMode.Loose;
 
 /** One drawn link as the board's flow takes it: an arrowhead for a kind that has one, in the board's units so it is one size whatever the stroke. */
-export function linkEdgeOf(drawn: DrawnLink, state: { hovered: boolean; selected: boolean; showLabels: boolean }): LinkEdge {
+export function linkEdgeOf(drawn: DrawnLink, state: { hovered: boolean; selected: boolean; showLabels: boolean; held?: LinkSides | null | undefined }): LinkEdge {
   return {
     id: drawn.link.id,
     selected: state.selected,

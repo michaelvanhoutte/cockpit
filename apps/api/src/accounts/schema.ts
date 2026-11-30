@@ -1631,6 +1631,44 @@ export const boardLines = sqliteTable(
   ],
 );
 
+/**
+ * The sides one link is held to on one whiteboard Panel ("Whiteboard lines: a
+ * link ignores the dots it was drawn between…", issue 2067): `from_side` the
+ * side of the `from` Item's dot, `to_side` the `to` Item's, each null where none
+ * was chosen, so that end is drawn facing the other. A link belongs to its Items
+ * and is drawn on every board holding both, so its sides are per board: one row
+ * per link per board, written only once a side is chosen there.
+ *
+ * - **Never deleted**: removing a link, or taking a card off, leaves the row, so
+ *   an Undo brings the link back on the sides it had; the read sends only the
+ *   rows of links it carries on live whiteboard Panels.
+ * - **A restore inserts it after `item_links` and `panels`**, which its foreign
+ *   keys tell the restore (`tablesParentsFirst`).
+ */
+export const boardLinkEnds = sqliteTable(
+  'board_link_ends',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    panelId: text('panel_id')
+      .notNull()
+      .references(() => panels.id, { onDelete: 'restrict' }),
+    linkId: text('link_id')
+      .notNull()
+      .references(() => itemLinks.id, { onDelete: 'restrict' }),
+    fromSide: text('from_side'),
+    toSide: text('to_side'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    // One row per link per board; a board's held links, for the Workspace's read, by its first two columns.
+    uniqueIndex('board_link_ends_tenant_panel_link').on(t.tenantId, t.panelId, t.linkId),
+    check('board_link_ends_from_side_is_a_side', sql.raw(`from_side IN ('top', 'right', 'bottom', 'left')`)),
+    check('board_link_ends_to_side_is_a_side', sql.raw(`to_side IN ('top', 'right', 'bottom', 'left')`)),
+    check('board_link_ends_created_at_is_timestamp', isTimestamp('created_at')),
+  ],
+);
+
 export const associations = sqliteTable(
   'associations',
   {

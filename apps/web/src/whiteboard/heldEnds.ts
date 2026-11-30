@@ -1,5 +1,5 @@
 import { HELD_LINES_AT_ONCE, type BoardLine, type HeldEnd } from '@cockpit/shared/board';
-import type { Rect, Side } from './links';
+import { nearestSides, type Rect, type Side } from './links';
 import { pointSent, type Anchor, type Point } from './snapping';
 
 /**
@@ -154,6 +154,109 @@ export function endMoved(args: {
   const held = onDot ? heldEndOf(onDot) : null;
   if (to.x === was.x && to.y === was.y && sameHeld(held, was.held)) return null;
   return { ...to, held };
+}
+
+// ---- Links ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067) ----
+
+/** The sides one link is held to on one board, each null where none was chosen there. */
+export interface LinkSides {
+  from: Side | null;
+  to: Side | null;
+}
+
+/** What the board measures of a link's end: its card's frame, or the Item's inside an unfolded card, and whether it is being dragged. */
+export interface LinkFrame {
+  rect: Rect;
+  moving: boolean;
+}
+
+/** One end of a link as drawn: the side it meets, and where. */
+export interface LinkEndDrawn extends Point {
+  side: Side;
+}
+
+/**
+ * Where a link meets its two Items: each end on its held side, unless either
+ * end's card is being dragged, or none is held, when the end is on the side
+ * facing the other; and a held side from which the link would run back across
+ * its own card or Item gives way to the facing one.
+ */
+export function linkEndsDrawn(from: LinkFrame, to: LinkFrame, held: LinkSides | null | undefined): { from: LinkEndDrawn; to: LinkEndDrawn } {
+  const facing = nearestSides(from.rect, to.rect);
+  const moving = from.moving || to.moving;
+  const fromHeld = !moving && held?.from ? held.from : null;
+  const toHeld = !moving && held?.to ? held.to : null;
+  const fromChosen = fromHeld ?? facing.from.side;
+  const toChosen = toHeld ?? facing.to.side;
+  const fromSide = fromHeld ? keptSide(from.rect, fromHeld, sideAt(to.rect, toChosen)) : fromChosen;
+  const toSide = toHeld ? keptSide(to.rect, toHeld, sideAt(from.rect, fromChosen)) : toChosen;
+  return { from: { side: fromSide, ...sideAt(from.rect, fromSide) }, to: { side: toSide, ...sideAt(to.rect, toSide) } };
+}
+
+/** One link's sides as *hold ends* keeps them on one board. */
+export interface LinkSidesKept {
+  linkId: string;
+  from?: Side;
+  to?: Side;
+}
+
+/**
+ * Once a drag is let go, each link with a side held on this board and an end on
+ * what the drag moved (`moved`, the card itself or inside a box that moved) keeps
+ * the side each held end showed while it moved, facing the other end: those whose
+ * side changed. An end with no side held stays facing, and is not named.
+ */
+export function linkSidesKeptAfterDrag<E>(
+  links: readonly { linkId: string; held: LinkSides | null | undefined; from: E; to: E }[],
+  frameOf: (end: E) => LinkFrame | null,
+  moved: (end: E) => boolean,
+): LinkSidesKept[] {
+  return links.flatMap((link) => {
+    const held = link.held;
+    if (!held || (!held.from && !held.to) || !(moved(link.from) || moved(link.to))) return [];
+    const from = frameOf(link.from);
+    const to = frameOf(link.to);
+    if (!from || !to) return [];
+    // As the drag had it: what moved is moving, so each end is on the side facing the other.
+    const ends = linkEndsDrawn({ ...from, moving: true }, to, held);
+    const kept: LinkSidesKept = { linkId: link.linkId };
+    if (held.from && ends.from.side !== held.from) kept.from = ends.from.side;
+    if (held.to && ends.to.side !== held.to) kept.to = ends.to.side;
+    return kept.from || kept.to ? [kept] : [];
+  });
+}
+
+/**
+ * What a link's grip let go does on one board: on another dot of the same Item,
+ * that end's side only; on another Item's dot, the link joins that Item there.
+ * Nothing on a box, on open space, on the side already held there, on the Item
+ * at the other end, or on a card's dot where the other end is an Item that card
+ * holds (or the other way round), which no board draws. A side not held yet, the
+ * end drawn facing, is held by letting go on that dot. A grip clicked without
+ * being dragged is the board's to ignore before asking this.
+ */
+export function linkEndMoved(args: {
+  was: { itemId: string; cardId: string; inside: string | null; side: Side | null };
+  other: { itemId: string; cardId: string; inside: string | null };
+  onDot: Anchor | null;
+  itemOf: (anchor: Anchor) => string | null;
+}): { itemId: string; side: Side } | null {
+  const { was, other, onDot, itemOf } = args;
+  if (!onDot) return null;
+  const itemId = itemOf(onDot);
+  if (!itemId || itemId === other.itemId) return null;
+  if (onDot.nodeId === other.cardId && (onDot.inside === null || other.inside === null)) return null;
+  if (itemId === was.itemId && onDot.side === was.side) return null;
+  return { itemId, side: onDot.side };
+}
+
+/** Those lines' and links' kept ends in changes of at most `HELD_LINES_AT_ONCE` each, lines first. */
+export function holdEndsChanges(lines: readonly EndsKept[], links: readonly LinkSidesKept[], most = HELD_LINES_AT_ONCE): { lines: EndsKept[]; links: LinkSidesKept[] }[] {
+  const all = [...lines.map((one) => ({ line: one })), ...links.map((one) => ({ link: one }))];
+  return inChangesOfAtMost(all, most).map((change) => ({
+    lines: change.flatMap((one) => ('line' in one ? [one.line] : [])),
+    links: change.flatMap((one) => ('link' in one ? [one.link] : [])),
+  }));
 }
 
 /** A dot as a change names the end held to it. */

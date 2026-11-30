@@ -171,7 +171,7 @@ export const itemLinkSchema = z.object({
 });
 export type ItemLink = z.infer<typeof itemLinkSchema>;
 
-/** How many free lines one *hold ends* names at most: those held to what one drag moved. */
+/** How many free lines and links one *hold ends* names at most, all together: those held to what one drag moved. */
 export const HELD_LINES_AT_ONCE = 100;
 
 /** The sides of a card, box or Item a line's end can be held to, one dot on each. */
@@ -210,6 +210,21 @@ export const boardLineSchema = z.object({
 export type BoardLine = z.infer<typeof boardLineSchema>;
 
 /**
+ * The sides one link is held to on one whiteboard Panel ("Whiteboard lines: a link
+ * ignores the dots it was drawn between…", issue 2067): the side of its `from`
+ * Item's dot and of its `to` Item's, each null where none was chosen there, so
+ * that end is drawn facing the other. A link has a row only on a board where a
+ * side was chosen; another board holding both Items draws it facing.
+ */
+export const boardLinkEndsSchema = z.object({
+  panelId: z.string(),
+  linkId: z.string(),
+  from: lineEndSideSchema.nullable(),
+  to: lineEndSideSchema.nullable(),
+});
+export type BoardLinkEnds = z.infer<typeof boardLinkEndsSchema>;
+
+/**
  * Every whiteboard of a Workspace, as its read carries them (`whiteboards`):
  * the live boxes, cards and free lines of each live whiteboard Panel on a live
  * Dashboard (issue 1917), and `layouts` empty. The Items the cards name are in the
@@ -218,7 +233,9 @@ export type BoardLine = z.infer<typeof boardLineSchema>;
  * card of an Item is on a whiteboard Panel of its own Workspace, so *On
  * whiteboards* is read from here too. The links are those touching the Items the read
  * carries, between two Items neither dismissed, and the kinds are the
- * Workspace's, *Leads to* and *Related* first.
+ * Workspace's, *Leads to* and *Related* first. `linkEnds` are the sides those
+ * links are held to on each whiteboard Panel, one entry per link per board where a
+ * side was chosen; absent in a read kept from before them (issue 2067).
  */
 export const whiteboardsSchema = z.object({
   layouts: z.array(dashboardLayoutSchema),
@@ -227,5 +244,6 @@ export const whiteboardsSchema = z.object({
   lineKinds: z.array(lineKindSchema),
   links: z.array(itemLinkSchema),
   lines: z.array(boardLineSchema),
+  linkEnds: z.array(boardLinkEndsSchema).optional(),
 });
 export type Whiteboards = z.infer<typeof whiteboardsSchema>;

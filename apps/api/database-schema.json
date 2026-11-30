@@ -2281,6 +2281,95 @@
           ]
         },
         {
+          "name": "board_link_ends",
+          "strict": true,
+          "queriedAs": "boardLinkEnds",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "panel_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "panels",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "panelId"
+            },
+            {
+              "name": "link_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "item_links",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "linkId"
+            },
+            {
+              "name": "from_side",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "fromSide"
+            },
+            {
+              "name": "to_side",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "toSide"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "board_link_ends_tenant_panel_link",
+              "unique": true,
+              "columns": [
+                "tenant_id",
+                "panel_id",
+                "link_id"
+              ]
+            }
+          ]
+        },
+        {
           "name": "claude_code_hook_arrivals",
           "strict": true,
           "queriedAs": "claudeCodeHookArrivals",

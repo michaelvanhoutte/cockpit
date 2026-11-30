@@ -159,11 +159,51 @@ export type SetDashboardSplitCommand = z.infer<typeof setDashboardSplitSchema>;
  * of the Workspace, of one of its kinds. Refused for an Item linked to itself,
  * one of another Workspace or none yet, and a dismissed one. A link sent again,
  * or the same two Items already linked that way by that kind, writes nothing.
+ *
+ * The whiteboard Panel it was drawn on and the side of each Item's dot it was
+ * drawn from and to, or null for an end let go away from a dot ("Whiteboard
+ * lines: a link ignores the dots it was drawn between…", issue 2067), kept for
+ * that board only. A Panel that is not a live whiteboard holding both Items
+ * refuses the link. A tab of the release before sends none of them: no side is
+ * kept, and the link is drawn facing, as it was.
  */
 export const linkItemsSchema = commandEnvelopeSchema
-  .extend({ linkId: z.uuid(), fromItemId: z.uuid(), toItemId: z.uuid(), kindId: z.string().min(1) })
-  .refine((cmd) => cmd.fromItemId !== cmd.toItemId, { message: 'An Item can’t be linked to itself.', path: ['toItemId'] });
+  .extend({
+    linkId: z.uuid(),
+    fromItemId: z.uuid(),
+    toItemId: z.uuid(),
+    kindId: z.string().min(1),
+    panelId: z.uuid().optional(),
+    fromSide: lineEndSideSchema.nullable().optional(),
+    toSide: lineEndSideSchema.nullable().optional(),
+  })
+  .refine((cmd) => cmd.fromItemId !== cmd.toItemId, { message: 'An Item can’t be linked to itself.', path: ['toItemId'] })
+  .refine((cmd) => cmd.panelId !== undefined || (cmd.fromSide == null && cmd.toSide == null), { message: 'Name the whiteboard its sides are kept on.', path: ['panelId'] });
 export type LinkItemsCommand = z.infer<typeof linkItemsSchema>;
+
+/** Which end of a link: the Item it is drawn from, or to. */
+export const linkEndSchema = z.enum(['from', 'to']);
+export type LinkEnd = z.infer<typeof linkEndSchema>;
+
+/**
+ * move_link_end: one end of a selected link dragged by its grip on one
+ * whiteboard Panel (issue 2067): let go on another dot of the same Item, only
+ * that board's side changes; on another Item's dot, the link joins that Item,
+ * keeping its id, kind and label, and the side is held there. `side` null keeps
+ * no side, which only an Undo sends. Refused onto the other end's Item, onto an
+ * Item already linked to the other end that way by the link's kind, onto a
+ * dismissed Item or one of another Workspace, on a board that does not hold
+ * both Items, and on a removed link. Its Undo is the same change with the old
+ * Item and side.
+ */
+export const moveLinkEndSchema = commandEnvelopeSchema.extend({
+  linkId: z.uuid(),
+  panelId: z.uuid(),
+  end: linkEndSchema,
+  itemId: z.uuid(),
+  side: lineEndSideSchema.nullable(),
+});
+export type MoveLinkEndCommand = z.infer<typeof moveLinkEndSchema>;
 
 /** set_link_kind — a link given another of the Workspace's kinds. */
 export const setLinkKindSchema = commandEnvelopeSchema.extend({ linkId: z.uuid(), kindId: z.string().min(1) });
@@ -250,20 +290,38 @@ const sideKeptSchema = z.object({ side: lineEndSideSchema, x: boardCoordinateSch
  * end held to what the drag moved keeps the side that end showed facing the other
  * end (or its own, for a line between two dots of one card, box or Item), and its
  * point there. A line removed meanwhile, or an end no longer held, is
- * left as it is; a line not on that Panel refuses the whole change. At most
- * `HELD_LINES_AT_ONCE` lines; a drag holding more sends several.
+ * left as it is; a line not on that Panel refuses the whole change.
+ *
+ * `links` does the same for the links held to what the drag moved, on that
+ * board only (issue 2067): each named side is kept where that end has a side
+ * held there already; a link removed meanwhile is left as it is, and one of
+ * another Workspace refuses the whole change. A tab of the release before sends
+ * no `links`. At most `HELD_LINES_AT_ONCE` lines and links together; a drag
+ * holding more sends several.
  */
-export const holdEndsSchema = commandEnvelopeSchema.extend({
-  panelId: z.uuid(),
-  lines: z
-    .array(
-      z
-        .object({ lineId: z.uuid(), start: sideKeptSchema.optional(), end: sideKeptSchema.optional() })
-        .refine((line) => line.start !== undefined || line.end !== undefined, { message: 'Name at least one end.', path: ['start'] }),
-    )
-    .min(1)
-    .max(HELD_LINES_AT_ONCE),
-});
+export const holdEndsSchema = commandEnvelopeSchema
+  .extend({
+    panelId: z.uuid(),
+    lines: z
+      .array(
+        z
+          .object({ lineId: z.uuid(), start: sideKeptSchema.optional(), end: sideKeptSchema.optional() })
+          .refine((line) => line.start !== undefined || line.end !== undefined, { message: 'Name at least one end.', path: ['start'] }),
+      )
+      .max(HELD_LINES_AT_ONCE),
+    links: z
+      .array(
+        z
+          .object({ linkId: z.uuid(), from: lineEndSideSchema.optional(), to: lineEndSideSchema.optional() })
+          .refine((link) => link.from !== undefined || link.to !== undefined, { message: 'Name at least one end.', path: ['from'] }),
+      )
+      .max(HELD_LINES_AT_ONCE)
+      .optional(),
+  })
+  .refine((cmd) => cmd.lines.length + (cmd.links?.length ?? 0) >= 1 && cmd.lines.length + (cmd.links?.length ?? 0) <= HELD_LINES_AT_ONCE, {
+    message: `Name between 1 and ${HELD_LINES_AT_ONCE} lines and links.`,
+    path: ['lines'],
+  });
 export type HoldEndsCommand = z.infer<typeof holdEndsSchema>;
 
 /** set_line_label — a free line's label typed; empty is none. */
@@ -363,6 +421,7 @@ export const boardCommandSchemas = {
   set_dashboard_view: setDashboardViewSchema,
   set_dashboard_split: setDashboardSplitSchema,
   link_items: linkItemsSchema,
+  move_link_end: moveLinkEndSchema,
   set_link_kind: setLinkKindSchema,
   set_link_label: setLinkLabelSchema,
   unlink_items: unlinkItemsSchema,

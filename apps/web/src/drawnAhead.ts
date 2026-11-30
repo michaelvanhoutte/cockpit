@@ -768,6 +768,8 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   // A free line's end moved by its grip, and the sides its ends keep after a drag (issue 2066).
   'move_line_end',
   'hold_ends',
+  // A link's end moved by its grip ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
+  'move_link_end',
   'set_line_label',
   'delete_line',
 ]);
