@@ -3900,13 +3900,15 @@ describe('Item editing', () => {
       expect(vi.mocked(makeADraft).mock.calls[0]![2]).not.toHaveProperty('inNewChild');
     });
 
-    it('offers Reply… alone on an Item following a conversation', async () => {
+    it('offers Write… before Reply… on an Item following a conversation, Write… warning first', async () => {
       held.mailboxes = [WORK];
       held.conversations = [FOLLOWING];
       await theForm();
 
-      expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Write…' })).toBeNull();
+      const reply = await screen.findByRole('button', { name: 'Reply…' });
+      const write = screen.getByRole('button', { name: 'Write…' });
+      expect(write.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Stop following' })).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Email in a new child…' })).toBeNull();
     });
 
@@ -3928,6 +3930,8 @@ describe('Item editing', () => {
 
       expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Stop following' })).toBeNull();
+      // A new email would be followed back to the old one by the next check, so it is not offered either.
+      expect(screen.queryByRole('button', { name: 'Write…' })).toBeNull();
     });
 
     it('offers no Stop following on an Item following nothing, or on a finished one', async () => {
@@ -5516,13 +5520,13 @@ describe('Item editing', () => {
       }
     });
 
-    it('puts Reply… in Write…’s place for an Item that follows a conversation, and none by the conversation', async () => {
+    it('puts Write… and Reply… on the line for an Item that follows a conversation, and none by the conversation', async () => {
       aMailbox();
       held.conversations = [followed()];
       await theForm();
       await screen.findByRole('button', { name: 'Reply…' });
 
-      expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', '+ Attach', 'Split…']);
+      expect(await onTheLine()).toEqual(['Wait for reply…', 'Write…', 'Reply…', '+ Attach', 'Split…']);
       const section = within(screen.getByRole('region', { name: 'Conversation' }));
       expect(section.getByRole('link', { name: 'Open the latest email in Gmail' })).toBeVisible();
       expect(section.queryByRole('button', { name: /Reply|Email/ })).toBeNull();
@@ -5709,18 +5713,18 @@ describe('Item editing', () => {
         });
       });
 
-      it('while editing, an Item that follows a conversation has Reply… among the chips and none in the conversation', async () => {
+      it('while editing, an Item that follows a conversation has Write… and Reply… among the chips and none in the conversation', async () => {
         aMailbox();
         held.conversations = [followed()];
         await atPhoneWidth(390, async () => {
           await theEditingPhonePage();
 
-          expect(await onTheLine()).toEqual(['Wait for reply…', 'Reply…', '+ Attach', 'Split…']);
+          expect(await onTheLine()).toEqual(['Wait for reply…', 'Write…', 'Reply…', '+ Attach', 'Split…']);
           expect(within(screen.getByRole('region', { name: 'Conversation' })).queryByRole('button', { name: /Reply/ })).toBeNull();
         });
       });
 
-      it('read-only, Split… stays under the description and Reply… by the conversation, with no chips to hold them', async () => {
+      it('read-only, Split… stays under the description and Write… and Reply… by the conversation, with no chips to hold them', async () => {
         aMailbox();
         held.conversations = [followed()];
         await atPhoneWidth(390, async () => {
@@ -5730,6 +5734,7 @@ describe('Item editing', () => {
           expect(await screen.findByRole('button', { name: 'Split…' })).toBeInTheDocument();
           const section = within(screen.getByRole('region', { name: 'Conversation' }));
           expect(await section.findByRole('button', { name: 'Reply…' })).toBeInTheDocument();
+          expect(section.getByRole('button', { name: 'Write…' })).toBeInTheDocument();
         });
       });
 

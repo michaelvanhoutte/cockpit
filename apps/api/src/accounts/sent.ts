@@ -102,7 +102,7 @@ export function followSentEmail(
       connectorId: connection.connectorId,
       externalAccountKey: connection.externalAccountKey!,
     };
-    const following = followedBy(db, accountName, holds, pick.conversationId).get();
+    const following = followedBy(db, accountName, holds, pick.conversationId, true).get();
     if (following) return { itemId: following.itemId, made: false };
 
     const earlier = getItem(db, accountName, pick.itemId);

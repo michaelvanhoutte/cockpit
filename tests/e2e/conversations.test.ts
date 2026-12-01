@@ -553,6 +553,79 @@ test.describe("Triage", () => {
     });
   });
 
+  test.describe("Email ▸ Write… on an Item that already follows an email warns first, and the new email replaces the followed one once it is sent", () => {
+    test("asks before writing, Cancel changes nothing, Write a new email makes a second draft and, once the stand-in sends it, the row follows the new email, Waiting", async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "a phone has no Connections, only Appearance");
+      await openFirstWorkspace(page, isMobile);
+      const workspace = uniqueTitle("Rewritten");
+      await makeWorkspace(page, workspace, isMobile);
+      await switchTo(page, workspace, isMobile);
+      await connectedByStar(page, isMobile);
+      await page.context().route("https://mail.google.com/**", (route) => route.fulfill({ body: "the draft" }));
+      const draftsOf = async () =>
+        (await (await fetch(`${issuer}/gmail-stub/drafts?email=${encodeURIComponent(MAILBOX)}`)).json()) as { id: string; subject: string }[];
+
+      const purpose = uniqueTitle("Ask Bart to start mowing in March");
+      await giveToTheInbox(page, [purpose]);
+      const row = itemRow(page, purpose);
+      const writeFromMenu = async () => {
+        await press(row.getByRole("button", { name: "Item actions" }), isMobile);
+        await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
+        await press(page.getByRole("menuitem", { name: "Write…" }), isMobile);
+      };
+      // The first email: written, then sent from Gmail, so the Item follows it and waits.
+      await writeFromMenu();
+      const [first] = await Promise.all([page.waitForEvent("popup"), press(page.getByRole("button", { name: "Write it myself" }), isMobile)]);
+      await first.close();
+      await expect(row.getByText("Gmail · Draft started")).toBeVisible();
+      // The row says it from the click, before Gmail has made the draft.
+      await expect.poll(async () => (await draftsOf()).filter((one) => one.subject === purpose)).toHaveLength(1);
+      const firstDraft = (await draftsOf()).find((one) => one.subject === purpose)!;
+      await fetch(`${issuer}/gmail-stub/send-draft?${new URLSearchParams({ email: MAILBOX, draft: firstDraft.id })}`, { method: "POST" });
+      await checkedAgain(page);
+      await expect(row.getByText("Gmail · You wrote just now")).toBeVisible();
+      await expect(row.getByText(/^Waiting since/)).toBeVisible();
+
+      // Write… again warns, with Cancel focused; Cancel asks Gmail for nothing and leaves the row as it was.
+      await writeFromMenu();
+      const warning = page.getByRole("dialog", { name: "Write a new email?" });
+      await expect(warning).toContainText("This item already follows an email. A new email takes its place, and the item stops following that one.");
+      await expect(warning.getByRole("button", { name: "Cancel" })).toBeFocused();
+      await press(warning.getByRole("button", { name: "Cancel" }), isMobile);
+      await expect(warning).toBeHidden();
+      expect((await draftsOf()).filter((one) => one.subject === purpose)).toHaveLength(1);
+      await expect(row.getByText("Gmail · You wrote just now")).toBeVisible();
+
+      // Write a new email: a second draft, the row In progress with it started, the old email no longer drawn.
+      await writeFromMenu();
+      await press(warning.getByRole("button", { name: "Write a new email" }), isMobile);
+      const [second] = await Promise.all([page.waitForEvent("popup"), press(page.getByRole("button", { name: "Write it myself" }), isMobile)]);
+      await second.close();
+      await expect(row.getByText("Gmail · Draft started")).toBeVisible();
+      await expect(row.getByText("In progress")).toBeVisible();
+      await expect(row.getByText("Gmail · You wrote just now")).toBeHidden();
+      await expect.poll(async () => (await draftsOf()).filter((one) => one.subject === purpose)).toHaveLength(2);
+      const secondDraft = (await draftsOf()).filter((one) => one.subject === purpose).find((one) => one.id !== firstDraft.id)!;
+
+      // The stand-in sends it: the row follows the new email, waiting, and the draft sent is the only email followed.
+      await fetch(`${issuer}/gmail-stub/send-draft?${new URLSearchParams({ email: MAILBOX, draft: secondDraft.id })}`, { method: "POST" });
+      await checkedAgain(page);
+      await expect(row.getByText("Gmail · You wrote just now")).toBeVisible();
+      await expect(row.getByText(/^Waiting since/)).toBeVisible();
+      await expect(row.getByText("Gmail · Draft started")).toBeHidden();
+
+      await openSettings(page, "Connections", isMobile);
+      await chooseRowAction(page, MAILBOX, "Disconnect", isMobile);
+      await press(page.getByRole("button", { name: `Yes, disconnect ${MAILBOX}` }), isMobile);
+      await expect(page.getByRole("dialog").getByText(/Nothing connected yet/)).toBeVisible();
+      await closeSettings(page, isMobile);
+      await deleteWorkspace(page, workspace, isMobile);
+    });
+  });
+
   test.describe("a followed LinkedIn conversation’s row says LinkedIn, and opens LinkedIn", () => {
     test("reads LinkedIn · Steven wrote, then replied on a later notification, opens linkedin.com, and offers no Email ▸", async ({
       page,

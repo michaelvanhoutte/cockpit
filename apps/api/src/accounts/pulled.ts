@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, like, lte, min, not, notExists, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, like, lte, min, not, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { CONVERSATION_EXCERPT_LENGTH, DRAFT_STARTING_PREFIX, TITLE_LENGTH, cutTo } from '@cockpit/shared';
 import type {
@@ -406,7 +406,7 @@ export function filePulledItem(
     // A mark on a conversation an open Item follows already - one Email… made
     // follow it, which no link names (issue 1708) - adds to that Item rather
     // than making another.
-    if (item.conversation && followedBy(db, accountName, holds, item.conversation.id).get()) {
+    if (item.conversation && followedBy(db, accountName, holds, item.conversation.id, true).get()) {
       return { answer: 'already-known', named: null };
     }
     const message = item.capturedMessage ?? item.title;
@@ -661,7 +661,7 @@ export function followedPulledConversations(
   if (!holds) return [];
   return [
     ...new Set(
-      followedBy(db, accountName, holds)
+      followedBy(db, accountName, holds, undefined, true)
         .all()
         .map((row) => row.conversationId),
     ),
@@ -686,7 +686,7 @@ export function recordPulledTurn(
 ): 'recorded' | 'not followed' | 'disconnected' {
   const holds = runHolds(db, accountName, sourceAccountId, runId);
   if (!holds) return 'disconnected';
-  const followed = followedBy(db, accountName, holds, turn.conversationId).get();
+  const followed = followedBy(db, accountName, holds, turn.conversationId, true).get();
   if (!followed) return 'not followed';
   const subject = subjectOf(turn);
   runCommand(
@@ -784,6 +784,18 @@ export function reportPulledDraftGone(
   return { answer: 'dropped', rewriteStoryOf: dropped.rewriteStoryOf ?? [] };
 }
 
+/**
+ * A follow a replacing draft has paused ("Mail follow-up: Write… isn't offered on an Item that already follows an email", issue
+ * 2072): stopped, and named by a sibling row's `replaces` of one that was following when the draft paused it. A follow stopped at
+ * the source (the draft's record keeps when) is not one: it stays out of checks.
+ */
+export const pausedByADraft = sql`(${itemConversations.stoppedAt} IS NOT NULL AND EXISTS (
+  SELECT 1 FROM item_conversations AS d
+  WHERE d.tenant_id = ${itemConversations.tenantId} AND d.item_id = ${itemConversations.itemId} AND d.status_before_draft IS NOT NULL
+    AND CASE WHEN json_valid(d.status_before_draft) THEN json_extract(d.status_before_draft, '$.replaces.conversationId') END = ${itemConversations.conversationId}
+    AND CASE WHEN json_valid(d.status_before_draft) THEN json_extract(d.status_before_draft, '$.replaces.connectorId') END = ${itemConversations.connectorId}
+    AND CASE WHEN json_valid(d.status_before_draft) THEN json_extract(d.status_before_draft, '$.replaces.stoppedAt') END IS NULL))`;
+
 /** The links checked for an Item no connection to a mailbox brought in (`followedBy`). */
 const broughtIn = alias(pulledLinks, 'brought_in');
 
@@ -798,6 +810,8 @@ export function followedBy(
   accountName: string,
   holds: { workspaceId: string; connectorId: string; externalAccountKey: string },
   conversationId?: string,
+  /** Also the follows a replacing draft has paused, whose turns the connector still reports and the store keeps on the row only (issue 2072). */
+  withPaused = false,
 ) {
   return db
     .select({
@@ -849,7 +863,7 @@ export function followedBy(
         not(like(itemConversations.conversationId, `${DRAFT_STARTING_PREFIX}%`)),
         ...(conversationId === undefined ? [] : [eq(itemConversations.conversationId, conversationId)]),
         // Not stopped: reopened in Cockpit while unmarked at the source.
-        isNull(itemConversations.stoppedAt),
+        withPaused ? or(isNull(itemConversations.stoppedAt), pausedByADraft) : isNull(itemConversations.stoppedAt),
         // Open, as `isOpen` has it: neither done nor dismissed.
         isNull(items.completedAt),
         isNull(items.deletedAt),

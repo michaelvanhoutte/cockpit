@@ -40,7 +40,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
 import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
-import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftReplacing, useDraftStarting, writeEntryFor } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { replyDaysHeld } from '../replyDays';
 import { momentDayMonthLabel } from '../dateFormat';
@@ -431,12 +431,23 @@ export function ItemRow({
    * In progress from the click on *Email…*, before the server has answered (issue 1708).
    */
   const status = draftingAt ? 'in_progress' : itemStatus(item);
-  /** Waiting for a reply, beside the status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
-  const waiting = isWaiting(item);
+  // A new email that replaces the followed one is drawn as a conversation of its own, the old one being paused (issue 2072).
+  const replacingNow = useDraftReplacing(item.id);
+  /** Waiting for a reply, beside the status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). The server ends the wait as a replacing draft starts. */
+  const waiting = isWaiting(item) && !replacingNow;
   /** The conversation the row's line draws, *Draft started* from that click on (issue 1708). */
-  const shownConversation = draftingAt && !conversation?.draftStarted ? draftBeingStarted(item.id, draftingAt, conversation) : conversation;
+  const shownConversation = draftingAt && (replacingNow || !conversation?.draftStarted) ? draftBeingStarted(item.id, draftingAt, replacingNow ? undefined : conversation) : conversation;
   /** *Email…* or *Reply…*, and the mailboxes it offers, last used first (issue 1708); null where the row offers neither. */
   const emailEntry = emailEntryFor(conversation, mailboxes, lastMailboxIn(workspaceId));
+  /** *Write…* beside *Reply…* where the Item follows an email (issue 2072): warned first, since the new email takes the followed one's place. */
+  const writeEntry = writeEntryFor(item, conversation, mailboxes, lastMailboxIn(workspaceId));
+  const writeNewWith = (mailbox: Mailbox) => {
+    void emailFromItem(
+      queryClient,
+      { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), replacing: { conversation: conversation!, replyMailboxes: emailEntry?.mailboxes ?? [] }, ...(phoneLinks ? { phoneLinks } : {}) },
+      offerToUndo,
+    );
+  };
   const emailWith = (mailbox: Mailbox) => {
     void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), followed: conversation, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
@@ -1176,7 +1187,7 @@ export function ItemRow({
       // 1463; the wait is no status: "Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953). Choosing the state it is already in
       // changes nothing.
       [
-        // One Email entry: Write… on an Item that follows nothing, Reply… on one that follows an email (issue 1708). One mailbox is
+        // One Email entry: Write… on an Item that follows nothing; Write… and Reply… on one that follows an email (issues 1708, 2072). One mailbox is
         // used as it is; several are asked between, the last used first. The draft opens in a tab the choice itself opens, so no
         // pop-up blocker refuses it.
         // *Stop following* closes it, where the Item follows an email ("Mail follow-up: an Item can't stop following an email", issue 2071).
@@ -1191,29 +1202,35 @@ export function ItemRow({
                 </M.SubTrigger>
                 <M.Portal>
                   <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX} style={{ width: SUBMENU_WIDTH_PX }} className={mailboxMenuClass}>
-                    {!emailEntry ? null : emailEntry.mailboxes.length === 1 ? (
-                      <M.Item className={menuItemClass} onSelect={() => emailWith(emailEntry.mailboxes[0]!)}>
-                        {emailEntry.label}
-                      </M.Item>
-                    ) : (
-                      <M.Sub>
-                        <M.SubTrigger className={subTriggerClass}>
-                          <span>{emailEntry.label}</span>
-                          <span aria-hidden="true" className="text-xs text-ink-faint">
-                            ▸
-                          </span>
-                        </M.SubTrigger>
-                        <M.Portal>
-                          <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
-                            <div className={fromHeadingClass}>From</div>
-                            {emailEntry.mailboxes.map((mailbox) => (
-                              <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => emailWith(mailbox)}>
-                                <MailboxChoice mailbox={mailbox} names={sourceNames} />
-                              </M.Item>
-                            ))}
-                          </M.SubContent>
-                        </M.Portal>
-                      </M.Sub>
+                    {/* Write… before Reply…, as the choices are on the form; each asks which mailbox where there are several. */}
+                    {[
+                      ...(writeEntry ? [{ key: 'write', entry: writeEntry, choose: writeNewWith }] : []),
+                      ...(emailEntry ? [{ key: 'email', entry: emailEntry, choose: emailWith }] : []),
+                    ].map(({ key, entry, choose }) =>
+                      entry.mailboxes.length === 1 ? (
+                        <M.Item key={key} className={menuItemClass} onSelect={() => choose(entry.mailboxes[0]!)}>
+                          {entry.label}
+                        </M.Item>
+                      ) : (
+                        <M.Sub key={key}>
+                          <M.SubTrigger className={subTriggerClass}>
+                            <span>{entry.label}</span>
+                            <span aria-hidden="true" className="text-xs text-ink-faint">
+                              ▸
+                            </span>
+                          </M.SubTrigger>
+                          <M.Portal>
+                            <M.SubContent sideOffset={roomBesideTheMenu ? 0 : -320} className={mailboxMenuClass}>
+                              <div className={fromHeadingClass}>From</div>
+                              {entry.mailboxes.map((mailbox) => (
+                                <M.Item key={mailbox.sourceAccountId} className={menuItemClass} onSelect={() => choose(mailbox)}>
+                                  <MailboxChoice mailbox={mailbox} names={sourceNames} />
+                                </M.Item>
+                              ))}
+                            </M.SubContent>
+                          </M.Portal>
+                        </M.Sub>
+                      ),
                     )}
                     {canStopFollowing && (
                       <M.Item className={menuItemClass} onSelect={stopFollowing}>

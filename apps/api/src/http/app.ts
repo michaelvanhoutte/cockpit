@@ -1728,7 +1728,7 @@ const routes = app
         c.env,
         account,
         accountName,
-        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}) },
+        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}), ...(!inNewChild && asked.replaceFollowed ? { replaceFollowed: true } : {}) },
         withClaude ? { points: points ?? '' } : undefined,
         // A child made for the draft joins or leaves its parent, whose story Claude then writes again where it keeps it up to date.
         (parentId) => c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, accountName, parentId)),

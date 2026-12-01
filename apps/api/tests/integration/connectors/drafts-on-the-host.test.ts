@@ -272,7 +272,7 @@ function emailed(
   sourceAccountId: string,
   clickId: string = crypto.randomUUID(),
   userId?: string,
-  more: { withClaude?: boolean; points?: string } = {},
+  more: { withClaude?: boolean; points?: string; replaceFollowed?: boolean } = {},
 ): Promise<Response> {
   return asUser(
     `http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/items/${itemId}/draft`,
@@ -534,6 +534,205 @@ describe('Triage', () => {
 
       expect(await theItem(itemId)).toEqual(before);
       expect(await inTheStore((sql) => sql.exec("SELECT count(*) AS n FROM commands WHERE name = 'drop_draft'").one().n)).toBe(0);
+    });
+  });
+  /**
+   * *Write…* on an Item that already follows an email ("Mail follow-up: Write… isn't offered on an Item that already follows
+   * an email", issue 2072): the followed email is paused while the new draft is unsent, dropped once it is sent, and followed
+   * again where the draft is deleted unsent or never made. What is under test is the stored follows and the status the
+   * Workspace reads, through the real route and checks.
+   */
+  describe('Write… on an Item that follows an email replaces it once the new email is sent', () => {
+    /** An Item that wrote an email and follows it: sent, so waiting on its reply, in conversation `draft-m-1`. */
+    async function followsAnEmail(): Promise<{ itemId: string; connection: string }> {
+      const connection = await connected();
+      const itemId = await captured('Ask Bart to start mowing in March');
+      expect((await emailed(itemId, connection)).status).toBe(200);
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+      expect(statusOf(await theItem(itemId))).toBe('in progress, waiting');
+      return { itemId, connection };
+    }
+    const replacing = (itemId: string, connection: string) => emailed(itemId, connection, undefined, undefined, { replaceFollowed: true });
+    const rows = () =>
+      inTheStore((sql) =>
+        sql
+          .exec<{ conversation_id: string; stopped_at: string | null; status_before_draft: string | null }>(
+            'SELECT conversation_id, stopped_at, status_before_draft FROM item_conversations ORDER BY conversation_id',
+          )
+          .toArray(),
+      );
+
+    it('puts the Item In progress with the new draft started, the old email paused, not waited on and not drawn', async () => {
+      const { itemId, connection } = await followsAnEmail();
+
+      const res = await replacing(itemId, connection);
+
+      expect(res.status).toBe(200);
+      const item = await theItem(itemId);
+      expect(statusOf(item)).toBe('in progress');
+      expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 'draft-m-2', draftStarted: true }));
+      expect((await opened()).conversations?.filter((one) => one.itemId === itemId)).toHaveLength(1);
+      const stored = await rows();
+      expect(stored.map((one) => [one.conversation_id, one.stopped_at !== null])).toEqual([
+        ['draft-m-1', true],
+        ['draft-m-2', false],
+      ]);
+      expect(JSON.parse(stored[1]!.status_before_draft!)).toMatchObject({ waitEnded: true, replaces: { conversationId: 'draft-m-1', stoppedAt: null } });
+    });
+
+    it('changes nothing for a reply on the paused email', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      const before = await theItem(itemId);
+
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z' });
+      await nextCheckRuns();
+
+      expect(await theItem(itemId)).toEqual(before);
+    });
+
+    it('refuses a second Write… while the first draft is unsent, and keeps the paused email out of Reply… whatever its newest reply', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      const again = await replacing(itemId, connection);
+      await emailed(itemId, connection);
+
+      expect(again.status).toBe(400);
+      expect(gmailDrafts).toHaveLength(2);
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at !== null])).toEqual([
+        ['draft-m-1', true],
+        ['draft-m-2', false],
+      ]);
+    });
+
+    it('makes no second Item where the paused email’s thread is starred meanwhile', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+
+      mailbox.stars(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await inTheStore((sql) => sql.exec("SELECT item_id FROM item_conversations WHERE conversation_id = 'draft-m-1'").toArray().map((one) => one.item_id))).toEqual([itemId]);
+    });
+
+    it('follows the new email, waiting, and the old one by nothing, once the draft is sent', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+
+      mailbox.sends(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      const item = await theItem(itemId);
+      expect(statusOf(item)).toBe('in progress, waiting');
+      expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 'draft-m-2', lastBy: 'you' }));
+      expect(item.conversation?.draftStarted).toBeFalsy();
+      expect((await rows()).map((one) => one.conversation_id)).toEqual(['draft-m-2']);
+    });
+
+    it('follows the old email again, as before the click, once the draft is deleted unsent', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      const before = await theItem(itemId);
+      await replacing(itemId, connection);
+
+      mailbox.deletes(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      const item = await theItem(itemId);
+      expect(statusOf(item)).toBe('in progress, waiting');
+      // As before the click, bar the time the store stamped its changes at.
+      expect(item).toEqual({ ...before, updatedAt: expect.any(String) });
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at])).toEqual([['draft-m-1', null]]);
+    });
+
+    it('follows the old email again, status put back, where Gmail will not make the draft', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      const before = await theItem(itemId);
+      gmailAnswersWith(401, (call) => call === 'drafts');
+      googleRefreshes('refuses');
+
+      const res = await replacing(itemId, connection);
+
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ putBack: true });
+      expect(await theItem(itemId)).toEqual({ ...before, updatedAt: expect.any(String) });
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at])).toEqual([['draft-m-1', null]]);
+    });
+
+    it('changes nothing for a reply on the paused email until the draft is decided, though the check reads it', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      const before = await theItem(itemId);
+
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      expect(await theItem(itemId)).toEqual(before);
+      const old = (await rows()).find((one) => one.conversation_id === 'draft-m-1')!;
+      expect(old.stopped_at).not.toBeNull();
+      expect(await inTheStore((sql) => sql.exec("SELECT last_by FROM item_conversations WHERE conversation_id = 'draft-m-1'").one().last_by)).toBe('them');
+    });
+
+    it('applies a reply that came while the email was paused, once the draft is deleted unsent', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      mailbox.deletes(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      const item = await theItem(itemId);
+      expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 'draft-m-1', lastBy: 'them' }));
+      // Their reply ends the wait; the status is as before the click.
+      expect(statusOf(item)).toBe('in progress');
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at])).toEqual([['draft-m-1', null]]);
+    });
+
+    it('discards a reply that came while the email was paused once the draft is sent', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      mailbox.sends(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      const item = await theItem(itemId);
+      expect(statusOf(item)).toBe('in progress, waiting');
+      expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 'draft-m-2' }));
+      expect((await rows()).map((one) => one.conversation_id)).toEqual(['draft-m-2']);
+    });
+
+    it('leaves a follow that had stopped at the source stopped where the replacing draft is deleted unsent', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      const stoppedAt = '2026-10-08T09:00:00.000Z';
+      await inTheStore((sql) => sql.exec('UPDATE item_conversations SET stopped_at = ?', stoppedAt));
+      await replacing(itemId, connection);
+
+      mailbox.deletes(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at])).toEqual([['draft-m-1', stoppedAt]]);
+    });
+
+    it('refuses it on an Item a connection’s mark keeps following, making no draft and changing nothing', async () => {
+      const connection = await connected();
+      mailbox.starred('t-1', 'Dinner one of these weeks?');
+      await nextCheckRuns();
+      const itemId = (await opened()).items.find((one) => one.sourceId === 't-1')!.id;
+      const before = await theItem(itemId);
+
+      const res = await replacing(itemId, connection);
+
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toMatch(/followed through its mark at the source/);
+      expect(gmailDrafts).toEqual([]);
+      expect(await theItem(itemId)).toEqual(before);
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at])).toEqual([['t-1', null]]);
     });
   });
   /**

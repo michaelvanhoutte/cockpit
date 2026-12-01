@@ -2324,7 +2324,7 @@ export const itemConversations = sqliteTable(
     /**
      * When the Item stopped following it, or null while it follows: reopened in
      * Cockpit while no message in the conversation carried the mark, which the
-     * source was not asked to put back. Cleared by the conversation followed again.
+     * source was not asked to put back. Also set while a replacing draft pauses it (named by the draft row's `replaces`, hidden from the Workspace read), then restored. Cleared by the conversation followed again.
      */
     stoppedAt: text('stopped_at'),
   },

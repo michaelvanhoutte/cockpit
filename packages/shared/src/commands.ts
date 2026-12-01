@@ -1000,6 +1000,12 @@ export const startDraftSchema = commandEnvelopeSchema.extend({
   externalAccountKey: z.string().min(1),
   replyIn: z.string().min(1).max(500).nullable(),
   childOf: z.uuid().optional(),
+  /**
+   * *Write…* on an Item that already follows an email ("Mail follow-up: Write… isn't offered on an Item that already
+   * follows an email", issue 2072): the followed email is paused for as long as the draft is unsent, its wait ended, and
+   * dropped once the draft is sent. `replyIn` is null.
+   */
+  replaceFollowed: z.boolean().optional(),
 });
 export type StartDraftCommand = z.infer<typeof startDraftSchema>;
 
