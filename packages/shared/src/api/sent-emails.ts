@@ -63,9 +63,15 @@ export type FollowSentAnswer = z.infer<typeof followSentAnswerSchema>;
 export const emailEntrySchema = sentEmailSchema.extend({ byYou: z.boolean() });
 export type EmailEntry = z.infer<typeof emailEntrySchema>;
 
-/** The list: the newest conversations of the Workspace's mailboxes, and the mailboxes that could not be read, each with why. */
+/**
+ * The list: the newest conversations of the mailboxes asked, and the mailboxes that could not be read, each with why.
+ * `mailboxes` is every mailbox of the Workspace that lists mail, whichever was asked, so the choice at the list's top
+ * ("Mail follow-up: Follow an email… mixes every mailbox into one list of ten", issue 2074) is drawn from the answer that
+ * narrowed it as well; a Worker from before it does not send it.
+ */
 export const emailsSchema = z.object({
   emails: z.array(emailEntrySchema).max(SENT_EMAILS_SHOWN),
   failing: z.array(z.object({ mailbox: z.string(), why: z.string() })),
+  mailboxes: z.array(z.object({ sourceAccountId: z.string().min(1), mailbox: z.string() })).default([]),
 });
 export type Emails = z.infer<typeof emailsSchema>;

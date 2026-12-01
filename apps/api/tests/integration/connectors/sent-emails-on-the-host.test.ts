@@ -175,8 +175,8 @@ function gmailMail(mail: readonly { id: string; subject: string; person: string;
   gmailHolds({ labels: labelsAnswer(), historyId: '100', threads, history: [], historyLapsed: false });
 }
 
-async function listedEmails(workspaceId: string = WORKSPACE_ID): Promise<{ status: number; body: Emails }> {
-  const res = await asUser(`http://cockpit.test/v1/workspaces/${workspaceId}/emails`);
+async function listedEmails(workspaceId: string = WORKSPACE_ID, mailbox?: string): Promise<{ status: number; body: Emails }> {
+  const res = await asUser(`http://cockpit.test/v1/workspaces/${workspaceId}/emails${mailbox ? `?mailbox=${encodeURIComponent(mailbox)}` : ''}`);
   return { status: res.status, body: (await res.json()) as Emails };
 }
 
@@ -377,8 +377,64 @@ describe('Triage', () => {
       await connect('gmail');
       gmailCalls.length = 0;
 
-      expect(await listedEmails('ws-atlas')).toEqual({ status: 200, body: { emails: [], failing: [] } });
+      expect(await listedEmails('ws-atlas')).toEqual({ status: 200, body: { emails: [], failing: [], mailboxes: [] } });
       expect(gmailCalls).toEqual([]);
+    });
+
+    describe('one mailbox chosen', () => {
+      /** A Gmail mailbox of twelve conversations, days 1 to 12, and an Outlook one of five newer than all of them. */
+      async function gmailBusyOutlookNewer(): Promise<{ gmail: string; outlook: string }> {
+        gmailMail(MIXED);
+        graphHolds([]);
+        await connect('gmail');
+        await connect('outlook');
+        outlookSent(
+          ['13', '14', '15', '16', '17'].map((day) => ({ id: `o-${day}`, subject: `Outlook ${day}`, to: 'Sofie Maes', at: `2026-10-${day}T12:00:00Z` })),
+        );
+        const { body } = await listedEmails();
+        return {
+          gmail: body.emails.find((one) => one.connectorId === 'gmail')!.sourceAccountId,
+          outlook: body.emails.find((one) => one.connectorId === 'outlook')!.sourceAccountId,
+        };
+      }
+
+      it('lists the chosen mailbox’s own newest ten where the other mailbox has newer mail, and names both mailboxes', async () => {
+        const { gmail, outlook } = await gmailBusyOutlookNewer();
+
+        const { status, body } = await listedEmails(WORKSPACE_ID, gmail);
+
+        expect(status).toBe(200);
+        expect(body.emails.map((one) => one.subject)).toEqual(
+          ['Mail 12', 'Mail 11', 'Mail 10', 'Mail 9', 'Mail 8', 'Mail 7', 'Mail 6', 'Mail 5', 'Mail 4', 'Mail 3'],
+        );
+        expect(body.emails.every((one) => one.sourceAccountId === gmail)).toBe(true);
+        expect(body.mailboxes.map((one) => one.sourceAccountId).sort()).toEqual([gmail, outlook].sort());
+      });
+
+      it('asks only the chosen mailbox, so a mailbox that would be refused is not named', async () => {
+        const { outlook } = await gmailBusyOutlookNewer();
+        gmailAnswersWith(503, (call) => call.startsWith('messages?q='), { once: false });
+        gmailCalls.length = 0;
+
+        const { status, body } = await listedEmails(WORKSPACE_ID, outlook);
+
+        expect(status).toBe(200);
+        expect(body.failing).toEqual([]);
+        expect(body.emails.map((one) => one.subject)).toEqual(['Outlook 17', 'Outlook 16', 'Outlook 15', 'Outlook 14', 'Outlook 13']);
+        expect(gmailCalls).toEqual([]);
+      });
+
+      it('refuses a mailbox of another Workspace, and asks no source', async () => {
+        await alsoWorkspaces();
+        gmailMail(MIXED.slice(0, 3));
+        await connect('gmail');
+        const gmail = (await listedEmails()).body.mailboxes[0]!.sourceAccountId;
+        gmailCalls.length = 0;
+
+        expect((await listedEmails('ws-atlas', gmail)).status).toBe(404);
+        expect((await listedEmails(WORKSPACE_ID, 'no-such-mailbox')).status).toBe(404);
+        expect(gmailCalls).toEqual([]);
+      });
     });
 
     it('still answers the sent list, as the previous release asks for it, with sent mail only', async () => {
