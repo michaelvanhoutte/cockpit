@@ -114,8 +114,17 @@ describe('Panels', () => {
 
       const added = await capture({ parentId: parent, started: true, stageId: stageIds[0] });
 
-      expect((await stored(added)).stage_id).toBeNull();
+      expect(await stored(added)).toMatchObject({ stage_id: null, started_at: null });
       expect((await read()).filings.filter((filing) => filing.itemId === added)).toEqual([]);
+      expect(await childrenOf(parent)).toEqual([added]);
+    });
+
+    it('sent as In progress, it is still To do', async () => {
+      const parent = await capture();
+
+      const added = await capture({ parentId: parent, started: true });
+
+      expect(await stored(added)).toMatchObject({ stage_id: null, started_at: null });
       expect(await childrenOf(parent)).toEqual([added]);
     });
 

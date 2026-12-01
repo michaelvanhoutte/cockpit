@@ -2657,6 +2657,19 @@ describe('Capture', () => {
       expect(sent).not.toHaveProperty('started');
       expect(sent).not.toHaveProperty('stageId');
     });
+
+    it('sends no column status to another Panel chosen in its place', async () => {
+      const user = await thePage({ startsOn: { ...UNDER_NATUUR, column: {} }, mostUsed: () => Promise.resolve(USED) });
+
+      await user.click(screen.getByRole('button', { name: 'Do not file on Falcon' }));
+      await user.click(await mostUsedButton('Later ▸ Reading list'));
+      await user.type(box(), 'Hagel in de zomer');
+      await user.click(chip('Capture'));
+
+      const sent = (await captured()).payload;
+      expect(sent).toMatchObject({ panelIds: ['p-reading'] });
+      expect(sent).not.toHaveProperty('started');
+    });
   });
 
   /** The account's most-used Panels as the server counts them: Falcon most today, Reading list most this week, Garden at Home. */

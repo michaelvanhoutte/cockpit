@@ -2167,7 +2167,7 @@ export function runCommand<N extends CommandName>(
         stageList !== null &&
         offered.includes(stageList) &&
         lists.some((list) => list.stages.some((stage) => stage.id === cmd.stageId && !stage.deleted));
-      const started = cmd.stageId !== undefined ? stageIsKept : cmd.started === true;
+      const started = holder === null && (cmd.stageId !== undefined ? stageIsKept : cmd.started === true);
       const item: Item = {
         ...decidedFiling.item,
         workspaceDecided: decidedFiling.item.workspaceDecided || holder !== null,

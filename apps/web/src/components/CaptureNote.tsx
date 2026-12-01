@@ -817,8 +817,9 @@ export function CaptureNote({
     // Only Panels of the Workspace it is captured against: a deleted
     // Workspace's would be skipped by the server anyway.
     const panelIds = filedAtSubmit.filter((one) => one.workspaceId === targetWorkspace).map((one) => one.panelId);
-    // The status of the column a heading's + was pressed in: only for a note filed on a Panel, since a column is a Panel's.
-    const column = panelIds.length > 0 ? filedOnOf(startsOn)?.column : undefined;
+    // The status of the column a heading's + was pressed in: only while File on still holds that column's Panel.
+    const opened = filedOnOf(startsOn);
+    const column = opened && panelIds.includes(opened.panelId) ? opened.column : undefined;
     const what = {
       message: trimmed,
       // The workspace chosen, or the one this was captured from - and the
@@ -858,10 +859,19 @@ export function CaptureNote({
         undo: async () => {
           const took = await outbox.takeBack(itemId);
           if (took === 'unsent') return;
-          await send({
-            name: 'set_dismissed',
-            payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: targetWorkspace, itemId, dismissed: true },
-          });
+          const dismiss = () =>
+            send({
+              name: 'set_dismissed',
+              payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: targetWorkspace, itemId, dismissed: true },
+            });
+          try {
+            await dismiss();
+          } catch (failure) {
+            // Taken back mid-send, the capture may land just after the dismiss: refused as not there yet, it is tried once more.
+            if (took !== 'maybe' || !(failure instanceof CommandRefused)) throw failure;
+            await new Promise((settled) => setTimeout(settled, 1500));
+            await dismiss();
+          }
         },
       });
     };

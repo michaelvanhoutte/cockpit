@@ -384,7 +384,7 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
     filedOn.some((panel) =>
       (snapshot.stageLists ?? []).some((list) => list.id === panel.stageListId && list.stages.some((stage) => stage.id === note.stageId && !stage.deleted)),
     );
-  const started = note.stageId !== undefined ? stageIsKept : note.started === true;
+  const started = !holder && (note.stageId !== undefined ? stageIsKept : note.started === true);
   const item = {
     // Nothing is read, proposed or settled yet: every field the note does not fill is null.
     ...Object.fromEntries(Object.keys(itemSchema.shape).map((field) => [field, null])),
