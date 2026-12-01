@@ -609,6 +609,16 @@ describe('Triage', () => {
       ]);
     });
 
+    it('makes no second Item where the paused email’s thread is starred meanwhile', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+
+      mailbox.stars(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect((await opened()).items.filter((one) => one.id !== itemId)).toEqual([]);
+    });
+
     it('follows the new email, waiting, and the old one by nothing, once the draft is sent', async () => {
       const { itemId, connection } = await followsAnEmail();
       await replacing(itemId, connection);

@@ -406,7 +406,7 @@ export function filePulledItem(
     // A mark on a conversation an open Item follows already - one Email… made
     // follow it, which no link names (issue 1708) - adds to that Item rather
     // than making another.
-    if (item.conversation && followedBy(db, accountName, holds, item.conversation.id).get()) {
+    if (item.conversation && followedBy(db, accountName, holds, item.conversation.id, true).get()) {
       return { answer: 'already-known', named: null };
     }
     const message = item.capturedMessage ?? item.title;

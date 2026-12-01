@@ -3895,8 +3895,8 @@ describe('Triage', () => {
         expect(mockMakeADraft).not.toHaveBeenCalled();
       });
 
-      it('says “an email” where it follows a draft not sent yet', async () => {
-        await pressed({ conversation: { ...FOLLOWED, itemId: 'item-warn', draftStarted: true } });
+      it('says “an email” where the followed one names nobody', async () => {
+        await pressed({ conversation: { ...FOLLOWED, itemId: 'item-warn', withWhom: null } });
 
         expect(await screen.findByRole('dialog')).toHaveTextContent('This item already follows an email. A new email takes its place');
       });

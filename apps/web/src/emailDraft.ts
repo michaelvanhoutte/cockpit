@@ -53,16 +53,17 @@ export function writeEntryFor(
   mailboxes: readonly Mailbox[] | undefined,
   lastUsed: string | null,
 ): EmailEntry | null {
-  if (!conversation || isDraftStarting(conversation) || emailEntryFor(conversation, mailboxes, lastUsed) === null) return null;
+  // An unsent draft is finished or deleted before a new email replaces it, which the server holds to.
+  if (!conversation || isDraftStarting(conversation) || conversation.draftStarted || emailEntryFor(conversation, mailboxes, lastUsed) === null) return null;
   if (isFollowedThroughItsSource(item, conversation)) return null;
   const all = mailboxes ?? [];
   const last = all.find((one) => one.sourceAccountId === lastUsed);
   return { label: 'Write…', mailboxes: last ? [last, ...all.filter((one) => one !== last)] : [...all] };
 }
 
-/** What the warning calls the followed email: "your email with Marc", or "an email" where it is a draft not sent yet. */
+/** What the warning calls the followed email: "your email with Marc", or "an email" where nobody is named. */
 export function followedEmailOf(conversation: Conversation): string | null {
-  return conversation.draftStarted ? null : conversation.withWhom;
+  return conversation.withWhom;
 }
 
 /**
