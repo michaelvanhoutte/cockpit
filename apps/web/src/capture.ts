@@ -40,6 +40,11 @@ export interface WhatToCapture {
   dueDate?: string;
   /** The Panels *File on* chose, filed on as the Item is made (issue 1101). */
   panelIds?: readonly string[];
+  /** The Item it goes inside, and the category and column status a heading's + gave it (issue 2088). */
+  parentId?: string;
+  category?: string;
+  started?: boolean;
+  stageId?: string;
 }
 
 /** What the surface is told, as the capture goes. */
@@ -116,6 +121,10 @@ export function useCapture(): {
           ...(what.priority ? { priority: what.priority } : {}),
           ...(what.dueDate ? { dueDate: what.dueDate } : {}),
           ...(what.panelIds && what.panelIds.length > 0 ? { panelIds: [...what.panelIds] } : {}),
+          ...(what.parentId ? { parentId: what.parentId } : {}),
+          ...(what.category ? { category: what.category } : {}),
+          ...(what.started ? { started: true } : {}),
+          ...(what.stageId ? { stageId: what.stageId } : {}),
           // The calendar a due date the note states is read on (issue 1077).
           ...(timeZone ? { timeZone } : {}),
         },

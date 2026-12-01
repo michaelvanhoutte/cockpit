@@ -114,26 +114,15 @@ export interface ProposeForClaudeJob {
 }
 
 /**
- * Asks for a parent's story - its description - to be written again from the
- * Items it holds ("Keep its story up to date", issue 1827). A parent and not
- * its words, for `CleanUpJob`'s reasons, and debounced per parent the way a
- * proposal for Claude is, so five Items added in a burst cost one call on the
- * Items it ends with.
- *
- * **`anyway`** is for the asks that do not wait on the setting: *Rewrite from
- * its children*, and the first story of what Combine makes. Every other ask is
- * checked against *Keep its story up to date* again when it runs, so an Item
- * turned off in the window is left as it is.
+ * A queued job of the parent story, which was removed ("Parent story: Claude rewrites a parent's description from its children…", issue 2084).
+ * One queued before the release that removed it reaches the new consumer and
+ * ends there without a Claude call and without writing, so only the fields that
+ * name it are read.
  */
 export interface RewriteStoryJob {
   kind: 'rewrite-story';
   accountName: string;
   itemId: string;
-  ask: RefreshAsk;
-  anyway?: boolean | undefined;
-  /** Also ask for a title, for what Combine made: it replaces the first Item's only while the texts are Claude's ("Faithful text", issue 2042). */
-  withTitle?: boolean | undefined;
-  triggeredBy?: Trigger | undefined;
 }
 
 /**
@@ -149,6 +138,12 @@ export interface RewriteMergeJob {
   itemId: string;
   ask: RefreshAsk;
   triggeredBy?: Trigger | undefined;
+  /**
+   * A rewrite the tickbox of *Merge into an Item* asked for ("Merge: an Item merged into another…", issue 2090): it is
+   * written whoever's the description is, only while it is still `replacing` and one of `mergedIds` is still merged
+   * into the Item. Absent on a job for an Item a Merge made, and on one queued before it.
+   */
+  asked?: { replacing: string | null; mergedIds: string[] } | undefined;
 }
 
 /**
@@ -338,10 +333,6 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     kind: z.literal('rewrite-story'),
     accountName: z.string().min(1),
     itemId: z.uuid(),
-    ask: refreshAskSchema,
-    anyway: z.boolean().optional(),
-    withTitle: z.boolean().optional(),
-    triggeredBy: triggerSchema.optional(),
   }),
   z.object({
     kind: z.literal('rewrite-merge'),
@@ -349,6 +340,7 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     itemId: z.uuid(),
     ask: refreshAskSchema,
     triggeredBy: triggerSchema.optional(),
+    asked: z.object({ replacing: z.string().nullable(), mergedIds: z.array(z.uuid()).min(1) }).optional(),
   }),
   z.object({
     kind: z.literal('propose-for-claude'),
@@ -1365,7 +1357,7 @@ export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<
   if (!item.capturedMessage) return say(job.itemId, 'nothing was suggested: the item has no captured note');
   if (!couldStillBeActedOn(item)) return say(job.itemId, 'nothing was suggested: the item is finished with or dismissed');
   // Filed already, by hand or on the Panels the note named: the question is answered.
-  if (await account.itemIsFiled(item.id)) return say(job.itemId, 'nothing was suggested: the item is on a panel already');
+  if (await account.itemIsFiled(item.id)) return say(job.itemId, 'nothing was suggested: the item is on a panel or inside another item already');
 
   // A capture's clean-up made the row this belongs on; anything else makes one of its own.
   const ownRow = job.attemptId === undefined;
@@ -1741,113 +1733,24 @@ function sayForWorkspace(workspaceId: string, what: string): void {
 
 
 /**
- * Asks for a parent's story to be written again, without making whatever
- * changed it wait ("Keep its story up to date", issue 1827): a child joined or
- * left, a Merge or Combine made it, or *Rewrite from its children* was pressed.
- * Debounced per parent by `askForRefresh`, which also queues nothing without a
- * key.
+ * Ends a queued `rewrite-story` job: the parent story is gone ("Parent story: Claude rewrites a parent's description from its children…", issue 2084),
+ * so one queued before the release that removed it makes no Claude call and
+ * writes nothing.
  */
-export async function enqueueStoryRewrite(
-  env: Env,
-  accountName: string,
-  itemId: string,
-  { anyway = false, withTitle = false, triggeredBy = 'story-changed' }: { anyway?: boolean; withTitle?: boolean; triggeredBy?: Trigger } = {},
-): Promise<void> {
-  await askForRefresh(
-    env,
-    accountName,
-    storyRefresh(itemId),
-    (ask) => ({ kind: 'rewrite-story', accountName, itemId, ask, anyway, ...(withTitle ? { withTitle } : {}), triggeredBy }),
-    `the rewrite of the story of item ${itemId}`,
-  );
-}
-
-/** Which refresh a parent's story is, to the record of asks: one per parent. */
-function storyRefresh(itemId: string): string {
-  return `rewrite-story:${itemId}`;
-}
-
-/**
- * Writes a parent's description again from the Items it holds ("Keep its story
- * up to date", issue 1827): replaced where it is still Claude's, kept as a
- * Review where it is the person's (`applyProposedStory`).
- *
- * **A decision is a return and a failure is a throw**, as `proposeForClaude`
- * splits them: the guest's day spent, no key, a later ask, a parent gone or no longer keeping
- * its story, and an answer that will not validate all end quietly with the
- * description as it was; only the call itself is left to throw and be retried,
- * which changes nothing meanwhile.
- */
-export async function rewriteStory(env: Env, job: RewriteStoryJob): Promise<void> {
-  const ai = aiFor(env);
-  if (!ai) return say(job.itemId, `no story was written: ${noClaudeKeyBecause(env)}`);
-
-  let account;
-  try {
-    account = await openAccount(env, job.accountName);
-  } catch (error) {
-    if (error instanceof AccountNotInRegisterError) {
-      return say(job.itemId, 'no story was written: the account is no longer in the register');
-    }
-    throw error;
-  }
-  if (await aLaterAskTookItsPlace(account, storyRefresh(job.itemId), job.ask)) {
-    return say(job.itemId, 'no story was written yet: a later change queued the rewrite that will');
-  }
-
-  // Read as it stands now, so a child that joined while this waited is read.
-  const sources = await account.storySources(job.itemId, STORY_CHILDREN_READ);
-  if (!sources) return say(job.itemId, 'no story was written: the item is gone');
-  if (!job.anyway && !sources.keepsStory) return say(job.itemId, 'no story was written: it no longer keeps its story up to date');
-  // Nothing held, so nothing to say, asked by name or not: the story waits for what comes next rather than being replaced by "empty for now".
-  if (sources.children.length === 0) return say(job.itemId, 'no story was written: it holds nothing now');
-  const { read } = childrenForStory(sources.children);
-  const admission = await admitCall(env, job.accountName, account);
-  if (!admission.admitted) return say(job.itemId, `no story was written: ${admission.why}`);
-  const written = await admission.run(() =>
-    ai.writeAStory(
-      { title: sources.title, description: sources.description, children: read, held: sources.held, ...(job.withTitle ? { proposeTitle: true } : {}) },
-      { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null },
-    ),
-  );
-  if (!('story' in written)) return say(job.itemId, `no story was written: ${written.discarded}`);
-  // Asked again once the answer is in, as a proposal is: a later ask that ran while this waited on the model has read more.
-  if (await aLaterAskTookItsPlace(account, storyRefresh(job.itemId), job.ask)) {
-    return say(job.itemId, 'nothing was written: a later change queued the rewrite that will');
-  }
-  try {
-    const result = await account.applyChange('propose_story', {
-      commandId: crypto.randomUUID(),
-      issuedAt: new Date().toISOString(),
-      // The envelope's Workspace is the parent's own, read now.
-      workspaceId: sources.workspaceId,
-      itemId: job.itemId,
-      story: written.story,
-      ...(written.title ? { title: written.title } : {}),
-    });
-    say(job.itemId, result.applied ? 'wrote the story' : 'the story already said so');
-    // A description replaced is new words, so what they mean and what to do with the Item are read again, as after a clean-up.
-    if (result.applied && result.textsWritten) {
-      await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy ?? 'story-changed');
-      await enqueueProposalForClaude(env, job.accountName, job.itemId, 'item-changed');
-    }
-  } catch (error) {
-    if (error instanceof NotFoundInAccountError) return say(job.itemId, 'nothing was written: the item went while it was being read');
-    throw error;
-  }
+export async function endRewriteStory(job: RewriteStoryJob): Promise<void> {
+  say(job.itemId, 'no story was written: the parent story is gone');
 }
 
 /**
  * Asks for a Merge's description to be written from what its originals said,
- * behind the answer ("Faithful text", issue 2042). Debounced per Item, as the
- * story is.
+ * behind the answer ("Faithful text", issue 2042). Debounced per Item.
  */
-export async function enqueueMergeRewrite(env: Env, accountName: string, itemId: string): Promise<void> {
+export async function enqueueMergeRewrite(env: Env, accountName: string, itemId: string, asked?: RewriteMergeJob['asked']): Promise<void> {
   await askForRefresh(
     env,
     accountName,
     mergeRefresh(itemId),
-    (ask) => ({ kind: 'rewrite-merge', accountName, itemId, ask, triggeredBy: 'story-changed' }),
+    (ask) => ({ kind: 'rewrite-merge', accountName, itemId, ask, triggeredBy: 'story-changed', ...(asked ? { asked } : {}) }),
     `the rewrite of the description of the merged item ${itemId}`,
   );
 }
@@ -1861,7 +1764,7 @@ function mergeRefresh(itemId: string): string {
  * Writes a Merge's description from what its originals said ("Faithful text",
  * issue 2042): it replaces the stitched description while that is still
  * Claude's, and is dropped once it is the person's, with no Review. **A decision
- * is a return and a failure is a throw**, as `rewriteStory` splits them.
+ * is a return and a failure is a throw**, as `proposeForClaude` splits them.
  */
 export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void> {
   const ai = aiFor(env);
@@ -1882,8 +1785,12 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
 
   const sources = await account.storySources(job.itemId, STORY_CHILDREN_READ);
   if (!sources) return say(job.itemId, 'no merged text was written: the item is gone');
+  // Asked for by a Merge into it: yours or not, but only the description it was asked about, so an edit since stays.
+  if (job.asked && (sources.description ?? null) !== job.asked.replacing) {
+    return say(job.itemId, 'no merged text was written: the description was edited since the merge');
+  }
   // Yours already: the stitched text stays, and nothing is spent.
-  if (sources.textsSettled) return say(job.itemId, "no merged text was written: the description is the person's own");
+  if (!job.asked && sources.textsSettled) return say(job.itemId, "no merged text was written: the description is the person's own");
   if (sources.left.length === 0) return say(job.itemId, 'no merged text was written: the originals left no words');
   // More than the brief can carry: a rewrite would leave out what it cannot see, so the stitched text, which holds every word, stays.
   if (
@@ -1915,7 +1822,7 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
       workspaceId: sources.workspaceId,
       itemId: job.itemId,
       story: written.description,
-      dropIfYours: true,
+      ...(job.asked ? { asked: job.asked } : {}),
     });
     say(job.itemId, result.applied ? 'wrote the merged text' : "the merged text already said so, or the description is the person's own");
     // A description replaced is new words, so what they mean and what to do with the Item are read again, as after a clean-up.

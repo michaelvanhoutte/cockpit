@@ -32,7 +32,7 @@ type Kind = FilingSuggestion['kind'];
 const MODES = [
   { value: 'panel', label: 'Task on a Panel', hint: 'It becomes a task of its own on the Panel you pick' },
   { value: 'parent', label: 'Sub-task of an Item', hint: 'It goes inside the Item you pick, as one of its steps' },
-  { value: 'merge', label: 'Extra info for an Item', hint: 'It is not a task: its text is merged into the Item you pick' },
+  { value: 'merge', label: 'Extra info for an Item', hint: 'Its words are added below the description of the Item you pick' },
 ] as const;
 
 /** How long after a note was captured or changed its list is still being worked out; later, nothing is coming. */
@@ -92,6 +92,8 @@ export default function FilingWindow({
   const offerToUndo = useUndo();
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<Kind>('panel');
+  // Whether Claude rewrites the description of the Item merged into ("Merge: an Item merged into another…", issue 2090): off each time the window opens.
+  const [rewrite, setRewrite] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -150,7 +152,10 @@ export default function FilingWindow({
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
 
-  /** Files it the way it says, drawn at once with its Undo, as the menu entries it replaces did. */
+  /**
+   * Files it the way it says, drawn at once with its Undo, as the menu entries it replaces did. A merge asks Claude to
+   * rewrite only while the tickbox is shown ticked, which is on the merge's own tab.
+   */
   const take = (kind: Kind, id: string, category: string | null = null) => {
     onClose();
     if (kind === 'panel') return onPanel(id, category);
@@ -165,8 +170,8 @@ export default function FilingWindow({
       readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
     };
     if (kind === 'parent') putInside(filing, target, [note]);
-    // Extra info: a Merge that keeps the existing Item's title and says which Item the note went into.
-    else mergeInto(filing, target, [note]);
+    // Extra info: a Merge into the existing Item, which stays itself, naming which Item the note went into.
+    else mergeInto(filing, target, [note], { rewrite: rewrite && mode === 'merge' });
   };
   const takeSuggestion = (one: FilingSuggestion) =>
     take(one.kind, one.kind === 'panel' ? one.panelId : one.itemId, one.kind === 'panel' ? one.category : null);
@@ -272,6 +277,12 @@ export default function FilingWindow({
               <Heading>Or choose yourself</Heading>
               <Segmented label="How to file it" name="filing-mode" options={MODES} value={mode} onChange={(m) => setMode(m)} className="max-w-full flex-wrap self-start" />
               <p className="px-1 pt-1.5 text-xs text-ink-soft">{MODES.find((m) => m.value === mode)!.hint}.</p>
+              {mode === 'merge' && (
+                <label className="flex items-center gap-2 px-1 pt-1.5 text-xs text-ink-soft">
+                  <input type="checkbox" checked={rewrite} onChange={(e) => setRewrite(e.target.checked)} className="accent-[var(--color-accent)]" />
+                  Let Claude rewrite that description to include them
+                </label>
+              )}
               <input
                 id="filing-search"
                 type="search"

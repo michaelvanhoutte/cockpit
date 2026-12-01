@@ -9,7 +9,7 @@ import {
 import { ACCOUNT_WIDE, UNTITLED, stageChoicesOf, textsFromCapture, uuidv7, type Item } from '@cockpit/shared';
 import { ConflictInAccountError, NotFoundInAccountError, RefusedByAccountError, openAccount, putAttachment, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
-import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning, enqueueRepropose, enqueueStoryRewrite, enqueueMergeRewrite } from '../jobs/enrichment.js';
+import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning, enqueueRepropose, enqueueMergeRewrite } from '../jobs/enrichment.js';
 import { REPORT_RUN, readReport, reportRunTool } from './report-run.js';
 import { FIND_ITEMS, describeFound, findItemsTool, readFind, refusePanel } from './find-items.js';
 import {
@@ -144,9 +144,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
             : params.name === UPDATE_ITEM
               ? await update(env, ctx, account, holder.accountName, app, params.arguments)
               : params.name === DELETE_ITEM || params.name === RESTORE_ITEM
-                ? await dismiss(account, app, params.name === DELETE_ITEM, params.arguments, (parentId) =>
-                    ctx.waitUntil(enqueueStoryRewrite(env, holder.accountName, parentId)),
-                  )
+                ? await dismiss(account, app, params.name === DELETE_ITEM, params.arguments)
                 : await capture(env, ctx, account, holder.accountName, app, params.arguments);
       return 'refusal' in said ? toolError(said.refusal) : { content: [{ type: 'text', text: said.reply }] };
     } catch (error) {
@@ -483,13 +481,8 @@ async function update(
   if (!plan.steps.length) return describeUpdate(title, read.fields, plan, null, linkTo(item.workspaceId));
 
   const applied = await account.applyChanges(plan.steps.map((step) => step.change));
-  // The stories a change asks for, as the app's own route asks them (`change`, http/app.ts): a move to the Inbox takes
-  // the Item out of every Item holding it.
+  // What a change asks Claude to write, as the app's own route asks it (`change`, http/app.ts).
   for (const result of applied.results) {
-    for (const itemId of result.rewriteStoryOf ?? []) ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId));
-    for (const itemId of result.storyAskedOf ?? []) {
-      ctx.waitUntil(enqueueStoryRewrite(env, accountName, itemId, { anyway: true, withTitle: (result.titleAskedOf ?? []).includes(itemId) }));
-    }
     for (const itemId of result.mergeRewriteOf ?? []) ctx.waitUntil(enqueueMergeRewrite(env, accountName, itemId));
   }
   // A text written here is queued for the same follow-up work the form's edit
@@ -570,7 +563,6 @@ async function dismiss(
   app: { grantId: string },
   dismissed: boolean,
   args: unknown,
-  askForStoryOf: (parentId: string) => void,
 ): Promise<{ reply: string } | { refusal: string }> {
   if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
     return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
@@ -601,8 +593,6 @@ async function dismiss(
       if (!result.applied) {
         return { refusal: 'Cockpit could not change that item just now because it was changed a moment ago. Try again.' };
       }
-      // It left, or rejoined, every Item holding it that keeps its story up to date ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827).
-      for (const parentId of result.rewriteStoryOf ?? []) askForStoryOf(parentId);
     } catch (error) {
       // Gone between the read and the write.
       if (error instanceof NotFoundInAccountError) return { refusal: NO_SUCH_ITEM };

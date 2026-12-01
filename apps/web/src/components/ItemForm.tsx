@@ -65,7 +65,6 @@ import { STATUS_LABELS } from '../allItems';
 import { dueDateLabel } from '../dueDate';
 import { PRIORITY_LABELS } from '../priority';
 import { DescriptionBox } from './DescriptionBox';
-import { StoryReview } from './StoryReview';
 import { DESCRIPTION_TEXT_CLASS } from '../description/textClass';
 import { possibleDuplicatesOf } from '../duplicates';
 import {
@@ -2291,18 +2290,6 @@ function TheForm({
                       </button>
                     </p>
                   )}
-                  {/* Claude rewrote a parent's story once the description was yours: *Use it* or *Keep mine* ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827). */}
-                  {item && (
-                    <StoryReview
-                      workspaceId={workspaceId}
-                      item={item}
-                      onUsed={(story) => {
-                        // The boxes show what the Item now holds, the editor being rebuilt from it.
-                        settleOn({ description: story });
-                        setReadingPicked((n) => n + 1);
-                      }}
-                    />
-                  )}
                   {/* Readings and duplicates both need a decision, so both sit
                     in one banner directly under the title rather than being
                     buried below attachments ("Give the item's form more
@@ -2851,7 +2838,8 @@ function TheForm({
                       {additions.map((addition) => (
                         <div key={addition.id}>
                           <dt className="text-xs font-semibold uppercase tracking-wide text-ink-faint">
-                            Added {addedLabel(addition.createdAt, item.createdAt)}
+                            {/* Words a Merge brought in name the Item they came from (issue 2090). */}
+                            {addition.fromItemId ? `Added from ${addition.fromTitle?.trim() || 'a merged item'}` : `Added ${addedLabel(addition.createdAt, item.createdAt)}`}
                           </dt>
                           <dd className="mt-1 whitespace-pre-wrap text-ink-soft">{addition.message}</dd>
                         </div>

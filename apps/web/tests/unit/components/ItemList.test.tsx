@@ -22,6 +22,7 @@ import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir'
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingTheSelection } from '../../../src/selection';
 import { DragKeyLabel } from '../../../src/components/DragKeyLabel';
 import { ItemList } from '../../../src/components/ItemList';
+import { CaptureOpenerContext, type CaptureOpening } from '../../../src/captureOpener';
 import StageLossQuestion from '../../../src/components/StageLossQuestion';
 import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { loadNestingDrag } from '../../../src/components/useNestingDrop';
@@ -307,8 +308,10 @@ async function showList({
   groupByProposal = false,
   columns = null as PanelColumns | null,
   onTakeOffTheWhiteboard = undefined as (() => void) | undefined,
+  capture = undefined as ((opening: CaptureOpening) => void) | undefined,
 }: {
   onTakeOffTheWhiteboard?: (() => void) | undefined;
+  capture?: ((opening: CaptureOpening) => void) | undefined;
   columns?: PanelColumns | null;
   groupByProposal?: boolean;
   items?: Item[];
@@ -324,6 +327,7 @@ async function showList({
   render(
     <QueryClientProvider client={client}>
       <UndoWhatJustHappened>
+        <CaptureOpenerContext.Provider value={capture ?? null}>
         <ItemList
           workspaceId="ws-work"
           items={items}
@@ -340,6 +344,7 @@ async function showList({
         />
         <StageLossQuestion />
         <DragKeyLabel />
+        </CaptureOpenerContext.Provider>
       </UndoWhatJustHappened>
     </QueryClientProvider>,
   );
@@ -4444,7 +4449,7 @@ describe('Triage', () => {
         expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon' }) }));
       });
 
-      it('files File all on an Extra info group of three as one merge into the Item, titled as it, with one Undo', async () => {
+      it('files File all on an Extra info group of three as one merge into the Item itself, asking no rewrite, with one Undo', async () => {
         const notes = [note('Aaa', extraInfoFor(COMPANY.id)), note('Bbb', extraInfoFor(COMPANY.id, 'likely')), note('Ccc', extraInfoFor(COMPANY.id, 'maybe'))];
         const user = await showNotes(notes);
 
@@ -4452,15 +4457,16 @@ describe('Triage', () => {
 
         await waitFor(() => expect(sent('merge_items')).toHaveLength(1));
         expect(sent('merge_items')[0]!.payload).toMatchObject({
+          itemId: COMPANY.id,
           originalIds: [COMPANY.id, ...notes.map((one) => one.id)],
           into: COMPANY.id,
-          title: 'Company X proposal',
         });
+        expect(sent('merge_items')[0]!.payload).not.toHaveProperty('rewrite');
         const status = await screen.findByRole('status');
         expect(status).toHaveTextContent('3 notes merged into “Company X proposal”');
         await user.click(within(status).getByRole('button', { name: 'Undo' }));
         await waitFor(() => expect(sent('unmerge_items')).toHaveLength(1));
-        expect(sent('unmerge_items')[0]!.payload).toMatchObject({ originalIds: [COMPANY.id, ...notes.map((one) => one.id)] });
+        expect(sent('unmerge_items')[0]!.payload).toMatchObject({ itemId: COMPANY.id, originalIds: notes.map((one) => one.id) });
       });
 
       it('files File all on a Sub-task group as all put inside, with one Undo', async () => {
@@ -5140,41 +5146,14 @@ describe('Panels', () => {
     });
 
     it.each([
-      { situation: 'one that is off turns it on', keepsStory: false, sets: true },
-      { situation: 'one that is on turns it off', keepsStory: true, sets: false },
-    ])('Keep its story up to date, on a parent’s row menu, $situation', async ({ keepsStory, sets }) => {
-      held.items = [{ ...CHAPTER, keepsStory }, STORM, FERRY];
-      const user = await showList({ items: [{ ...CHAPTER, keepsStory }], openDashboardId: TODAY.id, panelId: 'p-falcon' });
-
-      await user.click(within(screen.getByText('Chapter 3').closest('li')!).getByRole('button', { name: 'Item actions' }));
-      const entry = await screen.findByRole('menuitem', { name: `Keep its story up to date, ${keepsStory ? 'on' : 'off'}` });
-      await user.click(entry);
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'set_keeps_story', payload: expect.objectContaining({ itemId: CHAPTER.id, keepsStory: sets }) }),
-      );
-    });
-
-    it('Rewrite from its children is on a parent’s menu and on no other row’s', async () => {
-      const user = await onAPanel();
-
-      await user.click(within(screen.getByText('Chapter 3').closest('li')!).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Rewrite from its children' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'rewrite_story', payload: expect.objectContaining({ itemId: CHAPTER.id }) }),
-      );
-    });
-
-    it.each([
-      { situation: 'a row that never held anything', row: STORM },
-      { situation: 'a parent that lost its last child, its setting still on', row: { ...STORM, keepsStory: true, childrenCount: 0 } },
-    ])('offers neither on $situation', async ({ row }) => {
-      held.items = [row];
-      held.filings = [{ panelId: 'p-falcon', itemId: STORM.id, position: 0 }];
+      { situation: 'a parent holding Items', row: CHAPTER, name: 'Chapter 3' },
+      { situation: 'a row that never held anything', row: STORM, name: 'Storm scene' },
+    ])('has neither Keep its story up to date nor Rewrite from its children on the row menu of $situation', async ({ row, name }) => {
+      held.items = [row, STORM, FERRY];
+      held.filings = [{ panelId: 'p-falcon', itemId: row.id, position: 0 }];
       const user = await showList({ items: [row], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
-      await user.click(within(screen.getByText('Storm scene').closest('li')!).getByRole('button', { name: 'Item actions' }));
+      await user.click(within(screen.getByText(name).closest('li')!).getByRole('button', { name: 'Item actions' }));
       await screen.findByRole('menuitem', { name: 'Open' });
 
       expect(screen.queryByRole('menuitem', { name: 'Rewrite from its children' })).toBeNull();
@@ -5562,6 +5541,28 @@ describe('Triage', () => {
           name: 'combine_under_new_parent',
           payload: expect.objectContaining({ childIds: [BART.id, LISA.id], panelId: null, dashboardId: null, title: 'Reply to Bart' }),
         }),
+      );
+    });
+
+    it('gives a new parent only what you add as its description, and says so', async () => {
+      const { user, dialog } = await combining([BART, LISA]);
+
+      expect(within(dialog).getByText(/The new Item takes the first Item's title, and what you add is its description/)).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText('Anything to add?'), 'Due Friday');
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ description: 'Due Friday' }) }),
+      );
+    });
+
+    it('gives a new parent no description when nothing is added', async () => {
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ description: null }) }),
       );
     });
 
@@ -7007,6 +7008,120 @@ describe('Panels', () => {
 
       await waitFor(() => expect(label()).toHaveTextContent('+ Add'));
       endSelection();
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('Add a child item… is on every row of a Panel of items, and opens Capture for that row', () => {
+    const CHAPTER: Item = { ...anItem('11111111-1111-7111-8111-000000000051', 'Chapter 3'), childrenCount: 2, childrenDone: 0 };
+    const STORM = anItem('11111111-1111-7111-8111-000000000052', 'Storm scene');
+    const FERRY = anItem('11111111-1111-7111-8111-000000000053', 'Ferry scene');
+    const opened: CaptureOpening[] = [];
+    const capture = (opening: CaptureOpening) => void opened.push(opening);
+
+    beforeEach(() => {
+      opened.length = 0;
+      held.items = [CHAPTER, STORM, FERRY, BART];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: CHAPTER.id, position: 0 },
+        { panelId: 'p-falcon', itemId: BART.id, position: 1 },
+      ];
+      held.children = [
+        { parentId: CHAPTER.id, childId: STORM.id, position: 0 },
+        { parentId: CHAPTER.id, childId: FERRY.id, position: 1 },
+      ];
+    });
+
+    const menuOf = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+      const row = screen.getByText(title).closest('[data-item-row]') as HTMLElement;
+      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
+    };
+
+    it.each([
+      { situation: 'a row already holding children', title: 'Chapter 3', parent: CHAPTER },
+      { situation: 'a row holding none', title: 'Reply to Bart', parent: BART },
+    ])('$situation names itself as the parent, in its own Workspace and on its Dashboard', async ({ title, parent }) => {
+      const user = await showList({ items: [CHAPTER, BART], openDashboardId: TODAY.id, panelId: 'p-falcon', capture });
+      await menuOf(user, title);
+
+      await user.click(await screen.findByRole('menuitem', { name: 'Add a child item…' }));
+
+      expect(opened).toEqual([{ workspaceId: 'ws-work', dashboardId: TODAY.id, parent: { id: parent.id, name: parent.title } }]);
+    });
+
+    it('a child row unfolded under its parent offers it too, one level deeper', async () => {
+      const user = await showList({ items: [CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon', capture });
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      await menuOf(user, 'Storm scene');
+
+      await user.click(await screen.findByRole('menuitem', { name: 'Add a child item…' }));
+
+      expect(opened).toEqual([{ workspaceId: 'ws-work', dashboardId: TODAY.id, parent: { id: STORM.id, name: 'Storm scene' } }]);
+    });
+
+    it('is not offered in the Inbox, nor on a Filter panel’s rows, nor where nothing can open Capture', async () => {
+      const inbox = await showList({ items: [BART], capture });
+      await menuOf(inbox, 'Reply to Bart');
+      expect(screen.queryByRole('menuitem', { name: 'Add a child item…' })).toBeNull();
+      cleanup();
+
+      held.panels = [...held.panels, { ...aPanel('p-filter', TODAY.id, 'Overdue'), kind: 'filter' as const }];
+      const filter = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-filter', gathered: true, capture });
+      await menuOf(filter, 'Reply to Bart');
+      expect(screen.queryByRole('menuitem', { name: 'Add a child item…' })).toBeNull();
+      cleanup();
+
+      const nowhere = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      await menuOf(nowhere, 'Reply to Bart');
+      expect(screen.queryByRole('menuitem', { name: 'Add a child item…' })).toBeNull();
+    });
+  });
+
+  describe('a named category heading shows a + that opens Capture for it, only on a Panel of items showing categories', () => {
+    const inCategory = (id: string, title: string, category: string | null): Item => ({ ...anItem(id, title), category });
+    const NATUUR = inCategory('11111111-1111-7111-8111-0000000000c1', 'Hagel', 'Natuur');
+    const NONE = inCategory('11111111-1111-7111-8111-0000000000c2', 'Gewoon', null);
+    const opened: CaptureOpening[] = [];
+    const capture = (opening: CaptureOpening) => void opened.push(opening);
+    const headed = { items: [NATUUR, NONE], panelId: 'p-falcon', openDashboardId: TODAY.id, sorted: true, categoryHeaded: true, capture };
+    const plusOn = (key: string) => within(document.querySelector<HTMLElement>(`[data-category-heading="${key}"]`)!).queryByRole('button', { name: /^Add an item under/ });
+    afterEach(() => vi.unstubAllGlobals());
+
+    beforeEach(() => {
+      opened.length = 0;
+    });
+
+    it('draws a + on NATUUR, reachable from the keyboard, and none on No category', async () => {
+      await showList(headed);
+
+      expect(plusOn('natuur')).toHaveAccessibleName('Add an item under Natuur');
+      expect(plusOn('')).toBeNull();
+    });
+
+    it('pressed, opens Capture on the Panel with the category', async () => {
+      const user = await showList(headed);
+
+      await user.click(plusOn('natuur')!);
+
+      expect(opened).toEqual([{ panelId: 'p-falcon', name: 'Falcon', workspaceId: 'ws-work', dashboardId: TODAY.id, category: 'Natuur' }]);
+    });
+
+    it('draws none under a finger, which has no hover to show it', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse'), addEventListener: () => {}, removeEventListener: () => {} }));
+
+      await showList(headed);
+
+      expect(plusOn('natuur')).toBeNull();
+    });
+
+    it('draws none where nothing can open Capture, or where the Panel shows no categories', async () => {
+      await showList({ ...headed, capture: undefined });
+      expect(plusOn('natuur')).toBeNull();
+      cleanup();
+
+      await showList({ ...headed, categoryHeaded: false });
+      expect(document.querySelector('[data-category-heading]')).toBeNull();
     });
   });
 });

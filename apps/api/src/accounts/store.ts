@@ -144,7 +144,6 @@ import {
   ItemInsideItselfError,
   MergeRefusedError,
   SplitRefusedError,
-  StoryRefusedError,
   SourceAccountNotFoundError,
   UnknownThemeError,
   WorkspaceNameTakenError,
@@ -170,6 +169,7 @@ import {
   getReplyDays,
   getEmailLocalPart,
   getWorkspace,
+  isInTheInbox,
   isItemFiled,
   storySources,
   splitSources,
@@ -777,7 +777,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => getReplyDays(db, accountName));
   }
 
-  /** What a rewrite of a parent's story is made from ("Keep its story up to date", issue 1827). */
+  /** What a Merge's description is made from. */
   storySources(accountName: string, itemId: string, limit: number): Answer<StorySources | null> {
     return this.#answer(accountName, (db) => storySources(db, accountName, itemId, limit));
   }
@@ -811,9 +811,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => openItemsASentenceMayFit(db, accountName, sourceKind, workspaceId));
   }
 
-  /** Whether the Item is on a live Panel already ("File a note on Panels from Capture, skipping the Inbox", issue 1101). */
+  /** Whether the Item is on a live Panel already, or inside an open Item: no Inbox suggestion is asked for it ("File a note on Panels from Capture, skipping the Inbox", issue 1101; issue 2088). */
   itemIsFiled(accountName: string, itemId: string): Answer<boolean> {
-    return this.#answer(accountName, (db) => isItemFiled(db, accountName, itemId));
+    return this.#answer(accountName, (db) => isItemFiled(db, accountName, itemId) || !isInTheInbox(db, accountName, itemId));
   }
 
   /** The due date a pulled connection gave the Item, or null (issue 1409). */
@@ -1496,7 +1496,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Answer<{ rewriteStoryOf: string[] }> {
+  ): Answer<null> {
     return this.#answer(accountName, (db) => dropDraft(db, accountName, drop, new Date().toISOString()));
   }
 
@@ -1540,7 +1540,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }> {
+  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected' }> {
     return this.#answer(accountName, (db) =>
       reportPulledDraftGone(db, accountName, sourceAccountId, runId, draft, commandId, new Date().toISOString()),
     );
@@ -2294,8 +2294,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof MergeRefusedError ||
         // A 400 as well: the Item is there, and its words are not the ones the blocks named were read from.
         error instanceof SplitRefusedError ||
-        // A 400 as well: the Item is there, and holds nothing a story could be written from.
-        error instanceof StoryRefusedError ||
         // A 400 as well: the Item is there, and in the Inbox, so not on any whiteboard.
         error instanceof NotPlaceableError ||
         // Same again: every box is there, and a box cannot be inside itself.

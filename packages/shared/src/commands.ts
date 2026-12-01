@@ -449,6 +449,25 @@ export const captureItemSchema = commandEnvelopeSchema.extend({
    */
   panelIds: z.array(z.uuid()).max(50).optional(),
   /**
+   * The Item this note goes inside, as its last child ("Panels: a new Item can't be added straight inside another Item",
+   * issue 2088): made and put inside in the one transaction, on no Panel of its own and with no stage. **Never a
+   * reason to refuse** - a parent that is gone, dismissed or of another Workspace is skipped, and the note lands where
+   * `panelIds` said, the Inbox with none. Left out by every other front door.
+   */
+  parentId: z.uuid().optional(),
+  /**
+   * The category a heading's + gave the note, as `set_item_category` would. The name is an existing category, so it is
+   * held to the same rule as one set by hand.
+   */
+  category: itemCategorySchema.optional(),
+  /**
+   * The status of the board column the + was pressed in: `started` for In progress or a stage, absent for To do. With
+   * `stageId` the stage the note is in; **a stage that is no longer live, or that no Panel the note is filed on
+   * follows, is skipped and the Item is To do**, never a reason to refuse.
+   */
+  started: z.boolean().optional(),
+  stageId: z.uuid().optional(),
+  /**
    * The device's time zone, read the moment Capture is pressed - not when the
    * capture is sent, so a note kept offline is read on the calendar it was
    * captured on ("Read a due date you say when you capture, on your own
@@ -1662,7 +1681,7 @@ export type SelfSentCommandName =
   | 'propose_filing_suggestions'
   | 'propose_item_fields'
   | 'propose_item_for_claude'
-  // Claude's rewrite of a parent's story ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827).
+  // Claude's description for what a Merge made ("Faithful text", issue 2042).
   | 'propose_story'
   // Sent by the callback Microsoft returns to, which is a navigation rather
   // than a request a page makes - and which carries a sealed credential no
@@ -1702,15 +1721,16 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * and racily, before it ("Re-propose the rest of the inbox the moment you
  * file one", issue 300).
  *
- * `rewriteStoryOf` names the parents whose story a change asks Claude to
- * rewrite - the ones a child joined or left that keep their story up to date,
- * read off the same atomic call for the reason `settledRouting` is ("Keep its
- * story up to date", issue 1827). `storyAskedOf` names the ones asked for
- * whatever their setting: *Rewrite from its children*, and the first story of
- * what Combine made. `mergeRewriteOf` names the Items a Merge made, whose
- * description Claude writes from what the originals said ("Faithful text",
- * issue 2042), and `titleAskedOf` the ones among `storyAskedOf` whose story
- * also proposes a title. Each is absent where there are none.
+ * `mergeRewriteOf` names the Items a Merge made, whose description Claude writes
+ * from what the originals said ("Faithful text", issue 2042), read off the same
+ * atomic call for the reason `settledRouting` is. Absent where there are none.
+ * `mergeRewriteInto` is the same for a Merge into an Item whose tickbox asked
+ * for a rewrite ("Merge: an Item merged into another…", issue 2090): the Item,
+ * the description the rewrite may replace and the Items merged into it. Read by
+ * the Worker and never sent to the browser. `unmergedFrom` is the Item an
+ * applied Undo of such a Merge took its words back from, which stays and is
+ * read again; absent where the Undo dismissed the Item a Combine made. Read by
+ * the Worker and never sent to the browser either.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1739,9 +1759,7 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * Cockpit address, and receive mail at it", issue 1466). Read off the same
  * atomic call for the reason `settledRouting` is, and never sent to the browser.
  *
- * `textsWritten` is present only for `read_pasted_link` and `propose_story`
- * (where it says whether the description was replaced rather than held for a
- * Review), and only where it applied: whether the title and description changed too (the texts it
+ * `textsWritten` is present only for `read_pasted_link` and `propose_story`, and only where it applied: whether the title and description changed too (the texts it
  * carried, else the ones a capture makes of the message read), which they do
  * not where a person made the texts their own first. Read off the same
  * atomic call for the reason `settledRouting` is.
@@ -1758,10 +1776,9 @@ export const commandResultSchema = z.object({
   applied: z.boolean(),
   at: z.iso.datetime().optional(),
   settledRouting: z.boolean().optional(),
-  rewriteStoryOf: z.array(z.string()).optional(),
-  storyAskedOf: z.array(z.string()).optional(),
   mergeRewriteOf: z.array(z.string()).optional(),
-  titleAskedOf: z.array(z.string()).optional(),
+  mergeRewriteInto: z.array(z.object({ itemId: z.string(), replacing: z.string().nullable(), mergedIds: z.array(z.string()) })).optional(),
+  unmergedFrom: z.string().optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),

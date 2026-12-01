@@ -111,7 +111,6 @@ import {
   enqueueProposalsForSentence,
   enqueueReadingItsMeaning,
   enqueueRepropose,
-  enqueueStoryRewrite,
   enqueueMergeRewrite,
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
@@ -1354,21 +1353,17 @@ async function change<N extends CommandName>(
 ): Promise<CommandResult> {
   const account = await openAccount(c.env, c.get('visitor').accountName);
   const result = await account.applyChange(name, payload);
-  // A child joined or left a parent that keeps its story up to date, or a story was asked for by name: Claude rewrites it,
-  // behind the answer ("Keep its story up to date", issue 1827).
-  for (const itemId of result.rewriteStoryOf ?? []) {
-    c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, c.get('visitor').accountName, itemId));
-  }
-  for (const itemId of result.storyAskedOf ?? []) {
-    c.executionCtx.waitUntil(
-      enqueueStoryRewrite(c.env, c.get('visitor').accountName, itemId, { anyway: true, withTitle: (result.titleAskedOf ?? []).includes(itemId) }),
-    );
-  }
   // A Merge's description is joined from what its originals said, by its own prompt ("Faithful text", issue 2042).
   for (const itemId of result.mergeRewriteOf ?? []) {
     c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId));
   }
-  return result;
+  // A Merge into an Item, only where its tickbox asked ("Merge: an Item merged into another…", issue 2090); what it may
+  // replace is the Worker's to know and never the browser's.
+  const { mergeRewriteInto, ...answer } = result;
+  for (const { itemId, ...asked } of mergeRewriteInto ?? []) {
+    c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId, asked));
+  }
+  return answer;
 }
 
 /**
@@ -1747,8 +1742,6 @@ const routes = app
         accountName,
         { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}), ...(!inNewChild && asked.replaceFollowed ? { replaceFollowed: true } : {}) },
         withClaude ? { points: points ?? '' } : undefined,
-        // A child made for the draft joins or leaves its parent, whose story Claude then writes again where it keeps it up to date.
-        (parentId) => c.executionCtx.waitUntil(enqueueStoryRewrite(c.env, accountName, parentId)),
       );
       return c.json({ link }, 200);
     } catch (error) {
@@ -2167,15 +2160,27 @@ const routes = app
     // Only where it was made, so a resend buys nothing.
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
+      // The Item merged into, or else the one made (issue 2090): a tab of the release before names an Item nothing made.
+      const itemId = payload.into ?? payload.itemId;
       // A note merged into an Item out of the Inbox settles a routing, as a move to a Panel does.
       if (result.settledRouting) c.executionCtx.waitUntil(enqueueRepropose(c.env, accountName, payload.workspaceId));
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, itemId, 'item-changed'));
       // Read for what it means as made, so a rewrite that never lands (no key, edited first, too much to read) leaves it read too.
-      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, 'item-changed'));
     }
     return c.json(result, 200);
   })
-  .openapi(commandRoute('unmerge_items'), async (c) => c.json(await change(c, 'unmerge_items', c.req.valid('json')), 200))
+  .openapi(commandRoute('unmerge_items'), async (c) => {
+    const { unmergedFrom, ...result } = await change(c, 'unmerge_items', c.req.valid('json'));
+    // The Item a Merge into it was taken back from stays without the words it gained ("Merge: an Item merged into
+    // another…", issue 2090): read again for what it means and proposed again, as the merge route asked for them.
+    if (unmergedFrom) {
+      const accountName = c.get('visitor').accountName;
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, unmergedFrom, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, unmergedFrom, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
   .openapi(commandRoute('split_item'), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'split_item', payload);
@@ -2252,16 +2257,7 @@ const routes = app
   .openapi(commandRoute('restore_line'), async (c) => c.json(await change(c, 'restore_line', c.req.valid('json')), 200))
   .openapi(commandRoute('set_keeps_story'), async (c) => c.json(await change(c, 'set_keeps_story', c.req.valid('json')), 200))
   .openapi(commandRoute('rewrite_story'), async (c) => c.json(await change(c, 'rewrite_story', c.req.valid('json')), 200))
-  .openapi(commandRoute('use_story'), async (c) => {
-    const payload = c.req.valid('json');
-    const result = await change(c, 'use_story', payload);
-    // The description is new words, as after an edit: what they mean and what to do with the Item are read again.
-    if (result.applied) {
-      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
-    }
-    return c.json(result, 200);
-  })
+  .openapi(commandRoute('use_story'), async (c) => c.json(await change(c, 'use_story', c.req.valid('json')), 200))
   .openapi(commandRoute('keep_my_story'), async (c) => c.json(await change(c, 'keep_my_story', c.req.valid('json')), 200))
   .openapi(commandRoute('set_done'), async (c) => c.json(await change(c, 'set_done', c.req.valid('json')), 200))
   .openapi(commandRoute('set_started'), async (c) => c.json(await change(c, 'set_started', c.req.valid('json')), 200))

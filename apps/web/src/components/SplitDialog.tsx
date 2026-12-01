@@ -166,7 +166,6 @@ export default function SplitDialog({
                   ...envelope(),
                   itemId,
                   description: read.item.description ?? null,
-                  keepsStory: read.item.keepsStory === true,
                   kept: keptWords.length === 0 ? null : wordsOfBlocks(keptWords),
                   children: children.map((child) => ({
                     itemId: child.itemId,

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { DESCRIPTION_MAX_LENGTH, GUIDANCE_FAITHFUL_TEXT } from '@cockpit/shared';
 import { buildMergeItems } from '../../../../src/ai/prompts/merge-items.v1.js';
 import { readMergedText } from '../../../../src/ai/merge-text.js';
-import { readStory } from '../../../../src/ai/story-text.js';
 
 /**
  * L1: what a Merge's description is joined from is built purely from the
@@ -71,23 +70,6 @@ describe('Triage', () => {
       { situation: 'no answer at all', answer: undefined, read: { discarded: 'the answer carried no text' } },
     ])('$situation', ({ answer, read }) => {
       expect(readMergedText(answer)).toEqual(read);
-    });
-  });
-
-  describe('a story\'s proposed title is read only where one was asked for, and costs the title alone where it will not do', () => {
-    const story = (title: unknown) => JSON.stringify({ language: 'English', story: 'A story.', title });
-
-    it.each([
-      { situation: 'a title asked for', title: ' The crossing ', asked: true, read: { story: 'A story.', title: 'The crossing' } },
-      { situation: 'a title not asked for', title: 'The crossing', asked: false, read: { story: 'A story.' } },
-      { situation: 'an empty title', title: '  ', asked: true, read: { story: 'A story.' } },
-      { situation: 'a title past a name\'s length', title: 'x'.repeat(61), asked: true, read: { story: 'A story.' } },
-      { situation: 'a title starting "Combined:"', title: 'combined: Storm +1', asked: true, read: { story: 'A story.' } },
-      { situation: 'a title on two lines', title: 'The\ncrossing', asked: true, read: { story: 'A story.', title: 'The crossing' } },
-      { situation: 'a title with a control character in it', title: 'The\u0007 cross\u0000ing', asked: true, read: { story: 'A story.', title: 'The cross ing' } },
-      { situation: 'a title ending with a count', title: 'The crossing +1', asked: true, read: { story: 'A story.' } },
-    ])('$situation', ({ title, asked, read }) => {
-      expect(readStory(story(title), asked)).toEqual(read);
     });
   });
 });

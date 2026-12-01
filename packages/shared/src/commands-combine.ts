@@ -22,21 +22,37 @@ import { panelNameSchema } from './domain/panel.js';
  * originals are dismissed as merged into it. An Item from a source is refused.
  * `unmerge_items` reverses all of it.
  *
- * `into` is the original the others were added to, where one was chosen for
- * that (*Extra info for…*, "Inbox filing suggestions: Cockpit learns only from
- * Panel filings", issue 2038): the choice is recorded against it. Combine names
- * none.
+ * **`into` merges into that Item itself** ("Merge: an Item merged into
+ * another…", issue 2090): nothing is made. The others are dismissed as merged
+ * into it; their words become Additions on it, their files move to it and their
+ * children go inside it, each marked with the Item it came from, and nothing of
+ * it is replaced. The choice is recorded against it ("Inbox filing suggestions:
+ * Cockpit learns only from Panel filings", issue 2038). This release sends
+ * `itemId` as `into` and no title or description; a tab of the release before
+ * sends a new `itemId` and both, which are then read by nothing. `rewrite`,
+ * sent only by the File… window's tickbox, then has Claude rewrite its
+ * description to join their words. Combine names no `into`, and makes a new
+ * Item as above.
  */
 export const mergeItemsSchema = commandEnvelopeSchema
   .extend({
     itemId: z.uuid(),
     originalIds: z.array(z.uuid()).min(2).max(CHILDREN_ADDED_AT_ONCE),
-    title: itemTitleSchema.min(1),
-    description: itemDescriptionSchema.min(1),
+    title: itemTitleSchema.min(1).optional(),
+    description: itemDescriptionSchema.min(1).optional(),
     into: z.uuid().optional(),
+    rewrite: z.boolean().optional(),
   })
-  .refine((cmd) => eachOnce(cmd.originalIds, cmd.itemId), { message: 'each item once, and not the new one', path: ['originalIds'] })
-  .refine((cmd) => cmd.into === undefined || cmd.originalIds.includes(cmd.into), { message: 'the item merged into is one of the originals', path: ['into'] });
+  .refine((cmd) => eachOnce(cmd.originalIds, cmd.itemId === cmd.into ? undefined : cmd.itemId), {
+    message: 'each item once, and not the new one',
+    path: ['originalIds'],
+  })
+  .refine((cmd) => cmd.into === undefined || cmd.originalIds.includes(cmd.into), { message: 'the item merged into is one of the originals', path: ['into'] })
+  .refine((cmd) => cmd.into !== undefined || (cmd.title !== undefined && cmd.description !== undefined), {
+    message: 'a new Item needs a title and a description',
+    path: ['title'],
+  })
+  .refine((cmd) => cmd.into !== undefined || cmd.rewrite === undefined, { message: 'only a merge into an Item asks for a rewrite', path: ['rewrite'] });
 export type MergeItemsCommand = z.infer<typeof mergeItemsSchema>;
 
 /**
@@ -45,6 +61,13 @@ export type MergeItemsCommand = z.infer<typeof mergeItemsSchema>;
  * Item they were merged into is dismissed. `originalIds` is what the Merge
  * took, which the store checks against the trail on each row, so one never
  * merged into this Item is left alone. Sent twice, it applies once.
+ *
+ * A Merge into an Item (`into`, issue 2090) is undone the other way: the
+ * originals come back, and the Item keeps everything but the Additions, files
+ * and child links marked as theirs, and a description Claude rewrote for the
+ * Merge while it is still that rewrite. The Worker tells the two kinds apart
+ * itself, by whether `itemId` was made by that Merge; a tab of the release
+ * before names the new Item it never made, which reads as the Item merged into.
  */
 export const unmergeItemsSchema = commandEnvelopeSchema
   .extend({
@@ -75,9 +98,11 @@ const onBoardSchema = z.object({ panelId: z.uuid().optional(), dashboardId: z.st
  * open", issue 1846). With `panelId` it is filed on that Panel, the one the
  * first Item was on, as a row there; without, it goes inside the Item the
  * first Item is inside, which the store finds itself, or else it is filed
- * nowhere and stays in the Inbox holding them. Its *Keep its story up to
- * date* is stored as on. `parentId` is the
- * new Item. `dashboardId` is sent as null and read by nothing: a tab of the
+ * nowhere and stays in the Inbox holding them. `description` is what the
+ * person typed under *Anything to add?*, or null; Claude writes
+ * neither a title nor a description for it. A tab from before
+ * the parent story was removed may still send other words there, kept as sent.
+ * `parentId` is the new Item. `dashboardId` is sent as null and read by nothing: a tab of the
  * release before sends the Dashboard it had open, which made a new Panel then
  * and makes nothing different now, and a Worker of that release, met during a
  * rollout, still requires the field.

@@ -18,9 +18,6 @@ import { SPLIT_ITEMS_AT_ONCE } from './domain/split.js';
  * original keeps everything no card took. A card with no block makes an Item
  * holding its title.
  *
- * The original's *Keep its story up to date* is turned on, as it is for any
- * parent Combine or Split makes; the Split itself asks for no rewrite.
- *
  * `was` is the description the dialog was drawn from: a Split of words that
  * changed since is refused, as the blocks it names would be other words.
  * Sent twice, it applies once.
@@ -57,15 +54,14 @@ export type SplitItemCommand = z.infer<typeof splitItemSchema>;
  * they were made from comes back, in one change. `children` is what the Split
  * moved into each, which the store checks against what the new Item holds now,
  * so nothing else is touched; `description` is the original's as it was, put
- * back only where the original still reads as the Split left it (`kept`).
- * Sent twice, it applies once.
+ * back only where the original still reads as the Split left it (`kept`). A tab
+ * from before the parent story was removed still sends `keepsStory`, which is
+ * dropped unread. Sent twice, it applies once.
  */
 export const unsplitItemSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   description: z.string().max(DESCRIPTION_MAX_LENGTH).nullable(),
   kept: z.string().max(DESCRIPTION_MAX_LENGTH).nullable(),
-  /** The original's *Keep its story up to date* before the Split, put back; absent from an older tab: left as it is. */
-  keepsStory: z.boolean().optional(),
   children: z
     .array(
       z.object({

@@ -12,6 +12,7 @@ import {
   itemSchema,
   textsFromCapture,
   nextColor,
+  panelTakesItems,
   stillOpen,
   themeOf,
   type AgentRun,
@@ -28,6 +29,7 @@ import {
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { endedRun } from './endedRuns';
+import { mergedAhead, unmergedAhead } from './mergeDrawn';
 import { onDashboard, withStagesSettled } from './stageLoss';
 
 /**
@@ -254,6 +256,10 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return children ? children.putInsideInOrder(snapshot, change.payload) : snapshot;
     case 'combine_under_new_parent':
       return children ? children.combined(snapshot, change.payload) : snapshot;
+    case 'merge_items':
+      return mergedAhead(snapshot, change.payload);
+    case 'unmerge_items':
+      return unmergedAhead(snapshot, change.payload);
     case 'remove_child':
       return children ? children.takenOut(snapshot, change.payload) : snapshot;
     case 'add_dashboard':
@@ -372,13 +378,30 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
   if ((decided && note.workspaceId !== snapshot.workspace.id) || snapshot.items.some((item) => item.id === note.itemId)) {
     return snapshot;
   }
+  // Inside an Item or under a heading ("Panels: a new Item can't be added straight inside another Item or under a category
+  // heading", issue 2088), as the store will make it: a parent that is not there is skipped, and a stage is kept only
+  // where a Panel the note is filed on follows its list.
+  const holder = note.parentId
+    ? snapshot.items.find((one) => one.id === note.parentId && one.workspaceDecided && one.workspaceId === note.workspaceId)
+    : undefined;
+  const filedOn = (note.panelIds ?? []).flatMap((id) => snapshot.panels.filter((panel) => panel.id === id && panelTakesItems(panel)));
+  const stageIsKept =
+    note.stageId !== undefined &&
+    !holder &&
+    filedOn.some((panel) =>
+      (snapshot.stageLists ?? []).some((list) => list.id === panel.stageListId && list.stages.some((stage) => stage.id === note.stageId && !stage.deleted)),
+    );
+  const started = !holder && (note.stageId !== undefined ? stageIsKept : note.started === true);
   const item = {
     // Nothing is read, proposed or settled yet: every field the note does not fill is null.
     ...Object.fromEntries(Object.keys(itemSchema.shape).map((field) => [field, null])),
     id: note.itemId,
     tenantId: snapshot.workspace.tenantId,
     workspaceId: note.workspaceId,
-    workspaceDecided: decided,
+    workspaceDecided: decided || holder !== undefined,
+    category: note.category ?? null,
+    startedAt: started ? note.issuedAt : null,
+    stageId: stageIsKept ? (note.stageId ?? null) : null,
     capturedMessage: note.message,
     source: 'internal',
     ...(note.title ? { title: note.title, description: note.message } : textsFromCapture(note.message)),
@@ -388,14 +411,30 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
     // A note just captured holds nothing ("Brainstorming: an Item can't hold other Items", issue 1825).
     childrenCount: 0,
     childrenDone: 0,
-    // Keeps no story, and has none waiting ("Keep its story up to date", issue 1827).
-    keepsStory: false,
-    storyProposal: null,
-    storyProposedAt: null,
     createdAt: note.issuedAt,
     updatedAt: note.issuedAt,
   } as Item;
-  return { ...snapshot, items: [...snapshot.items, item] };
+  const made: WorkspaceSnapshot = { ...snapshot, items: [...snapshot.items, item] };
+  // At the top of each Panel it names, the rest kept below, as the store files it.
+  const filed = filedOn.reduce<WorkspaceSnapshot>((drawn, panel) => {
+    const held = drawn.filings.filter((filing) => filing.panelId === panel.id).sort((a, b) => a.position - b.position);
+    return {
+      ...drawn,
+      filings: [
+        ...drawn.filings.filter((filing) => filing.panelId !== panel.id),
+        ...[note.itemId, ...held.map((filing) => filing.itemId)].map((itemId, position) => ({ panelId: panel.id, itemId, position })),
+      ],
+    };
+  }, made);
+  if (!holder) return filed;
+  // The parent's last child, and its counts grown by it; unfolded by the form that kept the note.
+  const rows = filed.children ?? [];
+  const last = Math.max(-1, ...rows.filter((row) => row.parentId === holder.id).map((row) => row.position));
+  return withItem(
+    { ...filed, children: [...rows, { parentId: holder.id, childId: note.itemId, position: last + 1 }] },
+    holder.id,
+    { childrenCount: (holder.childrenCount ?? 0) + 1 },
+  );
 }
 
 /**
@@ -766,6 +805,9 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'add_children',
   'put_inside',
   'combine_under_new_parent',
+  // A Merge into an Item and its Undo ("Merge: an Item merged into another…", issue 2090).
+  'merge_items',
+  'unmerge_items',
   'remove_child',
   'remove_attachment',
   'set_thumbnail',

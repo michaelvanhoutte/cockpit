@@ -1535,7 +1535,7 @@ describe('Panels', () => {
 
       expect(drawn.filings.sort((a, b) => a.position - b.position).map((filing) => filing.itemId)).toEqual([OTHER, NEW]);
       expect(heldBy(drawn, NEW)).toEqual([FIRST, SECOND]);
-      expect(read(drawn, NEW)).toMatchObject({ title: 'Combined', childrenCount: 2, keepsStory: true });
+      expect(read(drawn, NEW)).toMatchObject({ title: 'Combined', childrenCount: 2 });
     });
 
     it('stands in the first one’s place inside the parent they were picked in, with that parent’s count moved', () => {
@@ -1633,6 +1633,82 @@ describe('Settings', () => {
       const held = { ...workspace([anItem(BART)]), followUpDays: 3, replyDays: 1 } as WorkspaceSnapshot;
 
       expect(drawnAhead(held, change)[field]).toBe(days);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a note kept inside an Item, or under a heading, shows there the moment it is kept, before it lands', () => {
+    const PARENT = '11111111-1111-7111-8111-0000000000b1';
+    const FIRST = '11111111-1111-7111-8111-0000000000b2';
+    const SECOND = '11111111-1111-7111-8111-0000000000b3';
+    const CARD = '11111111-1111-7111-8111-0000000000b4';
+    const BESLIST = '11111111-1111-7111-8111-0000000000c1';
+    const captured = (over: Record<string, unknown> = {}): CommandArgs =>
+      ({ name: 'capture_item', payload: { ...envelope(BART), commandId: 'c-capture', message: 'check the hinges', ...over } }) as CommandArgs;
+    const parentsCopy = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work', tenantId: 'tenant' },
+        items: [anItem(PARENT, { workspaceId: 'ws-work', workspaceDecided: true, childrenCount: 2, childrenDone: 0 } as Partial<Item>), anItem(FIRST), anItem(SECOND)],
+        filings: [],
+        panels: [],
+        children: [
+          { parentId: PARENT, childId: FIRST, position: 0 },
+          { parentId: PARENT, childId: SECOND, position: 1 },
+        ],
+      }) as unknown as WorkspaceSnapshot;
+    const childrenOfParent = (copy: WorkspaceSnapshot) =>
+      (copy.children ?? []).filter((row) => row.parentId === PARENT).sort((a, b) => a.position - b.position).map((row) => row.childId);
+
+    it('is the parent’s last child, counted by it, and no Inbox row', () => {
+      const drawn = drawnAhead(parentsCopy(), captured({ parentId: PARENT }));
+
+      expect(childrenOfParent(drawn)).toEqual([FIRST, SECOND, BART]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 3 });
+      expect(itemsInTheInbox(drawn.items, [], drawn.children ?? []).map((item) => item.id)).not.toContain(BART);
+    });
+
+    it('is a parent’s only child where it held none, and the parent counts it', () => {
+      const bare = { ...parentsCopy(), children: [], items: [anItem(PARENT, { workspaceId: 'ws-work', workspaceDecided: true, childrenCount: 0, childrenDone: 0 } as Partial<Item>)] } as unknown as WorkspaceSnapshot;
+
+      const drawn = drawnAhead(bare, captured({ parentId: PARENT }));
+
+      expect(childrenOfParent(drawn)).toEqual([BART]);
+      expect(read(drawn, PARENT)).toMatchObject({ childrenCount: 1 });
+    });
+
+    it('is drawn once, and not at all inside a parent the copy does not hold, as the store skips it', () => {
+      const once = drawnAhead(drawnAhead(parentsCopy(), captured({ parentId: PARENT })), captured({ parentId: PARENT }));
+      const skipped = drawnAhead(parentsCopy(), captured({ parentId: '11111111-1111-7111-8111-0000000000ff' }));
+
+      expect(childrenOfParent(once)).toEqual([FIRST, SECOND, BART]);
+      expect(childrenOfParent(skipped)).toEqual([FIRST, SECOND]);
+      expect(itemsInTheInbox(skipped.items, [], skipped.children ?? []).map((item) => item.id)).toContain(BART);
+    });
+
+    const board = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work', tenantId: 'tenant' },
+        items: [anItem(CARD)],
+        filings: [{ panelId: 'p-board', itemId: CARD, position: 0 }],
+        panels: [{ id: 'p-board', kind: 'items', stageListId: 'list-1' }],
+        stageLists: [{ id: 'list-1', stages: [{ id: BESLIST, name: 'Beslist', deleted: false }], endings: [] }],
+      }) as unknown as WorkspaceSnapshot;
+
+    it('under a heading is on the Panel at the top, with its category and its column’s stage', () => {
+      const drawn = drawnAhead(board(), captured({ panelIds: ['p-board'], category: 'Natuur', started: true, stageId: BESLIST }));
+
+      expect(drawn.filings.filter((filing) => filing.panelId === 'p-board').sort((a, b) => a.position - b.position).map((filing) => filing.itemId)).toEqual([BART, CARD]);
+      expect(read(drawn, BART)).toMatchObject({ category: 'Natuur', stageId: BESLIST });
+      expect(read(drawn, BART)!.startedAt).not.toBeNull();
+    });
+
+    it('in To do has the category and no start, and in a stage that is gone is To do as the store makes it', () => {
+      const todo = drawnAhead(board(), captured({ panelIds: ['p-board'], category: 'Natuur' }));
+      const gone = drawnAhead(board(), captured({ panelIds: ['p-board'], category: 'Natuur', started: true, stageId: '11111111-1111-7111-8111-0000000000cc' }));
+
+      expect(read(todo, BART)).toMatchObject({ category: 'Natuur', startedAt: null, stageId: null });
+      expect(read(gone, BART)).toMatchObject({ category: 'Natuur', startedAt: null, stageId: null });
     });
   });
 });

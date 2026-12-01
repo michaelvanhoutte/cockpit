@@ -1182,17 +1182,14 @@ export const items = sqliteTable(
      */
     mergedIntoId: text('merged_into_id'),
     /**
-     * Whether Claude keeps this Item's description up to date as Items join or
-     * leave it ("Keep its story up to date", issue 1827): stored on for a
-     * parent Combine makes, 0 for every other Item. Nothing reads it before
-     * that issue. A flag with no CHECK, for the reason `unseen` has none.
+     * **Unused since the parent story was removed** ("Parent story: Claude rewrites a parent's description from its
+     * children…", issue 2084): nothing reads or writes it, and a later contract step drops it. It held whether Claude
+     * kept this Item's description up to date as Items joined or left it.
      */
     keepsStory: integer('keeps_story', { mode: 'boolean' }).notNull().default(false),
     /**
-     * What Claude rewrote this Item's description to once the one it has is
-     * yours ("Keep its story up to date", issue 1827), kept for a Review until
-     * *Use it* or *Keep mine* clears it; and when it was written. Null on every
-     * Item that has none waiting. No CHECK, for the reason `seriesId` has none.
+     * **Unused since the parent story was removed**, as `keepsStory` is: what Claude rewrote this Item's description to,
+     * kept for a Review, and when it was written. Rows still hold what they held.
      */
     storyProposal: text('story_proposal'),
     storyProposedAt: text('story_proposed_at'),
@@ -1337,6 +1334,17 @@ export const itemChildren = sqliteTable(
     collapsed: integer('collapsed', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
+    /**
+     * The Item this link came from by a Merge into the parent ("Merge: an Item
+     * merged into another…", issue 2090): a child of the merged Item put inside
+     * the Item merged into. Undo of that Merge takes out exactly the links
+     * carrying the merged Item's id, read by parent through
+     * `item_children_tenant_parent` and filtered here among one parent's
+     * children, so **no index**. Null on every other link, and on every link
+     * from before it, which no Merge made. No REFERENCES and no CHECK, for the
+     * reason `items.merged_into_id` has none.
+     */
+    mergedFromId: text('merged_from_id'),
   },
   (t) => [
     primaryKey({ columns: [t.parentId, t.childId] }),

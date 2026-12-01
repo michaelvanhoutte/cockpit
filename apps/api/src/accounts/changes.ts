@@ -245,6 +245,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     COMBINED_TITLES_RENAMED,
     BOARD_LINE_HELD_ENDS,
     BOARD_LINK_ENDS,
+    ITEM_CHILDREN_MERGED_FROM,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3263,6 +3264,31 @@ const BOARD_LINK_ENDS: Change = {
       sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `board_link_ends_tenant_panel_link` ON `board_link_ends` (`tenant_id`,`panel_id`,`link_id`)',
     },
   ],
+};
+
+/**
+ * The Item a child link came from by a Merge ("Merge: an Item merged into
+ * another…", issue 2090): `item_children.merged_from_id`; `schema.ts` says what
+ * it carries. Expand only, with no index: Undo reads it among one parent's
+ * children, which `item_children_tenant_parent` already finds.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every link reads as made by no Merge, which is what each was.
+ * - **Rows the new rule rejects:** none; the column carries no CHECK.
+ * - **If it stops halfway, or runs twice:** the statement and the record that
+ *   it ran commit in one transaction, so a failure leaves neither and the change
+ *   is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns on
+ *   insert and never reads this one; it also undoes any Merge the way it undid
+ *   its own, dismissing the Item it was merged into, so a Merge made by this
+ *   release is not one to undo on the release before.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_CHILDREN_MERGED_FROM: Change = {
+  name: '0137-item-children-merged-from',
+  statements: [{ sql: 'ALTER TABLE `item_children` ADD COLUMN `merged_from_id` text' }],
 };
 
 /** What Combine put before the first Item's title until "Faithful text" (issue 2042) stopped writing it. */
@@ -8383,7 +8409,6 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
       change('due_date_chosen_at', since);
     }
     if (whole.stage !== undefined && filed) change('stage_id', filed.stages.get(whole.stage));
-    if (whole.story !== undefined) change('keeps_story', 1);
     if (whole.inside?.length) {
       change('children_count', whole.inside.length);
       change('children_done', whole.inside.filter((child) => child.finished !== undefined).length);

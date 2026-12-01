@@ -3643,6 +3643,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "deletedAt"
+            },
+            {
+              "name": "merged_from_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "mergedFromId"
             }
           ],
           "indexes": [

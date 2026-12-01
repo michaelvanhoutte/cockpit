@@ -153,6 +153,7 @@ export function ItemRow({
   onAddAsChildOf,
   onCombine,
   onSplit,
+  onAddChild,
   takeOutOf,
   onTakeOffTheWhiteboard,
   stages = NO_STAGES,
@@ -177,6 +178,8 @@ export function ItemRow({
   endings?: { choices: readonly StageGroup[]; named: string | null } | undefined;
   /** *Take off the whiteboard*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
+  /** *Add a child item…* ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088): Capture with this row as the parent, whether or not it holds children yet. */
+  onAddChild?: (() => void) | undefined;
   /** *Split…* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828): opens the Item as blocks to take apart. */
   onSplit?: ((from: HTMLElement | null) => void) | undefined;
   /** *Combine with…* ("Brainstorming: related loose notes can't be brought together", issue 1826): asks which Items to combine this one with. */
@@ -1101,6 +1104,18 @@ export function ItemRow({
             Combine with…
           </M.Item>
         ),
+        onAddChild && (
+          <M.Item
+            key="add-child-item"
+            className={menuItemClass}
+            onSelect={() => {
+              opening.current = true;
+              onAddChild();
+            }}
+          >
+            Add a child item…
+          </M.Item>
+        ),
         onSplit && (
           <M.Item
             key="split"
@@ -1124,38 +1139,6 @@ export function ItemRow({
           </M.Item>
         ),
       ],
-      // What it holds is a story Claude can keep up to date, or write once from its children ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827). Only on an
-      // Item that holds Items: one that holds none has no story to keep.
-      holds
-        ? [
-            <M.Item
-              key="keeps-story"
-              className={menuItemSplitClass}
-              aria-label={`Keep its story up to date, ${item.keepsStory ? 'on' : 'off'}`}
-              onSelect={() => {
-                send({ name: 'set_keeps_story', payload: { ...envelope(), keepsStory: !item.keepsStory } }).catch((failure: unknown) =>
-                  offerToUndo({ what: `Its story setting is unchanged. ${whyNotDone(failure)}` }),
-                );
-              }}
-            >
-              Keep its story up to date
-              <span aria-hidden="true" className="w-3 text-accent-deep">
-                {item.keepsStory ? '✓' : ''}
-              </span>
-            </M.Item>,
-            <M.Item
-              key="rewrite-story"
-              className={menuItemClass}
-              onSelect={() => {
-                send({ name: 'rewrite_story', payload: envelope() }).catch((failure: unknown) =>
-                  offerToUndo({ what: `No new story was asked for. ${whyNotDone(failure)}` }),
-                );
-              }}
-            >
-              Rewrite from its children
-            </M.Item>,
-          ]
-        : [],
       // Claude. *Send to Claude…* where nothing is already running on the row,
       // then the run's own way on while it is open: the session itself, a real
       // link in a new tab as "Open in …" above is, then *End Claude run*, which
