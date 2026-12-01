@@ -3937,6 +3937,19 @@ describe('Capture', () => {
       expect(vi.mocked(emailFromItem).mock.calls[0]![1]).toMatchObject({ label: 'New email', madeForIt: true });
     });
 
+    it('makes no second Item for a second press while the first email is still being made', async () => {
+      const user = await writeFrom();
+      vi.mocked(emailFromItem).mockReturnValue(new Promise(() => {}));
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
+      await waitFor(() => expect(vi.mocked(emailFromItem)).toHaveBeenCalledTimes(1));
+
+      await user.click(screen.getByRole('button', { name: 'Write…' }));
+      await settled();
+
+      expect(capturedCalls()).toHaveLength(1);
+      expect(vi.mocked(emailFromItem)).toHaveBeenCalledTimes(1);
+    });
+
     it('opens its tab at the press, before anything is asked of the server', async () => {
       const user = await writeFrom();
       await user.click(await screen.findByRole('button', { name: 'Write…' }));

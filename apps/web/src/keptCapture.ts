@@ -123,7 +123,7 @@ const isKeptFollow = (raw: unknown): raw is NonNullable<KeptDraft['follows']> =>
   );
 };
 
-const isFiledOn =(panel: unknown): panel is FiledOn => {
+const isFiledOn = (panel: unknown): panel is FiledOn => {
   const on = panel as Partial<FiledOn> | null;
   return (
     typeof on?.panelId === 'string' && typeof on.name === 'string' && typeof on.workspaceId === 'string'

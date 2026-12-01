@@ -952,21 +952,20 @@ export function CaptureNote({
         closeTheTab();
         return;
       }
+      // Held until the email is started or refused (sendDirectly), so a second press meanwhile makes no second Item.
       writing.current = true;
-      try {
-        const held = await queryClient.fetchQuery(snapshotQuery(targetWorkspace)).catch(() => null);
-        const mailboxes = held?.mailboxes ?? [];
-        const lastUsed = lastMailboxIn(targetWorkspace);
-        const mailbox = mailboxes.find((one) => one.sourceAccountId === lastUsed) ?? mailboxes[0];
-        if (!mailbox) {
-          closeTheTab();
-          setRefused('No mailbox is connected to write from.');
-          return;
-        }
-        sendDirectly({ mailbox, tab: write.tab });
-      } finally {
+      const held = await queryClient.fetchQuery(snapshotQuery(targetWorkspace)).catch(() => null);
+      const mailboxes = held?.mailboxes ?? [];
+      const lastUsed = lastMailboxIn(targetWorkspace);
+      const mailbox = mailboxes.find((one) => one.sourceAccountId === lastUsed) ?? mailboxes[0];
+      if (!mailbox) {
+        closeTheTab();
         writing.current = false;
+        setRefused(held ? 'No mailbox is connected to write from.' : 'That did not reach the server. Try again.');
+        return;
       }
+      saidNow.current.onCaptured?.();
+      sendDirectly({ mailbox, tab: write.tab });
       return;
     }
 
@@ -1017,7 +1016,9 @@ export function CaptureNote({
               queryClient,
               { workspaceId: targetWorkspace, itemId, mailbox: draft.mailbox, label: named, tab: draft.tab, madeForIt: !trimmed },
               (undo) => offerToUndo(undo),
-            );
+            ).finally(() => {
+              writing.current = false;
+            });
           }
           // Said only once the files are on the Item too: a window that closed on
           // the note alone would take the line naming a refused file with it.
@@ -1027,6 +1028,7 @@ export function CaptureNote({
         },
         refused: (why) => {
           draft?.tab?.close();
+          if (draft) writing.current = false;
           setFollowed((was) => was ?? (followsAtSubmit ? { workspaceId: targetWorkspace, email: followsAtSubmit } : null));
           setMessage(trimmed);
           setPriority((was) => was ?? priorityAtSubmit);
@@ -1542,7 +1544,7 @@ export function CaptureNote({
       </Choice>
 
       {/* Not shown with no mailbox to read; unavailable offline, since the list is read from the mailboxes. */}
-      {canFollow && (
+      {(canFollow || follows) && (
         <Choice label="Follow up">
           {follows ? (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-accent bg-accent-tint px-3 py-[3px] text-[13px] text-ink">
