@@ -248,7 +248,7 @@ describe('Triage', () => {
     });
 
     describe('Write… on an Item that follows an email (issue 2072): the wait the email had ends, and a draft deleted unsent puts it back', () => {
-      const FOLLOWED = { connectorId: 'gmail', externalAccountKey: 'anna@example.com', conversationId: 'thread-1', stoppedAt: null };
+      const FOLLOWED = { connectorId: 'gmail', externalAccountKey: 'anna@example.com', conversationId: 'thread-1', stoppedAt: null, lastAt: MADE };
 
       it('puts back the wait it ended, though the Item no longer waits when the draft is dropped', () => {
         const item = anItem(WAITING);

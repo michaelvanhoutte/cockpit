@@ -76,6 +76,8 @@ export interface ReplacedFollow {
   externalAccountKey: string;
   conversationId: string;
   stoppedAt: string | null;
+  /** The latest message it held when the draft paused it, so a later one is a message that came while it was paused. */
+  lastAt: string | null;
 }
 
 function replacedIn(held: unknown): ReplacedFollow | null {
@@ -86,6 +88,7 @@ function replacedIn(held: unknown): ReplacedFollow | null {
     externalAccountKey: one.externalAccountKey,
     conversationId: one.conversationId,
     stoppedAt: typeof one.stoppedAt === 'string' ? one.stoppedAt : null,
+    lastAt: typeof one.lastAt === 'string' ? one.lastAt : null,
   };
 }
 

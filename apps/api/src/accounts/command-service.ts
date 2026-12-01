@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
@@ -309,6 +309,24 @@ export function followedThroughItsMark(db: AccountDb, tenantId: string, itemId: 
       .where(and(eq(pulledLinks.tenantId, tenantId), eq(pulledLinks.itemId, itemId)))
       .get() !== undefined
   );
+}
+
+/** Whether the row a turn is for is a follow a replacing draft of the same Item has paused (and not one stopped at the source). */
+function pausedByAReplacingDraft(
+  db: AccountDb,
+  tenantId: string,
+  itemId: string,
+  row: { connectorId: string; conversationId: string },
+): boolean {
+  return db
+    .select({ statusBeforeDraft: itemConversations.statusBeforeDraft })
+    .from(itemConversations)
+    .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, itemId), isNotNull(itemConversations.statusBeforeDraft)))
+    .all()
+    .some((one) => {
+      const replaces = statusBeforeDraftIn(one.statusBeforeDraft)?.replaces;
+      return replaces?.conversationId === row.conversationId && replaces.connectorId === row.connectorId && replaces.stoppedAt === null;
+    });
 }
 
 /** What a replacing draft is refused with on such an Item. */
@@ -3997,10 +4015,36 @@ export function runCommand<N extends CommandName>(
           lastAt: itemConversations.lastAt,
           messageCount: itemConversations.messageCount,
           statusBeforeDraft: itemConversations.statusBeforeDraft,
+          stoppedAt: itemConversations.stoppedAt,
         })
         .from(itemConversations)
         .where(where)
         .get();
+      // A follow a replacing draft has paused (issue 2072) is read all the same, so no reply is missed, but what it says is
+      // kept on its row alone: the Item is not moved by an email it no longer follows. Restoring the follow applies it.
+      if (followed && followed.stoppedAt !== null && cmd.standing !== true && pausedByAReplacingDraft(db, tenantId, cmd.itemId, cmd)) {
+        if (cmd.at <= followed.lastAt) {
+          db.insert(commands).values(commandRow).run();
+          applied = false;
+          break;
+        }
+        db.transaction((tx) => {
+          tx.update(itemConversations)
+            .set({
+              lastBy: cmd.by,
+              lastFrom: cmd.from,
+              lastAt: cmd.at,
+              lastExcerpt: cmd.excerpt,
+              messageCount: followed.messageCount + 1,
+              ...(cmd.by === 'them' && cmd.from ? { withWhom: cmd.from } : {}),
+              ...(cmd.link ? { link: cmd.link } : {}),
+            })
+            .where(where)
+            .run();
+          tx.insert(commands).values(commandRow).run();
+        });
+        break;
+      }
       // A conversation a draft of Email… started holds nothing but the draft
       // until it is sent (issue 1708): its first message is newer than the
       // draft's own stamp whatever the two clocks say, and is its first.
@@ -4118,6 +4162,7 @@ export function runCommand<N extends CommandName>(
               externalAccountKey: itemConversations.externalAccountKey,
               conversationId: itemConversations.conversationId,
               stoppedAt: itemConversations.stoppedAt,
+              lastAt: itemConversations.lastAt,
             })
             .from(itemConversations)
             .where(
@@ -4244,18 +4289,24 @@ export function runCommand<N extends CommandName>(
         else tx.update(itemConversations).set({ draftId: null, draftLink: null, claudeDraftDigest: null, statusBeforeDraft: null }).where(where).run();
         // The email a replacing draft paused is followed again, as it was: one that had stopped before stays stopped.
         if (before.replaces) {
-          tx.update(itemConversations)
-            .set({ stoppedAt: before.replaces.stoppedAt })
-            .where(
-              and(
-                eq(itemConversations.tenantId, tenantId),
-                eq(itemConversations.itemId, cmd.itemId),
-                eq(itemConversations.connectorId, before.replaces.connectorId),
-                eq(itemConversations.externalAccountKey, before.replaces.externalAccountKey),
-                eq(itemConversations.conversationId, before.replaces.conversationId),
-              ),
-            )
-            .run();
+          const pausedRow = and(
+            eq(itemConversations.tenantId, tenantId),
+            eq(itemConversations.itemId, cmd.itemId),
+            eq(itemConversations.connectorId, before.replaces.connectorId),
+            eq(itemConversations.externalAccountKey, before.replaces.externalAccountKey),
+            eq(itemConversations.conversationId, before.replaces.conversationId),
+          );
+          const paused = tx
+            .select({ stoppedAt: itemConversations.stoppedAt, lastBy: itemConversations.lastBy, lastAt: itemConversations.lastAt })
+            .from(itemConversations)
+            .where(pausedRow)
+            .get();
+          tx.update(itemConversations).set({ stoppedAt: before.replaces.stoppedAt }).where(pausedRow).run();
+          // A message that came in while it was paused is applied now, as the turn it was: the status put back first, then who wrote last.
+          if (paused && before.replaces.stoppedAt === null && before.replaces.lastAt !== null && paused.lastAt > before.replaces.lastAt) {
+            const turned = turnApplied(db, tenantId, updated ?? existing, paused.lastBy, cmd.issuedAt, undefined);
+            if (turned) writeTurnStatus(tx, tenantId, turned, paused.lastBy, cmd.issuedAt);
+          }
         }
         tx.insert(commands).values(commandRow).run();
       });

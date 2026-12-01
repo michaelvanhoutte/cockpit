@@ -635,6 +635,51 @@ describe('Triage', () => {
       expect((await rows()).map((one) => [one.conversation_id, one.stopped_at])).toEqual([['draft-m-1', null]]);
     });
 
+    it('changes nothing for a reply on the paused email until the draft is decided, though the check reads it', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      const before = await theItem(itemId);
+
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      expect(await theItem(itemId)).toEqual(before);
+      const old = (await rows()).find((one) => one.conversation_id === 'draft-m-1')!;
+      expect(old.stopped_at).not.toBeNull();
+      expect(await inTheStore((sql) => sql.exec("SELECT last_by FROM item_conversations WHERE conversation_id = 'draft-m-1'").one().last_by)).toBe('them');
+    });
+
+    it('applies a reply that came while the email was paused, once the draft is deleted unsent', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      mailbox.deletes(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      const item = await theItem(itemId);
+      expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 'draft-m-1', lastBy: 'them' }));
+      // Their reply ends the wait; the status is as before the click.
+      expect(statusOf(item)).toBe('in progress');
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at])).toEqual([['draft-m-1', null]]);
+    });
+
+    it('discards a reply that came while the email was paused once the draft is sent', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      mailbox.sends(gmailDrafts[1]!.id);
+      await nextCheckRuns();
+
+      const item = await theItem(itemId);
+      expect(statusOf(item)).toBe('in progress, waiting');
+      expect(item.conversation).toEqual(expect.objectContaining({ conversationId: 'draft-m-2' }));
+      expect((await rows()).map((one) => one.conversation_id)).toEqual(['draft-m-2']);
+    });
+
     it('leaves a follow that had stopped at the source stopped where the replacing draft is deleted unsent', async () => {
       const { itemId, connection } = await followsAnEmail();
       const stoppedAt = '2026-10-08T09:00:00.000Z';

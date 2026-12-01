@@ -5724,7 +5724,7 @@ describe('Item editing', () => {
         });
       });
 
-      it('read-only, Split… stays under the description and Reply… by the conversation, with no chips to hold them', async () => {
+      it('read-only, Split… stays under the description and Write… and Reply… by the conversation, with no chips to hold them', async () => {
         aMailbox();
         held.conversations = [followed()];
         await atPhoneWidth(390, async () => {
@@ -5734,6 +5734,7 @@ describe('Item editing', () => {
           expect(await screen.findByRole('button', { name: 'Split…' })).toBeInTheDocument();
           const section = within(screen.getByRole('region', { name: 'Conversation' }));
           expect(await section.findByRole('button', { name: 'Reply…' })).toBeInTheDocument();
+          expect(section.getByRole('button', { name: 'Write…' })).toBeInTheDocument();
         });
       });
 

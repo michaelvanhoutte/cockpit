@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { conversationOf, itemLabel, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
 import { conversationSourceName } from '../conversationLine';
-import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftReplacing, useDraftStarting } from '../emailDraft';
+import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftReplacing, useDraftStarting, writeEntryFor } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { useUndo } from '../undo';
@@ -51,6 +51,17 @@ export function ItemFormConversation({
   const shown = draftingAt && (replacingNow || !held?.draftStarted) ? draftBeingStarted(itemId, draftingAt, replacingNow ? undefined : held) : held;
   /** *Write…* or *Reply…*, where a mailbox of the Workspace can make the draft. */
   const entry = withButton && item && !item.completedAt ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
+  /** *Write…* beside *Reply…* where the Item follows an email, warned first (issue 2072). */
+  const writeEntry = withButton && item && !item.completedAt ? writeEntryFor(item, held, mailboxes, lastMailboxIn(workspaceId)) : null;
+  const writeNewWith = (mailbox: Mailbox) => {
+    if (item && held) {
+      void emailFromItem(
+        queryClient,
+        { workspaceId, itemId, mailbox, label: itemLabel(item), replacing: { conversation: held, replyMailboxes: entry?.mailboxes ?? [] }, ...(phoneLinks ? { phoneLinks } : {}) },
+        offerToUndo,
+      );
+    }
+  };
   const emailWith = (mailbox: Mailbox) => {
     if (item) void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item), followed: held, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
@@ -66,7 +77,10 @@ export function ItemFormConversation({
         reply={
           entry &&
           held && (
-            <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} disabled={disabled} />
+            <>
+              {writeEntry && <EmailButton entry={writeEntry} onEmail={writeNewWith} sourceNames={sourceNames} disabled={disabled} />}
+              <EmailButton entry={entry} onEmail={emailWith} sourceNames={sourceNames} disabled={disabled} />
+            </>
           )
         }
       />
