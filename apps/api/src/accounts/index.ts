@@ -222,7 +222,7 @@ export interface Account {
   recentCapturedTimeZones(): Promise<string[]>;
   /** How many days after today ending a wait makes an Item due, from Settings › Follow-ups: 1 until chosen (issue 1952). */
   replyDays(): Promise<number>;
-  /** Whether the Item is on a live Panel already, so the proposal job leaves it alone (issue 1101). */
+  /** Whether the Item is on a live Panel already or inside an open Item, so the proposal job leaves it alone (issues 1101 and 2088). */
   itemIsFiled(itemId: string): Promise<boolean>;
   /** The due date a pulled connection gave the Item, or null where it gave none (issue 1409). */
   givenDueDateOf(itemId: string): Promise<string | null>;

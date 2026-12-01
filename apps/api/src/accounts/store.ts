@@ -169,6 +169,7 @@ import {
   getReplyDays,
   getEmailLocalPart,
   getWorkspace,
+  isInTheInbox,
   isItemFiled,
   storySources,
   splitSources,
@@ -810,9 +811,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => openItemsASentenceMayFit(db, accountName, sourceKind, workspaceId));
   }
 
-  /** Whether the Item is on a live Panel already ("File a note on Panels from Capture, skipping the Inbox", issue 1101). */
+  /** Whether the Item is on a live Panel already, or inside an open Item: no Inbox suggestion is asked for it ("File a note on Panels from Capture, skipping the Inbox", issue 1101; issue 2088). */
   itemIsFiled(accountName: string, itemId: string): Answer<boolean> {
-    return this.#answer(accountName, (db) => isItemFiled(db, accountName, itemId));
+    return this.#answer(accountName, (db) => isItemFiled(db, accountName, itemId) || !isInTheInbox(db, accountName, itemId));
   }
 
   /** The due date a pulled connection gave the Item, or null (issue 1409). */

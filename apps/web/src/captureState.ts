@@ -1,4 +1,4 @@
-import type { PanelOpening } from './captureOpener';
+import type { CaptureOpening } from './captureOpener';
 
 /**
  * What the header's tab and `C` put in the navigation's state to say which
@@ -11,7 +11,7 @@ import type { PanelOpening } from './captureOpener';
 export interface CaptureState {
   captureFrom?: string;
   /** The Panel a + on its header opened Capture for (issue 1105). */
-  captureOn?: PanelOpening;
+  captureOn?: CaptureOpening;
 }
 
 /**
@@ -19,7 +19,7 @@ export interface CaptureState {
  * state as an interface only an augmentation of `@tanstack/history` can add
  * to, and that package is not this one's to import.
  */
-export const captureStateFor = (workspaceId: string | undefined, on?: PanelOpening): never =>
+export const captureStateFor = (workspaceId: string | undefined, on?: CaptureOpening): never =>
   ({
     ...(workspaceId ? { captureFrom: workspaceId } : {}),
     ...(on ? { captureOn: on } : {}),

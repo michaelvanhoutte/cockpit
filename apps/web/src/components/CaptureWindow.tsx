@@ -1,7 +1,7 @@
 import { Suspense, useEffect } from 'react';
 import { CaptureNote } from '../captureForm';
 import { ManageWindow } from './ManageWindow';
-import type { PanelOpening } from '../captureOpener';
+import type { CaptureOpening } from '../captureOpener';
 
 /**
  * Capture over the screen you are on ("Capture over the screen you are on, and
@@ -28,7 +28,7 @@ export function CaptureWindow({
   /** The workspace you are in, or null for *Any workspace*. */
   startsIn: string | null;
   /** The Panel a + on its header opened this for, held by *File on* to start with (issue 1105). */
-  startsOn?: PanelOpening | null;
+  startsOn?: CaptureOpening | null;
 }) {
   /**
    * **Escape is this window's, whatever else is open behind it.** Radix hands

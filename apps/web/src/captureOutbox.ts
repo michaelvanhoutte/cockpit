@@ -103,6 +103,11 @@ export interface OutboxEntry {
   dueDate?: string;
   /** The Panels *File on* chose ("File a note on Panels from Capture, skipping the Inbox", issue 1101); absent on an entry written without any, which is every entry from before it and is sent to the Inbox as it was. */
   panelIds?: string[];
+  /** Where a row's *Add a child item…* or a heading's + said the note goes ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088); absent on an entry written without, which is every entry from before it. */
+  parentId?: string;
+  category?: string;
+  started?: boolean;
+  stageId?: string;
   /** The device's time zone when Capture was pressed ("Read a due date you say when you capture, on your own calendar", issue 1077); absent on an entry kept before it, which is sent without one. */
   timeZone?: string;
   files: WaitingFile[];
@@ -205,6 +210,17 @@ export function toSend(entries: readonly OutboxEntry[], owner: string | null): O
  */
 export function showsInTheInbox(entry: OutboxEntry): boolean {
   return entry.refused === null && entry.message !== '' && !entry.panelIds?.length && !isAddition(entry);
+}
+
+/**
+ * Whether the screen draws an entry as the Item it will be before it lands: what the Inbox draws, and a note
+ * that goes inside an Item or under a heading, which is drawn there ("Panels: a new Item can't be added
+ * straight inside another Item or under a category heading", issue 2088). A note filed on Panels with
+ * neither is not, as before.
+ */
+export function drawnBeforeItLands(entry: OutboxEntry): boolean {
+  if (entry.refused !== null || entry.message === '' || isAddition(entry)) return false;
+  return showsInTheInbox(entry) || Boolean(entry.parentId) || (Boolean(entry.category) && Boolean(entry.panelIds?.length));
 }
 
 /** Whether the Item's form draws an entry as the addition it will be: one nobody has refused. */
@@ -326,6 +342,10 @@ export function capturePayload(entry: OutboxEntry): CommandPayload<'capture_item
     ...(entry.priority ? { priority: entry.priority } : {}),
     ...(entry.dueDate ? { dueDate: entry.dueDate } : {}),
     ...(entry.panelIds && entry.panelIds.length > 0 ? { panelIds: entry.panelIds } : {}),
+    ...(entry.parentId ? { parentId: entry.parentId } : {}),
+    ...(entry.category ? { category: entry.category } : {}),
+    ...(entry.started ? { started: true } : {}),
+    ...(entry.stageId ? { stageId: entry.stageId } : {}),
     // Kept from when Capture was pressed, not read now (issue 1077).
     ...(entry.timeZone ? { timeZone: entry.timeZone } : {}),
   } as unknown as CommandPayload<'capture_item'>;

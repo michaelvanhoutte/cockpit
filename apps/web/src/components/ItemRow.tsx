@@ -152,6 +152,7 @@ export function ItemRow({
   onAddAsChildOf,
   onCombine,
   onSplit,
+  onAddChild,
   takeOutOf,
   onTakeOffTheWhiteboard,
   stages = NO_STAGES,
@@ -176,6 +177,8 @@ export function ItemRow({
   endings?: { choices: readonly StageGroup[]; named: string | null } | undefined;
   /** *Take off the whiteboard*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
+  /** *Add a child item…* ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088): Capture with this row as the parent, whether or not it holds children yet. */
+  onAddChild?: (() => void) | undefined;
   /** *Split…* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828): opens the Item as blocks to take apart. */
   onSplit?: ((from: HTMLElement | null) => void) | undefined;
   /** *Combine with…* ("Brainstorming: related loose notes can't be brought together", issue 1826): asks which Items to combine this one with. */
@@ -1091,6 +1094,18 @@ export function ItemRow({
             }}
           >
             Combine with…
+          </M.Item>
+        ),
+        onAddChild && (
+          <M.Item
+            key="add-child-item"
+            className={menuItemClass}
+            onSelect={() => {
+              opening.current = true;
+              onAddChild();
+            }}
+          >
+            Add a child item…
           </M.Item>
         ),
         onSplit && (
