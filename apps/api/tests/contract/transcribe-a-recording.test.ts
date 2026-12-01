@@ -13,7 +13,7 @@ import { TRANSCRIPTION_MODEL, base64Of } from '../../src/transcription/index.js'
  * phones record - WebM/Opus from Chrome on Android and MP4/AAC from Safari on
  * iOS - and writes down what was said in them, in English and in Dutch, saying
  * which language it heard, with its voice detection on and with a language named
- * or not ("Dictate in Capture with a language named", issue 2076). Every tier below answers with words the test wrote
+ * or not ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076). Every tier below answers with words the test wrote
  * itself.
  *
  * **The samples are synthetic speech, recorded by a browser.** Windows' English

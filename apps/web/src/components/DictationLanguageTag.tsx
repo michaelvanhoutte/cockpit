@@ -2,8 +2,7 @@ import { DICTATION_LANGUAGES, type DictationLanguage } from '@cockpit/shared';
 import { DICTATION_TAGS, type DictationLanguageChoice } from '../dictationLanguage';
 
 /**
- * The EN/NL tag beside the mic, in Write and in the Car view ("Dictate in Capture
- * with a language named", issue 2076): two buttons, neither lit at first.
+ * The EN/NL tag beside the mic, in Write and in the Car view ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076): two buttons, neither lit at first.
  * Tapping one lights it, tapping the lit one clears it, tapping the other
  * switches. Both are disabled while a recording runs, since its language is
  * the one it started under. There is no "Auto": neither lit is the automatic

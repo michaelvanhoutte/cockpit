@@ -33,7 +33,7 @@ export type Transcription = z.infer<typeof transcriptionSchema>;
 /**
  * The languages a person may name for a recording. Neither named is the
  * default, and then Whisper guesses from the speech alone; naming one has it
- * write in that language ("Dictate in Capture with a language named", issue
+ * write in that language ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue
  * 2076, on top of issue 1037).
  */
 export const DICTATION_LANGUAGES = ['en', 'nl'] as const;

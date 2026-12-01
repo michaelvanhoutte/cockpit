@@ -4,8 +4,7 @@ import { browserStore } from './lastVisited';
 
 /**
  * The language a person names for what they dictate: **none, English or Dutch**,
- * chosen on the EN/NL tag beside the mic in Write and in the Car view ("Dictate
- * in Capture with a language named", issue 2076).
+ * chosen on the EN/NL tag beside the mic in Write and in the Car view ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
  *
  * None is the start and the automatic state: Whisper then hears the language
  * from the speech alone. Named, every recording made on this device is

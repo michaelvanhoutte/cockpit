@@ -15,8 +15,7 @@ import { soundOf, type KeptRecording, type KeptRecordings } from './keptRecordin
  * there is no provisional text and no engine that ends on its own: a recording
  * stops when it is tapped off, or at the limit.
  *
- * **A language may be named, and is fixed when the recording stops** ("Dictate in
- * Capture with a language named", issue 2076): the EN/NL tag's choice at that
+ * **A language may be named, and is fixed when the recording stops** ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076): the EN/NL tag's choice at that
  * moment travels with the recording, wherever it waits and however late it is
  * sent. Named none, Whisper tells English from Dutch itself.
  *

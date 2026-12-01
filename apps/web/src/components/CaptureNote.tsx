@@ -1656,8 +1656,7 @@ function PriorityAndDue({
  * started, with the time recorded beside it; on stop it gives way to
  * *Transcribing…* until the words are in the note ("Dictate in Write with
  * Whisper", issue 1041). The EN/NL tag beside it names the language
- * Whisper writes in, or neither lit leaves Whisper to hear which ("Dictate in
- * Capture with a language named", issue 2076); it cannot change mid-recording.
+ * Whisper writes in, or neither lit leaves Whisper to hear which ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076); it cannot change mid-recording.
  */
 function Dictate({
   dictation,

@@ -31,7 +31,7 @@ export class TooManyTranscriptions extends CommandRefused {
  *
  * **`language` is the one the recording was made under**, named outside the body
  * since the body is the sound; none, and Whisper hears the language itself
- * ("Dictate in Capture with a language named", issue 2076).
+ * ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
  */
 export async function transcribeRecording(
   recording: Blob,

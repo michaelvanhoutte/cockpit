@@ -3,8 +3,7 @@ import { TRANSCRIPTION_MODEL, WhisperTranscriber, base64Of } from '../../../src/
 
 /**
  * Unit level: what Whisper is asked is the edge, so Workers AI is faked at the
- * binding and what its `run` was handed is the outcome ("Dictate in Capture with
- * a language named", issue 2076).
+ * binding and what its `run` was handed is the outcome ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
  */
 
 const AUDIO = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);

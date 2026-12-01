@@ -30,7 +30,7 @@ import { browserWakeLock, useScreenWakeLock, type WakeLockApi } from '../wakeLoc
  * Whisper", issue 1042, under issue 1037): the recording is the Capture form's
  * own (`recording.ts`), so the card shows a running time in place of live words,
  * *Transcribing…* follows the second tap, and the footer's EN/NL tag names the
- * language as Write's does ("Dictate in Capture with a language named", issue
+ * language as Write's does ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue
  * 2076), neither lit leaving Whisper to hear it. A recording that reaches the limit stops and is captured as if tapped.
  *
  * **The recording is captured, not only its words** ("Capture in the Car view

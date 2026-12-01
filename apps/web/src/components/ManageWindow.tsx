@@ -79,8 +79,7 @@ export function ManageWindow({
   tall?: boolean;
   /**
    * Ten rem wider than the 32rem a list window is, for Capture: its strip of flags,
-   * due date, Aa, mic and the EN/NL tag stays one row at a desk, with the time recorded beside the mic ("Dictate in
-   * Capture with a language named", issue 2076).
+   * due date, Aa, mic and the EN/NL tag stays one row at a desk, with the time recorded beside the mic ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
    */
   roomy?: boolean;
   children: React.ReactNode;

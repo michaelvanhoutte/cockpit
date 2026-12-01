@@ -33,7 +33,7 @@ export interface KeptRecording {
   bytes: ArrayBuffer;
   /**
    * The language it was recorded under, sent with it whenever it is sent
-   * ("Dictate in Capture with a language named", issue 2076). Absent means none
+   * ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076). Absent means none
    * named, which is also what one kept before that reads as; the record's
    * version is unchanged, so an older build leaves it alone and sends none.
    */

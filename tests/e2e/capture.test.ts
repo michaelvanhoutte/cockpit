@@ -293,7 +293,7 @@ test.describe('Capture', () => {
       // The EN/NL tag sits beside the mic on the strip's row (on a phone too,
       // where the strip keeps its flags, Aa, mic and tag on one row), neither
       // lit at first; Dutch is chosen, and the recording is sent as Dutch
-      // ("Dictate in Capture with a language named", issue 2076).
+      // ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
       const dutch = page.getByRole('button', { name: 'Dictation language: Dutch' });
       const english = page.getByRole('button', { name: 'Dictation language: English' });
       await expect(dutch).toHaveAttribute('aria-pressed', 'false');
