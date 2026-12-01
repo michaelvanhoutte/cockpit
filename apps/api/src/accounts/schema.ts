@@ -1334,6 +1334,17 @@ export const itemChildren = sqliteTable(
     collapsed: integer('collapsed', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
+    /**
+     * The Item this link came from by a Merge into the parent ("Merge: an Item
+     * merged into another…", issue 2090): a child of the merged Item put inside
+     * the Item merged into. Undo of that Merge takes out exactly the links
+     * carrying the merged Item's id, read by parent through
+     * `item_children_tenant_parent` and filtered here among one parent's
+     * children, so **no index**. Null on every other link, and on every link
+     * from before it, which no Merge made. No REFERENCES and no CHECK, for the
+     * reason `items.merged_into_id` has none.
+     */
+    mergedFromId: text('merged_from_id'),
   },
   (t) => [
     primaryKey({ columns: [t.parentId, t.childId] }),

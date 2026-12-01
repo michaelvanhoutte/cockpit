@@ -138,6 +138,12 @@ export interface RewriteMergeJob {
   itemId: string;
   ask: RefreshAsk;
   triggeredBy?: Trigger | undefined;
+  /**
+   * A rewrite the tickbox of *Merge into an Item* asked for ("Merge: an Item merged into another…", issue 2090): it is
+   * written whoever's the description is, only while it is still `replacing` and one of `mergedIds` is still merged
+   * into the Item. Absent on a job for an Item a Merge made, and on one queued before it.
+   */
+  asked?: { replacing: string | null; mergedIds: string[] } | undefined;
 }
 
 /**
@@ -334,6 +340,7 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     itemId: z.uuid(),
     ask: refreshAskSchema,
     triggeredBy: triggerSchema.optional(),
+    asked: z.object({ replacing: z.string().nullable(), mergedIds: z.array(z.uuid()).min(1) }).optional(),
   }),
   z.object({
     kind: z.literal('propose-for-claude'),
@@ -1738,12 +1745,12 @@ export async function endRewriteStory(job: RewriteStoryJob): Promise<void> {
  * Asks for a Merge's description to be written from what its originals said,
  * behind the answer ("Faithful text", issue 2042). Debounced per Item.
  */
-export async function enqueueMergeRewrite(env: Env, accountName: string, itemId: string): Promise<void> {
+export async function enqueueMergeRewrite(env: Env, accountName: string, itemId: string, asked?: RewriteMergeJob['asked']): Promise<void> {
   await askForRefresh(
     env,
     accountName,
     mergeRefresh(itemId),
-    (ask) => ({ kind: 'rewrite-merge', accountName, itemId, ask, triggeredBy: 'story-changed' }),
+    (ask) => ({ kind: 'rewrite-merge', accountName, itemId, ask, triggeredBy: 'story-changed', ...(asked ? { asked } : {}) }),
     `the rewrite of the description of the merged item ${itemId}`,
   );
 }
@@ -1778,8 +1785,12 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
 
   const sources = await account.storySources(job.itemId, STORY_CHILDREN_READ);
   if (!sources) return say(job.itemId, 'no merged text was written: the item is gone');
+  // Asked for by a Merge into it: yours or not, but only the description it was asked about, so an edit since stays.
+  if (job.asked && (sources.description ?? null) !== job.asked.replacing) {
+    return say(job.itemId, 'no merged text was written: the description was edited since the merge');
+  }
   // Yours already: the stitched text stays, and nothing is spent.
-  if (sources.textsSettled) return say(job.itemId, "no merged text was written: the description is the person's own");
+  if (!job.asked && sources.textsSettled) return say(job.itemId, "no merged text was written: the description is the person's own");
   if (sources.left.length === 0) return say(job.itemId, 'no merged text was written: the originals left no words');
   // More than the brief can carry: a rewrite would leave out what it cannot see, so the stitched text, which holds every word, stays.
   if (
@@ -1811,6 +1822,7 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
       workspaceId: sources.workspaceId,
       itemId: job.itemId,
       story: written.description,
+      ...(job.asked ? { asked: job.asked } : {}),
     });
     say(job.itemId, result.applied ? 'wrote the merged text' : "the merged text already said so, or the description is the person's own");
     // A description replaced is new words, so what they mean and what to do with the Item are read again, as after a clean-up.

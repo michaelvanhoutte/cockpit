@@ -1542,6 +1542,9 @@ export function listAdditionsInWorkspace(
       itemId: itemAdditions.itemId,
       message: itemAdditions.message,
       createdAt: itemAdditions.createdAt,
+      // Where a Merge brought them from, named on the *Details* tab ("Merge: an Item merged into another…", issue 2090).
+      fromItemId: itemAdditions.fromItemId,
+      fromTitle: sql<string | null>`(SELECT f.title FROM items f WHERE f.id = ${itemAdditions.fromItemId})`,
     })
     .from(itemAdditions)
     .innerJoin(items, eq(itemAdditions.itemId, items.id))
