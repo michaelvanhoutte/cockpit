@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, createEvent, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseFromSubmenu, submenuEntries } from '../support/submenu';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   ChildRow,
@@ -385,11 +386,23 @@ describe('Item editing', () => {
   });
 });
 
-/** Move to… lives in the row's own menu, so reaching the picker is two gestures. */
+/** Move to… lives in the row's Place ▸ submenu, which opens the same window as an Inbox row's File…. */
 async function openThePicker(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Item actions' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+  return openPickerFromTheOpenMenu(user);
+}
+
+/** Move to… chosen from the row menu that is already open. */
+async function openPickerFromTheOpenMenu(user: ReturnType<typeof userEvent.setup>) {
+  await chooseFromSubmenu(user, 'Place', 'Move to…');
   return screen.findByRole('dialog');
+}
+
+/** Move to… › Child of an Item from the row menu that is open, with the Item called `title` picked: the way a row is put inside another. */
+async function putInsideFromTheMenu(user: ReturnType<typeof userEvent.setup>, title: string) {
+  const dialog = await openPickerFromTheOpenMenu(user);
+  await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
+  await user.click(within(dialog).getByRole('button', { name: title }));
 }
 
 /** File… is an Inbox row's one way to file, and its Panels are one choice away (issue 2039). */
@@ -440,13 +453,14 @@ describe('Panels', () => {
       held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
     };
 
-    it('puts the open dashboard’s panels above the other dashboards’', async () => {
+    it('lists every other Panel by Dashboard, and then the Inbox, leaving out the Panel the row is on', async () => {
       onFalcon();
       const user = await showList({ openDashboardId: RESEARCH.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
 
-      expect(offered(dialog)).toEqual(['Inboxoff every panel', 'To read', 'Anna']);
+      expect(offered(dialog)).toEqual(['Anna', 'To read', 'Inbox']);
+      expect(within(dialog).queryByText('Suggested')).toBeNull();
     });
 
     it('offers the Inbox as somewhere to put it back', async () => {
@@ -457,19 +471,6 @@ describe('Panels', () => {
 
       expect(within(dialog).getByRole('button', { name: /^Inbox/ })).toBeVisible();
     });
-
-    it('offers the panels most recently filed into above the dashboards', async () => {
-      onFalcon();
-      localStorage.setItem('cockpit.recent-panels.ws-work', JSON.stringify(['p-reading', 'p-anna']));
-      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
-
-      const dialog = await openThePicker(user);
-
-      // After the Inbox, which this row is on a Panel to be put back in: the recent two, each saying which dashboard
-      // it is on, then every dashboard in turn.
-      expect(offered(dialog).slice(1, 3)).toEqual(['To readon Research', 'Annaon Today']);
-    });
-
     /**
      * A panel that gathers what it shows draws nothing filed onto it, so an
      * item filed onto one would leave the Inbox and be
@@ -483,13 +484,12 @@ describe('Panels', () => {
      */
     it.each([
       { situation: 'one that gathers what it shows', kind: 'filter' as const },
-    ])('offers no $situation, in the tree or among the recent ones', async ({ kind }) => {
+    ])('offers no $situation', async ({ kind }) => {
       held.panels = [
         ...held.panels,
         { ...aPanel('p-words', TODAY.id, 'What matters'), kind },
       ];
       onFalcon();
-      localStorage.setItem('cockpit.recent-panels.ws-work', JSON.stringify(['p-words', 'p-anna']));
       const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
@@ -497,14 +497,14 @@ describe('Panels', () => {
       expect(offered(dialog).join(' ')).not.toContain('What matters');
     });
 
-    it('still opens for a workspace whose only dashboard has no panels', async () => {
+    it('still opens for a workspace whose only dashboard has no panels, offering the Inbox', async () => {
       held.dashboards = [TODAY];
       held.panels = [];
       const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-gone' });
 
       const dialog = await openThePicker(user);
 
-      expect(within(dialog).getByText('No panels yet.')).toBeVisible();
+      expect(offered(dialog)).toEqual(['Inbox']);
     });
   });
 
@@ -665,9 +665,9 @@ describe('Panels', () => {
     it('draws what it does and the panel, resolved from the id the item carries', async () => {
       await showList({ items: [proposed] });
 
-      const hover = 'Task on Falcon (Today ▸ Falcon) - a Falcon question (Claude is sure)';
+      const hover = 'On Falcon (Today ▸ Falcon) - a Falcon question (Claude is sure)';
       const chip = screen.getByRole('button', { name: hover });
-      expect(chip).toHaveTextContent('Task on Falcon');
+      expect(chip).toHaveTextContent('On Falcon');
       expect(chip).toHaveAttribute('title', hover);
     });
 
@@ -675,13 +675,13 @@ describe('Panels', () => {
       held.dashboards = [RESEARCH];
       await showList({ items: [proposed] });
 
-      expect(screen.queryByRole('button', { name: /^Task on/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^On/ })).toBeNull();
     });
 
     it('draws nothing where the panel proposed no longer exists', async () => {
       await showList({ items: [{ ...BART, filingSuggestions: [taskOn('p-gone')] }] });
 
-      expect(screen.queryByRole('button', { name: /^Task on/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^On/ })).toBeNull();
     });
 
     it('sends the same move the picker would, naming the panel proposed, when taken at once', async () => {
@@ -701,7 +701,7 @@ describe('Panels', () => {
     it('offers no chip once the item is filed - the only place a proposal is drawn', async () => {
       await showList({ items: [proposed], panelId: 'p-falcon' });
 
-      expect(screen.queryByRole('button', { name: /^Task on/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^On/ })).toBeNull();
     });
 
     // "Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel" (issue 2040).
@@ -712,8 +712,8 @@ describe('Panels', () => {
     ])('$situation, and opens File… the same', async ({ sureness, said, colour }) => {
       const user = await showList({ items: [{ ...BART, filingSuggestions: [taskOn('p-falcon', sureness, 'a Falcon question')] }] });
 
-      const chip = screen.getByRole('button', { name: /^Task on Falcon/ });
-      expect(chip).toHaveAttribute('title', `Task on Falcon (Today ▸ Falcon) - a Falcon question (Claude is ${said})`);
+      const chip = screen.getByRole('button', { name: /^On Falcon/ });
+      expect(chip).toHaveAttribute('title', `On Falcon (Today ▸ Falcon) - a Falcon question (Claude is ${said})`);
       expect(chip.className).toContain(colour);
       await user.click(chip);
 
@@ -729,34 +729,39 @@ describe('Panels', () => {
       return (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent ?? '');
     };
 
-    it('offers File… on an Inbox row, in place of Move to…, Add as child of… and Combine with…', async () => {
+    it('offers File… on an Inbox row, in place of Move to…, with no Place ▸ and no way to Combine', async () => {
       const user = await showList({ openDashboardId: TODAY.id });
 
       const entries = await menuOf(user);
 
       expect(entries).toContain('File…');
       for (const gone of ['Move to…', 'Add as child of…', 'Combine with…']) expect(entries).not.toContain(gone);
+      expect(entries.some((entry) => /^(Place|Children)/.test(entry))).toBe(false);
     });
 
-    it('keeps Move to…, Add as child of… and Combine with… on a Panel row, with no File…', async () => {
+    it('groups a Panel row’s menu: Move to… in Place ▸, Split… in Children ▸, no File…, and no Add as child of…, Combine with… or Take out of', async () => {
       held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
       const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const entries = await menuOf(user);
 
       expect(entries).not.toContain('File…');
-      for (const kept of ['Move to…', 'Add as child of…', 'Combine with…']) expect(entries).toContain(kept);
+      expect(entries.filter((entry) => /^(Place|Children)/.test(entry))).toEqual(['Place▸', 'Children▸']);
+      expect(await submenuEntries(user, 'Place')).toEqual(['Move to…', 'Also show on…', 'Remove from this panel']);
+      await user.keyboard('{ArrowLeft}');
+      expect(await submenuEntries(user, 'Children')).toEqual(['Split…']);
+      for (const gone of ['Add as child of…', 'Combine with…']) expect(entries).not.toContain(gone);
     });
 
-    it('keeps Add as child of… and Combine with… on a whiteboard card’s menu, which is no Inbox row', async () => {
+    it('draws a whiteboard card’s menu as a row’s, with Take off the whiteboard in Place ▸ and no Combine with…', async () => {
       const user = await showList({ openDashboardId: TODAY.id, gathered: true });
 
       const entries = await menuOf(user);
 
       expect(entries).not.toContain('File…');
-      for (const kept of ['Add as child of…', 'Combine with…']) expect(entries).toContain(kept);
+      expect(entries).not.toContain('Combine with…');
+      expect(entries.some((entry) => /^Place/.test(entry))).toBe(false);
     });
-
     it('opens File… for the row, on its menu entry', async () => {
       const user = await showList({ openDashboardId: TODAY.id });
 
@@ -782,7 +787,7 @@ describe('Panels', () => {
       flagFalcon(flagged);
       await showList({ items: [proposed] });
 
-      expect(screen.queryAllByRole('button', { name: /^Task on Falcon/ })).toHaveLength(chips);
+      expect(screen.queryAllByRole('button', { name: /^On Falcon/ })).toHaveLength(chips);
     });
 
     it('files nothing when the row is alt-double-clicked', async () => {
@@ -1608,12 +1613,12 @@ describe('Panels', () => {
           panelId: 'p-falcon',
         });
         await user.click(screen.getByRole('button', { name: 'Item actions' }));
-        await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
+        await chooseFromSubmenu(user, 'Place', 'Also show on…');
         const picker = await screen.findByRole('dialog');
         await user.click(within(picker).getByRole('button', { name: 'Anna' }));
         expect(await screen.findByRole('alert')).toBeVisible();
         await user.click(screen.getByRole('button', { name: 'Item actions' }));
-        await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
+        await chooseFromSubmenu(user, 'Place', 'Also show on…');
         await screen.findByRole('dialog');
       }
 
@@ -1665,14 +1670,15 @@ describe('Panels', () => {
     it('offers both on a panel, and neither in the Inbox', async () => {
       const user = await aRowOnAPanel();
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      expect(await screen.findByRole('menuitem', { name: 'Also show on…' })).toBeVisible();
-      expect(screen.getByRole('menuitem', { name: 'Remove from this panel' })).toBeVisible();
+      expect(await submenuEntries(user, 'Place')).toEqual(expect.arrayContaining(['Also show on…', 'Remove from this panel']));
 
       cleanup();
       held.filings = [];
       const inbox = await showList({ openDashboardId: null, panelId: null });
       await inbox.click(screen.getByRole('button', { name: 'Item actions' }));
+      await screen.findAllByRole('menuitem');
 
+      expect(screen.queryByRole('menuitem', { name: /^Place/ })).toBeNull();
       expect(screen.queryByRole('menuitem', { name: 'Also show on…' })).toBeNull();
       expect(screen.queryByRole('menuitem', { name: 'Remove from this panel' })).toBeNull();
     });
@@ -1681,7 +1687,7 @@ describe('Panels', () => {
       const user = await aRowOnAPanel();
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
+      await chooseFromSubmenu(user, 'Place', 'Also show on…');
 
       const picker = await screen.findByRole('dialog');
       expect(picker).toHaveTextContent('Also show “Reply to Bart” on');
@@ -1703,7 +1709,7 @@ describe('Panels', () => {
       const user = await aRowOnAPanel();
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
+      await chooseFromSubmenu(user, 'Place', 'Also show on…');
       const picker = await screen.findByRole('dialog');
 
       expect(within(picker).queryByRole('button', { name: 'Falcon' })).toBeNull();
@@ -1714,7 +1720,7 @@ describe('Panels', () => {
       const user = await aRowOnAPanel();
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Remove from this panel' }));
+      await chooseFromSubmenu(user, 'Place', 'Remove from this panel');
 
       expect(held.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1732,13 +1738,13 @@ describe('Panels', () => {
       { panelId: 'p-anna', itemId: BART.id, position: 0 },
     ];
 
-    it('leaves out every Panel the Item is on, and offers the Inbox', async () => {
+    it('leaves out the Panel the row is on only, and offers the others and the Inbox', async () => {
       held.filings = ON_FALCON_AND_ANNA;
       const user = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const dialog = await openThePicker(user);
 
-      expect(offered(dialog)).toEqual(['Inboxoff every panel', 'To read']);
+      expect(offered(dialog)).toEqual(['Anna', 'To read', 'Inbox']);
     });
 
     it('names the Panel the row is on as the one it is moved from', async () => {
@@ -1988,16 +1994,16 @@ describe('Panels', () => {
         await dropOnto(STAGED.id, 1, { shiftKey: true });
         await user.click(await screen.findByRole('button', { name: 'Continue' }));
       } },
-      { how: 'the Move to… picker', go: async (user: Awaited<ReturnType<typeof showList>>) => {
+      { how: 'the Move to… window', panel: 'p-falcon', go: async (user: Awaited<ReturnType<typeof showList>>) => {
         const dialog = await openThePicker(user);
         await user.click(within(dialog).getByRole('button', { name: 'Tasks' }));
         await user.click(await screen.findByRole('button', { name: 'Continue' }));
       } },
-    ])('puts the Item at To do on moving it across lists with $how, and one Undo puts the stage back', async ({ go }) => {
+    ] as { how: string; panel?: string; go: (user: Awaited<ReturnType<typeof showList>>) => Promise<void> }[])('puts the Item at To do on moving it across lists with $how, and one Undo puts the stage back', async ({ go, panel }) => {
       onTwoLists();
       held.mutate = vi.fn();
       held.send = vi.fn((_args?: unknown) => Promise.resolve());
-      const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: 'p-tasks' });
+      const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: panel ?? 'p-tasks' });
 
       await go(user);
 
@@ -2014,7 +2020,7 @@ describe('Panels', () => {
       const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
+      await chooseFromSubmenu(user, 'Place', 'Also show on…');
       const picker = await screen.findByRole('dialog');
 
       expect(within(picker).queryByRole('button', { name: 'Tasks' })).toBeNull();
@@ -2100,14 +2106,14 @@ describe('Panels', () => {
       held.send = vi.fn((_args?: unknown) => Promise.resolve());
       const user = await showList({ items: [STAGED], openDashboardId: TODAY.id, panelId: 'p-falcon' });
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Remove from this panel' }));
+      await chooseFromSubmenu(user, 'Place', 'Remove from this panel');
       expect(await screen.findByText('Reply to Bart leaves Beslist on Falcon.')).toBeVisible();
 
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(held.mutate).not.toHaveBeenCalled();
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Remove from this panel' }));
+      await chooseFromSubmenu(user, 'Place', 'Remove from this panel');
       await user.click(await screen.findByRole('button', { name: 'Continue' }));
       expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_item_from_panel' }));
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
@@ -2124,7 +2130,7 @@ describe('Panels', () => {
       const user = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Remove from this panel' }));
+      await chooseFromSubmenu(user, 'Place', 'Remove from this panel');
 
       expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
       expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_item_from_panel' }));
@@ -2149,7 +2155,7 @@ describe('Panels', () => {
       });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: entry }));
+      await chooseFromSubmenu(user, 'Place', entry);
       if (entry === 'Also show on…') {
         await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anna' }));
       }
@@ -2168,7 +2174,7 @@ describe('Whiteboard', () => {
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
       expect(takenOff).not.toHaveBeenCalled();
-      await user.click(await screen.findByRole('menuitem', { name: 'Take off the whiteboard' }));
+      await chooseFromSubmenu(user, 'Place', 'Take off the whiteboard');
       expect(takenOff).toHaveBeenCalledTimes(1);
     });
 
@@ -2177,8 +2183,7 @@ describe('Whiteboard', () => {
       const user = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await screen.findByRole('menuitem', { name: 'Combine with…' });
-      expect(screen.queryByRole('menuitem', { name: 'Take off the whiteboard' })).toBeNull();
+      expect(await submenuEntries(user, 'Place')).not.toContain('Take off the whiteboard');
     });
   });
 });
@@ -3159,7 +3164,7 @@ describe('Selection', () => {
 
       await user.click(screen.getByRole('button', { name: 'Also show on…' }));
       const picker = await screen.findByRole('dialog');
-      expect(picker).toHaveTextContent('Also show 3 items on');
+      expect(picker).toHaveTextContent('Also show 3 Items on…');
       expect(within(picker).queryByRole('button', { name: 'Falcon' })).toBeNull();
       await user.click(within(picker).getByRole('button', { name: 'Anna' }));
 
@@ -3649,159 +3654,6 @@ describe('Panels', () => {
   });
 });
 
-describe('Panels', () => {
-  /**
-   * A panel made from the picker: the add-panel change and then the filing,
-   * sent in turn from the list. That the picker draws the + and the field is
-   * MoveToPicker.test.tsx's; what is asked here is what the list sends, and
-   * what the person reads afterwards.
-   */
-  // Made from Move to…, which a Panel's row keeps; File… on an Inbox row has no + (issue 2039).
-  describe('a panel made from the picker is filed into straight away, and named for what it is', () => {
-    const sentNames = () =>
-      (held.send.mock.calls as unknown as [{ name: string }][]).map(([args]) => args.name);
-    const madePanel = () =>
-      (
-        held.send.mock.calls as unknown as [
-          { name: string; payload: { panelId: string; dashboardId: string; name: string; kind: string } },
-        ][]
-      )
-        .map(([args]) => args)
-        .find((args) => args.name === 'add_panel')!.payload;
-
-    /** A send that makes the panel and files, as the server would. */
-    function sendThatMakesAndFiles() {
-      sendThatFiles();
-      const files = held.send;
-      held.send = vi.fn((args: unknown) =>
-        (args as { name: string }).name === 'add_panel' ? Promise.resolve() : files(args),
-      );
-    }
-
-    async function nameOneUnder(
-      user: ReturnType<typeof userEvent.setup>,
-      dialog: HTMLElement,
-      dashboard: string,
-      name: string,
-      button = 'Add & move',
-    ) {
-      await user.click(within(dialog).getByRole('button', { name: `Add a panel to ${dashboard}` }));
-      await user.type(within(dialog).getByRole('textbox', { name: /^Name of the new panel/ }), name);
-      await user.click(within(dialog).getByRole('button', { name: button }));
-    }
-
-    it('makes a panel of items on that dashboard, then moves the item into it, and the way back names it', async () => {
-      held.mutate = vi.fn();
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
-
-      const dialog = await openThePicker(user);
-      await nameOneUnder(user, dialog, 'Research', '  Waiting on  ');
-
-      await waitFor(() => expect(held.mutate).toHaveBeenCalled());
-      const made = madePanel();
-      expect(made).toEqual(
-        expect.objectContaining({ dashboardId: 'd-research', name: 'Waiting on', kind: 'items' }),
-      );
-      expect(held.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'move_item_to_panel',
-          payload: expect.objectContaining({ itemId: BART.id, panelId: made.panelId, order: [BART.id] }),
-        }),
-      );
-      // The snapshot this file serves does not hold the new panel - which is
-      // the moment the sentence is written, and what the POC got wrong.
-      expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” moved to Waiting on');
-    });
-
-    it('adds the item instead of moving it when the picker was opened by Also show on…', async () => {
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      held.mutate = vi.fn();
-      const user = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
-      const dialog = await screen.findByRole('dialog');
-
-      await nameOneUnder(user, dialog, 'Research', 'Waiting on', 'Add & show');
-
-      await waitFor(() =>
-        expect(held.mutate).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: 'add_item_to_panel',
-            payload: expect.objectContaining({ panelId: madePanel().panelId }),
-          }),
-        ),
-      );
-      expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” added to Waiting on');
-    });
-
-    it('files every picked row into it, and the way back names it', async () => {
-      held.items = THREE;
-      sendThatMakesAndFiles();
-      const user = await showList({ items: THREE, openDashboardId: TODAY.id });
-
-      await tick(user, BART);
-      await tick(user, CHASE);
-      await user.click(screen.getByRole('button', { name: 'Move to…' }));
-      await nameOneUnder(user, await screen.findByRole('dialog'), 'Today', 'Waiting on');
-
-      await waitFor(() => expect(filingsSent()).toHaveLength(2));
-      expect(filingsSent().map((filing) => filing.itemId)).toEqual([BART.id, CHASE.id]);
-      expect(filingsSent().every((filing) => filing.panelId === madePanel().panelId)).toBe(true);
-      expect(await screen.findByRole('status')).toHaveTextContent('2 items moved to Waiting on');
-    });
-
-    it('closes the picker at the click, and says in the undo bar why a name the server refuses made no panel', async () => {
-      held.send = vi.fn(() =>
-        Promise.reject(new CommandRefused(409, 'A panel with that name is already on this dashboard.')),
-      );
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
-
-      const dialog = await openThePicker(user);
-      await nameOneUnder(user, dialog, 'Today', 'Falcon');
-
-      expect(screen.queryByRole('dialog')).toBeNull();
-      await waitFor(() =>
-        expect(screen.getByRole('status')).toHaveTextContent(
-          'The panel “Falcon” was not added. A panel with that name is already on this dashboard.',
-        ),
-      );
-      // The filing was handed to the queue behind the panel, which sends it back with the panel.
-      expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'move_item_to_panel' }));
-    });
-
-    it('leaves the panel standing and says the filing’s refusal above the rows when the filing is refused', async () => {
-      held.refuses = new CommandRefused(409, 'The order sent is not the order of that panel any more');
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
-
-      const dialog = await openThePicker(user);
-      await nameOneUnder(user, dialog, 'Today', 'Waiting on');
-
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'The order sent is not the order of that panel any more',
-      );
-      expect(sentNames()).toEqual(['add_panel']);
-    });
-
-    it('offers no + on a dashboard filtered in this browser, though its panels are still offered', async () => {
-      localStorage.setItem(
-        `cockpit.dashboard-filter.${RESEARCH.id}`,
-        JSON.stringify({ statuses: [], priorities: ['high'], due: null, text: '', attachments: 'any' }),
-      );
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
-
-      const dialog = await openThePicker(user);
-
-      expect(within(dialog).getByRole('button', { name: 'Add a panel to Today' })).toBeVisible();
-      expect(within(dialog).queryByRole('button', { name: 'Add a panel to Research' })).toBeNull();
-      expect(within(dialog).getByRole('button', { name: 'To read' })).toBeVisible();
-    });
-  });
-});
-
 /**
  * Show and Also show on… on the undo bar after an Item is moved onto a Panel
  * ("Show and Also show on… in the undo bar after moving an Item", issue 849).
@@ -3878,7 +3730,7 @@ describe('Panels', () => {
           held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
           const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
           await user.click(screen.getByRole('button', { name: 'Item actions' }));
-          await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
+          await chooseFromSubmenu(user, 'Place', 'Also show on…');
           await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anna' }));
         },
       },
@@ -3908,7 +3760,12 @@ describe('Panels', () => {
       const dialog = await openFiling(user);
       await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
       // What the re-read after the move finds, and a move made meanwhile in
-      // another tab: the item is on Falcon, and now also on Anna.
+      // another tab: the item is on Falcon, and now also on Anna. The window reads the Workspace itself once open, so the
+      // read is told the same.
+      held.filings = [
+        { panelId: 'p-falcon', itemId: BART.id, position: 0 },
+        { panelId: 'p-anna', itemId: BART.id, position: 0 },
+      ];
       act(() => {
         theClient.setQueryData(['snapshot', 'ws-work'], (old: WorkspaceSnapshot) => ({
           ...old,
@@ -4289,7 +4146,7 @@ describe('Triage', () => {
 
       await user.click(screen.getByRole('button', { name: 'Also show on…' }));
       const picker = await screen.findByRole('dialog');
-      expect(picker).toHaveTextContent('Also show 3 items on');
+      expect(picker).toHaveTextContent('Also show 3 Items on…');
       await user.click(within(picker).getByRole('button', { name: 'Anna' }));
 
       expect(await screen.findByText('3 items added to Anna')).toBeVisible();
@@ -4315,7 +4172,7 @@ describe('Triage', () => {
     it('reads File, coloured by how sure it is, and opens File… for that row', async () => {
       const user = await showInbox([proposedFor('Fal1', 'p-falcon'), proposedFor('Fal2', 'p-falcon', 'closest')]);
 
-      const [first, second] = screen.getAllByRole('button', { name: /^Task on Falcon/ });
+      const [first, second] = screen.getAllByRole('button', { name: /^On Falcon/ });
       expect(first).toHaveTextContent(/^File$/);
       expect(second).toHaveTextContent(/^File$/);
       expect(first!.className).toContain('text-cat-green');
@@ -4330,7 +4187,7 @@ describe('Triage', () => {
     it('keeps the full chip on a row after the groups', async () => {
       await showInbox([proposedFor('Fal1', 'p-falcon'), proposedFor('Fal2', 'p-falcon'), proposedFor('Ann1', 'p-anna')]);
 
-      expect(screen.getByRole('button', { name: /^Task on Anna/ })).toHaveTextContent('Task on Anna');
+      expect(screen.getByRole('button', { name: /^On Anna/ })).toHaveTextContent('On Anna');
     });
   });
 
@@ -4355,9 +4212,9 @@ describe('Triage', () => {
 
     describe('the chip names it, coloured by how sure it is', () => {
       it.each([
-        { situation: 'a sub-task', list: [subTaskOf(COMPANY.id, 'sure')], words: 'Sub-task of Company X proposal', colour: 'text-cat-green' },
-        { situation: 'extra info', list: [extraInfoFor(COMPANY.id, 'likely')], words: 'Extra info for Company X proposal', colour: 'text-cat-amber' },
-        { situation: 'a Panel', list: [taskOn('p-falcon', 'maybe')], words: 'Task on Falcon', colour: 'text-cat-grey' },
+        { situation: 'a sub-task', list: [subTaskOf(COMPANY.id, 'sure')], words: 'Child of Company X proposal', colour: 'text-cat-green' },
+        { situation: 'extra info', list: [extraInfoFor(COMPANY.id, 'likely')], words: 'Merge into Company X proposal', colour: 'text-cat-amber' },
+        { situation: 'a Panel', list: [taskOn('p-falcon', 'maybe')], words: 'On Falcon', colour: 'text-cat-grey' },
       ])('$situation', async ({ list, words, colour }) => {
         await showNotes([note('Aaa', ...list)]);
 
@@ -4370,14 +4227,14 @@ describe('Triage', () => {
         const finished = { ...COMPANY, completedAt: '2026-09-01T10:00:00.000Z' };
         await showNotes([note('Aaa', subTaskOf(COMPANY.id, 'sure'), taskOn('p-falcon', 'likely'))], [finished, OTHER]);
 
-        expect(screen.queryByRole('button', { name: /^Sub-task of/ })).toBeNull();
-        expect(screen.getByRole('button', { name: /^Task on Falcon/ })).toBeVisible();
+        expect(screen.queryByRole('button', { name: /^Child of/ })).toBeNull();
+        expect(screen.getByRole('button', { name: /^On Falcon/ })).toBeVisible();
       });
 
       it('draws no chip for an empty list', async () => {
         await showNotes([note('Aaa')]);
 
-        expect(screen.queryByRole('button', { name: /^(Task on|Sub-task of|Extra info for)/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /^(On|Child of|Merge into)/ })).toBeNull();
       });
     });
 
@@ -4385,7 +4242,7 @@ describe('Triage', () => {
       it('puts two rows whose top is the same Item as extra info in one group, the header naming the Item and the count', async () => {
         await showNotes([note('Aaa', extraInfoFor(COMPANY.id)), note('Bbb', extraInfoFor(COMPANY.id))]);
 
-        expect(headers()).toEqual(['Extra info for Company X proposal · 2']);
+        expect(headers()).toEqual(['Merge into Company X proposal · 2']);
       });
 
       it('leaves one row alone with its target under no group at all', async () => {
@@ -4404,7 +4261,7 @@ describe('Triage', () => {
           note('Eee', taskOn('p-falcon')),
         ]);
 
-        expect(headers()).toEqual(['Sub-task of Company X proposal · 2', 'Extra info for Company X proposal · 2']);
+        expect(headers()).toEqual(['Child of Company X proposal · 2', 'Merge into Company X proposal · 2']);
         expect(otherHeading()).toHaveTextContent('Other · 1');
       });
 
@@ -4416,7 +4273,7 @@ describe('Triage', () => {
           note('Ddd', taskOn('p-falcon')),
         ]);
 
-        expect(headers()).toEqual(['→ Today ▸ Falcon · 2', 'Extra info for Company X proposal · 2']);
+        expect(headers()).toEqual(['→ Today ▸ Falcon · 2', 'Merge into Company X proposal · 2']);
       });
     });
 
@@ -4444,7 +4301,7 @@ describe('Triage', () => {
         expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon' }) }));
       });
 
-      it('files File all on an Extra info group of three as one merge into the Item, titled as it, with one Undo', async () => {
+      it('files File all on a Merge into group of three as one merge into the Item, titled as it, with one Undo', async () => {
         const notes = [note('Aaa', extraInfoFor(COMPANY.id)), note('Bbb', extraInfoFor(COMPANY.id, 'likely')), note('Ccc', extraInfoFor(COMPANY.id, 'maybe'))];
         const user = await showNotes(notes);
 
@@ -4463,7 +4320,7 @@ describe('Triage', () => {
         expect(sent('unmerge_items')[0]!.payload).toMatchObject({ originalIds: [COMPANY.id, ...notes.map((one) => one.id)] });
       });
 
-      it('files File all on a Sub-task group as all put inside, with one Undo', async () => {
+      it('files File all on a Child of group as all put inside, with one Undo', async () => {
         const notes = [note('Aaa', subTaskOf(COMPANY.id)), note('Bbb', subTaskOf(COMPANY.id)), note('Ccc', subTaskOf(COMPANY.id))];
         const user = await showNotes(notes);
 
@@ -5122,16 +4979,18 @@ describe('Panels', () => {
       }
     });
 
-    it('acts on the child from a child row’s menu', async () => {
+    it('takes the child out of its parent when Out of the parent is chosen in its Move to…', async () => {
       const user = await onAPanel();
       await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
 
       const storm = within(childRows()!).getByText('Storm scene').closest('li')!;
       await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Take out of Chapter 3' }));
+      const dialog = await openPickerFromTheOpenMenu(user);
+      expect(within(dialog).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Out of Chapter 3');
+      await user.click(within(dialog).getAllByRole('button')[0]!);
 
       expect(held.send).toHaveBeenCalledWith(
-        // On a Panel it is filed right under the parent and out of it, in one change ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877).
+        // On a Panel it is filed right under the parent and out of it, in one change ("Panels and parents: taking a child out of a parent would leave a moved child nowhere", issue 1877).
         expect.objectContaining({
           name: 'move_item_to_panel',
           payload: expect.objectContaining({ itemId: STORM.id, panelId: 'p-falcon', fromParentIds: [CHAPTER.id] }),
@@ -5160,7 +5019,7 @@ describe('Panels', () => {
       await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
       const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
       await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+      await chooseFromSubmenu(user, 'Place', 'Move to…');
       await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Inbox/ }));
       await waitFor(() => expect(held.mutate).toHaveBeenCalled());
       // Anything sent behind the move's answer has been sent by now.
@@ -5204,26 +5063,22 @@ describe('Panels', () => {
       expect(held.send).not.toHaveBeenCalled();
     });
 
-    it('combines child rows under a new parent naming no Panel when the first is filed on none', async () => {
+    it('puts a child inside another Item from its Move to…, out of the parent it was drawn under', async () => {
       const user = await onAPanel();
       // Found rather than got: the unfolder is a lazy chunk, so a sync query races its load (issue 1851).
       await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
 
       const storm = (await within(await waitFor(() => childRows()!)).findByText('Storm scene')).closest('li')!;
       await user.click(within(storm).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
-      const dialog = await screen.findByRole('dialog');
-      await user.click(within(within(dialog).getByRole('list', { name: 'Items to combine with' })).getByRole('button', { name: 'Ferry scene' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+      await putInsideFromTheMenu(user, 'Ferry scene');
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'combine_under_new_parent',
-          payload: expect.objectContaining({ childIds: [STORM.id, FERRY.id], panelId: null, dashboardId: null }),
+          name: 'put_inside',
+          payload: expect.objectContaining({ parentId: FERRY.id, childIds: [STORM.id], leaves: [{ itemId: STORM.id, parentId: CHAPTER.id }] }),
         }),
       );
     });
-
     it('carries a child row picked in the Inbox in the Inbox’s bar', async () => {
       held.filings = [];
       const user = await showList({ items: [CHAPTER, BART] });
@@ -5286,14 +5141,11 @@ describe('Panels', () => {
       held.stageLists = [];
     });
 
-    it('Add as child of… asks, names the stage, sends nothing on Cancel and the change on Continue', async () => {
+    it('Move to… › Child of an Item asks, names the stage, sends nothing on Cancel and the change on Continue', async () => {
       const user = await showList({ items: [OFFSITE, CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
       const row = screen.getByText('Offsite').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
-      const dialog = await screen.findByRole('dialog');
-      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+      await putInsideFromTheMenu(user, 'Chapter 3');
 
       expect(await screen.findByText('Putting Offsite inside Chapter 3 clears its stage Beslist.')).toBeVisible();
       expect(held.send).not.toHaveBeenCalled();
@@ -5305,10 +5157,7 @@ describe('Panels', () => {
       const user = await showList({ items: [OFFSITE, CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
       const row = screen.getByText('Offsite').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
-      const dialog = await screen.findByRole('dialog');
-      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+      await putInsideFromTheMenu(user, 'Chapter 3');
       await user.click(await screen.findByRole('button', { name: 'Continue' }));
       expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'put_inside' }));
       held.send.mockClear();
@@ -5327,11 +5176,10 @@ describe('Panels', () => {
       const user = await showList({ items: [OFFSITE, PLAN, CHAPTER] });
       await tick(user, OFFSITE);
       await tick(user, PLAN);
-      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      await user.click(screen.getByRole('button', { name: 'Move to…' }));
       const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
       await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
       expect(await screen.findByText('Putting Offsite and Plan inside Chapter 3 clears their stages (Beslist).')).toBeVisible();
       expect(held.send).not.toHaveBeenCalled();
@@ -5344,17 +5192,14 @@ describe('Panels', () => {
       held.items = [BART, CHAPTER];
       const row = screen.getByText('Reply to Bart').closest('li')!;
       await user.click(within(row).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
-      const dialog = await screen.findByRole('dialog');
-      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+      await putInsideFromTheMenu(user, 'Chapter 3');
 
       expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
       expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'put_inside' }));
     });
   });
 
-  describe('Add as child of… puts the chosen Items inside the Item picked, with Undo', () => {
+  describe('Move to… › Child of an Item puts the chosen Items inside the Item picked, with Undo', () => {
     const CHAPTER = anItem('11111111-1111-7111-8111-000000000030', 'Chapter 3');
 
     it('offers the other open Items and sends what was picked', async () => {
@@ -5364,11 +5209,10 @@ describe('Panels', () => {
 
       const bart = screen.getByText('Reply to Bart').closest('li')!;
       await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
-      const dialog = await screen.findByRole('dialog');
+      const dialog = await openPickerFromTheOpenMenu(user);
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
       expect(within(dialog).queryByRole('button', { name: 'Reply to Bart' })).not.toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id], order: [BART.id], leaves: [{ itemId: BART.id, panelId: 'p-falcon' }] }) }),
@@ -5376,17 +5220,16 @@ describe('Panels', () => {
       expect(await screen.findByRole('status')).toHaveTextContent('“Reply to Bart” added to Chapter 3');
     });
 
-    it('puts every picked row inside it from the selection’s Edit menu', async () => {
+    it('puts every picked row inside it from the selection’s Move to…, and ends the selection', async () => {
       held.items = [BART, LISA, CHAPTER];
       const user = await showList({ items: [BART, LISA, CHAPTER] });
       await tick(user, BART);
       await tick(user, LISA);
 
-      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
+      await user.click(screen.getByRole('button', { name: 'Move to…' }));
       const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
       await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id, LISA.id], order: [BART.id, LISA.id] }) }),
@@ -5405,10 +5248,7 @@ describe('Panels', () => {
 
       const bart = screen.getByText('Reply to Bart').closest('li')!;
       await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
-      const dialog = await screen.findByRole('dialog');
-      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+      await putInsideFromTheMenu(user, 'Chapter 3');
 
       expect(held.send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -5443,290 +5283,10 @@ describe('Panels', () => {
 
       const bart = screen.getByText('Reply to Bart').closest('li')!;
       await user.click(within(bart).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Add as child of…' }));
-      const dialog = await screen.findByRole('dialog');
+      const dialog = await openPickerFromTheOpenMenu(user);
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
 
       expect(within(dialog).getByRole('button', { name: 'Chapter 3' })).toBeInTheDocument();
-      expect(within(dialog).queryByRole('button', { name: 'Somewhere' })).not.toBeInTheDocument();
-    });
-  });
-});
-
-describe('Triage', () => {
-  /**
-   * "Brainstorming: related loose notes can't be brought together" (issue
-   * 1826): the dialog and the change it sends. What a Merge and its Undo do to
-   * the rows is proved against a real store
-   * (apps/api/tests/integration/http/combine.test.ts); picking several rows
-   * with the pointer only exists in a browser (tests/e2e/combine.test.ts).
-   */
-  describe('Combine offers the three actions, greys Merge with its reason, and sends one change', () => {
-    const CHAPTER = anItem('11111111-1111-7111-8111-000000000040', 'Chapter 3');
-    const FROM_MAIL: Item = { ...anItem('11111111-1111-7111-8111-000000000041', 'Mail from Anna'), source: 'gmail' };
-
-    /** The Dashboard open is the one in the address bar: the Inbox's own list names none. */
-    beforeEach(() => window.history.pushState({}, '', `/w/ws-work/d/${TODAY.id}`));
-    afterEach(() => window.history.pushState({}, '', '/'));
-
-    /** Two rows picked, Combine… chosen from the Edit menu, and the dialog it opens. */
-    /** `span` picks the first and shift-clicks the last, for a run of picks too long to click one by one. */
-    async function combining(items: Item[], picks: Item[] = items.slice(0, 2), span = false) {
-      held.items = items;
-      const user = await showList({ items, openDashboardId: TODAY.id });
-      if (span) {
-        await tick(user, picks[0]!);
-        await tick(user, picks.at(-1)!, true);
-      } else for (const item of picks) await tick(user, item);
-      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Combine…' }));
-      return { user, dialog: await screen.findByRole('dialog') };
-    }
-
-    it('names the Items and the three actions as cards that fill a phone’s width', async () => {
-      const { dialog } = await combining([BART, LISA]);
-
-      expect(within(dialog).getByText('Combine 2 Items')).toBeInTheDocument();
-      expect(within(dialog).getAllByRole('radio').map((card) => card.closest('label')!.textContent)).toEqual([
-        'Merge into one new ItemThe originals are replaced by one new Item.',
-        'Combine under a new parentThey move out of where they are. A new Item holds them.',
-        'Combine under an existing parentThey move out of where they are. An Item you pick holds them.',
-      ]);
-      expect(within(dialog).getByRole('radio', { name: /Combine under a new parent/ })).toBeChecked();
-      expect(dialog.className).toContain('w-[min(34rem,calc(100vw-2rem))]');
-      expect(within(dialog).getByLabelText('Anything to add?')).toBeInTheDocument();
-    });
-
-    it("merges them into one new Item titled as the first, stitched from your words and the others' words, and offers Undo", async () => {
-      const { user, dialog } = await combining([BART, LISA]);
-
-      await user.click(within(dialog).getByRole('radio', { name: /Merge into one new Item/ }));
-      await user.type(within(dialog).getByLabelText('Anything to add?'), 'the crossing');
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      const sent = held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
-      expect(sent).toEqual([
-        expect.objectContaining({
-          name: 'merge_items',
-          payload: expect.objectContaining({
-            originalIds: [BART.id, LISA.id],
-            title: 'Reply to Bart',
-            description: 'the crossing\n\nReply to Lisa',
-          }),
-        }),
-      ]);
-      const status = await screen.findByRole('status');
-      expect(status).toHaveTextContent('Merged 2 Items into “Reply to Bart”');
-      await user.click(within(status).getByRole('button', { name: 'Undo' }));
-      expect(held.send).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          name: 'unmerge_items',
-          payload: expect.objectContaining({ itemId: (sent[0]!.payload as { itemId: string }).itemId, originalIds: [BART.id, LISA.id] }),
-        }),
-      );
-    });
-
-    it('combines them under a new parent that stays in the Inbox when they came from the Inbox, making no Panel', async () => {
-      const { user, dialog } = await combining([BART, LISA]);
-
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'combine_under_new_parent',
-          payload: expect.objectContaining({ childIds: [BART.id, LISA.id], panelId: null, dashboardId: null, title: 'Reply to Bart' }),
-        }),
-      );
-    });
-
-    it('gives a new parent only what you add as its description, and says so', async () => {
-      const { user, dialog } = await combining([BART, LISA]);
-
-      expect(within(dialog).getByText(/The new Item takes the first Item's title, and what you add is its description/)).toBeInTheDocument();
-      await user.type(within(dialog).getByLabelText('Anything to add?'), 'Due Friday');
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ description: 'Due Friday' }) }),
-      );
-    });
-
-    it('gives a new parent no description when nothing is added', async () => {
-      const { user, dialog } = await combining([BART, LISA]);
-
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ description: null }) }),
-      );
-    });
-
-    it('sends the opened whiteboard Panel with the new parent, so its card is drawn where the first card is', async () => {
-      held.dashboards = [TODAY];
-      held.panels = [aPanel('p-falcon', TODAY.id, 'Falcon')];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      window.history.pushState({}, '', `/w/ws-work/d/${TODAY.id}/whiteboard/p-plan`);
-      const { user, dialog } = await combining([BART, LISA]);
-
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'combine_under_new_parent',
-          payload: expect.objectContaining({ onBoard: { panelId: 'p-plan', cardId: expect.any(String) } }),
-        }),
-      );
-    });
-
-    it('sends no whiteboard from a Dashboard with none opened', async () => {
-      held.dashboards = [TODAY];
-      const { user, dialog } = await combining([BART, LISA]);
-
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      const sent = held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
-      expect(sent.find((one) => one.name === 'combine_under_new_parent')?.payload).not.toHaveProperty('onBoard');
-    });
-
-    it('combines them under a new parent filed on the Panel the first one is filed on', async () => {
-      held.dashboards = [TODAY];
-      held.panels = [aPanel('p-falcon', TODAY.id, 'Falcon')];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      const { user, dialog } = await combining([BART, LISA]);
-
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'combine_under_new_parent',
-          payload: expect.objectContaining({ childIds: [BART.id, LISA.id], panelId: 'p-falcon', dashboardId: null }),
-        }),
-      );
-    });
-
-    it('puts them under the existing parent picked, and only once one is', async () => {
-      const { user, dialog } = await combining([BART, LISA, CHAPTER]);
-
-      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
-      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
-      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [BART.id, LISA.id], order: [BART.id, LISA.id] }) }),
-      );
-    });
-
-    it('greys Merge, naming the Item and its source, when one comes from a source', async () => {
-      const { user, dialog } = await combining([BART, FROM_MAIL]);
-
-      expect(within(dialog).getByRole('radio', { name: /Merge into one new Item/ })).toBeDisabled();
-      expect(within(dialog).getByText(/Can't merge: Mail from Anna finishes from/)).toBeInTheDocument();
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'combine_under_new_parent' }));
-    });
-
-    it('has every Workspace re-read when the Items combined were in no Workspace yet', async () => {
-      const waiting = [BART, LISA].map((item) => ({ ...item, workspaceDecided: false }));
-      const { user, dialog } = await combining(waiting);
-      const reread = vi.spyOn(theClient, 'invalidateQueries');
-
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      await waitFor(() => expect(reread).toHaveBeenCalledWith({ queryKey: ['snapshot'] }));
-    });
-
-    it('forgets the parent picked when another action is chosen, so Combine never sends under one unseen', async () => {
-      const { user, dialog } = await combining([BART, LISA, CHAPTER]);
-
-      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
-      await user.click(within(dialog).getByRole('button', { name: 'Chapter 3' }));
-      await user.click(within(dialog).getByRole('radio', { name: /Merge into one new Item/ }));
-      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
-
-      expect(within(dialog).getByRole('button', { name: 'Chapter 3' })).toHaveAttribute('aria-pressed', 'false');
-      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
-    });
-
-    it('forgets the parent picked when another Item is added to a Combine asked from a row', async () => {
-      held.items = [BART, LISA, MAGGIE, CHAPTER];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: MAGGIE.id, position: 2 }, { panelId: 'p-falcon', itemId: CHAPTER.id, position: 3 }];
-      const user = await showList({ items: [BART, LISA, MAGGIE, CHAPTER], panelId: 'p-falcon' });
-      const row = screen.getByText('Reply to Lisa').closest('li')!;
-      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
-      const dialog = await screen.findByRole('dialog');
-      await user.click(within(dialog).getByRole('button', { name: 'Reply to Bart' }));
-      await user.click(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ }));
-      await user.click(within(within(dialog).getByRole('list', { name: 'Items to add them to' })).getByRole('button', { name: 'Chapter 3' }));
-      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeEnabled();
-
-      await user.click(within(within(dialog).getByRole('list', { name: 'Items to combine with' })).getByRole('button', { name: 'Reply to Maggie' }));
-
-      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
-    });
-
-    it('falls back to a new parent when Merge is greyed under a choice of it, as a source Item is added', async () => {
-      held.items = [BART, LISA, FROM_MAIL];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: FROM_MAIL.id, position: 2 }];
-      const user = await showList({ items: [BART, LISA, FROM_MAIL], panelId: 'p-falcon' });
-      const row = screen.getByText('Reply to Lisa').closest('li')!;
-      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
-      const dialog = await screen.findByRole('dialog');
-      await user.click(within(dialog).getByRole('button', { name: 'Reply to Bart' }));
-      await user.click(within(dialog).getByRole('radio', { name: /Merge into one new Item/ }));
-
-      await user.click(within(dialog).getByRole('button', { name: 'Mail from Anna' }));
-
-      expect(within(dialog).getByRole('radio', { name: /Merge into one new Item/ })).toBeDisabled();
-      expect(within(dialog).getByRole('radio', { name: /Combine under a new parent/ })).toBeChecked();
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-      expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'combine_under_new_parent' }));
-      expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'merge_items' }));
-    });
-
-    it('offers neither Merge nor a new parent for more than 50 Items, which one command cannot hold', async () => {
-      const many = Array.from({ length: 51 }, (_, at) => anItem(`11111111-1111-7111-8111-0000000001${String(at).padStart(2, '0')}`, `Note ${at}`));
-      const { dialog } = await combining([...many, CHAPTER], many, true);
-
-      expect(within(dialog).getByRole('radio', { name: /Merge into one new Item/ })).toBeDisabled();
-      expect(within(dialog).getByRole('radio', { name: /Combine under a new parent/ })).toBeDisabled();
-      expect(within(dialog).getByRole('radio', { name: /Combine under an existing parent/ })).toBeChecked();
-    });
-
-    it('asks which Items to combine a row with, from its menu, and sends them with it', async () => {
-      held.items = [BART, LISA, MAGGIE];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: MAGGIE.id, position: 2 }];
-      const user = await showList({ items: [BART, LISA, MAGGIE], panelId: 'p-falcon' });
-
-      const row = screen.getByText('Reply to Lisa').closest('li')!;
-      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
-      const dialog = await screen.findByRole('dialog');
-      expect(within(dialog).getByText('Combine “Reply to Lisa” with…')).toBeInTheDocument();
-      // Nothing to combine yet: the row alone is not two.
-      expect(within(dialog).getByRole('button', { name: 'Combine' })).toBeDisabled();
-      await user.click(within(dialog).getByRole('button', { name: 'Reply to Bart' }));
-      expect(within(dialog).getByText('Combine 2 Items')).toBeInTheDocument();
-      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
-
-      expect(held.send).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ childIds: [LISA.id, BART.id] }) }),
-      );
-    });
-
-    it('offers no Item waiting in every Inbox to combine a row with', async () => {
-      const waiting = { ...anItem('11111111-1111-7111-8111-000000000042', 'Somewhere'), workspaceDecided: false };
-      held.items = [BART, LISA, waiting];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }, { panelId: 'p-falcon', itemId: LISA.id, position: 1 }, { panelId: 'p-falcon', itemId: waiting.id, position: 2 }];
-      const user = await showList({ items: [BART, LISA, waiting], panelId: 'p-falcon' });
-
-      const row = screen.getByText('Reply to Lisa').closest('li')!;
-      await user.click(within(row).getByRole('button', { name: 'Item actions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Combine with…' }));
-      const dialog = await screen.findByRole('dialog');
-
-      expect(within(dialog).getByRole('button', { name: 'Reply to Bart' })).toBeInTheDocument();
       expect(within(dialog).queryByRole('button', { name: 'Somewhere' })).not.toBeInTheDocument();
     });
   });
@@ -6552,6 +6112,23 @@ describe('Panels', () => {
       ]);
       expect(document.querySelector('[data-category-heading=""]')).toHaveClass('border-shade/15');
       expect(document.querySelector('[data-category-heading="wiskunde"]')).toHaveClass('border-accent-deep/55');
+    });
+
+    it('opens Also show on… and Move to… for a row under a heading, as for any row, leaving out the Panel the row is on', async () => {
+      held.filings = [NATUUR, WISKUNDE].map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+      const user = await showList({ items: [NATUUR, WISKUNDE], panelId: 'p-falcon', openDashboardId: TODAY.id, sorted: true, categoryHeaded: true });
+
+      await user.click(within(document.querySelector<HTMLElement>(`[data-item-id="${NATUUR.id}"]`)!).getByRole('button', { name: 'Item actions' }));
+      await chooseFromSubmenu(user, 'Place', 'Also show on…');
+      const also = await screen.findByRole('dialog');
+
+      expect(also).toHaveTextContent('Also show “Hagel” on…');
+      expect(offered(also)).toEqual(['Anna', 'To read']);
+      await user.click(within(also).getByRole('button', { name: 'Cancel' }));
+
+      await user.click(within(document.querySelector<HTMLElement>(`[data-item-id="${NATUUR.id}"]`)!).getByRole('button', { name: 'Item actions' }));
+      const moving = await openPickerFromTheOpenMenu(user);
+      expect(moving).toHaveTextContent('Move “Hagel”');
     });
 
     it('says nothing of a row’s own category under its heading', async () => {

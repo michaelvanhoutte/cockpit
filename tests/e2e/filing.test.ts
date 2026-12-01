@@ -12,6 +12,9 @@ import {
   itemsOn,
   openDashboard,
   press,
+  pressFilingEntry,
+  pressInPlace,
+  pressInSubmenu,
   signIn,
   test,
   uniqueTitle,
@@ -160,50 +163,6 @@ test.describe('Panels', () => {
 
   });
 
-  /**
-   * Which headings carry the + and what the field sends is
-   * apps/web/tests/unit/components/MoveToPicker.test.tsx's; that the two changes
-   * run in turn against a live snapshot, and read as an ordinary filing after,
-   * is only true here - which is where the first build of this toasted "moved
-   * to a panel".
-   */
-  test.describe('a panel made from the Move to picker reads as an ordinary filing afterwards', () => {
-    test('files the item into it, names it in the offer, keeps it when undone and lists it first among the recent', async ({
-      page,
-      isMobile,
-    }) => {
-      const title = uniqueTitle('Reply to Bart');
-      const made = uniqueTitle('Waiting on');
-      // On a Panel already: Move to… is a Panel row's, where an Inbox row files with File… (issue 2039).
-      const { dashboard, panel } = await ownDashboardWithAPanel(page, isMobile, { onThePanel: [title] });
-
-      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
-      const picker = page.getByRole('dialog');
-
-      await press(picker.getByRole('button', { name: `Add a panel to ${dashboard}` }), isMobile);
-      await picker.getByRole('textbox', { name: /^Name of the new panel/ }).fill(made);
-      const filed = answerTo(page, 'move_item_to_panel');
-      await press(picker.getByRole('button', { name: 'Add & move' }), isMobile);
-      await filed;
-
-      await expect(picker).toHaveCount(0);
-      await expect(page.getByRole('region', { name: panel }).getByText(title)).toHaveCount(0);
-      const offer = page.getByRole('status');
-      await expect(offer).toContainText(`moved to ${made}`);
-      await expect(page.getByRole('region', { name: made }).getByText(title)).toBeVisible();
-
-      await press(offer.getByRole('button', { name: 'Undo' }), isMobile);
-
-      // The item is back where it was, and the panel it was filed into is still there, empty.
-      await expect(page.getByRole('region', { name: made }).getByText(title)).toHaveCount(0);
-      await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
-      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Move to…' }), isMobile);
-      const recent = page.getByRole('dialog').getByRole('heading', { name: 'Recently used' });
-      await expect(recent.locator('..').getByRole('button').first()).toContainText(made);
-    });
-  });
 });
 
 /**
@@ -872,6 +831,143 @@ test.describe('Panels', () => {
       await goToTheDashboard(page, dashboard.name, isMobile);
       await expect(cardOn(0)).toBeVisible();
       await expect(cardOn(1)).toBeVisible();
+    });
+  });
+});
+
+/**
+ * F3: "Panels: a new Item can't be added straight inside another Item or under a category heading, the row menu is too
+ * long to scan, and filing has three sets of names" (issue 2087). Which entries a row's menu shows, the window's words
+ * and what each way sends are apps/web/tests/unit's (ItemRow, FilingWindow and ItemList). **What is only true in a
+ * browser** is that a submenu really opens by pointer, keyboard and finger, that each way moves the Item on a live
+ * snapshot and is put back by Undo, and that the window keeps one size, which is layout.
+ */
+test.describe('Panels', () => {
+  test.describe('a Panel row’s menu groups its filing entries in submenus that open by pointer, keyboard and finger', () => {
+    test('Place ▸ opens Move to…’s window, and Children ▸ opens Split… from the keyboard', async ({ page, isMobile }) => {
+      const title = uniqueTitle('Reply to Bart');
+      await ownDashboardWithAPanel(page, isMobile, { onThePanel: [title] });
+      const actions = itemRow(page, title).getByRole('button', { name: 'Item actions' });
+
+      // A pointer or a finger: Place ▸ opens, and Move to… opens the window with its three ways.
+      await press(actions, isMobile);
+      await pressInSubmenu(page, /^Place/, 'Move to…', isMobile);
+      const chooser = page.getByRole('dialog');
+      await expect(chooser.getByRole('heading', { name: /^Move “/ })).toBeVisible();
+      await expect(chooser.getByRole('tab')).toHaveText(['On a Panel', 'Child of an Item', 'Merge into an Item']);
+      await press(chooser.getByRole('button', { name: 'Cancel' }), isMobile);
+      await expect(chooser).toHaveCount(0);
+
+      // A keyboard (a desk only, a phone has none): the arrow right opens Children ▸ with Split… under the cursor, and Enter opens it.
+      if (isMobile) return;
+      await press(actions, isMobile);
+      await page.getByRole('menuitem', { name: /^Children/ }).focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog').getByRole('heading', { name: /^Split “/ })).toBeVisible();
+    });
+  });
+
+  test.describe('Move to… and Also show on… place an Item the way a tab says, and Undo puts it back', () => {
+    test('moves a row onto another Panel, inside an Item and into one, and shows one also inside an Item', async ({ page, isMobile }) => {
+      const [onPanel, inside, merged, alsoInside, chapter] = [
+        uniqueTitle('Move me'),
+        uniqueTitle('Make me a child'),
+        uniqueTitle('Merge me'),
+        uniqueTitle('Show me too'),
+        uniqueTitle('Chapter'),
+      ];
+      const errands = uniqueTitle('Errands');
+      const { panel } = await ownDashboardWithAPanel(page, isMobile, {
+        morePanels: [errands],
+        onThePanel: [onPanel, inside, merged, alsoInside, chapter],
+      });
+      const falcon = page.getByRole('region', { name: panel });
+      const undo = () => press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      const moveFrom = async (title: string, tab?: string) => {
+        await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+        await pressFilingEntry(page, isMobile);
+        const chooser = page.getByRole('dialog');
+        if (tab) await press(chooser.getByRole('tab', { name: tab }), isMobile);
+        return chooser;
+      };
+
+      // On a Panel: off this one and on the other, and Undo files it back.
+      const moved = answerTo(page, 'move_item_to_panel');
+      await press((await moveFrom(onPanel)).getByRole('button', { name: errands, exact: true }), isMobile);
+      expect((await moved).status()).toBe(200);
+      await expect(falcon.getByText(onPanel)).toHaveCount(0);
+      await expect.poll(() => itemsOn(page, errands)).toEqual([onPanel]);
+      await undo();
+      await expect(falcon.getByText(onPanel)).toBeVisible();
+
+      // Child of an Item: the Item holding it counts it, off this list as a row of its own, and Undo files it back.
+      const put = answerTo(page, 'put_inside');
+      await press((await moveFrom(inside, 'Child of an Item')).getByRole('button', { name: chapter, exact: true }), isMobile);
+      expect((await put).status()).toBe(200);
+      await expect(itemRow(page, chapter)).toContainText('0 of 1 done');
+      await undo();
+      await expect(itemRow(page, chapter)).not.toContainText('of 1 done');
+      await expect(itemRow(page, inside)).toHaveCount(1);
+
+      // Merge into an Item: it is gone, its words are in the Item, which keeps its title, and Undo brings it back.
+      const merge = answerTo(page, 'merge_items');
+      await press((await moveFrom(merged, 'Merge into an Item')).getByRole('button', { name: chapter, exact: true }), isMobile);
+      expect((await merge).status()).toBe(200);
+      await expect(itemRow(page, merged)).toHaveCount(0);
+      await expect(itemRow(page, chapter)).toBeVisible();
+      await undo();
+      await expect(itemRow(page, merged)).toBeVisible();
+
+      // Also show on… as a child: it stays on this Panel and is a child of the Item too, and Undo takes only that off.
+      await press(itemRow(page, alsoInside).getByRole('button', { name: 'Item actions' }), isMobile);
+      await pressInPlace(page, 'Also show on…', isMobile);
+      const also = page.getByRole('dialog');
+      await expect(also.getByRole('heading', { name: `Also show “${alsoInside}” on…` })).toBeVisible();
+      await expect(also.getByRole('tab')).toHaveText(['On a Panel', 'Child of an Item']);
+      const added = answerTo(page, 'add_children');
+      await press(also.getByRole('tab', { name: 'Child of an Item' }), isMobile);
+      await press(also.getByRole('button', { name: chapter, exact: true }), isMobile);
+      expect((await added).status()).toBe(200);
+      // A row of this Panel and, the Item holding it being unfolded from the step before, a row inside it.
+      const rowsOf = (title: string) => falcon.locator('[data-item-row]').filter({ hasText: title });
+      await expect(rowsOf(alsoInside)).toHaveCount(2);
+      await expect(itemRow(page, chapter).first()).toContainText('0 of 1 done');
+      const taken = answerTo(page, 'remove_child');
+      await undo();
+      expect((await taken).status()).toBe(200);
+      await expect(rowsOf(alsoInside)).toHaveCount(1);
+      await expect(itemRow(page, chapter)).not.toContainText('of 1 done');
+    });
+  });
+
+  test.describe('the Move to… window keeps one size, whatever tab is open and however long its list', () => {
+    test('is the same width and height on every tab, with a long list or a search that finds nothing', async ({ page, isMobile }) => {
+      const title = uniqueTitle('Reply to Bart');
+      const more = Array.from({ length: 30 }, (_, n) => uniqueTitle(`Panel ${n}`));
+      await ownDashboardWithAPanel(page, isMobile, { morePanels: more, onThePanel: [title] });
+      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+      await pressFilingEntry(page, isMobile);
+      const chooser = page.getByRole('dialog');
+      await expect(chooser.getByRole('tab').first()).toBeVisible();
+      const size = async () => {
+        const box = (await chooser.boundingBox())!;
+        return { width: Math.round(box.width), height: Math.round(box.height) };
+      };
+      const first = await size();
+
+      for (const tab of ['Child of an Item', 'Merge into an Item', 'On a Panel']) {
+        await press(chooser.getByRole('tab', { name: tab }), isMobile);
+        expect(await size()).toEqual(first);
+      }
+      // A long list scrolls inside, and a list with nothing in it leaves the window as tall.
+      await chooser.getByRole('searchbox').fill('no Panel is named like this');
+      await expect(chooser.getByText(/^Nothing matches/)).toBeVisible();
+      expect(await size()).toEqual(first);
+      // On a phone it fills the width the screen leaves it, on a desk it is a form's width.
+      const viewport = page.viewportSize()!;
+      if (isMobile) expect(first.width).toBeGreaterThanOrEqual(viewport.width - 40);
+      else expect(first.width).toBeLessThanOrEqual(704);
     });
   });
 });

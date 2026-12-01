@@ -1,5 +1,5 @@
 import type { Item } from '@cockpit/shared';
-import { useAddingAsChild } from './useAddingAsChild';
+import { useSplitting } from './useSplitting';
 
 /**
  * *Split…* on an Item's form ("Brainstorming: a note holding several ideas
@@ -31,7 +31,7 @@ export default function ItemFormSplit({
   /** A save is in flight, as + Attach is told. */
   disabled?: boolean;
 }) {
-  const splitting = useAddingAsChild(workspaceId);
+  const splitting = useSplitting(workspaceId);
   const button = (
       <button
         type="button"

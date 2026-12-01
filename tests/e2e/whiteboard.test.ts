@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Page } from '@playwright/test';
 import { arrange, giveADashboard, giveAPanel, giveAThumbnail, giveToAPanel, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
-import { ADA, expect, expectNoSidewaysScroll, openDashboard, signIn, test, uniqueTitle } from './support/app';
+import { ADA, expect, expectNoSidewaysScroll, openDashboard, pressInSubmenu, signIn, test, uniqueTitle } from './support/app';
 
 /**
  * F3: a whiteboard ("Brainstorming: give every Dashboard a whiteboard of its
@@ -385,8 +385,8 @@ test.describe('Whiteboard', () => {
     });
   });
 
-  test.describe('a card dragged on the board lands where it is let go, and one let go on a card asks to put it inside or combine', () => {
-    test('moves a card into a box and back out without filing it, then puts one inside a card and combines a row with it', async ({ page, isMobile }) => {
+  test.describe('a card dragged on the board lands where it is let go, and one let go on a card asks Child of or Merge into', () => {
+    test('moves a card into a box and back out without filing it, then makes one a child of a card and merges a row into it', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at');
       await signIn(page, ADA, isMobile);
       const [chapter, storm, ferry, waves] = [uniqueTitle('Chapter 3'), uniqueTitle('Storm scene'), uniqueTitle('Ferry scene'), uniqueTitle('Waves')];
@@ -419,15 +419,15 @@ test.describe('Whiteboard', () => {
       const chapterAt = (await topCard(page, chapter).boundingBox())!;
       await dragCardTo(page, ferry, centre(chapterAt));
       const question = page.getByRole('menu', { name: 'Dropped on an Item' });
-      await expect(question.getByRole('menuitem')).toHaveText([`Put inside ${chapter}`, `Combine with ${chapter}…`]);
+      await expect(question.getByRole('menuitem')).toHaveText([`Child of ${chapter}`, `Merge into ${chapter}`]);
       const added = answerTo(page, 'put_inside');
-      await question.getByRole('menuitem', { name: `Put inside ${chapter}` }).click();
+      await question.getByRole('menuitem', { name: `Child of ${chapter}` }).click();
       expect((await added).status()).toBe(200);
       const whiteboard = opened(page);
       const panels = page.locator('[data-panel-cell]');
       await expect(whiteboard.getByRole('list', { name: `Inside ${chapter}` }).getByText(ferry)).toBeVisible();
       await expect(topCard(page, ferry)).toHaveCount(0);
-      // Moved, as Add as child of… moves it ("Panels: Items put inside a parent stay where they were", issue 1876): the column shows it once, inside Chapter.
+      // Moved, as Child of an Item moves it ("Panels: Items put inside a parent stay where they were", issue 1876): the column shows it once, inside Chapter.
       const onlyInside = async (title: string) => {
         await expect(panels.locator('[data-child-rows]').getByText(title, { exact: true })).toBeVisible();
         await expect(panels.getByText(title, { exact: true })).toHaveCount(1);
@@ -436,25 +436,24 @@ test.describe('Whiteboard', () => {
 
       // A row from the column let go on a card is asked the same; one whose Item has a card of its own loses it when put inside.
       await row(page, storm).dragTo(topCard(page, chapter));
-      await page.getByRole('menuitem', { name: `Put inside ${chapter}` }).click();
+      await page.getByRole('menuitem', { name: `Child of ${chapter}` }).click();
       await expect(whiteboard.getByRole('list', { name: `Inside ${chapter}` }).getByText(storm)).toBeVisible();
       await expect(topCard(page, storm)).toHaveCount(0);
       await onlyInside(storm);
 
-      // And Combine draws the new parent where the card was.
+      // Merge into adds the dropped row's words to the card's Item, which keeps its title: the row is gone, and Undo brings it back.
       await row(page, waves).dragTo(topCard(page, chapter));
-      await page.getByRole('menuitem', { name: `Combine with ${chapter}…` }).click();
-      const dialog = page.getByRole('dialog', { name: 'Combine 2 Items' });
-      const combined = answerTo(page, 'combine_under_new_parent');
-      await dialog.getByRole('button', { name: 'Combine', exact: true }).click();
-      // Titled as the first Item, never "Combined:": the Item itself is inside it now, so the board has one card by that name.
-      const parent = chapter;
-      expect(((await combined).request().postDataJSON() as { onBoard?: { panelId?: string } }).onBoard?.panelId).toBe(plan.id);
-      await expect(topCard(page, parent)).toHaveCount(1);
-      await expect(whiteboard.getByRole('list', { name: `Inside ${parent}` }).getByText(waves)).toBeVisible();
+      const merged = answerTo(page, 'merge_items');
+      await page.getByRole('menuitem', { name: `Merge into ${chapter}` }).click();
+      expect((await merged).status()).toBe(200);
+      // What the board then draws for the merged Item is "Merge: an Item merged into another shows nothing…" (issue 2090).
+      await expect(row(page, waves)).toHaveCount(0);
+      const unmerged = answerTo(page, 'unmerge_items');
+      await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+      expect((await unmerged).status()).toBe(200);
+      await expect(row(page, waves)).toBeVisible();
     });
   });
-
   test.describe('taking a card off removes only the card, and a whiteboard deleted elsewhere closes where it is open', () => {
     test('comes off from its menu and Undo puts it back, with the Item still on its Panel; Plan deleted from another tab takes this one back to the Dashboard', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at');
@@ -468,7 +467,7 @@ test.describe('Whiteboard', () => {
       await topCard(page, ferry).hover();
       await page.getByRole('button', { name: `Actions for ${ferry}` }).click();
       const off = answerTo(page, 'take_card_off');
-      await page.getByRole('menuitem', { name: 'Take off the whiteboard' }).click();
+      await pressInSubmenu(page, /^Place/, 'Take off the whiteboard', isMobile);
       expect((await off).status()).toBe(200);
       await expect(topCard(page, ferry)).toHaveCount(0);
       await expect(row(page, ferry)).toBeVisible();

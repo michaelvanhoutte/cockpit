@@ -41,13 +41,7 @@ export function useEditingSeveral({
   picked,
   filing,
   scope,
-  onAddAsChildOf,
-  onCombine,
 }: {
-  /** *Combine…* on Edit ▾ ("Brainstorming: related loose notes can't be brought together", issue 1826), where two or more are picked. */
-  onCombine?: ((ids: readonly string[]) => void) | undefined;
-  /** *Add as child of…* on Edit ▾ ("Brainstorming: an Item can't hold other Items", issue 1825), where the bar offers it. */
-  onAddAsChildOf?: (() => void) | undefined;
   workspaceId: string;
   /** Where the selection is held, which a dismissal takes the Items it applied out of. */
   scope: string;
@@ -299,8 +293,6 @@ export function useEditingSeveral({
         endRuns={barEntryFor(targets)}
         onEndRuns={() => void endRuns()}
         onStopWaiting={() => void stopWaiting()}
-        onAddAsChildOf={onAddAsChildOf}
-        onCombine={onCombine}
       />
     ),
     /** The date field Pick a date… opens, for the bar to draw under its buttons. */

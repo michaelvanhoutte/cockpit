@@ -1,4 +1,5 @@
 import {
+  childIdsOf,
   itemLabel,
   mergedTitle,
   stitchedDescription,
@@ -9,7 +10,7 @@ import {
   type WorkspaceSnapshot,
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
-import { addAsChildren } from './components/AddAsChildOf';
+import { addAsChildren } from './components/addAsChildren';
 import { suggestedTargetId, suggestionGroupKey } from './shownSuggestions';
 import type { Undoable } from './undo';
 
@@ -32,7 +33,7 @@ interface Filing {
 
 /**
  * Merges `notes` into `target`, which keeps its title and is named as `into` so the choice is recorded against it, with
- * one Undo ("Extra info for", issue 2039).
+ * one Undo (*Merge into an Item*, issues 2039 and 2087).
  */
 export function mergeInto(d: Filing, target: Item, notes: readonly Item[]): void {
   const mergedId = uuidv7();
@@ -65,7 +66,7 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[]): void
   });
 }
 
-/** Puts `notes` inside `target`, as the picker's own *Sub-task of* does. */
+/** Puts `notes` inside `target`, as the window's *Child of an Item* does. */
 export function putInside(d: Filing, target: Item, notes: readonly Item[]): void {
   addAsChildren(
     {
@@ -81,6 +82,27 @@ export function putInside(d: Filing, target: Item, notes: readonly Item[]): void
   );
 }
 
+/**
+ * *Also show on…*'s *Child of an Item*: `items` also become children of `target`, staying wherever else they are, with
+ * one Undo that takes them out of it again. One already inside it is left as it is, and Undo leaves it there.
+ */
+export function alsoChildOf(d: Pick<Filing, 'workspaceId' | 'send' | 'offerToUndo' | 'data'>, target: Item, items: readonly Item[]): void {
+  const held = new Set(childIdsOf(d.data.children ?? [], target.id));
+  const added = items.filter((one) => !held.has(one.id));
+  if (added.length === 0) return;
+  const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
+  const answer = d.send({ name: 'add_children', payload: { ...envelope(), parentId: target.id, childIds: added.map((one) => one.id) } });
+  d.offerToUndo({
+    what:
+      added.length === 1
+        ? `“${itemLabel(added[0]!)}” is also a child of ${itemLabel(target)}`
+        : `${added.length} Items are also children of ${itemLabel(target)}`,
+    unlessRefused: answer,
+    undo: async () => {
+      for (const one of added) await d.send({ name: 'remove_child', payload: { ...envelope(), parentId: target.id, childId: one.id } });
+    },
+  });
+}
 /**
  * Takes each note's top suggestion at once. The ones that name a Panel go to `onPanels`, the list's own filing; a
  * sub-task group is put inside its Item and an extra-info group is one merge of every note into its Item. Each of these

@@ -10,6 +10,7 @@ import { changes } from '../../../src/api/changes';
 import { CommandRefused, fetchSnapshot, fetchWorkspaces, sendCommand } from '../../../src/api/client';
 import { useSnapshot } from '../../../src/api/useSnapshot';
 import { InboxPanel } from '../../../src/components/InboxPanel';
+import { chooseFromSubmenu } from '../support/submenu';
 import { ItemForm } from '../../../src/components/ItemForm';
 import { ItemList } from '../../../src/components/ItemList';
 import { resetStanding } from '../../../src/offline';
@@ -304,8 +305,12 @@ async function openRowMenu(user: ReturnType<typeof userEvent.setup>, where: 'inb
   const scope = where === 'inbox' ? inboxRows() : panel(where);
   const row = title ? scope.getByText(title).closest('li')! : null;
   await user.click((row ? within(row) : scope).getAllByLabelText('Item actions')[0]!);
-  await user.click(await screen.findByRole('menuitem', { name: entry }));
+  // A Panel row's filing entries sit in its Place ▸ submenu.
+  if (PLACE_ENTRIES.includes(entry)) await chooseFromSubmenu(user, 'Place', entry);
+  else await user.click(await screen.findByRole('menuitem', { name: entry }));
 }
+
+const PLACE_ENTRIES = ['Move to…', 'Also show on…', 'Remove from this panel', 'Take off the whiteboard', 'Move to this workspace'];
 
 async function chooseInThePicker(user: ReturnType<typeof userEvent.setup>, name: string) {
   const dialog = await screen.findByRole('dialog');
@@ -319,14 +324,6 @@ async function tick(user: ReturnType<typeof userEvent.setup>, title: string) {
 }
 
 const forms = () => within(document.querySelector<HTMLElement>('[data-docked-form]') ?? document.body);
-
-/** Makes a Panel on Today from the + beside its heading in Move to…, which moves the Item onto it. */
-async function makeAPanelInMoveTo(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const dialog = within(await screen.findByRole('dialog'));
-  await user.click(dialog.getByRole('button', { name: 'Add a panel to Today' }));
-  await user.type(dialog.getByRole('textbox', { name: /^Name of the new panel/ }), name);
-  await user.click(dialog.getByRole('button', { name: 'Add & move' }));
-}
 
 /** Makes a Panel from the last option of the Item form's File on search, which files the Item on it. */
 async function makeAPanelInTheForm(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -453,20 +450,6 @@ describe('Panels', () => {
     });
   });
   describe('a Panel made to file on shows with the Item on it the moment it is made, with the server still holding the answer', () => {
-    it('draws the new Panel with every picked row on it when the bar’s Move to… makes one', async () => {
-      const user = await show([anItem(BART, TITLES[BART]!), anItem(LISA, TITLES[LISA]!)]);
-      await tick(user, 'Reply to Bart');
-      await tick(user, 'Reply to Lisa');
-
-      await user.click(screen.getByRole('button', { name: 'Move to…' }));
-      await makeAPanelInMoveTo(user, 'Waiting on');
-
-      await waitFor(() => expect(titlesIn('Waiting on')).toHaveLength(2));
-      expect(inboxRows().queryByText('Reply to Bart')).toBeNull();
-      expect(inboxRows().queryByText('Reply to Lisa')).toBeNull();
-      expect(waiting.map((request) => request.name)).toEqual(['add_panel']);
-    });
-
     it('draws the chip and the new Panel with the row on it when the docked form’s File on makes one', async () => {
       const user = await show([anItem(BART, TITLES[BART]!)], [], { openItem: BART });
       await waitFor(() => expect(forms().getByRole('textbox', { name: 'Find a Panel to file on' })).toBeVisible());
@@ -572,23 +555,6 @@ describe('Panels', () => {
       // The filing was never sent to be refused as well.
       expect(sentSoFar()).toEqual(['add_panel']);
     };
-
-    it('leaves every picked row in the Inbox, and picked, when the bar’s Move to… made it', async () => {
-      const user = await show([anItem(BART, TITLES[BART]!), anItem(LISA, TITLES[LISA]!)]);
-      await tick(user, 'Reply to Bart');
-      await tick(user, 'Reply to Lisa');
-      await user.click(screen.getByRole('button', { name: 'Move to…' }));
-      await makeAPanelInMoveTo(user, 'Waiting on');
-      await waitFor(() => expect(titlesIn('Waiting on')).toHaveLength(2));
-
-      await act(async () => waiting.shift()!.refuse(new CommandRefused(409, LOCKED)));
-      await settle();
-
-      expect(onTheBoard('Waiting on')).toBeNull();
-      expect(inboxRows().getByText('Reply to Bart')).toBeVisible();
-      expect(inboxRows().getByText('Reply to Lisa')).toBeVisible();
-      await saidOnce();
-    });
 
     it('takes the chip and the Panel away, with the row still in the Inbox, when the docked form’s File on made it', async () => {
       const user = await show([anItem(BART, TITLES[BART]!)], [], { openItem: BART });

@@ -24,6 +24,7 @@ import type {
 } from '@cockpit/shared';
 import type { StageList } from '@cockpit/shared/stages';
 import { PanelBoard } from '../../../src/components/PanelBoard';
+import { openSubmenu } from '../support/submenu';
 import StageLossQuestion from '../../../src/components/StageLossQuestion';
 import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { CaptureOpenerContext, type OpenCaptureOn } from '../../../src/captureOpener';
@@ -3266,7 +3267,8 @@ describe('Onboarding', () => {
 
       await user.click(within(due).getByRole('button', { name: 'Item actions' }));
 
-      expect(await screen.findByRole('menuitem', { name: 'Also show on…' })).toBeVisible();
+      expect(await openSubmenu(user, 'Place')).toHaveLength(1);
+      expect(screen.getByRole('menuitem', { name: 'Also show on…' })).toBeVisible();
       expect(screen.queryByRole('menuitem', { name: 'Move to…' })).toBeNull();
       expect(screen.queryByRole('menuitem', { name: 'Remove from this panel' })).toBeNull();
     });

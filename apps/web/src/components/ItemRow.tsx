@@ -1,7 +1,8 @@
 import { Fragment, Suspense, lazy, useContext, useEffect, useRef, useState } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { SURE_PILL, SURE_WORD, VERB } from '../shownSuggestions';
+import { SURE_PILL, SURE_WORD } from '../shownSuggestions';
+import { VERB } from '../filingWords';
 import { RecurringMark } from './RecurringMark';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import {
@@ -149,10 +150,7 @@ export function ItemRow({
   recurring,
   conversation,
   mailboxes,
-  onAddAsChildOf,
-  onCombine,
   onSplit,
-  takeOutOf,
   onTakeOffTheWhiteboard,
   stages = NO_STAGES,
   endings = NO_ENDINGS,
@@ -178,16 +176,6 @@ export function ItemRow({
   onTakeOffTheWhiteboard?: (() => void) | undefined;
   /** *Split…* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828): opens the Item as blocks to take apart. */
   onSplit?: ((from: HTMLElement | null) => void) | undefined;
-  /** *Combine with…* ("Brainstorming: related loose notes can't be brought together", issue 1826): asks which Items to combine this one with. */
-  onCombine?: ((from: HTMLElement | null) => void) | undefined;
-  /**
-   * Asked to put this Item inside another one you pick ("Brainstorming: an Item
-   * can't hold other Items", issue 1825): *Add as child of…*. The picker is the
-   * list's, as *Move to…*'s is.
-   */
-  onAddAsChildOf?: ((openedFrom: HTMLElement | null) => void) | undefined;
-  /** The parent this row is drawn under, and taking it out of that one alone: *Take out of <parent>*. */
-  takeOutOf?: { name: string; onTakeOut: () => void } | undefined;
   item: Item;
   /** What each source is called, from the Workspace's snapshot, handed in by the list rather than looked up per row. */
   sourceNames?: SourceNames;
@@ -993,6 +981,84 @@ export function ItemRow({
     // Inbox row at a desk (issue 1111), as C, G and F are shown.
     const keyed = (key: string) => (inInbox && roomBesideTheMenu ? { 'data-key': key, 'aria-keyshortcuts': key } : {});
     const subTriggerClass = `${flexItemClass} data-[state=open]:bg-accent-tint`;
+    /** A submenu of the entries given, or nothing where none of them is offered on this row. */
+    const subGroup = (Mp: MenuPrimitive, key: string, label: string, list: React.ReactNode[]) => {
+      const shown = list.filter(Boolean);
+      if (shown.length === 0) return null;
+      return (
+        <Mp.Sub key={key}>
+          <Mp.SubTrigger className={subTriggerClass}>
+            <span>{label}</span>
+            <span aria-hidden="true" className="text-xs text-ink-faint">
+              ▸
+            </span>
+          </Mp.SubTrigger>
+          <Mp.Portal>
+            <Mp.SubContent sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX} style={{ width: SUBMENU_WIDTH_PX }} className={mailboxMenuClass}>
+              {shown}
+            </Mp.SubContent>
+          </Mp.Portal>
+        </Mp.Sub>
+      );
+    };
+    // The entries about where the Item goes and what it holds, which an Inbox row draws flat and a Panel row in two submenus.
+    const filing = {
+      // The common case in one press ("Capture something before you know which workspace it belongs to", issue 165): a row
+      // read in Work is usually Work's, and saying so should not cost a dialog listing every alternative. Only on a row
+      // that belongs to no workspace: on any other it would be an entry that does nothing.
+      moveHere: undecided && onMoveHere && (
+        <M.Item key="move-here" className={menuItemClass} onSelect={onMoveHere}>
+          Move to this workspace
+        </M.Item>
+      ),
+      moveTo: onMoveTo && (
+        <M.Item
+          key="move-to"
+          {...keyed('M')}
+          className={menuItemClass}
+          onSelect={() => {
+            opening.current = true;
+            onMoveTo(trigger.current);
+          }}
+        >
+          {asksToFile ? 'File…' : 'Move to…'}
+        </M.Item>
+      ),
+      alsoShowOn: onAddTo && (
+        <M.Item
+          key="also-show-on"
+          className={menuItemClass}
+          onSelect={() => {
+            opening.current = true;
+            onAddTo(trigger.current);
+          }}
+        >
+          Also show on…
+        </M.Item>
+      ),
+      removeFromHere: onRemoveFromHere && (
+        <M.Item key="remove-from-here" className={menuItemClass} onSelect={onRemoveFromHere}>
+          Remove from this panel
+        </M.Item>
+      ),
+      split: onSplit && (
+        <M.Item
+          key="split"
+          className={menuItemClass}
+          onSelect={() => {
+            opening.current = true;
+            onSplit(trigger.current);
+          }}
+        >
+          Split…
+        </M.Item>
+      ),
+      takeOff: onTakeOffTheWhiteboard && (
+        <M.Item key="take-off-the-whiteboard" className={menuItemClass} onSelect={onTakeOffTheWhiteboard}>
+          Take off the whiteboard
+        </M.Item>
+      ),
+    };
     // The menu is grouped by kind, a divider only between groups that have
     // something to offer on this row ("Group the item row's menu by kind, and
     // name its entries for what they do", issue 683); a group left empty draws neither entries nor divider.
@@ -1024,98 +1090,17 @@ export function ItemRow({
           </M.Item>
         ),
       ],
-      // Filing.
-      [
-        // The common case in one press ("Capture something before you know
-        // which workspace it belongs to", issue 165): a row read in Work is
-        // usually Work's, and saying so should not cost a dialog listing
-        // every alternative. Above Move to…, which is the same answer with
-        // the other workspaces in it.
-        //
-        // Only on a row that belongs to no workspace: on any other it would
-        // be an entry that does nothing.
-        undecided && onMoveHere && (
-          <M.Item key="move-here" className={menuItemClass} onSelect={onMoveHere}>
-            Move to this workspace
-          </M.Item>
-        ),
-        onMoveTo && (
-          <M.Item
-            key="move-to"
-            {...keyed('M')}
-            className={menuItemClass}
-            onSelect={() => {
-              opening.current = true;
-              onMoveTo(trigger.current);
-            }}
-          >
-            {asksToFile ? 'File…' : 'Move to…'}
-          </M.Item>
-        ),
-        onAddTo && (
-          <M.Item
-            key="also-show-on"
-            className={menuItemClass}
-            onSelect={() => {
-              opening.current = true;
-              onAddTo(trigger.current);
-            }}
-          >
-            Also show on…
-          </M.Item>
-        ),
-        onRemoveFromHere && (
-          <M.Item key="remove-from-here" className={menuItemClass} onSelect={onRemoveFromHere}>
-            Remove from this panel
-          </M.Item>
-        ),
-        onAddAsChildOf && (
-          <M.Item
-            key="add-as-child-of"
-            className={menuItemClass}
-            onSelect={() => {
-              opening.current = true;
-              onAddAsChildOf(trigger.current);
-            }}
-          >
-            Add as child of…
-          </M.Item>
-        ),
-        onCombine && (
-          <M.Item
-            key="combine"
-            className={menuItemClass}
-            onSelect={() => {
-              opening.current = true;
-              onCombine(trigger.current);
-            }}
-          >
-            Combine with…
-          </M.Item>
-        ),
-        onSplit && (
-          <M.Item
-            key="split"
-            className={menuItemClass}
-            onSelect={() => {
-              opening.current = true;
-              onSplit(trigger.current);
-            }}
-          >
-            Split…
-          </M.Item>
-        ),
-        takeOutOf && (
-          <M.Item key="take-out-of" className={menuItemClass} onSelect={takeOutOf.onTakeOut}>
-            Take out of {takeOutOf.name}
-          </M.Item>
-        ),
-        onTakeOffTheWhiteboard && (
-          <M.Item key="take-off-the-whiteboard" className={menuItemClass} onSelect={onTakeOffTheWhiteboard}>
-            Take off the whiteboard
-          </M.Item>
-        ),
-      ],
+      // Where it goes and what it holds. An Inbox row keeps one flat group (File…, Split…); a Panel row groups the same
+      // entries as Place ▸ and Children ▸, each drawn only where one of its entries is shown ("Panels: a new Item can't be
+      // added straight inside another Item or under a category heading, the row menu is too long to scan…", issue 2083).
+      ...(asksToFile
+        ? [[filing.moveHere, filing.moveTo, filing.alsoShowOn, filing.removeFromHere, filing.split, filing.takeOff]]
+        : [
+            [
+              subGroup(M, 'place', 'Place', [filing.moveHere, filing.moveTo, filing.alsoShowOn, filing.removeFromHere, filing.takeOff]),
+              subGroup(M, 'children', 'Children', [filing.split]),
+            ],
+          ]),
       // Claude. *Send to Claude…* where nothing is already running on the row,
       // then the run's own way on while it is open: the session itself, a real
       // link in a new tab as "Open in …" above is, then *End Claude run*, which

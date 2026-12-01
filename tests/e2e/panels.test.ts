@@ -28,6 +28,8 @@ import {
   openPanelSettings,
   pastCapture,
   press,
+  pressFilingEntry,
+  pressInPlace,
   signIn,
   switchTo,
   test,
@@ -778,11 +780,12 @@ test.describe('Panels', () => {
   });
 
   /**
-   * "Panels and parents: Take out of a parent would leave a moved child nowhere" (issue 1877): the child's row menu exists only in a
-   * browser. Which change it sends and where it files are apps/web/tests/unit/takingOut.test.ts's. Desktop only, as
-   * the drags above, which put the child inside.
+   * "Panels and parents: Take out of a parent would leave a moved child nowhere" (issue 1877), now the first group of the
+   * child's Move to… window ("Panels: a new Item can't be added straight inside another Item…", issue 2087): the menu and
+   * window exist only in a browser. Which change it sends and where it files are apps/web/tests/unit/takingOut.test.ts's.
+   * Desktop only, as the drags above, which put the child inside.
    */
-  test.describe('Take out of <parent> makes the child a row again right under its parent', () => {
+  test.describe('Out of <parent> in a child’s Move to… makes it a row again right under its parent', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a row is put inside another by dragging it, which a phone has none of');
 
     test('shows it as a top-level row directly under the parent, and Undo puts it back inside', async ({ page, isMobile }) => {
@@ -802,7 +805,11 @@ test.describe('Panels', () => {
 
       const out = answerTo(page, 'move_item_to_panel');
       await press(region.locator('[data-item-row]').filter({ hasText: storm }).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: `Take out of ${chapter}` }), isMobile);
+      await pressFilingEntry(page, isMobile);
+      // The place its parent is drawn in comes first, under a heading naming the parent.
+      const window = page.getByRole('dialog');
+      await expect(window.getByRole('heading', { name: `Out of ${chapter}` })).toBeVisible();
+      await press(window.getByRole('button', { name: panel, exact: true }).first(), isMobile);
       expect((await out).status()).toBe(200);
       await expect(inside).toHaveCount(0);
       // Directly under the parent: the Panel reads parent, child, other.
@@ -1644,7 +1651,7 @@ test.describe('Panels', () => {
       const [panel, row] = isMobile
         ? ['Admin & money', 'Look into a cheaper energy tariff']
         : ['Errands', "Mum's birthday on the 24th - present?"];
-      const suggestion = `Task on ${panel}`;
+      const suggestion = `On ${panel}`;
       await page.goto('/signin');
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
@@ -1671,7 +1678,7 @@ test.describe('Panels', () => {
       const stillThere = inbox(page).getByRole('listitem').filter({ hasText: row });
       await expect(stillThere).toBeVisible();
       await expect(stillThere).not.toContainText(suggestion);
-      await expect(stillThere).not.toContainText(`Task on ${renamed}`);
+      await expect(stillThere).not.toContainText(`On ${renamed}`);
 
       // The guest's items arrive proposed for Claude as well ("Propose what to
       // do with each item before you look", issue 1161), so the same account
@@ -1733,7 +1740,7 @@ test.describe('Panels', () => {
       // A Filter is never a place to file into, so it is not among the targets
       // the filing above went through. Nor is Work, which it is on already.
       await press(itemRow(page, chase).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Also show on…' }), isMobile);
+      await pressInPlace(page, 'Also show on…', isMobile);
       const picker = page.getByRole('dialog');
       await expect(picker.getByRole('searchbox')).toBeVisible();
       await expect(picker.getByRole('button', { name: work, exact: true })).toHaveCount(0);
@@ -1771,6 +1778,7 @@ test.describe('Panels', () => {
           .getByRole('button', { name: 'Item actions' }),
         isMobile,
       );
+      await press(page.getByRole('menuitem', { name: /^Place/ }), isMobile);
       await expect(page.getByRole('menuitem', { name: 'Also show on…' })).toBeVisible();
       await expect(page.getByRole('menuitem', { name: 'Move to…' })).toHaveCount(0);
       await expect(page.getByRole('menuitem', { name: 'Remove from this panel' })).toHaveCount(0);
@@ -2697,7 +2705,7 @@ test.describe('Panels', () => {
 
       // The card is the list row: a right-click opens its menu, whose Status offers the board's columns.
       await card('To do').click({ button: 'right' });
-      await expect(page.getByRole('menuitem', { name: 'Move to…' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /^Place/ })).toBeVisible();
       await page.getByRole('menuitem', { name: /^Status/ }).hover();
       const chosen = answerTo(page, 'set_started');
       await page.getByRole('menuitemradio', { name: 'Applied' }).focus();

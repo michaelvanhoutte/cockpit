@@ -1274,6 +1274,38 @@ export function panelInPicker(picker: Locator, dashboard: string, panel: string)
 }
 
 /**
+ * The filing entry of the open row menu: *File…* on an Inbox row, or *Move to…* in a Panel row's Place ▸ submenu, which
+ * is opened first ("Panels: a new Item can't be added straight inside another Item…", issue 2083).
+ */
+export async function pressFilingEntry(page: Page, isMobile: boolean): Promise<void> {
+  const first = page.getByRole('menuitem', { name: /^(Place|File…)/ });
+  await expect(first).toBeVisible();
+  if ((await first.textContent())?.startsWith('Place')) await pressInSubmenu(page, /^Place/, 'Move to…', isMobile);
+  else await press(first, isMobile);
+}
+
+/** An entry of a Panel row's open menu that sits in Place ▸ (Also show on…, Remove from this panel…), opening the submenu first. */
+export async function pressInPlace(page: Page, entry: string | RegExp, isMobile: boolean): Promise<void> {
+  await pressInSubmenu(page, /^Place/, entry, isMobile);
+}
+
+/**
+ * An entry of a submenu of the open menu: the submenu is opened by pressing its name, and then the pointer travels to the
+ * entry in steps, as a hand does. A pointer that jumps there in one move is read by the menu as leaving for another entry,
+ * and the submenu closes under it, which a submenu opening away from the menu's own edge never shows.
+ */
+export async function pressInSubmenu(page: Page, trigger: RegExp, entry: string | RegExp, isMobile: boolean): Promise<void> {
+  await press(page.getByRole('menuitem', { name: trigger }), isMobile);
+  const target = page.getByRole('menuitem', { name: entry, ...(typeof entry === 'string' ? { exact: true } : {}) });
+  await expect(target).toBeVisible();
+  if (!isMobile) {
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+  }
+  await press(target, isMobile);
+}
+
+/**
  * Files a captured item onto a panel, or back to the Inbox, through the
  * item's own menu - the one way there is on a phone, and used by every walk
  * that needs an item somewhere without meaning to prove the drag itself.
@@ -1291,8 +1323,8 @@ export async function fileOnto(
 ): Promise<void> {
   if (on && typeof target !== 'string') throw new Error(`fileOnto names a panel on ${on} by its exact title, not by a pattern`);
   await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-  // An Inbox row files with File…, a Panel row with Move to…; both list the Panels under their Dashboards.
-  await press(page.getByRole('menuitem', { name: /^(File…|Move to…)$/ }), isMobile);
+  // An Inbox row files with File…, a Panel row with Move to… in its Place ▸ submenu; both open the same window.
+  await pressFilingEntry(page, isMobile);
   const picker = page.getByRole('dialog');
   await expect(picker).toBeVisible();
   await press(

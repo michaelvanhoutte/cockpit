@@ -182,7 +182,7 @@
     {
       "key": "Triage",
       "label": "Triage",
-      "browserWalks": 28,
+      "browserWalks": 27,
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -206,10 +206,10 @@
         "apps/web/src/filing.ts",
         "packages/shared/src/domain/filing.ts",
         "apps/web/src/components/ItemList.tsx",
-        "apps/web/src/components/MoveToPicker.tsx",
         "apps/web/src/undo.tsx",
         "apps/web/src/swipe.ts",
         "apps/web/src/components/FilingWindow.tsx",
+        "apps/web/src/filingWords.ts",
         "apps/web/src/shownSuggestions.ts",
         "apps/api/src/domain/conversations.ts",
         "packages/shared/src/domain/conversation.ts",
@@ -266,7 +266,7 @@
     {
       "key": "Panels",
       "label": "Panels",
-      "browserWalks": 49,
+      "browserWalks": 51,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/api/src/domain/panels.ts",
@@ -297,7 +297,7 @@
         "packages/shared/src/domain/panel-read.ts",
         "apps/web/src/components/FilterQuestion.tsx",
         "apps/web/src/components/ItemList.tsx",
-        "apps/web/src/components/MoveToPicker.tsx",
+        "apps/web/src/components/FilingWindow.tsx",
         "apps/web/src/undo.tsx",
         "apps/web/src/dropAt.ts",
         "apps/web/src/dragKeys.ts",
@@ -684,7 +684,6 @@
         "apps/web/src/undo.tsx",
         "apps/web/src/components/NameQuestion.tsx",
         "apps/web/src/components/DashboardBar.tsx",
-        "apps/web/src/components/MoveToPicker.tsx",
         "apps/web/src/components/ItemForm.tsx"
       ]
     },

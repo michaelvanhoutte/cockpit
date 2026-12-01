@@ -15,7 +15,7 @@ export const childRowSchema = z.object({
 });
 export type ChildRow = z.infer<typeof childRowSchema>;
 
-/** The most Items one *Add as child of…* takes at once: a screenful of picked rows. */
+/** The most Items one *Child of an Item* takes at once: a screenful of picked rows. */
 export const CHILDREN_ADDED_AT_ONCE = 50;
 
 /** The ids of the Items holding this one, in the order the rows came. */

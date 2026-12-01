@@ -6,7 +6,7 @@ import type { Undoable } from '../../src/undo';
 import { takenOutBeside } from '../../src/draggingOut';
 
 /**
- * F1: what *Take out of <parent>* sends and what its Undo sends ("Panels and parents: Take out of a parent would leave a moved child nowhere",
+ * F1: what *Out of <parent>* sends and what its Undo sends ("Panels and parents: Take out of a parent would leave a moved child nowhere",
  * issue 1877): which change, decided by where the parent is drawn, and where the child lands.
  */
 

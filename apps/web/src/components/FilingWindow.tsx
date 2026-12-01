@@ -14,29 +14,19 @@ import {
 } from '@cockpit/shared';
 import { useLatestSnapshot, useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
-import {
-  canTakeSuggestion,
-  shownSuggestions,
-  suggestionTargets,
-  SURE_LABEL,
-  SURE_PILL,
-  SURE_WORD,
-  VERB,
-} from '../shownSuggestions';
+import { DESCRIPTION, TAB, VERB, explanation, type Purpose, type Way } from '../filingWords';
+import { canTakeSuggestion, shownSuggestions, suggestionTargets, SURE_LABEL, SURE_PILL, SURE_WORD } from '../shownSuggestions';
 import { mergeInto, putInside } from '../topFiling';
 import { useUndo } from '../undo';
-import { Segmented } from './Segmented';
 
 type Kind = FilingSuggestion['kind'];
 
-const MODES = [
-  { value: 'panel', label: 'Task on a Panel', hint: 'It becomes a task of its own on the Panel you pick' },
-  { value: 'parent', label: 'Sub-task of an Item', hint: 'It goes inside the Item you pick, as one of its steps' },
-  { value: 'merge', label: 'Extra info for an Item', hint: 'It is not a task: its text is merged into the Item you pick' },
-] as const;
-
 /** How long after a note was captured or changed its list is still being worked out; later, nothing is coming. */
 const WORKING_IT_OUT_FOR = 3 * 60_000;
+
+/** The ids of the two places a move offers that no Panel is: the Inbox, and the place a child's parent is drawn in. */
+const INBOX = '__inbox';
+const OUT = '__out';
 
 const rowClass =
   'flex w-full items-baseline gap-2 rounded py-1.5 pr-2 text-left text-sm text-ink hover:bg-accent-tint hover:text-accent-deep focus-visible:bg-accent-tint focus-visible:text-accent-deep focus-visible:outline-none';
@@ -45,29 +35,24 @@ function Heading({ children }: { children: ReactNode }) {
   return <h3 className="px-2 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-ink-faint">{children}</h3>;
 }
 
+/** A list's group heading as a Panel's and a category's are: the place in small uppercase accent, what leads to it in grey. */
 function GroupHeading({ name }: { name: string }) {
-  const square = (x: number, y: number) => <rect x={x} y={y} width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />;
+  const parts = name.split(' ▸ ');
+  const last = parts.pop()!;
   return (
-    <h3 className="mt-2 flex items-center gap-2 border-t border-shade/10 px-2 pb-1 pt-2 text-sm font-semibold text-ink first:mt-0 first:border-t-0">
-      <svg aria-hidden viewBox="0 0 16 16" className="size-3.5 shrink-0 text-ink-soft">
-        {square(1.5, 1.5)}
-        {square(9, 1.5)}
-        {square(1.5, 9)}
-        {square(9, 9)}
-      </svg>
-      <span className="min-w-0 flex-1 truncate">{name}</span>
+    <h3 className="mt-3 flex items-baseline gap-1.5 border-b border-accent-deep/40 px-2 pb-1 pt-1 text-[11px] first:mt-0">
+      {parts.length > 0 && <span className="shrink-0 text-ink-soft">{parts.join(' ▸ ')} ▸{' '}</span>}
+      <span className="min-w-0 truncate font-semibold uppercase tracking-[0.07em] text-accent-deep">{last}</span>
     </h3>
   );
 }
 
 /**
- * *File…* on an Inbox row ("Inbox filing suggestions: putting a note inside an
- * Item or merging it is buried in the row menu", issue 2039): *Move to…*'s
- * window with Claude's ranked suggestions across three ways first (a task on a
- * Panel, a sub-task of an Item, extra info merged into one), and below them a
- * switch for which of the three you choose yourself, whose list and search
- * follow it. The suggestions are the list stored on the note, drawn from the
- * held copy; this window waits on nothing.
+ * Where an Item goes, asked in one window ("Panels: a new Item can't be added straight inside another Item or under a
+ * category heading, the row menu is too long to scan, and filing has three sets of names", issue 2083): *File…* on an
+ * Inbox row, *Move to…* on a Panel row or a selection, and *Also show on…*. Three ways, as tabs: on a Panel, a child of
+ * an Item, or merged into one. Only *File…* has Claude's ranked suggestions first, drawn from the held copy; this window
+ * waits on nothing.
  */
 export default function FilingWindow({
   workspaceId,
@@ -75,15 +60,37 @@ export default function FilingWindow({
   onClose,
   onPanel,
   returnFocusTo,
+  asMove,
+  several,
+  asAlso,
+  afterPlacing,
 }: {
   workspaceId: string;
-  /** The Inbox row being filed, as the list holds it. */
+  /** The row being filed, moved or shown, as the list holds it; the first of `several` where there are several. */
   item: Item;
   onClose: () => void;
-  /** Taken as a task on a Panel, under a category where one was named: the list's own move. */
+  /** Taken as a place on a Panel, under a category where one was named: the list's own move, or its add for *Also show on…*. */
   onPanel: (panelId: string, category: string | null) => void;
   /** Where the focus goes back to, the row's menu button when it was opened from there. */
   returnFocusTo?: HTMLElement | null | undefined;
+  /** Opened as *Move to…*: no suggestions, the Panel the row is on left out, and on a child its parent's place first. */
+  asMove?:
+    | {
+        /** The Panel the row is on, which is no place to move it to. */
+        from: string | null;
+        /** Whether the Inbox is offered: not where it would be the place the child already is. */
+        inbox: boolean;
+        onInbox: () => void;
+        onInside: (target: Item) => void;
+        outOf?: { parent: string; place: string; onTakeOut: () => void } | undefined;
+      }
+    | undefined;
+  /** A selection's *Move to…* or *Also show on…*, for every picked Item at once, in the order they are to go. */
+  several?: readonly Item[] | undefined;
+  /** Opened as *Also show on…*: the Item stays where it is, with On a Panel and Child of an Item only. */
+  asAlso?: { alreadyOn: readonly string[]; cannotTake: readonly string[]; onChildOf: (target: Item) => void } | undefined;
+  /** Called once an Item is placed inside or merged into another, for a selection to end: a Panel's own move ends it itself. */
+  afterPlacing?: (() => void) | undefined;
 }) {
   const { data } = useSnapshot(workspaceId);
   const send = useSendCommand();
@@ -95,13 +102,19 @@ export default function FilingWindow({
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
 
+  const purpose: Purpose = asAlso ? 'also' : asMove ? 'move' : 'file';
+  const ways: readonly Way[] = asAlso ? ['panel', 'parent'] : ['panel', 'parent', 'merge'];
+  const many = several !== undefined && several.length > 1;
+
   // The note as the held copy has it now, which is where its list lands.
   const note = data?.items.find((one) => one.id === item.id) ?? item;
+  const movers = (several ?? [item]).map((one) => data?.items.find((held) => held.id === one.id) ?? one);
   const rows = data?.children ?? [];
   // An Item waiting in every Inbox belongs to no Workspace to hold anything in, so it is no target.
-  const open = (data?.items ?? []).filter((one) => stillOpen(one) && one.id !== item.id && workspaceIsDecided(one));
-  // One inside the note is no place to put the note, which would put it inside itself; merging into it is no loop.
-  const inside = descendantIdsOf(rows, item.id);
+  const moving = new Set(movers.map((one) => one.id));
+  const open = (data?.items ?? []).filter((one) => stillOpen(one) && !moving.has(one.id) && workspaceIsDecided(one));
+  // One inside what is placed is no place to put it, which would put it inside itself; merging into it is no loop.
+  const inside = new Set([...moving].flatMap((id) => [...descendantIdsOf(rows, id)]));
   const items = new Map(open.map((one) => [one.id, one]));
   const dashboards = data?.dashboards ?? [];
   const panels = (data?.panels ?? []).filter(panelTakesItems);
@@ -139,7 +152,7 @@ export default function FilingWindow({
   }, [note.filingSuggestions, now, workedOutUntil]);
 
   /** Merging is refused for an Item that finishes from a source, on either side. */
-  const noteIsFromASource = itemFromASource([note]) !== undefined;
+  const noteIsFromASource = itemFromASource(movers) !== undefined;
   const targets = suggestionTargets(note, data);
   const canTake = (one: FilingSuggestion): boolean => canTakeSuggestion(one, targets);
   // A list not stored yet is being worked out only for a while after the note was captured or changed. Past that nothing is
@@ -150,12 +163,17 @@ export default function FilingWindow({
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
 
-  /** Files it the way it says, drawn at once with its Undo, as the menu entries it replaces did. */
+  /** Places it the way it says, drawn at once with its Undo, as the menu entries it replaces did. */
   const take = (kind: Kind, id: string, category: string | null = null) => {
     onClose();
+    if (kind === 'panel' && id === INBOX && asMove) return asMove.onInbox();
+    if (kind === 'panel' && id === OUT && asMove?.outOf) return asMove.outOf.onTakeOut();
     if (kind === 'panel') return onPanel(id, category);
     const target = items.get(id);
     if (!target || !data) return;
+    afterPlacing?.();
+    if (kind === 'parent' && asAlso) return asAlso.onChildOf(target);
+    if (kind === 'parent' && asMove) return asMove.onInside(target);
     const filing = {
       workspaceId,
       send,
@@ -164,22 +182,21 @@ export default function FilingWindow({
       data,
       readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
     };
-    if (kind === 'parent') putInside(filing, target, [note]);
-    // Extra info: a Merge that keeps the existing Item's title and says which Item the note went into.
-    else mergeInto(filing, target, [note]);
+    if (kind === 'parent') putInside(filing, target, movers);
+    // A merge keeps the existing Item's title and says which Item the note went into.
+    else mergeInto(filing, target, movers);
   };
   const takeSuggestion = (one: FilingSuggestion) =>
     take(one.kind, one.kind === 'panel' ? one.panelId : one.itemId, one.kind === 'panel' ? one.category : null);
 
   /** ↓ and ↑ walk the rows, as in Move to…; Enter in the field takes the top suggestion, or the first match once something is typed. */
   const onKeyDown = (e: KeyboardEvent) => {
-    const targets = [...(box.current?.querySelectorAll<HTMLElement>('[data-target]') ?? [])];
-    const at = targets.indexOf(document.activeElement as HTMLElement);
-    // The mode switch's own radios step with the arrows; only the search box and the rows are walked.
-    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !(e.target instanceof HTMLInputElement && e.target.type === 'radio')) {
+    const rowsToWalk = [...(box.current?.querySelectorAll<HTMLElement>('[data-target]') ?? [])];
+    const at = rowsToWalk.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const next = e.key === 'ArrowDown' ? at + 1 : at - 1;
-      (next < 0 ? document.getElementById('filing-search') : targets[Math.min(next, targets.length - 1)])?.focus();
+      (next < 0 ? document.getElementById('filing-search') : rowsToWalk[Math.min(next, rowsToWalk.length - 1)])?.focus();
     } else if (e.key === 'Enter' && e.nativeEvent.isComposing === false && e.target instanceof HTMLInputElement && e.target.type === 'search') {
       e.preventDefault();
       // Nothing typed takes the first suggestion, and never a row of the list below, which is a choice not yet made.
@@ -187,14 +204,49 @@ export default function FilingWindow({
     }
   };
 
+  /** The tabs step with the arrows, Home and End, and the one arrived at opens. */
+  const onTabKey = (e: KeyboardEvent) => {
+    const at = ways.indexOf(mode);
+    const next =
+      e.key === 'ArrowRight'
+        ? ways[(at + 1) % ways.length]
+        : e.key === 'ArrowLeft'
+          ? ways[(at - 1 + ways.length) % ways.length]
+          : e.key === 'Home'
+            ? ways[0]
+            : e.key === 'End'
+              ? ways[ways.length - 1]
+              : undefined;
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setMode(next);
+    document.getElementById(`filing-tab-${next}`)?.focus();
+  };
+
   /** Panels by Dashboard, or open Items by the Panel they are on and then the Inbox. */
   const choosable = (one: Item) => (mode === 'merge' ? !noteIsFromASource && itemFromASource([one]) === undefined : !inside.has(one.id));
   const groups: { name: string; rows: { id: string; label: string }[] }[] =
     mode === 'panel'
-      ? dashboards.map((d) => ({
-          name: d.name,
-          rows: panels.filter((p) => p.dashboardId === d.id && (matches(p.name) || matches(d.name))).map((p) => ({ id: p.id, label: p.name })),
-        }))
+      ? [
+          ...(asMove?.outOf && matches(asMove.outOf.place)
+            ? [{ name: `Out of ${asMove.outOf.parent}`, rows: [{ id: OUT, label: asMove.outOf.place }] }]
+            : []),
+          ...dashboards.map((d) => ({
+            name: d.name,
+            rows: panels
+              .filter(
+                (p) =>
+                  p.dashboardId === d.id &&
+                  p.id !== asMove?.from &&
+                  !asAlso?.alreadyOn.includes(p.id) &&
+                  !asAlso?.cannotTake.includes(p.id) &&
+                  (matches(p.name) || matches(d.name)),
+              )
+              .map((p) => ({ id: p.id, label: p.name })),
+          })),
+          ...(asMove?.inbox && matches('Inbox') ? [{ name: 'Inbox', rows: [{ id: INBOX, label: 'Inbox' }] }] : []),
+        ]
       : [
           ...panels.map((p) => ({
             name: `${dashboardName.get(p.dashboardId) ?? '?'} ▸ ${p.name}`,
@@ -212,6 +264,14 @@ export default function FilingWindow({
   const shownGroups = groups.filter((g) => g.rows.length > 0);
   const cannotMerge = mode === 'merge' && noteIsFromASource;
 
+  const title = many
+    ? asAlso
+      ? `Also show ${several!.length} Items on…`
+      : `Move ${several!.length} Items`
+    : asAlso
+      ? `Also show “${itemLabel(item)}” on…`
+      : `${asMove ? 'Move' : 'File'} “${itemLabel(item)}”`;
+
   return (
     <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
@@ -223,81 +283,115 @@ export default function FilingWindow({
             event.preventDefault();
             returnFocusTo.focus();
           }}
-          className="fixed left-1/2 top-1/2 z-floating flex max-h-[min(40rem,calc(100vh_-_2rem_-_2_*_max(var(--edge-top),var(--edge-bottom))))] w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-shade/10 bg-surface p-5 shadow-lg"
+          // One size, whichever tab is open and however long its list: the list scrolls inside.
+          className="fixed left-1/2 top-1/2 z-floating flex h-[min(40rem,calc(100vh_-_2rem_-_2_*_max(var(--edge-top),var(--edge-bottom))))] w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-shade/10 bg-surface p-5 shadow-lg"
         >
-          <Dialog.Title className="text-base font-semibold [overflow-wrap:anywhere]">File “{itemLabel(item)}”</Dialog.Title>
-          <Dialog.Description className="sr-only">Suggested places first; or choose a Panel, or an Item to put it inside or merge it into.</Dialog.Description>
+          <Dialog.Title className="text-base font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
+          <Dialog.Description className="sr-only">{DESCRIPTION[purpose]}</Dialog.Description>
           <div ref={box} className="flex min-h-0 flex-1 flex-col">
-            <section>
-              <Heading>Suggested</Heading>
-              {waiting && <p className="px-2 py-1.5 text-sm text-ink-faint">Working it out…</p>}
-              {!waiting && suggestions.length === 0 && <p className="px-2 py-1.5 text-sm text-ink-faint">Nothing to suggest</p>}
-              {suggestions.map((s, i) => {
-                const target = s.kind === 'panel' ? undefined : items.get(s.itemId);
-                const name = s.kind === 'panel' ? panelById.get(s.panelId)!.name : itemLabel(target!);
-                // Where the target lives, always from the Workspace down: a Panel's Dashboard, or an Item's Dashboard ▸ Panel (or the Inbox).
-                const path =
-                  s.kind === 'panel' ? [dashboardName.get(panelById.get(s.panelId)!.dashboardId) ?? '?'] : placeOf(s.itemId);
-                const category = s.kind === 'panel' ? s.category : null;
-                return (
-                  <button
-                    key={`${s.kind}-${s.kind === 'panel' ? s.panelId : s.itemId}`}
-                    type="button"
-                    data-target
-                    data-suggestion
-                    title={`${VERB[s.kind]} ${name}: ${s.reason} (Claude is ${SURE_WORD[s.sureness]})`}
-                    onClick={() => takeSuggestion(s)}
-                    className={`${rowClass} items-center py-2.5 pl-3 ${i === 0 ? 'bg-accent-tint' : ''}`}
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="truncate">
-                        <span className="text-ink-soft">{VERB[s.kind]} </span>
-                        {name}
-                        {category ? <span className="text-ink-soft"> · under {category}</span> : null}
+            {purpose === 'file' && (
+              <section>
+                <Heading>Suggested</Heading>
+                {waiting && <p className="px-2 py-1.5 text-sm text-ink-faint">Working it out…</p>}
+                {!waiting && suggestions.length === 0 && <p className="px-2 py-1.5 text-sm text-ink-faint">Nothing to suggest</p>}
+                {suggestions.map((s, i) => {
+                  const target = s.kind === 'panel' ? undefined : items.get(s.itemId);
+                  const name = s.kind === 'panel' ? panelById.get(s.panelId)!.name : itemLabel(target!);
+                  // Where the target lives, always from the Workspace down: a Panel's Dashboard, or an Item's Dashboard ▸ Panel (or the Inbox).
+                  const path =
+                    s.kind === 'panel' ? [dashboardName.get(panelById.get(s.panelId)!.dashboardId) ?? '?'] : placeOf(s.itemId);
+                  const category = s.kind === 'panel' ? s.category : null;
+                  return (
+                    <button
+                      key={`${s.kind}-${s.kind === 'panel' ? s.panelId : s.itemId}`}
+                      type="button"
+                      data-target
+                      data-suggestion
+                      title={`${VERB[s.kind]} ${name}: ${s.reason} (Claude is ${SURE_WORD[s.sureness]})`}
+                      onClick={() => takeSuggestion(s)}
+                      className={`${rowClass} items-center py-2.5 pl-3 ${i === 0 ? 'bg-accent-tint' : ''}`}
+                    >
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="truncate">
+                          <span className="text-ink-soft">{VERB[s.kind]} </span>
+                          {name}
+                          {category ? <span className="text-ink-soft"> · under {category}</span> : null}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
+                          <span>in</span>
+                          <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: data?.workspace.color }} />
+                          <span className="truncate">{[data?.workspace.name ?? '', ...path].join(' ▸ ')}</span>
+                        </span>
                       </span>
-                      <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
-                        <span>in</span>
-                        <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: data?.workspace.color }} />
-                        <span className="truncate">{[data?.workspace.name ?? '', ...path].join(' ▸ ')}</span>
-                      </span>
-                    </span>
-                    <span className={`w-16 shrink-0 rounded-full py-0.5 text-center text-xs font-semibold ${SURE_PILL[s.sureness]}`}>{SURE_LABEL[s.sureness]}</span>
-                    <span className="w-9 shrink-0 text-right text-xs text-ink-faint">{i === 0 ? 'Enter' : ''}</span>
-                  </button>
-                );
-              })}
-            </section>
+                      <span className={`w-16 shrink-0 rounded-full py-0.5 text-center text-xs font-semibold ${SURE_PILL[s.sureness]}`}>{SURE_LABEL[s.sureness]}</span>
+                      <span className="w-9 shrink-0 text-right text-xs text-ink-faint">{i === 0 ? 'Enter' : ''}</span>
+                    </button>
+                  );
+                })}
+              </section>
+            )}
 
-            <section className="mt-3 flex min-h-0 flex-1 flex-col border-t border-shade/10 pt-3">
-              <Heading>Or choose yourself</Heading>
-              <Segmented label="How to file it" name="filing-mode" options={MODES} value={mode} onChange={(m) => setMode(m)} className="max-w-full flex-wrap self-start" />
-              <p className="px-1 pt-1.5 text-xs text-ink-soft">{MODES.find((m) => m.value === mode)!.hint}.</p>
-              <input
-                id="filing-search"
-                type="search"
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={mode === 'panel' ? 'Find a panel or dashboard…' : 'Find an item…'}
-                aria-label={mode === 'panel' ? 'Find a panel or dashboard' : 'Find an item'}
-                className="mt-3 w-full rounded-md border border-shade/15 bg-field px-3 py-2 text-sm placeholder:text-ink-faint focus:border-accent focus:outline-none"
-              />
-              <div className="-mx-1 mt-2 min-h-[8rem] flex-1 overflow-y-auto px-1 pb-1 [scrollbar-width:thin]">
-                {cannotMerge && <p className="px-2 py-3 text-sm text-ink-faint">A note that finishes from a source cannot be merged.</p>}
-                {!cannotMerge && shownGroups.length === 0 && (
-                  <p className="px-2 py-3 text-sm text-ink-faint">{q ? `Nothing matches “${query}”` : 'Nothing here yet'}</p>
-                )}
-                {!cannotMerge &&
-                  shownGroups.map((g) => (
-                    <section key={g.name}>
-                      <GroupHeading name={g.name} />
-                      {g.rows.map((r) => (
-                        <button key={r.id} type="button" data-target data-choice onClick={() => take(mode, r.id)} className={`${rowClass} pl-7`}>
-                          <span className="min-w-0 flex-1 truncate">{r.label}</span>
-                        </button>
+            <section className={purpose === 'file' ? 'mt-3 flex min-h-0 flex-1 flex-col border-t border-shade/10 pt-3' : 'flex min-h-0 flex-1 flex-col pt-1'}>
+              {purpose === 'file' && <Heading>Or choose yourself</Heading>}
+              {/* Folder tabs: the open one filled, with an accent bar along its top, joined to the panel below; the others sit back in grey. */}
+              <div role="tablist" aria-label="Where it goes" onKeyDown={onTabKey} className="relative z-[1] mt-5 flex gap-1 overflow-x-auto overflow-y-hidden text-sm">
+                {ways.map((way) => (
+                  <button
+                    key={way}
+                    id={`filing-tab-${way}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === way}
+                    aria-controls="filing-tabpanel"
+                    tabIndex={mode === way ? 0 : -1}
+                    onClick={() => setMode(way)}
+                    className={`-mb-px shrink-0 whitespace-nowrap rounded-t-md border px-4 py-2 ${
+                      mode === way
+                        ? 'border-shade/15 border-b-field border-t-2 border-t-accent bg-field font-semibold text-ink'
+                        : 'border-transparent bg-shade/5 text-ink-soft hover:bg-shade/10 hover:text-ink'
+                    }`}
+                  >
+                    {TAB[way]}
+                  </button>
+                ))}
+              </div>
+              <div
+                id="filing-tabpanel"
+                role="tabpanel"
+                aria-labelledby={`filing-tab-${mode}`}
+                className="flex min-h-0 flex-1 flex-col rounded-b-lg rounded-tr-lg border border-shade/15 bg-field p-4"
+              >
+                <p className="text-sm text-ink">{explanation(mode, purpose, many)}.</p>
+                {/* The search and the list sit together in a well, apart from the explanation and the choice above them. */}
+                <div className="mt-4 flex min-h-0 flex-1 flex-col rounded-lg border border-shade/10 bg-shade/5 p-2">
+                  <input
+                    id="filing-search"
+                    type="search"
+                    autoFocus
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={mode === 'panel' ? 'Find a panel or dashboard…' : 'Find an item…'}
+                    aria-label={mode === 'panel' ? 'Find a panel or dashboard' : 'Find an item'}
+                    className="w-full rounded-md border border-shade/15 bg-field px-3 py-2 text-sm placeholder:text-ink-faint focus:border-accent focus:outline-none"
+                  />
+                  <div className="mt-2 min-h-[8rem] flex-1 overflow-y-auto pb-1 [scrollbar-width:thin]">
+                    {cannotMerge && <p className="px-2 py-3 text-sm text-ink-faint">A note that finishes from a source cannot be merged.</p>}
+                    {!cannotMerge && shownGroups.length === 0 && (
+                      <p className="px-2 py-3 text-sm text-ink-faint">{q ? `Nothing matches “${query}”` : 'Nothing here yet'}</p>
+                    )}
+                    {!cannotMerge &&
+                      shownGroups.map((g) => (
+                        <section key={g.name}>
+                          <GroupHeading name={g.name} />
+                          {g.rows.map((r) => (
+                            <button key={r.id} type="button" data-target data-choice onClick={() => take(mode, r.id)} className={`${rowClass} pl-7`}>
+                              <span className="min-w-0 flex-1 truncate">{r.label}</span>
+                            </button>
+                          ))}
+                        </section>
                       ))}
-                    </section>
-                  ))}
+                  </div>
+                </div>
               </div>
             </section>
           </div>

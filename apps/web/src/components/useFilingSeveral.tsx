@@ -1,19 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { uuidv7, type Filing, type Item } from '@cockpit/shared';
-import { useLatestSnapshot, useSendCommand, whyNotDone } from '../api/queries';
-import { refuseWhileOffline } from '../offline';
+import type { Filing, Item } from '@cockpit/shared';
+import { useLatestSnapshot, useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import { fetchedChunk, filedOrderOnPanel } from '../filing';
-import { useFilteredDashboardIds } from '../dashboardFilter';
-import { browserStore } from '../lastVisited';
-import { recentPanelsIn } from '../recentPanels';
-import { inShownOrder } from '../selection';
+import { endSelection, inShownOrder } from '../selection';
 import { askToShow } from '../showItem';
 import { cannotAddOn } from '../stageLoss';
 import { useUndo, type Undoable } from '../undo';
-import { FetchedPicker } from './FetchedPicker';
+import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import type { AlsoChanged, AndThen } from '../filingSeveral';
+
+/** The window *Move to…* and *Also show on…* open, fetched with the first of them, as the Inbox's *File…* is. */
+const FilingWindow = lazy(() => import('./FilingWindow'));
 
 /**
  * Filing everything a selection holds onto one panel, and the questions around
@@ -61,8 +60,6 @@ export function useFilingSeveral({
   const [refusal, setRefusal] = useState<string | null>(null);
   /** The items a moved selection brought to a panel, being added to a second one from the undo bar's Also show on…. */
   const [addingSeveral, setAddingSeveral] = useState<readonly Item[] | null>(null);
-  /** Why adding several stopped with nothing added, if it did. */
-  const [addingRefusal, setAddingRefusal] = useState<string | null>(null);
 
   /**
    * **A refusal belongs to the selection it was about, and goes when that does.**
@@ -110,26 +107,9 @@ export function useFilingSeveral({
     await navigate({ to: '/w/$workspaceId/d/$dashboardId', params: { workspaceId, dashboardId } });
   };
 
-  /** The names of the panels the picker made, by id. */
-  const madeHere = useRef(new Map<string, string>());
-  /**
-   * What a target is called, for the sentence the undo bar says.
-   *
-   * A panel the picker has just made is not in `data` yet - the re-read after
-   * it has not come back by the time the filing's sentence is written - so its
-   * name is the one remembered from making it, never "a panel".
-   */
-  const nameOf = (panelId: string | null) =>
-    panelId
-      ? (data?.panels.find((panel) => panel.id === panelId)?.name ??
-        madeHere.current.get(panelId) ??
-        'a panel')
-      : 'the Inbox';
+  /** What a target is called, for the sentence the undo bar says. */
+  const nameOf = (panelId: string | null) => (panelId ? (data?.panels.find((panel) => panel.id === panelId)?.name ?? 'a panel') : 'the Inbox');
 
-  const filteredDashboardIds = useFilteredDashboardIds(
-    browserStore(),
-    (data?.dashboards ?? []).map((dashboard) => dashboard.id),
-  );
   /**
    * Show and Also show on… for Items just filed on `panelId`, for the undo bar.
    * **For the ones that landed**: offered at the click with all of them, they
@@ -148,38 +128,9 @@ export function useFilingSeveral({
         ),
       ),
     alsoShowOn: () => {
-      setAddingRefusal(null);
       void Promise.resolve(moved).then(setAddingSeveral);
     },
   });
-
-  /**
-   * Makes a panel of items for the picker, with the command + Panel sends, and
-   * answers its id at once for the filing that follows, which joins the queue
-   * behind it ("Add a panel from the Move to picker", issue 709; "Show a Panel
-   * made from Move to or File on, with the Item on it, the moment you make it",
-   * issue 1364). A refusal takes the Panel and that filing back and is said once,
-   * in the undo bar. **Throws only while offline**, which the picker shows under
-   * the name, since neither would be sent.
-   */
-  const addPanelFor = (dashboardId: string, name: string): string => {
-    refuseWhileOffline();
-    const panelId = uuidv7();
-    madeHere.current.set(panelId, name);
-    send({
-      name: 'add_panel',
-      payload: {
-        commandId: uuidv7(),
-        issuedAt: new Date().toISOString(),
-        workspaceId,
-        dashboardId,
-        panelId,
-        name,
-        kind: 'items',
-      },
-    }).catch((failure: unknown) => offerToUndo({ what: `The panel “${name}” was not added. ${whyNotDone(failure)}` }));
-    return panelId;
-  };
 
   // Fetched once there is a selection or a question to answer, so the first
   // press has the code already: the filing is drawn the moment it is made.
@@ -206,7 +157,6 @@ export function useFilingSeveral({
     setRefusal,
     closeQuestion: () => setFilingSeveral(false),
     closeAdding: () => setAddingSeveral(null),
-    setAddingRefusal,
   });
 
   /**
@@ -242,7 +192,7 @@ export function useFilingSeveral({
     try {
       loaded = await fetchedChunk(() => import('../filingSeveral'));
     } catch (error) {
-      setAddingRefusal(error instanceof Error ? error.message : null);
+      setRefusal(error instanceof Error ? error.message : null);
       return;
     }
     await loaded.addSeveral(filingSeveralDeps(), items, panelId);
@@ -257,6 +207,18 @@ export function useFilingSeveral({
     wasOn: ReadonlyMap<string, { panelId: string; order: string[] }[]>,
   ) => (await fetchedChunk(() => import('../puttingBack'))).putSeveralBack(putting, moved, wasOn);
 
+  /** Puts the picked Items inside the Item chosen, as a drop onto a row does: each leaves the Panel it was picked on. */
+  const putPickedInside = (chosen: readonly Item[], target: Item) =>
+    void (async () => {
+      const snapshot = await latestSnapshot(workspaceId);
+      const { addAsChildren } = await import('./addAsChildren');
+      addAsChildren(
+        { workspaceId, send, latest: latestSnapshot, offerToUndo, data: snapshot, where: { panelId: null, heldBy: null, dashboardId: openDashboardId, selection: true } },
+        chosen,
+        target,
+      );
+    })();
+
   const pickers = (
     <>
       {/* Only while there is something to move. The rows picked are re-derived
@@ -265,59 +227,53 @@ export function useFilingSeveral({
           about no items has no answer: choosing a panel would send nothing and
           say nothing, leaving Cancel as the only way out. */}
       {filingSeveral && picked.length > 0 && (
-        <FetchedPicker
-          onFailure={() => setFilingSeveral(false)}
-          moving={{ several: picked.length }}
-          onAddPanel={addPanelFor}
-          filteredDashboardIds={filteredDashboardIds}
-          dashboards={data?.dashboards ?? []}
-          panels={data?.panels ?? []}
-          openDashboardId={openDashboardId}
-          recent={recentPanelsIn(browserStore(), workspaceId)}
-          open
-          workspaceId={workspaceId}
-          // No other workspace's Inbox offered, where a single move offers them
-          // for an item that belongs to none ("Capture something before you
-          // know which workspace it belongs to", issue 165): a selection can
-          // hold items that belong here and items that belong nowhere, and what
-          // "move these to Home" should mean for the mixture is a question
-          // nobody has been asked. So the Inbox here means this one.
-          onPick={(target) => void fileSeveral('panel' in target ? target.panel : null)}
-          onCancel={() => setFilingSeveral(false)}
-          // No refusal here: this closes as soon as the filing answers, and the
-          // bar says why over the rows that are still picked.
-          busy={filing}
-        />
+        <WhateverTheQuestionDoes onFailure={() => setFilingSeveral(false)}>
+          <Suspense fallback={null}>
+            <FilingWindow
+              workspaceId={workspaceId}
+              item={picked[0]!}
+              several={inShownOrder(scope, picked)}
+              onClose={() => setFilingSeveral(false)}
+              // No other workspace's Inbox offered, where a single move offered them for an item that belongs to none
+              // ("Capture something before you know which workspace it belongs to", issue 165): a selection can
+              // hold items that belong here and items that belong nowhere, and what "move these to Home" should mean
+              // for the mixture is a question nobody has been asked. So the Inbox here means this one.
+              onPanel={(target) => void fileSeveral(target)}
+              asMove={{
+                from: null,
+                inbox: true,
+                onInbox: () => void fileSeveral(null),
+                onInside: (target: Item) => putPickedInside(inShownOrder(scope, picked), target),
+              }}
+              afterPlacing={() => endSelection(scope)}
+            />
+          </Suspense>
+        </WhateverTheQuestionDoes>
       )}
 
       {addingSeveral && (
-        <FetchedPicker
-          onFailure={() => setAddingSeveral(null)}
-          moving={{ several: addingSeveral.length }}
-          adding
-          onAddPanel={addPanelFor}
-          filteredDashboardIds={filteredDashboardIds}
-          dashboards={data?.dashboards ?? []}
-          panels={data?.panels ?? []}
-          openDashboardId={openDashboardId}
-          recent={recentPanelsIn(browserStore(), workspaceId)}
-          open
-          workspaceId={workspaceId}
-          onPick={(target) => {
-            if ('panel' in target) void addSeveral(addingSeveral, target.panel);
-          }}
-          onCancel={() => setAddingSeveral(null)}
-          refusal={addingRefusal}
-          busy={filing}
-          // The panels every one of them is on, where adding would change nothing.
-          alreadyOn={inAll(addingSeveral.map((item) => whereItIs(item).map((at) => at.panelId)))}
-          // Left out where any one of them follows another stage list than the Panel does ("One flow per Item", issue 1994).
-          cannotTake={[...new Set(addingSeveral.flatMap((item) => cannotAddOn(data, item.id)))]}
-        />
+        <WhateverTheQuestionDoes onFailure={() => setAddingSeveral(null)}>
+          <Suspense fallback={null}>
+            <FilingWindow
+              workspaceId={workspaceId}
+              item={addingSeveral[0]!}
+              several={addingSeveral}
+              onClose={() => setAddingSeveral(null)}
+              onPanel={(target) => void addSeveral(addingSeveral, target)}
+              asAlso={{
+                // The panels every one of them is on, where adding would change nothing.
+                alreadyOn: inAll(addingSeveral.map((item) => whereItIs(item).map((at) => at.panelId))),
+                // Left out where any one of them follows another stage list than the Panel does ("One flow per Item", issue 1994).
+                cannotTake: [...new Set(addingSeveral.flatMap((item) => cannotAddOn(data, item.id)))],
+                onChildOf: (target: Item) =>
+                  void import('../topFiling').then(({ alsoChildOf }) => data && alsoChildOf({ workspaceId, send, offerToUndo, data }, target, addingSeveral)),
+              }}
+            />
+          </Suspense>
+        </WhateverTheQuestionDoes>
       )}
     </>
   );
-
   return {
     /** That a filing is still going. */
     filing,
@@ -335,9 +291,7 @@ export function useFilingSeveral({
     putSeveralBack,
     whereItIs,
     nameOf,
-    addPanelFor,
     showOnItsPanel,
-    filteredDashboardIds,
     nextSteps,
   };
 }

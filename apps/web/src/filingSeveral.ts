@@ -49,8 +49,6 @@ export interface FilingSeveral {
   closeQuestion: () => void;
   /** Closes the question asked by the undo bar's Also show on…. */
   closeAdding: () => void;
-  /** Why adding stopped with nothing added, said in that question. */
-  setAddingRefusal: (why: string | null) => void;
 }
 
 /**
@@ -379,7 +377,7 @@ export async function addSeveral(d: FilingSeveral, items: readonly Item[], panel
   if (running) return;
   running = true;
   d.setFiling(true);
-  d.setAddingRefusal(null);
+  d.setRefusal(null);
   let handedOver: { toAdd: Item[]; answered: Answered<Item> } | null = null;
   try {
     const filings = (await d.latest(d.workspaceId)).filings;
@@ -407,8 +405,8 @@ export async function addSeveral(d: FilingSeveral, items: readonly Item[], panel
     );
     handedOver = { toAdd, answered: allAnswered(sends, toAdd) };
   } catch (error) {
-    // Nothing was sent, so the question stays up with the reason on it.
-    d.setAddingRefusal(refusalFrom({ error }));
+    // Nothing was sent: the reason is said above the rows, the window having closed on the pick.
+    d.setRefusal(refusalFrom({ error }));
   } finally {
     running = false;
     d.setFiling(false);

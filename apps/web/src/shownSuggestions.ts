@@ -30,8 +30,6 @@ export function shownSuggestions(
   return left.filter((one) => !(sureFirst && one.sureness === 'maybe')).slice(0, SUGGESTIONS_SHOWN);
 }
 
-/** Named by what you end up with, not by the command that makes it. */
-export const VERB = { panel: 'Task on', parent: 'Sub-task of', merge: 'Extra info for' } as const;
 export const SURE_PILL = {
   sure: 'bg-cat-green-tint text-cat-green',
   likely: 'bg-cat-amber-tint text-cat-amber',

@@ -631,8 +631,7 @@ describe('Panels', () => {
       fireEvent.contextMenu(cardOf('Northwind').querySelector('[data-item-row]')!);
       const fromTheMouse = (await screen.findAllByRole('menuitem')).map((one) => one.textContent);
 
-      expect(fromTheDots).toContain('Move to…');
-      expect(fromTheDots).toContain('Also show on…');
+      expect(fromTheDots.some((entry) => /^Place/.test(entry ?? ''))).toBe(true);
       expect(fromTheMouse).toEqual(fromTheDots);
     });
 

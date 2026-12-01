@@ -5,7 +5,7 @@ import type { Undoable } from './undo';
 import { putCardsBackAfter } from './whiteboardQuestion';
 
 /**
- * Taking a child out of its parent: the menu's *Take out of…* (`HeldRows`) and a drag out onto the Inbox's rows
+ * Taking a child out of its parent: a child's *Move to…* › *Out of <parent>* (`HeldRows`) and a drag out onto the Inbox's rows
  * ("Drag to nest in Panels and the Inbox", issue 1859), one change for both. It leaves the parent alone and the Item
  * wherever else it is, which is the Inbox where it has no other home. Fetched with the first of them rather than
  * carried in the initial bundle.
@@ -31,7 +31,7 @@ export function takeOutOffering(
 }
 
 /**
- * *Take out of <parent>* on a child's row ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877): the
+ * *Out of <parent>*, the first group of a child's *Move to…* window ("Panels and parents: Take out of a parent would leave a moved child nowhere", issue 1877): the
  * child becomes a row again in the list its parent is drawn in, directly under the parent, in one change. Where that
  * list is a Panel it is filed there leaving the parent, and comes off no other Panel; inside a grandparent it is put
  * inside that one leaving the parent; in the Inbox it is only taken out. Its rows on other Dashboards stay. Undo puts

@@ -51,8 +51,6 @@ export function EditSeveralMenu({
   endRuns,
   onEndRuns,
   onStopWaiting,
-  onAddAsChildOf,
-  onCombine,
   stages = [],
   endings = [],
   stageLists,
@@ -63,10 +61,6 @@ export function EditSeveralMenu({
   stages?: readonly StageGroup[];
   /** The endings every picked Item shares, listed under Done and asked about when Done is chosen; none where any two differ, so the bar closes them plain ("Endings: closing an Item records nothing about how it ended", issue 1956). */
   endings?: readonly StageGroup[];
-  /** *Combine…* ("Brainstorming: related loose notes can't be brought together", issue 1826): merges the picked Items or puts them under a parent. Absent, it is not offered: with fewer than two picked there is nothing to combine. */
-  onCombine?: ((ids: readonly string[]) => void) | undefined;
-  /** *Add as child of…* ("Brainstorming: an Item can't hold other Items", issue 1825): asks which Item the picked ones go inside. Absent, it is not offered. */
-  onAddAsChildOf?: (() => void) | undefined;
   picked: readonly Item[];
   /** *End Claude run*: on offer where a picked row has an open run, and saying so where none does. */
   endRuns: { available: boolean; why: string | null };
@@ -254,19 +248,6 @@ export function EditSeveralMenu({
             <span>End Claude run</span>
             {endRuns.why && <span className="text-xs text-ink-faint">{endRuns.why}</span>}
           </DropdownMenu.Item>
-          {/* In this menu rather than a button of its own, which the Inbox's
-              bar, a fifth of the screen, has no room for (issue 1825). */}
-          {onAddAsChildOf && <DropdownMenu.Separator className="my-1 h-px bg-shade/10" />}
-          {onCombine && picked.length >= 2 && (
-            <DropdownMenu.Item className={menuItemSplitClass} onSelect={() => onCombine(picked.map((item) => item.id))}>
-              <span>Combine…</span>
-            </DropdownMenu.Item>
-          )}
-          {onAddAsChildOf && (
-            <DropdownMenu.Item className={menuItemSplitClass} onSelect={onAddAsChildOf}>
-              <span>Add as child of…</span>
-            </DropdownMenu.Item>
-          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

@@ -59,10 +59,9 @@ import { fetchedChunk, filedOrderOnPanel, howToFileSelected, orderWithItemAt } f
 import { categoryOfDrop, headingUnder, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
 import { alsoShownOn } from '../filters';
-import { useFilteredDashboardIds } from '../dashboardFilter';
 import { useOpenItem } from '../itemForm';
 import { browserStore } from '../lastVisited';
-import { recentPanelsIn, rememberRecentPanel } from '../recentPanels';
+import { rememberRecentPanel } from '../recentPanels';
 import {
   afterClicking,
   pickAlone,
@@ -95,11 +94,11 @@ import { putCardsBackAfter } from '../whiteboardQuestion';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { SelectionBar } from './SelectionBar';
-import { FetchedPicker } from './FetchedPicker';
 import { useEditingSeveral } from './useEditingSeveral';
 import { useFilingSeveral } from './useFilingSeveral';
-import { useAddingAsChild } from './useAddingAsChild';
-import { suggestedTargetId, suggestionGroupKey, suggestionWorld, topPanelSuggestion, topSuggestion, VERB } from '../shownSuggestions';
+import { useSplitting } from './useSplitting';
+import { suggestedTargetId, suggestionGroupKey, suggestionWorld, topSuggestion } from '../shownSuggestions';
+import { VERB } from '../filingWords';
 import { useNestingDrop } from './useNestingDrop';
 
 /** Move or add, asked of a drop between panels - fetched only once a drop asks it, for the same reason. */
@@ -111,7 +110,7 @@ const MoveOrAddQuestion = lazy(() => import('./MoveOrAddQuestion'));
 const HeldRows = lazy(() => import('./HeldRows'));
 // Out of the initial bundle, as the other windows opened from a row are.
 const SendToClaudeWindow = lazy(() => import('./SendToClaudeWindow'));
-/** *File…* on an Inbox row: a chunk of its own, fetched on first open (issue 2039). */
+/** *File…*, *Move to…* and *Also show on…*: a chunk of its own, fetched on first open (issues 2039, 2087). */
 const FilingWindow = lazy(() => import('./FilingWindow'));
 
 /** A proposal group's header in the Inbox, and the Other heading after the groups, which must read as the same kind of header. */
@@ -460,20 +459,25 @@ export function ItemList({
   useHeldTo(onDashboard || heldBy ? null : scope);
 
   const filingSeveral = useFilingSeveral({ workspaceId, openDashboardId, scope, picked, alsoFiled: beyond.filings });
-  const addingAsChild = useAddingAsChild(workspaceId, heldBy ? undefined : stopSelecting, {
-    panelId,
-    heldBy: heldBy?.id ?? null,
-    dashboardId: onDashboard ? openDashboardId : null,
-  });
+  const splitting = useSplitting(workspaceId);
   const editing = useEditingSeveral({
     workspaceId,
     picked,
     filing: filingSeveral.filing,
     scope,
-    onAddAsChildOf: () => addingAsChild.ask(picked, null, true),
-    onCombine: (ids) => addingAsChild.combine(ids, null, true),
   });
-  const { whereItIs, showOnItsPanel, nameOf, addPanelFor, filteredDashboardIds } = filingSeveral;
+  const { whereItIs, showOnItsPanel, nameOf } = filingSeveral;
+  /** Puts Items inside the Item chosen in *Move to…*'s window, each leaving what it leaves when put there from the row it was picked on. */
+  const putInsideFromHere = (chosen: readonly Item[], target: Item) =>
+    void (async () => {
+      const snapshot = await latestSnapshot(workspaceId);
+      const { addAsChildren } = await import('./addAsChildren');
+      addAsChildren(
+        { workspaceId, send, latest: latestSnapshot, offerToUndo, data: snapshot, where: { panelId, heldBy: heldBy?.id ?? null, dashboardId: onDashboard ? openDashboardId : null, selection: false } },
+        chosen,
+        target,
+      );
+    })();
 
   /**
    * Enter with a selection held in the Inbox: each picked Item to its own
@@ -1581,8 +1585,8 @@ export function ItemList({
         ? {}
         : panelId === null && !heldBy
           ? {
-              // An Inbox row has one way to file: *File…*, which holds Move to…, Add as child of… and Combine with…
-              // for it, and which M, the chip and the swipe open as well (issue 2039).
+              // An Inbox row has one way to file: *File…*, which holds On a Panel, Child of an Item and Merge into an
+              // Item for it, and which M, the chip and the swipe open as well (issue 2039).
               asksToFile: true,
               onMoveTo: (from: HTMLElement | null) => {
                 openedFrom.current = from;
@@ -1651,19 +1655,8 @@ export function ItemList({
             onAcceptRouting: acceptRoutingFor(item),
             onAcceptSelection: acceptSelection,
           })}
-      // Not on an Inbox row, whose *File…* offers both (issue 2039).
-      {...(panelId === null && !gathered && !heldBy
-        ? {}
-        : {
-            onAddAsChildOf: (from: HTMLElement | null) => {
-              addingAsChild.ask([item], from);
-            },
-            // *Combine with…* from a row's menu: this row, and the Items the window asks to combine it with (issue 1826).
-            onCombine: (from: HTMLElement | null) => addingAsChild.combine([item.id], from),
-          })}
       // *Split…* from a row's menu: the Item as blocks to take apart (issue 1828).
-      onSplit={(from: HTMLElement | null) => addingAsChild.split(item.id, from)}
-      {...(heldBy && onTakeOut ? { takeOutOf: { name: itemLabel(heldBy), onTakeOut: () => onTakeOut(item) } } : {})}
+      onSplit={(from: HTMLElement | null) => splitting.split(item.id, from)}
       onTakeOffTheWhiteboard={onTakeOffTheWhiteboard}
     />
     {holdsItems(item) && (
@@ -2118,7 +2111,7 @@ export function ItemList({
           onClear={stopSelecting}
         />
       )}
-      {addingAsChild.dialog}
+      {splitting.dialog}
 
       {filingSeveral.pickers}
 
@@ -2244,87 +2237,63 @@ export function ItemList({
       )}
 
       {adding && (
-        <FetchedPicker
-          onFailure={() => setAdding(null)}
-          moving={{ title: itemLabel(adding) }}
-          adding
-          onAddPanel={addPanelFor}
-          filteredDashboardIds={filteredDashboardIds}
-          dashboards={data?.dashboards ?? []}
-          panels={data?.panels ?? []}
-          openDashboardId={openDashboardId}
-          recent={recentPanelsIn(browserStore(), workspaceId)}
-          open
-          workspaceId={workspaceId}
-          onPick={(target) => {
-            if ('panel' in target) add(adding, target.panel, 0);
-          }}
-          onCancel={() => {
-            setFailure(null);
-            setAdding(null);
-          }}
-          refusal={refusalFor(adding)}
-          returnFocusTo={openedFrom.current}
-          alreadyOn={whereItIs(adding).map((at) => at.panelId)}
-          cannotTake={cannotAddOn(data, adding.id)}
-        />
+        <WhateverTheQuestionDoes onFailure={() => setAdding(null)}>
+          <Suspense fallback={null}>
+            <FilingWindow
+              workspaceId={workspaceId}
+              item={adding}
+              onClose={() => {
+                setFailure(null);
+                setAdding(null);
+              }}
+              returnFocusTo={openedFrom.current}
+              onPanel={(target) => add(adding, target, 0)}
+              asAlso={{
+                // Nothing is offered that would change nothing: the Panels it is on already, and those of another stage list.
+                alreadyOn: whereItIs(adding).map((at) => at.panelId),
+                cannotTake: cannotAddOn(data, adding.id),
+                onChildOf: (target: Item) =>
+                  void import('../topFiling').then(({ alsoChildOf }) => data && alsoChildOf({ workspaceId, send, offerToUndo, data }, target, [adding])),
+              }}
+            />
+          </Suspense>
+        </WhateverTheQuestionDoes>
       )}
 
       {moving && (
-        <FetchedPicker
-          onFailure={() => setMoving(null)}
-          moving={{ title: itemLabel(moving) }}
-          onAddPanel={addPanelFor}
-          filteredDashboardIds={filteredDashboardIds}
-          dashboards={data?.dashboards ?? []}
-          panels={data?.panels ?? []}
-          workspaceId={workspaceId}
-          // Only for an item that belongs to no workspace: for any other, which
-          // workspace it is in is settled and the one Inbox is this one.
-          //
-          // **And only when there is a workspace to offer.** An empty list is
-          // still a list, so handing one over gave the picker a Workspaces
-          // heading with nothing under it *and* took the plain Inbox away -
-          // opened before the query settled, an item that belongs nowhere
-          // could be put nowhere. Falling back to the plain Inbox is not a
-          // lie: it is this workspace's, which is one of the right answers.
-          {...(workspaceIsDecided(moving) || !allWorkspaces?.workspaces.length
-            ? {}
-            : { inboxesOf: allWorkspaces.workspaces })}
-          // Left out for an item that belongs to no workspace: it is on no
-          // panel, but this workspace's Inbox is still a place it can go, the
-          // one that decides which workspace it belongs to. Left out too for
-          // one on no panel but inside an Item, which is not in the Inbox
-          // either, so the Inbox is a move for it (issue 1825).
-          {...(workspaceIsDecided(moving) &&
-          (whereItIs(moving).length > 0 || parentIdsOf(data?.children ?? [], moving.id).length === 0)
-            ? { alreadyOn: whereItIs(moving).map((at) => at.panelId) }
-            : {})}
-          openDashboardId={openDashboardId}
-          // Move to… from an Inbox row with a proposal opens on the proposed
-          // Panel's Dashboard with that Panel marked (issue 1113). Read as the
-          // chip is, so a stale or Never-propose proposal opens as any other.
-          {...(panelId === null && topPanelSuggestion(moving, filingWorld) ? { proposedPanelId: topPanelSuggestion(moving, filingWorld)! } : {})}
-          recent={recentPanelsIn(browserStore(), workspaceId)}
-          open
-          onPick={(target) =>
-            'panel' in target
-              ? move(moving, target.panel, 0, undefined, rowPanel ?? undefined)
-              : move(moving, null, 0, target.inboxOf)
-          }
-          onCancel={() => {
-            // Reset as well as close: a refusal outlives the dialog it was
-            // shown in, and the list says one of its own now - so cancelling
-            // after a refused move used to leave the message stuck above the
-            // rows with nothing to explain it.
-            setFailure(null);
-            setMoving(null);
-          }}
-          refusal={refusalFor(moving)}
-          returnFocusTo={openedFrom.current}
-        />
-      )}
-    </>
+        <WhateverTheQuestionDoes onFailure={() => setMoving(null)}>
+          <Suspense fallback={null}>
+            <FilingWindow
+              workspaceId={workspaceId}
+              item={moving}
+              // Reset as well as closed: a refusal outlives the window it was asked in, and the list says one of its own.
+              onClose={() => {
+                setFailure(null);
+                setMoving(null);
+              }}
+              returnFocusTo={openedFrom.current}
+              onPanel={(target) => move(moving, target, 0, undefined, rowPanel ?? undefined)}
+              asMove={{
+                from: rowPanel,
+                // A child whose parent is drawn in the Inbox is out of it by being taken out, which is that place's own entry.
+                inbox: !(heldBy && panelId === null),
+                onInbox: () => move(moving, null, 0),
+                onInside: (target: Item) => putInsideFromHere([moving], target),
+                // On a child, its parent's place first: the child becomes a row right under the parent's row there.
+                ...(heldBy && onTakeOut
+                  ? {
+                      outOf: {
+                        parent: itemLabel(heldBy),
+                        place: data?.panels.find((one) => one.id === panelId)?.name ?? 'Inbox',
+                        onTakeOut: () => onTakeOut(moving),
+                      },
+                    }
+                  : {}),
+              }}
+            />
+          </Suspense>
+        </WhateverTheQuestionDoes>
+      )}    </>
   );
 }
 
