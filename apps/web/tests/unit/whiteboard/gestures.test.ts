@@ -50,6 +50,13 @@ describe('Whiteboard', () => {
     ])('offers $offers for $situation', ({ itemId, rows, offers }) => {
       expect(dropAnswers(itemId, 'chapter', rows)).toEqual(offers);
     });
+
+    it.each([
+      { situation: 'an Item that finishes from a source, which a merge refuses', rows: [] as ChildRow[], offers: ['inside'] },
+      { situation: 'one that finishes from a source and is already inside the card', rows: [row('chapter', 'ferry')], offers: [] },
+    ])('leaves Merge into out for $situation', ({ rows, offers }) => {
+      expect(dropAnswers('ferry', 'chapter', rows, false)).toEqual(offers);
+    });
   });
 
   describe('putting an Item inside a card moves it out of where it was picked, as Child of an Item does', () => {

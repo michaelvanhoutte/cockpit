@@ -33,11 +33,11 @@ export function cardUnder(frames: readonly Frame[], point: { x: number; y: numbe
 /**
  * What may be done with an Item let go on a card holding another: *Child of* it,
  * unless that would put the Item inside itself or something it holds, or it is
- * already inside; and *Merge into* it, always.
+ * already inside; and *Merge into* it, unless either Item finishes from a source, which a merge refuses.
  */
-export function dropAnswers(itemId: string, onto: string, rows: readonly ChildRow[]): ('inside' | 'merge')[] {
+export function dropAnswers(itemId: string, onto: string, rows: readonly ChildRow[], mergeable = true): ('inside' | 'merge')[] {
   const inside = !refusesNesting([itemId], onto, rows) && !rows.some((row) => row.parentId === onto && row.childId === itemId);
-  return inside ? ['inside', 'merge'] : ['merge'];
+  return [...(inside ? ['inside' as const] : []), ...(mergeable ? ['merge' as const] : [])];
 }
 
 /**

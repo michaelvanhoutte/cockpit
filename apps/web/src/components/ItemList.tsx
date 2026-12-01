@@ -60,8 +60,6 @@ import { categoryOfDrop, headingUnder, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
 import { alsoShownOn } from '../filters';
 import { useOpenItem } from '../itemForm';
-import { browserStore } from '../lastVisited';
-import { rememberRecentPanel } from '../recentPanels';
 import {
   afterClicking,
   pickAlone,
@@ -176,6 +174,7 @@ export function ItemList({
   columns = null,
   heldBy,
   onTakeOut,
+  takenOutInto,
   arranged,
   boardStages,
   alsoRead,
@@ -198,6 +197,8 @@ export function ItemList({
   heldBy?: Item | undefined;
   /** Takes one of those rows out of `heldBy`, and that one alone (`HeldRows`). */
   onTakeOut?: ((item: Item) => void) | undefined;
+  /** The Item holding `heldBy`, where it is itself a child: taking a row out puts it inside that one, which its *Out of* group names (`HeldRows`). */
+  takenOutInto?: Item | undefined;
   /**
    * That the rows are drawn in columns of at least this width, when the Panel
    * is wide enough ("Split a wide Panel's rows into columns, at a minimum width
@@ -682,14 +683,6 @@ export function ItemList({
       panelId === null
         ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
         : [];
-    // Remembered only once it has happened: a panel a move was refused for is
-    // not a panel you have been filing into.
-    answer.then(
-      () => {
-        if (panelId) rememberRecentPanel(browserStore(), workspaceId, panelId);
-      },
-      () => {},
-    );
     if (landed) pickWhereItLands(item.id, landed.wasIn, scopeWhereItLands(data?.panels ?? [], panelId, workspaceId), answer);
     // An undecided item moved to a workspace's Inbox has nothing to
     // offer: nothing to put back, and nowhere to show.
@@ -997,10 +990,6 @@ export function ItemList({
         order,
       },
     });
-    answer.then(
-      () => rememberRecentPanel(browserStore(), workspaceId, panelId),
-      () => {},
-    );
     if (landed) pickWhereItLands(item.id, landed.wasIn, scopeWhereItLands(data?.panels ?? [], panelId, workspaceId), answer);
     offerToUndo({
       what: `“${itemLabel(item)}” added to ${nameOf(panelId)}`,
@@ -2275,8 +2264,8 @@ export function ItemList({
               onPanel={(target) => move(moving, target, 0, undefined, rowPanel ?? undefined)}
               asMove={{
                 from: rowPanel,
-                // A child whose parent is drawn in the Inbox is out of it by being taken out, which is that place's own entry.
-                inbox: !(heldBy && panelId === null),
+                // A child whose parent is drawn in the Inbox is out of it by being taken out, which is that place's own entry; one whose parent is itself a child is taken out into the grandparent, so the Inbox is a place of its own.
+                inbox: !(heldBy && panelId === null && !takenOutInto),
                 onInbox: () => move(moving, null, 0),
                 onInside: (target: Item) => putInsideFromHere([moving], target),
                 // On a child, its parent's place first: the child becomes a row right under the parent's row there.
@@ -2284,7 +2273,7 @@ export function ItemList({
                   ? {
                       outOf: {
                         parent: itemLabel(heldBy),
-                        place: data?.panels.find((one) => one.id === panelId)?.name ?? 'Inbox',
+                        place: takenOutInto ? itemLabel(takenOutInto) : (data?.panels.find((one) => one.id === panelId)?.name ?? 'Inbox'),
                         onTakeOut: () => onTakeOut(moving),
                       },
                     }

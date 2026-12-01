@@ -1,4 +1,5 @@
 import {
+  CHILDREN_ADDED_AT_ONCE,
   childIdsOf,
   itemLabel,
   mergedTitle,
@@ -11,6 +12,8 @@ import {
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { addAsChildren } from './components/addAsChildren';
+import { afterAsking } from './stageQuestion';
+import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
 import { suggestedTargetId, suggestionGroupKey } from './shownSuggestions';
 import type { Undoable } from './undo';
 
@@ -84,25 +87,40 @@ export function putInside(d: Filing, target: Item, notes: readonly Item[]): void
 
 /**
  * *Also show on…*'s *Child of an Item*: `items` also become children of `target`, staying wherever else they are, with
- * one Undo that takes them out of it again. One already inside it is left as it is, and Undo leaves it there.
+ * one Undo that takes them out of it again. One already inside it is left as it is, and Undo leaves it there. Going
+ * inside a parent clears an Item's stage, so that is asked first and set again by Undo, as for *Child of an Item*
+ * ("One flow per Item", issue 1993). Sent in as many changes as the server takes Items at once, under the one Undo.
  */
 export function alsoChildOf(d: Pick<Filing, 'workspaceId' | 'send' | 'offerToUndo' | 'data'>, target: Item, items: readonly Item[]): void {
   const held = new Set(childIdsOf(d.data.children ?? [], target.id));
   const added = items.filter((one) => !held.has(one.id));
   if (added.length === 0) return;
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
-  const answer = d.send({ name: 'add_children', payload: { ...envelope(), parentId: target.id, childIds: added.map((one) => one.id) } });
-  d.offerToUndo({
-    what:
-      added.length === 1
-        ? `“${itemLabel(added[0]!)}” is also a child of ${itemLabel(target)}`
-        : `${added.length} Items are also children of ${itemLabel(target)}`,
-    unlessRefused: answer,
-    undo: async () => {
-      for (const one of added) await d.send({ name: 'remove_child', payload: { ...envelope(), parentId: target.id, childId: one.id } });
-    },
+  const losses = lossesOf(d.data, added.map((one) => one.id), { kind: 'inside', parent: itemLabel(target) });
+  afterAsking(stageLossLine(losses, { kind: 'inside', parent: itemLabel(target) }), () => {
+    const sent: Promise<unknown>[] = [];
+    for (let at = 0; at < added.length; at += CHILDREN_ADDED_AT_ONCE) {
+      const childIds = added.slice(at, at + CHILDREN_ADDED_AT_ONCE).map((one) => one.id);
+      sent.push(d.send({ name: 'add_children', payload: { ...envelope(), parentId: target.id, childIds } }));
+    }
+    d.offerToUndo({
+      what:
+        added.length === 1
+          ? `“${itemLabel(added[0]!)}” is also a child of ${itemLabel(target)}`
+          : `${added.length} Items are also children of ${itemLabel(target)}`,
+      unlessRefused: Promise.all(sent),
+      undo: andTheirStages(
+        async () => {
+          for (const one of added) await d.send({ name: 'remove_child', payload: { ...envelope(), parentId: target.id, childId: one.id } });
+        },
+        d.send,
+        d.workspaceId,
+        losses,
+      ),
+    });
   });
 }
+
 /**
  * Takes each note's top suggestion at once. The ones that name a Panel go to `onPanels`, the list's own filing; a
  * sub-task group is put inside its Item and an extra-info group is one merge of every note into its Item. Each of these

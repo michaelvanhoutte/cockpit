@@ -13,8 +13,6 @@ import {
   type PanelEdits,
   type PanelOn,
 } from './itemPanels';
-import { browserStore } from './lastVisited';
-import { rememberRecentPanel } from './recentPanels';
 import { useUndo } from './undo';
 import { askAboutStages } from './stageQuestion';
 import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
@@ -85,12 +83,7 @@ export function useItemPanels({
     const filings = (await latestSnapshot(workspaceId)).filings;
     if (filings.some((filing) => filing.itemId === itemId && filing.panelId === one.panelId)) return null;
     const [order] = ordersForFilingSeveral(filedOrderOnPanel(filings, one.panelId), [itemId]);
-    const answer = send({ name: 'add_item_to_panel', payload: { ...envelope(), panelId: one.panelId, order: order! } }).then(
-      (result) => {
-        rememberRecentPanel(browserStore(), workspaceId, one.panelId);
-        return result;
-      },
-    );
+    const answer = send({ name: 'add_item_to_panel', payload: { ...envelope(), panelId: one.panelId, order: order! } });
     return { answer };
   };
 

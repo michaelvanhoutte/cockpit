@@ -1,6 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { browserStore, forgetEveryView } from '../lastVisited';
-import { forgetEveryRecentPanel } from '../recentPanels';
 import { forgetItemFormSize } from '../itemFormSize';
 import { forgetItemFormDockedWidth } from '../itemFormDockedWidth';
 import { forgetInboxWidth } from '../inboxWidth';
@@ -70,7 +69,6 @@ export async function forgetEverything(queryClient: QueryClient): Promise<void> 
     // which is worse than the thing that could not happen anyway.
   }
   forgetEveryView(browserStore());
-  forgetEveryRecentPanel(browserStore());
   forgetItemFormSize(browserStore());
   forgetItemFormDockedWidth(browserStore());
   forgetInboxWidth(browserStore());

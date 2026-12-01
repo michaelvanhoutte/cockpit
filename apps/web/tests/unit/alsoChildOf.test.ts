@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { ChildRow, Item } from '@cockpit/shared';
 import { alsoChildOf } from '../../src/topFiling';
 import { VERB, TAB, explanation } from '../../src/filingWords';
+import { answerAboutStages, forgetStageQuestion } from '../../src/stageQuestion';
 import type { Undoable } from '../../src/undo';
 
 const item = (id: string, title: string) => ({ id, title }) as Item;
@@ -9,7 +10,7 @@ const PARENT = item('parent', 'Launch plan');
 const BART = item('bart', 'Reply to Bart');
 const LISA = item('lisa', 'Reply to Lisa');
 
-function run(items: readonly Item[], held: ChildRow[] = []) {
+function run(items: readonly Item[], held: ChildRow[] = [], world: Record<string, unknown> = {}) {
   const sent: { name: string; payload: Record<string, unknown> }[] = [];
   const offered: Undoable[] = [];
   alsoChildOf(
@@ -20,13 +21,15 @@ function run(items: readonly Item[], held: ChildRow[] = []) {
         return Promise.resolve({ applied: true });
       },
       offerToUndo: (change) => offered.push(change),
-      data: { children: held } as never,
+      data: { children: held, items: [], filings: [], panels: [], stageLists: [], ...world } as never,
     },
     PARENT,
     items,
   );
   return { sent, offered };
 }
+
+afterEach(() => forgetStageQuestion());
 
 describe('Panels', () => {
   describe('Also show on… as a child of an Item adds it there, stays where it is, and Undo takes off only what was added', () => {
@@ -52,6 +55,47 @@ describe('Panels', () => {
 
       expect(sent.map((one) => one.name)).toEqual(['add_children', 'remove_child']);
       expect(sent[1]!.payload).toMatchObject({ parentId: 'parent', childId: 'bart' });
+    });
+
+    it('sends the Items in changes of at most 50, and one Undo takes every one of them out again', async () => {
+      const many = Array.from({ length: 120 }, (_, n) => item(`child-${n}`, `Child ${n}`));
+      const { sent, offered } = run(many);
+
+      expect(sent.map((one) => (one.payload.childIds as string[]).length)).toEqual([50, 50, 20]);
+      expect(offered).toHaveLength(1);
+      await offered[0]!.undo!();
+      expect(sent.filter((one) => one.name === 'remove_child')).toHaveLength(120);
+    });
+
+    describe('an Item with a stage loses it inside a parent, so that is asked first and Undo sets it again', () => {
+      const STAGED = { ...item('staged', 'Offsite'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+      const world = {
+        items: [STAGED],
+        filings: [{ panelId: 'p', itemId: 'staged', position: 0 }],
+        panels: [{ id: 'p', dashboardId: 'd', name: 'Quiz', kind: 'items', stageListId: 'quiz' }],
+        stageLists: [{ id: 'quiz', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }] }],
+      };
+
+      it('sends nothing until Continue, and nothing at all on Cancel', async () => {
+        const waiting = run([STAGED], [], world);
+        expect(waiting.sent).toEqual([]);
+        answerAboutStages(false);
+        await Promise.resolve();
+        expect(waiting.sent).toEqual([]);
+        expect(waiting.offered).toEqual([]);
+      });
+
+      it('adds it after Continue, and Undo takes it out and sets the stage again', async () => {
+        const going = run([STAGED], [], world);
+        answerAboutStages(true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(going.sent.map((one) => one.name)).toEqual(['add_children']);
+
+        await going.offered[0]!.undo!();
+
+        expect(going.sent.map((one) => one.name)).toEqual(['add_children', 'remove_child', 'set_started']);
+        expect(going.sent[2]!.payload).toMatchObject({ itemId: 'staged', started: true, stageId: 'beslist' });
+      });
     });
   });
 });

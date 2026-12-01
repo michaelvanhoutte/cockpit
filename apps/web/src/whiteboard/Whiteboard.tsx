@@ -21,7 +21,7 @@ import {
 } from '@xyflow/react';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { childIdsOf, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { childIdsOf, itemFromASource, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
@@ -322,7 +322,9 @@ function DropQuestion({
   const parent = target && items.get(target.itemId);
   if (!parent) return null;
   const name = itemLabel(parent);
-  const canGoInside = dropAnswers(ask.itemId, parent.id, children).includes('inside');
+  const dropped = items.get(ask.itemId);
+  const answers = dropAnswers(ask.itemId, parent.id, children, itemFromASource(dropped ? [dropped, parent] : [parent]) === undefined);
+  const canGoInside = answers.includes('inside');
   return (
     <Floating at={{ x: ask.at.x + 4, y: ask.at.y + 4 }} label="Dropped on an Item" onClose={() => onAnswer(null)}>
       {canGoInside && (
@@ -330,9 +332,12 @@ function DropQuestion({
           {VERB.parent} {name}
         </button>
       )}
-      <button type="button" role="menuitem" onClick={() => onAnswer('merge')} className={entryClass}>
-        {VERB.merge} {name}
-      </button>
+      {answers.includes('merge') && (
+        <button type="button" role="menuitem" onClick={() => onAnswer('merge')} className={entryClass}>
+          {VERB.merge} {name}
+        </button>
+      )}
+      {answers.length === 0 && <p className="px-3 py-1.5 text-sm text-ink-faint">Nothing can be done with it here</p>}
     </Floating>
   );
 }

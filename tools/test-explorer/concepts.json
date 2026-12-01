@@ -287,7 +287,6 @@
         "apps/web/src/components/DashboardBar.tsx",
         "apps/api/src/domain/filings.ts",
         "apps/web/src/filing.ts",
-        "apps/web/src/recentPanels.ts",
         "apps/web/src/filters.ts",
         "packages/shared/src/domain/filing.ts",
         "packages/shared/src/domain/filters.ts",

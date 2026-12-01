@@ -571,18 +571,6 @@ describe('Panels', () => {
       );
     });
 
-    it('remembers the panel once the move has happened, and not before', async () => {
-      held.mutate = vi.fn();
-      const user = await showList({ openDashboardId: TODAY.id });
-
-      const dialog = await openFiling(user);
-      await user.click(within(dialog).getByRole('button', { name: 'Falcon' }));
-
-      expect(JSON.parse(localStorage.getItem('cockpit.recent-panels.ws-work') ?? '[]')).toEqual([
-        'p-falcon',
-      ]);
-    });
-
     it('takes the refusal away when the next question is opened', async () => {
       // A refusal is said above the rows once the picker has closed, and is about
       // the move it followed: the next question starts without it.
@@ -4995,6 +4983,31 @@ describe('Panels', () => {
           name: 'move_item_to_panel',
           payload: expect.objectContaining({ itemId: STORM.id, panelId: 'p-falcon', fromParentIds: [CHAPTER.id] }),
         }),
+      );
+    });
+
+    it('names the grandparent in a grandchild’s Out of group, which is where picking it puts the grandchild, and still offers the Inbox', async () => {
+      const HOLDER = { ...STORM, childrenCount: 1, childrenDone: 0 };
+      const GRAND = anItem('11111111-1111-7111-8111-000000000029', 'Wave detail');
+      held.items = [CHAPTER, HOLDER, FERRY, GRAND];
+      held.children = [
+        { parentId: CHAPTER.id, childId: HOLDER.id, position: 0 },
+        { parentId: HOLDER.id, childId: GRAND.id, position: 0 },
+      ];
+      const user = await onAPanel();
+      await user.click(await screen.findByRole('button', { name: 'Unfold Chapter 3' }));
+      await user.click(await screen.findByRole('button', { name: 'Unfold Storm scene' }));
+
+      const grand = (await within(document.querySelector(`[data-child-rows="${HOLDER.id}"]`) as HTMLElement).findByText('Wave detail')).closest('li')!;
+      await user.click(within(grand).getByRole('button', { name: 'Item actions' }));
+      const dialog = await openPickerFromTheOpenMenu(user);
+
+      expect(within(dialog).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Out of Storm scene');
+      expect(within(dialog).getAllByRole('button')[0]).toHaveTextContent('Chapter 3');
+      expect(within(dialog).getByRole('button', { name: 'Inbox' })).toBeVisible();
+      await user.click(within(dialog).getAllByRole('button')[0]!);
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ parentId: CHAPTER.id, childIds: [GRAND.id] }) }),
       );
     });
 
