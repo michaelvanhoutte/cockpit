@@ -2148,7 +2148,17 @@ const routes = app
     }
     return c.json(result, 200);
   })
-  .openapi(commandRoute('unmerge_items'), async (c) => c.json(await change(c, 'unmerge_items', c.req.valid('json')), 200))
+  .openapi(commandRoute('unmerge_items'), async (c) => {
+    const { unmergedFrom, ...result } = await change(c, 'unmerge_items', c.req.valid('json'));
+    // The Item a Merge into it was taken back from stays without the words it gained ("Merge: an Item merged into
+    // another…", issue 2090): read again for what it means and proposed again, as the merge route asked for them.
+    if (unmergedFrom) {
+      const accountName = c.get('visitor').accountName;
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, unmergedFrom, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, unmergedFrom, 'item-changed'));
+    }
+    return c.json(result, 200);
+  })
   .openapi(commandRoute('split_item'), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'split_item', payload);

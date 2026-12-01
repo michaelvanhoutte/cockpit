@@ -87,6 +87,9 @@ const rows = <T,>(query: string, ...bindings: string[]) =>
 const mergeInto = (into: string, merged: readonly string[], more: Record<string, unknown> = {}) =>
   send('merge_items', { itemId: into, into, originalIds: [into, ...merged], ...more });
 
+/** The Item a Combine in this file makes. */
+const COMBINED = '018f0000-0000-7000-8000-ffffffffffff';
+
 const undo = (into: string, merged: readonly string[]) => send('unmerge_items', { itemId: into, originalIds: merged });
 
 /** Everything the store holds of an Item and what hangs off it, to compare before and after. */
@@ -238,6 +241,25 @@ describe('Triage', () => {
       expect(await rows('SELECT child_id, merged_from_id FROM item_children WHERE parent_id = ? ORDER BY position', hedge)).toEqual([
         { child_id: childOfA, merged_from_id: a },
         { child_id: childOfC, merged_from_id: c },
+      ]);
+    });
+
+    it.each([
+      { situation: 'merged into another Item', merge: (garden: string, hedge: string) => mergeInto(garden, [hedge]), into: (garden: string) => garden },
+      {
+        situation: 'combined with another Item into a new one',
+        merge: (garden: string, hedge: string) => send('merge_items', { itemId: COMBINED, originalIds: [garden, hedge], title: 'Garden', description: 'Garden and hedge' }),
+        into: () => COMBINED,
+      },
+    ])('keeps its own captured words once something was merged into it, and it is then $situation', async ({ merge, into }) => {
+      const [hedge, gutter, garden] = [await aNote('Plant a beech hedge along the back'), await aNote('Fix gutter'), await aNote('Garden')];
+      await ok('merge_items', { itemId: hedge, into: hedge, originalIds: [hedge, gutter] });
+
+      expect((await merge(garden, hedge)).status).toBe(200);
+
+      expect(await rows('SELECT message FROM item_additions WHERE item_id = ? AND from_item_id = ? ORDER BY created_at, rowid', into(garden), hedge)).toEqual([
+        { message: 'Plant a beech hedge along the back' },
+        { message: 'Fix gutter' },
       ]);
     });
 

@@ -1681,7 +1681,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * `mergeRewriteInto` is the same for a Merge into an Item whose tickbox asked
  * for a rewrite ("Merge: an Item merged into another…", issue 2090): the Item,
  * the description the rewrite may replace and the Items merged into it. Read by
- * the Worker and never sent to the browser.
+ * the Worker and never sent to the browser. `unmergedFrom` is the Item an
+ * applied Undo of such a Merge took its words back from, which stays and is
+ * read again; absent where the Undo dismissed the Item a Combine made. Read by
+ * the Worker and never sent to the browser either.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1729,6 +1732,7 @@ export const commandResultSchema = z.object({
   settledRouting: z.boolean().optional(),
   mergeRewriteOf: z.array(z.string()).optional(),
   mergeRewriteInto: z.array(z.object({ itemId: z.string(), replacing: z.string().nullable(), mergedIds: z.array(z.string()) })).optional(),
+  unmergedFrom: z.string().optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),

@@ -1395,8 +1395,10 @@ function mergedWords(db: AccountDb, tenantId: string, originals: readonly Item[]
       .orderBy(itemAdditions.createdAt, sql`rowid`)
       .all();
     // A Merge of a Merge: its own captured words and its description are its originals' words joined, which its
-    // Additions already hold one by one, so they are not copied again; a description the person wrote is.
-    const isAMerge = additions.some((addition) => addition.fromItemId !== null);
+    // Additions already hold one by one, so they are not copied again; a description the person wrote is. Only an Item
+    // a Merge made: one merged into keeps its own words beside what it gained ("Merge: an Item merged into another…",
+    // issue 2090), so Additions from elsewhere say nothing of how it was made.
+    const isAMerge = madeByAMerge(db, tenantId, original);
     const captured = isAMerge ? undefined : original.capturedMessage;
     const description = original.description?.trim();
     const ownDescription =
@@ -1413,6 +1415,19 @@ function mergedWords(db: AccountDb, tenantId: string, originals: readonly Item[]
       ...additions.map((addition) => ({ message: addition.message, createdAt: atMs(addition.createdAt), from: original.id })),
     ];
   });
+}
+
+/**
+ * Whether a Merge made this Item, the rule `madeByTheMerge` reads: an Item merged into it was dismissed at the very
+ * moment it was made. An Item merged into was made before anything was merged into it.
+ */
+function madeByAMerge(db: AccountDb, tenantId: string, item: Item): boolean {
+  return db
+    .select({ deletedAt: items.deletedAt })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), eq(items.mergedIntoId, item.id)))
+    .all()
+    .some((one) => one.deletedAt !== null && Date.parse(one.deletedAt) === Date.parse(item.createdAt));
 }
 
 /** The live Item any of these was merged into: what an Undo naming an Item its Merge never made means. */
@@ -1694,6 +1709,8 @@ export function runCommand<N extends CommandName>(
   const mergeRewriteAsked = new Set<string>();
   // A Merge into an Item whose tickbox asked for a rewrite ("Merge: an Item merged into another…", issue 2090).
   const mergeRewriteInto: NonNullable<CommandResult['mergeRewriteInto']> = [];
+  // Set only by `unmerge_items`, where it took a Merge into an Item back and that Item stays.
+  let unmergedFrom: string | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
     ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
     ...(mergeRewriteInto.length > 0 ? { mergeRewriteInto } : {}),
@@ -2717,6 +2734,8 @@ export function runCommand<N extends CommandName>(
       // Merged into an Item that stays itself, rather than into one the Merge made: take back only what it gave.
       if (!madeByTheMerge(db, tenantId, merged, cmd.originalIds)) {
         applied = unmergeFromTheItem(db, tenantId, merged, cmd, commandRow);
+        // It stays, without the words it gained: what it means and what to do with it are read again.
+        if (applied) unmergedFrom = merged.id;
         break;
       }
       // Only what the trail on the row says went into this Item comes back, so a second send finds nothing to do.
@@ -4907,6 +4926,7 @@ export function runCommand<N extends CommandName>(
     at: commandRow.receivedAt,
     ...(settledRouting ? { settledRouting } : {}),
     ...(applied ? asksForClaude() : {}),
+    ...(unmergedFrom ? { unmergedFrom } : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),

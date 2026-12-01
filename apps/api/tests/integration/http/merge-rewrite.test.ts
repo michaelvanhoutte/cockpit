@@ -295,6 +295,33 @@ describe('Triage', () => {
     });
 
     it.each([
+      { situation: 'a merge into an Item, which stays', into: true, readAgain: 1 },
+      { situation: 'a Combine, whose new Item is dismissed', into: false, readAgain: 0 },
+    ])('reads the Item again for what it means and what to do with it once the merge is undone: $situation', async ({ into, readAgain }) => {
+      env.EMBEDDINGS_STAND_IN = 'true';
+      try {
+        const [hedge, gutter] = [await aNote('Plant hedge'), await aNote('Fix gutter before winter')];
+        const made = into ? hedge : nextId();
+        const merge = into
+          ? { ...envelope(), itemId: hedge, into: hedge, originalIds: [hedge, gutter] }
+          : { ...envelope(), itemId: made, originalIds: [hedge, gutter], title: 'Plant hedge', description: 'Plant hedge\n\nFix gutter before winter' };
+        expect((await postChange('merge_items', merge)).status).toBe(200);
+        // What the capture and the merge asked for, cleared once they have all landed.
+        await vi.waitFor(() => expect(held.some((job) => job.kind === 'read-what-a-note-means' && job.itemId === made)).toBe(true), { timeout: 15_000, interval: 25 });
+        await settled();
+        held = [];
+
+        expect((await postChange('unmerge_items', { ...envelope(), itemId: made, originalIds: into ? [gutter] : [hedge, gutter] })).status).toBe(200);
+        await settled();
+
+        const after = (kind: EnrichmentJob['kind']) => held.filter((job) => job.kind === kind && 'itemId' in job && job.itemId === made).length;
+        expect({ meaning: after('read-what-a-note-means'), proposal: after('propose-for-claude') }).toEqual({ meaning: readAgain, proposal: readAgain });
+      } finally {
+        env.EMBEDDINGS_STAND_IN = '';
+      }
+    });
+
+    it.each([
       { situation: 'you edited the description first', before: (hedge: string) => postChange('set_description', { ...envelope(), itemId: hedge, description: 'Beech and hornbeam' }), stays: 'Beech and hornbeam' },
       { situation: 'the merge was undone first', before: (hedge: string, gutter: string) => undo(hedge, gutter), stays: 'Beech, along the back fence' },
     ])('writes nothing when $situation, before the rewrite landed', async ({ before, stays }) => {
