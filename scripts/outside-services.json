@@ -33,6 +33,11 @@
       ]
     },
     {
+      "name": "Video site oEmbed",
+      "hosts": ["www.youtube.com", "vimeo.com", "open.spotify.com", "www.tiktok.com"],
+      "suite": "apps/api/tests/contract/media-titles.test.ts"
+    },
+    {
       "name": "Workers AI",
       "hosts": [],
       "suite": [

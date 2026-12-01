@@ -2,6 +2,7 @@ import { firstMessageLink, webLinks, wordsBesideTheLinks, type Item, type ReadPa
 import type { AiService, CallFor, PageSummary } from '../ai/index.js';
 import type { Env } from '../env.js';
 import { messageLinks } from '../connectors/registry.js';
+import { mediaSiteOf, readMediaTitle, type MediaTitle } from '../media/media-titles.js';
 import { WEB } from '../domain/named-sources.js';
 import type { Admission } from './guest-model-calls.js';
 
@@ -38,11 +39,18 @@ export function webLinksIn(
   return webLinks(item.capturedMessage, messageLinks(env), MOST_LINKS_READ).filter((link) => link.length <= SOURCE_LINK_LENGTH);
 }
 
-/** A page the note's link named, and what it said. */
-export interface PageOfTheNote {
-  link: string;
-  page: PageSummary;
-}
+/**
+ * What a note's link named, and what it said: a page, summarised, or a video or
+ * track on YouTube, Vimeo, Spotify or TikTok, which has a title and a creator
+ * line and no summary ("Capture video links", issue 2099).
+ */
+export type PageOfTheNote = { link: string; page: PageSummary } | { link: string; media: MediaTitle };
+
+/** The title the Item takes from what a link said. */
+const titleOfThe = (read: PageOfTheNote): string => ('page' in read ? read.page.title : read.media.title);
+
+/** What sits under the link's title: a page's summary, or a media link's own address with its line under it. */
+const textOfThe = (read: PageOfTheNote): string => ('page' in read ? summaryText(read.page) : `${read.link}\n\n${read.media.line}`);
 
 /** What the pages make of the Item, for `read_pasted_link`, with what they said. */
 export interface WebRead extends Pick<ReadPastedLinkCommand, 'capturedFrom' | 'capturedMessage'> {
@@ -62,7 +70,9 @@ export interface WebRead extends Pick<ReadPastedLinkCommand, 'capturedFrom' | 'c
  * again, unless this is its last try**: then that page counts as not readable,
  * as a Teams read does, and the others are still written. The calls run
  * together; **`mayCall` is asked once per link, before its call**, and a link it
- * refuses stays plain.
+ * refuses stays plain. **A media link is read from its site's oEmbed address
+ * by `fetcher` and never asked of `mayCall` or the model**: it costs nothing,
+ * so the guest gets its titles whatever is left of its day.
  */
 export async function readTheWebPages(
   ai: AiService,
@@ -71,10 +81,11 @@ export async function readTheWebPages(
   callFor: CallFor,
   lastAttempt: boolean,
   mayCall: () => Promise<Admission>,
+  fetcher: typeof fetch,
 ): Promise<WebRead | null> {
   const captured = item.capturedMessage ?? links[0] ?? '';
   const words = wordsBesideTheLinks(captured, links);
-  const read = await Promise.all(links.map((link) => readOne(ai, link, words, callFor, lastAttempt, mayCall)));
+  const read = await Promise.all(links.map((link) => readOne(ai, link, words, callFor, lastAttempt, mayCall, fetcher)));
   const pages = read.filter((one): one is PageOfTheNote => one !== null);
   const first = pages[0];
   if (!first) return null;
@@ -104,7 +115,9 @@ async function readOne(
   callFor: CallFor,
   lastAttempt: boolean,
   mayCall: () => Promise<Admission>,
+  fetcher: typeof fetch,
 ): Promise<PageOfTheNote | null> {
+  if (mediaSiteOf(link)) return readOneMedia(link, lastAttempt, fetcher);
   // Each link asks for its own call, so a day with two left reads two of three and leaves the third bare (the guest's model calls, `jobs/guest-model-calls.ts`).
   const admission = await mayCall();
   if (!admission.admitted) return null;
@@ -119,6 +132,20 @@ async function readOne(
     return null;
   }
   return 'page' in read ? { link, page: read.page } : null;
+}
+
+/** One media link's title, or null where its site names nothing; a site that does not answer throws unless this is the last try. */
+async function readOneMedia(link: string, lastAttempt: boolean, fetcher: typeof fetch): Promise<PageOfTheNote | null> {
+  try {
+    const read = await readMediaTitle(link, fetcher);
+    return 'media' in read ? { link, media: read.media } : null;
+  } catch (error) {
+    if (!lastAttempt) throw error;
+    console.log(
+      JSON.stringify({ level: 'warn', message: 'a pasted media link was not read on the last try', data: error instanceof Error ? error.message : String(error) }),
+    );
+    return null;
+  }
 }
 
 /** The site, without a leading `www.`. */
@@ -144,8 +171,8 @@ function boldTitle(title: string): string {
 
 /** The summaries of the pages read: one alone as it stands, several each under its page's title in bold. */
 export function summariesText(pages: readonly PageOfTheNote[]): string {
-  if (pages.length === 1) return summaryText(pages[0]!.page);
-  return pages.map(({ page }) => `${boldTitle(page.title)}\n\n${summaryText(page)}`).join('\n\n');
+  if (pages.length === 1) return textOfThe(pages[0]!);
+  return pages.map((one) => `${boldTitle(titleOfThe(one))}\n\n${textOfThe(one)}`).join('\n\n');
 }
 
 /**
@@ -164,7 +191,7 @@ export function textsOfThePage(
   const summaries = summariesText(read.pages);
   const ownTitle = read.linksAsked > 1 && read.words !== '' && (cleaned.title ?? '').trim() !== '';
   return {
-    title: ownTitle ? (cleaned.title ?? '').trim() : read.pages[0]!.page.title,
+    title: ownTitle ? (cleaned.title ?? '').trim() : titleOfThe(read.pages[0]!),
     description: words === '' ? summaries : `${words}\n\n${summaries}`,
     readings: cleaned.readings,
     ...(cleaned.nextAction === undefined ? {} : { nextAction: cleaned.nextAction }),

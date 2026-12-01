@@ -108,6 +108,7 @@ cockpit:
         ai: { name: AI, what: 'notes, embeddings, dictation', code: [apps/api/src/ai, apps/api/src/embeddings, apps/api/src/transcription] }
         gateway: { name: Provider gateway, what: every paid call, code: apps/api/src/gateway }
         engines: { name: Engines, what: the Claude Code trigger, code: apps/api/src/engines }
+        media: { name: Media titles, what: 'the name of a pasted video or audio link, from its site', code: apps/api/src/media }
       calls:
         data:
           reason: "The account store loads what a command needs, hands it to the domain to decide, and writes the answer in one transaction, so a rule is proved on facts handed in and the store's tests prove only the read and the write."
@@ -164,6 +165,7 @@ cockpit:
         twilio-verify: { name: Twilio, what: Verify }
         anthropic: { name: Anthropic, what: Claude API }
         workers-ai: { name: Workers AI, what: 'embeddings, Whisper' }
+        video-oembed: { name: Video sites, what: 'oEmbed titles: YouTube, Vimeo, Spotify, TikTok' }
 
   # Rules inside and across the layers, finer than the layers above.
   rules:
@@ -177,12 +179,12 @@ cockpit:
       source: System shape ("packages/shared is the contract")
       agreed: false
 
-    - rule: 'The API folders import in one direction only: http, mcp, jobs, engines, connectors, email, auth, accounts, db, then ai, embeddings and transcription, then gateway, then domain'
+    - rule: 'The API folders import in one direction only: http, mcp, jobs, engines, connectors, email, auth, accounts, db, then media, then ai, embeddings and transcription, then gateway, then domain'
       check: import-order
       folder: apps/api/src
       root files: [worker.ts, index.ts, env.ts, share-target.ts]
       shared root files: [env.ts]
-      order: [[http], [mcp], [jobs], [engines], [connectors], [email], [auth], [accounts], [db], [ai, embeddings, transcription], [gateway], [domain]]
+      order: [[http], [mcp], [jobs], [engines], [connectors], [email], [auth], [accounts], [db], [media], [ai, embeddings, transcription], [gateway], [domain]]
       reason: Domain imports nothing from the other layers, which makes its tests a property of the design rather than a mocking exercise.
       source: Hono + Zod on Cloudflare Workers ("The dependency rule is one-directional")
       question: This order lets engines and connectors import email and auth, which the layers above forbid (Business logic may not call the API layer). Which is right?
@@ -224,6 +226,10 @@ cockpit:
       files: [apps/api/src/gateway/, apps/api/src/ai/index.ts, apps/api/src/embeddings/index.ts, apps/api/src/transcription/index.ts]
       reason: A provider added later is then recorded from its first call.
       source: AI layer ("Every paid provider call goes through the gateway")
+      agreed: false
+
+    - rule: Only Media titles calls the video sites, at each site's fixed oEmbed address chosen by the link's host, following no redirect
+      reason: Unpaid, fixed addresses. The call costs nothing, so it needs no gateway row, and a link can only name which of four fixed addresses is asked, never where the Worker goes.
       agreed: false
 
   # Calls the rules do not allow, accepted for the files named and no others.

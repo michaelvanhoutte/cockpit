@@ -33,6 +33,10 @@ const answering = (read: PageRead | Error | ((link: string) => PageRead | Error)
   }) as unknown as AiService;
 
 const anyone = async (): Promise<Admission> => NOT_COUNTED;
+/** A fetch that is never reached: no link of these cases is a media link. */
+const offline: typeof fetch = async () => {
+  throw new Error('no media link is read here');
+};
 const pageTitled = (title: string) => ({ ...PAGE, title });
 const under = (title: string) => `**${title}**\n\n${SUMMARY}`;
 const A = 'https://a.example.com/x';
@@ -85,7 +89,7 @@ describe('Capture', () => {
     });
 
     it('is Web, with the link as its source link and the typed note left as it was', async () => {
-      const read = await readTheWebPages(answering({ page: PAGE }), { capturedMessage: 'read https://www.example.com/a today' }, ['https://www.example.com/a'], CALL, false, anyone);
+      const read = await readTheWebPages(answering({ page: PAGE }), { capturedMessage: 'read https://www.example.com/a today' }, ['https://www.example.com/a'], CALL, false, anyone, offline);
 
       expect(read).toMatchObject({
         capturedFrom: { source: 'web', sourceLink: 'https://www.example.com/a', sender: 'example.com' },
@@ -99,15 +103,15 @@ describe('Capture', () => {
     const typed = { capturedMessage: 'https://example.com/a' };
 
     it.each([false, true])('an answer that says it is not readable, on the last try %s: nothing is read', async (last) => {
-      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), typed, [typed.capturedMessage], CALL, last, anyone)).toBeNull();
+      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), typed, [typed.capturedMessage], CALL, last, anyone, offline)).toBeNull();
     });
 
     it('a call that fails on the last try: nothing is read', async () => {
-      expect(await readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, true, anyone)).toBeNull();
+      expect(await readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, true, anyone, offline)).toBeNull();
     });
 
     it('a call that fails before the last try: the job fails, so the queue tries it again', async () => {
-      await expect(readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, false, anyone)).rejects.toThrow('down');
+      await expect(readTheWebPages(answering(new Error('down')), typed, [typed.capturedMessage], CALL, false, anyone, offline)).rejects.toThrow('down');
     });
   });
 
@@ -163,7 +167,7 @@ describe('Capture', () => {
     it('the second of three not readable: the first and third are read, in order', async () => {
       const ai = answering((link) => (link === B ? { notReadable: 'a login wall' } : { page: pageTitled(link) }));
 
-      const read = await readTheWebPages(ai, captured, links, CALL, false, anyone);
+      const read = await readTheWebPages(ai, captured, links, CALL, false, anyone, offline);
 
       expect(read?.pages.map((one) => one.link)).toEqual([A, C]);
       expect(read?.wordsBeside).toBe(B);
@@ -173,13 +177,13 @@ describe('Capture', () => {
     it('the first not readable: the source link and sender are the second’s', async () => {
       const ai = answering((link) => (link === A ? { notReadable: 'a login wall' } : { page: PAGE }));
 
-      const read = await readTheWebPages(ai, captured, links, CALL, false, anyone);
+      const read = await readTheWebPages(ai, captured, links, CALL, false, anyone, offline);
 
       expect(read?.capturedFrom).toMatchObject({ source: 'web', sourceLink: B, sender: 'b.example.org' });
     });
 
     it('none readable: nothing is read', async () => {
-      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), captured, links, CALL, false, anyone)).toBeNull();
+      expect(await readTheWebPages(answering({ notReadable: 'a login wall' }), captured, links, CALL, false, anyone, offline)).toBeNull();
     });
   });
 
@@ -188,11 +192,11 @@ describe('Capture', () => {
     const oneDown = answering((link) => (link === B ? new Error('down') : { page: PAGE }));
 
     it('before the last try: the job throws', async () => {
-      await expect(readTheWebPages(oneDown, captured, [A, B], CALL, false, anyone)).rejects.toThrow('down');
+      await expect(readTheWebPages(oneDown, captured, [A, B], CALL, false, anyone, offline)).rejects.toThrow('down');
     });
 
     it('on the last try: the others are read, and that link stays plain', async () => {
-      const read = await readTheWebPages(oneDown, captured, [A, B], CALL, true, anyone);
+      const read = await readTheWebPages(oneDown, captured, [A, B], CALL, true, anyone, offline);
 
       expect(read?.pages.map((one) => one.link)).toEqual([A]);
       expect(read?.wordsBeside).toBe(B);
@@ -210,7 +214,7 @@ describe('Capture', () => {
         return { page: PAGE };
       });
 
-      const read = await readTheWebPages(ai, captured, [A, B, C], CALL, false, async (): Promise<Admission> => (left-- > 0 ? NOT_COUNTED : { admitted: false, why: 'spent' }));
+      const read = await readTheWebPages(ai, captured, [A, B, C], CALL, false, async (): Promise<Admission> => (left-- > 0 ? NOT_COUNTED : { admitted: false, why: 'spent' }), offline);
 
       expect(read?.pages.map((one) => one.link)).toEqual([A, B]);
       expect(read?.wordsBeside).toBe(C);
@@ -224,8 +228,102 @@ describe('Capture', () => {
         return { page: PAGE };
       });
 
-      expect(await readTheWebPages(ai, captured, [A, B, C], CALL, false, async (): Promise<Admission> => ({ admitted: false, why: 'spent' }))).toBeNull();
+      expect(await readTheWebPages(ai, captured, [A, B, C], CALL, false, async (): Promise<Admission> => ({ admitted: false, why: 'spent' }), offline)).toBeNull();
       expect(asked).toEqual([]);
+    });
+  });
+
+  describe('a video or audio link is named by its own title, with its creator under the link, and is never summarised', () => {
+    const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const OTHER = 'https://www.vimeo.com/76979871';
+    const LINE = 'Video by Rick Astley on YouTube';
+    const media = { link: VIDEO, media: { title: 'Never Gonna Give You Up', line: LINE } };
+    const oEmbed = (answer: (url: string) => Response | Error) =>
+      (async (input: RequestInfo | URL) => {
+        const result = answer(String(input));
+        if (result instanceof Error) throw result;
+        return result;
+      }) as typeof fetch;
+    const titled = (title: string) => oEmbed(() => Response.json({ title, author_name: 'Rick Astley' }));
+    /** A page call that must not happen, and the day's calls that must not be asked. */
+    const neverSummarised = answering(() => {
+      throw new Error('a media link was sent to the page summary');
+    });
+    const never = async (): Promise<Admission> => {
+      throw new Error('a media link asked for a model call');
+    };
+
+    it.each([
+      { situation: 'a bare link: its address, then the line', words: '', cleaned: VIDEO, description: `${VIDEO}\n\n${LINE}` },
+      { situation: 'a link with words beside it: your words first, then the link and its line', words: 'for the talk', cleaned: 'For the talk.', description: `For the talk.\n\n${VIDEO}\n\n${LINE}` },
+    ])('$situation', ({ words, cleaned, description }) => {
+      const texts = textsOfThePage({ pages: [media], wordsBeside: words, words, linksAsked: 1 }, { description: cleaned, readings: [] });
+
+      expect(texts).toEqual({ title: 'Never Gonna Give You Up', description, readings: [] });
+    });
+
+    it('a video and an article with words: the title is from your words, each link’s text under its own bold title', () => {
+      const article = { link: A, page: pageTitled('The article') };
+
+      const texts = textsOfThePage({ pages: [media, article], wordsBeside: 'compare', words: 'compare', linksAsked: 2 }, { title: 'Compare the talk and the article', description: 'Compare.', readings: [] });
+
+      expect(texts).toEqual({
+        title: 'Compare the talk and the article',
+        description: `Compare.\n\n**Never Gonna Give You Up**\n\n${VIDEO}\n\n${LINE}\n\n${under('The article')}`,
+        readings: [],
+      });
+    });
+
+    it('is read through its own site, as Web with its host as the sender, and the model is never asked', async () => {
+      const read = await readTheWebPages(neverSummarised, { capturedMessage: VIDEO }, [VIDEO], CALL, false, never, titled('Never Gonna Give You Up'));
+
+      expect(read).toMatchObject({
+        capturedFrom: { source: 'web', sourceLink: VIDEO, sender: 'youtube.com' },
+        pages: [{ link: VIDEO, media: { title: 'Never Gonna Give You Up', line: LINE } }],
+      });
+    });
+
+    it('a video and an article: the article asks for its call, the video does not', async () => {
+      let asked = 0;
+      const read = await readTheWebPages(answering({ page: PAGE }), { capturedMessage: `${VIDEO} ${A}` }, [VIDEO, A], CALL, false, async () => {
+        asked += 1;
+        return NOT_COUNTED;
+      }, titled('Never Gonna Give You Up'));
+
+      expect(read?.pages.map((one) => one.link)).toEqual([VIDEO, A]);
+      expect(asked).toBe(1);
+    });
+
+    it('a guest whose day is spent still gets the video’s title, and not the article’s', async () => {
+      const read = await readTheWebPages(answering({ page: PAGE }), { capturedMessage: `${VIDEO} ${A}` }, [VIDEO, A], CALL, false, async (): Promise<Admission> => ({ admitted: false, why: 'spent' }), titled('Never Gonna Give You Up'));
+
+      expect(read?.pages.map((one) => one.link)).toEqual([VIDEO]);
+    });
+
+    it.each([
+      { situation: 'a title the site never gave', fetcher: oEmbed(() => Response.json({})) },
+      { situation: 'a link the site no longer has', fetcher: oEmbed(() => new Response('', { status: 404 })) },
+    ])('$situation: nothing is read, and no summary is asked for', async ({ fetcher }) => {
+      expect(await readTheWebPages(neverSummarised, { capturedMessage: VIDEO }, [VIDEO], CALL, false, never, fetcher)).toBeNull();
+    });
+
+    describe('a site that does not answer retries the whole job, until its last try', () => {
+      const captured = { capturedMessage: `${VIDEO} ${OTHER}` };
+      const oneDown = oEmbed((url) => (url.includes('vimeo') ? new Response('down', { status: 503 }) : Response.json({ title: 'Never Gonna Give You Up' })));
+
+      it.each([
+        { situation: 'a 5xx', fetcher: oneDown },
+        { situation: 'a timeout', fetcher: oEmbed((url) => (url.includes('vimeo') ? new DOMException('timed out', 'TimeoutError') : Response.json({ title: 'Never Gonna Give You Up' }))) },
+      ])('before the last try, $situation: the job throws', async ({ fetcher }) => {
+        await expect(readTheWebPages(neverSummarised, captured, [VIDEO, OTHER], CALL, false, never, fetcher)).rejects.toThrow();
+      });
+
+      it('on the last try: that link stays plain, and the other still lands', async () => {
+        const read = await readTheWebPages(neverSummarised, captured, [VIDEO, OTHER], CALL, true, never, oneDown);
+
+        expect(read?.pages.map((one) => one.link)).toEqual([VIDEO]);
+        expect(read?.wordsBeside).toBe(OTHER);
+      });
     });
   });
 });

@@ -29,7 +29,7 @@ const files = readdirSync(contract, { recursive: true, encoding: 'utf8' })
   .map((file) => file.split('\\').join('/'))
   .filter((file) => file.endsWith('.test.ts'));
 const behaviour = files.filter((file) => BEHAVIOUR_SUITE.test(file));
-const free = ['read-what-a-note-means.test.ts', 'transcribe-a-recording.test.ts'];
+const free = ['media-titles.test.ts', 'read-what-a-note-means.test.ts', 'transcribe-a-recording.test.ts'];
 const prompts = readdirSync(join(repo, 'apps/api/src/ai/prompts'))
   .filter((file) => file.endsWith('.ts'))
   .map((file) => file.replace(/\.ts$/, ''));
