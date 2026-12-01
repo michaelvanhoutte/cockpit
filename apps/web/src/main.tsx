@@ -10,6 +10,7 @@ import { createAppRouter } from './router';
 import { Updating } from './components/Updating';
 import { UndoWhatJustHappened } from './undo';
 import { DraftAsk } from './components/DraftAsk';
+import { ReplaceAsk } from './components/ReplaceAsk';
 import './styles.css';
 
 const queryClient = new QueryClient({
@@ -58,6 +59,7 @@ createRoot(document.getElementById('root')!).render(
           <HoldForTheServer>
             <RouterProvider router={router} />
             <DraftAsk />
+            <ReplaceAsk />
           </HoldForTheServer>
         </UndoWhatJustHappened>
       </Updating>

@@ -1717,7 +1717,7 @@ const routes = app
         c.env,
         account,
         accountName,
-        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}) },
+        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}), ...(!inNewChild && asked.replaceFollowed ? { replaceFollowed: true } : {}) },
         withClaude ? { points: points ?? '' } : undefined,
       );
       return c.json({ link }, 200);

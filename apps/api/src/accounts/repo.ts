@@ -44,6 +44,7 @@ import {
   type Workspace,
 } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
+import { statusBeforeDraftIn } from '../domain/conversations.js';
 import type { AttachmentForDownload, AttachmentRow } from '../domain/attachments.js';
 import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
 import type { MasterRow, SeriesRow } from '../domain/series.js';
@@ -1573,8 +1574,16 @@ export function listConversationsInWorkspace(
   // so a row without one reads as it did before; while it is, Open goes to the
   // draft where its link is kept (issue 1720), a row from before it linking the
   // conversation. A draft with Claude's fingerprint is said to be Claude's (issue 1732).
-  return conversationsInWorkspace(db, tenantId, workspaceId, of)
-    .all()
+  const rows = conversationsInWorkspace(db, tenantId, workspaceId, of).all();
+  // The email a replacing draft has paused is not drawn while the draft is unsent: the Item follows the new one (issue 2072).
+  const paused = new Set(
+    rows.flatMap((row) => {
+      const replaces = statusBeforeDraftIn(row.statusBeforeDraft)?.replaces;
+      return replaces ? [`${row.itemId}\u0000${replaces.connectorId}\u0000${replaces.conversationId}`] : [];
+    }),
+  );
+  return rows
+    .filter((row) => !paused.has(`${row.itemId}\u0000${row.source}\u0000${row.conversationId}`))
     .map(({ statusBeforeDraft, draftLink, claudeDraftDigest, ...conversation }) =>
       statusBeforeDraft === null
         ? conversation

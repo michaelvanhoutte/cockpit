@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
@@ -95,18 +95,22 @@ import {
   storedRowsOf,
   textCorrectionExistsFor,
 } from './repo.js';
+import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
 import { applyProposedStory } from '../domain/story.js';
 import { captureDay } from '../domain/capture-day.js';
 import {
   applyConversationTurn,
+  applyEndWaitForReplace,
   applyStartDraft,
   decideDropDraft,
   madeChildTitledBy,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
+  statusBeforeDraftReplacing,
   turnCountsAs,
   turnDueDate,
+  type ReplacedFollow,
 } from '../domain/conversations.js';
 import { recordOfSend } from '../domain/claude-send-records.js';
 import { couldStillBeActedOn, pairOf } from '../domain/duplicates.js';
@@ -278,6 +282,72 @@ export class RepeatRefusedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'RepeatRefusedError';
+  }
+}
+
+/**
+ * Whether a pulled connection brought the Item in and follows its conversation through the source's own mark (a starred Gmail
+ * thread, a flagged or categorised Outlook mail): every check would follow it again, so Cockpit neither stops nor replaces
+ * it ("Mail follow-up: an Item can't stop following an email", issue 2071; "Mail follow-up: Write… isn't offered on an Item
+ * that already follows an email", issue 2072).
+ */
+export function followedThroughItsMark(db: AccountDb, tenantId: string, itemId: string): boolean {
+  return (
+    db
+      .select({ itemId: pulledLinks.itemId })
+      .from(pulledLinks)
+      .innerJoin(
+        itemConversations,
+        and(
+          eq(itemConversations.tenantId, pulledLinks.tenantId),
+          eq(itemConversations.itemId, pulledLinks.itemId),
+          eq(itemConversations.connectorId, pulledLinks.connectorId),
+          eq(itemConversations.externalAccountKey, pulledLinks.externalAccountKey),
+        ),
+      )
+      .where(and(eq(pulledLinks.tenantId, tenantId), eq(pulledLinks.itemId, itemId)))
+      .get() !== undefined
+  );
+}
+
+/** Whether the row a turn is for is a follow a replacing draft of the same Item has paused (and not one stopped at the source). */
+function pausedByAReplacingDraft(
+  db: AccountDb,
+  tenantId: string,
+  itemId: string,
+  row: { connectorId: string; conversationId: string },
+): boolean {
+  return db
+    .select({ statusBeforeDraft: itemConversations.statusBeforeDraft })
+    .from(itemConversations)
+    .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, itemId), isNotNull(itemConversations.statusBeforeDraft)))
+    .all()
+    .some((one) => {
+      const replaces = statusBeforeDraftIn(one.statusBeforeDraft)?.replaces;
+      return replaces?.conversationId === row.conversationId && replaces.connectorId === row.connectorId && replaces.stoppedAt === null;
+    });
+}
+
+/** What a replacing draft is refused with on such an Item. */
+export const REPLACE_REFUSED_BY_MARK = 'This email is followed through its mark at the source. Remove the star, flag or category there before writing a new email.';
+
+/**
+ * The follows a replacing draft's sending drops: the row it names, and what that row's own draft replaced in turn, so an
+ * Item that replaced a draft still unsent follows nothing of the old ones. Inside the caller's transaction.
+ */
+function dropReplacedFollows(tx: Parameters<Parameters<AccountDb['transaction']>[0]>[0], tenantId: string, itemId: string, first: ReplacedFollow | null): void {
+  let next = first;
+  for (let depth = 0; next !== null && depth < 8; depth += 1) {
+    const where = and(
+      eq(itemConversations.tenantId, tenantId),
+      eq(itemConversations.itemId, itemId),
+      eq(itemConversations.connectorId, next.connectorId),
+      eq(itemConversations.externalAccountKey, next.externalAccountKey),
+      eq(itemConversations.conversationId, next.conversationId),
+    );
+    const row = tx.select({ statusBeforeDraft: itemConversations.statusBeforeDraft }).from(itemConversations).where(where).get();
+    tx.delete(itemConversations).where(where).run();
+    next = statusBeforeDraftIn(row?.statusBeforeDraft ?? null)?.replaces ?? null;
   }
 }
 
@@ -3695,21 +3765,7 @@ export function runCommand<N extends CommandName>(
         .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId)))
         .get();
       // One the source's own mark keeps following is taken off at the source: the next check would follow it again.
-      const markedAtSource = db
-        .select({ itemId: pulledLinks.itemId })
-        .from(pulledLinks)
-        .innerJoin(
-          itemConversations,
-          and(
-            eq(itemConversations.tenantId, pulledLinks.tenantId),
-            eq(itemConversations.itemId, pulledLinks.itemId),
-            eq(itemConversations.connectorId, pulledLinks.connectorId),
-            eq(itemConversations.externalAccountKey, pulledLinks.externalAccountKey),
-          ),
-        )
-        .where(and(eq(pulledLinks.tenantId, tenantId), eq(pulledLinks.itemId, cmd.itemId)))
-        .get();
-      if (markedAtSource) throw new WaitRefusedError('This email is followed through its mark at the source. Remove the star, flag or category there to stop following it.');
+      if (followedThroughItsMark(db, tenantId, cmd.itemId)) throw new WaitRefusedError('This email is followed through its mark at the source. Remove the star, flag or category there to stop following it.');
       const ended = applyStopWaiting(existing, cmd);
       if (!follows && ended === null) {
         // Sent twice, or already stopped on another device: log the command, change nothing.
@@ -3875,10 +3931,36 @@ export function runCommand<N extends CommandName>(
           lastAt: itemConversations.lastAt,
           messageCount: itemConversations.messageCount,
           statusBeforeDraft: itemConversations.statusBeforeDraft,
+          stoppedAt: itemConversations.stoppedAt,
         })
         .from(itemConversations)
         .where(where)
         .get();
+      // A follow a replacing draft has paused (issue 2072) is read all the same, so no reply is missed, but what it says is
+      // kept on its row alone: the Item is not moved by an email it no longer follows. Restoring the follow applies it.
+      if (followed && followed.stoppedAt !== null && cmd.standing !== true && pausedByAReplacingDraft(db, tenantId, cmd.itemId, cmd)) {
+        if (cmd.at <= followed.lastAt) {
+          db.insert(commands).values(commandRow).run();
+          applied = false;
+          break;
+        }
+        db.transaction((tx) => {
+          tx.update(itemConversations)
+            .set({
+              lastBy: cmd.by,
+              lastFrom: cmd.from,
+              lastAt: cmd.at,
+              lastExcerpt: cmd.excerpt,
+              messageCount: followed.messageCount + 1,
+              ...(cmd.by === 'them' && cmd.from ? { withWhom: cmd.from } : {}),
+              ...(cmd.link ? { link: cmd.link } : {}),
+            })
+            .where(where)
+            .run();
+          tx.insert(commands).values(commandRow).run();
+        });
+        break;
+      }
       // A conversation a draft of Email… started holds nothing but the draft
       // until it is sent (issue 1708): its first message is newer than the
       // draft's own stamp whatever the two clocks say, and is its first.
@@ -3898,7 +3980,10 @@ export function runCommand<N extends CommandName>(
         break;
       }
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+      // A message in the conversation a replacing draft started is the draft sent: the email it replaced is followed no more.
+      const replaced = cmd.standing === true ? null : (statusBeforeDraftIn(followed.statusBeforeDraft)?.replaces ?? null);
       db.transaction((tx) => {
+        if (replaced) dropReplacedFollows(tx, tenantId, cmd.itemId, replaced);
         if (cmd.standing !== true) {
           tx.update(itemConversations)
             .set({
@@ -3981,8 +4066,39 @@ export function runCommand<N extends CommandName>(
               .get()
           : undefined;
       const keptBefore = replyingIn?.statusBeforeDraft ?? standingIn?.statusBeforeDraft ?? null;
-      const before = keptBefore ?? statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt } : undefined);
-      const updated = applyStartDraft(existing, cmd.issuedAt);
+      // *Write…* on an Item that follows an email (issue 2072): the email it follows is paused while the draft is unsent. One a
+      // click before already paused stays as that click left it; a mark at the source would follow it again, so it is refused.
+      let replaced: ReplacedFollow | null = null;
+      if (cmd.replaceFollowed && cmd.replyIn === null && !statusBeforeDraftIn(keptBefore)?.replaces) {
+        if (followedThroughItsMark(db, tenantId, cmd.itemId)) throw new DraftRefusedError(REPLACE_REFUSED_BY_MARK);
+        replaced =
+          db
+            .select({
+              connectorId: itemConversations.connectorId,
+              externalAccountKey: itemConversations.externalAccountKey,
+              conversationId: itemConversations.conversationId,
+              stoppedAt: itemConversations.stoppedAt,
+              lastAt: itemConversations.lastAt,
+            })
+            .from(itemConversations)
+            .where(
+              and(
+                eq(itemConversations.tenantId, tenantId),
+                eq(itemConversations.itemId, cmd.itemId),
+                sql`${itemConversations.conversationId} NOT LIKE ${`${DRAFT_STARTING_PREFIX}%`}`,
+                sql`NOT ${pausedByADraft}`,
+              ),
+            )
+            .orderBy(desc(itemConversations.lastAt))
+            .get() ?? null;
+      }
+      const before = keptBefore
+        ? replaced
+          ? statusBeforeDraftReplacing(keptBefore, existing, replaced)
+          : keptBefore
+        : statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt } : undefined, replaced ?? undefined);
+      const started = applyStartDraft(existing, cmd.issuedAt);
+      const updated = replaced ? applyEndWaitForReplace(started) : started;
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
         if (made && parent) {
@@ -4019,6 +4135,20 @@ export function runCommand<N extends CommandName>(
               .values({ tenantId, itemId: cmd.itemId, connectorId: cmd.connectorId, externalAccountKey: cmd.externalAccountKey, ...standIn })
               .run();
           }
+        }
+        if (replaced) {
+          tx.update(itemConversations)
+            .set({ stoppedAt: replaced.stoppedAt ?? cmd.issuedAt })
+            .where(
+              and(
+                eq(itemConversations.tenantId, tenantId),
+                eq(itemConversations.itemId, cmd.itemId),
+                eq(itemConversations.connectorId, replaced.connectorId),
+                eq(itemConversations.externalAccountKey, replaced.externalAccountKey),
+                eq(itemConversations.conversationId, replaced.conversationId),
+              ),
+            )
+            .run();
         }
         tx.insert(commands).values(commandRow).run();
       });
@@ -4072,6 +4202,27 @@ export function runCommand<N extends CommandName>(
         }
         if (before.opened) tx.delete(itemConversations).where(where).run();
         else tx.update(itemConversations).set({ draftId: null, draftLink: null, claudeDraftDigest: null, statusBeforeDraft: null }).where(where).run();
+        // The email a replacing draft paused is followed again, as it was: one that had stopped before stays stopped.
+        if (before.replaces) {
+          const pausedRow = and(
+            eq(itemConversations.tenantId, tenantId),
+            eq(itemConversations.itemId, cmd.itemId),
+            eq(itemConversations.connectorId, before.replaces.connectorId),
+            eq(itemConversations.externalAccountKey, before.replaces.externalAccountKey),
+            eq(itemConversations.conversationId, before.replaces.conversationId),
+          );
+          const paused = tx
+            .select({ stoppedAt: itemConversations.stoppedAt, lastBy: itemConversations.lastBy, lastAt: itemConversations.lastAt })
+            .from(itemConversations)
+            .where(pausedRow)
+            .get();
+          tx.update(itemConversations).set({ stoppedAt: before.replaces.stoppedAt }).where(pausedRow).run();
+          // A message that came in while it was paused is applied now, as the turn it was: the status put back first, then who wrote last.
+          if (paused && before.replaces.stoppedAt === null && before.replaces.lastAt !== null && paused.lastAt > before.replaces.lastAt) {
+            const turned = turnApplied(db, tenantId, updated ?? existing, paused.lastBy, cmd.issuedAt, undefined);
+            if (turned) writeTurnStatus(tx, tenantId, turned, paused.lastBy, cmd.issuedAt);
+          }
+        }
         tx.insert(commands).values(commandRow).run();
       });
       break;
