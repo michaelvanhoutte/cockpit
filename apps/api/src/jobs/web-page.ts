@@ -188,7 +188,9 @@ export function textsOfThePage(
   cleaned: { title?: string; description: string; readings: ReadPastedLinkTexts['readings']; nextAction?: string },
 ): ReadPastedLinkTexts {
   const words = read.wordsBeside === '' ? '' : cleaned.description.trim();
-  const summaries = summariesText(read.pages);
+  const only = read.pages.length === 1 ? read.pages[0]! : null;
+  // The clean-up often keeps the link in your words; a media link then adds only its line, so the link shows once.
+  const summaries = only && 'media' in only && words.includes(only.link) ? only.media.line : summariesText(read.pages);
   const ownTitle = read.linksAsked > 1 && read.words !== '' && (cleaned.title ?? '').trim() !== '';
   return {
     title: ownTitle ? (cleaned.title ?? '').trim() : titleOfThe(read.pages[0]!),

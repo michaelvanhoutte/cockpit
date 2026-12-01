@@ -262,6 +262,17 @@ describe('Capture', () => {
       expect(texts).toEqual({ title: 'Never Gonna Give You Up', description, readings: [] });
     });
 
+    it('a link with words that already hold the link: the link shows once, with its line under your words', () => {
+      const words = `Check ${VIDEO} before Friday.`;
+
+      const texts = textsOfThePage({ pages: [media], wordsBeside: 'Check before Friday', words: 'Check before Friday', linksAsked: 1 }, { description: words, readings: [] });
+
+      expect(texts.description).toBe(`${words}
+
+${LINE}`);
+      expect(texts.description.split(VIDEO)).toHaveLength(2);
+    });
+
     it('a video and an article with words: the title is from your words, each link’s text under its own bold title', () => {
       const article = { link: A, page: pageTitled('The article') };
 
