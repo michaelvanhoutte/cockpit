@@ -76,7 +76,7 @@ export function FollowEmail({
           Cancel
         </button>
         <h2 className="text-sm font-semibold text-ink">Follow an email</h2>
-        {mailboxes.length > 1 && (
+        {(mailboxes.length > 1 || mailbox !== null) && (
           <select
             aria-label="Mailbox"
             value={mailbox ?? ''}
@@ -109,7 +109,7 @@ export function FollowEmail({
         </p>
       ))}
       {emails.data && emails.data.emails.length === 0 && emails.data.failing.length === 0 && (
-        <p className="text-sm text-ink-soft">No emails in the connected mailboxes yet.</p>
+        <p className="text-sm text-ink-soft">{mailbox === null ? 'No emails in the connected mailboxes yet.' : 'No emails in this mailbox yet.'}</p>
       )}
 
       {emails.data && emails.data.emails.length > 0 && (
