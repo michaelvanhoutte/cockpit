@@ -4029,8 +4029,12 @@ export function runCommand<N extends CommandName>(
         eq(itemConversations.externalAccountKey, at.externalAccountKey),
         eq(itemConversations.conversationId, at.conversationId),
       );
-      const held = db.select({ itemId: itemConversations.itemId, lastAt: itemConversations.lastAt, stoppedAt: itemConversations.stoppedAt, messageCount: itemConversations.messageCount, startedAt: itemConversations.startedAt }).from(itemConversations).where(here).all();
+      const held = db.select({ itemId: itemConversations.itemId, lastAt: itemConversations.lastAt, stoppedAt: itemConversations.stoppedAt, draftId: itemConversations.draftId, statusBeforeDraft: itemConversations.statusBeforeDraft, messageCount: itemConversations.messageCount, startedAt: itemConversations.startedAt }).from(itemConversations).where(here).all();
       const taken = held.filter((one) => one.itemId !== cmd.itemId);
+      // An email another Item is writing a draft on is not taken: its row holds the draft and the status to put back when the draft ends.
+      if (taken.some((one) => one.draftId !== null || one.statusBeforeDraft !== null)) {
+        throw new DraftRefusedError('Another item is writing an email on that conversation. Send or delete the draft there first.');
+      }
       // One an open Item follows through the source's own mark is not taken: the next check would follow it there again.
       for (const one of taken) {
         const other = getItem(db, tenantId, one.itemId);

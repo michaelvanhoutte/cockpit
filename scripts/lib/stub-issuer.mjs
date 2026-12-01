@@ -576,12 +576,12 @@ export async function startStubIssuer({ port, seedPath }) {
       );
       return json(response, { messages: sentBy, resultSizeEstimate: sentBy.length });
     }
-    if (path === 'messages' && url.searchParams.get('q') === 'in:inbox OR in:sent') {
-      // `users.messages.list` of the newest mail received or sent, newest first (*Follow an email…*, "Mail follow-up: an existing Item can't follow an email", issue 2073).
+    if (path === 'messages' && url.searchParams.get('q') === '-in:drafts') {
+      // `users.messages.list` of the newest mail but drafts, newest first (*Follow an email…*, "Mail follow-up: an existing Item can't follow an email", issue 2073).
       const either = mailbox.threads
         .flatMap((thread) =>
           thread.messages
-            .filter((message) => (message.labelIds.includes('SENT') || message.labelIds.includes('INBOX')) && !message.labelIds.includes('TRASH'))
+            .filter((message) => !message.labelIds.includes('DRAFT') && !message.labelIds.includes('SPAM') && !message.labelIds.includes('TRASH'))
             .map((message) => ({ id: message.id, threadId: thread.id, at: Number(message.internalDate) })),
         )
         .sort((a, b) => b.at - a.at)

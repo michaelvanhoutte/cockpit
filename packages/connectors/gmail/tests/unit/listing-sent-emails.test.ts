@@ -163,7 +163,7 @@ describe('Triage', () => {
       ]);
     });
 
-    it('asks for thirty of the inbox or sent in one call, keeps ten conversations newest first, reads each once, and changes nothing', async () => {
+    it('asks for thirty of all mail but drafts in one call, keeps ten conversations newest first, reads each once, and changes nothing', async () => {
       const world = new GmailWorld();
       for (let n = 1; n <= 12; n += 1) {
         if (n % 2) world.sends(`t-${n}`, `Mail ${n}`, 'x@example.com', `2026-10-${String(n).padStart(2, '0')}T09:00:00Z`);
@@ -176,7 +176,7 @@ describe('Triage', () => {
       expect(listed).toHaveLength(10);
       expect(listed.map((one) => Date.parse(one.sentAt))).toEqual([...listed.map((one) => Date.parse(one.sentAt))].sort((a, b) => b - a));
       expect(world.requests.filter((one) => one.startsWith('GET /gmail/v1/users/me/messages?'))).toEqual([
-        'GET /gmail/v1/users/me/messages?q=in%3Ainbox%20OR%20in%3Asent&maxResults=30',
+        'GET /gmail/v1/users/me/messages?q=-in%3Adrafts&maxResults=30',
       ]);
       expect(world.requests.every((one) => one.startsWith('GET '))).toBe(true);
     });
@@ -189,6 +189,15 @@ describe('Triage', () => {
       world.drafts('t-kept');
 
       expect((await listEmails(world)).map((one) => one.conversationId)).toEqual(['t-kept']);
+    });
+
+    it('lists an archived conversation by its newest message, the reply and not the email you sent before it', async () => {
+      const world = new GmailWorld();
+      world.sends('t-1', 'Quote', 'marc@example.com', '2026-10-08T09:00:00Z');
+      world.replies('t-1', [], { sentAt: '2026-10-09T09:00:00Z', from: 'Marc <marc@example.com>' });
+      world.archives('t-1');
+
+      expect((await listEmails(world)).map((one) => [one.conversationId, one.byYou])).toEqual([['t-1', false]]);
     });
 
     it('does not list the inbox on the sent list, which the previous release asks for', async () => {

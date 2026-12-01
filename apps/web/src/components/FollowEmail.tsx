@@ -44,11 +44,13 @@ export function FollowEmail({
 
   /** The open Item, other than this one, that follows the email, and whether the source's own mark keeps it following. */
   const heldBy = (email: EmailEntry): { title: string; byItsMark: boolean } | null => {
-    const row = snapshot?.conversations?.find(
-      (one) => one.source === email.connectorId && one.conversationId === email.conversationId && one.itemId !== exceptItem,
-    );
-    const item = row && snapshot?.items.find((one) => one.id === row.itemId && one.completedAt === null && one.deletedAt === null);
-    return row && item ? { title: itemLabel(item), byItsMark: isFollowedThroughItsSource(item, row) } : null;
+    for (const row of snapshot?.conversations ?? []) {
+      if (row.source !== email.connectorId || row.conversationId !== email.conversationId || row.itemId === exceptItem) continue;
+      // A finished Item's row does not count; an open Item that follows it too is found past it.
+      const item = snapshot?.items.find((one) => one.id === row.itemId && one.completedAt === null && one.deletedAt === null);
+      if (item) return { title: itemLabel(item), byItsMark: isFollowedThroughItsSource(item, row) };
+    }
+    return null;
   };
 
   const now = Date.now();
@@ -76,7 +78,7 @@ export function FollowEmail({
         </p>
       )}
       {emails.data?.failing.map((one) => (
-        <p key={one.mailbox} role="alert" className="text-sm text-over-ink">
+        <p key={`${one.mailbox}-${one.why}`} role="alert" className="text-sm text-over-ink">
           {one.mailbox} could not be read: {one.why}
         </p>
       ))}

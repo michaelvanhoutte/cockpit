@@ -654,13 +654,13 @@ async function answered(url: URL, init?: RequestInit): Promise<Response> {
     );
     return Response.json({ messages: sentBy, resultSizeEstimate: sentBy.length });
   }
-  // `users.messages.list` of the newest mail of the inbox or sent, newest first (*Follow an email…*, "Mail follow-up: an existing
-  // Item can't follow an email", issue 2073): the messages of the conversations held that carry either label.
-  if (path === 'messages' && query === 'in:inbox OR in:sent') {
+  // `users.messages.list` of the newest mail but drafts, newest first (*Follow an email…*, "Mail follow-up: an existing
+  // Item can't follow an email", issue 2073): the messages of the conversations held that are not drafts, spam or in the bin.
+  if (path === 'messages' && query === '-in:drafts') {
     const either = mailbox.threads
       .flatMap((one) =>
         ((one.answer as { messages?: { id: string; labelIds?: string[]; internalDate?: string }[] }).messages ?? [])
-          .filter((message) => ['SENT', 'INBOX'].some((label) => (message.labelIds ?? []).includes(label)) && !(message.labelIds ?? []).includes('TRASH'))
+          .filter((message) => !['DRAFT', 'SPAM', 'TRASH'].some((label) => (message.labelIds ?? []).includes(label)))
           .map((message) => ({ id: message.id, threadId: one.id, at: Number(message.internalDate) })),
       )
       .sort((a, b) => b.at - a.at)

@@ -34,8 +34,12 @@ const OVER_FETCH = 3;
 /** The headers a listing is built from. */
 const LISTED_HEADERS = ['Subject', 'To'];
 
-/** What the list asks Gmail for when it lists the inbox as well: the newest messages of either, which `sentIds` cuts to one a conversation. */
-const INBOX_OR_SENT = 'in:inbox OR in:sent';
+/**
+ * What the list asks Gmail for when it lists received mail as well: the newest messages of all mail but drafts (the bin and spam are left out as the
+ * list leaves them), which `sentIds` cuts to one a conversation. Not the inbox's: an archived conversation's reply would be missed, and the email you
+ * wrote before it listed as the newest.
+ */
+const ALL_BUT_DRAFTS = '-in:drafts';
 
 export async function listGmailSent(host: OnDemandHost, config: GmailConnectorConfig, limit: number): Promise<SentEmail[]> {
   return (await listGmail(host, config, limit, false)).map(({ byYou: _yours, ...sent }) => sent);
@@ -43,8 +47,8 @@ export async function listGmailSent(host: OnDemandHost, config: GmailConnectorCo
 
 /**
  * *Follow an email…* ("Mail follow-up: an existing Item can't follow an email", issue 2073): the newest conversations of the
- * inbox or sent mail, each as its newest message, saying whether you wrote it. The same two calls as the sent list, the first
- * asking `in:inbox OR in:sent` for the newest messages of either rather than the Sent label's.
+ * all mail, each as its newest message, saying whether you wrote it. The same two calls as the sent list, the first
+ * asking `-in:drafts` for the newest messages of any mail rather than the Sent label's.
  */
 export function listGmailEmails(host: OnDemandHost, config: GmailConnectorConfig, limit: number): Promise<RecentEmail[]> {
   return listGmail(host, config, limit, true);
@@ -57,7 +61,7 @@ async function listGmail(host: OnDemandHost, config: GmailConnectorConfig, limit
     const mailbox = new Mailbox(host, config, credential, { left: CALLS_PER_LISTING });
     const saved = (await host.getState()) as { address?: unknown } | null;
     // Asked first, one by one: the first call settles the access token the reads then share.
-    const asked = withReceived ? `q=${encodeURIComponent(INBOX_OR_SENT)}` : `labelIds=${SENT}`;
+    const asked = withReceived ? `q=${encodeURIComponent(ALL_BUT_DRAFTS)}` : `labelIds=${SENT}`;
     const ids = sentIds(await mailbox.get(`messages?${asked}&maxResults=${limit * OVER_FETCH}`), limit);
     if (ids.length === 0) return [];
     const address =
@@ -106,8 +110,8 @@ export function sentEmailIn(answer: unknown, mailboxAddress: string, withReceive
   if (!message || typeof message.id !== 'string' || typeof message.threadId !== 'string' || !message.threadId) return null;
   const labels = Array.isArray(message.labelIds) ? (message.labelIds as unknown[]) : [];
   const byYou = labels.includes(SENT);
-  // The inbox's mail is listed only where it is asked for: a received email is not one a person sent.
-  if (!(byYou || (withReceived && labels.includes('INBOX'))) || labels.includes('DRAFT') || labels.includes('TRASH')) return null;
+  // Mail received is listed only where it is asked for: a received email is not one a person sent.
+  if (!(byYou || withReceived) || labels.includes('DRAFT') || labels.includes('TRASH') || labels.includes('SPAM')) return null;
   const at = sentAt(message);
   if (at <= 0) return null;
   const subject = cutTo(oneLine(headerOf(message.payload, 'Subject') ?? ''), TITLE_LENGTH) || NO_SUBJECT;

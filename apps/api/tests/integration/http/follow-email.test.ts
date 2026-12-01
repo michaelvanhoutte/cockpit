@@ -232,6 +232,19 @@ describe('Triage', () => {
       expect(JSON.parse(left[0]!.status_before_draft as string)).not.toHaveProperty('replaces');
     });
 
+    it('refuses the pick while another Item is writing a draft on that conversation, which keeps its follow and status', async () => {
+      const itemId = await anItem();
+      const other = await anItem('Ask Bart to start mowing in March');
+      await follows(other, 't-lawn', { draft: true, before: JSON.stringify({ startedAt: null, waitingSince: null, opened: true }) });
+
+      const answer = await pick(itemId);
+
+      expect(answer.status).toBe(400);
+      expect(await storedFollows(other)).toBe(1);
+      expect(await storedFollows(itemId)).toBe(0);
+      expect(await logged()).toBe(0);
+    });
+
     it('leaves an open Item the source’s own mark keeps following, and refuses the pick', async () => {
       const itemId = await anItem();
       const other = await anItem('Ask Bart to start mowing in March');
