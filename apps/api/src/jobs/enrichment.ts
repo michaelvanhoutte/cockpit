@@ -621,7 +621,7 @@ export async function cleanUpACapturedNote(
   // Where the Teams step read nothing, the first 3 web pages or PDFs the note links.
   const links = fromLink ? [] : webLinksIn(env, item);
   if (links.length > 0) {
-    webPage = readTheWebPages(ai, item, links, { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null }, delivery.lastAttempt, mayCall);
+    webPage = readTheWebPages(ai, item, links, { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null }, delivery.lastAttempt, mayCall, (input, init) => fetch(input, init));
     webPage.catch(() => {});
   }
   // Nothing to read. Only capture writes this column, and it writes what was

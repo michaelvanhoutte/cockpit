@@ -105,7 +105,7 @@ cockpit:
         accounts: { name: Accounts, what: a Durable Object each, code: apps/api/src/accounts }
         domain: { name: Domain, what: 'items, panels, filings', code: apps/api/src/domain }
         connectors: { name: Connector host, what: names the connectors, code: apps/api/src/connectors }
-        ai: { name: AI, what: 'notes, embeddings, dictation', code: [apps/api/src/ai, apps/api/src/embeddings, apps/api/src/transcription] }
+        ai: { name: AI, what: 'notes, embeddings, dictation, the name of a pasted video link', code: [apps/api/src/ai, apps/api/src/embeddings, apps/api/src/transcription] }
         gateway: { name: Provider gateway, what: every paid call, code: apps/api/src/gateway }
         engines: { name: Engines, what: the Claude Code trigger, code: apps/api/src/engines }
       calls:
@@ -164,6 +164,7 @@ cockpit:
         twilio-verify: { name: Twilio, what: Verify }
         anthropic: { name: Anthropic, what: Claude API }
         workers-ai: { name: Workers AI, what: 'embeddings, Whisper' }
+        video-oembed: { name: Video sites, what: 'oEmbed titles: YouTube, Vimeo, Spotify, TikTok' }
 
   # Rules inside and across the layers, finer than the layers above.
   rules:
@@ -224,6 +225,10 @@ cockpit:
       files: [apps/api/src/gateway/, apps/api/src/ai/index.ts, apps/api/src/embeddings/index.ts, apps/api/src/transcription/index.ts]
       reason: A provider added later is then recorded from its first call.
       source: AI layer ("Every paid provider call goes through the gateway")
+      agreed: false
+
+    - rule: Only Media titles (the AI part's apps/api/src/ai/media-titles.ts) calls the video sites, at each site's fixed oEmbed address chosen by the link's host, following no redirect
+      reason: Unpaid, fixed addresses. The call costs nothing, so it needs no gateway row, and a link can only name which of four fixed addresses is asked, never where the Worker goes.
       agreed: false
 
   # Calls the rules do not allow, accepted for the files named and no others.

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
+import youtubeShort from '../../recordings/media/youtube-short.json';
+import youtubeWatch from '../../recordings/media/youtube-watch.json';
 import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inStoreAsItIs } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
@@ -39,6 +41,10 @@ const FAILED = { type: 'web_fetch_tool_result', tool_use_id: 'srvtoolu_1', conte
 let onThePage: { says: unknown; fetch: unknown } | 'fails' = { says: PAGE, fetch: FETCHED };
 /** How the model answers the page call of one link, where that differs from `onThePage`. */
 let onThe: Record<string, { says: unknown; fetch: unknown } | 'fails'> = {};
+/** How the video sites answer, by the link asked about; a link not listed is a 404. */
+let oEmbed: Record<string, { status: number; body: unknown } | 'fails'> = {};
+/** Every oEmbed address asked. */
+let oEmbedCalls: string[] = [];
 /** Every page call made, as sent. */
 let pageCalls: { system: string; message: string; tools: unknown; model: string }[] = [];
 
@@ -48,6 +54,8 @@ let realQueue: typeof env.ENRICHMENT;
 beforeEach(() => {
   onThePage = { says: PAGE, fetch: FETCHED };
   onThe = {};
+  oEmbed = {};
+  oEmbedCalls = [];
   pageCalls = [];
   held = [];
   realQueue = env.ENRICHMENT;
@@ -60,6 +68,13 @@ beforeEach(() => {
   // The page call is answered here, every other call by the model `aModelThatReads` put on the network.
   const rest = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const address = input instanceof Request ? input.url : String(input);
+    if (address.startsWith('https://www.youtube.com/oembed?')) {
+      oEmbedCalls.push(address);
+      const answer = oEmbed[new URL(address).searchParams.get('url') ?? ''] ?? { status: 404, body: 'Not Found' };
+      if (answer === 'fails') throw new TypeError('the connection was lost');
+      return new Response(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body), { status: answer.status });
+    }
     const sent = JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body ?? '{}')) as {
       model: string;
       system: { text: string }[];
@@ -326,6 +341,105 @@ read before the Friday call`,
 
       expect(await sourceOf(itemId)).toEqual(AS_TYPED);
       expect((await textsOf(itemId))?.title).toBe(A_READING.title);
+    });
+  });
+
+  describe('a note holding a video link is titled with the video’s own name, with its creator under the link, and the link is never summarised', () => {
+    const SHORT = 'https://youtube.com/shorts/aeQhobXQbig';
+    const WATCH = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const LINE = 'Video by My First Million on YouTube';
+
+    beforeEach(() => {
+      oEmbed = { [SHORT]: { status: 200, body: youtubeShort }, [WATCH]: { status: 200, body: youtubeWatch } };
+    });
+
+    it('a bare Short link: the video’s title, its address with the creator line under it, and Web · youtube.com as the source', async () => {
+      const { itemId, job } = await captured(SHORT);
+
+      await delivered(job);
+
+      expect(await sourceOf(itemId)).toEqual({ source: 'web', sender: 'youtube.com', link: SHORT });
+      expect(await textsOf(itemId)).toMatchObject({ title: youtubeShort.title, description: `${SHORT}
+
+${LINE}`, captured_message: SHORT });
+      expect(await changesTo(itemId)).toEqual(['read_pasted_link']);
+      expect(pageCalls).toEqual([]);
+      expect(oEmbedCalls).toHaveLength(1);
+    });
+
+    it('a link with your words: your cleaned-up words first, then the link and its line', async () => {
+      const { itemId, job } = await captured(`${SHORT} read before the Friday call`);
+
+      await delivered(job);
+
+      expect(await textsOf(itemId)).toMatchObject({ title: youtubeShort.title, description: `${A_READING.message}
+
+${SHORT}
+
+${LINE}` });
+    });
+
+    it('a video and an article with words: the title from your words, each link under its own bold title', async () => {
+      const { itemId, job } = await captured(`compare ${SHORT} and ${LINK}`);
+
+      await delivered(job);
+
+      expect(await textsOf(itemId)).toMatchObject({
+        title: A_READING.title,
+        description: `${A_READING.message}
+
+**${youtubeShort.title}**
+
+${SHORT}
+
+${LINE}
+
+**${PAGE.title}**
+
+${SUMMARY}`,
+      });
+      expect(pageCalls).toHaveLength(1);
+    });
+
+    it('an answer with no usable title: the usual clean-up, no source, and no summary asked for', async () => {
+      oEmbed[SHORT] = { status: 200, body: { type: 'video' } };
+      const { itemId, job } = await captured(SHORT);
+
+      await delivered(job);
+
+      expect(await sourceOf(itemId)).toEqual(AS_TYPED);
+      expect(await changesTo(itemId)).toEqual(['propose_item_texts']);
+      expect(pageCalls).toEqual([]);
+    });
+
+    it('the site not answering, before the last try: tried again later, and nothing written', async () => {
+      oEmbed[SHORT] = 'fails';
+      const { itemId, job } = await captured(SHORT);
+
+      expect(await delivered(job)).toEqual({ retried: true });
+
+      expect(await changesTo(itemId)).toEqual([]);
+    });
+
+    it('the site not answering, on the last try: the usual clean-up, and no source', async () => {
+      oEmbed[SHORT] = 'fails';
+      const { itemId, job } = await captured(SHORT);
+
+      expect(await delivered(job, 4)).toEqual({ retried: false });
+
+      expect(await sourceOf(itemId)).toEqual(AS_TYPED);
+    });
+
+    it('a title you edited while the note was being read is kept, and the source still lands', async () => {
+      const { itemId, job } = await captured(SHORT);
+      reading.during = duringThe(isACleanUp, async () =>
+        expect((await postChange('set_title', { commandId: nextId(), issuedAt: '2026-09-09T10:00:01.000Z', workspaceId: WORKSPACE_ID, itemId, title: 'Mine' })).status).toBe(200),
+      );
+
+      await delivered(job);
+
+      expect(await textsOf(itemId)).toMatchObject({ title: 'Mine' });
+      expect(await sourceOf(itemId)).toEqual({ source: 'web', sender: 'youtube.com', link: SHORT });
     });
   });
 

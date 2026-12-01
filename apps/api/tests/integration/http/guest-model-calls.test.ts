@@ -5,6 +5,7 @@ import { handleQueue, handleScheduled } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { GUEST_MODEL_CALLS_PER_DAY } from '../../../src/accounts/call-window.js';
+import youtube from '../../recordings/media/youtube-short.json';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
 import { A_READING, asked, isACleanUp, isASuggestion, offering, proposing, splitting, theModelIs } from './note-cleanup.support.js';
 
@@ -39,6 +40,8 @@ let realQueue: typeof env.ENRICHMENT;
 let cookie: string;
 /** Every request for a page a link names, as the model was sent it. */
 let pageCalls: string[] = [];
+/** Every video site's oEmbed address asked, which costs nothing and is no model call. */
+let oEmbedAsked: string[] = [];
 /** How many requests reached the model, retried ones included. */
 let reachedTheModel = 0;
 /** What the next requests to the model answer with before it answers properly, as a model that is overloaded does. */
@@ -46,6 +49,7 @@ let overloaded = 0;
 /** How many readings reached the Workers AI binding, which no request to Claude shows. */
 let reachedWorkersAi = 0;
 
+const VIDEO = 'https://youtube.com/shorts/aeQhobXQbig';
 const LINKS = ['https://www.example.com/one', 'https://www.example.com/two', 'https://www.example.com/three'];
 const PAGE = {
   readable: true,
@@ -72,6 +76,11 @@ function aModelThatCounts(): void {
   theModelIs({ says: A_READING });
   const rest = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const address = input instanceof Request ? input.url : String(input);
+    if (address.startsWith('https://www.youtube.com/oembed?')) {
+      oEmbedAsked.push(address);
+      return Response.json(youtube);
+    }
     reachedTheModel += 1;
     if (overloaded > 0) {
       overloaded -= 1;
@@ -194,6 +203,7 @@ beforeEach(async () => {
   await seedRegister();
   held = [];
   pageCalls = [];
+  oEmbedAsked = [];
   reachedTheModel = 0;
   overloaded = 0;
   reachedWorkersAi = 0;
@@ -247,6 +257,34 @@ describe('Capture', () => {
       expect(pageCalls).toEqual([LINKS[0]]);
       expect((await itemOf(itemId)).description).toContain(PAGE.gist);
       expect(await spentToday()).toBe(2);
+    });
+
+    it('names a video link by its own title, and the day counts the clean-up alone', async () => {
+      const itemId = await capture(VIDEO);
+
+      await deliver(await theCleanUpOf(itemId));
+
+      expect(oEmbedAsked).toHaveLength(1);
+      expect(pageCalls).toEqual([]);
+      expect((await itemOf(itemId)).title).toBe(youtube.title);
+      expect(await spentToday()).toBe(1);
+    });
+
+    it('names a video link by its own title once the day’s calls are spent, and leaves the rest as typed', async () => {
+      await spend(GUEST_MODEL_CALLS_PER_DAY);
+      const itemId = await capture(`Watch before Friday ${VIDEO}`);
+
+      await deliver(await theCleanUpOf(itemId));
+
+      const item = await itemOf(itemId);
+      expect(item.title).toBe(youtube.title);
+      expect(item.description).toBe(`Watch before Friday
+
+${VIDEO}
+
+Video by My First Million on YouTube`);
+      expect(asked.filter(isACleanUp)).toHaveLength(0);
+      expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
 
     it.each([

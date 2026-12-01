@@ -99,3 +99,20 @@ function fetchFailed(content: unknown): boolean {
   const block = content as { type?: unknown; error_code?: unknown };
   return block.type === 'web_fetch_tool_error' || block.error_code !== undefined || block.type !== 'web_fetch_result';
 }
+
+/**
+ * A title or a creator a site gave of its own media, as one plain line or
+ * null ("Capture video links", issue 2099). The same limits as a page's title,
+ * and stricter in one way: a line break refuses it, where a page's title has
+ * its whitespace folded, since a site that sends two lines is not sending a
+ * name. A link or Markdown in it refuses it too (a link, an emphasis or code
+ * mark, a heading, bullet, quote or table marker at its start), because it is
+ * written into the description as text.
+ */
+const MARKDOWN_MARK = /\]\(|`|\*\*|__|~~|^[#>*+|-]+\s/;
+export function aPlainLine(text: unknown, max: number = TITLE_LENGTH): string | null {
+  if (typeof text !== 'string' || /[\r\n\p{Zl}\p{Zp}]/u.test(text)) return null;
+  const line = text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+  if (line === '' || line.length > max || A_LINK.test(line) || MARKDOWN_MARK.test(line)) return null;
+  return line;
+}

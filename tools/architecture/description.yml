@@ -260,6 +260,7 @@ design:
           - { id: twilio-verify, marker: 'verify\.twilio\.com', how: HTTPS }
           - { id: anthropic, marker: '@anthropic-ai/sdk|api\.anthropic\.com', how: Claude API }
           - { id: workers-ai, marker: '\benv\??\.AI\b', how: AI binding }
+          - { id: video-oembed, marker: 'youtube\.com/oembed|vimeo\.com/api/oembed|spotify\.com/oembed|tiktok\.com/oembed', how: HTTPS }
 
   # How each caller is looked for in its own code, by the name `reached by` gives it. A request's path is not an import,
   # so where this repository holds the caller's code, `code` says where to look for `marker` in it. What it reaches and
