@@ -59,6 +59,18 @@ describe('Sign-in', () => {
     });
   });
 
+  describe('signing out drops the Panels the old Move to… picker remembered', () => {
+    it('removes only its own keys', async () => {
+      localStorage.setItem('cockpit.recent-panels.ws-work', '["panel-1"]');
+      localStorage.setItem('someone-else', 'kept');
+
+      await forgetEverything(new QueryClient());
+
+      expect(localStorage.getItem('cockpit.recent-panels.ws-work')).toBeNull();
+      expect(localStorage.getItem('someone-else')).toBe('kept');
+    });
+  });
+
   describe('signing out drops a note an update kept from Capture', () => {
     it('leaves none for whoever signs in next', async () => {
       const release = offerCapture({
