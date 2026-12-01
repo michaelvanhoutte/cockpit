@@ -431,11 +431,11 @@ export function ItemRow({
    * In progress from the click on *Email…*, before the server has answered (issue 1708).
    */
   const status = draftingAt ? 'in_progress' : itemStatus(item);
-  /** Waiting for a reply, beside the status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). */
-  const waiting = isWaiting(item);
-  /** The conversation the row's line draws, *Draft started* from that click on (issue 1708). */
   // A new email that replaces the followed one is drawn as a conversation of its own, the old one being paused (issue 2072).
   const replacingNow = useDraftReplacing(item.id);
+  /** Waiting for a reply, beside the status ("Board view: setting an Item waiting takes it out of In progress", issue 1893). The server ends the wait as a replacing draft starts. */
+  const waiting = isWaiting(item) && !replacingNow;
+  /** The conversation the row's line draws, *Draft started* from that click on (issue 1708). */
   const shownConversation = draftingAt && (replacingNow || !conversation?.draftStarted) ? draftBeingStarted(item.id, draftingAt, replacingNow ? undefined : conversation) : conversation;
   /** *Email…* or *Reply…*, and the mailboxes it offers, last used first (issue 1708); null where the row offers neither. */
   const emailEntry = emailEntryFor(conversation, mailboxes, lastMailboxIn(workspaceId));
@@ -1187,7 +1187,7 @@ export function ItemRow({
       // 1463; the wait is no status: "Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953). Choosing the state it is already in
       // changes nothing.
       [
-        // One Email entry: Write… on an Item that follows nothing, Reply… on one that follows an email (issue 1708). One mailbox is
+        // One Email entry: Write… on an Item that follows nothing; Write… and Reply… on one that follows an email (issues 1708, 2072). One mailbox is
         // used as it is; several are asked between, the last used first. The draft opens in a tab the choice itself opens, so no
         // pop-up blocker refuses it.
         // *Stop following* closes it, where the Item follows an email ("Mail follow-up: an Item can't stop following an email", issue 2071).

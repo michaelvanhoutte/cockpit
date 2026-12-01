@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 
 /**
@@ -52,6 +52,8 @@ export function ReplaceAsk() {
     () => asking,
   );
   const cancel = useRef<HTMLButtonElement>(null);
+  // A box taken away cannot be answered: its click would wait forever.
+  useEffect(() => () => asking?.answer(null), []);
   if (!question) return null;
   return (
     <Dialog.Root key={question.id} open onOpenChange={(open) => !open && question.answer(null)}>

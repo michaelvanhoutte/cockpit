@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { DRAFT_STARTING_PREFIX, isDraftStarting, isLinkedInConversation, workspaceIsDecided } from '@cockpit/shared';
 import type { DraftMade, DraftWaiting } from '@cockpit/connector-sdk';
 import type { AccountDb } from './client.js';
@@ -6,6 +6,7 @@ import { DraftRefusedError, ItemNotFoundError, SourceAccountNotFoundError, runCo
 import { itemParentsHolding } from './item-children.js';
 import { getItem, getSourceAccount } from './repo.js';
 import { commands, connectorAccounts, itemConversations, pulledConnections } from './schema.js';
+import { pausedByADraft } from './pulled.js';
 import { statusBeforeDraftIn } from '../domain/conversations.js';
 import { couldStillBeActedOn } from '../domain/duplicates.js';
 
@@ -135,6 +136,25 @@ export function wantDraft(
   // *Write…* on an Item that follows an email (issue 2072) is a new conversation whatever the Item follows: the followed one is
   // paused by `start_draft`, so neither a reply in it nor the draft recorded in it is looked for.
   let here = followedHere(db, accountName, ask.itemId, place, ask.replaceFollowed === true);
+  // An unsent draft is finished or deleted before another replaces it: pausing it would leave it out of the draft watch.
+  if (
+    ask.replaceFollowed === true &&
+    db
+      .select({ draftId: itemConversations.draftId })
+      .from(itemConversations)
+      .where(
+        and(
+          eq(itemConversations.tenantId, accountName),
+          eq(itemConversations.itemId, ask.itemId),
+          isNotNull(itemConversations.draftId),
+          isNotNull(itemConversations.statusBeforeDraft),
+          sql`NOT ${pausedByADraft}`,
+        ),
+      )
+      .get() !== undefined
+  ) {
+    throw new DraftRefusedError(DRAFT_ALREADY_STARTED);
+  }
   // A recorded draft still waited on (not one whose wait a turn has ended since).
   const waitedOn = (row: typeof here) => (row && row.draftId !== null && row.statusBeforeDraft !== null ? row.draftId : null);
   const recordedDraft = waitedOn(here);
@@ -202,7 +222,8 @@ function followedHere(db: AccountDb, accountName: string, itemId: string, at: { 
       lastAt: itemConversations.lastAt,
     })
     .from(itemConversations)
-    .where(and(eq(itemConversations.tenantId, accountName), eq(itemConversations.itemId, itemId)))
+    // A follow a replacing draft has paused never counts: a reply on it would otherwise rank it above the live follow.
+    .where(and(eq(itemConversations.tenantId, accountName), eq(itemConversations.itemId, itemId), sql`NOT ${pausedByADraft}`))
     .orderBy(desc(itemConversations.lastAt))
     .all()
     .filter((one) => !isDraftStarting(one));

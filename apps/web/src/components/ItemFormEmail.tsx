@@ -9,7 +9,7 @@ import { EmailButton } from './EmailButton';
 /**
  * *Write…* or *Reply…*, and *Stop following*, on the Item's form, among the fields' own buttons
  * ("Item form: Split… and Email… take a row each under the description, squeezing it — move them onto the fields line beside Wait for reply… and + Attach", issue
- * 1935): **Reply…** where the Item follows a conversation, **Write…** where it
+ * 1935): **Reply…** where the Item follows a conversation (beside **Write…**, which replaces it), **Write…** where it
  * follows none ("Email… makes a Gmail draft the Item then follows", issue
  * 1708), and **Stop following** where it follows one, the row menu's *Email ▸*
  * choice again ("Mail follow-up: an Item can't stop following an email", issue 2071).

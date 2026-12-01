@@ -97,6 +97,7 @@ import {
   storedRowsOf,
   textCorrectionExistsFor,
 } from './repo.js';
+import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
 import { applyKeepMyStory, applyProposedStory, applyUseStory } from '../domain/story.js';
 import { captureDay } from '../domain/capture-day.js';
@@ -4170,6 +4171,7 @@ export function runCommand<N extends CommandName>(
                 eq(itemConversations.tenantId, tenantId),
                 eq(itemConversations.itemId, cmd.itemId),
                 sql`${itemConversations.conversationId} NOT LIKE ${`${DRAFT_STARTING_PREFIX}%`}`,
+                sql`NOT ${pausedByADraft}`,
               ),
             )
             .orderBy(desc(itemConversations.lastAt))

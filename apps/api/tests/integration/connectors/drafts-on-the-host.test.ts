@@ -592,6 +592,23 @@ describe('Triage', () => {
       expect(await theItem(itemId)).toEqual(before);
     });
 
+    it('refuses a second Write… while the first draft is unsent, and keeps the paused email out of Reply… whatever its newest reply', async () => {
+      const { itemId, connection } = await followsAnEmail();
+      await replacing(itemId, connection);
+      mailbox.replies('draft-m-1', { text: 'Sure, from March.', at: '2026-10-10T09:00:00.000Z', from: 'Bart <bart@example.com>' });
+      await nextCheckRuns();
+
+      const again = await replacing(itemId, connection);
+      await emailed(itemId, connection);
+
+      expect(again.status).toBe(400);
+      expect(gmailDrafts).toHaveLength(2);
+      expect((await rows()).map((one) => [one.conversation_id, one.stopped_at !== null])).toEqual([
+        ['draft-m-1', true],
+        ['draft-m-2', false],
+      ]);
+    });
+
     it('follows the new email, waiting, and the old one by nothing, once the draft is sent', async () => {
       const { itemId, connection } = await followsAnEmail();
       await replacing(itemId, connection);

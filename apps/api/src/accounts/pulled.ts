@@ -789,7 +789,7 @@ export function reportPulledDraftGone(
  * 2072): stopped, and named by a sibling row's `replaces` of one that was following when the draft paused it. A follow stopped at
  * the source (the draft's record keeps when) is not one: it stays out of checks.
  */
-const pausedByADraft = sql`(${itemConversations.stoppedAt} IS NOT NULL AND EXISTS (
+export const pausedByADraft = sql`(${itemConversations.stoppedAt} IS NOT NULL AND EXISTS (
   SELECT 1 FROM item_conversations AS d
   WHERE d.tenant_id = ${itemConversations.tenantId} AND d.item_id = ${itemConversations.itemId} AND d.status_before_draft IS NOT NULL
     AND CASE WHEN json_valid(d.status_before_draft) THEN json_extract(d.status_before_draft, '$.replaces.conversationId') END = ${itemConversations.conversationId}
