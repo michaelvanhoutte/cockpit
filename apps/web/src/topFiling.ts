@@ -1,15 +1,7 @@
-import {
-  itemLabel,
-  mergedTitle,
-  stitchedDescription,
-  uuidv7,
-  workspaceIsDecided,
-  type FilingSuggestion,
-  type Item,
-  type WorkspaceSnapshot,
-} from '@cockpit/shared';
+import { itemLabel, uuidv7, workspaceIsDecided, type FilingSuggestion, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { addAsChildren } from './components/AddAsChildOf';
+import { keptBeforeMerging, rememberWhatWasMerged } from './mergeDrawn';
 import { suggestedTargetId, suggestionGroupKey } from './shownSuggestions';
 import type { Undoable } from './undo';
 
@@ -25,18 +17,21 @@ interface Filing {
   send: (command: CommandArgs) => Promise<unknown>;
   latest: (workspaceId: string) => Promise<WorkspaceSnapshot>;
   offerToUndo: (change: Undoable) => void;
-  data: Pick<WorkspaceSnapshot, 'children' | 'filings' | 'panels' | 'items' | 'stageLists'>;
+  data: Pick<WorkspaceSnapshot, 'children' | 'filings' | 'panels' | 'items' | 'stageLists' | 'attachments' | 'whiteboards'>;
   /** Called once a note not yet in any Workspace is merged, which every Inbox draws: their reads are stale. */
   readEveryInboxAgain: () => void;
 }
 
 /**
- * Merges `notes` into `target`, which keeps its title and is named as `into` so the choice is recorded against it, with
- * one Undo ("Extra info for", issue 2039).
+ * Merges `notes` into `target`, which stays itself and is named as `into` so the choice is recorded against it, with
+ * one Undo ("Extra info for", issue 2039; "Merge: an Item merged into another…", issue 2090). Both are drawn at once:
+ * the notes leave the screen, and Undo draws them back from what the held copy had of them now. `rewrite` is the File…
+ * window's tickbox, the one way to ask Claude to rewrite the target's description; every other merge adds below.
  */
-export function mergeInto(d: Filing, target: Item, notes: readonly Item[]): void {
-  const mergedId = uuidv7();
-  const originalIds = [target.id, ...notes.map((note) => note.id)];
+export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rewrite = false }: { rewrite?: boolean } = {}): void {
+  const noteIds = notes.map((note) => note.id);
+  const originalIds = [target.id, ...noteIds];
+  const kept = keptBeforeMerging(d.data, target.id, noteIds);
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
   // An Item in no Workspace yet is drawn in every Inbox, so the others' reads are stale once it is merged.
   const everyInbox = <T,>(answer: Promise<T>): Promise<T> => {
@@ -48,20 +43,18 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[]): void
   const answer = everyInbox(
     d.send({
       name: 'merge_items',
-      payload: {
-        ...envelope(),
-        itemId: mergedId,
-        originalIds,
-        into: target.id,
-        title: mergedTitle([target, ...notes]),
-        description: stitchedDescription([target, ...notes], ''),
-      },
+      payload: { ...envelope(), itemId: target.id, originalIds, into: target.id, ...(rewrite ? { rewrite: true } : {}) },
     }),
   );
   d.offerToUndo({
     what: notes.length === 1 ? `Merged into “${itemLabel(target)}”` : `${notes.length} notes merged into “${itemLabel(target)}”`,
     unlessRefused: answer,
-    undo: () => everyInbox(d.send({ name: 'unmerge_items', payload: { ...envelope(), itemId: mergedId, originalIds } })),
+    undo: () => {
+      const unmerge = { ...envelope(), itemId: target.id, originalIds: noteIds };
+      // Drawn back at once from what this tab held of them, ahead of the answer.
+      rememberWhatWasMerged(unmerge.commandId, kept);
+      return everyInbox(d.send({ name: 'unmerge_items', payload: unmerge }));
+    },
   });
 }
 

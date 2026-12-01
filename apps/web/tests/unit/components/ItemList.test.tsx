@@ -4444,7 +4444,7 @@ describe('Triage', () => {
         expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon' }) }));
       });
 
-      it('files File all on an Extra info group of three as one merge into the Item, titled as it, with one Undo', async () => {
+      it('files File all on an Extra info group of three as one merge into the Item itself, asking no rewrite, with one Undo', async () => {
         const notes = [note('Aaa', extraInfoFor(COMPANY.id)), note('Bbb', extraInfoFor(COMPANY.id, 'likely')), note('Ccc', extraInfoFor(COMPANY.id, 'maybe'))];
         const user = await showNotes(notes);
 
@@ -4452,15 +4452,16 @@ describe('Triage', () => {
 
         await waitFor(() => expect(sent('merge_items')).toHaveLength(1));
         expect(sent('merge_items')[0]!.payload).toMatchObject({
+          itemId: COMPANY.id,
           originalIds: [COMPANY.id, ...notes.map((one) => one.id)],
           into: COMPANY.id,
-          title: 'Company X proposal',
         });
+        expect(sent('merge_items')[0]!.payload).not.toHaveProperty('rewrite');
         const status = await screen.findByRole('status');
         expect(status).toHaveTextContent('3 notes merged into “Company X proposal”');
         await user.click(within(status).getByRole('button', { name: 'Undo' }));
         await waitFor(() => expect(sent('unmerge_items')).toHaveLength(1));
-        expect(sent('unmerge_items')[0]!.payload).toMatchObject({ originalIds: [COMPANY.id, ...notes.map((one) => one.id)] });
+        expect(sent('unmerge_items')[0]!.payload).toMatchObject({ itemId: COMPANY.id, originalIds: notes.map((one) => one.id) });
       });
 
       it('files File all on a Sub-task group as all put inside, with one Undo', async () => {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { commandEnvelopeSchema } from './commands.js';
+import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
 import { DESCRIPTION_MAX_LENGTH } from './domain/item.js';
 
 /**
@@ -40,10 +41,21 @@ export type KeepMyStoryCommand = z.infer<typeof keepMyStorySchema>;
  * propose_story - Claude's description for what a Merge made ("Faithful text",
  * issue 2042), sent by the enrichment job. Replaces the description while it is
  * still Claude's, and is dropped once it is yours: no Review is held.
+ *
+ * `asked` is a rewrite the tickbox of *Merge into an Item* asked for ("Merge: an Item merged into another…", issue
+ * 2090): it replaces the description, yours or not, only while it is still `replacing`, the one it had when the Merge
+ * was made, and while one of `mergedIds` is still merged into it. Logged with the change, it is what Undo of that Merge
+ * puts back while the description is still this rewrite.
  */
 export const proposeStorySchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   story: z.string().trim().min(1).max(DESCRIPTION_MAX_LENGTH),
+  asked: z
+    .object({
+      replacing: z.string().max(DESCRIPTION_MAX_LENGTH).nullable(),
+      mergedIds: z.array(z.uuid()).min(1).max(CHILDREN_ADDED_AT_ONCE),
+    })
+    .optional(),
 });
 export type ProposeStoryCommand = z.infer<typeof proposeStorySchema>;
 

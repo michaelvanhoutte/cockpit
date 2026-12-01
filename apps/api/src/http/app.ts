@@ -1340,7 +1340,13 @@ async function change<N extends CommandName>(
   for (const itemId of result.mergeRewriteOf ?? []) {
     c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId));
   }
-  return result;
+  // A Merge into an Item, only where its tickbox asked ("Merge: an Item merged into another…", issue 2090); what it may
+  // replace is the Worker's to know and never the browser's.
+  const { mergeRewriteInto, ...answer } = result;
+  for (const { itemId, ...asked } of mergeRewriteInto ?? []) {
+    c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId, asked));
+  }
+  return answer;
 }
 
 /**
@@ -2132,11 +2138,13 @@ const routes = app
     // Only where it was made, so a resend buys nothing.
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
+      // The Item merged into, or else the one made (issue 2090): a tab of the release before names an Item nothing made.
+      const itemId = payload.into ?? payload.itemId;
       // A note merged into an Item out of the Inbox settles a routing, as a move to a Panel does.
       if (result.settledRouting) c.executionCtx.waitUntil(enqueueRepropose(c.env, accountName, payload.workspaceId));
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, itemId, 'item-changed'));
       // Read for what it means as made, so a rewrite that never lands (no key, edited first, too much to read) leaves it read too.
-      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId, 'item-changed'));
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, 'item-changed'));
     }
     return c.json(result, 200);
   })

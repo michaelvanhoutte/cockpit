@@ -28,6 +28,7 @@ import {
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { endedRun } from './endedRuns';
+import { mergedAhead, unmergedAhead } from './mergeDrawn';
 import { onDashboard, withStagesSettled } from './stageLoss';
 
 /**
@@ -252,6 +253,10 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return children ? children.putInsideInOrder(snapshot, change.payload) : snapshot;
     case 'combine_under_new_parent':
       return children ? children.combined(snapshot, change.payload) : snapshot;
+    case 'merge_items':
+      return mergedAhead(snapshot, change.payload);
+    case 'unmerge_items':
+      return unmergedAhead(snapshot, change.payload);
     case 'remove_child':
       return children ? children.takenOut(snapshot, change.payload) : snapshot;
     case 'add_dashboard':
@@ -713,6 +718,9 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'add_children',
   'put_inside',
   'combine_under_new_parent',
+  // A Merge into an Item and its Undo ("Merge: an Item merged into another…", issue 2090).
+  'merge_items',
+  'unmerge_items',
   'remove_child',
   'remove_attachment',
   'set_thumbnail',

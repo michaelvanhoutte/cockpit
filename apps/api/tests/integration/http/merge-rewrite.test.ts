@@ -228,4 +228,83 @@ describe('Triage', () => {
       expect(before).toMatchObject({ title: 'Make dentist appointment', description: 'Dr. Peeters, before March\n\nmake sure I use the Ghent dentist' });
     });
   });
+
+  describe('Claude rewrites the description of an Item merged into only when the tickbox asked, and Undo restores it only while it is still the rewrite', () => {
+    const rewrites = () => held.filter((job) => job.kind === 'rewrite-merge');
+
+    async function delivered(): Promise<void> {
+      const asked = rewrites();
+      held = held.filter((job) => job.kind !== 'rewrite-merge');
+      for (const job of asked) await handleQueue(batchOf(job), env);
+    }
+
+    async function descriptionOf(itemId: string): Promise<string | null> {
+      return inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec<{ description: string | null }>('SELECT description FROM items WHERE id = ?', itemId).one().description);
+    }
+
+    /** Plant hedge with a description you wrote, and Fix gutter merged into it, the tickbox as `rewrite` says. */
+    async function merged(rewrite: boolean): Promise<{ hedge: string; gutter: string }> {
+      const [hedge, gutter] = [await aNote('Plant hedge'), await aNote('Fix gutter before winter')];
+      expect((await postChange('set_description', { ...envelope(), itemId: hedge, description: 'Beech, along the back fence' })).status).toBe(200);
+      const merge = { ...envelope(), itemId: hedge, into: hedge, originalIds: [hedge, gutter], ...(rewrite ? { rewrite: true } : {}) };
+      expect((await postChange('merge_items', merge)).status).toBe(200);
+      return { hedge, gutter };
+    }
+
+    const undo = (hedge: string, gutter: string) => postChange('unmerge_items', { ...envelope(), itemId: hedge, originalIds: [gutter] });
+
+    it('queues no rewrite with the tickbox off, and leaves the description as it was', async () => {
+      const { hedge } = await merged(false);
+      await settled();
+
+      expect(rewrites()).toEqual([]);
+      expect(await descriptionOf(hedge)).toBe('Beech, along the back fence');
+    });
+
+    it('queues one rewrite for the Item merged into with the tickbox on, which replaces even a description you wrote', async () => {
+      const { hedge, gutter } = await merged(true);
+      await vi.waitFor(() => expect(rewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+      expect(rewrites()[0]).toMatchObject({ itemId: hedge, asked: { replacing: 'Beech, along the back fence', mergedIds: [gutter] } });
+
+      await delivered();
+
+      expect(merging.asked).toHaveLength(1);
+      expect(merging.asked[0]!.item).toContain('Fix gutter before winter');
+      expect(await descriptionOf(hedge)).toBe('A joined description.');
+    });
+
+    it('puts the description from before the merge back when the merge is undone after the rewrite landed', async () => {
+      const { hedge, gutter } = await merged(true);
+      await vi.waitFor(() => expect(rewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+      await delivered();
+
+      expect((await undo(hedge, gutter)).status).toBe(200);
+
+      expect(await descriptionOf(hedge)).toBe('Beech, along the back fence');
+    });
+
+    it('keeps your edit made after the rewrite landed when the merge is undone', async () => {
+      const { hedge, gutter } = await merged(true);
+      await vi.waitFor(() => expect(rewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+      await delivered();
+      expect((await postChange('set_description', { ...envelope(), itemId: hedge, description: 'Beech and hornbeam' })).status).toBe(200);
+
+      await undo(hedge, gutter);
+
+      expect(await descriptionOf(hedge)).toBe('Beech and hornbeam');
+    });
+
+    it.each([
+      { situation: 'you edited the description first', before: (hedge: string) => postChange('set_description', { ...envelope(), itemId: hedge, description: 'Beech and hornbeam' }), stays: 'Beech and hornbeam' },
+      { situation: 'the merge was undone first', before: (hedge: string, gutter: string) => undo(hedge, gutter), stays: 'Beech, along the back fence' },
+    ])('writes nothing when $situation, before the rewrite landed', async ({ before, stays }) => {
+      const { hedge, gutter } = await merged(true);
+      await vi.waitFor(() => expect(rewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+      expect((await before(hedge, gutter)).status).toBe(200);
+
+      await delivered();
+
+      expect(await descriptionOf(hedge)).toBe(stays);
+    });
+  });
 });
