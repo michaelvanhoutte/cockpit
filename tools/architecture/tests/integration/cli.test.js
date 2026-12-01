@@ -446,7 +446,7 @@ describe('Services', () => {
 
   it('gives each layer a page with only its own folders', () => {
     const logic = real.pages['cockpit-layer-logic.html'];
-    expect([...logic.matchAll(/data-area="([^"]+)"/g)].map((each) => each[1])).toHaveLength(9);
+    expect([...logic.matchAll(/data-area="([^"]+)"/g)].map((each) => each[1])).toHaveLength(8);
     expect(logic).not.toContain('apps/api/src/http');
   });
 

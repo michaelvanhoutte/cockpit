@@ -19,7 +19,6 @@ on:
     paths:
       - 'apps/api/src/ai/**'
       - 'apps/api/src/transcription/**'
-      - 'apps/api/src/media/**'
       - 'apps/api/tests/contract/**'
       - 'packages/connectors/gmail/tests/contract/**'
       - 'packages/connectors/outlook/tests/contract/**'

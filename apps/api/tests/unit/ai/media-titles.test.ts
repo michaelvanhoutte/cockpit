@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mediaSiteOf, readMediaTitle } from '../../../src/media/media-titles.js';
+import { mediaSiteOf, readMediaTitle } from '../../../src/ai/media-titles.js';
 import spotify from '../../recordings/media/spotify.json';
 import tiktok from '../../recordings/media/tiktok.json';
 import vimeo from '../../recordings/media/vimeo.json';

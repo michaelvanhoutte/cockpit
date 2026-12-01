@@ -129,9 +129,6 @@ layers:
       - path: apps/api/src/gateway
         name: 'gateway'
         description: 'Makes and retries every paid provider call, and records each attempt in D1 for 12 months.'
-      - path: apps/api/src/media
-        name: 'media'
-        description: 'Names a pasted YouTube, Vimeo, Spotify or TikTok link from the oEmbed address of its site: the only code that calls those four sites, at fixed addresses, following no redirect.'
       - path: apps/api/src/accounts
         name: 'accounts'
         description: 'The AccountStore Durable Object, one per account: its SQLite schema, change log, command service, backup and restore.'
@@ -229,7 +226,6 @@ design:
           - { id: ai }
           - { id: gateway }
           - { id: engines }
-          - { id: media }
 
     - id: data
       href: cockpit-layer-data.html

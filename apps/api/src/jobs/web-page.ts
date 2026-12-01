@@ -2,7 +2,7 @@ import { firstMessageLink, webLinks, wordsBesideTheLinks, type Item, type ReadPa
 import type { AiService, CallFor, PageSummary } from '../ai/index.js';
 import type { Env } from '../env.js';
 import { messageLinks } from '../connectors/registry.js';
-import { mediaSiteOf, readMediaTitle, type MediaTitle } from '../media/media-titles.js';
+import { mediaSiteOf, readMediaTitle, type MediaTitle } from '../ai/media-titles.js';
 import { WEB } from '../domain/named-sources.js';
 import type { Admission } from './guest-model-calls.js';
 

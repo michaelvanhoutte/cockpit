@@ -1,4 +1,4 @@
-import { aPlainLine } from '../ai/page-summary.js';
+import { aPlainLine } from './page-summary.js';
 
 /**
  * Media titles ("Capture video links", issue 2099): the name and creator of a
