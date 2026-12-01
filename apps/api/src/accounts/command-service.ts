@@ -4056,7 +4056,9 @@ export function runCommand<N extends CommandName>(
         break;
       }
       const by = cmd.byYou ? 'you' : 'them';
-      const updated = turnApplied(db, tenantId, existing, by, cmd.issuedAt, undefined);
+      const turned = turnApplied(db, tenantId, existing, by, cmd.issuedAt, undefined);
+      // A received email is To do whatever the Item was (the pick's own rule; a check's turn keeps the status): not started, no stage, no wait.
+      const updated = turned && !cmd.byYou ? { ...turned, startedAt: null, stageId: null } : turned;
       // Every Workspace's tabs read it where an Item that is in none, or in another Workspace than this one's, lost its email.
       const anotherPlace = taken.some((one) => {
         const other = getItem(db, tenantId, one.itemId);

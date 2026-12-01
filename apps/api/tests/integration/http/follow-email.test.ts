@@ -144,7 +144,7 @@ describe('Triage', () => {
       expect(await followedBy(itemId)).toEqual([expect.objectContaining({ lastBy: 'them', lastFrom: 'Sofie Maes', withWhom: 'Sofie Maes' })]);
     });
 
-    it('follows an email received on an Item In progress, which stays In progress and stops waiting', async () => {
+    it('follows an email received on an Item In progress, which becomes To do and stops waiting', async () => {
       const itemId = await anItem();
       await post('set_started', { issuedAt: '2082-10-21T09:00:00.000Z', itemId, started: true });
       await waitFor(itemId, 3);
@@ -153,6 +153,18 @@ describe('Triage', () => {
 
       const after = await theItem(itemId);
       expect(after!.waitingSince).toBeNull();
+      expect(after!.startedAt).toBeNull();
+      expect(itemStatus(after!)).toBe('to_do');
+    });
+
+    it('keeps In progress on an email you wrote, which waits beside it', async () => {
+      const itemId = await anItem();
+      await post('set_started', { issuedAt: '2082-10-21T09:00:00.000Z', itemId, started: true });
+
+      await pick(itemId);
+
+      const after = await theItem(itemId);
+      expect(after!.waitingSince).not.toBeNull();
       expect(itemStatus(after!)).toBe('in_progress');
     });
 

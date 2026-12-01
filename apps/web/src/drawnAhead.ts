@@ -481,7 +481,7 @@ function runEndedAhead(
  */
 /**
  * *Follow an email…* ("Mail follow-up: an existing Item can't follow an email", issue 2073): the Item follows the conversation at
- * once, with the status the server will give it - waiting, due the Follow-ups delay on, for an email you wrote, not waiting, due
+ * once, with the status the server will give it - waiting, due the Follow-ups delay on, for an email you wrote, To do and not waiting, due
  * the reply delay on, for one received - and every other Item's follow of it is gone, an open one's wait ended. The mailbox's
  * connector is read off the Workspace's mailboxes; without it the line is left to the read that follows.
  */
@@ -519,6 +519,8 @@ function followEmailDrawn(snapshot: WorkspaceSnapshot, change: CommandPayload<'f
   };
   drawn = withItem(drawn, itemId, {
     waitingSince: byYou ? (item.waitingSince ?? issuedAt) : null,
+    // A received email makes the Item To do, whatever it was; one you wrote leaves the status.
+    ...(byYou ? {} : { startedAt: null, stageId: null }),
     dueDate: daysOnFrom(dayOf(new Date(issuedAt)), byYou ? snapshot.followUpDays : snapshot.replyDays),
   });
   return drawn;

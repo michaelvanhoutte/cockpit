@@ -285,13 +285,13 @@ describe('Item editing', () => {
         expect([read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual([AT, '2026-10-23']);
       });
 
-      it('draws an email received as theirs, not waiting, due the reply delay on, the status kept', () => {
+      it('draws an email received as theirs, To do and not waiting, due the reply delay on, whatever the status was', () => {
         const copy = copyOf([anItem(BART, { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z' })]);
 
         const drawn = drawnAhead(copy, pick(BART, { byYou: false, person: 'Sofie Maes' }));
 
         expect(drawn.conversations).toEqual([expect.objectContaining({ lastBy: 'them', lastFrom: 'Sofie Maes', withWhom: 'Sofie Maes' })]);
-        expect([itemStatus(read(drawn, BART)!), read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual(['in_progress', null, '2026-10-21']);
+        expect([itemStatus(read(drawn, BART)!), read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual(['to_do', null, '2026-10-21']);
       });
 
       it('takes the email from another Item at once, ending its wait and keeping its due date, and leaves its other emails', () => {

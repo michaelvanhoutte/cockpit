@@ -984,7 +984,7 @@ export type FollowConversationCommand = z.infer<typeof followConversationSchema>
  * issue 2073): the Item follows that conversation, **taking it from every other Item that follows it, open or finished**, and
  * an open one's wait ends, its status and due date staying as *Stop waiting* leaves them. Where the conversation stands is
  * what the list showed, applied as a turn as `follow_conversation` does: an email you wrote makes the Item Waiting for reply,
- * one received ends its wait. A client's change, so the mailbox is named by `sourceAccountId` and must be one of the
+ * one received makes the Item To do (not started, no stage) and ends its wait, the pick's own rule. A client's change, so the mailbox is named by `sourceAccountId` and must be one of the
  * envelope's Workspace; the server resolves the connector and account from it. "One Item per conversation" is this
  * command's rule, not a unique index. Refused where a taken Item is kept following it by the source's own mark, which the
  * next check would follow again. Sent twice, the second changes nothing.
