@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MAX_ATTACHMENT_SIZE } from '@cockpit/shared';
+import { MAX_ATTACHMENT_SIZE, type DictationLanguage } from '@cockpit/shared';
+import { DICTATION_LANGUAGE_KEY } from '../../../src/dictationLanguage';
 import { CommandRefused, sendCommand, uploadAttachment } from '../../../src/api/client';
 import {
   CaptureNote,
@@ -240,7 +241,7 @@ async function thePage({
   /** What the browser records with and the Worker transcribes with; no recorder, as in a browser that cannot record. */
   dictating?: {
     record?: StartRecording | null;
-    transcribe?: (recording: Blob) => Promise<string>;
+    transcribe?: (recording: Blob, language?: DictationLanguage) => Promise<string>;
     transcriber?: boolean;
     limitSeconds?: number;
   };
@@ -855,6 +856,32 @@ describe('Capture', () => {
       expect(await screen.findByText('A recording of 0:03, not yet transcribed')).toBeVisible();
       expect(box()).toHaveValue('Half a thought');
       await waitFor(() => expect(user.outbox.getShown()).toEqual([]));
+    });
+
+    it('puts back a spoken note recorded under Dutch as a kept recording that is still Dutch', async () => {
+      const store = browserOutboxStore();
+      await store.put({
+        v: 2,
+        id: '01900000-0000-7000-8000-000000000001',
+        owner: 'user-michael',
+        commandId: '01900000-0000-7000-8000-000000000002',
+        capturedAt: new Date().toISOString(),
+        workspaceId: 'ws-home',
+        decided: false,
+        message: '',
+        files: [],
+        recording: { type: 'audio/webm', bytes: new ArrayBuffer(5), seconds: 3, transcribed: false, language: 'nl' },
+        landed: false,
+        refused: 'The recording could not be transcribed (415).',
+      });
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({ store, dictating });
+      await user.click(await screen.findByRole('button', { name: 'Put back' }));
+
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+      await transcriber.answers('words');
+
+      expect(transcriber.languages()).toEqual(['nl']);
     });
 
     it('puts a note back once only, even where it cannot then be taken off the list', async () => {
@@ -3577,8 +3604,8 @@ describe('Capture', () => {
       });
 
       expect(screen.queryByRole('button', { name: 'Dictate' }) !== null).toBe(drawn);
-      // Whisper hears the language, so there is nothing to choose, drawn or not.
-      expect(screen.queryByRole('button', { name: /^Dictation language/ })).toBeNull();
+      // The EN/NL tag sits with the mic: drawn where it is, and not where it is not.
+      expect(screen.queryByRole('button', { name: 'Dictation language: Dutch' }) !== null).toBe(drawn);
       // The strip is otherwise as it was.
       expect(chip('Normal priority')).toBeInTheDocument();
       expect(chip('Pick a due date')).toBeInTheDocument();
@@ -3873,8 +3900,14 @@ describe('Capture', () => {
     screen.queryByRole('group', { name: 'Not yet transcribed' })?.querySelectorAll(':scope > div') ?? [];
   const retries = () => screen.queryAllByRole('button', { name: 'Retry' });
   const keptOnTheDevice = async () => (await browserRecordingStore().all()).length;
-  function aKeptRecording(seconds: number, recordedAt: string, owner = 'user-michael'): KeptRecording {
+  function aKeptRecording(
+    seconds: number,
+    recordedAt: string,
+    owner = 'user-michael',
+    language?: DictationLanguage,
+  ): KeptRecording {
     return {
+      ...(language ? { language } : {}),
       v: 1,
       id: `recording-${recordedAt}`,
       owner,
@@ -3945,6 +3978,123 @@ describe('Capture', () => {
         expect.stringContaining('0:20'),
         expect.stringContaining('0:30'),
       ]);
+    });
+  });
+
+  describe('the EN/NL tag next to the mic forces a language on this device: nothing at first, a tap selects, the same tap clears', () => {
+    const tag = (name: 'English' | 'Dutch') => screen.getByRole('button', { name: `Dictation language: ${name}` });
+    const lit = () =>
+      (['English', 'Dutch'] as const).filter((name) => tag(name).getAttribute('aria-pressed') === 'true');
+
+    it('shows neither selected on a device that never touched it, and no Auto', async () => {
+      await thePage({ dictating: dictate().dictating });
+
+      expect(lit()).toEqual([]);
+      expect(screen.queryByText(/auto/i)).toBeNull();
+    });
+
+    it.each([
+      { situation: 'NL tapped', taps: ['Dutch'], shows: ['Dutch'] },
+      { situation: 'NL tapped again', taps: ['Dutch', 'Dutch'], shows: [] },
+      { situation: 'NL selected, EN tapped', taps: ['Dutch', 'English'], shows: ['English'] },
+    ] as const)('shows $shows when $situation', async ({ taps, shows }) => {
+      const user = await thePage({ dictating: dictate().dictating });
+
+      for (const name of taps) await user.click(tag(name));
+
+      expect(lit()).toEqual(shows);
+    });
+
+    it('disables both while recording, and enables them again once the words are in', async () => {
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({ dictating });
+
+      await user.click(mic());
+      expect(tag('English')).toBeDisabled();
+      expect(tag('Dutch')).toBeDisabled();
+
+      await user.click(mic());
+      await transcriber.answers('buy oat milk');
+      expect(tag('English')).toBeEnabled();
+      expect(tag('Dutch')).toBeEnabled();
+    });
+
+    it('remembers NL on this device, and shows it selected when the page is drawn again', async () => {
+      const user = await thePage({ dictating: dictate().dictating });
+      await user.click(tag('Dutch'));
+      const stored = localStorage.getItem(DICTATION_LANGUAGE_KEY);
+
+      await reloaded(user, {
+        dictating: dictate().dictating,
+        beforeDrawing: async () => {
+          if (stored) localStorage.setItem(DICTATION_LANGUAGE_KEY, stored);
+        },
+      });
+
+      expect(stored).toBe('nl');
+      expect(lit()).toEqual(['Dutch']);
+    });
+
+    it.each([
+      { situation: 'the old stored choice says English', old: 'en' },
+      { situation: 'the old stored choice says Dutch', old: 'nl' },
+    ])('starts with neither selected when $situation', async ({ old }) => {
+      await thePage({
+        dictating: dictate().dictating,
+        beforeDrawing: async () => localStorage.setItem('cockpit.dictation-language', old),
+      });
+
+      expect(lit()).toEqual([]);
+    });
+  });
+
+  describe('a recording is transcribed in the language it was recorded under, whatever the tag says by the time it is sent', () => {
+    const tag = (name: 'English' | 'Dutch') => screen.getByRole('button', { name: `Dictation language: ${name}` });
+
+    it.each([
+      { situation: 'Write, NL selected, mic stopped', taps: ['Dutch'], sentWith: 'nl' },
+      { situation: 'Write, EN selected, mic stopped', taps: ['English'], sentWith: 'en' },
+      { situation: 'Write, nothing selected, mic stopped', taps: [], sentWith: undefined },
+    ] as const)('$situation: sent with $sentWith', async ({ taps, sentWith }) => {
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({ dictating });
+      for (const name of taps) await user.click(tag(name));
+
+      await user.click(mic());
+      await user.click(mic());
+      await transcriber.answers('words');
+
+      expect(transcriber.languages()).toEqual([sentWith]);
+    });
+
+    it('sends a recording kept after a failure in the language it was recorded under, when Retry is pressed with the tag cleared', async () => {
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({ dictating });
+      await user.click(tag('Dutch'));
+      await user.click(mic());
+      await user.click(mic());
+      await transcriber.fails();
+      await user.click(tag('Dutch'));
+      expect(tag('Dutch')).toHaveAttribute('aria-pressed', 'false');
+
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+      await transcriber.answers('words');
+
+      expect(transcriber.languages()).toEqual(['nl', 'nl']);
+    });
+
+    it('sends a recording kept before the tag existed with no language, whatever the tag says', async () => {
+      const { dictating, transcriber } = dictate();
+      const user = await thePage({
+        dictating,
+        waitingRecordings: [aKeptRecording(12, '2026-10-12T09:00:00.000Z')],
+      });
+      await user.click(tag('Dutch'));
+
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+      await transcriber.answers('words');
+
+      expect(transcriber.languages()).toEqual([undefined]);
     });
   });
 

@@ -290,6 +290,27 @@ test.describe('Capture', () => {
       await expectNoSidewaysScroll(page);
       const typed = uniqueTitle('Water');
       await captureBox(page).fill(typed);
+      // The EN/NL tag sits beside the mic on the strip's row (on a phone too,
+      // where the strip keeps its flags, Aa, mic and tag on one row), neither
+      // lit at first; Dutch is chosen, and the recording is sent as Dutch
+      // ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
+      const dutch = page.getByRole('button', { name: 'Dictation language: Dutch' });
+      const english = page.getByRole('button', { name: 'Dictation language: English' });
+      await expect(dutch).toHaveAttribute('aria-pressed', 'false');
+      await expect(english).toHaveAttribute('aria-pressed', 'false');
+      const middleOf = async (control: Locator) => {
+        const at = (await control.boundingBox())!;
+        return at.y + at.height / 2;
+      };
+      const flagsRow = await middleOf(page.getByRole('group', { name: 'Priority' }).getByRole('button').first());
+      for (const control of [mic, english, dutch]) {
+        expect(await middleOf(control)).toBeCloseTo(flagsRow, 0);
+        await expect(control).toBeInViewport();
+      }
+      expect((await english.boundingBox())!.x).toBeGreaterThan((await mic.boundingBox())!.x);
+      await press(dutch, isMobile);
+      await expect(dutch).toHaveAttribute('aria-pressed', 'true');
+      await expectNoSidewaysScroll(page);
       // The status sits under the strip on a phone and the mic's box is where
       // it was before the tap, so a thumb on it is not moved by recording; at a
       // desk the time sits beside the mic. Held at "Transcribing…" until the
@@ -297,12 +318,18 @@ test.describe('Capture', () => {
       const micBefore = (await mic.boundingBox())!;
       let answer!: () => void;
       const held = new Promise<void>((resolve) => (answer = resolve));
-      await page.route(`**${TRANSCRIPTION_PATH}`, async (route) => {
+      const sentTo: string[] = [];
+      // Matched as a pattern: a glob would not take the query that names the language.
+      await page.route(new RegExp(`${TRANSCRIPTION_PATH}(\\?|$)`), async (route) => {
+        sentTo.push(route.request().url());
         await held;
         await route.continue();
       });
       await press(mic, isMobile);
       await expect(mic).toHaveAttribute('aria-pressed', 'true');
+      // The tag cannot change while the recording runs.
+      await expect(dutch).toBeDisabled();
+      await expect(english).toBeDisabled();
       // A second in, so there is sound kept to send: a recording stopped the moment it starts can be empty.
       const status = page.getByText('Listening · 0:01');
       await expect(status).toBeVisible();
@@ -322,7 +349,12 @@ test.describe('Capture', () => {
       if (isMobile) expect(await mic.boundingBox()).toEqual(micBefore);
       answer();
       await expect(captureBox(page)).toHaveValue(`${typed} ${STAND_IN_WORDS}`);
+      expect(sentTo.map((url) => new URL(url).search)).toEqual(['?language=nl']);
       await expect(mic).toHaveAttribute('aria-pressed', 'false');
+      await expect(dutch).toBeEnabled();
+      // Tapped again, it clears: the next recording names nothing.
+      await press(dutch, isMobile);
+      await expect(dutch).toHaveAttribute('aria-pressed', 'false');
       await expect(page.getByText('Transcribing…')).toHaveCount(0);
       await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
       await expect(capturedLine(page, typed)).toBeVisible();

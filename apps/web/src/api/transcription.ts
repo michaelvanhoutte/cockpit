@@ -1,4 +1,4 @@
-import { TRANSCRIPTION_PATH, transcriptionSchema } from '@cockpit/shared';
+import { TRANSCRIPTION_LANGUAGE_PARAM, TRANSCRIPTION_PATH, transcriptionSchema, type DictationLanguage } from '@cockpit/shared';
 import { CommandRefused, refusal } from './client';
 
 /** A request that has not answered by now is given up on, so "Transcribing…" and a waiting Capture always end. */
@@ -28,9 +28,17 @@ export class TooManyTranscriptions extends CommandRefused {
  * again at once cannot work. A refusal carries its status (`CommandRefused`),
  * which the capture outbox reads to tell a recording that can never be
  * transcribed from one to try again later (issue 1045).
+ *
+ * **`language` is the one the recording was made under**, named outside the body
+ * since the body is the sound; none, and Whisper hears the language itself
+ * ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
  */
-export async function transcribeRecording(recording: Blob, signal: AbortSignal = AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS)): Promise<string> {
-  const res = await fetch(TRANSCRIPTION_PATH, {
+export async function transcribeRecording(
+  recording: Blob,
+  signal: AbortSignal = AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),
+  language?: DictationLanguage,
+): Promise<string> {
+  const res = await fetch(language ? `${TRANSCRIPTION_PATH}?${TRANSCRIPTION_LANGUAGE_PARAM}=${language}` : TRANSCRIPTION_PATH, {
     method: 'POST',
     // The recorder's own type, such as `audio/webm;codecs=opus` or `audio/mp4`.
     headers: { 'Content-Type': recording.type || 'audio/webm' },

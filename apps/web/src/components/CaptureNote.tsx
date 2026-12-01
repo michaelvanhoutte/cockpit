@@ -9,6 +9,7 @@ import {
   type WorkspaceSnapshot,
   filingsThatFile,
   additionsOf,
+  type DictationLanguage,
 } from '@cockpit/shared';
 import { FileOnLine, type FiledOn } from './FileOnLine';
 import { useFilingConflict } from '../filingConflict';
@@ -22,7 +23,7 @@ import { useDrawnSelect } from '../api/useSnapshot';
 import { checkAttachmentFiles, formatFileSize, takesFiles } from '../attachmentQueue';
 import { browserStore, workspaceToCaptureFrom } from '../lastVisited';
 import { useCapture } from '../capture';
-import { stateOf, whatGoesBack, type OutboxEntry } from '../captureOutbox';
+import { languageOfRecording, stateOf, whatGoesBack, type OutboxEntry } from '../captureOutbox';
 import { fileOf, useOutbox, type KeepingStep, useWaitingCaptures } from '../captureOutboxSender';
 import { useHeldCopy, useWorkspaceHolding } from '../api/useWorkspaceHolding';
 import { useDockedItem, useOpenItem } from '../itemForm';
@@ -31,6 +32,8 @@ import type { Arrived } from '../shares';
 import { LazyRichDescription, NewerVersionIfStale, WhateverTheEditorDoes } from '../description/lazyEditor';
 import { DueChips, LIT_BUTTON, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
 import { appendPhrase } from '../dictation';
+import { DictationLanguageTag } from './DictationLanguageTag';
+import { useDictationLanguage, type DictationLanguageChoice } from '../dictationLanguage';
 import { clock, useRecordedDictation, type RecordedDictation, type StartRecording } from '../recording';
 import { browserWakeLock, useScreenWakeLock, type WakeLockApi } from '../wakeLock';
 import { transcriptionOfferedQuery } from '../api/transcription';
@@ -127,9 +130,11 @@ export function CaptureNote({
   dictating?:
     | {
         record?: StartRecording | null;
-        transcribe?: (recording: Blob) => Promise<string>;
+        transcribe?: (recording: Blob, language?: DictationLanguage) => Promise<string>;
         transcriber?: boolean;
         limitSeconds?: number;
+        /** Where the EN/NL choice is kept: this browser's storage, unless a test hands in its own. */
+        store?: Storage | undefined;
       }
     | undefined;
   /** The browser's wake lock, or a fake. */
@@ -173,8 +178,10 @@ export function CaptureNote({
     enabled: dictating?.transcriber === undefined,
   });
   const keptRecordings = useKeptRecordings();
+  const language = useDictationLanguage(dictating?.store);
   const dictation = useRecordedDictation({
     ...dictating,
+    language: language.now,
     // A recording whose words do not come back waits on this device, with Retry
     // ("Keep a recording Write could not transcribe, with Retry", issue 1044).
     keeping: keptRecordings,
@@ -533,7 +540,7 @@ export function CaptureNote({
       // in neither (issue 1045).
       const { bytes, type, seconds } = back.recording;
       try {
-        await keptRecordings.keep(new Blob([bytes], { type }), seconds, entry.id);
+        await keptRecordings.keep(new Blob([bytes], { type }), seconds, entry.id, languageOfRecording(back.recording));
       } catch {
         putBackHere.current.delete(entry.id);
         setPutBack((was) => {
@@ -1192,6 +1199,7 @@ export function CaptureNote({
           onDue={setDue}
           disabled={busy}
           dictation={dictation}
+          language={language}
           formatted={formatted}
           onFormatted={() => {
             // Opening the editor on the note as it stands, which is not a change to tell it from.
@@ -1559,6 +1567,7 @@ function PriorityAndDue({
   onDue,
   disabled,
   dictation,
+  language,
   formatted,
   onFormatted,
   canFormat,
@@ -1569,6 +1578,7 @@ function PriorityAndDue({
   onDue: (due: string | null) => void;
   disabled: boolean;
   dictation: RecordedDictation;
+  language: DictationLanguageChoice;
   formatted: boolean;
   onFormatted: () => void;
   /** False once the editor has failed to load, which asking again would not mend. */
@@ -1597,7 +1607,7 @@ function PriorityAndDue({
         >
           Aa
         </button>
-        {dictation.available && <Dictate dictation={dictation} disabled={disabled} />}
+        {dictation.available && <Dictate dictation={dictation} disabled={disabled} language={language} />}
       </div>
     </div>
     {dictation.error && (
@@ -1645,9 +1655,18 @@ function PriorityAndDue({
  * and the page has a transcriber. It is filled and pulsing once the recorder has
  * started, with the time recorded beside it; on stop it gives way to
  * *Transcribing…* until the words are in the note ("Dictate in Write with
- * Whisper", issue 1041). There is no language to choose: Whisper hears which.
+ * Whisper", issue 1041). The EN/NL tag beside it names the language
+ * Whisper writes in, or neither lit leaves Whisper to hear which ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076); it cannot change mid-recording.
  */
-function Dictate({ dictation, disabled }: { dictation: RecordedDictation; disabled: boolean }) {
+function Dictate({
+  dictation,
+  disabled,
+  language,
+}: {
+  dictation: RecordedDictation;
+  disabled: boolean;
+  language: DictationLanguageChoice;
+}) {
   const { listening, transcribing } = dictation;
   return (
     <div role="group" aria-label="Dictation" className="contents">
@@ -1663,37 +1682,48 @@ function Dictate({ dictation, disabled }: { dictation: RecordedDictation; disabl
       >
         {listening ? `Listening · ${clock(dictation.seconds)}` : transcribing ? 'Transcribing…' : ''}
       </span>
-      <button
-        type="button"
-        onClick={dictation.toggle}
-        disabled={(disabled && !listening) || transcribing}
-        aria-pressed={listening}
-        aria-label="Dictate"
-        title={listening ? 'Stop dictating' : 'Dictate the note'}
-        className={`${STRIP_BUTTON} -ml-0.5 w-9 sm:w-7 ${
-          listening ? `${LIT_BUTTON_SOLID} motion-safe:animate-pulse` : QUIET_BUTTON
-        }`}
-      >
-        <svg viewBox="0 0 16 16" className="size-4" aria-hidden="true">
-          <rect
-            x="5.5"
-            y="1.5"
-            width="5"
-            height="8"
-            rx="2.5"
-            fill={listening ? 'currentColor' : 'none'}
-            stroke="currentColor"
-            strokeWidth="1.4"
-          />
-          <path
-            d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-          />
-        </svg>
-      </button>
+      {/* The mic and its tag wrap onto a second row together, never one without the other. */}
+      <span className="inline-flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <button
+          type="button"
+          onClick={dictation.toggle}
+          disabled={(disabled && !listening) || transcribing}
+          aria-pressed={listening}
+          aria-label="Dictate"
+          title={listening ? 'Stop dictating' : 'Dictate the note'}
+          className={`${STRIP_BUTTON} -ml-0.5 w-9 sm:w-7 ${
+            listening ? `${LIT_BUTTON_SOLID} motion-safe:animate-pulse` : QUIET_BUTTON
+          }`}
+        >
+          <svg viewBox="0 0 16 16" className="size-4" aria-hidden="true">
+            <rect
+              x="5.5"
+              y="1.5"
+              width="5"
+              height="8"
+              rx="2.5"
+              fill={listening ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.4"
+            />
+            <path
+              d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        {/* Beside the mic, and no more able to change mid-recording than the language it records under. */}
+        <DictationLanguageTag
+          choice={language}
+          disabled={disabled || listening || transcribing}
+          buttonClass={(selected) =>
+            `${STRIP_BUTTON} font-medium tracking-[0.05em] max-sm:px-1 ${selected ? LIT_BUTTON : QUIET_BUTTON}`
+          }
+        />
+      </span>
     </div>
   );
 }

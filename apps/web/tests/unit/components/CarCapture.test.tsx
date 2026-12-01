@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { DictationLanguage } from '@cockpit/shared';
 import { sendCommand } from '../../../src/api/client';
+import { DICTATION_LANGUAGE_KEY } from '../../../src/dictationLanguage';
 import {
   CAR_DARK_KEY,
   CAR_KEPT_IN_WRITE,
@@ -88,7 +90,7 @@ async function theCar({
 }: {
   dictating?: {
     record?: StartRecording | null;
-    transcribe?: (recording: Blob) => Promise<string>;
+    transcribe?: (recording: Blob, language?: DictationLanguage) => Promise<string>;
     transcriber?: boolean;
     limitSeconds?: number;
     store?: Storage | undefined;
@@ -111,7 +113,7 @@ async function theCar({
   const transcribe = dictating?.transcribe;
   const outbox = new CaptureOutbox({
     store,
-    sender: transcribe ? { ...serverSender, transcribe: (recording) => transcribe(recording) } : serverSender,
+    sender: transcribe ? { ...serverSender, transcribe: (recording, _signal, language) => transcribe(recording, language) } : serverSender,
     lock: inTabLock(),
     online: () => online,
     timeoutMs: 500,
@@ -510,6 +512,144 @@ describe('Capture', () => {
    * 1077): a spoken note says which calendar it was made on, whichever way it
    * reaches the server.
    */
+  describe('the EN/NL tag forces a language on this device, here as in Write', () => {
+    const tag = (name: 'English' | 'Dutch') => screen.getByRole('button', { name: `Dictation language: ${name}` });
+    const lit = () =>
+      (['English', 'Dutch'] as const).filter((name) => tag(name).getAttribute('aria-pressed') === 'true');
+
+    it('shows neither selected on a device that never touched it', async () => {
+      await drivingWith();
+
+      expect(lit()).toEqual([]);
+      expect(screen.queryByText(/auto/i)).toBeNull();
+    });
+
+    it.each([
+      { situation: 'NL tapped', taps: ['Dutch'], shows: ['Dutch'] },
+      { situation: 'NL tapped again', taps: ['Dutch', 'Dutch'], shows: [] },
+      { situation: 'NL selected, EN tapped', taps: ['Dutch', 'English'], shows: ['English'] },
+    ] as const)('shows $shows when $situation', async ({ taps, shows }) => {
+      const { user } = await drivingWith();
+
+      for (const name of taps) await user.click(tag(name));
+
+      expect(lit()).toEqual(shows);
+    });
+
+    it('shows what Write selected on this device, and what is tapped here is kept for Write', async () => {
+      const store = aStore({ [DICTATION_LANGUAGE_KEY]: 'nl' });
+      const { user } = await drivingWith({ dictating: { store } });
+      expect(lit()).toEqual(['Dutch']);
+
+      await user.click(tag('English'));
+
+      expect(store.getItem(DICTATION_LANGUAGE_KEY)).toBe('en');
+    });
+
+    it('starts with neither selected where the old choice from before Whisper is stored', async () => {
+      await drivingWith({ dictating: { store: aStore({ 'cockpit.dictation-language': 'nl' }) } });
+
+      expect(lit()).toEqual([]);
+    });
+
+    it('disables both while recording, and enables them again once the note is captured', async () => {
+      const { user, transcriber } = await drivingWith({ capturedFor: 200 });
+      await recording(user);
+
+      expect(tag('English')).toBeDisabled();
+      expect(tag('Dutch')).toBeDisabled();
+
+      await user.click(theButton());
+      await transcriber.answers('buy oat milk');
+      await waitFor(() => expect(theStatus()).toHaveTextContent('Tap to speak'));
+      expect(tag('English')).toBeEnabled();
+      expect(tag('Dutch')).toBeEnabled();
+    });
+  });
+
+  describe('a spoken note is transcribed in the language it was recorded under, whatever the tag says by the time it is sent', () => {
+    const tag = (name: 'English' | 'Dutch') => screen.getByRole('button', { name: `Dictation language: ${name}` });
+    const waitingEntries = async () => (await browserOutboxStore().all()) as OutboxEntry[];
+
+    it.each([
+      { situation: 'NL selected', store: { [DICTATION_LANGUAGE_KEY]: 'nl' }, sentWith: 'nl' },
+      { situation: 'EN selected', store: { [DICTATION_LANGUAGE_KEY]: 'en' }, sentWith: 'en' },
+      { situation: 'nothing selected', store: {}, sentWith: undefined },
+    ] as const)('online, $situation: sent with $sentWith', async ({ store, sentWith }) => {
+      const { user, transcriber } = await drivingWith({ dictating: { store: aStore(store) } });
+
+      await says(user, transcriber, 'buy oat milk');
+
+      expect(transcriber.languages()).toEqual([sentWith]);
+    });
+
+    it('recorded offline under NL, tag cleared, connection back: sent as Dutch', async () => {
+      const { user, transcriber } = await drivingWith({ online: false });
+      await user.click(tag('Dutch'));
+      await recording(user);
+      await user.click(theButton());
+      await waitFor(() => expect(theStatus()).toHaveTextContent('Captured'));
+      expect((await waitingEntries()).map((entry) => entry.recording?.language)).toEqual(['nl']);
+
+      // Opened again online: the tag starts from nothing here, and the note still goes as Dutch.
+      user.unmount();
+      await theCar({ dictating: { record: aRecorder().record, transcribe: transcriber.transcribe } });
+      expect(screen.getByRole('button', { name: 'Dictation language: Dutch' })).toHaveAttribute('aria-pressed', 'false');
+      await transcriber.answers('buy oat milk');
+
+      expect(transcriber.languages()).toEqual(['nl']);
+    });
+
+    it('recorded offline under nothing, NL selected before it is sent: sent with no language', async () => {
+      const { user, transcriber } = await drivingWith({ online: false });
+      await recording(user);
+      await user.click(theButton());
+      await waitFor(() => expect(theStatus()).toHaveTextContent('Captured'));
+      // Kept as a note from before the tag was: no language on the recording at all.
+      const [entry] = await waitingEntries();
+      expect(entry!.recording).not.toHaveProperty('language');
+
+      user.unmount();
+      await theCar({
+        dictating: {
+          record: aRecorder().record,
+          transcribe: transcriber.transcribe,
+          store: aStore({ [DICTATION_LANGUAGE_KEY]: 'nl' }),
+        },
+      });
+      expect(screen.getByRole('button', { name: 'Dictation language: Dutch' })).toHaveAttribute('aria-pressed', 'true');
+      await transcriber.answers('buy oat milk');
+
+      expect(transcriber.languages()).toEqual([undefined]);
+    });
+
+    it('a recording kept in Write for want of a workspace keeps its language', async () => {
+      held.noWorkspaces = true;
+      const { user } = await drivingWith({ dictating: { store: aStore({ [DICTATION_LANGUAGE_KEY]: 'nl' }) } });
+      await recording(user);
+      await user.click(theButton());
+
+      await waitFor(() => expect(user.kept.getShown()).toHaveLength(1));
+      expect(user.kept.getShown()[0]!.language).toBe('nl');
+    });
+
+    it('a note transcribed here because the outbox cannot be written is sent in the language it was recorded under', async () => {
+      const refusing: OutboxStore = {
+        all: () => Promise.resolve([]),
+        put: () => Promise.reject(new Error('private window')),
+        remove: () => Promise.resolve(),
+      };
+      const { user, transcriber } = await drivingWith({
+        store: refusing,
+        dictating: { store: aStore({ [DICTATION_LANGUAGE_KEY]: 'nl' }) },
+      });
+
+      await says(user, transcriber, 'buy oat milk');
+
+      expect(transcriber.languages()).toEqual(['nl']);
+    });
+  });
+
   describe('a spoken note says which time zone it was recorded in', () => {
     it.each([
       { situation: 'kept to send', store: undefined },
@@ -833,6 +973,7 @@ function aStore(initial: Record<string, string> = {}): Storage {
   return {
     getItem: (key: string) => held.get(key) ?? null,
     setItem: (key: string, value: string) => void held.set(key, value),
+    removeItem: (key: string) => void held.delete(key),
   } as unknown as Storage;
 }
 

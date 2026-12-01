@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react';
+import type { DictationLanguage } from '@cockpit/shared';
 import { CommandRefused } from '../../../src/api/client';
 import { TooManyTranscriptions } from '../../../src/api/transcription';
 import type { RecordingEvents, RecordingSession, StartRecording } from '../../../src/recording';
@@ -105,7 +106,12 @@ const deviceTurns = async () => {
  * returns once what follows from it on the device has settled.
  */
 export function aTranscriber() {
-  const asked: { resolve: (words: string) => void; reject: (reason: Error) => void; settled: boolean }[] = [];
+  const asked: {
+    resolve: (words: string) => void;
+    reject: (reason: Error) => void;
+    settled: boolean;
+    language: DictationLanguage | undefined;
+  }[] = [];
   const settle = async (how: (one: (typeof asked)[number]) => void) => {
     await act(async () => {
       let waiting = asked.filter((one) => !one.settled).at(-1);
@@ -120,10 +126,12 @@ export function aTranscriber() {
     });
   };
   return {
-    transcribe: (_recording: Blob) =>
+    transcribe: (_recording: Blob, language?: DictationLanguage) =>
       new Promise<string>((resolve, reject) => {
-        asked.push({ resolve, reject, settled: false });
+        asked.push({ resolve, reject, settled: false, language });
       }),
+    /** The language each recording was sent with, in the order sent; undefined for none. */
+    languages: () => asked.map((one) => one.language),
     /** How many recordings were sent. */
     sent: () => asked.length,
     answers: (words: string) => settle((one) => one.resolve(words)),

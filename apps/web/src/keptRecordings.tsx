@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import type { UseStore } from 'idb-keyval';
+import { dictationLanguageSchema, type DictationLanguage } from '@cockpit/shared';
 import { browserLock, type Lock } from './captureOutboxSender';
 import { createDeviceStore, del, get, set, values } from './onDeviceStore';
 
@@ -30,6 +31,13 @@ export interface KeptRecording {
   /** The recorder's own format, sent with it, such as `audio/webm;codecs=opus`. */
   type: string;
   bytes: ArrayBuffer;
+  /**
+   * The language it was recorded under, sent with it whenever it is sent
+   * ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076). Absent means none
+   * named, which is also what one kept before that reads as; the record's
+   * version is unchanged, so an older build leaves it alone and sends none.
+   */
+  language?: DictationLanguage;
 }
 
 export const RECORDING_VERSION = 1;
@@ -43,7 +51,10 @@ export function readRecording(raw: unknown): KeptRecording | null {
   if (typeof one.seconds !== 'number' || typeof one.type !== 'string') return null;
   // Asked of the shape, not by `instanceof`: what IndexedDB hands back can be another realm's ArrayBuffer.
   if (typeof one.bytes !== 'object' || one.bytes === null || typeof one.bytes.byteLength !== 'number') return null;
-  return one as KeptRecording;
+  // A language this build does not know is no language, not a recording to leave alone.
+  const { language: named, ...rest } = one as KeptRecording;
+  const language = dictationLanguageSchema.safeParse(named);
+  return language.success ? { ...rest, language: language.data } : rest;
 }
 
 /** Whose recordings are offered: only the person signed in, oldest first, and nobody's while nobody is. */
@@ -142,7 +153,7 @@ export class KeptRecordings {
    * where it cannot be kept - nobody signed in, storage refused - so the
    * recording is sent as it is, and lost if that fails, as before it could be kept.
    */
-  async keep(recording: Blob, seconds: number, id: string): Promise<void> {
+  async keep(recording: Blob, seconds: number, id: string, language?: DictationLanguage): Promise<void> {
     const owner = this.owner;
     if (owner === null) throw new Error('nobody is signed in to keep a recording for');
     const kept: KeptRecording = {
@@ -153,6 +164,7 @@ export class KeptRecordings {
       seconds,
       type: recording.type,
       bytes: await bytesOf(recording),
+      ...(language ? { language } : {}),
     };
     await this.deps.store.put(kept);
     // Not waited for: the recording is sent as soon as it is kept, not after every kept one is read back.

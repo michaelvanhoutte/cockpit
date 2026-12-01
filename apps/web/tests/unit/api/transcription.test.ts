@@ -19,6 +19,21 @@ describe('Capture', () => {
       await expect(transcribeRecording(recording)).resolves.toBe('buy oat milk');
     });
 
+    it.each([
+      { situation: 'no language named', language: undefined, address: '/v1/transcriptions' },
+      { situation: 'Dutch named', language: 'nl' as const, address: '/v1/transcriptions?language=nl' },
+      { situation: 'English named', language: 'en' as const, address: '/v1/transcriptions?language=en' },
+    ])('goes to the address that carries the language: $situation', async ({ language, address }) => {
+      workerAnswers(200, { text: 'words' });
+
+      await transcribeRecording(recording, undefined, language);
+
+      const [asked, init] = vi.mocked(fetch).mock.calls[0]!;
+      expect(asked).toBe(address);
+      // The body stays the recording's own bytes.
+      expect((init as RequestInit).body).toBe(recording);
+    });
+
     it('tells the account being held to its limit apart from any other refusal', async () => {
       workerAnswers(429);
       await expect(transcribeRecording(recording)).rejects.toBeInstanceOf(TooManyTranscriptions);

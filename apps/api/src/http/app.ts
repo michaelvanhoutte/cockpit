@@ -23,7 +23,9 @@ import {
   setThumbnailSchema,
   thumbnailCopyTypeSchema,
   MAX_RECORDING_BYTES,
+  TRANSCRIPTION_LANGUAGE_PARAM,
   TRANSCRIPTION_PATH,
+  dictationLanguageSchema,
   registeredUserListSchema,
   usageRequestSchema,
   usageSchema,
@@ -2325,6 +2327,13 @@ const routes = app
     if (!/^audio\//i.test(c.req.header('content-type') ?? '')) {
       return c.json({ error: 'that is not a recording' }, 415);
     }
+    // Only English and Dutch are dictated, and a language named outside them is refused before
+    // anything is counted or transcribed. Not a 400, which this route means as "nothing was recorded".
+    const named = c.req.query(TRANSCRIPTION_LANGUAGE_PARAM);
+    const language = named === undefined ? undefined : dictationLanguageSchema.safeParse(named);
+    if (language && !language.success) {
+      return c.json({ error: 'that is not a language Cockpit transcribes' }, 422);
+    }
     const transcriber = transcriberFor(c.env);
     if (!transcriber) return c.json({ error: 'this environment cannot transcribe' }, 503);
     // Counted before the body is read, and every request is counted, refused
@@ -2337,7 +2346,7 @@ const routes = app
     if (audio === null) return c.json({ error: 'that recording is longer than Cockpit transcribes' }, 413);
     if (audio.byteLength === 0) return c.json({ error: 'nothing was recorded' }, 400);
     // Held in memory for this call and passed on; never written anywhere.
-    const text = await transcriber.transcribe(audio, c.get('visitor').accountName);
+    const text = await transcriber.transcribe(audio, c.get('visitor').accountName, language?.data);
     return c.json({ text }, 200);
   })
   // --- attachments ("Attach a file to an item", issue 441): outside the

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { SELF, applyD1Migrations, env } from 'cloudflare:test';
-import { MAX_RECORDING_BYTES, TRANSCRIPTION_PATH } from '@cockpit/shared';
+import { MAX_RECORDING_BYTES, TRANSCRIPTION_LANGUAGE_PARAM, TRANSCRIPTION_PATH } from '@cockpit/shared';
 import { STAND_IN_WORDS, TRANSCRIPTION_MODEL } from '../../../src/transcription/index.js';
 import { ACCOUNT_NAME, OTHER_USER_ID, asUser, inTheStore, seedRegister, signInAs, startFromEmpty } from '../seed.js';
 
@@ -16,13 +16,13 @@ import { ACCOUNT_NAME, OTHER_USER_ID, asUser, inTheStore, seedRegister, signInAs
 const URL_OF = `http://cockpit.test${TRANSCRIPTION_PATH}`;
 const AUDIO = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5]);
 
-let asked: { model: string; input: { audio: string } }[];
+let asked: { model: string; input: { audio: string; language?: string } }[];
 
 /** A Workers AI that transcribes everything as the same words, and remembers each question. */
 function whisperAnswers(text = '  buy oat milk  '): void {
   asked = [];
   (env as unknown as { AI: unknown }).AI = {
-    run: async (model: string, input: { audio: string }) => {
+    run: async (model: string, input: { audio: string; language?: string }) => {
       asked.push({ model, input });
       return { text, transcription_info: { language: 'en' } };
     },
@@ -120,6 +120,24 @@ describe('Capture', () => {
 
       expect(res.status).toBe(200);
       expect(asked).toHaveLength(1);
+    });
+  });
+
+  describe('a language other than English or Dutch is refused, and nothing is transcribed', () => {
+    const named = (language: string) => `${URL_OF}?${TRANSCRIPTION_LANGUAGE_PARAM}=${language}`;
+
+    it.each([
+      { situation: 'a recording named French', language: 'fr', status: 422, asks: 0 },
+      { situation: 'a recording naming an empty language', language: '', status: 422, asks: 0 },
+      { situation: 'a recording naming Dutch', language: 'nl', status: 200, asks: 1 },
+    ])('$situation', async ({ language, status, asks }) => {
+      whisperAnswers('words');
+
+      const res = await asUser(named(language), recorded(AUDIO));
+
+      expect(res.status).toBe(status);
+      expect(asked).toHaveLength(asks);
+      if (asks > 0) expect(asked[0]!.input.language).toBe(language);
     });
   });
 

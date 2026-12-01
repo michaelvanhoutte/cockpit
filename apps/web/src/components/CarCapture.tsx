@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { uuidv7 } from '@cockpit/shared';
+import { uuidv7, type DictationLanguage } from '@cockpit/shared';
 import { useWorkspaces } from '../api/useWorkspaces';
 import { useAppearance } from '../appearance';
 import { browserStore, workspaceToCaptureFrom } from '../lastVisited';
@@ -8,6 +8,8 @@ import { useCapture } from '../capture';
 import { stateOf } from '../captureOutbox';
 import { useOutbox, useWaitingCaptures, type Heard } from '../captureOutboxSender';
 import { useKeptRecordings } from '../keptRecordings';
+import { useDictationLanguage } from '../dictationLanguage';
+import { DictationLanguageTag } from './DictationLanguageTag';
 import { TooManyTranscriptions, transcribeRecording, transcriptionOfferedQuery } from '../api/transcription';
 import {
   DICTATION_COULD_NOT_TRANSCRIBE,
@@ -27,8 +29,9 @@ import { browserWakeLock, useScreenWakeLock, type WakeLockApi } from '../wakeLoc
  * **Recorded and transcribed as Write's mic is** ("Dictate in the Car view with
  * Whisper", issue 1042, under issue 1037): the recording is the Capture form's
  * own (`recording.ts`), so the card shows a running time in place of live words,
- * *Transcribing…* follows the second tap, and Whisper tells English from Dutch
- * itself. A recording that reaches the limit stops and is captured as if tapped.
+ * *Transcribing…* follows the second tap, and the footer's EN/NL tag names the
+ * language as Write's does ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue
+ * 2076), neither lit leaving Whisper to hear it. A recording that reaches the limit stops and is captured as if tapped.
  *
  * **The recording is captured, not only its words** ("Capture in the Car view
  * without a connection, from the recording", issue 1045). On the second tap it
@@ -127,7 +130,7 @@ interface Recent {
 interface Dictating {
   record?: StartRecording | null;
   /** Used only where the outbox cannot be written; the outbox transcribes with its own sender. */
-  transcribe?: (recording: Blob) => Promise<string>;
+  transcribe?: (recording: Blob, language?: DictationLanguage) => Promise<string>;
   /** Whether the Worker can transcribe; left out, the page asks `/health`. */
   transcriber?: boolean;
   limitSeconds?: number;
@@ -216,6 +219,8 @@ function Driving({
     [outbox],
   );
   const store = dictating.store ?? browserStore();
+  /** The EN/NL tag's choice, shared with Write through this device's storage. */
+  const choice = useDictationLanguage(store);
   /** This view's own choice, kept while the app is dark and not shown then. */
   const [chosenDark, setDark] = useState(() => readCarDark(store));
   const appDark = useAppearance() === 'dark';
@@ -287,12 +292,12 @@ function Driving({
    * recording is written, since a ✓ for one still being written is lost to a
    * reload.
    */
-  const keepRecording = async (sound: Blob, seconds: number) => {
+  const keepRecording = async (sound: Blob, seconds: number, language: DictationLanguage | null) => {
     const { from: workspaceId, readYet: known } = await onceRead();
     if (!workspaceId) {
       const reason = known ? CAR_NO_WORKSPACE : CAR_STILL_READING;
       // Nothing to capture it into, so kept under Write's strip with Retry rather than lost.
-      const keptForWrite = await keptRecordings.keep(sound, seconds, uuidv7()).then(
+      const keptForWrite = await keptRecordings.keep(sound, seconds, uuidv7(), language ?? undefined).then(
         () => true,
         () => false,
       );
@@ -303,10 +308,10 @@ function Driving({
     const what = { workspaceId, decided: false };
     let heard: Heard;
     try {
-      heard = await outbox.addRecorded({ ...what, id, recording: sound, seconds });
+      heard = await outbox.addRecorded({ ...what, id, recording: sound, seconds, language: language ?? undefined });
     } catch {
       // The outbox cannot be written (a private window): transcribed here and sent at once.
-      await sendDirectly(sound, what, id);
+      await sendDirectly(sound, what, id, language);
       return;
     }
     if (heard === 'nothing') {
@@ -322,10 +327,13 @@ function Driving({
     sound: Blob,
     what: { workspaceId: string; decided: boolean },
     id: string,
+    language: DictationLanguage | null,
   ) => {
     let message: string;
     try {
-      message = (await (dictating.transcribe ?? transcribeRecording)(sound)).trim();
+      message = (
+        await (dictating.transcribe ?? ((one, named) => transcribeRecording(one, undefined, named)))(sound, language ?? undefined)
+      ).trim();
     } catch (failure) {
       setWhy(failure instanceof TooManyTranscriptions ? DICTATION_TOO_MANY : DICTATION_COULD_NOT_TRANSCRIBE);
       return;
@@ -345,6 +353,7 @@ function Driving({
 
   const dictation = useRecordedDictation({
     record: dictating.record ?? null,
+    language: choice.now,
     ...(dictating.limitSeconds ? { limitSeconds: dictating.limitSeconds } : {}),
     // The view is only drawn where a transcriber was found or is still being asked.
     transcriber: true,
@@ -504,6 +513,20 @@ function Driving({
         )}`}
       >
         <div className="flex items-center gap-3">
+          <DictationLanguageTag
+            choice={choice}
+            disabled={phase !== 'idle'}
+            buttonClass={(selected) =>
+              `inline-flex min-h-9 items-center rounded-md border px-3 text-sm font-medium tracking-[0.05em] disabled:opacity-50 ${
+                selected
+                  ? d('border-accent bg-accent-tint text-accent-deep', 'border-white/40 bg-white/10 text-night-ink')
+                  : d(
+                      'border-shade/10 bg-field text-ink-faint hover:border-accent hover:bg-accent-tint hover:text-ink',
+                      'border-white/10 bg-night-card text-night-ink-soft',
+                    )
+              }`
+            }
+          />
           {!appDark && (
             <button
               type="button"

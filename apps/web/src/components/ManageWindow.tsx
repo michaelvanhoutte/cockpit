@@ -41,6 +41,7 @@ export function ManageWindow({
   ref,
   wide = false,
   tall = false,
+  roomy = false,
   children,
 }: {
   /** What is being managed, which is the whole of what this window is. */
@@ -76,6 +77,11 @@ export function ManageWindow({
    * adds, such as a chosen Panel's chip, put a scroll bar on it.
    */
   tall?: boolean;
+  /**
+   * Ten rem wider than the 32rem a list window is, for Capture: its strip of flags,
+   * due date, Aa, mic and the EN/NL tag stays one row at a desk, with the time recorded beside the mic ("Dictation: Whisper writes spoken Dutch or English as gibberish in another language", issue 2076).
+   */
+  roomy?: boolean;
   children: React.ReactNode;
 }) {
   const inSettings = useContext(InSettings);
@@ -128,7 +134,7 @@ export function ManageWindow({
           // reach both ends of the screen, so both the 16px it starts at and
           // the height it may grow to are measured inside the screen's own
           // edges (styles.css, `--edge-top`).
-          className={`fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] flex max-h-[calc(100dvh_-_2rem_-_var(--edge-top)_-_var(--edge-bottom))] -translate-x-1/2 flex-col rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2 ${wide ? 'w-[min(48rem,calc(100vw-2rem))] md:max-h-[min(52rem,calc(100dvh-4rem))]' : `w-[min(32rem,calc(100vw-2rem))] ${tall ? 'md:max-h-[calc(100dvh-4rem)]' : 'md:max-h-[min(40rem,calc(100dvh-8rem))]'}`}`}
+          className={`fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] flex max-h-[calc(100dvh_-_2rem_-_var(--edge-top)_-_var(--edge-bottom))] -translate-x-1/2 flex-col rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2 ${wide ? 'w-[min(48rem,calc(100vw-2rem))] md:max-h-[min(52rem,calc(100dvh-4rem))]' : `${roomy ? 'w-[min(42rem,calc(100vw-2rem))]' : 'w-[min(32rem,calc(100vw-2rem))]'} ${tall ? 'md:max-h-[calc(100dvh-4rem)]' : 'md:max-h-[min(40rem,calc(100dvh-8rem))]'}`}`}
         >
           <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
           {children}
