@@ -59,8 +59,6 @@ export type DraftWantedAnswer =
       subject: string;
       description: string | null;
       replyIn: string | null;
-      /** The parents whose story the draft's new child asks Claude to write again (issue 1925), for the Worker to queue. */
-      rewriteStoryOf: string[];
     } & AskingTheSource);
 
 /**
@@ -199,7 +197,6 @@ export function wantDraft(
     subject: item.title,
     description: briefDescription,
     replyIn,
-    rewriteStoryOf: started.rewriteStoryOf ?? [],
     ...askingTheSource(db, accountName, ask.sourceAccountId, { ...place, choice: connection.choice }),
   };
 }
@@ -308,10 +305,10 @@ export function dropDraft(
   accountName: string,
   drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
   at: string,
-): { rewriteStoryOf: string[] } {
+): null {
   const connection = getSourceAccount(db, accountName, drop.sourceAccountId);
   if (!connection || connection.externalAccountKey === null) throw new SourceAccountNotFoundError(drop.sourceAccountId);
-  const dropped = runCommand(db, accountName, 'drop_draft', {
+  runCommand(db, accountName, 'drop_draft', {
     commandId: drop.droppedId,
     issuedAt: at,
     workspaceId: drop.workspaceId,
@@ -321,8 +318,7 @@ export function dropDraft(
     conversationId: drop.replyIn ?? `${DRAFT_STARTING_PREFIX}${drop.clickId}`,
     draftId: null,
   });
-  // A child dismissed with the draft leaves its parent, whose story may be Claude's to write again (issue 1925).
-  return { rewriteStoryOf: dropped.rewriteStoryOf ?? [] };
+  return null;
 }
 
 /**

@@ -114,9 +114,8 @@ export interface SeedItem {
   /** The Items inside this one, in order, which are not filed on any Panel of their own. */
   readonly inside?: readonly SeedChildItem[];
   /**
-   * The parent's story ("Keep its story up to date", issue 1827): what it says
-   * in its description, kept up to date by Claude as Items join or leave it. Only
-   * a parent has one, and it replaces `description`.
+   * The parent's description, written as an account of what it holds. Only a
+   * parent has one, and it replaces `description`; nothing keeps it up to date.
    */
   readonly story?: string;
   /** A picture attached to this Item, which also stands for it (its thumbnail). */

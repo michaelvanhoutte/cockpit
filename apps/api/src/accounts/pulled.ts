@@ -757,14 +757,14 @@ export function reportPulledDraftGone(
   draft: { conversationId: string; draftId: string },
   commandId: string,
   at: string,
-): { answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] } {
+): { answer: 'dropped' | 'not waited on' | 'disconnected' } {
   const holds = runHolds(db, accountName, sourceAccountId, runId);
-  if (!holds) return { answer: 'disconnected', rewriteStoryOf: [] };
+  if (!holds) return { answer: 'disconnected' };
   const waiting = followedBy(db, accountName, holds, draft.conversationId)
     .all()
     .find((row) => row.draftId === draft.draftId);
-  if (!waiting) return { answer: 'not waited on', rewriteStoryOf: [] };
-  const dropped = runCommand(
+  if (!waiting) return { answer: 'not waited on' };
+  runCommand(
     db,
     accountName,
     'drop_draft',
@@ -780,8 +780,7 @@ export function reportPulledDraftGone(
     },
     { fromTheSource: true },
   );
-  // An Item made for the draft is dismissed with it, which leaves its parent: the parents whose story is Claude's to write again.
-  return { answer: 'dropped', rewriteStoryOf: dropped.rewriteStoryOf ?? [] };
+  return { answer: 'dropped' };
 }
 
 /**

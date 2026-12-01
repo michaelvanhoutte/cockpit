@@ -113,18 +113,6 @@ export const offering: { asked: { system: string; item: string }[]; answer: unkn
 };
 
 /**
- * The calls writing a parent's story ("Keep its story up to date", issue
- * 1827), kept apart and answered apart for the same reason. `answer` is what
- * the model writes; `fails` makes the call itself fail, as a model that cannot
- * be reached does.
- */
-export const writing: { asked: { system: string; item: string }[]; answer: unknown; fails: boolean } = {
-  asked: [],
-  answer: { language: 'English', story: 'A story of what it holds.' },
-  fails: false,
-};
-
-/**
  * The calls joining a Merge's description ("Faithful text", issue 2042), kept
  * apart and answered apart for the same reason. `answer` is what the model
  * writes; `fails` makes the call itself fail.
@@ -152,9 +140,6 @@ export const splitting: { asked: { system: string; item: string }[]; answer: unk
 
 /** Whether a call is a split being proposed, by the sentence only that prompt carries. */
 export const isASplit = (call: { system: string }) => call.system.includes('You propose how to take it apart');
-
-/** Whether a call is a story being written, by the sentence only that prompt carries. */
-export const isAStory = (call: { system: string }) => call.system.includes("The holder's description is its story");
 
 /** Whether a call is an offer to remember, by the sentence only that prompt asks for. */
 export const isAnOffer = (call: { system: string }) => call.system.includes('Offer one sentence they could remember');
@@ -210,19 +195,6 @@ export function theModelIs(answering: Answering): void {
         role: 'assistant',
         model: sent.model,
         content: [{ type: 'text', text: JSON.stringify(merging.answer) }],
-        stop_reason: 'end_turn',
-        usage: { input_tokens: 1, output_tokens: 1 },
-      });
-    }
-    if (isAStory({ system })) {
-      writing.asked.push({ system, item: sent.messages[0]!.content });
-      if (writing.fails) throw new Error('the model could not be reached');
-      return Response.json({
-        id: 'msg_1',
-        type: 'message',
-        role: 'assistant',
-        model: sent.model,
-        content: [{ type: 'text', text: JSON.stringify(writing.answer) }],
         stop_reason: 'end_turn',
         usage: { input_tokens: 1, output_tokens: 1 },
       });
@@ -800,9 +772,6 @@ export function aModelThatReads(): void {
     offering.asked.length = 0;
     offering.answer = { sentence: '', action: '', workspace: '' };
     offering.fails = false;
-    writing.asked.length = 0;
-    writing.answer = { language: 'English', story: 'A story of what it holds.' };
-    writing.fails = false;
     merging.asked.length = 0;
     merging.answer = { language: 'English', description: 'A joined description.' };
     merging.fails = false;

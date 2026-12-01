@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
+import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
@@ -59,8 +59,6 @@ import {
   getDashboard,
   getItem,
   getLayout,
-  holdsAStory,
-  storyKeepersAmong,
   getPanel,
   getSeries,
   getFollowUpDays,
@@ -99,7 +97,7 @@ import {
 } from './repo.js';
 import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
-import { applyKeepMyStory, applyProposedStory, applyUseStory } from '../domain/story.js';
+import { applyProposedStory } from '../domain/story.js';
 import { captureDay } from '../domain/capture-day.js';
 import {
   applyConversationTurn,
@@ -582,19 +580,6 @@ export class SplitRefusedError extends Error {
   constructor(label: string) {
     super(`Can't split ${label}: it changed since Split was opened. Open Split again.`);
     this.name = 'SplitRefusedError';
-  }
-}
-
-/**
- * A story asked for from an Item that holds nothing and has nothing to tell a
- * story from - not what a Merge made - so the rewrite
- * would only replace its words with "empty for now" ("Keep its story up to
- * date", issue 1827). A 400, as a Merge refused: the Item is there.
- */
-export class StoryRefusedError extends Error {
-  constructor(label: string) {
-    super(`Can't write a story for ${label}: it holds nothing to write it from`);
-    this.name = 'StoryRefusedError';
   }
 }
 
@@ -1516,24 +1501,11 @@ export function runCommand<N extends CommandName>(
   let addressLetGo: string | null = null;
   // Set only by `read_pasted_link`, where it applied.
   let textsWritten: boolean | null = null;
-  // The Items a child joined or left in `item_children` ("Keep its story up to date", issue 1827); the ones that keep
-  // their story are `rewriteStoryOf` below. Filing on a Panel is never one: a Panel holds Items but tells no story.
-  const storyOfItems = new Set<string>();
-  // Asked for by name, whatever the setting: *Rewrite from its children*, and the first story of what Combine makes.
-  const storyAsked = new Set<string>();
-  // The ones among them whose story also proposes a title: what Combine made, which shows the first Item's until then.
-  const titleAsked = new Set<string>();
-  // What a Merge made: its description is written by the merge prompt, never by the story's ("Faithful text", issue 2042).
+  // What a Merge made: its description is written by the merge prompt ("Faithful text", issue 2042).
   const mergeRewriteAsked = new Set<string>();
-  const rewriteStoryOf = (): { rewriteStoryOf?: string[]; storyAskedOf?: string[]; titleAskedOf?: string[]; mergeRewriteOf?: string[] } => {
-    const kept = storyKeepersAmong(db, tenantId, [...storyOfItems]).filter((id) => !storyAsked.has(id));
-    return {
-      ...(kept.length > 0 ? { rewriteStoryOf: kept } : {}),
-      ...(storyAsked.size > 0 ? { storyAskedOf: [...storyAsked] } : {}),
-      ...(titleAsked.size > 0 ? { titleAskedOf: [...titleAsked] } : {}),
-      ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
-    };
-  };
+  const asksForClaude = (): { mergeRewriteOf?: string[] } => ({
+    ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
+  });
 
   // A whiteboard's own changes ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
   if (isBoardCommand(name)) {
@@ -2236,11 +2208,10 @@ export function runCommand<N extends CommandName>(
       // stale too - the same reason a capture with no workspace carries this.
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
       // To the Inbox is out of every Item holding it too, or it would be in no list: whoever sends the move. A dismissed
-      // one's row goes as well, or bringing that one back would take the Item out of the Inbox again; only a live one's
-      // story changes. Onto a Panel, out of the parents named that it is inside.
+      // one's row goes as well, or bringing that one back would take the Item out of the Inbox again.
+      // Onto a Panel, out of the parents named that it is inside.
       const leftParents =
         cmd.panelId === null ? everyItemHolding(db, tenantId, cmd.itemId) : leaving.filter((parentId) => isInside(db, tenantId, parentId, cmd.itemId));
-      const storiesLeft = cmd.panelId === null ? itemParentsHolding(db, tenantId, [cmd.itemId]) : leftParents;
 
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);
@@ -2251,7 +2222,6 @@ export function runCommand<N extends CommandName>(
         settleOneFlow(tx, tenantId, [cmd.itemId]);
         tx.insert(commands).values(commandRow).run();
       });
-      for (const parentId of storiesLeft) storyOfItems.add(parentId);
       if (decided.decision) settledRouting = true;
       break;
     }
@@ -2329,7 +2299,6 @@ export function runCommand<N extends CommandName>(
       // One in every Inbox until now is this Workspace's from here, as filing settles it.
       const settling = children.filter((child) => !child.workspaceDecided);
       if (settling.length > 0) everyWorkspaceSees(commandRow);
-      const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
       // A first filing of a note out of the Inbox is a choice Cockpit learns from, unless a source made it.
       const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children, parent.id);
       db.transaction((tx) => {
@@ -2342,7 +2311,6 @@ export function runCommand<N extends CommandName>(
         recordFilingChoices(tx, tenantId, 'parent', notes, cmd, parent.id);
         tx.insert(commands).values(commandRow).run();
       });
-      if (joining) storyOfItems.add(parent.id);
       if (notes.length > 0) settledRouting = true;
       break;
     }
@@ -2375,8 +2343,6 @@ export function runCommand<N extends CommandName>(
       if (stale) throw new PanelOrderStaleError(stale);
       const settling = children.filter((child) => !child.workspaceDecided);
       if (settling.length > 0) everyWorkspaceSees(commandRow);
-      // A child joining asks for its story, as `add_children` does; a reorder alone tells nothing new.
-      const joining = cmd.childIds.some((id) => !isInside(db, tenantId, parent.id, id));
       const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, children, parent.id);
       db.transaction((tx) => {
         for (const child of settling) {
@@ -2396,7 +2362,6 @@ export function runCommand<N extends CommandName>(
         recordFilingChoices(tx, tenantId, 'parent', notes, cmd, parent.id);
         tx.insert(commands).values(commandRow).run();
       });
-      if (joining) storyOfItems.add(parent.id);
       if (notes.length > 0) settledRouting = true;
       break;
     }
@@ -2413,7 +2378,6 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
-      if (applied) storyOfItems.add(parent.id);
       break;
     }
     case 'merge_items': {
@@ -2526,10 +2490,8 @@ export function runCommand<N extends CommandName>(
         tx.insert(commands).values(commandRow).run();
       });
       if (notes.length > 0) settledRouting = true;
-      // Its description is written again from what the originals said, replacing the stitched one while that is
-      // Claude's; what held the originals has lost them and gained it.
+      // Its description is written again from what the originals said, replacing the stitched one while that is Claude's.
       mergeRewriteAsked.add(item.id);
-      for (const parentId of parents) storyOfItems.add(parentId);
       break;
     }
     case 'unmerge_items': {
@@ -2547,8 +2509,6 @@ export function runCommand<N extends CommandName>(
       const earlier = new Map(back.map((original) => [original.id, mergedAwayInto(db, tenantId, original.id)]));
       // The run the Merge ended, as Undo of a Dismiss brings it back.
       const reopened = back.flatMap((original) => runEndedWith(db, tenantId, original.id, original.deletedAt));
-      // What held the Merge's Item has lost it.
-      const heldTheMerge = itemParentsHolding(db, tenantId, [merged.id]);
       if (back.some((original) => !original.workspaceDecided)) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
         if (applied) {
@@ -2597,11 +2557,6 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
-      if (applied) {
-        // The originals are children again where they were, and the Merge's Item is not.
-        const ids = back.map((original) => original.id);
-        for (const parentId of [...heldTheMerge, ...itemParentsHolding(db, tenantId, ids)]) storyOfItems.add(parentId);
-      }
       break;
     }
     case 'split_item': {
@@ -2683,10 +2638,9 @@ export function runCommand<N extends CommandName>(
             tx.update(items).set({ thumbnailAttachmentId: null }).where(and(eq(items.tenantId, tenantId), eq(items.id, original.id))).run();
           }
         }
-        // The original is a parent made by Split: its story is kept up to date from here, by later joins and leaves and not by this Split.
-        // Its description is the person's from here too, or the first join would replace it silently with no Review.
+        // The original's description is the person's from here: Claude's clean-up may not replace it.
         tx.update(items)
-          .set({ keepsStory: true, textsSettledAt: original.textsSettledAt ?? cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt) })
+          .set({ textsSettledAt: original.textsSettledAt ?? cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt) })
           .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
           .run();
         if (paragraphsTaken) {
@@ -2701,7 +2655,6 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
-      // The original is never rewritten by a Split, whatever its story setting: what it keeps is the person's own words.
       break;
     }
     case 'unsplit_item': {
@@ -2748,9 +2701,6 @@ export function runCommand<N extends CommandName>(
           // Dismissed, they leave every whiteboard, and so does anything they held that is in the Inbox now ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
           const gone = back.map((child) => child.itemId);
           keepNoCardInTheInbox(tx, tenantId, [...gone, ...itemChildrenHeldBy(db, tenantId, gone)], true, cmd.issuedAt);
-          if (cmd.keepsStory !== undefined && original.keepsStory === true) {
-            tx.update(items).set({ keepsStory: cmd.keepsStory }).where(and(eq(items.tenantId, tenantId), eq(items.id, original.id))).run();
-          }
           for (const gone of goingBack) {
             tx.update(items).set({ thumbnailAttachmentId: null }).where(and(eq(items.tenantId, tenantId), eq(items.id, gone.child))).run();
           }
@@ -2805,7 +2755,9 @@ export function runCommand<N extends CommandName>(
         }
       };
       const title = titleFromAnyTab(cmd.title, children, 'parent');
-      const story = cmd.description ?? title;
+      // Its description is only what was typed under *Anything to add?*, or none; the message a capture keeps is that or the title.
+      const description = descriptionFromAnyTab(cmd.description);
+      const story = description ?? title;
       // Where the first Item is ("Brainstorming: a Panel is an Item nobody can open", issue 1846). From a Panel: a new
       // Item filed on it, as a row there. From inside an Item: inside that Item too. From the Inbox: an Item filed
       // nowhere, so it stays in the Inbox holding them. A Dashboard an older tab names makes no Panel: a Panel is
@@ -2851,7 +2803,7 @@ export function runCommand<N extends CommandName>(
             ? leftByFirst
             : itemParentsHolding(db, tenantId, cmd.childIds.slice(0, 1)).find(beside);
       db.transaction((tx) => {
-        tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE, keepsStory: true }).run();
+        tx.insert(items).values({ ...asStored(item), description, status: DEAD_STATUS_VALUE }).run();
         // Filed by Cockpit for an Item it made, so nothing is learned from it (Combine's own dialog records nothing).
         for (const decided of filings) writeFiling(tx, tenantId, item.id, { ...decided, decision: null });
         if (besideFirst) {
@@ -2893,10 +2845,6 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
-      storyAsked.add(item.id);
-      titleAsked.add(item.id);
-      // The Item it went inside has gained a child.
-      if (besideFirst) storyOfItems.add(besideFirst);
       break;
     }
     case 'associate': {
@@ -3069,30 +3017,14 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
-    case 'set_keeps_story': {
-      const cmd = payload as CommandPayload<'set_keeps_story'>;
-      const holder = getItem(db, tenantId, cmd.itemId);
-      if (!holder || holder.deletedAt || holder.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(cmd.itemId);
-      applied = (holder.keepsStory === true) !== cmd.keepsStory;
-      db.transaction((tx) => {
-        if (applied) {
-          tx.update(items)
-            .set({ keepsStory: cmd.keepsStory })
-            .where(and(eq(items.tenantId, tenantId), eq(items.id, holder.id)))
-            .run();
-        }
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
-    case 'rewrite_story': {
-      const cmd = payload as CommandPayload<'rewrite_story'>;
-      const holder = getItem(db, tenantId, cmd.itemId);
-      if (!holder || holder.deletedAt || holder.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(cmd.itemId);
-      if (!holdsAStory(db, tenantId, holder)) throw new StoryRefusedError(itemLabel(holder));
-      // Nothing is written here: the rewrite is the job's, asked for once whatever the setting.
+    // The parent story is gone ("Parent story: Claude rewrites a parent's description from its children…", issue 2084): a tab on an
+    // older release still sends these, and each is accepted and changes nothing, so it needs a reload and not an error.
+    case 'set_keeps_story':
+    case 'rewrite_story':
+    case 'use_story':
+    case 'keep_my_story': {
       db.insert(commands).values(commandRow).run();
-      storyAsked.add(holder.id);
+      applied = false;
       break;
     }
     case 'propose_story': {
@@ -3101,35 +3033,18 @@ export function runCommand<N extends CommandName>(
       // The same 404, for the reason `propose_item_texts` above gives: the Item may be gone since the job read it.
       if (!holder || holder.deletedAt) throw new ItemNotFoundError(cmd.itemId);
       if (!holder.workspaceDecided) everyWorkspaceSees(commandRow);
-      const updated = applyProposedStory(holder, cmd.story, cmd.issuedAt, { title: cmd.title, dropIfYours: cmd.dropIfYours === true });
+      const updated = applyProposedStory(holder, cmd.story);
       if (updated === null) {
         // Nothing to say that is not said, and still logged: a redelivery of this job is a replay.
         db.insert(commands).values(commandRow).run();
         applied = false;
       } else {
-        textsWritten = updated.description !== holder.description || updated.title !== holder.title;
+        textsWritten = true;
         db.transaction((tx) => {
           storeItem(tx, tenantId, updated);
           tx.insert(commands).values(commandRow).run();
         });
       }
-      break;
-    }
-    case 'use_story':
-    case 'keep_my_story': {
-      const cmd = payload as CommandPayload<'use_story'> | CommandPayload<'keep_my_story'>;
-      const holder = getItem(db, tenantId, cmd.itemId);
-      if (!holder || holder.deletedAt || holder.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(cmd.itemId);
-      if (!holder.workspaceDecided) everyWorkspaceSees(commandRow);
-      const decided = name === 'use_story' ? applyUseStory(holder, cmd.story) : applyKeepMyStory(holder, cmd.story);
-      // Answered from another tab already, replaced by a newer rewrite, or a Review that never was: nothing changes.
-      applied = decided !== null;
-      db.transaction((tx) => {
-        if (decided) {
-          storeItem(tx, tenantId, name === 'use_story' ? { ...decided, updatedAt: neverBackwards(holder.updatedAt, cmd.issuedAt) } : decided);
-        }
-        tx.insert(commands).values(commandRow).run();
-      });
       break;
     }
     case 'edit_remembered_sentence': {
@@ -4237,8 +4152,6 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
-      // The new child joins the Items inside its parent, as `add_children` has it.
-      if (made && parent) storyOfItems.add(parent.id);
       break;
     }
     case 'drop_draft': {
@@ -4312,7 +4225,6 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
-      if (decided?.kind === 'dismiss') for (const parentId of itemParentsHolding(db, tenantId, [cmd.itemId])) storyOfItems.add(parentId);
       break;
     }
     case 'set_repeat': {
@@ -4664,10 +4576,6 @@ export function runCommand<N extends CommandName>(
         db.insert(commands).values(commandRow).run();
         applied = false;
       } else {
-        // Dismissed or brought back, it leaves or rejoins every Item holding it ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827).
-        if (name === 'set_dismissed' && (existing.deletedAt === null) !== (updated.deletedAt === null)) {
-          for (const parentId of itemParentsHolding(db, tenantId, [cmd.itemId])) storyOfItems.add(parentId);
-        }
         // A correction only for the two texts, and only where Cockpit had
         // actually proposed something to correct - an Item it never proposed
         // for teaches nothing ("Learn how you write from the titles you
@@ -4776,7 +4684,7 @@ export function runCommand<N extends CommandName>(
     // so a tab can tell the announcement is its own.
     at: commandRow.receivedAt,
     ...(settledRouting ? { settledRouting } : {}),
-    ...(applied ? rewriteStoryOf() : {}),
+    ...(applied ? asksForClaude() : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),

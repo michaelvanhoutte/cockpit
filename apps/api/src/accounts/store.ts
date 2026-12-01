@@ -144,7 +144,6 @@ import {
   ItemInsideItselfError,
   MergeRefusedError,
   SplitRefusedError,
-  StoryRefusedError,
   SourceAccountNotFoundError,
   UnknownThemeError,
   WorkspaceNameTakenError,
@@ -777,7 +776,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => getReplyDays(db, accountName));
   }
 
-  /** What a rewrite of a parent's story is made from ("Keep its story up to date", issue 1827). */
+  /** What a Merge's description is made from. */
   storySources(accountName: string, itemId: string, limit: number): Answer<StorySources | null> {
     return this.#answer(accountName, (db) => storySources(db, accountName, itemId, limit));
   }
@@ -1496,7 +1495,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   dropDraft(
     accountName: string,
     drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick,
-  ): Answer<{ rewriteStoryOf: string[] }> {
+  ): Answer<null> {
     return this.#answer(accountName, (db) => dropDraft(db, accountName, drop, new Date().toISOString()));
   }
 
@@ -1540,7 +1539,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     runId: string,
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }> {
+  ): Answer<{ answer: 'dropped' | 'not waited on' | 'disconnected' }> {
     return this.#answer(accountName, (db) =>
       reportPulledDraftGone(db, accountName, sourceAccountId, runId, draft, commandId, new Date().toISOString()),
     );
@@ -2294,8 +2293,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof MergeRefusedError ||
         // A 400 as well: the Item is there, and its words are not the ones the blocks named were read from.
         error instanceof SplitRefusedError ||
-        // A 400 as well: the Item is there, and holds nothing a story could be written from.
-        error instanceof StoryRefusedError ||
         // A 400 as well: the Item is there, and in the Inbox, so not on any whiteboard.
         error instanceof NotPlaceableError ||
         // Same again: every box is there, and a box cannot be inside itself.

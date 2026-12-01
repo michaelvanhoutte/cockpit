@@ -17,7 +17,7 @@ import { aModelThatReads, nextId, postChange, splitting } from './note-cleanup.s
 
 aModelThatReads();
 
-/** What the queue was handed, held at its binding so nothing runs behind a case: a new Item's clean-up, and a story's rewrite. */
+/** What the queue was handed, held at its binding so nothing runs behind a case: a new Item's clean-up, which is all a Split asks for. */
 let held: { kind: string; itemId?: string; triggeredBy?: string }[] = [];
 let realQueue: typeof env.ENRICHMENT;
 
@@ -276,33 +276,32 @@ describe('Triage', () => {
       expect(cleanUps()).toEqual([proposed]);
     });
 
-    it('turns Keep its story up to date on for the original, asks no rewrite, and Undo puts back what it was', async () => {
+    it('turns nothing on for the original, and Undo accepts the story setting a tab of the release before still sends, dropping it unread', async () => {
       const [off, on] = [await aNote(), await aNote()];
-      expect((await postChange('set_keeps_story', { ...envelope(), itemId: on, keepsStory: true })).status).toBe(200);
+      await inTheStore((sql) => void sql.exec('UPDATE items SET keeps_story = 1 WHERE id = ?', on));
       const keeps = async (id: string) =>
         (await inTheStore((sql) => sql.exec<{ keeps_story: number }>('SELECT keeps_story FROM items WHERE id = ?', id).toArray()))[0]!.keeps_story;
-      held = [];
 
-      for (const [original, before] of [[off, false], [on, true]] as const) {
+      for (const [original, before] of [[off, 0], [on, 1]] as const) {
         const child = nextId();
         expect((await split(original, THREE_PARAGRAPHS, [{ itemId: child, title: 'Pay the rent', blockIds: ['p0'] }])).status).toBe(200);
-        expect(await keeps(original)).toBe(1);
-        const undone = await postChange('unsplit_item', {
+        expect(await keeps(original)).toBe(before);
+        // A tab from before sends the setting it knew: dropped, so the stored one is as the Split left it.
+        const fromAnOlderTab = {
           ...envelope(),
           itemId: original,
           description: THREE_PARAGRAPHS,
           kept: 'Book the ferry to Texel for the 7:45 boat.\n\nAsk Sam whether the quote is final.',
-          keepsStory: before,
+          keepsStory: true,
           children: [{ itemId: child, additionIds: [], attachmentIds: [] }],
-        });
+        };
+        const undone = await postChange('unsplit_item', fromAnOlderTab);
         expect(undone.status).toBe(200);
-        expect(await keeps(original)).toBe(before ? 1 : 0);
+        expect(await keeps(original)).toBe(before);
       }
-      await settled();
-      expect(held.filter((job) => job.kind === 'rewrite-story')).toEqual([]);
     });
 
-    it('settles the original’s words when it keeps its story, even where the cards took only an Addition', async () => {
+    it('settles the original’s words, even where the cards took only an Addition', async () => {
       const original = await aNote();
       const addition = await anAddition(original, 'The ferry is 12 euro.');
 
@@ -312,9 +311,9 @@ describe('Triage', () => {
       expect(row?.texts_settled_at).not.toBeNull();
     });
 
-    it('never rewrites the original, whatever its story setting', async () => {
+    it('never rewrites the original, even where its row still says it keeps its story', async () => {
       const original = await aNote();
-      expect((await postChange('set_keeps_story', { ...envelope(), itemId: original, keepsStory: true })).status).toBe(200);
+      await inTheStore((sql) => void sql.exec('UPDATE items SET keeps_story = 1 WHERE id = ?', original));
       held = [];
 
       expect((await split(original, THREE_PARAGRAPHS, [{ itemId: nextId(), title: 'Pay the rent', blockIds: ['p0'] }])).status).toBe(200);

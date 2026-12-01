@@ -75,9 +75,11 @@ const onBoardSchema = z.object({ panelId: z.uuid().optional(), dashboardId: z.st
  * open", issue 1846). With `panelId` it is filed on that Panel, the one the
  * first Item was on, as a row there; without, it goes inside the Item the
  * first Item is inside, which the store finds itself, or else it is filed
- * nowhere and stays in the Inbox holding them. Its *Keep its story up to
- * date* is stored as on. `parentId` is the
- * new Item. `dashboardId` is sent as null and read by nothing: a tab of the
+ * nowhere and stays in the Inbox holding them. `description` is what the
+ * person typed under *Anything to add?*, or null; Claude writes
+ * neither a title nor a description for it. A tab from before
+ * the parent story was removed may still send other words there, kept as sent.
+ * `parentId` is the new Item. `dashboardId` is sent as null and read by nothing: a tab of the
  * release before sends the Dashboard it had open, which made a new Panel then
  * and makes nothing different now, and a Worker of that release, met during a
  * rollout, still requires the field.

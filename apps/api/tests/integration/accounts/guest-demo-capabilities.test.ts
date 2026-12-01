@@ -97,7 +97,7 @@ describe('Accounts', () => {
       expect(snapshot.panels.find((panel) => panel.name === 'Tasks')!.view ?? null).toBeNull();
     });
 
-    it('holds an Item inside a parent with two children in order, and the parent’s story', async () => {
+    it('holds an Item inside a parent with two children in order, and the parent’s description', async () => {
       const snapshot = await snapshotOfTheFixture();
       const parent = itemTitled(snapshot, 'Plan the launch');
       const held = snapshot.children!.filter((row) => row.parentId === parent.id).sort((a, b) => a.position - b.position);
@@ -107,7 +107,6 @@ describe('Accounts', () => {
         'Send the invitations',
       ]);
       expect(parent.childrenCount).toBe(2);
-      expect(parent.keepsStory).toBe(true);
       expect(parent.description).toBe('Two things stand between us and the launch: a room, and people to come.');
       // Inside a parent and filed on no Panel of their own.
       const filings = snapshot.filings.filter((filing) => held.some((row) => row.childId === filing.itemId));

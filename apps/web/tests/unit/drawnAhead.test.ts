@@ -1462,7 +1462,7 @@ describe('Panels', () => {
 
       expect(drawn.filings.sort((a, b) => a.position - b.position).map((filing) => filing.itemId)).toEqual([OTHER, NEW]);
       expect(heldBy(drawn, NEW)).toEqual([FIRST, SECOND]);
-      expect(read(drawn, NEW)).toMatchObject({ title: 'Combined', childrenCount: 2, keepsStory: true });
+      expect(read(drawn, NEW)).toMatchObject({ title: 'Combined', childrenCount: 2 });
     });
 
     it('stands in the first one’s place inside the parent they were picked in, with that parent’s count moved', () => {

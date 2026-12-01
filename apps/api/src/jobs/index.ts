@@ -8,13 +8,12 @@ import {
   enqueueCleanUp,
   enqueueReadingItsMeaning,
   enqueueProposalForClaude,
-  enqueueStoryRewrite,
   enrichmentJobSchema,
   proposeForClaude,
   readWhatANoteMeans,
   reproposePanels,
   suggestFilings,
-  rewriteStory,
+  endRewriteStory,
   rewriteMerge,
   type EnrichmentJob,
 } from './enrichment.js';
@@ -34,9 +33,8 @@ export {
   reproposePanels,
   suggestFilings,
   enqueueSuggestFilings,
-  rewriteStory,
+  endRewriteStory,
   rewriteMerge,
-  enqueueStoryRewrite,
   enqueueMergeRewrite,
 } from './enrichment.js';
 export type {
@@ -289,7 +287,7 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
     case 'propose-for-claude':
       return proposeForClaude(env, job);
     case 'rewrite-story':
-      return rewriteStory(env, job);
+      return endRewriteStory(job);
     case 'rewrite-merge':
       return rewriteMerge(env, job);
     case 'read-what-a-note-means':
@@ -305,7 +303,6 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
           await enqueueReadingItsMeaning(env, accountName, itemId, `connector:${connectorId}`);
           await enqueueProposalForClaude(env, accountName, itemId, `connector:${connectorId}`);
         },
-        (accountName, itemId) => enqueueStoryRewrite(env, accountName, itemId),
       );
   }
 }
