@@ -858,11 +858,14 @@ test.describe('Panels', () => {
       await press(chooser.getByRole('button', { name: 'Cancel' }), isMobile);
       await expect(chooser).toHaveCount(0);
 
-      // A keyboard (a desk only, a phone has none): the arrow right opens Children ▸ with Split… under the cursor, and Enter opens it.
+      // A keyboard (a desk only, a phone has none): the arrow right opens Children ▸ on its first entry, Add a child item…,
+      // and Enter on Split… opens it.
       if (isMobile) return;
       await press(actions, isMobile);
       await page.getByRole('menuitem', { name: /^Children/ }).focus();
       await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('menuitem', { name: 'Add a child item…' })).toBeFocused();
+      await page.getByRole('menuitem', { name: 'Split…' }).focus();
       await page.keyboard.press('Enter');
       await expect(page.getByRole('dialog').getByRole('heading', { name: /^Split “/ })).toBeVisible();
     });
