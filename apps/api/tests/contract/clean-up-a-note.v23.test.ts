@@ -945,7 +945,7 @@ ${note}`;
     });
 
     it('titles a link whose path is only ids as a link on the site', async () => {
-      const proposal = await read('https://example.com/d/1AbC9xYz/edit');
+      const proposal = await read('https://example.com/1AbC9xYz');
 
       expect(proposal.title).toMatch(/^Link on example\.com$/i);
     });
