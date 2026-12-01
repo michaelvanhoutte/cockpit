@@ -274,6 +274,17 @@ describe('Triage', () => {
       expect(await logged()).toBe(2);
     });
 
+    it('keeps the length and start of a conversation the Item already follows when a newer message of it is picked', async () => {
+      const itemId = await anItem();
+      await follows(itemId, 't-lawn');
+      await inTheStore((sql) => sql.exec('UPDATE item_conversations SET message_count = 5 WHERE item_id = ?', itemId));
+
+      await pick(itemId, { issuedAt: '2082-10-23T10:00:00.000Z', at: '2082-10-23T09:30:00.000Z', excerpt: 'Newer' });
+
+      const [row] = await inTheStore((sql) => sql.exec('SELECT message_count, started_at, last_excerpt FROM item_conversations WHERE item_id = ?', itemId).toArray());
+      expect(row).toMatchObject({ message_count: 5, started_at: CAPTURED, last_excerpt: 'Newer' });
+    });
+
     it('goes to the later Item when two Items pick one email, one after the other', async () => {
       const first = await anItem();
       const second = await anItem('Ask Bart to start mowing in March');

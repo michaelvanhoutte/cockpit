@@ -4029,7 +4029,7 @@ export function runCommand<N extends CommandName>(
         eq(itemConversations.externalAccountKey, at.externalAccountKey),
         eq(itemConversations.conversationId, at.conversationId),
       );
-      const held = db.select({ itemId: itemConversations.itemId, lastAt: itemConversations.lastAt, stoppedAt: itemConversations.stoppedAt }).from(itemConversations).where(here).all();
+      const held = db.select({ itemId: itemConversations.itemId, lastAt: itemConversations.lastAt, stoppedAt: itemConversations.stoppedAt, messageCount: itemConversations.messageCount, startedAt: itemConversations.startedAt }).from(itemConversations).where(here).all();
       const taken = held.filter((one) => one.itemId !== cmd.itemId);
       // One an open Item follows through the source's own mark is not taken: the next check would follow it there again.
       for (const one of taken) {
@@ -4101,8 +4101,9 @@ export function runCommand<N extends CommandName>(
           lastFrom: cmd.byYou ? null : cmd.person,
           lastAt: cmd.at,
           lastExcerpt: cmd.excerpt,
-          messageCount: 1,
-          startedAt: cmd.at,
+          // A conversation this Item already follows keeps its length and start; only the latest message is replaced.
+          messageCount: own && own.stoppedAt === null ? own.messageCount : 1,
+          startedAt: own && own.stoppedAt === null ? own.startedAt : cmd.at,
           withWhom: cmd.person,
           stoppedAt: null,
         });

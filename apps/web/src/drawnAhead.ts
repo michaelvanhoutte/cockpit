@@ -474,12 +474,6 @@ function runEndedAhead(
 }
 
 /**
- * A wait for a reply as the server will hold it ("Set an Item Waiting for reply,
- * and wait again after chasing", issue 1463): waiting since the change, or since
- * the day it first started waiting, and due `days` after the day the change was
- * made on, on this device's calendar.
- */
-/**
  * *Follow an email…* ("Mail follow-up: an existing Item can't follow an email", issue 2073): the Item follows the conversation at
  * once, with the status the server will give it - waiting, due the Follow-ups delay on, for an email you wrote, To do and not waiting, due
  * the reply delay on, for one received - and every other Item's follow of it is gone, an open one's wait ended. The mailbox's
@@ -526,6 +520,12 @@ function followEmailDrawn(snapshot: WorkspaceSnapshot, change: CommandPayload<'f
   return drawn;
 }
 
+/**
+ * A wait for a reply as the server will hold it ("Set an Item Waiting for reply,
+ * and wait again after chasing", issue 1463): waiting since the change, or since
+ * the day it first started waiting, and due `days` after the day the change was
+ * made on, on this device's calendar.
+ */
 function waitDrawn(snapshot: WorkspaceSnapshot, change: CommandPayload<'wait_for_reply'>): WorkspaceSnapshot {
   const item = snapshot.items.find((one) => one.id === change.itemId);
   if (!item) return snapshot;
