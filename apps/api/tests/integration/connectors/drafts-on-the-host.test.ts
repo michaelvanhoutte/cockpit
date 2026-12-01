@@ -616,7 +616,7 @@ describe('Triage', () => {
       mailbox.stars(gmailDrafts[0]!.id);
       await nextCheckRuns();
 
-      expect((await opened()).items.filter((one) => one.id !== itemId)).toEqual([]);
+      expect(await inTheStore((sql) => sql.exec("SELECT item_id FROM item_conversations WHERE conversation_id = 'draft-m-1'").toArray().map((one) => one.item_id))).toEqual([itemId]);
     });
 
     it('follows the new email, waiting, and the old one by nothing, once the draft is sent', async () => {
