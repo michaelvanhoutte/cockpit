@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { GUIDANCE_FAITHFUL_TEXT } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER } from '../../../../src/ai/prompts/clean-up-a-note.v22.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, NO_ID_IN_TITLE } from '../../../../src/ai/prompts/clean-up-a-note.v23.js';
 import type { TextCorrectionEntry, WhatStood } from '../../../../src/domain/text-corrections.js';
 
 /**
@@ -393,12 +393,33 @@ describe('Capture', () => {
 
 describe('Capture', () => {
   describe('the clean-up is the next prompt version, and carries the one rule for words a person wrote', () => {
-    it('is v22 and tells the model to keep the meaning and leave an unclear phrase as typed', () => {
+    it('is v23 and tells the model to keep the meaning and leave an unclear phrase as typed', () => {
       const prompt = buildCleanUpANote([], null, null);
 
-      expect(prompt.version).toBe('v22');
+      expect(prompt.version).toBe('v23');
       expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
       expect(GUIDANCE_FAITHFUL_TEXT).toContain('leave a phrase whose meaning is unclear exactly as it was typed');
+    });
+  });
+});
+
+describe('Capture', () => {
+  describe('the clean-up never builds a title from an id in a link', () => {
+    it('says so in the rules every account shares, naming the site and readable words as allowed and Link on the site as the fallback', () => {
+      const { instructions } = buildCleanUpANote([], null, null).system;
+
+      expect(instructions).toContain(NO_ID_IN_TITLE);
+      expect(NO_ID_IN_TITLE).toContain('never build a title or a next action from an id');
+      expect(NO_ID_IN_TITLE).toContain('the readable words in the link');
+      expect(NO_ID_IN_TITLE).toContain('"Link on" and the site');
+    });
+
+    it('shows a link with nothing readable titled as a link on its site, in the shared rules and not per account', () => {
+      const system = buildCleanUpANote([], null, null).system;
+
+      expect(system.instructions).toContain('title: Link on vimeo.com');
+      expect(system.stable).not.toContain('Link on');
+      expect(system.recent).not.toContain('Link on');
     });
   });
 });

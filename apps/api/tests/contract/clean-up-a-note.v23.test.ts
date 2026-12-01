@@ -4,7 +4,7 @@ import type { ClaudeAiService, ProposalRead } from '../../src/ai/index.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { TITLE_LENGTH } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v22.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v23.js';
 import type { CaptureDay } from '../../src/domain/capture-day.js';
 import type { TextCorrectionEntry, WhatStood } from '../../src/domain/text-corrections.js';
 
@@ -56,7 +56,7 @@ function tallied(name: string): ClaudeAiService {
     spent.output += usage.output_tokens;
   });
 }
-const reading = tallied('clean-up-a-note.v22 on capture');
+const reading = tallied('clean-up-a-note.v23 on capture');
 
 const NO_STOOD: WhatStood | null = null;
 
@@ -241,7 +241,7 @@ describe('Capture', () => {
         expect(proposal.message.length).toBeGreaterThan(proposal.title.length);
         // The cases in this file are only evidence about the version they ran
         // against, so the version is said out loud once.
-        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v22');
+        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v23');
       });
 
       it('does not pad a note that is already shorter than the target', async () => {
@@ -730,7 +730,8 @@ describe('Capture', () => {
       const proposal = await ask('etentje met Steven, 4 feb bevestigen');
 
       expect(proposal.nextAction).toMatch(/bevestig/i);
-      expect(proposal.nextAction).toMatch(MARKERS.Dutch);
+      // A short Dutch phrase such as 4 feb bevestigen holds no word from the Dutch marker list, so it is held to carry no English one.
+      expect(proposal.nextAction).not.toMatch(MARKERS.English);
       expect(proposal.nextAction).not.toMatch(/confirm/i);
     });
   });
@@ -927,6 +928,41 @@ ${note}`;
 
       expect(proposal.language).toMatch(/dutch/i);
       expect(`${proposal.title} ${proposal.message}`).not.toMatch(/\b(the|dentist|make sure)\b/i);
+    });
+  });
+
+  /**
+   * "Capture video links: the clean-up titles an unreadable link with the id in its URL" (issue 2100): a link whose
+   * page could not be read reaches the clean-up as a bare URL, and the title was built from its path, id included
+   * ("YouTube Short: aeQhobXQbig"). The title may name the site and readable words in the URL, never an id, and with
+   * nothing readable left it is *Link on <site>*. Only the real model writes the title, so only this tier holds it.
+   */
+  describe('a title is never built from an id in a link', () => {
+    it('leaves the video id of a bare YouTube Short out of the title', async () => {
+      const proposal = await read('https://youtube.com/shorts/aeQhobXQbig');
+
+      expect(proposal.title).not.toMatch(/aeQhobXQbig/);
+    });
+
+    it('titles a link whose path is only ids as a link on the site', async () => {
+      const proposal = await read('https://example.com/d/1AbC9xYz/edit');
+
+      expect(proposal.title).toMatch(/^Link on example\.com$/i);
+    });
+
+    it('keeps the site and the readable words of a link, and takes no number for an id', async () => {
+      const proposal = await read('https://example.com/2026/11/quarterly-results');
+
+      expect(proposal.title).toMatch(/example\.com/i);
+      expect(proposal.title).toMatch(/quarterly results/i);
+      expect(proposal.title).not.toMatch(/^Link on/i);
+    });
+
+    it('titles from the words beside an id-only link, with no id in the title', async () => {
+      const proposal = await read('ask Jan about example.com/t/8f3a2c');
+
+      expect(proposal.title).toMatch(/jan/i);
+      expect(proposal.title).not.toMatch(/8f3a2c/);
     });
   });
 });

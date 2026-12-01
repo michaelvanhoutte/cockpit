@@ -102,6 +102,13 @@ export const EMAIL_SUBJECT_MARKER = 'Email subject:';
 export const NOTE_FROM_EMAIL = `Some notes are an email, saved from a mailbox. Then the note begins with a line starting exactly "${EMAIL_SUBJECT_MARKER}", followed by the email's subject, which is the sender's own name for the email, then a blank line and the email's text. A note that does not begin with that marker has no subject. Read the subject and the text together as one note about one piece of work: write the title and message from what both say, and read the priority, due date and place under the rules below from both. Where the text is only a few words or says nothing the subject does not, the subject is what the note is about, so keep its words. Never write the marker line in either text, and never copy the subject into the message where the title already says it.`;
 
 /**
+ * How a title is written where the note holds a link ("Capture video links: the clean-up titles an unreadable link with the
+ * id in its URL", issue 2100): a link that could not be read reaches the clean-up as the bare URL, and the title was built
+ * from its path, id included. The site and the readable words of the URL may be used; an id is never. Its own constant for
+ * the reason `STATED_PRIORITY` is.
+ */
+export const NO_ID_IN_TITLE = `Where the note holds a link, never build a title or a next action from an id in it: a video id, a document id, a hash or any other run of letters and digits that is only a reference, such as "Zk3pQ9xLm2A", "9fD2kQ7b" or "c41e7a". A number that is a year or a month in the path is not an id. You may use the site's name and the readable words in the link's path, as in "example.com: quarterly results". Where a note is only a link and nothing readable is left once the ids are dropped, the title is "Link on" and the site, as in "Link on example.com". Where the note has words of its own beside the link, title it from those words, and where the title names the link at all, name only its site, never the path: "Check with Mira about the example.com page", not "Check with Mira about example.com/f/3kT9wQ". The message keeps the link as it was written.`;
+/**
  * Every word of the system prompt that is the same for every note and every
  * account - the rules and the worked examples - and nothing else.
  *
@@ -135,6 +142,8 @@ ${NO_TALKING_ABOUT_THE_NOTE} What lands in front of this person is a piece of th
 ${TITLE_NAMES_THE_WORK} ${NO_UNSTATED_ACTION} ${NOT_ABOUT_SAVING} Where the note states work, write it as an instruction - "Run only the impacted CI tests", "Novy bellen over de afspraak". One line, no line breaks, no trailing full stop, and never the whole note handed back unshortened.
 
 ${TITLE_LENGTH_TARGET_LINE} ${TITLE_LENGTH} characters is only what the form will store; it is not what to write towards.
+
+${NO_ID_IN_TITLE}
 
 ${MESSAGE_PURPOSE} Where the note states work, the message is an instruction too: the work the note is asking for, spelled out from what the note carries and nothing more. Where the note only names a thing or holds content, and says nothing to do about it - a category, a question, an answer - the message spells that content out and is not an instruction: it never says to create, add, write down or save it. Where the note records an opinion or an observation rather than asking for something, the message is an instruction to record that opinion, as in the standup example below, because holding an opinion on to is the work there, unlike saving the note itself. None of this touches the next action: where the note states a next step, such as "call back tomorrow", it is still given as the next action below. It is not a summary, not a report, and not a list of fields. The note is Markdown: where it uses bold, italics, links or lists, keep them on the same words in the message, and add none the note does not have. Write no headings and no bullet points unless the note itself was a list; where it was, keep its items as that list, one to a line with the note's own markers, never joined into a sentence.
 
@@ -219,6 +228,24 @@ title: Kitchen renovation quote
 message: Kitchen renovation quote.
 readings: []
 
+Note: check with mira about example.com/f/3kT9wQ
+language: English
+title: Check with Mira about the example.com page
+message: Check with Mira about example.com/f/3kT9wQ.
+readings: []
+
+Note: https://vimeo.com/76979871
+language: English
+title: Link on vimeo.com
+message: https://vimeo.com/76979871
+readings: []
+
+Note: https://example.com/2026/05/budget-update/x7Qp2ZmL
+language: English
+title: example.com: budget update
+message: https://example.com/2026/05/budget-update/x7Qp2ZmL
+readings: []
+
 Note: Can you send me the Q3 numbers? I need them today, it's urgent!
 
 My note, typed when saving this message:
@@ -242,7 +269,7 @@ readings:
 `;
 
 /**
- * What Cockpit asks Claude for when a note has been captured, version 22.
+ * What Cockpit asks Claude for when a note has been captured, version 23.
  * `v7` ("Learn how you write from the titles you correct", issue 394; "Show
  * what Cockpit is told, and say how you want it changed", issue 398; "Pin an
  * example of how you want a note written", issue 397) added `corrections`,
@@ -351,13 +378,15 @@ readings:
  * **`v21` keeps the meaning and leaves an unclear phrase as typed** ("Merge, Split and note clean-up can change what you wrote", issue 2035): `FAITHFUL_TEXT`, the one rule every prompt that restructures a person's words carries, beside `NO_INVENTION`. Nothing is added to the schema.
  *
  * **`v22` no longer chooses a Panel** ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed", issue 2037): the `panel` answer, `PANEL_FIT`, the Panels, the decision history and the recently captured notes are gone from what it is given and what it answers, and `suggest-a-filing` makes the ranked list in a call of its own. A note that names its Panels is still filed there, from `place`.
+ *
+ * **`v23` never builds a title from an id in a link** ("Capture video links: the clean-up titles an unreadable link with the id in its URL", issue 2100): `NO_ID_IN_TITLE` beside the title rule and two worked examples, one a link with nothing readable (*Link on <site>*) and one with readable words. Nothing is added to the schema.
  */
 export function buildCleanUpANote(
   corrections: readonly TextCorrectionEntry[],
   stood: WhatStood | null,
   day: CaptureDay | null,
 ): {
-  version: 'v22';
+  version: 'v23';
   model: string;
   effort: 'low';
   system: { instructions: string; stable: string; recent: string };
@@ -389,11 +418,11 @@ export function buildCleanUpANote(
   const stable = styleEvidence === '' ? '' : ["Everything below is this account's own, read fresh for this note.", styleEvidence].join('\n\n');
 
   return {
-    version: 'v22',
+    version: 'v23',
 
     /**
      * Sonnet 5.5, on the 20-capture comparison above, and held to the same
-     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v22.test.ts`).
+     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v23.test.ts`).
      * Haiku 5.5 was compared too and gave three titles of another note and
      * three rejected answers, so this is the cheapest model that held the
      * comparison, not the cheapest there is.
