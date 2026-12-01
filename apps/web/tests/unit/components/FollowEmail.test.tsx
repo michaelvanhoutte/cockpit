@@ -217,6 +217,17 @@ describe('Follow an email…', () => {
       expect(choice()).toHaveValue('src-outlook');
     });
 
+    it('says the chosen mailbox is empty, not every mailbox, and keeps the choice drawn', async () => {
+      vi.mocked(fetchEmails).mockImplementation((_, mailbox) =>
+        Promise.resolve({ emails: mailbox ? [] : [WROTE], failing: [], mailboxes: mailbox ? [TWO] : [ONE, TWO] }),
+      );
+      const { user } = theList();
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Mailbox' }), 'anna@work.example');
+
+      expect(await screen.findByText('No emails in this mailbox yet.')).toBeVisible();
+      expect(choice()).toHaveValue('src-outlook');
+    });
+
     it('is on All again where the window is opened again', async () => {
       vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE], failing: [], mailboxes: [ONE, TWO] });
       const first = theList();
