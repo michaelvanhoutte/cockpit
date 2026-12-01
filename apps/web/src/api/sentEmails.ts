@@ -1,7 +1,9 @@
 import {
+  emailsSchema,
   followSentAnswerSchema,
   sentEmailsAvailableSchema,
   sentEmailsSchema,
+  type Emails,
   type FollowSentAnswer,
   type FollowSentAsked,
   type SentEmails,
@@ -39,4 +41,14 @@ export async function followSentEmail(workspaceId: string, ask: FollowSentAsked)
   if (res.status === 401) throw refusal('following the email', res.status);
   const said = (await res.json().catch(() => null)) as { error?: unknown } | null;
   throw new FollowRefused(typeof said?.error === 'string' ? said.error : `That email could not be followed (${res.status})`);
+}
+
+/**
+ * The newest conversations of the Workspace's mailboxes, received or sent, and the mailboxes that could not be read: what
+ * *Follow an email…* on an Item lists ("Mail follow-up: an existing Item can't follow an email", issue 2073).
+ */
+export async function fetchEmails(workspaceId: string): Promise<Emails> {
+  const res = await api.v1.workspaces[':workspaceId'].emails.$get({ param: { workspaceId } });
+  if (!res.ok) throw refusal('reading your emails', res.status);
+  return emailsSchema.parse(await res.json());
 }

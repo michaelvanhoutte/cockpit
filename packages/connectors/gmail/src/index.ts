@@ -2,7 +2,7 @@ import type { Connector } from '@cockpit/connector-sdk';
 import { NO_SUBJECT } from './messages.js';
 import { refreshTokenToRevoke } from './credential.js';
 import { findGmailDraft, makeGmailDraft, readGmailConversationForReply, rewriteGmailDraft } from './drafts.js';
-import { listGmailSent } from './sent.js';
+import { listGmailEmails, listGmailSent } from './sent.js';
 import { endpointsOf, type GmailConnectorConfig } from './mailbox.js';
 import { gmailAccountFrom, gmailSignIn } from './sign-in.js';
 import { mirrorOpenStates, syncMailbox } from './sync.js';
@@ -83,6 +83,8 @@ export function createGmailConnector(config: GmailConnectorConfig): Connector {
     findDraft: (host, draft, read) => findGmailDraft(host, config, draft, read),
 
     listRecentSent: (host, limit) => listGmailSent(host, config, limit),
+
+    listRecentEmails: (host, limit) => listGmailEmails(host, config, limit),
 
     readConversationForReply: (host, conversationId, limits) => readGmailConversationForReply(host, config, conversationId, limits),
 

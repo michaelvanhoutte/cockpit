@@ -11,6 +11,7 @@ import { Updating } from './components/Updating';
 import { UndoWhatJustHappened } from './undo';
 import { DraftAsk } from './components/DraftAsk';
 import { ReplaceAsk } from './components/ReplaceAsk';
+import { FollowEmailWindow } from './components/FollowEmailWindow';
 import './styles.css';
 
 const queryClient = new QueryClient({
@@ -60,6 +61,7 @@ createRoot(document.getElementById('root')!).render(
             <RouterProvider router={router} />
             <DraftAsk />
             <ReplaceAsk />
+            <FollowEmailWindow />
           </HoldForTheServer>
         </UndoWhatJustHappened>
       </Updating>
