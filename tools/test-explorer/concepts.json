@@ -182,7 +182,7 @@
     {
       "key": "Triage",
       "label": "Triage",
-      "browserWalks": 27,
+      "browserWalks": 28,
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -266,7 +266,7 @@
     {
       "key": "Panels",
       "label": "Panels",
-      "browserWalks": 51,
+      "browserWalks": 54,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/api/src/domain/panels.ts",

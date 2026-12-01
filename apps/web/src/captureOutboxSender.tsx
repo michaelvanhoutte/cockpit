@@ -29,7 +29,7 @@ import {
   uploadTimeoutMs,
   readEntry,
   shownTo,
-  showsInTheInbox,
+  drawnBeforeItLands,
   showsOnItsItem,
   toSend,
   waitsBehind,
@@ -148,6 +148,11 @@ export interface NewCapture {
   dueDate?: string;
   /** The Panels *File on* chose; the capture is filed on them as it lands. */
   panelIds?: readonly string[];
+  /** Where a row's *Add a child item…* or a heading's + said it goes (issue 2088). */
+  parentId?: string;
+  category?: string;
+  started?: boolean;
+  stageId?: string;
   files: { id: string; file: File }[];
   /**
    * The Item this note is added to, where **Add to this** was pressed (issue
@@ -401,6 +406,10 @@ export class CaptureOutbox {
       ...(capture.dueDate ? { dueDate: capture.dueDate } : {}),
       // An addition is filed nowhere: the Item it goes on already is where it is.
       ...(!capture.appendTo && capture.panelIds && capture.panelIds.length > 0 ? { panelIds: [...capture.panelIds] } : {}),
+      ...(!capture.appendTo && capture.parentId ? { parentId: capture.parentId } : {}),
+      ...(!capture.appendTo && capture.category ? { category: capture.category } : {}),
+      ...(!capture.appendTo && capture.started ? { started: true } : {}),
+      ...(!capture.appendTo && capture.stageId ? { stageId: capture.stageId } : {}),
       ...zoneNow(),
       files,
       landed: false,
@@ -848,7 +857,7 @@ export function useSendingCaptures(owner: string | null): void {
   useEffect(() => {
     // An addition is drawn on its Item's Details tab the same way (issue 1640).
     const draw = () =>
-      changes.captures(outbox.getShown().filter((entry) => showsInTheInbox(entry) || showsOnItsItem(entry)).map(keptPayload));
+      changes.captures(outbox.getShown().filter((entry) => drawnBeforeItLands(entry) || showsOnItsItem(entry)).map(keptPayload));
     draw();
     const stop = outbox.subscribe(draw);
     return () => {

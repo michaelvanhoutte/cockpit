@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   conversationOf,
   itemLabel,
+  panelTakesItems,
   recurringOriginOf,
   uuidv7,
   workspaceIsDecided,
@@ -98,6 +99,8 @@ import { useSplitting } from './useSplitting';
 import { suggestedTargetId, suggestionGroupKey, suggestionWorld, topSuggestion } from '../shownSuggestions';
 import { VERB } from '../filingWords';
 import { useNestingDrop } from './useNestingDrop';
+import { useOpenCaptureOn } from '../captureOpener';
+import { useCoarsePointer } from '../selection';
 
 /** Move or add, asked of a drop between panels - fetched only once a drop asks it, for the same reason. */
 const MoveOrAddQuestion = lazy(() => import('./MoveOrAddQuestion'));
@@ -461,6 +464,19 @@ export function ItemList({
 
   const filingSeveral = useFilingSeveral({ workspaceId, openDashboardId, scope, picked, alsoFiled: beyond.filings });
   const splitting = useSplitting(workspaceId);
+  // *Add a child item…* on a row and a named category heading's +: Capture opened for the Panel of items this list is
+  // ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088). None on a
+  // Filter, the Inbox or All items, and no + under a finger, which has no hover to show it.
+  const openCaptureOn = useOpenCaptureOn();
+  const coarse = useCoarsePointer();
+  const capturePanel = onDashboard ? data?.panels.find((one) => one.id === panelId) : undefined;
+  const capturesHere = openCaptureOn && capturePanel && panelTakesItems(capturePanel) ? openCaptureOn : null;
+  const addAChildTo = capturesHere
+    ? (parent: Item) => capturesHere({ workspaceId, dashboardId: openDashboardId!, parent: { id: parent.id, name: itemLabel(parent) } })
+    : undefined;
+  const addUnder = capturesHere && capturePanel && !coarse
+    ? (category: string) => capturesHere({ panelId: capturePanel.id, name: capturePanel.name, workspaceId, dashboardId: openDashboardId!, category })
+    : undefined;
   const editing = useEditingSeveral({
     workspaceId,
     picked,
@@ -1646,6 +1662,7 @@ export function ItemList({
           })}
       // *Split…* from a row's menu: the Item as blocks to take apart (issue 1828).
       onSplit={(from: HTMLElement | null) => splitting.split(item.id, from)}
+      {...(addAChildTo ? { onAddChild: () => addAChildTo(item) } : {})}
       onTakeOffTheWhiteboard={onTakeOffTheWhiteboard}
     />
     {holdsItems(item) && (
@@ -2011,7 +2028,7 @@ export function ItemList({
                 <li key={key} data-category-group={key}>
                   <h4
                     data-category-heading={key}
-                    className={`sticky top-0 z-[1] flex items-baseline gap-1.5 border-b px-4 pb-[3px] pt-3 text-[11px] text-ink-soft ${
+                    className={`group/heading sticky top-0 z-[1] flex items-baseline gap-1.5 border-b px-4 pb-[3px] pt-3 text-[11px] text-ink-soft ${
                       group.key === null ? 'border-shade/15' : 'border-accent-deep/55'
                     } ${aimed ? 'bg-accent-tint' : 'bg-surface'}`}
                   >
@@ -2019,6 +2036,18 @@ export function ItemList({
                       {group.name ?? 'No category'}
                     </span>
                     <span className="shrink-0 tabular-nums">{group.items.length}</span>
+                    {group.key !== null && group.name && addUnder && (
+                      // Shown while the heading is hovered, or focused from the keyboard.
+                      <button
+                        type="button"
+                        aria-label={`Add an item under ${group.name}`}
+                        title={`Add an item under ${group.name}`}
+                        className="ml-auto self-center rounded px-1 text-sm leading-none text-ink-soft opacity-0 hover:bg-shade/10 hover:text-ink focus-visible:opacity-100 group-hover/heading:opacity-100"
+                        onClick={() => addUnder(group.name!)}
+                      >
+                        +
+                      </button>
+                    )}
                   </h4>
                   {drawnInColumns(group.items, (item) => rowFor(item, null, undefined, undefined, true))}
                 </li>

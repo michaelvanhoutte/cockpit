@@ -46,18 +46,28 @@ const COUNTS = sql.raw(`
  * can't hold other Items", issue 1825), in the transaction of `add_children`:
  * one already inside it keeps its place, one taken out before comes back, and
  * the parent's counts are counted again. A Panel is no parent: filing is its
- * own change.
+ * own change. `mergedFrom` marks each link made or brought back as coming from
+ * that merged Item ("Merge: an Item merged into another…", issue 2090), which
+ * its Undo takes out again; one already inside keeps its own link, unmarked.
  */
-export function putInside(tx: InATransaction, tenantId: string, parentId: string, childIds: readonly string[], at: string): void {
+export function putInside(
+  tx: InATransaction,
+  tenantId: string,
+  parentId: string,
+  childIds: readonly string[],
+  at: string,
+  mergedFrom: string | null = null,
+): void {
   const last = tx.get<{ last: number | null }>(sql`SELECT max(position) AS last FROM item_children
                                                     WHERE tenant_id = ${tenantId} AND parent_id = ${parentId}
                                                       AND deleted_at IS NULL`);
   let position = (last?.last ?? -1) + 1;
   for (const childId of childIds) {
-    tx.run(sql`INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at)
-                VALUES (${tenantId}, ${parentId}, ${childId}, ${position}, ${at})
+    tx.run(sql`INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at, merged_from_id)
+                VALUES (${tenantId}, ${parentId}, ${childId}, ${position}, ${at}, ${mergedFrom})
                 ON CONFLICT (parent_id, child_id) DO UPDATE SET
-                  position = excluded.position, created_at = excluded.created_at, deleted_at = NULL
+                  position = excluded.position, created_at = excluded.created_at, deleted_at = NULL,
+                  merged_from_id = excluded.merged_from_id
                 WHERE item_children.deleted_at IS NOT NULL`);
     position += 1;
   }
@@ -126,10 +136,24 @@ export function writeChildrenInOrder(
                   position = excluded.position,
                   created_at = CASE WHEN item_children.deleted_at IS NULL THEN item_children.created_at
                                     ELSE excluded.created_at END,
+                  -- A link brought back here is put inside by a person, not by a Merge.
+                  merged_from_id = CASE WHEN item_children.deleted_at IS NULL THEN item_children.merged_from_id
+                                        ELSE NULL END,
                   deleted_at = NULL`);
   });
   recount(tx, tenantId, parentId);
   settleOneFlow(tx, tenantId, order);
+}
+
+/**
+ * The links a Merge put inside this parent from one merged Item taken out again, by its Undo ("Merge: an Item merged
+ * into another…", issue 2090), and the parent counted again. A link the parent had of its own is never marked, so stays.
+ */
+export function takeOutWhatAMergeGave(tx: InATransaction, tenantId: string, parentId: string, mergedFromId: string, at: string): void {
+  tx.run(sql`UPDATE item_children SET deleted_at = ${at}
+              WHERE tenant_id = ${tenantId} AND parent_id = ${parentId} AND deleted_at IS NULL
+                AND merged_from_id = ${mergedFromId}`);
+  recount(tx, tenantId, parentId);
 }
 
 /** One Item taken out of one parent, which keeps the places of the rest, and the parent counted again. */

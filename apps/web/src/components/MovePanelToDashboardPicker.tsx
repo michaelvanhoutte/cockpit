@@ -6,7 +6,7 @@ import type { Dashboard } from '@cockpit/shared';
  * from its menu or by dragging it onto a tab", issue 439).
  *
  * **An ordinary dialog rather than an alert dialog**, for the reason
- * `MoveToPicker`'s is: a choice among several, where pressing outside it
+ * the File… window's is: a choice among several, where pressing outside it
  * means "not now".
  *
  * **Only ever opened with somewhere to go.** The menu entry that opens this is
@@ -15,7 +15,7 @@ import type { Dashboard } from '@cockpit/shared';
  * inside the dialog to say.
  *
  * **Focus goes back where the menu was opened from**, the same reason
- * `MoveToPicker`'s does: opened from a menu entry rather than a trigger of its
+ * the File… window's does: opened from a menu entry rather than a trigger of its
  * own, Radix has nothing to return the focus to otherwise.
  */
 export function MovePanelToDashboardPicker({

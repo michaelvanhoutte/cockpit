@@ -106,7 +106,7 @@ describe('Triage', () => {
 
     it.each([
       {
-        situation: 'an Item is put inside it with Add as child of…',
+        situation: 'an Item is put inside it with Child of an Item',
         happens: async (parentId: string) => addTo(parentId, [await aNote('Storm scene')]),
       },
       {

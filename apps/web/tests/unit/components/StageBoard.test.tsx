@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NO_DASHBOARD_FILTER, type AgentRun, type ChildRow, type Filing, type Item, type Panel, type PanelContents, type WorkspaceSnapshot } from '@cockpit/shared';
 import StageBoard from '../../../src/components/StageBoard';
+import { CaptureOpenerContext, type CaptureOpening } from '../../../src/captureOpener';
 import StageLossQuestion from '../../../src/components/StageLossQuestion';
 import { DragKeyLabel } from '../../../src/components/DragKeyLabel';
 import { forgetStageQuestion } from '../../../src/stageQuestion';
@@ -188,7 +189,7 @@ const KATROL = anItem('katrol', 'Katrol', { startedAt: '2026-11-20T09:00:00.000Z
 const SLOOP = anItem('sloop', 'Sloop');
 const BRUG = anItem('brug', 'Brug', { startedAt: '2026-11-20T09:00:00.000Z' });
 
-async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[]; elsewhereList?: string } = {}) {
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[]; elsewhereList?: string; capture?: ((opening: CaptureOpening) => void) | undefined } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
   const elsewhere = over.elsewhere ?? [];
   held.items = [...(over.items ?? rows), ...elsewhere];
@@ -198,6 +199,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
   const board = (shown: Item[], gathered = over.gathered ?? false) => (
     <QueryClientProvider client={client}>
       <UndoWhatJustHappened>
+        <CaptureOpenerContext.Provider value={over.capture ?? null}>
         <StageBoard
           panel={JOBS_PANEL}
           workspaceId="ws-work"
@@ -208,6 +210,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
         <DragKeyLabel />
+        </CaptureOpenerContext.Provider>
       </UndoWhatJustHappened>
     </QueryClientProvider>
   );
@@ -2351,6 +2354,61 @@ describe('Panels', () => {
 
       expect(taken).toBe(false);
       expect(sent()).toEqual([]);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a named heading in a board’s column shows a + that opens Capture for that heading and column', () => {
+    const started = '2026-11-20T09:00:00.000Z';
+    const inCategory = (id: string, title: string, category: string | null, stageId: string | null) =>
+      anItem(id, title, { category, ...(stageId ? { startedAt: started, stageId } : {}) });
+    const HAGEL = inCategory('hagel', 'Hagel', 'Natuur', 'applied');
+    const BREUKEN = inCategory('breuken', 'Breuken', 'Wiskunde', null);
+    const LOS = inCategory('los', 'Gewoon', null, 'applied');
+    const opened: CaptureOpening[] = [];
+    const capture = (opening: CaptureOpening) => void opened.push(opening);
+    const headed = { rows: [HAGEL, LOS, BREUKEN], sorted: true, categoryHeaded: true, capture };
+    const plusIn = (name: string, key: string) =>
+      within(column(name).querySelector<HTMLElement>(`[data-category-heading="${key}"]`)!).queryByRole('button', { name: /^Add an item to/ });
+
+    beforeEach(() => {
+      opened.length = 0;
+    });
+
+    it('in a stage’s column, opens Capture on the Panel with the category and that stage', async () => {
+      await showBoard(headed);
+
+      await userEvent.click(plusIn('Applied', 'natuur')!);
+
+      expect(opened).toEqual([{ panelId: 'jobs-panel', name: 'Job search', workspaceId: 'ws-work', dashboardId: 'd', category: 'Natuur', column: { stageId: 'applied' } }]);
+    });
+
+    it('in To do, opens it with the category and no status', async () => {
+      await showBoard(headed);
+
+      await userEvent.click(plusIn('To do', 'wiskunde')!);
+
+      expect(opened).toEqual([{ panelId: 'jobs-panel', name: 'Job search', workspaceId: 'ws-work', dashboardId: 'd', category: 'Wiskunde' }]);
+    });
+
+    it('names the column and the heading, and draws none on No category', async () => {
+      await showBoard(headed);
+
+      expect(plusIn('Applied', 'natuur')).toHaveAccessibleName('Add an item to Applied under Natuur');
+      expect(plusIn('Applied', '')).toBeNull();
+    });
+
+    it('draws none on a phone, which has no hover to show it', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+      await showBoard(headed);
+
+      expect(document.querySelector('[data-category-heading] button')).toBeNull();
+    });
+
+    it('draws none where nothing can open Capture', async () => {
+      await showBoard({ ...headed, capture: undefined });
+      expect(document.querySelector('[data-category-heading] button')).toBeNull();
     });
   });
 });

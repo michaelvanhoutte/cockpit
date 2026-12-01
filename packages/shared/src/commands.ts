@@ -449,6 +449,25 @@ export const captureItemSchema = commandEnvelopeSchema.extend({
    */
   panelIds: z.array(z.uuid()).max(50).optional(),
   /**
+   * The Item this note goes inside, as its last child ("Panels: a new Item can't be added straight inside another Item",
+   * issue 2088): made and put inside in the one transaction, on no Panel of its own and with no stage. **Never a
+   * reason to refuse** - a parent that is gone, dismissed or of another Workspace is skipped, and the note lands where
+   * `panelIds` said, the Inbox with none. Left out by every other front door.
+   */
+  parentId: z.uuid().optional(),
+  /**
+   * The category a heading's + gave the note, as `set_item_category` would. The name is an existing category, so it is
+   * held to the same rule as one set by hand.
+   */
+  category: itemCategorySchema.optional(),
+  /**
+   * The status of the board column the + was pressed in: `started` for In progress or a stage, absent for To do. With
+   * `stageId` the stage the note is in; **a stage that is no longer live, or that no Panel the note is filed on
+   * follows, is skipped and the Item is To do**, never a reason to refuse.
+   */
+  started: z.boolean().optional(),
+  stageId: z.uuid().optional(),
+  /**
    * The device's time zone, read the moment Capture is pressed - not when the
    * capture is sent, so a note kept offline is read on the calendar it was
    * captured on ("Read a due date you say when you capture, on your own
@@ -1678,6 +1697,13 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * `mergeRewriteOf` names the Items a Merge made, whose description Claude writes
  * from what the originals said ("Faithful text", issue 2042), read off the same
  * atomic call for the reason `settledRouting` is. Absent where there are none.
+ * `mergeRewriteInto` is the same for a Merge into an Item whose tickbox asked
+ * for a rewrite ("Merge: an Item merged into another…", issue 2090): the Item,
+ * the description the rewrite may replace and the Items merged into it. Read by
+ * the Worker and never sent to the browser. `unmergedFrom` is the Item an
+ * applied Undo of such a Merge took its words back from, which stays and is
+ * read again; absent where the Undo dismissed the Item a Combine made. Read by
+ * the Worker and never sent to the browser either.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1724,6 +1750,8 @@ export const commandResultSchema = z.object({
   at: z.iso.datetime().optional(),
   settledRouting: z.boolean().optional(),
   mergeRewriteOf: z.array(z.string()).optional(),
+  mergeRewriteInto: z.array(z.object({ itemId: z.string(), replacing: z.string().nullable(), mergedIds: z.array(z.string()) })).optional(),
+  unmergedFrom: z.string().optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),

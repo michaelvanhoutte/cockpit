@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ChildRow, Dashboard, Filing, FilingSuggestion, Item, Panel } from '@cockpit/shared';
@@ -246,18 +246,15 @@ describe('Triage', () => {
       expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent('added to Make dentist appointment');
     });
 
-    it('merges for Merge into an Item, titled as the existing Item and naming it as the one merged into, with Undo', async () => {
+    it('merges for Merge into an Item into the existing Item itself, naming it as the one merged into, with Undo and no rewrite', async () => {
       const { user, dialog } = await show(aNote([suggestion({ kind: 'merge', itemId: DENTIST_ID })], { description: 'make sure I use the Ghent dentist' }));
 
       await user.click(dialog.querySelector<HTMLElement>('[data-suggestion]')!);
 
       expect(held.sent.map((one) => one.name)).toEqual(['merge_items']);
-      expect(held.sent[0]!.payload).toMatchObject({
-        title: 'Make dentist appointment',
-        into: DENTIST_ID,
-        originalIds: [DENTIST_ID, NOTE_ID],
-      });
-      expect(held.sent[0]!.payload.description).toContain('make sure I use the Ghent dentist');
+      expect(held.sent[0]!.payload).toEqual(expect.objectContaining({ itemId: DENTIST_ID, into: DENTIST_ID, originalIds: [DENTIST_ID, NOTE_ID] }));
+      expect(held.sent[0]!.payload).not.toHaveProperty('rewrite');
+      expect(held.sent[0]!.payload).not.toHaveProperty('title');
       expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent('Merged into “Make dentist appointment”');
     });
 
@@ -308,6 +305,54 @@ describe('Triage', () => {
       await user.keyboard('{Enter}');
 
       expect(held.sent.map((one) => one.name)).toEqual(['merge_items']);
+    });
+
+    it('says under the merge that its words are added below, with a tickbox to have Claude rewrite instead, off each time the window opens', async () => {
+      const first = await show(aNote([]));
+      await first.user.click(within(first.dialog).getByRole('tab', { name: 'Merge into an Item' }));
+
+      expect(within(first.dialog).getByText('Its words are added below the description of the Item you pick.')).toBeInTheDocument();
+      const tickbox = within(first.dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' });
+      expect(tickbox).not.toBeChecked();
+      await first.user.click(tickbox);
+      expect(tickbox).toBeChecked();
+      // Only the merge asks it.
+      await first.user.click(within(first.dialog).getByRole('tab', { name: 'Child of an Item' }));
+      expect(within(first.dialog).queryByRole('checkbox')).toBeNull();
+      cleanup();
+
+      const again = await show(aNote([]));
+      await again.user.click(within(again.dialog).getByRole('tab', { name: 'Merge into an Item' }));
+      expect(within(again.dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' })).not.toBeChecked();
+    });
+
+    it.each([
+      { situation: 'ticked, the merge asks Claude to rewrite the Item merged into', tick: true, sends: { rewrite: true } },
+      { situation: 'left off, the merge asks nothing of Claude', tick: false, sends: {} },
+    ])('$situation', async ({ tick, sends }) => {
+      const { user, dialog } = await show(aNote([]));
+
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
+      if (tick) await user.click(within(dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Make dentist appointment' }));
+
+      expect(held.sent.map((one) => one.name)).toEqual(['merge_items']);
+      const { rewrite } = held.sent[0]!.payload;
+      expect(rewrite === undefined ? {} : { rewrite }).toEqual(sends);
+    });
+
+    it.each([
+      { situation: 'asks for a rewrite from a merge suggestion while the tickbox is shown ticked', back: false, asks: true },
+      { situation: 'asks none once another tab hides the tickbox, ticked or not', back: true, asks: false },
+    ])('$situation', async ({ back, asks }) => {
+      const { user, dialog } = await show(aNote([suggestion({ kind: 'merge', itemId: DENTIST_ID })]));
+
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
+      await user.click(within(dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' }));
+      if (back) await user.click(within(dialog).getByRole('tab', { name: 'On a Panel' }));
+      await user.click(dialog.querySelector<HTMLElement>('[data-suggestion]')!);
+
+      expect(held.sent[0]!.payload.rewrite === true).toBe(asks);
     });
 
     it('says Nothing here yet for a Workspace with no open Items, and Nothing matches for a search that finds none', async () => {
@@ -485,14 +530,15 @@ describe('Panels', () => {
       expect(held.sent).toEqual([]);
     });
 
-    it('merges it into the Item picked, which keeps its title, with one Undo', async () => {
+    it('merges it into the Item picked, which stays itself, with one Undo', async () => {
       const { user, dialog } = await show(aNote([], { description: 'with the Ghent dentist' }), vi.fn(), { asMove: MOVE });
 
       await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
       await user.click(within(dialog).getByRole('button', { name: 'Make dentist appointment' }));
 
       expect(held.sent.map((one) => one.name)).toEqual(['merge_items']);
-      expect(held.sent[0]!.payload).toMatchObject({ title: 'Make dentist appointment', into: DENTIST_ID });
+      expect(held.sent[0]!.payload).toMatchObject({ itemId: DENTIST_ID, into: DENTIST_ID, originalIds: [DENTIST_ID, NOTE_ID] });
+      expect(held.sent[0]!.payload).not.toHaveProperty('title');
       expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent('Merged into “Make dentist appointment”');
     });
 

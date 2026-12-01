@@ -2838,7 +2838,8 @@ function TheForm({
                       {additions.map((addition) => (
                         <div key={addition.id}>
                           <dt className="text-xs font-semibold uppercase tracking-wide text-ink-faint">
-                            Added {addedLabel(addition.createdAt, item.createdAt)}
+                            {/* Words a Merge brought in name the Item they came from (issue 2090). */}
+                            {addition.fromItemId ? `Added from ${addition.fromTitle?.trim() || 'a merged item'}` : `Added ${addedLabel(addition.createdAt, item.createdAt)}`}
                           </dt>
                           <dd className="mt-1 whitespace-pre-wrap text-ink-soft">{addition.message}</dd>
                         </div>

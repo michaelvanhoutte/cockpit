@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
+import type { CommandArgs } from '../../src/api/queries';
+import { drawnOver } from '../../src/drawnAhead';
+import { mergeInto } from '../../src/topFiling';
+import type { Undoable } from '../../src/undo';
+
+/**
+ * F1: a Merge into an Item and its Undo as the screen draws them before the server answers ("Merge: an Item merged
+ * into another…", issue 2090). What the server keeps of the Item merged into is apps/api's merge-into-an-item test;
+ * the window and the drop are walked in tests/e2e/merge.test.ts.
+ */
+
+const WS = 'ws-work';
+const HEDGE = '11111111-1111-7111-8111-000000000001';
+const GUTTER = '11111111-1111-7111-8111-000000000002';
+const LADDER = '11111111-1111-7111-8111-000000000003';
+const OWN = '11111111-1111-7111-8111-000000000004';
+const PARENT = '11111111-1111-7111-8111-000000000005';
+
+const anItem = (id: string, title: string, over: Partial<Item> = {}): Item =>
+  ({ id, title, description: null, completedAt: null, deletedAt: null, category: null, priority: null, childrenCount: 0, childrenDone: 0, ...over }) as unknown as Item;
+
+/** Plant hedge on the Garden Panel with a card and a child of its own; Fix gutter inside a parent, on Garden too, with a child, a file and a card. */
+function garden(): WorkspaceSnapshot {
+  return {
+    workspace: { id: WS, tenantId: 't' },
+    items: [
+      anItem(HEDGE, 'Plant hedge', { category: 'Natuur', priority: 'high', childrenCount: 1 }),
+      anItem(GUTTER, 'Fix gutter', { childrenCount: 1 }),
+      anItem(LADDER, 'Borrow a ladder'),
+      anItem(OWN, 'Buy hedge plants'),
+      anItem(PARENT, 'House', { childrenCount: 1 }),
+    ],
+    filings: [
+      { panelId: 'p-garden', itemId: HEDGE, position: 0 },
+      { panelId: 'p-garden', itemId: GUTTER, position: 1 },
+    ],
+    panels: [],
+    children: [
+      { parentId: HEDGE, childId: OWN, position: 0 },
+      { parentId: GUTTER, childId: LADDER, position: 0 },
+      { parentId: PARENT, childId: GUTTER, position: 0 },
+    ],
+    attachments: [{ id: 'f-1', tenantId: 't', itemId: GUTTER, filename: 'gutter.jpg', size: 3, contentType: 'image/jpeg', createdAt: '2026-11-01T08:00:00.000Z' }],
+    additions: [],
+    whiteboards: {
+      layouts: [],
+      boxes: [],
+      cards: [
+        { id: 'card-hedge', panelId: 'p-board', itemId: HEDGE, boxId: null, x: 0, y: 0 },
+        { id: 'card-gutter', panelId: 'p-board', itemId: GUTTER, boxId: null, x: 200, y: 0 },
+      ],
+      lineKinds: [],
+      links: [],
+      lines: [],
+    },
+    stageLists: [],
+  } as unknown as WorkspaceSnapshot;
+}
+
+/** The server's read once Fix gutter is merged: gone, its child, file and words on Plant hedge. */
+function readAfterTheMerge(): WorkspaceSnapshot {
+  const before = garden();
+  return {
+    ...before,
+    items: before.items.filter((item) => item.id !== GUTTER).map((item) => (item.id === HEDGE ? { ...item, childrenCount: 2 } : item.id === PARENT ? { ...item, childrenCount: 0 } : item)),
+    filings: before.filings.filter((filing) => filing.itemId !== GUTTER),
+    children: [
+      { parentId: HEDGE, childId: OWN, position: 0 },
+      { parentId: HEDGE, childId: LADDER, position: 1 },
+    ],
+    attachments: before.attachments.map((file) => ({ ...file, itemId: HEDGE })),
+    additions: [{ id: 'a-1', tenantId: 't', itemId: HEDGE, message: 'Fix gutter', createdAt: '2026-11-01T08:00:00.000Z', fromItemId: GUTTER, fromTitle: 'Fix gutter' }],
+    whiteboards: { ...before.whiteboards!, cards: before.whiteboards!.cards.filter((card) => card.itemId !== GUTTER) },
+  };
+}
+
+/** Merges Fix gutter into Plant hedge as the window does, keeping what was sent and the Undo offered. */
+function merged(held: WorkspaceSnapshot) {
+  const sent: CommandArgs[] = [];
+  const offered: Undoable[] = [];
+  mergeInto(
+    {
+      workspaceId: WS,
+      send: (change) => {
+        sent.push(change);
+        return Promise.resolve({ ok: true, applied: true });
+      },
+      latest: () => Promise.resolve(held),
+      offerToUndo: (change) => offered.push(change),
+      data: held,
+      readEveryInboxAgain: () => undefined,
+    },
+    held.items.find((item) => item.id === HEDGE)!,
+    [held.items.find((item) => item.id === GUTTER)!],
+  );
+  return { sent, undo: () => offered[0]!.undo!() };
+}
+
+const ids = (copy: WorkspaceSnapshot) => copy.items.map((item) => item.id);
+const childrenOf = (copy: WorkspaceSnapshot, parentId: string) =>
+  (copy.children ?? []).filter((row) => row.parentId === parentId).map((row) => row.childId);
+const cardsOf = (copy: WorkspaceSnapshot) => (copy.whiteboards?.cards ?? []).map((card) => card.id);
+
+describe('Triage', () => {
+  describe('a merge and its Undo show at once, before the server answers', () => {
+    it('takes Fix gutter off the screen and leaves Plant hedge where it is, holding its child and file', () => {
+      const held = garden();
+      const { sent } = merged(held);
+
+      const drawn = drawnOver(held, sent);
+
+      expect(ids(drawn)).not.toContain(GUTTER);
+      expect(drawn.items.find((item) => item.id === HEDGE)).toMatchObject({ category: 'Natuur', priority: 'high', childrenCount: 2 });
+      expect(drawn.filings.filter((filing) => filing.itemId === HEDGE)).toEqual([{ panelId: 'p-garden', itemId: HEDGE, position: 0 }]);
+      expect(cardsOf(drawn)).toEqual(['card-hedge']);
+      expect(childrenOf(drawn, HEDGE)).toEqual([OWN, LADDER]);
+      expect(drawn.attachments.map((file) => file.itemId)).toEqual([HEDGE]);
+      // Its parent counts it out.
+      expect(drawn.items.find((item) => item.id === PARENT)?.childrenCount).toBe(0);
+    });
+
+    it('draws Fix gutter back with its Panel, parent, child, file and card once Undo is pressed, the read after the merge already in', async () => {
+      const held = garden();
+      const { sent, undo } = merged(held);
+      await undo();
+
+      const drawn = drawnOver(readAfterTheMerge(), sent.slice(1));
+
+      expect(ids(drawn)).toContain(GUTTER);
+      expect(drawn.additions).toEqual([]);
+      expect(drawn.filings).toEqual(expect.arrayContaining([{ panelId: 'p-garden', itemId: GUTTER, position: 1 }]));
+      expect(childrenOf(drawn, PARENT)).toEqual([GUTTER]);
+      expect(childrenOf(drawn, GUTTER)).toEqual([LADDER]);
+      expect(childrenOf(drawn, HEDGE)).toEqual([OWN]);
+      expect(drawn.attachments.map((file) => file.itemId)).toEqual([GUTTER]);
+      expect(cardsOf(drawn).sort()).toEqual(['card-gutter', 'card-hedge']);
+      expect(drawn.items.find((item) => item.id === HEDGE)?.childrenCount).toBe(1);
+      expect(drawn.items.find((item) => item.id === PARENT)?.childrenCount).toBe(1);
+    });
+
+    it('waits for the read to show Fix gutter again when Undo comes after a reload, with no copy kept', () => {
+      merged(garden());
+      const readAfter = readAfterTheMerge();
+      // The Undo the change queue sends again after a reload: this tab never kept a copy for it.
+      const replayed: CommandArgs = { name: 'unmerge_items', payload: { commandId: 'never-kept', issuedAt: '2026-11-01T09:00:00.000Z', workspaceId: WS, itemId: HEDGE, originalIds: [GUTTER] } };
+
+      expect(drawnOver(readAfter, [replayed])).toBe(readAfter);
+    });
+  });
+});

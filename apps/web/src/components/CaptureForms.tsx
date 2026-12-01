@@ -6,7 +6,7 @@ import { NotSignedIn } from '../api/client';
 import { meQuery } from '../api/queries';
 import { CarCapture, CaptureNote } from '../captureForm';
 import { useArrived } from '../shareClaim';
-import type { PanelOpening } from '../captureOpener';
+import type { CaptureOpening } from '../captureOpener';
 
 /**
  * Both sides of the Capture page's Write | Car switch, and what was shared into
@@ -29,8 +29,8 @@ export function CaptureForms({
   carried,
 }: {
   startsIn: string | null;
-  /** The Panel a + on its header opened this for (issue 1105). */
-  startsOn?: PanelOpening | null;
+  /** The Panel a + on its header opened this for (issue 1105), or the Item a row's *Add a child item…* did. */
+  startsOn?: CaptureOpening | null;
   inCar: boolean;
   /** The page's navigation state, kept when the signal is taken out of the address. */
   carried: never;

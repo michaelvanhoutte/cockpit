@@ -169,6 +169,7 @@ import {
   getReplyDays,
   getEmailLocalPart,
   getWorkspace,
+  isInTheInbox,
   isItemFiled,
   storySources,
   splitSources,
@@ -683,7 +684,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * Every live Panel of one Workspace that takes items - what a routing
    * proposal may choose from ("Propose where a captured note belongs, without
    * filing it there", issue 298). A Filter is excluded here rather than left
-   * to the caller, the same rule `MoveToPicker` applies client-side:
+   * to the caller, the same rule the File… window applies client-side:
    * nothing is ever filed on one, so proposing one would be a chip that can
    * never be taken. A Panel flagged Never propose is excluded too ("Keep a
    * Panel out of proposals with Never propose", issue 848), read here at
@@ -810,9 +811,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => openItemsASentenceMayFit(db, accountName, sourceKind, workspaceId));
   }
 
-  /** Whether the Item is on a live Panel already ("File a note on Panels from Capture, skipping the Inbox", issue 1101). */
+  /** Whether the Item is on a live Panel already, or inside an open Item: no Inbox suggestion is asked for it ("File a note on Panels from Capture, skipping the Inbox", issue 1101; issue 2088). */
   itemIsFiled(accountName: string, itemId: string): Answer<boolean> {
-    return this.#answer(accountName, (db) => isItemFiled(db, accountName, itemId));
+    return this.#answer(accountName, (db) => isItemFiled(db, accountName, itemId) || !isInTheInbox(db, accountName, itemId));
   }
 
   /** The due date a pulled connection gave the Item, or null (issue 1409). */

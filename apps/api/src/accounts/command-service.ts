@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import { asRead, FOLLOW_UP_DAYS, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
@@ -8,7 +8,7 @@ import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-sta
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import { refuseASecondList, refuseUnlessStageFollowsOneFlow, secondListReason, settleOneFlow } from './one-flow.js';
-import { isStageCommand, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
+import { isStageCommand, listStageLists, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
   everyItemHolding,
@@ -20,6 +20,7 @@ import {
   putInside,
   recountHoldersOf,
   takeOut,
+  takeOutWhatAMergeGave,
   writeChildrenInOrder,
 } from './item-children.js';
 import {
@@ -1376,6 +1377,209 @@ function dropThumbnailNotHeld(tx: InATransaction, tenantId: string, itemId: stri
                                  WHERE a.tenant_id = ${tenantId} AND a.id = items.thumbnail_attachment_id AND a.item_id = ${itemId})`);
 }
 
+/**
+ * What a Merge's originals leave as Additions, each naming the original it came from, in the order they were written:
+ * what each captured, its own description where that is not what it captured ("Faithful text", issue 2042), then what
+ * was added to it. The first original's title stays the merged Item's, so a later one's is a word where nothing it said
+ * holds it.
+ */
+function mergedWords(db: AccountDb, tenantId: string, originals: readonly Item[]): { message: string; createdAt: string; from: string }[] {
+  // Every time is written in one form (with milliseconds), since the times are compared as text: ".001Z" sorts before "Z".
+  const atMs = (at: string, plus = 0) => new Date(Date.parse(at) + plus).toISOString();
+  return originals.flatMap((original) => {
+    const additions = db
+      .select({ message: itemAdditions.message, createdAt: itemAdditions.createdAt, fromItemId: itemAdditions.fromItemId })
+      .from(itemAdditions)
+      .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, original.id)))
+      // Written in this order, so what shares a time keeps it.
+      .orderBy(itemAdditions.createdAt, sql`rowid`)
+      .all();
+    // A Merge of a Merge: its own captured words and its description are its originals' words joined, which its
+    // Additions already hold one by one, so they are not copied again; a description the person wrote is. Only an Item
+    // a Merge made: one merged into keeps its own words beside what it gained ("Merge: an Item merged into another…",
+    // issue 2090), so Additions from elsewhere say nothing of how it was made.
+    const isAMerge = madeByAMerge(db, tenantId, original);
+    const captured = isAMerge ? undefined : original.capturedMessage;
+    const description = original.description?.trim();
+    const ownDescription =
+      description && description !== original.capturedMessage?.trim() && (!isAMerge || original.textsSettledAt !== null) ? original.description : null;
+    // As it is when it was typed with a title or you gave it one: the rewrite could never say it otherwise.
+    const said = asRead([original.capturedMessage, ownDescription, ...additions.map((addition) => addition.message)].filter(Boolean).join(' '));
+    const titleIsLost =
+      original.id !== originals[0]?.id && !said.includes(asRead(original.title)) && (!original.capturedMessage || original.textsSettledAt !== null);
+    return [
+      ...(titleIsLost ? [{ message: original.title, createdAt: atMs(original.createdAt), from: original.id }] : []),
+      ...(captured ? [{ message: captured, createdAt: atMs(original.createdAt), from: original.id }] : []),
+      // The description sorts straight after what was captured: additions are read in the order of their times, which tie otherwise.
+      ...(ownDescription ? [{ message: ownDescription, createdAt: atMs(original.createdAt, 1), from: original.id }] : []),
+      ...additions.map((addition) => ({ message: addition.message, createdAt: atMs(addition.createdAt), from: original.id })),
+    ];
+  });
+}
+
+/**
+ * Whether a Merge made this Item, the rule `madeByTheMerge` reads: an Item merged into it was dismissed at the very
+ * moment it was made. An Item merged into was made before anything was merged into it.
+ */
+function madeByAMerge(db: AccountDb, tenantId: string, item: Item): boolean {
+  return db
+    .select({ deletedAt: items.deletedAt })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), eq(items.mergedIntoId, item.id)))
+    .all()
+    .some((one) => one.deletedAt !== null && Date.parse(one.deletedAt) === Date.parse(item.createdAt));
+}
+
+/** The live Item any of these was merged into: what an Undo naming an Item its Merge never made means. */
+function mergedIntoOneOf(db: AccountDb, tenantId: string, originalIds: readonly string[]): Item | null {
+  const row = db
+    .select({ into: items.mergedIntoId })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, [...originalIds]), isNotNull(items.mergedIntoId), inArray(items.mergedIntoId, [...originalIds])))
+    .get();
+  return row?.into ? getItem(db, tenantId, row.into) : null;
+}
+
+/**
+ * Whether the Merge being undone made this Item, as every Merge did before "Merge: an Item merged into another…"
+ * (issue 2090) and Combine's still does: it was made at the very moment its originals were dismissed. An Item merged
+ * into was made before. With nothing left to bring back, either reading does nothing.
+ */
+function madeByTheMerge(db: AccountDb, tenantId: string, merged: Item, originalIds: readonly string[]): boolean {
+  const back = db
+    .select({ deletedAt: items.deletedAt })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, [...originalIds]), eq(items.mergedIntoId, merged.id)))
+    .all();
+  return back.length === 0 || back.some((one) => one.deletedAt !== null && Date.parse(one.deletedAt) === Date.parse(merged.createdAt));
+}
+
+/**
+ * Undo of a Merge into an Item ("Merge: an Item merged into another…", issue 2090): the originals the trail names come
+ * back with their files, words, children and cards, and the Item keeps all it had but the Additions, files and child
+ * links marked as theirs, and a description Claude rewrote for the Merge, while it is still that rewrite. Sent twice,
+ * the second finds nothing merged into it and changes nothing. Answers whether anything came back.
+ */
+function unmergeFromTheItem(
+  db: AccountDb,
+  tenantId: string,
+  into: Item,
+  cmd: CommandPayload<'unmerge_items'>,
+  commandRow: typeof commands.$inferInsert,
+): boolean {
+  const back = db
+    .select({ id: items.id, workspaceDecided: items.workspaceDecided, deletedAt: items.deletedAt, updatedAt: items.updatedAt })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, cmd.originalIds), eq(items.mergedIntoId, into.id)))
+    .all();
+  if (back.some((original) => !original.workspaceDecided) || !into.workspaceDecided) everyWorkspaceSees(commandRow);
+  // Read before anything is written: what each was merged out of, for files that came in by an earlier Merge.
+  const earlier = new Map(back.map((original) => [original.id, mergedAwayInto(db, tenantId, original.id)]));
+  const reopened = back.flatMap((original) => runEndedWith(db, tenantId, original.id, original.deletedAt));
+  const description = back.length > 0 ? descriptionBeforeTheRewrite(db, tenantId, into, back) : undefined;
+  db.transaction((tx) => {
+    for (const original of back) {
+      tx.update(attachments)
+        .set({ itemId: original.id, movedFromItemId: null })
+        .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, into.id), eq(attachments.movedFromItemId, original.id)))
+        .run();
+      const before = earlier.get(original.id) ?? [];
+      if (before.length > 0) {
+        tx.update(attachments)
+          .set({ itemId: original.id })
+          .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, into.id), inArray(attachments.movedFromItemId, before)))
+          .run();
+      }
+      tx.delete(itemAdditions)
+        .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, into.id), eq(itemAdditions.fromItemId, original.id)))
+        .run();
+      // Its children leave the Item and are under it alone again, as its own links were never taken out.
+      takeOutWhatAMergeGave(tx, tenantId, into.id, original.id, cmd.issuedAt);
+      tx.update(items)
+        .set({ deletedAt: null, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt), mergedIntoId: null })
+        .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
+        .run();
+      dropThumbnailNotHeld(tx, tenantId, original.id);
+      recountHoldersOf(tx, tenantId, original.id);
+      if (original.deletedAt) putBack(tx, tenantId, { itemIds: [original.id], stampedAt: original.deletedAt });
+    }
+    if (back.length > 0) {
+      // A file of theirs it stood for went back with them.
+      dropThumbnailNotHeld(tx, tenantId, into.id);
+      if (description !== undefined) {
+        tx.update(items)
+          .set({ description, updatedAt: neverBackwards(into.updatedAt, cmd.issuedAt) })
+          .where(and(eq(items.tenantId, tenantId), eq(items.id, into.id)))
+          .run();
+      }
+      for (const runId of reopened) {
+        tx.update(agentRuns)
+          .set({ endedAt: null })
+          .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
+          .run();
+      }
+    }
+    tx.insert(commands).values(commandRow).run();
+  });
+  return back.length > 0;
+}
+
+/**
+ * The Item with the description a Merge's tickbox asked Claude for ("Merge: an Item merged into another…", issue 2090),
+ * or null where it is not written: the description is no longer the one it was asked about, as you edited it since; no
+ * Item it names is merged into it any more, as the Merge was undone; or it says so already. Whose the texts are is left
+ * as it was.
+ */
+function applyAskedRewrite(
+  db: AccountDb,
+  tenantId: string,
+  holder: Item,
+  story: string,
+  asked: NonNullable<CommandPayload<'propose_story'>['asked']>,
+): Item | null {
+  if ((holder.description ?? null) !== asked.replacing || holder.description === story) return null;
+  const stands = db
+    .select({ id: items.id })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, asked.mergedIds), eq(items.mergedIntoId, holder.id)))
+    .get();
+  if (!stands) return null;
+  return { ...holder, description: story, textsProposedAt: null, readings: null };
+}
+
+/** A day, the leeway Undo of a Merge allows the clock of the tab that made it. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The description an Item had before Claude rewrote it for a Merge now being undone, or undefined where there is none
+ * to put back: no rewrite was asked or none landed, or the description is no longer that rewrite, since you edited it.
+ * The rewrite's own change remembers what it replaced (`propose_story`'s `asked`), and is read from the log among the
+ * changes since the Merge, a day's leeway allowed for the clock of the tab that made it.
+ */
+function descriptionBeforeTheRewrite(
+  db: AccountDb,
+  tenantId: string,
+  into: Item,
+  back: readonly { id: string; deletedAt: string | null }[],
+): string | null | undefined {
+  const mergedAt = Math.min(...back.map((one) => (one.deletedAt ? Date.parse(one.deletedAt) : Number.NaN)).filter((at) => !Number.isNaN(at)));
+  if (!Number.isFinite(mergedAt)) return undefined;
+  const since = new Date(mergedAt - DAY_MS).toISOString();
+  const rewrites = db.all<{ payload: string }>(
+    sql`SELECT payload FROM commands
+         WHERE tenant_id = ${tenantId} AND received_at >= ${since} AND name = 'propose_story'
+           AND json_extract(payload, '$.itemId') = ${into.id} AND json_extract(payload, '$.asked') IS NOT NULL
+         ORDER BY received_at DESC`,
+  );
+  const ids = new Set(back.map((one) => one.id));
+  for (const row of rewrites) {
+    const logged = JSON.parse(row.payload) as CommandPayload<'propose_story'>;
+    if (!logged.asked?.mergedIds.some((id) => ids.has(id))) continue;
+    return into.description === logged.story ? logged.asked.replacing : undefined;
+  }
+  return undefined;
+}
+
 /** Every Item merged into this one, or into one merged into it, and so on: where a file that came in by an earlier Merge was first. */
 function mergedAwayInto(db: AccountDb, tenantId: string, itemId: string): string[] {
   const found: string[] = [];
@@ -1503,8 +1707,13 @@ export function runCommand<N extends CommandName>(
   let textsWritten: boolean | null = null;
   // What a Merge made: its description is written by the merge prompt ("Faithful text", issue 2042).
   const mergeRewriteAsked = new Set<string>();
-  const asksForClaude = (): { mergeRewriteOf?: string[] } => ({
+  // A Merge into an Item whose tickbox asked for a rewrite ("Merge: an Item merged into another…", issue 2090).
+  const mergeRewriteInto: NonNullable<CommandResult['mergeRewriteInto']> = [];
+  // Set only by `unmerge_items`, where it took a Merge into an Item back and that Item stays.
+  let unmergedFrom: string | null = null;
+  const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
     ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
+    ...(mergeRewriteInto.length > 0 ? { mergeRewriteInto } : {}),
   });
 
   // A whiteboard's own changes ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
@@ -2148,8 +2357,32 @@ export function runCommand<N extends CommandName>(
       // A person's capture naming Panels of two stage lists is refused whole, and nothing is captured; a source's files on
       // the first list named ("One flow per Item", issue 1992).
       if (!fromTheSource) refuseASecondList(db, tenantId, captured, targets, 'every');
-      const { item, filings, skipped } = decideCaptureFiling(captured, cmd, targets, fromTheSource);
+      const decidedFiling = decideCaptureFiling(captured, cmd, targets, fromTheSource);
+      const { filings, skipped } = decidedFiling;
       panelsSkipped.push(...skipped.map((panel) => panel.name));
+      // Inside an Item, where the capture names one ("Panels: a new Item can't be added straight inside another Item", issue 2088):
+      // never a reason to refuse. A parent that is gone, dismissed or of another Workspace reads as nothing to go inside, and the
+      // note lands where *File on* said. Read only while the Item is not made yet, as the Panels are.
+      const inside = !cmd.parentId || getItem(db, tenantId, cmd.itemId) ? undefined : getItem(db, tenantId, cmd.parentId);
+      const holder = inside && !inside.deletedAt && inside.workspaceDecided && inside.workspaceId === cmd.workspaceId ? inside : null;
+      // What a heading's + and its column say: the category, and the status of the column. A stage is kept only where it is live and
+      // a Panel the note is filed on follows its list, and never inside an Item, which has no stage; otherwise the Item is To do.
+      const lists = listStageLists(db, tenantId, cmd.workspaceId);
+      const offered = offeredListIdsOf(targets.filter((target) => filings.some((filed) => filed.panelId === target.id)));
+      const stageList = cmd.stageId ? listHoldingStage(cmd.stageId, lists) : null;
+      const stageIsKept =
+        cmd.stageId !== undefined &&
+        holder === null &&
+        stageList !== null &&
+        offered.includes(stageList) &&
+        lists.some((list) => list.stages.some((stage) => stage.id === cmd.stageId && !stage.deleted));
+      const started = holder === null && (cmd.stageId !== undefined ? stageIsKept : cmd.started === true);
+      const item: Item = {
+        ...decidedFiling.item,
+        workspaceDecided: decidedFiling.item.workspaceDecided || holder !== null,
+        ...(cmd.category !== undefined ? { category: cmd.category } : {}),
+        ...(started ? { startedAt: cmd.issuedAt, stageId: stageIsKept ? (cmd.stageId ?? null) : null } : {}),
+      };
       // An item belonging to no workspace shows in every workspace's Inbox, so
       // every workspace's snapshot is now stale - not only the one it was
       // captured from ("Capture something before you know which workspace it
@@ -2162,6 +2395,8 @@ export function runCommand<N extends CommandName>(
         // NOT NULL with a CHECK and nothing reads it (schema.ts).
         tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE }).onConflictDoNothing().run();
         for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
+        // The parent's last child. A resend finds the Item made already, so holder is null and the one link stays.
+        if (holder) putInside(tx, tenantId, holder.id, [item.id], cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -2383,6 +2618,64 @@ export function runCommand<N extends CommandName>(
     case 'merge_items': {
       const cmd = payload as CommandPayload<'merge_items'>;
       if (!getWorkspace(db, tenantId, cmd.workspaceId)) throw new WorkspaceNotFoundError(cmd.workspaceId);
+      // Into an Item that stays itself ("Merge: an Item merged into another…", issue 2090), however old the tab.
+      if (cmd.into !== undefined) {
+        const into = cmd.into;
+        const named = (id: string) => {
+          const one = getItem(db, tenantId, id);
+          // Another Workspace's Item is not one this Workspace can name; one merged already is refused, as a second send.
+          if (!one || one.deletedAt || (one.workspaceDecided && one.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(id);
+          return one;
+        };
+        const target = named(into);
+        const merged = cmd.originalIds.filter((id) => id !== into).map(named);
+        const sourced = itemFromASource([target, ...merged]);
+        if (sourced) throw new MergeRefusedError(itemLabel(sourced), sourced.source);
+        if ([target, ...merged].some((one) => !one.workspaceDecided)) everyWorkspaceSees(commandRow);
+        const mergedIds = merged.map((one) => one.id);
+        // What each held goes inside the target, marked as its: never the target itself or an Item above it, which
+        // would put an Item inside itself, and never another of those merged, which is dismissed with it.
+        const aboveIt = new Set(ancestorsAmong(db, tenantId, target.id, itemChildrenHeldBy(db, tenantId, mergedIds)));
+        const held = merged.map((one) => ({
+          from: one.id,
+          childIds: itemChildrenHeldBy(db, tenantId, [one.id]).filter((id) => !mergedIds.includes(id) && !aboveIt.has(id)),
+        }));
+        const words = mergedWords(db, tenantId, [target, ...merged]).filter((word) => word.from !== target.id);
+        // A note merged into an Item out of the Inbox is a first filing, unless a source made it.
+        const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, merged);
+        const inTheInboxNow = [...mergedIds, ...itemChildrenHeldBy(db, tenantId, mergedIds)];
+        db.transaction((tx) => {
+          // Its children first, so a child already inside it keeps its own link, unmarked.
+          for (const { from, childIds } of held) if (childIds.length > 0) putInside(tx, tenantId, target.id, childIds, cmd.issuedAt, from);
+          for (const word of words) {
+            tx.insert(itemAdditions)
+              .values({ id: uuidv7(), tenantId, itemId: target.id, message: word.message, fromItemId: word.from, createdAt: word.createdAt })
+              .run();
+          }
+          for (const one of merged) {
+            // Its files move, each remembering where from, as a Merge's always have.
+            tx.update(attachments)
+              .set({ itemId: target.id, movedFromItemId: sql`coalesce(${attachments.movedFromItemId}, ${one.id})` })
+              .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, one.id)))
+              .run();
+            // Dismissed as merged, its Panels, parents and links kept for Undo to bring back.
+            tx.update(items)
+              .set({ deletedAt: cmd.issuedAt, updatedAt: neverBackwards(one.updatedAt, cmd.issuedAt), mergedIntoId: target.id })
+              .where(and(eq(items.tenantId, tenantId), eq(items.id, one.id)))
+              .run();
+            recountHoldersOf(tx, tenantId, one.id);
+            endTheOpenRun(tx, tenantId, one.id, cmd.issuedAt);
+          }
+          // They leave every whiteboard, and so does anything they held that is in the Inbox now; the target's cards stay.
+          keepNoCardInTheInbox(tx, tenantId, inTheInboxNow, true, cmd.issuedAt);
+          recordFilingChoices(tx, tenantId, 'merge', notes, cmd, into);
+          tx.insert(commands).values(commandRow).run();
+        });
+        if (notes.length > 0) settledRouting = true;
+        // Only where the window's tickbox asked, against the description it has now, which nothing above changed.
+        if (cmd.rewrite === true) mergeRewriteInto.push({ itemId: target.id, replacing: target.description, mergedIds });
+        break;
+      }
       // A resend whose command id was lost finds the Item made already, and merges nothing twice. Asked first: by then the originals are dismissed.
       if (getItem(db, tenantId, cmd.itemId)) {
         applied = false;
@@ -2405,7 +2698,7 @@ export function runCommand<N extends CommandName>(
       const targets = panelsHeldBy(db, tenantId, cmd.originalIds).flatMap((id) => panelNamedFor(db, tenantId, cmd.workspaceId, id) ?? []);
       const { item, filings, skipped } = decideCaptureFiling(
         captureItem(
-          { commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.itemId, message: cmd.description, title: titleFromAnyTab(cmd.title, originals, 'merge') },
+          { commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.itemId, message: cmd.description!, title: titleFromAnyTab(cmd.title!, originals, 'merge') },
           tenantId,
         ),
         cmd,
@@ -2418,42 +2711,7 @@ export function runCommand<N extends CommandName>(
       // holds the new Item, which would put an Item inside itself.
       const aboveIt = new Set(parents.flatMap((parentId) => ancestorsAmong(db, tenantId, parentId, itemChildrenHeldBy(db, tenantId, cmd.originalIds))));
       const held = itemChildrenHeldBy(db, tenantId, cmd.originalIds).filter((id) => !cmd.originalIds.includes(id) && !aboveIt.has(id));
-      // Every time is written in one form (with milliseconds), since the times are compared as text: ".001Z" sorts before "Z".
-      const atMs = (at: string, plus = 0) => new Date(Date.parse(at) + plus).toISOString();
-      // Their words, in the order they were written: what each captured, its own description where that is not what
-      // it captured ("Faithful text", issue 2042), then what was added to it.
-      const words = originals.flatMap((original) => {
-        const additions = db
-          .select({ message: itemAdditions.message, createdAt: itemAdditions.createdAt, fromItemId: itemAdditions.fromItemId })
-          .from(itemAdditions)
-          .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, original.id)))
-          // Written in this order, so what shares a time keeps it.
-          .orderBy(itemAdditions.createdAt, sql`rowid`)
-          .all();
-        // A Merge of a Merge: its own captured words and its description are its originals' words joined, which its
-        // Additions already hold one by one, so they are not copied again; a description the person wrote is.
-        const isAMerge = additions.some((addition) => addition.fromItemId !== null);
-        const captured = isAMerge ? undefined : original.capturedMessage;
-        const description = original.description?.trim();
-        const ownDescription =
-          description && description !== original.capturedMessage?.trim() && (!isAMerge || original.textsSettledAt !== null) ? original.description : null;
-        // An original after the first has its title as a word where nothing it said holds it, as it does when it was
-        // typed with a title or you gave it one: the merged Item keeps only the first's title, so the rewrite could never say it otherwise.
-        const said = asRead([original.capturedMessage, ownDescription, ...additions.map((addition) => addition.message)].filter(Boolean).join(' '));
-        const titleIsLost =
-          original.id !== originals[0]?.id &&
-          !said.includes(asRead(original.title)) &&
-          (!original.capturedMessage || original.textsSettledAt !== null);
-        return [
-          ...(titleIsLost ? [{ message: original.title, createdAt: atMs(original.createdAt), from: original.id }] : []),
-          ...(captured ? [{ message: captured, createdAt: atMs(original.createdAt), from: original.id }] : []),
-          // The description sorts straight after what was captured: additions are read in the order of their times, which tie otherwise.
-          ...(ownDescription ? [{ message: ownDescription, createdAt: atMs(original.createdAt, 1), from: original.id }] : []),
-          ...additions.map((addition) => ({ message: addition.message, createdAt: atMs(addition.createdAt), from: original.id })),
-        ];
-      });
-      // A note merged into an Item it names is a first filing out of the Inbox, unless a source made it; a Merge that names none (Combine) records nothing.
-      const notes = fromTheSource || cmd.into === undefined ? [] : notesInTheInbox(db, tenantId, originals.filter((original) => original.id !== cmd.into));
+      const words = mergedWords(db, tenantId, originals);
       // The thumbnail goes with its file: the first original's that has one, in the order they are named.
       const thumbnail = originals.find((original) => original.thumbnailAttachmentId)?.thumbnailAttachmentId ?? null;
       db.transaction((tx) => {
@@ -2486,18 +2744,26 @@ export function runCommand<N extends CommandName>(
         // Dismissed as merged, the originals leave every whiteboard; anything they held that the new Item does not is
         // in the Inbox now, and leaves too ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
         keepNoCardInTheInbox(tx, tenantId, [...cmd.originalIds, ...itemChildrenHeldBy(db, tenantId, cmd.originalIds)], true, cmd.issuedAt);
-        if (cmd.into !== undefined) recordFilingChoices(tx, tenantId, 'merge', notes, cmd, cmd.into);
+        // Combine names no Item it went into, so nothing is learned from it.
         tx.insert(commands).values(commandRow).run();
       });
-      if (notes.length > 0) settledRouting = true;
       // Its description is written again from what the originals said, replacing the stitched one while that is Claude's.
       mergeRewriteAsked.add(item.id);
       break;
     }
     case 'unmerge_items': {
       const cmd = payload as CommandPayload<'unmerge_items'>;
-      const merged = getItem(db, tenantId, cmd.itemId);
+      // A tab of the release before names the new Item its Merge into an Item never made ("Merge: an Item merged into
+      // another…", issue 2090): the Item its originals went into is the one it means.
+      const merged = getItem(db, tenantId, cmd.itemId) ?? mergedIntoOneOf(db, tenantId, cmd.originalIds);
       if (!merged || merged.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(cmd.itemId);
+      // Merged into an Item that stays itself, rather than into one the Merge made: take back only what it gave.
+      if (!madeByTheMerge(db, tenantId, merged, cmd.originalIds)) {
+        applied = unmergeFromTheItem(db, tenantId, merged, cmd, commandRow);
+        // It stays, without the words it gained: what it means and what to do with it are read again.
+        if (applied) unmergedFrom = merged.id;
+        break;
+      }
       // Only what the trail on the row says went into this Item comes back, so a second send finds nothing to do.
       const back = db
         .select({ id: items.id, workspaceDecided: items.workspaceDecided, deletedAt: items.deletedAt, updatedAt: items.updatedAt })
@@ -3033,7 +3299,8 @@ export function runCommand<N extends CommandName>(
       // The same 404, for the reason `propose_item_texts` above gives: the Item may be gone since the job read it.
       if (!holder || holder.deletedAt) throw new ItemNotFoundError(cmd.itemId);
       if (!holder.workspaceDecided) everyWorkspaceSees(commandRow);
-      const updated = applyProposedStory(holder, cmd.story);
+      // Asked for by a Merge into it (issue 2090): yours or not, while it still says what it said then and the Merge stands.
+      const updated = cmd.asked ? applyAskedRewrite(db, tenantId, holder, cmd.story, cmd.asked) : applyProposedStory(holder, cmd.story);
       if (updated === null) {
         // Nothing to say that is not said, and still logged: a redelivery of this job is a replay.
         db.insert(commands).values(commandRow).run();
@@ -4685,6 +4952,7 @@ export function runCommand<N extends CommandName>(
     at: commandRow.receivedAt,
     ...(settledRouting ? { settledRouting } : {}),
     ...(applied ? asksForClaude() : {}),
+    ...(unmergedFrom ? { unmergedFrom } : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),

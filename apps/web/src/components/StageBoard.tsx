@@ -46,6 +46,7 @@ import { sayWhatLettingGoDoes } from '../dragKeyLabel';
 import { addGreyedFor } from '../stageLoss';
 import { ItemList, type ArrangedDrops } from './ItemList';
 import { useUndo } from '../undo';
+import { useOpenCaptureOn } from '../captureOpener';
 
 /**
  * A Panel drawn as a board ("Board view: a Panel can only be a list", issue
@@ -643,6 +644,21 @@ export default function StageBoard({
       </span>
     ) : null;
 
+  // A named heading's +: Capture on this Panel with the category and the status of the column it is in
+  // ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088).
+  // None under a finger, which has no hover to show it, and none where a column is no status (Not a stage of this Panel).
+  const openCaptureOn = useOpenCaptureOn();
+  const addUnder = (column: BoardColumn, category: string) =>
+    openCaptureOn?.({
+      panelId: panel.id,
+      name: panel.name,
+      workspaceId,
+      dashboardId: panel.dashboardId,
+      category,
+      // To do has no status to send; In progress is started, and a stage is started in it.
+      ...(column.kind === 'in_progress' ? { column: {} } : column.kind === 'stage' && column.stageId ? { column: { stageId: column.stageId } } : {}),
+    });
+
   /** A column's cards and what it says about itself: the same list wide and one at a time. */
   const cardsOf = (column: BoardColumn, rowFor: (item: Item, headed?: boolean) => React.ReactNode) => {
     const headed = headingsOf(column);
@@ -661,7 +677,7 @@ export default function StageBoard({
                   {/* The category's name and how many of this column's cards carry it; *No category* is the same, grey. */}
                   <li
                     data-category-heading={key}
-                    className={`mt-2 flex items-baseline gap-1.5 border-b px-0.5 pb-[3px] text-[11px] text-ink-soft first:mt-0 ${
+                    className={`group/heading mt-2 flex items-baseline gap-1.5 border-b px-0.5 pb-[3px] text-[11px] text-ink-soft first:mt-0 ${
                       group.key === null ? 'border-shade/15' : 'border-accent-deep/55'
                     } ${aimed ? 'bg-accent-tint' : ''}`}
                   >
@@ -669,6 +685,18 @@ export default function StageBoard({
                       {group.name ?? 'No category'}
                     </span>
                     <span className="shrink-0 tabular-nums">{group.items.length}</span>
+                    {group.key !== null && group.name && openCaptureOn && !coarse && column.kind !== 'unsupported' && (
+                      // Shown while the heading is hovered, or focused from the keyboard.
+                      <button
+                        type="button"
+                        aria-label={`Add an item to ${column.name} under ${group.name}`}
+                        title={`Add an item to ${column.name} under ${group.name}`}
+                        className="ml-auto self-center rounded px-1 text-sm leading-none text-ink-soft opacity-0 hover:bg-shade/10 hover:text-ink focus-visible:opacity-100 group-hover/heading:opacity-100"
+                        onClick={() => addUnder(column, group.name!)}
+                      >
+                        +
+                      </button>
+                    )}
                   </li>
                   {group.items.map((item) => {
                     const card = column.cards.find((one) => one.item.id === item.id)!;

@@ -99,6 +99,8 @@ export default function FilingWindow({
   const offerToUndo = useUndo();
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<Kind>('panel');
+  // Whether Claude rewrites the description of the Item merged into ("Merge: an Item merged into another…", issue 2090): off each time the window opens.
+  const [rewrite, setRewrite] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -163,7 +165,10 @@ export default function FilingWindow({
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
 
-  /** Places it the way it says, drawn at once with its Undo, as the menu entries it replaces did. */
+  /**
+   * Files it the way it says, drawn at once with its Undo, as the menu entries it replaces did. A merge asks Claude to
+   * rewrite only while the tickbox is shown ticked, which is on the merge's own tab.
+   */
   const take = (kind: Kind, id: string, category: string | null = null) => {
     onClose();
     if (kind === 'panel' && id === INBOX && asMove) return asMove.onInbox();
@@ -183,8 +188,8 @@ export default function FilingWindow({
       readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
     };
     if (kind === 'parent') putInside(filing, target, movers);
-    // A merge keeps the existing Item's title and says which Item the note went into.
-    else mergeInto(filing, target, movers);
+    // A merge into the existing Item, which stays itself, naming which Item the note went into.
+    else mergeInto(filing, target, movers, { rewrite: rewrite && mode === 'merge' });
   };
   const takeSuggestion = (one: FilingSuggestion) =>
     take(one.kind, one.kind === 'panel' ? one.panelId : one.itemId, one.kind === 'panel' ? one.category : null);
@@ -362,6 +367,13 @@ export default function FilingWindow({
                 className="flex min-h-0 flex-1 flex-col rounded-b-lg rounded-tr-lg border border-shade/15 bg-field p-4"
               >
                 <p className="text-sm text-ink">{explanation(mode, purpose, many)}.</p>
+                {/* On one line at the same left edge as the line above and the search below ("Merge: an Item merged into another…", issue 2090). */}
+                {mode === 'merge' && (
+                  <label className="flex items-center gap-2 pt-2 text-sm text-ink-soft">
+                    <input type="checkbox" checked={rewrite} onChange={(e) => setRewrite(e.target.checked)} className="accent-[var(--color-accent)]" />
+                    Let Claude rewrite that description to include them
+                  </label>
+                )}
                 {/* The search and the list sit together in a well, apart from the explanation and the choice above them. */}
                 <div className="mt-4 flex min-h-0 flex-1 flex-col rounded-lg border border-shade/10 bg-shade/5 p-2">
                   <input

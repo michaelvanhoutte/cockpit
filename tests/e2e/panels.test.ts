@@ -2765,7 +2765,7 @@ test.describe('Panels', () => {
       await page.reload();
       await openDashboard(page, name, isMobile);
       const row = (inColumn: string, text: string) => column(inColumn).locator('[data-card]', { hasText: text });
-      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*1$/, /^Natuur\s*1$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*1\+?$/, /^Natuur\s*1\+?$/]);
       // To do holds one card with no category, so it draws no heading.
       await expect(column('To do').locator('[data-category-heading]')).toHaveCount(0);
       const [from, to] = [await row('Applied', hagel).boundingBox(), await row('To do', gewoon).boundingBox()];
@@ -2776,8 +2776,8 @@ test.describe('Panels', () => {
       await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height + 40, { steps: 2 });
       await page.mouse.up();
       // It moved alone: To do heads Hagel's own Natuur above No category, and Applied keeps its Muziek over Spiegel.
-      await expect(column('To do').locator('[data-category-heading]')).toHaveText([/^Natuur\s*1$/, /^No category\s*1$/]);
-      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*1$/]);
+      await expect(column('To do').locator('[data-category-heading]')).toHaveText([/^Natuur\s*1\+?$/, /^No category\s*1$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*1\+?$/]);
       await expect(row('Applied', spiegel)).toBeVisible();
       await expect(row('To do', hagel)).toBeVisible();
 
@@ -2792,7 +2792,7 @@ test.describe('Panels', () => {
       await page.mouse.up();
       expect((await columned).status()).toBe(200);
       expect((await recategorised).status()).toBe(200);
-      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2\+?$/]);
       await expect(row('Applied', hagel)).toBeVisible();
 
       // A card with no category let go on the title of a column holding only another category stays in it, under a new No category heading,
@@ -2806,12 +2806,12 @@ test.describe('Panels', () => {
       await page.mouse.move(titled.x + titled.width / 2 + 2, titled.y + 8, { steps: 2 });
       await page.mouse.up();
       expect((await settled).status()).toBe(200);
-      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2$/, /^No category\s*1$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2\+?$/, /^No category\s*1$/]);
       await page.reload();
       await openDashboard(page, name, isMobile);
       await expect(row('Applied', gewoon)).toBeVisible();
       await expect(row('To do', gewoon)).toHaveCount(0);
-      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2$/, /^No category\s*1$/]);
+      await expect(column('Applied').locator('[data-category-heading]')).toHaveText([/^Muziek\s*2\+?$/, /^No category\s*1$/]);
 
       // A child dragged out of its card onto a column (issue 1995), on the second board: what the drop decides is F1 (StageBoard.test.tsx), what the
       // store does with the two changes is its own; only a browser drags with a pointer and shows the column's label while it is held.
