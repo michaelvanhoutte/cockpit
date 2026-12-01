@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { conversationOf, itemLabel, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
 import { conversationSourceName } from '../conversationLine';
-import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftReplacing, useDraftStarting } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { useUndo } from '../undo';
@@ -47,7 +47,8 @@ export function ItemFormConversation({
   const draftingAt = useDraftStarting(itemId);
   const held = conversationOf(conversations, itemId);
   /** The conversation the section draws: *Draft started* from a click on *Write…* or *Reply…* on. */
-  const shown = draftingAt && !held?.draftStarted ? draftBeingStarted(itemId, draftingAt, held) : held;
+  const replacingNow = useDraftReplacing(itemId);
+  const shown = draftingAt && (replacingNow || !held?.draftStarted) ? draftBeingStarted(itemId, draftingAt, replacingNow ? undefined : held) : held;
   /** *Write…* or *Reply…*, where a mailbox of the Workspace can make the draft. */
   const entry = withButton && item && !item.completedAt ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
   const emailWith = (mailbox: Mailbox) => {

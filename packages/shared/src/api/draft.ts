@@ -25,6 +25,11 @@ export const draftAskedSchema = z.object({
   withClaude: z.boolean().optional(),
   /** What the person typed for Claude to say, optional; read only with `withClaude`. */
   points: z.string().max(DRAFT_POINTS_LIMIT).optional(),
+  /**
+   * *Write a new email* on an Item that follows one ("Mail follow-up: Write… isn't offered on an Item that already
+   * follows an email", issue 2072): the new email takes the followed one's place once it is sent.
+   */
+  replaceFollowed: z.boolean().optional(),
 });
 export type DraftAsked = z.infer<typeof draftAskedSchema>;
 

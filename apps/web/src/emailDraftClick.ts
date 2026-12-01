@@ -48,6 +48,7 @@ export async function makeTheDraft(
     label,
     followed,
     phoneLinks,
+    replacing,
   }: {
     workspaceId: string;
     itemId: string;
@@ -55,6 +56,8 @@ export async function makeTheDraft(
     label: string;
     followed?: Conversation | undefined;
     phoneLinks?: DeclaredPhoneLinks;
+    /** *Write a new email* on an Item that follows one (issue 2072): the new email takes the followed one's place once it is sent. */
+    replacing?: boolean | undefined;
   },
   tab: Window | null,
   claude?: { points: string },
@@ -63,6 +66,7 @@ export async function makeTheDraft(
     const link = await makeADraft(workspaceId, itemId, {
       clickId: uuidv7(),
       sourceAccountId: mailbox.sourceAccountId,
+      ...(replacing ? { replaceFollowed: true } : {}),
       ...(claude ? { withClaude: true, points: claude.points } : {}),
     });
     rememberMailbox(workspaceId, mailbox.sourceAccountId);

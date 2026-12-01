@@ -60,6 +60,33 @@ export interface StatusBeforeDraft {
   madeWithTitle: string | null;
   /** The Item's `updatedAt` as the click left it, so a later one is a change someone made since; null where not made for the draft. */
   madeAt: string | null;
+  /**
+   * The followed email this draft replaces ("Mail follow-up: Write… isn't offered on an Item that already follows an
+   * email", issue 2072), paused until the draft is decided: sent, it is dropped; deleted unsent, it is followed again.
+   * Null for a draft that replaces nothing.
+   */
+  replaces: ReplacedFollow | null;
+  /** The click ended the wait the replaced email had, which a draft deleted unsent puts back. */
+  waitEnded: boolean;
+}
+
+/** The follow a draft replaces, by its row's key, and when it had stopped before the draft paused it (null: it was following). */
+export interface ReplacedFollow {
+  connectorId: string;
+  externalAccountKey: string;
+  conversationId: string;
+  stoppedAt: string | null;
+}
+
+function replacedIn(held: unknown): ReplacedFollow | null {
+  const one = held as Partial<Record<keyof ReplacedFollow, unknown>> | null | undefined;
+  if (!one || typeof one.connectorId !== 'string' || typeof one.externalAccountKey !== 'string' || typeof one.conversationId !== 'string') return null;
+  return {
+    connectorId: one.connectorId,
+    externalAccountKey: one.externalAccountKey,
+    conversationId: one.conversationId,
+    stoppedAt: typeof one.stoppedAt === 'string' ? one.stoppedAt : null,
+  };
 }
 
 /** `status_before_draft` as stored, read - or null where no draft is waited on, or the text is not one this wrote. */
@@ -75,6 +102,8 @@ export function statusBeforeDraftIn(stored: string | null): StatusBeforeDraft | 
       madeForThisDraft: held.madeForThisDraft === true,
       madeWithTitle: time(held.madeWithTitle),
       madeAt: time(held.madeAt),
+      replaces: replacedIn(held.replaces),
+      waitEnded: held.waitEnded === true,
     };
   } catch {
     return null;
@@ -82,13 +111,25 @@ export function statusBeforeDraftIn(stored: string | null): StatusBeforeDraft | 
 }
 
 /** The Item's status as a draft's row keeps it; `madeWith` is the title and time of an Item made for the draft (issue 1925). */
-export function statusBeforeDraftOf(item: Item, opened: boolean, madeWith?: { title: string; at: string }): string {
+export function statusBeforeDraftOf(item: Item, opened: boolean, madeWith?: { title: string; at: string }, replacing?: ReplacedFollow): string {
   return JSON.stringify({
     startedAt: item.startedAt,
     waitingSince: item.waitingSince,
     opened,
     ...(madeWith ? { madeForThisDraft: true, madeWithTitle: madeWith.title, madeAt: madeWith.at } : {}),
+    ...(replacing ? { replaces: replacing, waitEnded: item.waitingSince !== null } : {}),
   });
+}
+
+/** A draft's kept record with the follow it replaces added, as it stood before the click that replaces it. */
+export function statusBeforeDraftReplacing(stored: string, item: Item, replacing: ReplacedFollow): string {
+  const held = JSON.parse(stored) as Record<string, unknown>;
+  return JSON.stringify({ ...held, replaces: replacing, waitEnded: item.waitingSince !== null });
+}
+
+/** *Write…* on an Item that follows an email: the wait it had ends while the new email is unsent, as *Stop following* ends it. */
+export function applyEndWaitForReplace(item: Item): Item {
+  return item.waitingSince === null ? item : { ...item, waitingSince: null };
 }
 
 /**
@@ -113,7 +154,8 @@ export function applyStartDraft(item: Item, at: string): Item {
  */
 export function applyDropDraft(item: Item, before: StatusBeforeDraft, at: string): Item | null {
   if (item.completedAt !== null || item.deletedAt !== null) return null;
-  if (item.startedAt === null || item.waitingSince !== before.waitingSince) return null;
+  // A replacing draft ended the wait the click found, so the Item is as the click left it with none.
+  if (item.startedAt === null || item.waitingSince !== (before.waitEnded ? null : before.waitingSince)) return null;
   if (before.startedAt === null && item.stageId) return null;
   return {
     ...item,

@@ -97,7 +97,7 @@ export const DRAFT_ALREADY_STARTED = 'A draft is already started in this convers
 export function wantDraft(
   db: AccountDb,
   accountName: string,
-  ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick,
+  ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string; replaceFollowed?: boolean } & DraftClick,
   at: string,
 ): DraftWantedAnswer {
   const connection = getSourceAccount(db, accountName, ask.sourceAccountId);
@@ -132,7 +132,9 @@ export function wantDraft(
   }
 
   const place = { connectorId: connection.connectorId, externalAccountKey: connection.externalAccountKey };
-  let here = followedHere(db, accountName, ask.itemId, place);
+  // *Write…* on an Item that follows an email (issue 2072) is a new conversation whatever the Item follows: the followed one is
+  // paused by `start_draft`, so neither a reply in it nor the draft recorded in it is looked for.
+  let here = followedHere(db, accountName, ask.itemId, place, ask.replaceFollowed === true);
   // A recorded draft still waited on (not one whose wait a turn has ended since).
   const waitedOn = (row: typeof here) => (row && row.draftId !== null && row.statusBeforeDraft !== null ? row.draftId : null);
   const recordedDraft = waitedOn(here);
@@ -170,6 +172,7 @@ export function wantDraft(
     ...place,
     replyIn,
     ...(ask.childOf === undefined ? {} : { childOf: ask.childOf }),
+    ...(ask.replaceFollowed === true ? { replaceFollowed: true } : {}),
   });
   return {
     status: 'make',
@@ -187,7 +190,7 @@ export function wantDraft(
  * ones too: the form still shows one and offers Reply… in it, and the draft
  * recorded follows it again.
  */
-function followedHere(db: AccountDb, accountName: string, itemId: string, at: { connectorId: string; externalAccountKey: string }) {
+function followedHere(db: AccountDb, accountName: string, itemId: string, at: { connectorId: string; externalAccountKey: string }, replacing = false) {
   const followed = db
     .select({
       connectorId: itemConversations.connectorId,
@@ -204,6 +207,7 @@ function followedHere(db: AccountDb, accountName: string, itemId: string, at: { 
     .all()
     .filter((one) => !isDraftStarting(one));
   if (followed.some((one) => isLinkedInConversation(one))) throw new DraftRefusedError(LINKEDIN_HAS_NO_DRAFT);
+  if (replacing) return undefined;
   const here = followed.find((one) => one.connectorId === at.connectorId && one.externalAccountKey === at.externalAccountKey);
   if (!here && followed.length > 0) throw new DraftRefusedError(FOLLOWS_ELSEWHERE);
   return here;

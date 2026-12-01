@@ -132,7 +132,7 @@ export async function makeTheDraft(
   env: Env,
   account: Account,
   accountName: string,
-  ask: { workspaceId: string; itemId: string; sourceAccountId: string; clickId: string; inNewChild?: boolean },
+  ask: { workspaceId: string; itemId: string; sourceAccountId: string; clickId: string; inNewChild?: boolean; replaceFollowed?: boolean },
   claude: { points: string } | undefined,
   rewriteStory: (itemId: string) => void,
 ): Promise<string> {
@@ -157,7 +157,7 @@ export async function makeTheDraft(
     ? { itemId: await derivedUuid(`draft-child:${named}`), childOf: ask.itemId }
     : { itemId: ask.itemId };
   const where = { workspaceId: ask.workspaceId, itemId: made.itemId, sourceAccountId: ask.sourceAccountId, ...click };
-  const wantedOf = { workspaceId: ask.workspaceId, sourceAccountId: ask.sourceAccountId, ...made, ...click };
+  const wantedOf = { workspaceId: ask.workspaceId, sourceAccountId: ask.sourceAccountId, ...made, ...click, ...(ask.replaceFollowed ? { replaceFollowed: true } : {}) };
   let wanted = await account.wantDraft(wantedOf);
   if (wanted.status === 'look') {
     const look = wanted;

@@ -7,6 +7,7 @@ import { STARTING_GIVES_UP_AFTER_MS, type AgentRun, type Conversation, type Item
 import { CommandRefused } from '../../../src/api/client';
 import { DraftRefused, makeADraft } from '../../../src/api/drafts';
 import { DraftAsk } from '../../../src/components/DraftAsk';
+import { ReplaceAsk } from '../../../src/components/ReplaceAsk';
 import { ItemRow } from '../../../src/components/ItemRow';
 import { HOLD_DRIFT_PX, HOLD_MS } from '../../../src/hold';
 import { SWIPE_THRESHOLD_PX } from '../../../src/swipe';
@@ -3672,7 +3673,7 @@ describe('Triage', () => {
 
     it.each([
       { situation: 'following nothing', conversation: undefined, offers: ['Write…'] },
-      { situation: 'a followed Gmail conversation', conversation: FOLLOWED, offers: ['Reply…', 'Stop following'] },
+      { situation: 'a followed Gmail conversation', conversation: FOLLOWED, offers: ['Write…', 'Reply…', 'Stop following'] },
       { situation: 'a followed LinkedIn conversation', conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc' }, offers: null },
       { situation: 'a followed Outlook conversation no mailbox reads', conversation: { ...FOLLOWED, source: 'outlook' }, offers: ['Stop following'] },
     ])('offers $offers under Email ▸ on an Item $situation, and nothing else there', async ({ conversation, offers }) => {
@@ -3690,7 +3691,7 @@ describe('Triage', () => {
       expect(within(screen.getAllByRole('menu').at(-1)!).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(offers);
     });
 
-    it('offers Reply… but no Stop following on an Item its Gmail connection brought in, which follows through the star', async () => {
+    it('offers Reply… but neither Write… nor Stop following on an Item its Gmail connection brought in, which follows through the star', async () => {
       const user = userEvent.setup();
       aRow({ item: anItem({ source: 'gmail' }), extra: { mailboxes: [WORK], conversation: FOLLOWED } });
 
@@ -3835,6 +3836,117 @@ describe('Triage', () => {
 
       await openSubmenu(user, /^Email/, 'Write…');
       expect(screen.queryByText('From')).toBeNull();
+    });
+
+    /**
+     * *Write…* on an Item that already follows an email warns first ("Mail follow-up: Write… isn't offered on an Item that already
+     * follows an email", issue 2072): F1, with the draft's request replaced at the client's edge. That the old email is paused and
+     * dropped by the store is apps/api/tests/integration/connectors/drafts-on-the-host.test.ts's.
+     */
+    describe('Write… on an Item that follows an email asks before a new email takes its place', () => {
+      const WORK: Mailbox = { sourceAccountId: 'sa-work', connectorId: 'gmail', name: 'michael@work.example' };
+      const FOLLOWED: Conversation = {
+        itemId: 'item-1',
+        source: 'gmail',
+        conversationId: 't-1',
+        link: 'https://mail.google.com/mail/#all/t-1',
+        lastBy: 'you',
+        lastFrom: null,
+        lastAt: '2026-08-12T09:00:00.000Z',
+        lastExcerpt: 'Thursday?',
+        messageCount: 1,
+        startedAt: '2026-08-12T09:00:00.000Z',
+        withWhom: 'Steven Noels',
+      };
+      beforeEach(() => {
+        vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, opener: {}, close: vi.fn() } as unknown as Window);
+        mockMakeADraft.mockReset();
+      });
+      afterEach(async () => {
+        // A warning left open would leave the page behind it unclickable for the next case.
+        const left = screen.queryByRole('button', { name: 'Cancel' });
+        if (left) await userEvent.click(left);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        vi.restoreAllMocks();
+        localStorage.clear();
+      });
+      beforeEach(() => {
+        mockMakeADraft.mockResolvedValue('https://mail.google.com/mail/#drafts');
+      });
+
+      /** The row on an Item of its own (an earlier draft that never answers keeps its Item starting), the warning beside it, and Write… pressed. */
+      async function pressed(extra: Partial<React.ComponentProps<typeof ItemRow>>, id = 'item-warn') {
+        const user = userEvent.setup();
+        render(<ReplaceAsk />);
+        aRow({ item: anItem({ id }), extra: { mailboxes: [WORK], ...extra } });
+        await chooseEmail(user, 'Write…');
+        return user;
+      }
+
+      it('names the one it follows, focuses Cancel, and has asked for nothing and opened no tab', async () => {
+        await pressed({ conversation: { ...FOLLOWED, itemId: 'item-warn', withWhom: 'Marc' } });
+
+        const box = await screen.findByRole('dialog');
+        expect(within(box).getByText('Write a new email?')).toBeInTheDocument();
+        expect(box).toHaveTextContent('This item already follows your email with Marc. A new email takes its place, and the item stops following that one.');
+        expect(within(box).getAllByRole('button').map((one) => one.textContent)).toEqual(['Cancel', 'Reply instead', 'Write a new email']);
+        await waitFor(() => expect(within(box).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+        expect(window.open).not.toHaveBeenCalled();
+        expect(mockMakeADraft).not.toHaveBeenCalled();
+      });
+
+      it('says “an email” where it follows a draft not sent yet', async () => {
+        await pressed({ conversation: { ...FOLLOWED, itemId: 'item-warn', draftStarted: true } });
+
+        expect(await screen.findByRole('dialog')).toHaveTextContent('This item already follows an email. A new email takes its place');
+      });
+
+      it('sends nothing and leaves the row as it was on Cancel', async () => {
+        const user = await pressed({ conversation: { ...FOLLOWED, itemId: 'item-warn' } });
+
+        await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(mockMakeADraft).not.toHaveBeenCalled();
+        expect(window.open).not.toHaveBeenCalled();
+        expect(screen.queryByText('Gmail · Draft started')).toBeNull();
+      });
+
+      it('replies in the followed email on Reply instead, as Reply… does, replacing nothing', async () => {
+        const user = await pressed({ conversation: { ...FOLLOWED, itemId: 'item-warn' } });
+
+        await user.click(await screen.findByRole('button', { name: 'Reply instead' }));
+
+        await waitFor(() => expect(mockMakeADraft).toHaveBeenCalledWith('ws-work', 'item-warn', expect.objectContaining({ sourceAccountId: 'sa-work' })));
+        expect(mockMakeADraft.mock.calls[0]![2]).not.toHaveProperty('replaceFollowed');
+      });
+
+      it('asks for a draft that replaces the followed email on Write a new email, drawing the new one started', async () => {
+        // Still being made, so the row draws what the click shows; its Item is its own, as one that never answers would keep the next case's starting.
+        mockMakeADraft.mockReturnValue(new Promise<string>(() => {}));
+        const user = await pressed({ conversation: { ...FOLLOWED, itemId: 'item-new' } }, 'item-new');
+
+        await user.click(await screen.findByRole('button', { name: 'Write a new email' }));
+
+        await waitFor(() =>
+          expect(mockMakeADraft).toHaveBeenCalledWith('ws-work', 'item-new', expect.objectContaining({ sourceAccountId: 'sa-work', replaceFollowed: true })),
+        );
+        expect(window.open).toHaveBeenCalledTimes(1);
+        expect(await screen.findByText('Gmail · Draft started')).toBeInTheDocument();
+        // The followed email is not what the row draws meanwhile.
+        expect(screen.queryByText(/Steven Noels/)).toBeNull();
+      });
+
+      it('asks nothing on Write… where the Item follows nothing', async () => {
+        const user = userEvent.setup();
+        render(<ReplaceAsk />);
+        aRow({ item: anItem({ id: 'item-none' }), extra: { mailboxes: [WORK] } });
+
+        await chooseEmail(user, 'Write…');
+
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await waitFor(() => expect(mockMakeADraft).toHaveBeenCalledWith('ws-work', 'item-none', expect.not.objectContaining({ replaceFollowed: true })));
+      });
     });
   });
 });

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { conversationOf, isDraftStarting, isLinkedInConversation, isFollowedThroughItsSource, itemLabel, uuidv7, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
 import { useSendCommand, whyNotDone } from '../api/queries';
-import { emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
+import { emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting, writeEntryFor } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
 import { useUndo } from '../undo';
 import { EmailButton } from './EmailButton';
@@ -46,6 +46,7 @@ export default function ItemFormEmail({
   if (draftingAt) return null;
   const open = item && !item.completedAt;
   const entry = open ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
+  const writeEntry = open ? writeEntryFor(item, held, mailboxes, lastMailboxIn(workspaceId)) : null;
   const canStopFollowing = open && held !== undefined && !isDraftStarting(held) && !isLinkedInConversation(held) && !isFollowedThroughItsSource(item, held);
   if (!entry && !canStopFollowing) return null;
   // Drawn at once with no undo bar, as *Stop waiting* is; a refusal puts the line back and the bar says why.
@@ -56,6 +57,21 @@ export default function ItemFormEmail({
   };
   return (
     <>
+      {writeEntry && (
+        <EmailButton
+          entry={writeEntry}
+          className={className}
+          disabled={disabled}
+          sourceNames={sourceNames}
+          onEmail={(mailbox) => {
+            void emailFromItem(
+              queryClient,
+              { workspaceId, itemId, mailbox, label: itemLabel(item!), replacing: { conversation: held!, replyMailboxes: entry?.mailboxes ?? [] }, ...(phoneLinks ? { phoneLinks } : {}) },
+              offerToUndo,
+            );
+          }}
+        />
+      )}
       {entry && (
         <EmailButton
           entry={entry}

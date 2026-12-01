@@ -3,11 +3,13 @@ import { isWaiting, itemStatus, type Item } from '@cockpit/shared';
 import {
   applyConversationTurn,
   applyDropDraft,
+  applyEndWaitForReplace,
   applyStartDraft,
   decideDropDraft,
   madeChildTitledBy,
   statusBeforeDraftIn,
   statusBeforeDraftOf,
+  statusBeforeDraftReplacing,
   turnCountsAs,
   turnDueDate,
 } from '../../../src/domain/conversations.js';
@@ -243,6 +245,45 @@ describe('Triage', () => {
       const drafting = { ...applyStartDraft(item, CLICKED), ...change };
 
       expect(applyDropDraft(drafting, statusBeforeDraftIn(statusBeforeDraftOf(item, true))!, PUT_BACK)).toBeNull();
+    });
+
+    describe('Write… on an Item that follows an email (issue 2072): the wait the email had ends, and a draft deleted unsent puts it back', () => {
+      const FOLLOWED = { connectorId: 'gmail', externalAccountKey: 'anna@example.com', conversationId: 'thread-1', stoppedAt: null };
+
+      it('puts back the wait it ended, though the Item no longer waits when the draft is dropped', () => {
+        const item = anItem(WAITING);
+        const before = statusBeforeDraftIn(statusBeforeDraftOf(item, true, undefined, FOLLOWED))!;
+
+        const drafting = applyEndWaitForReplace(applyStartDraft(item, CLICKED));
+        const after = applyDropDraft(drafting, before, PUT_BACK)!;
+
+        expect(isWaiting(drafting)).toBe(false);
+        expect(before).toMatchObject({ waitEnded: true, replaces: FOLLOWED });
+        expect(after.waitingSince).toBe(item.waitingSince);
+      });
+
+      it('puts nothing back where it was waited on again meanwhile, a new wait', () => {
+        const item = anItem(WAITING);
+        const before = statusBeforeDraftIn(statusBeforeDraftOf(item, true, undefined, FOLLOWED))!;
+        const drafting = { ...applyEndWaitForReplace(applyStartDraft(item, CLICKED)), waitingSince: PUT_BACK };
+
+        expect(applyDropDraft(drafting, before, PUT_BACK)).toBeNull();
+      });
+
+      it('has no wait to end or put back on an Item that was not waiting, and names the follow it replaces', () => {
+        const item = anItem(STARTED);
+        const before = statusBeforeDraftIn(statusBeforeDraftOf(item, true, undefined, { ...FOLLOWED, stoppedAt: MADE }))!;
+
+        expect(before).toMatchObject({ waitEnded: false, replaces: { conversationId: 'thread-1', stoppedAt: MADE } });
+        expect(statusBeforeDraftIn(statusBeforeDraftOf(item, true))).toMatchObject({ waitEnded: false, replaces: null });
+      });
+
+      it('adds the follow it replaces to a record a click before already kept', () => {
+        const item = anItem(WAITING);
+        const kept = statusBeforeDraftReplacing(statusBeforeDraftOf(item, true), item, FOLLOWED);
+
+        expect(statusBeforeDraftIn(kept)).toMatchObject({ opened: true, waitingSince: item.waitingSince, waitEnded: true, replaces: FOLLOWED });
+      });
     });
 
     it('says whether the draft started its conversation, and reads nothing it did not write', () => {

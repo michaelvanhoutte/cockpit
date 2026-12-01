@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { aTab, askForPoints } from './draftAsk';
-import { DRAFT_STARTING_PREFIX, isDraftStarting, isLinkedInConversation, type Conversation, type DeclaredPhoneLinks, type Mailbox } from '@cockpit/shared';
+import { askToReplace } from './components/ReplaceAsk';
+import { DRAFT_STARTING_PREFIX, isDraftStarting, isFollowedThroughItsSource, isLinkedInConversation, type Conversation, type DeclaredPhoneLinks, type Item, type Mailbox } from '@cockpit/shared';
 
 /**
  * *Email…* and *Reply…* ("Email… makes a Gmail draft the Item then follows",
@@ -38,6 +39,30 @@ export function emailEntryFor(
     label: followed ? 'Reply…' : 'Write…',
     mailboxes: last ? [last, ...offered.filter((one) => one !== last)] : offered,
   };
+}
+
+/**
+ * *Write…* on an Item that already follows an email ("Mail follow-up: Write… isn't offered on an Item that already follows an
+ * email", issue 2072): offered beside *Reply…*, with every mailbox, last used first, where *Reply…* is offered. None where the
+ * Item follows nothing (its entry is `emailEntryFor`'s), nor where the source's own mark keeps following the email, which
+ * the next check would follow again.
+ */
+export function writeEntryFor(
+  item: Pick<Item, 'source'>,
+  conversation: Conversation | undefined,
+  mailboxes: readonly Mailbox[] | undefined,
+  lastUsed: string | null,
+): EmailEntry | null {
+  if (!conversation || isDraftStarting(conversation) || emailEntryFor(conversation, mailboxes, lastUsed) === null) return null;
+  if (isFollowedThroughItsSource(item, conversation)) return null;
+  const all = mailboxes ?? [];
+  const last = all.find((one) => one.sourceAccountId === lastUsed);
+  return { label: 'Write…', mailboxes: last ? [last, ...all.filter((one) => one !== last)] : [...all] };
+}
+
+/** What the warning calls the followed email: "your email with Marc", or "an email" where it is a draft not sent yet. */
+export function followedEmailOf(conversation: Conversation): string | null {
+  return conversation.draftStarted ? null : conversation.withWhom;
 }
 
 /**
@@ -93,10 +118,23 @@ export function lastMailboxIn(workspaceId: string): string | null {
 
 /** The Items a click on *Email…* is making a draft for, with the connector it is made at, until the Workspace read says so itself. */
 const starting = new Map<string, string>();
+/** Those of them that replace the email the Item followed. */
+const replacingNow = new Set<string>();
 const listeners = new Set<() => void>();
 
 function changed(): void {
   for (const listen of listeners) listen();
+}
+
+/** Whether the draft being made for this Item replaces the email it followed, so that one is not drawn meanwhile (issue 2072). */
+export function useDraftReplacing(itemId: string): boolean {
+  return useSyncExternalStore(
+    (listen) => {
+      listeners.add(listen);
+      return () => listeners.delete(listen);
+    },
+    () => replacingNow.has(itemId),
+  );
 }
 
 /** The connector a draft is being made at for this Item right now, or null: drawn In progress and *Draft started* meanwhile. */
@@ -128,15 +166,32 @@ export async function emailFromItem(
     mailbox: Mailbox;
     label: string;
     followed?: Conversation | undefined;
+    /**
+     * *Write…* on an Item that follows this email: warned first (`ReplaceAsk`), then the new email takes its place once sent, or
+     * *Reply…* in it instead. `replyMailboxes` are the ones *Reply…* offers, since a Reply goes through the followed email's own.
+     */
+    replacing?: { conversation: Conversation; replyMailboxes: readonly Mailbox[] } | undefined;
     /** How each source's website wants an address on a phone: where the device is one, the draft opens there (issue 1837). */
     phoneLinks?: DeclaredPhoneLinks;
   },
   offer: (undo: { what: string }) => void,
 ): Promise<void> {
-  const { mailbox } = ask;
   const { itemId } = ask;
   // A second press while the first is still making its draft makes no second draft.
   if (starting.has(itemId)) return;
+  // The warning first: a new email takes the followed one's place. *Reply instead* answers that one; Cancel asks nothing of the server.
+  let fresh = false;
+  if (ask.replacing) {
+    const choice = await askToReplace(ask.label, followedEmailOf(ask.replacing.conversation));
+    if (!choice || starting.has(itemId)) return;
+    if (choice === 'reply') {
+      const { conversation, replyMailboxes } = ask.replacing;
+      const own = replyMailboxes.find((one) => one.sourceAccountId === ask.mailbox.sourceAccountId) ?? replyMailboxes[0] ?? ask.mailbox;
+      ask = { ...ask, mailbox: own, followed: conversation };
+    } else fresh = true;
+    ask = { ...ask, replacing: undefined };
+  }
+  const { mailbox } = ask;
   let tab: Window | null;
   let claude: { points: string } | undefined;
   if (asksWhatClaudeShouldSay(mailbox, ask.followed)) {
@@ -148,17 +203,19 @@ export async function emailFromItem(
     tab = aTab();
   }
   starting.set(itemId, mailbox.connectorId);
+  if (fresh) replacingNow.add(itemId);
   changed();
   let line: string | null;
   try {
     const { makeTheDraft } = await import('./emailDraftClick');
-    line = await makeTheDraft(queryClient, ask, tab, claude);
+    line = await makeTheDraft(queryClient, { ...ask, replacing: fresh }, tab, claude);
   } catch {
     // The chunk could not be fetched (offline, or a deploy since): nothing was asked of the server.
     tab?.close();
     line = `“${ask.label}”: Couldn't make the draft. Try again.`;
   } finally {
     starting.delete(itemId);
+    replacingNow.delete(itemId);
     changed();
   }
   if (line) offer({ what: line });
