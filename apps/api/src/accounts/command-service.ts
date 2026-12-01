@@ -1402,6 +1402,138 @@ function writeFollowRow(
     .run();
 }
 
+/** An email an Item follows, as `follow_email` says it and a capture carrying one does ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075). */
+type EmailFollowed = {
+  itemId: string;
+  workspaceId: string;
+  sourceAccountId: string;
+  conversationId: string;
+  link: string;
+  byYou: boolean;
+  person: string | null;
+  at: string;
+  excerpt: string;
+  issuedAt: string;
+};
+
+/**
+ * The rule *Follow an email…* gives following, read before anything is written, so that `follow_email` and a capture carrying an
+ * email apply the same one ("Mail follow-up: an existing Item can't follow an email", issue 2073; "...an email picked in Capture
+ * makes a second Item", issue 2075): the Item follows the conversation, which every other Item that followed it - open or
+ * finished, a follow a replacing draft paused included - stops following, an open one's wait ending with it (its status and due
+ * date staying, as *Stop waiting* leaves them). "One Item per conversation" is this rule's, not an index's.
+ *
+ * Refuses, before anything is written, an email another Item is writing a draft on, one an open Item follows through the
+ * source's own mark (the next check would follow it again), and a replacement while a draft is being written on this Item or
+ * its own mark keeps following. `unchanged` is a pick sent twice or from another device. `write` goes in the caller's
+ * transaction, over the Item as it is stored there (`current`): a received email makes it To do whatever it was (not started, no
+ * stage, no wait), one you wrote makes it Waiting; **`keepsItsDueDate`** is a capture whose due date the person chose, which
+ * the turn then leaves alone.
+ */
+function planFollowEmail(
+  db: AccountDb,
+  tenantId: string,
+  existing: Item,
+  cmd: EmailFollowed,
+  keepsItsDueDate: boolean,
+): { unchanged: boolean; everyWorkspaceSees: boolean; write: (tx: InATransaction, current: Item) => void } {
+  // A mailbox of this Workspace, as the list reads them.
+  const connection = getSourceAccount(db, tenantId, cmd.sourceAccountId);
+  if (!connection || connection.workspaceId !== cmd.workspaceId || connection.externalAccountKey === null) {
+    throw new SourceAccountNotFoundError(cmd.sourceAccountId);
+  }
+  const at = { connectorId: connection.connectorId, externalAccountKey: connection.externalAccountKey, conversationId: cmd.conversationId };
+  const here = and(
+    eq(itemConversations.tenantId, tenantId),
+    eq(itemConversations.connectorId, at.connectorId),
+    eq(itemConversations.externalAccountKey, at.externalAccountKey),
+    eq(itemConversations.conversationId, at.conversationId),
+  );
+  const held = db.select({ itemId: itemConversations.itemId, lastAt: itemConversations.lastAt, stoppedAt: itemConversations.stoppedAt, draftId: itemConversations.draftId, statusBeforeDraft: itemConversations.statusBeforeDraft, messageCount: itemConversations.messageCount, startedAt: itemConversations.startedAt }).from(itemConversations).where(here).all();
+  const taken = held.filter((one) => one.itemId !== cmd.itemId);
+  // An email another Item is writing a draft on is not taken: its row holds the draft and the status to put back when the draft ends.
+  if (taken.some((one) => one.draftId !== null || one.statusBeforeDraft !== null)) {
+    throw new DraftRefusedError('Another item is writing an email on that conversation. Send or delete the draft there first.');
+  }
+  // One an open Item follows through the source's own mark is not taken: the next check would follow it there again.
+  for (const one of taken) {
+    const other = getItem(db, tenantId, one.itemId);
+    if (other && couldStillBeActedOn(other) && followedThroughItsMark(db, tenantId, one.itemId)) {
+      throw new WaitRefusedError(followRefusedByAnothersMark(itemLabel(other)));
+    }
+  }
+  // What this Item follows otherwise is replaced, as the last pick wins; not while a draft is being written on it, nor where its own mark keeps following.
+  const others = db
+    .select({ conversationId: itemConversations.conversationId, draftId: itemConversations.draftId, statusBeforeDraft: itemConversations.statusBeforeDraft })
+    .from(itemConversations)
+    .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId), ne(itemConversations.conversationId, cmd.conversationId)))
+    .all();
+  if (others.some((one) => one.draftId !== null || one.statusBeforeDraft !== null || one.conversationId.startsWith(DRAFT_STARTING_PREFIX))) {
+    throw new DraftRefusedError('A new email is being written on this item. Send or delete the draft first.');
+  }
+  if (others.length > 0 && followedThroughItsMark(db, tenantId, cmd.itemId)) throw new WaitRefusedError(FOLLOW_REFUSED_BY_OWN_MARK);
+  const own = held.find((one) => one.itemId === cmd.itemId);
+  const unchanged = own !== undefined && own.stoppedAt === null && own.lastAt >= cmd.at && taken.length === 0 && others.length === 0;
+  // Every Workspace's tabs read it where an Item that is in none, or in another Workspace than this one's, lost its email.
+  const anotherPlace = taken.some((one) => {
+    const other = getItem(db, tenantId, one.itemId);
+    return other !== null && (!other.workspaceDecided || other.workspaceId !== existing.workspaceId);
+  });
+  return {
+    unchanged,
+    everyWorkspaceSees: !existing.workspaceDecided || anotherPlace,
+    write: (tx, current) => {
+      const by = cmd.byYou ? 'you' : 'them';
+      const turned = turnApplied(db, tenantId, current, by, cmd.issuedAt, undefined);
+      // A received email is To do whatever the Item was (the pick's own rule; a check's turn keeps the status): not started, no stage, no wait.
+      const received = turned && !cmd.byYou ? { ...turned, startedAt: null, stageId: null } : turned;
+      const updated = received && keepsItsDueDate ? { ...received, dueDate: current.dueDate, dueDateSetAt: current.dueDateSetAt } : received;
+      for (const one of taken) {
+        const other = getItem(db, tenantId, one.itemId);
+        if (other && couldStillBeActedOn(other) && other.waitingSince !== null) {
+          storeItem(tx, tenantId, { ...other, waitingSince: null, updatedAt: neverBackwards(other.updatedAt, cmd.issuedAt) });
+        }
+      }
+      // An Item whose replacing draft had paused this follow does not get it back when the draft is deleted unsent, nor the wait it had.
+      for (const one of taken) {
+        const drafts = tx
+          .select({ conversationId: itemConversations.conversationId, statusBeforeDraft: itemConversations.statusBeforeDraft })
+          .from(itemConversations)
+          .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, one.itemId), isNotNull(itemConversations.statusBeforeDraft)))
+          .all();
+        for (const draft of drafts) {
+          const replaces = statusBeforeDraftIn(draft.statusBeforeDraft)?.replaces;
+          if (replaces?.connectorId !== at.connectorId || replaces.conversationId !== at.conversationId) continue;
+          const { replaces: _taken, ...kept } = JSON.parse(draft.statusBeforeDraft!) as Record<string, unknown>;
+          tx.update(itemConversations)
+            .set({ statusBeforeDraft: JSON.stringify({ ...kept, waitingSince: null, waitEnded: false }) })
+            .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, one.itemId), eq(itemConversations.conversationId, draft.conversationId)))
+            .run();
+        }
+      }
+      tx.delete(itemConversations).where(and(here, ne(itemConversations.itemId, cmd.itemId))).run();
+      for (const one of others) {
+        tx.delete(itemConversations)
+          .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId), eq(itemConversations.conversationId, one.conversationId)))
+          .run();
+      }
+      writeFollowRow(tx, tenantId, { itemId: cmd.itemId, ...at }, {
+        link: cmd.link,
+        lastBy: by,
+        lastFrom: cmd.byYou ? null : cmd.person,
+        lastAt: cmd.at,
+        lastExcerpt: cmd.excerpt,
+        // A conversation this Item already follows keeps its length and start; only the latest message is replaced.
+        messageCount: own && own.stoppedAt === null ? own.messageCount : 1,
+        startedAt: own && own.stoppedAt === null ? own.startedAt : cmd.at,
+        withWhom: cmd.person,
+        stoppedAt: null,
+      });
+      if (updated) writeTurnStatus(tx, tenantId, updated, by, cmd.issuedAt);
+    },
+  };
+}
+
 /** A write's stamp, never earlier than the one on the row, which every other change measures staleness by. */
 const neverBackwards = (recorded: string, issuedAt: string): string => (recorded > issuedAt ? recorded : issuedAt);
 
@@ -2425,6 +2557,12 @@ export function runCommand<N extends CommandName>(
       // belongs to", issue 165). The same sentinel a new type carries, read by
       // the stream in events.ts and by useServerEvents in the browser.
       if (!item.workspaceDecided) everyWorkspaceSees(commandRow);
+      // An email the note follows (issue 2075), by the rule `follow_email` gives following, asked before anything is written: a
+      // refusal is the capture's, so nothing is made. A resend whose Item is already made asks it of the Item as it stands.
+      const follow = cmd.follows
+        ? planFollowEmail(db, tenantId, getItem(db, tenantId, cmd.itemId) ?? item, { ...cmd.follows, itemId: cmd.itemId, workspaceId: cmd.workspaceId, issuedAt: cmd.issuedAt }, cmd.dueDate !== undefined)
+        : null;
+      if (follow?.everyWorkspaceSees) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
         // A retried capture whose command ID was lost still may not duplicate the item.
         // `status` is the dead column being satisfied rather than used: it is
@@ -2433,6 +2571,11 @@ export function runCommand<N extends CommandName>(
         for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
         // The parent's last child. A resend finds the Item made already, so holder is null and the one link stays.
         if (holder) putInside(tx, tenantId, holder.id, [item.id], cmd.issuedAt);
+        // Last, over the Item as it is stored by then.
+        if (follow && !follow.unchanged) {
+          const stored = getItem(db, tenantId, item.id);
+          if (stored) follow.write(tx, stored);
+        }
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -4192,108 +4335,21 @@ export function runCommand<N extends CommandName>(
       break;
     }
     case 'follow_email': {
-      // An email picked for an existing Item ("Mail follow-up: an existing Item can't follow an email", issue 2073): the
-      // Item follows the conversation, which every other Item that followed it - open or finished, a follow a replacing
-      // draft paused included - stops following, an open one's wait ending with it (its status and due date staying, as
-      // *Stop waiting* leaves them). One transaction. "One Item per conversation" is this rule's, not an index's.
+      // An email picked for an existing Item ("Mail follow-up: an existing Item can't follow an email", issue 2073): the rule is
+      // `planFollowEmail`'s, which Capture's pick of an email shares (issue 2075). One transaction.
       const cmd = payload as CommandPayload<'follow_email'>;
       const existing = getItem(db, tenantId, cmd.itemId);
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
-      // A mailbox of this Workspace, as the list reads them.
-      const connection = getSourceAccount(db, tenantId, cmd.sourceAccountId);
-      if (!connection || connection.workspaceId !== cmd.workspaceId || connection.externalAccountKey === null) {
-        throw new SourceAccountNotFoundError(cmd.sourceAccountId);
-      }
-      const at = { connectorId: connection.connectorId, externalAccountKey: connection.externalAccountKey, conversationId: cmd.conversationId };
-      const here = and(
-        eq(itemConversations.tenantId, tenantId),
-        eq(itemConversations.connectorId, at.connectorId),
-        eq(itemConversations.externalAccountKey, at.externalAccountKey),
-        eq(itemConversations.conversationId, at.conversationId),
-      );
-      const held = db.select({ itemId: itemConversations.itemId, lastAt: itemConversations.lastAt, stoppedAt: itemConversations.stoppedAt, draftId: itemConversations.draftId, statusBeforeDraft: itemConversations.statusBeforeDraft, messageCount: itemConversations.messageCount, startedAt: itemConversations.startedAt }).from(itemConversations).where(here).all();
-      const taken = held.filter((one) => one.itemId !== cmd.itemId);
-      // An email another Item is writing a draft on is not taken: its row holds the draft and the status to put back when the draft ends.
-      if (taken.some((one) => one.draftId !== null || one.statusBeforeDraft !== null)) {
-        throw new DraftRefusedError('Another item is writing an email on that conversation. Send or delete the draft there first.');
-      }
-      // One an open Item follows through the source's own mark is not taken: the next check would follow it there again.
-      for (const one of taken) {
-        const other = getItem(db, tenantId, one.itemId);
-        if (other && couldStillBeActedOn(other) && followedThroughItsMark(db, tenantId, one.itemId)) {
-          throw new WaitRefusedError(followRefusedByAnothersMark(itemLabel(other)));
-        }
-      }
-      // What this Item follows otherwise is replaced, as the last pick wins; not while a draft is being written on it, nor where its own mark keeps following.
-      const others = db
-        .select({ conversationId: itemConversations.conversationId, draftId: itemConversations.draftId, statusBeforeDraft: itemConversations.statusBeforeDraft })
-        .from(itemConversations)
-        .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId), ne(itemConversations.conversationId, cmd.conversationId)))
-        .all();
-      if (others.some((one) => one.draftId !== null || one.statusBeforeDraft !== null || one.conversationId.startsWith(DRAFT_STARTING_PREFIX))) {
-        throw new DraftRefusedError('A new email is being written on this item. Send or delete the draft first.');
-      }
-      if (others.length > 0 && followedThroughItsMark(db, tenantId, cmd.itemId)) throw new WaitRefusedError(FOLLOW_REFUSED_BY_OWN_MARK);
-      const own = held.find((one) => one.itemId === cmd.itemId);
-      if (own && own.stoppedAt === null && own.lastAt >= cmd.at && taken.length === 0 && others.length === 0) {
+      const plan = planFollowEmail(db, tenantId, existing, cmd, false);
+      if (plan.unchanged) {
         // Sent twice, or picked on another device: logged, and nothing else changes.
         db.insert(commands).values(commandRow).run();
         applied = false;
         break;
       }
-      const by = cmd.byYou ? 'you' : 'them';
-      const turned = turnApplied(db, tenantId, existing, by, cmd.issuedAt, undefined);
-      // A received email is To do whatever the Item was (the pick's own rule; a check's turn keeps the status): not started, no stage, no wait.
-      const updated = turned && !cmd.byYou ? { ...turned, startedAt: null, stageId: null } : turned;
-      // Every Workspace's tabs read it where an Item that is in none, or in another Workspace than this one's, lost its email.
-      const anotherPlace = taken.some((one) => {
-        const other = getItem(db, tenantId, one.itemId);
-        return other !== null && (!other.workspaceDecided || other.workspaceId !== existing.workspaceId);
-      });
-      if (!existing.workspaceDecided || anotherPlace) everyWorkspaceSees(commandRow);
+      if (plan.everyWorkspaceSees) everyWorkspaceSees(commandRow);
       db.transaction((tx) => {
-        for (const one of taken) {
-          const other = getItem(db, tenantId, one.itemId);
-          if (other && couldStillBeActedOn(other) && other.waitingSince !== null) {
-            storeItem(tx, tenantId, { ...other, waitingSince: null, updatedAt: neverBackwards(other.updatedAt, cmd.issuedAt) });
-          }
-        }
-        // An Item whose replacing draft had paused this follow does not get it back when the draft is deleted unsent, nor the wait it had.
-        for (const one of taken) {
-          const drafts = tx
-            .select({ conversationId: itemConversations.conversationId, statusBeforeDraft: itemConversations.statusBeforeDraft })
-            .from(itemConversations)
-            .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, one.itemId), isNotNull(itemConversations.statusBeforeDraft)))
-            .all();
-          for (const draft of drafts) {
-            const replaces = statusBeforeDraftIn(draft.statusBeforeDraft)?.replaces;
-            if (replaces?.connectorId !== at.connectorId || replaces.conversationId !== at.conversationId) continue;
-            const { replaces: _taken, ...kept } = JSON.parse(draft.statusBeforeDraft!) as Record<string, unknown>;
-            tx.update(itemConversations)
-              .set({ statusBeforeDraft: JSON.stringify({ ...kept, waitingSince: null, waitEnded: false }) })
-              .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, one.itemId), eq(itemConversations.conversationId, draft.conversationId)))
-              .run();
-          }
-        }
-        tx.delete(itemConversations).where(and(here, ne(itemConversations.itemId, cmd.itemId))).run();
-        for (const one of others) {
-          tx.delete(itemConversations)
-            .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId), eq(itemConversations.conversationId, one.conversationId)))
-            .run();
-        }
-        writeFollowRow(tx, tenantId, { itemId: cmd.itemId, ...at }, {
-          link: cmd.link,
-          lastBy: by,
-          lastFrom: cmd.byYou ? null : cmd.person,
-          lastAt: cmd.at,
-          lastExcerpt: cmd.excerpt,
-          // A conversation this Item already follows keeps its length and start; only the latest message is replaced.
-          messageCount: own && own.stoppedAt === null ? own.messageCount : 1,
-          startedAt: own && own.stoppedAt === null ? own.startedAt : cmd.at,
-          withWhom: cmd.person,
-          stoppedAt: null,
-        });
-        if (updated) writeTurnStatus(tx, tenantId, updated, by, cmd.issuedAt);
+        plan.write(tx, existing);
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -4435,8 +4491,14 @@ export function runCommand<N extends CommandName>(
               textsSettledAt: cmd.issuedAt,
             }
           : null;
-      const existing = made ?? madeAlready ?? getItem(db, tenantId, cmd.itemId);
-      if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
+      const found = made ?? madeAlready ?? getItem(db, tenantId, cmd.itemId);
+      if (!found || !couldStillBeActedOn(found)) throw new ItemNotFoundError(cmd.itemId);
+      // Capture's *Write…* on an empty note (issue 2075) makes the Item with its title as the message: that echo is no story, so a
+      // draft deleted unsent still finds it untouched and dismisses it.
+      const existing =
+        cmd.madeForIt && cmd.replyIn === null && !made && found.description !== null && found.description === found.title
+          ? { ...found, description: null, textsSettledAt: found.textsSettledAt ?? cmd.issuedAt }
+          : found;
       const ofTheItem = and(
         eq(itemConversations.tenantId, tenantId),
         eq(itemConversations.itemId, cmd.itemId),
@@ -4488,7 +4550,17 @@ export function runCommand<N extends CommandName>(
         ? replaced
           ? statusBeforeDraftReplacing(keptBefore, existing, replaced)
           : keptBefore
-        : statusBeforeDraftOf(existing, cmd.replyIn === null, made ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt } : undefined, replaced ?? undefined);
+        : statusBeforeDraftOf(
+            existing,
+            cmd.replyIn === null,
+            made
+              ? { title: made.title, at: applyStartDraft(made, cmd.issuedAt).updatedAt }
+              : // Capture's *Write…* on an empty note (issue 2075) made this Item for the email, as *Email in a new child…* does.
+                cmd.madeForIt && cmd.replyIn === null
+                ? { title: existing.title, at: applyStartDraft(existing, cmd.issuedAt).updatedAt }
+                : undefined,
+            replaced ?? undefined,
+          );
       const started = applyStartDraft(existing, cmd.issuedAt);
       const updated = replaced ? applyEndWaitForReplace(started) : started;
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);

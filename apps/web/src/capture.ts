@@ -4,6 +4,7 @@ import { CommandRefused } from './api/client';
 import { useDockedItem } from './itemForm';
 import { useCommand } from './api/queries';
 import { deviceTimeZone } from './deviceTimeZone';
+import type { FollowedEmail } from './captureOutbox';
 
 /**
  * Capturing a note - the one piece of choreography behind every front door in
@@ -45,6 +46,10 @@ export interface WhatToCapture {
   category?: string;
   started?: boolean;
   stageId?: string;
+  /** The email the note follows, picked in Capture's *Follow an email…* (issue 2075). */
+  follows?: FollowedEmail;
+  /** A title the note is given and keeps, for Capture's *Write…* on an empty note, which the sent email's subject then replaces (issue 2075). */
+  title?: string;
 }
 
 /** What the surface is told, as the capture goes. */
@@ -125,6 +130,8 @@ export function useCapture(): {
           ...(what.category ? { category: what.category } : {}),
           ...(what.started ? { started: true } : {}),
           ...(what.stageId ? { stageId: what.stageId } : {}),
+          ...(what.follows ? { follows: what.follows } : {}),
+          ...(what.title ? { title: what.title, titleKept: true } : {}),
           // The calendar a due date the note states is read on (issue 1077).
           ...(timeZone ? { timeZone } : {}),
         },

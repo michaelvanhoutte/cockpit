@@ -22,6 +22,8 @@ import { agoLabel } from '../conversationLine';
  * **A mailbox choice** sits at the top where the Workspace has more than one mailbox ("Mail follow-up: Follow an email… mixes every
  * mailbox into one list of ten", issue 2074): *All*, each time it opens, or one mailbox, which is then the only one asked.
  *
+ * **Capture's *Follow an email…* is this list too** (issue 2075), taking the place of the note while it is open.
+ *
  * **A chunk of its own**, fetched when the window is first opened.
  */
 export function FollowEmail({
@@ -31,8 +33,8 @@ export function FollowEmail({
   onPick,
 }: {
   workspaceId: string;
-  /** The Item the window is open for, which is not marked as following its own email. */
-  exceptItem: string;
+  /** The Item the window is open for, which is not marked as following its own email; none in Capture, where the Item is not made yet (issue 2075). */
+  exceptItem?: string;
   onBack: () => void;
   onPick: (email: EmailEntry, movedFrom: string | null) => void;
 }) {

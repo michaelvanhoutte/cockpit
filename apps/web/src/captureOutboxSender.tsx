@@ -10,6 +10,7 @@ import { createDeviceStore, del, onPage, pageIsFrozen, set, values } from './onD
 import { currentStanding, onStandingChange } from './offline';
 import {
   ADDITION_ENTRY_VERSION,
+  EMAIL_ENTRY_VERSION,
   ENTRY_VERSION,
   NOTHING_HEARD,
   RECORDED_ENTRY_VERSION,
@@ -33,6 +34,7 @@ import {
   showsOnItsItem,
   toSend,
   waitsBehind,
+  type KeptEmail,
   type OutboxEntry,
   type WaitingFile,
 } from './captureOutbox';
@@ -153,6 +155,8 @@ export interface NewCapture {
   category?: string;
   started?: boolean;
   stageId?: string;
+  /** The email the note follows, which the Item is made following as it lands (issue 2075). */
+  follows?: KeptEmail;
   files: { id: string; file: File }[];
   /**
    * The Item this note is added to, where **Add to this** was pressed (issue
@@ -393,7 +397,8 @@ export class CaptureOutbox {
       })),
     );
     const entry: OutboxEntry = {
-      v: capture.appendTo ? ADDITION_ENTRY_VERSION : ENTRY_VERSION,
+      // An email makes it an entry an older build leaves alone, since it would send the note without it.
+      v: capture.appendTo ? ADDITION_ENTRY_VERSION : capture.follows ? EMAIL_ENTRY_VERSION : ENTRY_VERSION,
       id: capture.id,
       ...(capture.appendTo ? { appendTo: capture.appendTo } : {}),
       owner,
@@ -410,6 +415,7 @@ export class CaptureOutbox {
       ...(!capture.appendTo && capture.category ? { category: capture.category } : {}),
       ...(!capture.appendTo && capture.started ? { started: true } : {}),
       ...(!capture.appendTo && capture.stageId ? { stageId: capture.stageId } : {}),
+      ...(!capture.appendTo && capture.follows ? { follows: capture.follows } : {}),
       ...zoneNow(),
       files,
       landed: false,

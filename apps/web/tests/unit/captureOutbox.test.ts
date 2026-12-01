@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CommandRefused } from '../../src/api/client';
 import {
+  ADDITION_ENTRY_VERSION,
+  EMAIL_ENTRY_VERSION,
+  ENTRY_VERSION,
   NOTHING_HEARD,
+  RECORDED_ENTRY_VERSION,
   TimedOut,
   capturePayload,
   itemOf,
@@ -30,6 +34,18 @@ import {
  * tests/unit/captureOutboxSender.test.tsx, and the form drawing it is
  * tests/unit/components/CaptureNote.test.tsx.
  */
+
+/** The email a capture follows, as an entry keeps it. */
+const AN_EMAIL = {
+  sourceAccountId: 'src-gmail',
+  conversationId: 'thread-1',
+  link: 'https://mail.google.com/mail/#all/thread-1',
+  byYou: true,
+  person: 'Marc Lambrecht',
+  at: '2026-10-08T09:15:00.000Z',
+  excerpt: 'Attached is the quote.',
+  subject: 'Quote for the kitchen renovation',
+};
 
 function anEntry(over: Partial<OutboxEntry> = {}): OutboxEntry {
   return {
@@ -134,7 +150,8 @@ describe('Offline', () => {
 
   describe('a waiting capture this version cannot read is left alone', () => {
     it.each([
-      { situation: 'written by a later version', raw: { ...anEntry(), v: 4 } },
+      { situation: 'written by a later version', raw: { ...anEntry(), v: 5 } },
+      { situation: 'following an email, without the email', raw: { ...anEntry(), v: 4 } },
       { situation: 'missing whose it is', raw: { ...anEntry(), owner: undefined } },
       { situation: 'not a capture at all', raw: 'a string' },
       { situation: 'spoken, with its recording missing', raw: { ...anEntry(), v: 2, message: '' } },
@@ -147,6 +164,7 @@ describe('Offline', () => {
       { situation: 'typed', entry: anEntry() },
       { situation: 'spoken, waiting for its words', entry: aSpokenEntry() },
       { situation: 'added to an Item', entry: anAddition() },
+      { situation: 'following an email', entry: anEntry({ v: 4, follows: AN_EMAIL }) },
     ])('reads one written by this version: $situation', ({ entry }) => {
       expect(readEntry(entry)).toEqual(entry);
     });
@@ -299,6 +317,23 @@ describe('Offline', () => {
     it('is drawn on its Item, never as an Inbox row', () => {
       expect([showsInTheInbox(anAddition()), showsOnItsItem(anAddition())]).toEqual([false, true]);
       expect(showsOnItsItem(anAddition({ refused: 'gone' }))).toBe(false);
+    });
+  });
+
+  describe('a note that follows an email is sent with it, and only by a build that reads it', () => {
+    it('sends the email as the command carries it, its subject left on the screen', () => {
+      const { subject: _subject, ...sent } = AN_EMAIL;
+
+      expect(capturePayload(anEntry({ v: 4, follows: AN_EMAIL })).follows).toEqual(sent);
+    });
+
+    it('sends no email on an entry without one', () => {
+      expect(capturePayload(anEntry())).not.toHaveProperty('follows');
+    });
+
+    it('is a version the one before it does not read, so it leaves the entry in the outbox rather than sending the note without its email', () => {
+      // The versions the build before it reads (issue 2075); anything else it leaves alone, never deleted.
+      expect([ENTRY_VERSION, RECORDED_ENTRY_VERSION, ADDITION_ENTRY_VERSION]).not.toContain(EMAIL_ENTRY_VERSION);
     });
   });
 

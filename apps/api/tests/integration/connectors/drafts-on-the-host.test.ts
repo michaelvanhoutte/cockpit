@@ -272,7 +272,7 @@ function emailed(
   sourceAccountId: string,
   clickId: string = crypto.randomUUID(),
   userId?: string,
-  more: { withClaude?: boolean; points?: string; replaceFollowed?: boolean } = {},
+  more: { withClaude?: boolean; points?: string; replaceFollowed?: boolean; madeForIt?: boolean } = {},
 ): Promise<Response> {
   return asUser(
     `http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/items/${itemId}/draft`,
@@ -1091,6 +1091,73 @@ describe('Triage', () => {
 
       expect(gmailDrafts).toEqual([]);
       expect(await inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM items').one().n)).toBe(items);
+    });
+  });
+
+  describe('Write… on an empty note in Capture makes the Item for the email, which the sent subject then titles', () => {
+    /** What Capture sends for an empty note: the title it gives and keeps until the email is sent. */
+    async function anEmptyNote(): Promise<string> {
+      const itemId = crypto.randomUUID();
+      const res = await asUser('http://cockpit.test/v1/commands/capture_item', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId, message: 'New email', title: 'New email', titleKept: true }),
+      });
+      expect(res.status).toBe(200);
+      return itemId;
+    }
+    const titleOfIt = async (itemId: string) => (await theItem(itemId)).title;
+
+    it('titles the Item with the sent email’s subject, as edited in Gmail before sending', async () => {
+      const connection = await connected();
+      const itemId = await anEmptyNote();
+      expect((await emailed(itemId, connection, undefined, undefined, { madeForIt: true })).status).toBe(200);
+      expect(await titleOfIt(itemId)).toBe('New email');
+      mailbox.retitlesDraft(gmailDrafts[0]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOfIt(itemId)).toBe('Re: planning gesprek');
+      expect(statusOf(await theItem(itemId))).toBe('in progress, waiting');
+    });
+
+    it('dismisses the Item once its draft is deleted unsent, as nothing was done to it', async () => {
+      const connection = await connected();
+      const itemId = await anEmptyNote();
+      expect((await emailed(itemId, connection, undefined, undefined, { madeForIt: true })).status).toBe(200);
+
+      mailbox.deletes(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect((await opened()).items.map((one) => one.id)).not.toContain(itemId);
+    });
+
+    it('keeps a title you gave it in Cockpit before sending', async () => {
+      const connection = await connected();
+      const itemId = await anEmptyNote();
+      expect((await emailed(itemId, connection, undefined, undefined, { madeForIt: true })).status).toBe(200);
+      const renamed = await asUser('http://cockpit.test/v1/commands/set_title', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId, title: 'Mowing in March' }),
+      });
+      expect(renamed.status).toBe(200);
+      mailbox.retitlesDraft(gmailDrafts[0]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOfIt(itemId)).toBe('Mowing in March');
+    });
+
+    it('keeps the note a typed Write… captured: its title is its own, whatever the subject', async () => {
+      const connection = await connected();
+      const itemId = await captured('Ask Bart to start mowing in March');
+      expect((await emailed(itemId, connection)).status).toBe(200);
+      mailbox.retitlesDraft(gmailDrafts[0]!.id, 'Re: planning gesprek');
+      mailbox.sends(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect(await titleOfIt(itemId)).toBe('Ask Bart to start mowing in March');
     });
   });
 

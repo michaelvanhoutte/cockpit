@@ -174,6 +174,12 @@ export async function emailFromItem(
     replacing?: { conversation: Conversation; replyMailboxes: readonly Mailbox[] } | undefined;
     /** How each source's website wants an address on a phone: where the device is one, the draft opens there (issue 1837). */
     phoneLinks?: DeclaredPhoneLinks;
+    /**
+     * Capture's *Write…* (issue 2075): the tab its press opened, while the press still allowed it, which is pointed at the draft or
+     * closed, and asks nothing of Claude; and whether the Item was made for this email, so its subject titles it once sent.
+     */
+    tab?: Window | null;
+    madeForIt?: boolean;
   },
   offer: (undo: { what: string }) => void,
 ): Promise<void> {
@@ -195,7 +201,9 @@ export async function emailFromItem(
   const { mailbox } = ask;
   let tab: Window | null;
   let claude: { points: string } | undefined;
-  if (asksWhatClaudeShouldSay(mailbox, ask.followed)) {
+  if (ask.tab !== undefined) {
+    tab = ask.tab;
+  } else if (asksWhatClaudeShouldSay(mailbox, ask.followed)) {
     const choice = await askForPoints(ask.label);
     if (!choice) return;
     tab = choice.tab;

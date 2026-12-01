@@ -1,5 +1,6 @@
 import type { Priority } from '@cockpit/shared';
 import type { FiledOn } from './components/FileOnLine';
+import type { KeptEmail } from './captureOutbox';
 
 /**
  * Capture's unsaved draft across the reload an update takes ("Carry Capture's
@@ -27,6 +28,8 @@ export interface KeptDraft {
   /** The workspace, or null for *Any workspace*. */
   where: string | null;
   panels: FiledOn[];
+  /** The email picked to follow (issue 2075), with the Workspace whose mailbox it is. */
+  follows?: { workspaceId: string; email: KeptEmail } | null;
   /** The Capture page, or the desk window over a screen. */
   shownAs: 'page' | 'window';
 }
@@ -67,7 +70,7 @@ export const captureHoldsFiles = (): boolean => offered?.hasFiles() ?? false;
 export function keepCaptureForReload(memory: Storage | undefined): void {
   try {
     const draft = offered?.draft();
-    if (!draft || draft.note.trim() === '') return;
+    if (!draft || (draft.note.trim() === '' && !draft.follows)) return;
     memory?.setItem(KEY, JSON.stringify(draft));
   } catch {
     // Storage refused: the reload goes ahead and the note is lost, as it was before.
@@ -96,12 +99,29 @@ export function peekKeptCapture(memory: Storage | undefined): KeptDraft | null {
       due: typeof draft.due === 'string' ? draft.due : null,
       where: typeof draft.where === 'string' ? draft.where : null,
       panels: Array.isArray(draft.panels) ? draft.panels.filter(isFiledOn) : [],
+      follows: isKeptFollow(draft.follows) ? draft.follows : null,
       shownAs: draft.shownAs === 'window' ? 'window' : 'page',
     };
   } catch {
     return null;
   }
 }
+
+const isKeptFollow = (raw: unknown): raw is NonNullable<KeptDraft['follows']> => {
+  const one = raw as Partial<NonNullable<KeptDraft['follows']>> | null;
+  const email = one?.email as Partial<KeptEmail> | undefined;
+  return (
+    typeof one?.workspaceId === 'string' &&
+    typeof email?.sourceAccountId === 'string' &&
+    typeof email.conversationId === 'string' &&
+    typeof email.link === 'string' &&
+    typeof email.byYou === 'boolean' &&
+    typeof email.at === 'string' &&
+    typeof email.excerpt === 'string' &&
+    typeof email.subject === 'string' &&
+    (email.person === null || typeof email.person === 'string')
+  );
+};
 
 const isFiledOn = (panel: unknown): panel is FiledOn => {
   const on = panel as Partial<FiledOn> | null;

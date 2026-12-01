@@ -30,6 +30,11 @@ export const draftAskedSchema = z.object({
    * follows an email", issue 2072): the new email takes the followed one's place once it is sent.
    */
   replaceFollowed: z.boolean().optional(),
+  /**
+   * Capture's *Write…* on an empty note ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075): the
+   * Item was made for this email, so the sent subject titles it.
+   */
+  madeForIt: z.boolean().optional(),
 });
 export type DraftAsked = z.infer<typeof draftAskedSchema>;
 

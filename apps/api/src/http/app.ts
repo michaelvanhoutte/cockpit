@@ -955,6 +955,9 @@ const splitProposalRoute = createRoute({
  * follows its conversation, Waiting for reply. The list is a GET with no
  * change; the pick makes its Item and logs its changes as commands
  * (`capture_item`, `follow_conversation`).
+ *
+ * **The app no longer asks for the pick** ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075: the pick is a
+ * field of the capture), and the route stays so a tab loaded before that still answers; the list and *available* are still read.
  */
 const sentEmailsRoute = createRoute({
   method: 'get',
@@ -1741,7 +1744,7 @@ const routes = app
         c.env,
         account,
         accountName,
-        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}), ...(!inNewChild && asked.replaceFollowed ? { replaceFollowed: true } : {}) },
+        { workspaceId, itemId, sourceAccountId, clickId, ...(inNewChild ? { inNewChild } : {}), ...(!inNewChild && asked.replaceFollowed ? { replaceFollowed: true } : {}), ...(!inNewChild && asked.madeForIt ? { madeForIt: true } : {}) },
         withClaude ? { points: points ?? '' } : undefined,
       );
       return c.json({ link }, 200);

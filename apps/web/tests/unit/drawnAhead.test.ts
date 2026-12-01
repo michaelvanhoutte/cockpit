@@ -1119,6 +1119,47 @@ describe('Capture', () => {
       expect(drawn).toMatchObject({ title: 'Quote for Bart', description: 'call bart' });
     });
 
+    describe('a note that follows an email is drawn following it (issue 2075)', () => {
+      const email = { sourceAccountId: 'src-gmail', conversationId: 't-lawn', link: 'https://mail.google.com/mail/#all/t-lawn', byYou: true, person: 'Bart', at: '2026-10-20T08:00:00.000Z', excerpt: 'Can you start in March?' };
+      const withMailbox = () =>
+        ({ ...inWork(), mailboxes: [{ sourceAccountId: 'src-gmail', connectorId: 'gmail', name: 'Anna' }], conversations: [], followUpDays: 3, replyDays: 1 }) as unknown as WorkspaceSnapshot;
+
+      it('waiting for the reply, due the follow-up delay on, for an email you wrote', () => {
+        const drawn = drawnAhead(withMailbox(), captured({ follows: email }));
+
+        expect(drawn.conversations).toEqual([expect.objectContaining({ itemId: BART, source: 'gmail', lastBy: 'you', withWhom: 'Bart' })]);
+        expect([read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual([AT, '2026-10-23']);
+      });
+
+      it('To do, due the reply delay on, for one received', () => {
+        const drawn = drawnAhead(withMailbox(), captured({ follows: { ...email, byYou: false, person: 'Sofie Maes' } }));
+
+        expect([itemStatus(read(drawn, BART)!), read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual(['to_do', null, '2026-10-21']);
+      });
+
+      it('keeping the due date the strip chose', () => {
+        const drawn = drawnAhead(withMailbox(), captured({ follows: email, dueDate: '2026-11-02' }));
+
+        expect(read(drawn, BART)?.dueDate).toBe('2026-11-02');
+        expect(read(drawn, BART)?.waitingSince).toBe(AT);
+      });
+
+      it('not in a Workspace whose mailboxes lack the one picked', () => {
+        const other = { ...withMailbox(), mailboxes: [{ sourceAccountId: 'src-other', connectorId: 'gmail', name: 'Other' }] } as unknown as WorkspaceSnapshot;
+
+        const drawn = drawnAhead(other, captured({ follows: email }));
+
+        expect(drawn.conversations).toEqual([]);
+        expect(read(drawn, BART)?.waitingSince).toBeNull();
+      });
+
+      it('not at all where the read already holds the Item', () => {
+        const copy = { ...withMailbox(), items: [anItem(BART)] } as unknown as WorkspaceSnapshot;
+
+        expect(drawnAhead(copy, captured({ follows: email })).conversations).toEqual([]);
+      });
+    });
+
     it('draws a whole Item, one the Inbox and the form can read like any other', () => {
       const drawn = read(drawnAhead(inWork(), captured()), BART);
 

@@ -38,7 +38,9 @@ import {
 import { forgetEverything } from '../../../src/session/forget';
 import { WorkingOffline, stand } from '../../../src/offline';
 import { restoreSavedReads, saveRead } from '../../../src/persistence';
-import { fetchSentEmails, followSentEmail, sentEmailsAvailable } from '../../../src/api/sentEmails';
+import { fetchEmails, sentEmailsAvailable } from '../../../src/api/sentEmails';
+import { emailFromItem } from '../../../src/emailDraft';
+import { aTab } from '../../../src/draftAsk';
 import { DICTATION_BLOCKED, DICTATION_NO_MICROPHONE } from '../../../src/dictation';
 import {
   DICTATION_COULD_NOT_TRANSCRIBE,
@@ -101,9 +103,17 @@ const held = vi.hoisted(() => ({
   settle: () => {},
 }));
 
+vi.mock('../../../src/emailDraft', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/emailDraft')>()),
+  emailFromItem: vi.fn(),
+}));
+vi.mock('../../../src/draftAsk', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/draftAsk')>()),
+  aTab: vi.fn(),
+}));
+
 vi.mock('../../../src/api/sentEmails', () => ({
-  fetchSentEmails: vi.fn(),
-  followSentEmail: vi.fn(),
+  fetchEmails: vi.fn(),
   /** Whether the Workspace has a mailbox to list sent mail from; none unless a case says so. */
   sentEmailsAvailable: vi.fn(() => Promise.resolve(false)),
 }));
@@ -3594,16 +3604,11 @@ describe('Capture', () => {
   });
 
   /**
-   * Dictation records and Whisper transcribes ("Dictate in Write with Whisper",
-   * issue 1041). The recorder and the transcription are the two things replaced:
-   * what is proved here is the view's own states, where the words land, and what
-   * Capture does while they are on their way. That the Worker really turns a
-   * recording into words is tests/integration/http/dictation.test.ts and the
-   * contract tier; that a browser really records is the walk in
-   * tests/e2e/capture.test.ts.
+   * An email picked in *Follow an email…* is a field of the note ("Mail follow-up: an email picked in Capture makes a second
+   * Item", issue 2075). What the Item the capture makes then holds is the store's: apps/api/tests/integration/http/capture-follows-an-email.test.ts.
    */
-  describe('Follow a sent email… is offered where a mailbox can be read, and lists what was sent', () => {
-    const SENT = {
+  describe('Follow an email… is offered where a mailbox can be read, and its pick is a field of the note', () => {
+    const WROTE = {
       sourceAccountId: 'src-gmail',
       connectorId: 'gmail',
       mailbox: 'anna@example.com',
@@ -3613,119 +3618,393 @@ describe('Capture', () => {
       sentAt: '2026-10-08T09:15:00.000Z',
       link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/thread-1',
       excerpt: 'Attached is the quote.',
+      byYou: true,
     };
-    const entry = () => screen.queryByRole('button', { name: 'Follow a sent email…' });
+    const RECEIVED = {
+      ...WROTE,
+      conversationId: 'thread-2',
+      subject: 'Offer for the office lease',
+      to: 'Sofie Maes',
+      sentAt: '2026-10-06T14:40:00.000Z',
+      link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/thread-2',
+      excerpt: 'Our offer is attached.',
+      byYou: false,
+    };
+    const entry = () => screen.queryByRole('button', { name: 'Follow an email…' });
+    const picked = (subject: string) => screen.getByText((_, element) => element?.classList.contains('truncate') === true && element.textContent?.startsWith(`Follows: ${subject}`) === true);
+    /** What a capture carries of the email it follows, as the command says it. */
+    const followedAs = (email: typeof WROTE) => ({
+      sourceAccountId: email.sourceAccountId,
+      conversationId: email.conversationId,
+      link: email.link,
+      byYou: email.byYou,
+      person: email.to,
+      at: email.sentAt,
+      excerpt: email.excerpt,
+    });
 
     beforeEach(() => {
-      vi.mocked(fetchSentEmails).mockReset();
-      vi.mocked(followSentEmail).mockReset();
+      vi.mocked(fetchEmails).mockReset();
       vi.mocked(sentEmailsAvailable).mockReset();
       vi.mocked(sentEmailsAvailable).mockResolvedValue(true);
-      vi.mocked(fetchSentEmails).mockResolvedValue({ emails: [SENT], failing: [] });
+      vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE, RECEIVED], failing: [], mailboxes: [] });
+      vi.mocked(emailFromItem).mockReset();
+      vi.mocked(emailFromItem).mockResolvedValue(undefined);
     });
     afterEach(() => stand({ connecting: true, found: false, chosen: false }));
+
+    /** Picks the row in the list the entry opens. */
+    const pick = async (user: Awaited<ReturnType<typeof thePage>>, subject: string) => {
+      await user.click(await screen.findByRole('button', { name: 'Follow an email…' }));
+      await user.click(await screen.findByRole('button', { name: new RegExp(subject) }));
+    };
 
     it('is not shown with no mailbox in the Workspace, and shown with one', async () => {
       vi.mocked(sentEmailsAvailable).mockResolvedValue(false);
       const without = await thePage();
       await settled();
       expect(entry()).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Write…' })).toBeNull();
       without.unmount();
       vi.mocked(sentEmailsAvailable).mockResolvedValue(true);
 
       await thePage();
 
-      expect(await screen.findByRole('button', { name: 'Follow a sent email…' })).toBeEnabled();
+      expect(await screen.findByRole('button', { name: 'Follow an email…' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Write…' })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Follow a sent email…' })).toBeNull();
       expect(vi.mocked(sentEmailsAvailable)).toHaveBeenLastCalledWith('ws-home');
     });
 
     it('is shown unavailable offline, saying it needs a connection', async () => {
       await thePage();
-      await screen.findByRole('button', { name: 'Follow a sent email…' });
+      await screen.findByRole('button', { name: 'Follow an email…' });
 
       act(() => stand({ connecting: false, found: true, chosen: false }));
 
-      expect(screen.getByRole('button', { name: 'Follow a sent email…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Follow an email…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Write…' })).toBeDisabled();
       expect(screen.getByText('Needs a connection.')).toBeVisible();
     });
 
-    it('lists the sent emails in place of the note, and Back returns to the note as it was', async () => {
+    it('lists the emails received and sent in place of the note, and Cancel returns to the note as it was', async () => {
       const user = await thePage();
       await user.type(box(), 'Ask Ada');
 
-      await user.click(await screen.findByRole('button', { name: 'Follow a sent email…' }));
+      await user.click(await screen.findByRole('button', { name: 'Follow an email…' }));
 
-      const row = await screen.findByRole('button', { name: /Quote for the kitchen renovation/ });
-      expect(row).toHaveTextContent('To Marc Lambrecht');
-      expect(vi.mocked(fetchSentEmails)).toHaveBeenCalledWith('ws-home');
+      expect(await screen.findByRole('button', { name: /Quote for the kitchen renovation/ })).toHaveTextContent('You wrote to Marc Lambrecht');
+      expect(screen.getByRole('button', { name: /Offer for the office lease/ })).toHaveTextContent('Sofie Maes wrote');
+      expect(vi.mocked(fetchEmails)).toHaveBeenCalledWith('ws-home', undefined);
       expect(screen.queryByLabelText('What is on your mind?')).toBeNull();
-      await user.click(screen.getByRole('button', { name: '← Back to the note' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(box()).toHaveValue('Ask Ada');
+      expect(everythingAsked()).not.toContain('capture_item');
     });
 
-    it('follows the pick as Where and File on chose it, and says what it followed', async () => {
-      vi.mocked(followSentEmail).mockResolvedValue({ itemId: '11111111-1111-4111-8111-111111111111', made: true });
+    it('shows the pick as Follows: subject · person under the note, and sends nothing yet', async () => {
+      const user = await thePage();
+      await user.type(box(), 'Ask Ada');
+
+      await pick(user, 'Quote for the kitchen renovation');
+
+      expect(picked('Quote for the kitchen renovation · Marc Lambrecht')).toBeVisible();
+      expect(box()).toHaveValue('Ask Ada');
+      expect(entry()).toBeNull();
+      await settled();
+      expect(everythingAsked()).not.toContain('capture_item');
+    });
+
+    it('takes the email off with its ✕, sending nothing, and offers the entry again', async () => {
+      const user = await thePage();
+      await pick(user, 'Quote for the kitchen renovation');
+
+      await user.click(screen.getByRole('button', { name: "Don't follow this email" }));
+
+      expect(screen.queryByText(/^Follows:/)).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Follow an email…' })).toBeEnabled();
+      await settled();
+      expect(everythingAsked()).toEqual([]);
+    });
+
+    it('keeps the pick across an update reload, even with no note written yet', async () => {
+      const user = await thePage();
+      await pick(user, 'Quote for the kitchen renovation');
+
+      keepCaptureForReload(sessionStorage);
+      expect(peekKeptCapture(sessionStorage)).toMatchObject({ note: '', follows: { workspaceId: 'ws-home', email: { conversationId: 'thread-1', subject: 'Quote for the kitchen renovation' } } });
+      sessionStorage.clear();
+    });
+
+    it('adds nothing where Add to this is pressed with an email picked and no words, and keeps the pick', async () => {
+      const user = await thePage();
+      await user.type(box(), 'Ring the plumber');
+      await user.click(chip('Capture'));
+      await captured();
+      await user.click(await screen.findByRole('button', { name: 'Add to this' }));
+      await pick(user, 'Quote for the kitchen renovation');
+
+      await user.click(chip('Add to this Item'));
+
+      await settled();
+      expect(everythingAsked()).not.toContain('append_to_item');
+      expect(picked('Quote for the kitchen renovation · Marc Lambrecht')).toBeVisible();
+    });
+
+    it('replaces the email with another pick: the last pick wins', async () => {
+      const user = await thePage();
+      await pick(user, 'Quote for the kitchen renovation');
+      await user.click(screen.getByRole('button', { name: "Don't follow this email" }));
+
+      await pick(user, 'Offer for the office lease');
+
+      expect(picked('Offer for the office lease · Sofie Maes')).toBeVisible();
+      expect(screen.queryByText(/Follows: Quote for the kitchen renovation/)).toBeNull();
+    });
+
+    it('captures one note carrying the email, with what the strip chose and the Panels it is filed on', async () => {
       const user = await thePage();
       await user.click(chip('Work'));
       await user.click(await screen.findByRole('textbox', { name: 'Find a Panel to file on' }));
-      const search = await screen.findByRole('searchbox', { name: 'Find a Panel to file on' });
-      await user.type(search, 'Falcon');
+      await user.type(await screen.findByRole('searchbox', { name: 'Find a Panel to file on' }), 'Falcon');
       await user.click(await within(await screen.findByRole('list', { name: 'Panels to file on' })).findByRole('button', { name: 'FalconToday' }));
+      await user.click(chip('Low priority'));
+      await user.type(box(), 'Ask Bart to start mowing in March');
+      await pick(user, 'Quote for the kitchen renovation');
 
-      await user.click(await screen.findByRole('button', { name: 'Follow a sent email…' }));
-      await user.click(await screen.findByRole('button', { name: /Quote for the kitchen renovation/ }));
+      await user.click(chip('Capture'));
+
+      const sent = await captured();
+      expect(sent.payload).toMatchObject({
+        message: 'Ask Bart to start mowing in March',
+        workspaceId: 'ws-work',
+        priority: 'low',
+        panelIds: ['p-falcon'],
+        follows: followedAs(WROTE),
+      });
+      // The subject is for the screen: the command carries what the store needs of the email.
+      expect(sent.payload.follows).not.toHaveProperty('subject');
+      await settled();
+      expect(capturedCalls()).toHaveLength(1);
+      // The box is empty and the field gone, as every other part of the note is.
+      expect(box()).toHaveValue('');
+      expect(screen.queryByText(/^Follows:/)).toBeNull();
+      expect(captureLine()).toHaveTextContent('Captured “Ask Bart to start mowing in March” → Falcon');
+    });
+
+    it('captures an email with no note, titled by the email’s subject, as one received', async () => {
+      const user = await thePage();
+      await pick(user, 'Offer for the office lease');
+
+      await user.click(chip('Capture'));
+
+      const sent = await captured();
+      expect(sent.payload).toMatchObject({ message: 'Offer for the office lease', follows: followedAs(RECEIVED) });
+      expect(captureLine()).toHaveTextContent('Captured “Offer for the office lease” → Inbox');
+    });
+
+    it('captures nothing for an empty note with no email', async () => {
+      const user = await thePage();
+      await user.click(chip('Capture'));
+      await settled();
+      expect(everythingAsked()).toEqual([]);
+    });
+
+    it('keeps the capture on the device while offline, as an entry an older build leaves alone', async () => {
+      const user = await thePage({ online: false });
+      await user.type(box(), 'Plain note');
+      await user.click(chip('Capture'));
+      await user.type(box(), 'Ask Bart');
+      await pick(user, 'Quote for the kitchen renovation');
+      await user.click(chip('Capture'));
+
+      await waitFor(() => expect(user.outbox.getShown()).toHaveLength(2));
+      const [plain, withEmail] = user.outbox.getShown();
+      // A version an older build does not read, which it leaves in the outbox rather than sending the note without the email.
+      expect(plain!.v).toBe(1);
+      expect(withEmail!.v).toBe(4);
+      expect(withEmail!.follows).toMatchObject({ ...followedAs(WROTE), subject: 'Quote for the kitchen renovation' });
+      expect(everythingAsked()).toEqual([]);
+    });
+
+    it('says why where the server refuses the capture, and Put back returns the note and the email', async () => {
+      vi.mocked(sendCommand).mockRejectedValue(new CommandRefused(404, 'no connection src-gmail of this workspace'));
+      const user = await thePage();
+      await pick(user, 'Offer for the office lease');
+      await user.click(chip('Capture'));
+
+      expect(await screen.findByText('1 not sent')).toBeVisible();
+      expect(screen.getByText('no connection src-gmail of this workspace')).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Put back' }));
+
+      // An empty note comes back empty: its title was the subject, which the email brings with it.
+      expect(box()).toHaveValue('');
+      expect(picked('Offer for the office lease · Sofie Maes')).toBeVisible();
+    });
+
+    it('Undo dismisses the Item and puts the note and the email back', async () => {
+      const user = await thePage();
+      await user.type(box(), 'Ask Bart');
+      await pick(user, 'Quote for the kitchen renovation');
+      await user.click(chip('Capture'));
+      const sent = await captured();
+      await settled();
+
+      await user.click(undoButton());
 
       await waitFor(() =>
-        expect(vi.mocked(followSentEmail)).toHaveBeenCalledWith('ws-work', {
-          sourceAccountId: 'src-gmail',
-          conversationId: 'thread-1',
-          subject: 'Quote for the kitchen renovation',
-          to: 'Marc Lambrecht',
-          sentAt: '2026-10-08T09:15:00.000Z',
-          link: SENT.link,
-          excerpt: 'Attached is the quote.',
-          decided: true,
-          panelIds: ['p-falcon'],
-        }),
+        expect(vi.mocked(sendCommand)).toHaveBeenCalledWith(
+          'set_dismissed',
+          expect.objectContaining({ itemId: (sent.payload as { itemId: string }).itemId, dismissed: true }),
+        ),
       );
-      expect(await screen.findByRole('status')).toHaveTextContent('Following “Quote for the kitchen renovation” → Falcon');
-      await user.click(screen.getByRole('button', { name: 'Open it' }));
-      expect(held.open).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
+      await waitFor(() => expect(box()).toHaveValue('Ask Bart'));
+      expect(picked('Quote for the kitchen renovation · Marc Lambrecht')).toBeVisible();
     });
 
-    it('says the Item was already followed, not made, where an open one follows the conversation', async () => {
-      vi.mocked(followSentEmail).mockResolvedValue({ itemId: '22222222-2222-4222-8222-222222222222', made: false });
+    it('drops the pick where another Workspace is chosen, a mailbox being one Workspace’s', async () => {
       const user = await thePage();
+      await pick(user, 'Quote for the kitchen renovation');
 
-      await user.click(await screen.findByRole('button', { name: 'Follow a sent email…' }));
-      await user.click(await screen.findByRole('button', { name: /Quote for the kitchen renovation/ }));
+      await user.click(chip('Work'));
 
-      expect(await screen.findByRole('status')).toHaveTextContent('Already following “Quote for the kitchen renovation”');
-      expect(screen.getByRole('status')).not.toHaveTextContent('→');
-    });
-
-    it('closes the form once followed only where no note was typed, so a half-written one is not lost', async () => {
-      vi.mocked(followSentEmail).mockResolvedValue({ itemId: '11111111-1111-4111-8111-111111111111', made: true });
-      const typed = vi.fn();
-      const user = await thePage({ onKept: typed });
-      await user.type(box(), 'Ask Ada');
-      await user.click(await screen.findByRole('button', { name: 'Follow a sent email…' }));
-      await user.click(await screen.findByRole('button', { name: /Quote for the kitchen renovation/ }));
-      await screen.findByRole('status');
-      expect(typed).not.toHaveBeenCalled();
-      expect(box()).toHaveValue('Ask Ada');
-    });
-
-    it('closes the form once followed where nothing was typed', async () => {
-      vi.mocked(followSentEmail).mockResolvedValue({ itemId: '11111111-1111-4111-8111-111111111111', made: true });
-      const bare = vi.fn();
-      const user = await thePage({ onKept: bare });
-      await user.click(await screen.findByRole('button', { name: 'Follow a sent email…' }));
-      await user.click(await screen.findByRole('button', { name: /Quote for the kitchen renovation/ }));
-      await waitFor(() => expect(bare).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText(/^Follows:/)).toBeNull();
     });
   });
 
+  /**
+   * Capture's *Write…* ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075): the note is made an Item at
+   * once, then the draft is started on it by today's draft path (apps/web/tests/unit/emailDraft.test.ts). That the sent subject titles
+   * an Item made on an empty note is apps/api/tests/integration/http/capture-follows-an-email.test.ts.
+   */
+  describe('Write… captures the note and starts the email on the Item it made', () => {
+    const MAILBOXES = [
+      { sourceAccountId: 'src-gmail', connectorId: 'gmail', name: 'anna@example.com' },
+      { sourceAccountId: 'src-outlook', connectorId: 'outlook', name: 'anna@work.example' },
+    ];
+    const tab = { close: vi.fn() };
+
+    beforeEach(() => {
+      vi.mocked(sentEmailsAvailable).mockReset();
+      vi.mocked(sentEmailsAvailable).mockResolvedValue(true);
+      vi.mocked(emailFromItem).mockReset();
+      vi.mocked(emailFromItem).mockResolvedValue(undefined);
+      vi.mocked(aTab).mockReset();
+      vi.mocked(aTab).mockReturnValue(tab as unknown as Window);
+      tab.close.mockReset();
+    });
+    afterEach(() => stand({ connecting: true, found: false, chosen: false }));
+
+    const writeFrom = async (mailboxes: unknown[] = MAILBOXES) => {
+      const user = await thePage();
+      held.snapshots['ws-home'] = { ...HOME_SNAPSHOT, mailboxes };
+      return user;
+    };
+
+    it('captures the typed note, then starts the email on that Item from the mailbox last written from', async () => {
+      const user = await writeFrom();
+      localStorage.setItem('cockpit.lastMailbox', JSON.stringify({ 'ws-home': 'src-outlook' }));
+      await user.type(box(), 'Ask Bart to start mowing in March');
+      await user.click(chip('Low priority'));
+
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
+
+      await waitFor(() => expect(vi.mocked(emailFromItem)).toHaveBeenCalledTimes(1));
+      const [, ask] = vi.mocked(emailFromItem).mock.calls[0]!;
+      const made = (await captured()).payload as { itemId: string };
+      expect(made).toMatchObject({ message: 'Ask Bart to start mowing in March', priority: 'low' });
+      expect(made).not.toHaveProperty('follows');
+      expect(made).not.toHaveProperty('title');
+      expect(ask).toMatchObject({
+        workspaceId: 'ws-home',
+        itemId: made.itemId,
+        label: 'Ask Bart to start mowing in March',
+        madeForIt: false,
+        tab,
+      });
+      expect(ask.mailbox.sourceAccountId).toBe('src-outlook');
+      expect(box()).toHaveValue('');
+      expect(captureLine()).toHaveTextContent('Captured “Ask Bart to start mowing in March” → Inbox');
+    });
+
+    it('titles an empty note New email, kept until the sent subject replaces it', async () => {
+      const user = await writeFrom();
+
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
+
+      await waitFor(() => expect(vi.mocked(emailFromItem)).toHaveBeenCalledTimes(1));
+      expect((await captured()).payload).toMatchObject({ message: 'New email', title: 'New email', titleKept: true });
+      expect(vi.mocked(emailFromItem).mock.calls[0]![1]).toMatchObject({ label: 'New email', madeForIt: true });
+    });
+
+    it('makes no second Item for a second press while the first email is still being made', async () => {
+      const user = await writeFrom();
+      vi.mocked(emailFromItem).mockReturnValue(new Promise(() => {}));
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
+      await waitFor(() => expect(vi.mocked(emailFromItem)).toHaveBeenCalledTimes(1));
+
+      await user.click(screen.getByRole('button', { name: 'Write…' }));
+      await settled();
+
+      expect(capturedCalls()).toHaveLength(1);
+      expect(vi.mocked(emailFromItem)).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens its tab at the press, before anything is asked of the server', async () => {
+      const user = await writeFrom();
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
+      expect(vi.mocked(aTab)).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(vi.mocked(emailFromItem)).toHaveBeenCalled());
+    });
+
+    it('is not offered beside a picked email, which the draft would replace', async () => {
+      vi.mocked(fetchEmails).mockResolvedValue({
+        emails: [{ sourceAccountId: 'src-gmail', connectorId: 'gmail', mailbox: 'a', conversationId: 't', subject: 'Lawn', to: 'Marc', sentAt: '2026-10-08T09:15:00.000Z', link: 'https://mail.example/t', excerpt: '', byYou: true }],
+        failing: [],
+        mailboxes: [],
+      });
+      const user = await writeFrom();
+      await user.click(await screen.findByRole('button', { name: 'Follow an email…' }));
+      await user.click(await screen.findByRole('button', { name: /Lawn/ }));
+
+      expect(screen.getByRole('button', { name: 'Write…' })).toBeDisabled();
+    });
+
+    it('closes the tab and captures nothing where the Workspace has no mailbox to write from', async () => {
+      const user = await writeFrom([]);
+      await user.type(box(), 'Ask Bart');
+
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
+
+      expect(await screen.findByText('No mailbox is connected to write from.')).toBeVisible();
+      expect(tab.close).toHaveBeenCalled();
+      expect(everythingAsked()).not.toContain('capture_item');
+      expect(box()).toHaveValue('Ask Bart');
+    });
+
+    it('closes the tab and puts the note back where the capture is refused', async () => {
+      const user = await writeFrom();
+      held.refuses = new CommandRefused(404, 'workspace ws-home not found');
+      await user.type(box(), 'Ask Bart');
+
+      await user.click(await screen.findByRole('button', { name: 'Write…' }));
+
+      expect(await screen.findByText('workspace ws-home not found')).toBeVisible();
+      expect(tab.close).toHaveBeenCalled();
+      expect(box()).toHaveValue('Ask Bart');
+      expect(vi.mocked(emailFromItem)).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * Dictation records and Whisper transcribes ("Dictate in Write with Whisper",
+   * issue 1041). The recorder and the transcription are the two things replaced:
+   * what is proved here is the view's own states, where the words land, and what
+   * Capture does while they are on their way. That the Worker really turns a
+   * recording into words is tests/integration/http/dictation.test.ts and the
+   * contract tier; that a browser really records is the walk in
+   * tests/e2e/capture.test.ts.
+   */
   describe('dictation is offered only where the browser can record and the page has a transcriber', () => {
     afterEach(() => vi.useRealTimers());
 
