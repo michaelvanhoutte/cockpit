@@ -67,7 +67,7 @@ describe('Follow an email…', () => {
     send.mockReset();
     send.mockResolvedValue({ ok: true, applied: true });
     vi.mocked(fetchEmails).mockReset();
-    vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE, RECEIVED], failing: [] });
+    vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE, RECEIVED], failing: [], mailboxes: [] });
   });
   afterEach(() => act(() => stopAskingToFollowAnEmail()));
 

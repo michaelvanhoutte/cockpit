@@ -976,7 +976,8 @@ const sentEmailsRoute = createRoute({
 const emailsRoute = createRoute({
   method: 'get',
   path: '/v1/workspaces/{workspaceId}/emails',
-  request: { params: z.object({ workspaceId: z.string() }) },
+  // `mailbox` narrows the read to that one connection (issue 2074); without it every mailbox is asked.
+  request: { params: z.object({ workspaceId: z.string() }), query: z.object({ mailbox: z.string().min(1).max(200).optional() }) },
   responses: {
     200: {
       description: 'The newest conversations of the Workspace mail connections, received or sent, newest first, and the connections that could not be read',
@@ -1764,7 +1765,7 @@ const routes = app
   .openapi(emailsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
-    return c.json(await listEmails(c.env, account, workspaceId), 200);
+    return c.json(await listEmails(c.env, account, workspaceId, c.req.valid('query').mailbox), 200);
   })
   .openapi(sentEmailsAvailableRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');

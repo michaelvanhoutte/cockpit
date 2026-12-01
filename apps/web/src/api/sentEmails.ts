@@ -46,9 +46,12 @@ export async function followSentEmail(workspaceId: string, ask: FollowSentAsked)
 /**
  * The newest conversations of the Workspace's mailboxes, received or sent, and the mailboxes that could not be read: what
  * *Follow an email…* on an Item lists ("Mail follow-up: an existing Item can't follow an email", issue 2073).
+ *
+ * With `mailbox` (a connection's id) only that mailbox is asked, and its newest ten listed ("Mail follow-up: Follow an email…
+ * mixes every mailbox into one list of ten", issue 2074).
  */
-export async function fetchEmails(workspaceId: string): Promise<Emails> {
-  const res = await api.v1.workspaces[':workspaceId'].emails.$get({ param: { workspaceId } });
+export async function fetchEmails(workspaceId: string, mailbox?: string): Promise<Emails> {
+  const res = await api.v1.workspaces[':workspaceId'].emails.$get({ param: { workspaceId }, query: mailbox ? { mailbox } : {} });
   if (!res.ok) throw refusal('reading your emails', res.status);
   return emailsSchema.parse(await res.json());
 }

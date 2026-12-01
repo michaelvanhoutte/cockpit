@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isFollowedThroughItsSource, itemLabel } from '@cockpit/shared';
-import type { EmailEntry } from '@cockpit/shared/sent-emails';
+import type { EmailEntry, Emails } from '@cockpit/shared/sent-emails';
 import { fetchEmails } from '../api/sentEmails';
 import { useSnapshot } from '../api/useSnapshot';
 import { agoLabel } from '../conversationLine';
@@ -18,6 +19,9 @@ import { agoLabel } from '../conversationLine';
  * source's own mark keeps following (a starred Gmail thread): the next check would
  * follow it there again, so it says so and is not offered.
  *
+ * **A mailbox choice** sits at the top where the Workspace has more than one mailbox ("Mail follow-up: Follow an email… mixes every
+ * mailbox into one list of ten", issue 2074): *All*, each time it opens, or one mailbox, which is then the only one asked.
+ *
  * **A chunk of its own**, fetched when the window is first opened.
  */
 export function FollowEmail({
@@ -32,14 +36,21 @@ export function FollowEmail({
   onBack: () => void;
   onPick: (email: EmailEntry, movedFrom: string | null) => void;
 }) {
-  // Read afresh every time it opens: an email is news the moment it arrives.
+  // All each time it opens: the choice is this window's own state, never kept.
+  const [mailbox, setMailbox] = useState<string | null>(null);
+  // Read afresh every time it opens or the choice changes: an email is news the moment it arrives.
   const emails = useQuery({
-    queryKey: ['emails', workspaceId],
-    queryFn: () => fetchEmails(workspaceId),
+    queryKey: ['emails', workspaceId, mailbox],
+    queryFn: () => fetchEmails(workspaceId, mailbox ?? undefined),
     staleTime: 0,
     gcTime: 0,
     retry: false,
   });
+  // The choice stays drawn while a narrowed read is waited on, so it is kept from the answer that last named the mailboxes.
+  const [mailboxes, setMailboxes] = useState<Emails['mailboxes']>([]);
+  useEffect(() => {
+    if (emails.data) setMailboxes(emails.data.mailboxes);
+  }, [emails.data]);
   const snapshot = useSnapshot(workspaceId, { enabled: false }).data;
 
   /** The open Item, other than this one, that follows the email, and whether the source's own mark keeps it following. */
@@ -65,6 +76,21 @@ export function FollowEmail({
           Cancel
         </button>
         <h2 className="text-sm font-semibold text-ink">Follow an email</h2>
+        {(mailboxes.length > 1 || mailbox !== null) && (
+          <select
+            aria-label="Mailbox"
+            value={mailbox ?? ''}
+            onChange={(event) => setMailbox(event.target.value === '' ? null : event.target.value)}
+            className="ml-auto min-h-9 max-w-full truncate rounded-md border border-shade/10 bg-surface px-2 py-1 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40 sm:min-h-0"
+          >
+            <option value="">All</option>
+            {mailboxes.map((one) => (
+              <option key={one.sourceAccountId} value={one.sourceAccountId}>
+                {one.mailbox}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {emails.isPending && (
@@ -83,7 +109,7 @@ export function FollowEmail({
         </p>
       ))}
       {emails.data && emails.data.emails.length === 0 && emails.data.failing.length === 0 && (
-        <p className="text-sm text-ink-soft">No emails in the connected mailboxes yet.</p>
+        <p className="text-sm text-ink-soft">{mailbox === null ? 'No emails in the connected mailboxes yet.' : 'No emails in this mailbox yet.'}</p>
       )}
 
       {emails.data && emails.data.emails.length > 0 && (

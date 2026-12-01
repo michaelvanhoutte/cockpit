@@ -87,9 +87,15 @@ export async function listSentEmails(env: Env, account: Account, workspaceId: st
  * conversations of the Workspace's mailboxes, received or sent, newest first, each saying whether you wrote its newest message. As
  * the sent list is asked, one wait on each mailbox at once; a connector that lists sent mail only (Outlook) gives its sent
  * mail, each as yours. A mailbox that cannot be read is named with why, and the others are listed all the same.
+ *
+ * **One mailbox** where `mailbox` names a connection ("Mail follow-up: Follow an email… mixes every mailbox into one list of
+ * ten", issue 2074): only that connection is asked, so a busy mailbox cannot crowd it out and a failing one is not named. A
+ * connection that is not a mailbox of this Workspace is refused. The answer names every mailbox of the Workspace, asked or not.
  */
-export async function listEmails(env: Env, account: Account, workspaceId: string): Promise<Emails> {
-  const connections = await connectionsListingSent(env, account, workspaceId);
+export async function listEmails(env: Env, account: Account, workspaceId: string, mailbox?: string): Promise<Emails> {
+  const all = await connectionsListingSent(env, account, workspaceId);
+  const connections = mailbox === undefined ? all : all.filter((one) => one.id === mailbox);
+  if (mailbox !== undefined && connections.length === 0) throw new NotFoundInAccountError(`no mailbox ${mailbox} of this workspace lists mail`);
   const read = await Promise.allSettled(
     connections.map(async (one) => {
       const connector = getConnector(env, one.connectorId)!;
@@ -124,7 +130,11 @@ export async function listEmails(env: Env, account: Account, workspaceId: string
     }
   });
   emails.sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
-  return { emails: emails.slice(0, SENT_EMAILS_SHOWN), failing };
+  return {
+    emails: emails.slice(0, SENT_EMAILS_SHOWN),
+    failing,
+    mailboxes: all.map((one) => ({ sourceAccountId: one.id, mailbox: one.displayName })),
+  };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
@@ -68,14 +68,14 @@ describe('Triage', () => {
 describe('Follow an email…', () => {
   beforeEach(() => {
     vi.mocked(fetchEmails).mockReset();
-    vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE, RECEIVED], failing: [] });
+    vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE, RECEIVED], failing: [], mailboxes: [] });
   });
 
   it('lists the conversations as the server ordered them, saying who wrote, whom, how long ago and from which mailbox', async () => {
     theList();
 
     await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(vi.mocked(fetchEmails)).toHaveBeenCalledWith('ws-work');
+    expect(vi.mocked(fetchEmails)).toHaveBeenCalledWith('ws-work', undefined);
     expect(rows()[0]).toHaveTextContent('Lawn mowing schedule');
     expect(rows()[0]).toHaveTextContent('You wrote to Marc Lambrecht');
     expect(rows()[0]).toHaveTextContent('anna@example.com');
@@ -84,7 +84,7 @@ describe('Follow an email…', () => {
   });
 
   it('says a received email from nobody named as written by someone, and a sent one as to nobody named', async () => {
-    vi.mocked(fetchEmails).mockResolvedValue({ emails: [NAMELESS, NOBODY], failing: [] });
+    vi.mocked(fetchEmails).mockResolvedValue({ emails: [NAMELESS, NOBODY], failing: [], mailboxes: [] });
 
     theList();
 
@@ -97,6 +97,7 @@ describe('Follow an email…', () => {
     vi.mocked(fetchEmails).mockResolvedValue({
       emails: [WROTE],
       failing: [{ mailbox: 'anna@work.example', why: 'Gmail did not answer. Try again in a moment.' }],
+      mailboxes: [],
     });
 
     theList();
@@ -106,7 +107,7 @@ describe('Follow an email…', () => {
   });
 
   it('says so when there are no emails', async () => {
-    vi.mocked(fetchEmails).mockResolvedValue({ emails: [], failing: [] });
+    vi.mocked(fetchEmails).mockResolvedValue({ emails: [], failing: [], mailboxes: [] });
 
     theList();
 
@@ -178,6 +179,67 @@ describe('Follow an email…', () => {
     await user.click(rows()[1]!);
 
     expect(onPick).toHaveBeenCalledWith(RECEIVED, null);
+  });
+
+  describe('the mailbox choice', () => {
+    const ONE = { sourceAccountId: 'src-gmail', mailbox: 'anna@example.com' };
+    const TWO = { sourceAccountId: 'src-outlook', mailbox: 'anna@work.example' };
+    const choice = () => screen.queryByRole('combobox', { name: 'Mailbox' });
+
+    it('is not there with one mailbox', async () => {
+      vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE], failing: [], mailboxes: [ONE] });
+
+      theList();
+
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      expect(choice()).toBeNull();
+    });
+
+    it('is there with two mailboxes, on All, and asks every mailbox', async () => {
+      vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE], failing: [], mailboxes: [ONE, TWO] });
+
+      theList();
+
+      expect(await screen.findByRole('combobox', { name: 'Mailbox' })).toHaveValue('');
+      expect(within(choice()!).getAllByRole('option').map((one) => one.textContent)).toEqual(['All', 'anna@example.com', 'anna@work.example']);
+      expect(vi.mocked(fetchEmails)).toHaveBeenCalledWith('ws-work', undefined);
+    });
+
+    it('narrows the read to the mailbox chosen, and stays drawn while that is read', async () => {
+      vi.mocked(fetchEmails).mockImplementation((_, mailbox) =>
+        mailbox ? new Promise(() => {}) : Promise.resolve({ emails: [WROTE, RECEIVED], failing: [], mailboxes: [ONE, TWO] }),
+      );
+      const { user } = theList();
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Mailbox' }), 'anna@work.example');
+
+      expect(vi.mocked(fetchEmails)).toHaveBeenLastCalledWith('ws-work', 'src-outlook');
+      expect(await screen.findByText('Reading your emails…')).toBeVisible();
+      expect(choice()).toHaveValue('src-outlook');
+    });
+
+    it('says the chosen mailbox is empty, not every mailbox, and keeps the choice drawn', async () => {
+      vi.mocked(fetchEmails).mockImplementation((_, mailbox) =>
+        Promise.resolve({ emails: mailbox ? [] : [WROTE], failing: [], mailboxes: mailbox ? [TWO] : [ONE, TWO] }),
+      );
+      const { user } = theList();
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Mailbox' }), 'anna@work.example');
+
+      expect(await screen.findByText('No emails in this mailbox yet.')).toBeVisible();
+      expect(choice()).toHaveValue('src-outlook');
+    });
+
+    it('is on All again where the window is opened again', async () => {
+      vi.mocked(fetchEmails).mockResolvedValue({ emails: [WROTE], failing: [], mailboxes: [ONE, TWO] });
+      const first = theList();
+      await first.user.selectOptions(await screen.findByRole('combobox', { name: 'Mailbox' }), 'anna@work.example');
+      await waitFor(() => expect(vi.mocked(fetchEmails)).toHaveBeenLastCalledWith('ws-work', 'src-outlook'));
+      cleanup();
+
+      theList();
+
+      expect(await screen.findByRole('combobox', { name: 'Mailbox' })).toHaveValue('');
+      expect(vi.mocked(fetchEmails)).toHaveBeenLastCalledWith('ws-work', undefined);
+    });
   });
 
   it('cancels', async () => {
