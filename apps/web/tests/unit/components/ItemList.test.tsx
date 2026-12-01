@@ -2407,7 +2407,7 @@ describe('Selection', () => {
       expect(screen.getAllByRole('button', { name: 'Mark done' })).toHaveLength(3);
     });
 
-    it('steps every row’s menu and ✓ aside from two picked rows', async () => {
+    it('keeps no ✓ to press on any row, and every row’s menu unavailable, while two rows are picked', async () => {
       const user = await showList({ items: THREE, panelId: 'p-falcon', openDashboardId: TODAY.id });
 
       await click(user, BART);

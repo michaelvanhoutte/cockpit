@@ -54,3 +54,18 @@ export type FollowSentAsked = z.infer<typeof followSentAskedSchema>;
 /** The Item that follows the conversation: made now, or the open one that already did. */
 export const followSentAnswerSchema = z.object({ itemId: z.uuid(), made: z.boolean() });
 export type FollowSentAnswer = z.infer<typeof followSentAnswerSchema>;
+
+/**
+ * One conversation as *Follow an email…* lists it on an Item ("Mail follow-up: an existing Item can't follow an email", issue
+ * 2073): its newest message, received or sent. `to` is the other person: whom you wrote to where `byYou`, whom it came from
+ * where not. A request of its own beside the sent list above, which an app from before it still asks for.
+ */
+export const emailEntrySchema = sentEmailSchema.extend({ byYou: z.boolean() });
+export type EmailEntry = z.infer<typeof emailEntrySchema>;
+
+/** The list: the newest conversations of the Workspace's mailboxes, and the mailboxes that could not be read, each with why. */
+export const emailsSchema = z.object({
+  emails: z.array(emailEntrySchema).max(SENT_EMAILS_SHOWN),
+  failing: z.array(z.object({ mailbox: z.string(), why: z.string() })),
+});
+export type Emails = z.infer<typeof emailsSchema>;

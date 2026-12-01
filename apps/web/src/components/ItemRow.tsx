@@ -41,6 +41,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
 import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
+import { FOLLOW_AN_EMAIL, askToFollowAnEmail } from '../followEmailAsk';
 import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftReplacing, useDraftStarting, writeEntryFor } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { replyDaysHeld } from '../replyDays';
@@ -517,6 +518,13 @@ export function ItemRow({
       offerToUndo({ what: `“${itemLabel(item)}” still follows its email. ${whyNotDone(failure)}` }),
     );
   };
+  /**
+   * *Follow an email…* ("Mail follow-up: an existing Item can't follow an email", issue 2073): offered where the Item follows nothing and a
+   * mailbox of the Workspace lists mail (the ones that can make a draft do). A window lists the newest conversations; a pick is
+   * drawn at once.
+   */
+  const canFollowAnEmail = conversation === undefined && emailEntry !== null && !draftingAt && !item.completedAt;
+  const askToFollow = () => askToFollowAnEmail({ workspaceId, itemId: item.id, label: itemLabel(item) });
   const askToWait = () => {
     // The question takes the focus itself, as the pickers do.
     opening.current = true;
@@ -1200,6 +1208,11 @@ export function ItemRow({
                           </M.Portal>
                         </M.Sub>
                       ),
+                    )}
+                    {canFollowAnEmail && (
+                      <M.Item className={menuItemClass} onSelect={askToFollow}>
+                        {FOLLOW_AN_EMAIL}
+                      </M.Item>
                     )}
                     {canStopFollowing && (
                       <M.Item className={menuItemClass} onSelect={stopFollowing}>
@@ -1923,12 +1936,19 @@ export function ItemRow({
             the long press, and never while a selection is held, like every other
             single-row action. Invisible rather than absent at rest, so the row
             keeps its width and its title does not re-truncate under the pointer.
+            While a selection is held it is a blank spot of the same width, not
+            the button: dropping it would widen the title and slide the age
+            sideways under the person choosing between rows, and the hover rule
+            that shows the button must not reach it.
             Drawn 24px wide, not the menu's 36px, to give the title the room;
             that still meets the 24px minimum target size.
 
             Not drawn on an Inbox row: the Inbox is for deciding where an Item
             belongs, and a ✓ under the pointer made finishing it the easiest
             thing to do there (issue 880). Its menu keeps Status ▸ Done. */}
+        {!inInbox && !finished && selecting?.revealed && (
+          <span aria-hidden="true" className="size-9 w-6! shrink-0 pointer-coarse:hidden" />
+        )}
         {!inInbox && !selecting?.revealed && !finished && (
           // The right-click still reaches the row, which moves a single pick
           // here as it does for a right-click anywhere on the row, but the row's

@@ -126,6 +126,88 @@ describe('Triage', () => {
     });
   });
 
+  describe('Follow an email… lists the newest conversations, received or sent', () => {
+    const listEmails = (world: GmailWorld, limit = 10) => world.connector().listRecentEmails!(onDemand(signedInHost({ choice: 'star' })), limit);
+
+    it('lists sent mail as the one who wrote it, to whom', async () => {
+      const world = new GmailWorld();
+      world.sends('t-1', 'Quote for the kitchen', 'Marc Lambrecht <marc@example.com>', '2026-10-08T09:15:00Z', 'Attached is the quote.');
+
+      expect(await listEmails(world)).toEqual([
+        expect.objectContaining({ conversationId: 't-1', subject: 'Quote for the kitchen', to: 'Marc Lambrecht', byYou: true, excerpt: 'Attached is the quote.' }),
+      ]);
+    });
+
+    it('lists a received email as written by its sender, from the From header', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Dinner?', 'Shall we?', []);
+
+      const [listed] = await listEmails(world);
+
+      expect(listed).toEqual(expect.objectContaining({ conversationId: 't-1', subject: 'Dinner?', byYou: false, to: 'Pieter Claes' }));
+    });
+
+    it('lists a conversation you wrote in and they then replied to as theirs, and the reverse as yours', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Dinner?', 'Shall we?', []);
+      world.replies('t-1', [], { sent: true, sentAt: '2026-10-02T08:00:00Z', text: 'Yes, Friday.' });
+      world.replies('t-1', [], { sentAt: '2026-10-02T09:00:00Z', text: 'Great.' });
+      world.arrives('t-2', 'Lunch?', 'Tomorrow?', []);
+      world.replies('t-2', [], { sent: true, sentAt: '2026-10-05T08:00:00Z', text: 'Sure.' });
+
+      const listed = await listEmails(world);
+
+      expect(listed.map((one) => [one.conversationId, one.byYou])).toEqual([
+        ['t-2', true],
+        ['t-1', false],
+      ]);
+    });
+
+    it('asks for thirty of all mail but drafts in one call, keeps ten conversations newest first, reads each once, and changes nothing', async () => {
+      const world = new GmailWorld();
+      for (let n = 1; n <= 12; n += 1) {
+        if (n % 2) world.sends(`t-${n}`, `Mail ${n}`, 'x@example.com', `2026-10-${String(n).padStart(2, '0')}T09:00:00Z`);
+        else world.arrives(`t-${n}`, `Mail ${n}`, 'Hello.', []);
+      }
+      world.forget();
+
+      const listed = await listEmails(world);
+
+      expect(listed).toHaveLength(10);
+      expect(listed.map((one) => Date.parse(one.sentAt))).toEqual([...listed.map((one) => Date.parse(one.sentAt))].sort((a, b) => b - a));
+      expect(world.requests.filter((one) => one.startsWith('GET /gmail/v1/users/me/messages?'))).toEqual([
+        'GET /gmail/v1/users/me/messages?q=-in%3Adrafts&maxResults=30',
+      ]);
+      expect(world.requests.every((one) => one.startsWith('GET '))).toBe(true);
+    });
+
+    it('leaves out a draft and an email in the bin', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-kept', 'Kept', 'Hello.', []);
+      world.arrives('t-binned', 'Binned', 'Hello.', []);
+      world.binEmail('t-binned');
+      world.drafts('t-kept');
+
+      expect((await listEmails(world)).map((one) => one.conversationId)).toEqual(['t-kept']);
+    });
+
+    it('lists an archived conversation by its newest message, the reply and not the email you sent before it', async () => {
+      const world = new GmailWorld();
+      world.sends('t-1', 'Quote', 'marc@example.com', '2026-10-08T09:00:00Z');
+      world.replies('t-1', [], { sentAt: '2026-10-09T09:00:00Z', from: 'Marc <marc@example.com>' });
+      world.archives('t-1');
+
+      expect((await listEmails(world)).map((one) => [one.conversationId, one.byYou])).toEqual([['t-1', false]]);
+    });
+
+    it('does not list the inbox on the sent list, which the previous release asks for', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-received', 'Received', 'Hello.', []);
+
+      expect(await world.connector().listRecentSent!(onDemand(signedInHost({ choice: 'star' })), 10)).toEqual([]);
+    });
+  });
+
   describe('when Gmail cannot be read', () => {
     it('says Gmail did not answer, without the request address', async () => {
       const world = new GmailWorld();

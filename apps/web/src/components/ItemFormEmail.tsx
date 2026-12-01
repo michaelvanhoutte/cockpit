@@ -1,13 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { conversationOf, isDraftStarting, isLinkedInConversation, isFollowedThroughItsSource, itemLabel, uuidv7, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
 import { useSendCommand, whyNotDone } from '../api/queries';
+import { FOLLOW_AN_EMAIL, askToFollowAnEmail } from '../followEmailAsk';
 import { emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting, writeEntryFor } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
 import { useUndo } from '../undo';
 import { EmailButton } from './EmailButton';
 
 /**
- * *Write…* or *Reply…*, and *Stop following*, on the Item's form, among the fields' own buttons
+ * *Write…* or *Reply…*, *Follow an email…* and *Stop following*, on the Item's form, among the fields' own buttons
  * ("Item form: Split… and Email… take a row each under the description, squeezing it — move them onto the fields line beside Wait for reply… and + Attach", issue
  * 1935): **Reply…** where the Item follows a conversation (beside **Write…**, which replaces it), **Write…** where it
  * follows none ("Email… makes a Gmail draft the Item then follows", issue
@@ -82,6 +83,12 @@ export default function ItemFormEmail({
             void emailFromItem(queryClient, { workspaceId, itemId, mailbox, label: itemLabel(item!), followed: held, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
           }}
         />
+      )}
+      {/* Beside Write…, where the Item follows nothing ("Mail follow-up: an existing Item can't follow an email", issue 2073). */}
+      {entry && held === undefined && (
+        <button type="button" className={className} disabled={disabled} onClick={() => askToFollowAnEmail({ workspaceId, itemId, label: itemLabel(item!) })}>
+          {FOLLOW_AN_EMAIL}
+        </button>
       )}
       {canStopFollowing && (
         <button type="button" className={className} disabled={disabled} onClick={stopFollowing}>

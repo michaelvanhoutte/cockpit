@@ -401,6 +401,11 @@ export class GmailWorld {
     this.#idOfLabel(name);
   }
 
+  /** A conversation archived: Gmail takes the Inbox label off every message of it. */
+  archives(threadId: string): void {
+    for (const message of this.#thread(threadId).messages) message.labelIds = message.labelIds.filter((one) => one !== 'INBOX');
+  }
+
   bin(threadId: string): void {
     for (const message of this.#thread(threadId).messages) {
       message.labelIds = message.labelIds.filter((one) => one !== 'INBOX');
@@ -508,6 +513,18 @@ export class GmailWorld {
           .map((one) => ({ id: one.id, threadId: thread.id })),
       );
       return json(messagesPage(sentBy.slice(0, Number(url.searchParams.get('maxResults')))));
+    }
+    if (query === '-in:drafts') {
+      // The newest messages of all mail but drafts, newest first, the bin and spam left out as Gmail leaves them.
+      const either = this.#threads
+        .flatMap((thread) =>
+          thread.messages
+            .filter((one) => !one.labelIds.includes('DRAFT') && !one.labelIds.includes('SPAM') && !one.labelIds.includes('TRASH'))
+            .map((one) => ({ id: one.id, threadId: thread.id, at: Number(one.internalDate) })),
+        )
+        .sort((a, b) => b.at - a.at)
+        .slice(0, Number(url.searchParams.get('maxResults')));
+      return json(messagesPage(either.map(({ id, threadId }) => ({ id, threadId }))));
     }
     const markId = url.searchParams.get('labelIds')!;
     const size = Math.min(Number(url.searchParams.get('maxResults')), this.emailPageSize);

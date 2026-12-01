@@ -11,6 +11,7 @@ import { ReplaceAsk } from '../../../src/components/ReplaceAsk';
 import { ItemRow } from '../../../src/components/ItemRow';
 import { HOLD_DRIFT_PX, HOLD_MS } from '../../../src/hold';
 import { SWIPE_THRESHOLD_PX } from '../../../src/swipe';
+import { askToFollowAnEmail } from '../../../src/followEmailAsk';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { DockedItemContext, type DockedItem } from '../../../src/itemForm';
 import { useCommand, useSendCommand } from '../../../src/api/queries';
@@ -42,6 +43,13 @@ vi.mock('../../../src/api/drafts', async (importOriginal) => ({
   makeADraft: vi.fn(),
 }));
 const mockMakeADraft = vi.mocked(makeADraft);
+
+// The window *Follow an email…* opens is drawn once, beside the app (components/FollowEmailWindow.test.tsx): the row's part is asking for it.
+vi.mock('../../../src/followEmailAsk', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/followEmailAsk')>()),
+  askToFollowAnEmail: vi.fn(),
+}));
+const mockAskToFollowAnEmail = vi.mocked(askToFollowAnEmail);
 
 const mockUseCommand = vi.mocked(useCommand);
 const mockUseSendCommand = vi.mocked(useSendCommand);
@@ -3066,7 +3074,7 @@ describe('Selection', () => {
       { situation: 'no selection', picked: false, revealed: false, shown: true },
       { situation: 'the one row picked being this one', picked: true, revealed: false, shown: true },
       { situation: 'the one row picked being another', picked: false, revealed: false, shown: true },
-    ])('steps the ✓ aside for $situation', ({ picked, revealed, shown }) => {
+    ])('offers the ✓ as a button only when it is not held out of reach, for $situation', ({ picked, revealed, shown }) => {
       aRow({ selecting: { picked, revealed, held: revealed, onPickAlone: vi.fn(), onPick: vi.fn(), onEndSelection: vi.fn() } });
 
       expect(screen.queryByRole('button', { name: 'Mark done' }) !== null).toBe(shown);
@@ -3714,7 +3722,7 @@ describe('Triage', () => {
     });
 
     it.each([
-      { situation: 'following nothing', conversation: undefined, offers: ['Write…'] },
+      { situation: 'following nothing', conversation: undefined, offers: ['Write…', 'Follow an email…'] },
       { situation: 'a followed Gmail conversation', conversation: FOLLOWED, offers: ['Write…', 'Reply…', 'Stop following'] },
       { situation: 'a followed LinkedIn conversation', conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc' }, offers: null },
       { situation: 'a followed Outlook conversation no mailbox reads', conversation: { ...FOLLOWED, source: 'outlook' }, offers: ['Stop following'] },
@@ -3742,6 +3750,27 @@ describe('Triage', () => {
       await openSubmenu(user, /^Email/, 'Reply…');
 
       expect(within(screen.getAllByRole('menu').at(-1)!).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Reply…']);
+    });
+
+    it('opens the list of emails for the Item from Follow an email…, asking nothing of the server yet', async () => {
+      const user = userEvent.setup();
+      const { send, mutate } = aRow({ extra: { mailboxes: [WORK] } });
+
+      await chooseEmail(user, 'Follow an email…');
+
+      expect(mockAskToFollowAnEmail).toHaveBeenCalledWith({ workspaceId: 'ws-work', itemId: 'item-1', label: 'Make appointment with Novy' });
+      expect(send).not.toHaveBeenCalled();
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('offers no Follow an email… on a finished Item', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ completedAt: '2026-08-12T10:00:00.000Z' }), extra: { mailboxes: [WORK] } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await openSubmenu(user, /^Email/, 'Write…');
+
+      expect(within(screen.getAllByRole('menu').at(-1)!).queryByRole('menuitem', { name: 'Follow an email…' })).toBeNull();
     });
 
     it('Stop following under Email ▸ sends stop_following for the Item, and no wait command', async () => {

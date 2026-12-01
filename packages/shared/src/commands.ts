@@ -999,6 +999,32 @@ export const followConversationSchema = commandEnvelopeSchema.extend({
 export type FollowConversationCommand = z.infer<typeof followConversationSchema>;
 
 /**
+ * follow_email - an email picked in *Follow an email…* on an Item ("Mail follow-up: an existing Item can't follow an email",
+ * issue 2073): the Item follows that conversation, **taking it from every other Item that follows it, open or finished**, and
+ * an open one's wait ends, its status and due date staying as *Stop waiting* leaves them. Where the conversation stands is
+ * what the list showed, applied as a turn as `follow_conversation` does: an email you wrote makes the Item Waiting for reply,
+ * one received makes the Item To do (not started, no stage) and ends its wait, the pick's own rule. A client's change, so the mailbox is named by `sourceAccountId` and must be one of the
+ * envelope's Workspace; the server resolves the connector and account from it. "One Item per conversation" is this
+ * command's rule, not a unique index. Refused where a taken Item is kept following it by the source's own mark, which the
+ * next check would follow again. Sent twice, the second changes nothing.
+ */
+export const followEmailSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  sourceAccountId: z.string().min(1).max(100),
+  conversationId: z.string().min(1).max(500),
+  /** Where the source shows the conversation: always an https address. */
+  link: z.string().max(2_000).regex(/^https:\/\//),
+  /** Whether you wrote the newest message, which is what makes it your turn. */
+  byYou: z.boolean(),
+  /** The other person: whom you wrote to, or whom it came from; null where it names nobody. */
+  person: z.string().max(TITLE_LENGTH).nullable(),
+  /** When the newest message was sent. */
+  at: z.iso.datetime(),
+  excerpt: z.string().max(CONVERSATION_EXCERPT_LENGTH),
+});
+export type FollowEmailCommand = z.infer<typeof followEmailSchema>;
+
+/**
  * start_draft - *Email…* or *Reply…* pressed on an Item (issue 1708), logged
  * under the click's own id before the source is asked for the draft: the Item
  * goes In progress, keeping the status it had so a draft never made or deleted
@@ -1596,6 +1622,7 @@ export const commandSchemas = {
   delete_recurring_item: deleteRecurringItemSchema,
   bring_back_occurrence: bringBackOccurrenceSchema,
   follow_conversation: followConversationSchema,
+  follow_email: followEmailSchema,
   record_conversation_turn: recordConversationTurnSchema,
   start_draft: startDraftSchema,
   drop_draft: dropDraftSchema,
