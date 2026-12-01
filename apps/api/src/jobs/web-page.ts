@@ -50,7 +50,16 @@ export type PageOfTheNote = { link: string; page: PageSummary } | { link: string
 const titleOfThe = (read: PageOfTheNote): string => ('page' in read ? read.page.title : read.media.title);
 
 /** What sits under the link's title: a page's summary, or a media link's own address with its line under it. */
-const textOfThe = (read: PageOfTheNote): string => ('page' in read ? summaryText(read.page) : `${read.link}\n\n${read.media.line}`);
+const textOfThe = (read: PageOfTheNote, words = ''): string =>
+  'page' in read ? summaryText(read.page) : linkIsIn(words, read.link) ? read.media.line : `${read.link}\n\n${read.media.line}`;
+
+/** Whether the words hold the link whole, not as the start of a longer link. */
+function linkIsIn(words: string, link: string): boolean {
+  for (let at = words.indexOf(link); at !== -1; at = words.indexOf(link, at + 1)) {
+    if (!/[\w/?&=#%.~+-]/.test(words[at + link.length] ?? ' ')) return true;
+  }
+  return false;
+}
 
 /** What the pages make of the Item, for `read_pasted_link`, with what they said. */
 export interface WebRead extends Pick<ReadPastedLinkCommand, 'capturedFrom' | 'capturedMessage'> {
@@ -170,9 +179,9 @@ function boldTitle(title: string): string {
 }
 
 /** The summaries of the pages read: one alone as it stands, several each under its page's title in bold. */
-export function summariesText(pages: readonly PageOfTheNote[]): string {
-  if (pages.length === 1) return textOfThe(pages[0]!);
-  return pages.map((one) => `${boldTitle(titleOfThe(one))}\n\n${textOfThe(one)}`).join('\n\n');
+export function summariesText(pages: readonly PageOfTheNote[], words = ''): string {
+  if (pages.length === 1) return textOfThe(pages[0]!, words);
+  return pages.map((one) => `${boldTitle(titleOfThe(one))}\n\n${textOfThe(one, words)}`).join('\n\n');
 }
 
 /**
@@ -188,9 +197,8 @@ export function textsOfThePage(
   cleaned: { title?: string; description: string; readings: ReadPastedLinkTexts['readings']; nextAction?: string },
 ): ReadPastedLinkTexts {
   const words = read.wordsBeside === '' ? '' : cleaned.description.trim();
-  const only = read.pages.length === 1 ? read.pages[0]! : null;
   // The clean-up often keeps the link in your words; a media link then adds only its line, so the link shows once.
-  const summaries = only && 'media' in only && words.includes(only.link) ? only.media.line : summariesText(read.pages);
+  const summaries = summariesText(read.pages, words);
   const ownTitle = read.linksAsked > 1 && read.words !== '' && (cleaned.title ?? '').trim() !== '';
   return {
     title: ownTitle ? (cleaned.title ?? '').trim() : titleOfThe(read.pages[0]!),

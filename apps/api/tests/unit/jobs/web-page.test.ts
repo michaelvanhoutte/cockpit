@@ -273,6 +273,16 @@ ${LINE}`);
       expect(texts.description.split(VIDEO)).toHaveLength(2);
     });
 
+    it('several links: a video whose link is in your words shows it once, a link that only starts a longer one does not count', () => {
+      const article = { link: A, page: pageTitled('The article') };
+
+      const held = textsOfThePage({ pages: [media, article], wordsBeside: 'Watch and read', words: 'Watch and read', linksAsked: 2 }, { description: `Watch ${VIDEO} and read ${A}`, readings: [] });
+      const longer = textsOfThePage({ pages: [media, article], wordsBeside: 'Watch', words: 'Watch', linksAsked: 2 }, { description: `Watch ${VIDEO}1234`, readings: [] });
+
+      expect(held.description.split(VIDEO)).toHaveLength(2);
+      expect(longer.description.split(VIDEO)).toHaveLength(3);
+    });
+
     it('a video and an article with words: the title is from your words, each link’s text under its own bold title', () => {
       const article = { link: A, page: pageTitled('The article') };
 

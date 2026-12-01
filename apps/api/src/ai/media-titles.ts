@@ -69,7 +69,7 @@ export function creatorLine(site: Pick<MediaSite, 'name' | 'kind'>, creator: str
  * The media a link names, asked of its site's oEmbed address.
  * **An answer that cannot name it is a read that says so** (a 4xx, a redirect,
  * a body that is not JSON, a title refused), and is not asked again. **A site
- * that does not answer throws** (a timeout, a lost connection, a 5xx), so the
+ * that does not answer throws** (a timeout, a lost connection, a 5xx, a 408 or a 429), so the
  * queue tries the job again.
  */
 export async function readMediaTitle(link: string, fetcher: typeof fetch): Promise<MediaRead> {
@@ -81,7 +81,7 @@ export async function readMediaTitle(link: string, fetcher: typeof fetch): Promi
     headers: { accept: 'application/json' },
     signal: AbortSignal.timeout(ANSWER_WITHIN_MS),
   });
-  if (response.status >= 500) throw new Error(`${site.name} oEmbed answered ${response.status}`);
+  if (response.status >= 500 || response.status === 429 || response.status === 408) throw new Error(`${site.name} oEmbed answered ${response.status}`);
   if (response.status < 200 || response.status >= 300) return { unreadable: `${site.name} oEmbed answered ${response.status}` };
   const text = await response.text();
   if (text.length > LONGEST_ANSWER) return { unreadable: `${site.name} oEmbed answer was too long` };

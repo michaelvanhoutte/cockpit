@@ -137,6 +137,12 @@ describe('Capture', () => {
       expect(read).toEqual({ media: { title: '#shorts 3.5 million views', line: 'On YouTube' } });
     });
 
+    it('a title that starts with a number and a dot is kept', async () => {
+      const read = await readMediaTitle(WATCH, answering({ title: '1. Introduction to Algorithms' }).fetcher);
+
+      expect(read).toEqual({ media: { title: '1. Introduction to Algorithms', line: 'On YouTube' } });
+    });
+
     it('a title at the page title’s length is kept', async () => {
       const read = await readMediaTitle(WATCH, answering({ title: 'a'.repeat(200) }).fetcher);
 
@@ -145,7 +151,7 @@ describe('Capture', () => {
   });
 
   describe('a site that does not answer is a failure to retry, not an unreadable link', () => {
-    it.each([500, 502, 503])('an answer of %i', async (status) => {
+    it.each([429, 408, 500, 502, 503])('an answer of %i', async (status) => {
       await expect(readMediaTitle(WATCH, answering('down', { status }).fetcher)).rejects.toThrow(String(status));
     });
 
