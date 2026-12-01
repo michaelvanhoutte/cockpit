@@ -620,7 +620,7 @@
     {
       "key": "Selection",
       "label": "Selection",
-      "browserWalks": 14,
+      "browserWalks": 15,
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/selection.ts",

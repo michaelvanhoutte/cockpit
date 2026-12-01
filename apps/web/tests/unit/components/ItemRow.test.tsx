@@ -3024,7 +3024,7 @@ describe('Selection', () => {
       { situation: 'no selection', picked: false, revealed: false, shown: true },
       { situation: 'the one row picked being this one', picked: true, revealed: false, shown: true },
       { situation: 'the one row picked being another', picked: false, revealed: false, shown: true },
-    ])('steps the ✓ aside for $situation', ({ picked, revealed, shown }) => {
+    ])('offers the ✓ as a button only when it is not held out of reach, for $situation', ({ picked, revealed, shown }) => {
       aRow({ selecting: { picked, revealed, held: revealed, onPickAlone: vi.fn(), onPick: vi.fn(), onEndSelection: vi.fn() } });
 
       expect(screen.queryByRole('button', { name: 'Mark done' }) !== null).toBe(shown);

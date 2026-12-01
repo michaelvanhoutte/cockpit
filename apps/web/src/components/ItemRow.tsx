@@ -1937,12 +1937,19 @@ export function ItemRow({
             the long press, and never while a selection is held, like every other
             single-row action. Invisible rather than absent at rest, so the row
             keeps its width and its title does not re-truncate under the pointer.
+            While a selection is held it is a blank spot of the same width, not
+            the button: dropping it would widen the title and slide the age
+            sideways under the person choosing between rows, and the hover rule
+            that shows the button must not reach it.
             Drawn 24px wide, not the menu's 36px, to give the title the room;
             that still meets the 24px minimum target size.
 
             Not drawn on an Inbox row: the Inbox is for deciding where an Item
             belongs, and a ✓ under the pointer made finishing it the easiest
             thing to do there (issue 880). Its menu keeps Status ▸ Done. */}
+        {!inInbox && !finished && selecting?.revealed && (
+          <span aria-hidden="true" className="size-9 w-6! shrink-0 pointer-coarse:hidden" />
+        )}
         {!inInbox && !selecting?.revealed && !finished && (
           // The right-click still reaches the row, which moves a single pick
           // here as it does for a right-click anywhere on the row, but the row's
