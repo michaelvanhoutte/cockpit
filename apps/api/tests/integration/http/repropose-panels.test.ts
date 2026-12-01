@@ -496,12 +496,13 @@ describe('Triage', () => {
       await moveOnto(settling, elsewhere);
 
       await untilRouted(waiting, compliance);
-      // Waiting for the whole refresh to settle, not only `waiting`'s own
-      // row: `unrelated` is asked about exactly once, from its own capture,
-      // regardless of the order the refresh's candidates are read in - a
-      // count of two would mean the refresh wrongly picked it up as well.
-      await aWhileLongerThanAJobWouldTake();
-      expect(asked.filter((note) => note === 'a note in the other workspace')).toHaveLength(1);
+      await untilRefreshed(waiting);
+      // The refresh's own record, not a count of model calls: the capture's
+      // own jobs ask about `unrelated` too, and how often they do is theirs to
+      // decide. A refresh reads the newest Item first (`nextIssuedAt`), and
+      // `unrelated` is newer than `waiting`, so had it been picked up its row
+      // would already be written once `waiting`'s has settled.
+      expect((await historyRows()).filter((row) => row.item_id === unrelated && row.looks_at === 'panel')).toEqual([]);
       expect(await routingOf(unrelated)).toBeNull();
     });
 
