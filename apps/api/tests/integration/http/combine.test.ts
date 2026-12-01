@@ -239,7 +239,7 @@ describe('Triage', () => {
   });
 
   describe('Combine under a new parent keeps the Items and adds a parent where the first one was', () => {
-    it('files the new parent on the Panel the first was on, as a row there and inside nothing, keeping its story up to date', async () => {
+    it('files the new parent on the Panel the first was on, as a row there and inside nothing, with only the description it was given', async () => {
       const [a, b, c, chapter] = [await aNote('Alpha'), await aNote('Bravo'), await aNote('Charlie'), await aNote('Chapter 2')];
       const people = await aPanel('People');
       await file(a, people);
@@ -254,7 +254,7 @@ describe('Triage', () => {
       expect(read.children).toEqual(expect.arrayContaining([expect.objectContaining({ parentId: parent, childId: b })]));
       expect(read.items.find((item) => item.id === parent)).toMatchObject({ title: 'Chapter 3', childrenCount: 3, childrenDone: 0 });
       expect(await rows('SELECT parent_id FROM item_children WHERE child_id = ? AND deleted_at IS NULL', parent)).toEqual([]);
-      expect(await rows('SELECT keeps_story FROM items WHERE id = ?', parent)).toEqual([{ keeps_story: 1 }]);
+      expect(await rows('SELECT description, keeps_story FROM items WHERE id = ?', parent)).toEqual([{ description: 'About three', keeps_story: 0 }]);
     });
 
     /**
@@ -278,7 +278,7 @@ describe('Triage', () => {
       expect(inbox.filter((id) => [parent, a, b].includes(id))).toEqual([parent]);
       const unfiled = await storeNamed(ACCOUNT_NAME).unfiledItemsInWorkspace(ACCOUNT_NAME, WORKSPACE_ID);
       expect(unfiled.status === 'ok' && unfiled.value.map((item) => item.id).filter((id) => [parent, a, b].includes(id))).toEqual([parent]);
-      expect(await rows('SELECT keeps_story FROM items WHERE id = ?', parent)).toEqual([{ keeps_story: 1 }]);
+      expect(await rows('SELECT description, keeps_story FROM items WHERE id = ?', parent)).toEqual([{ description: null, keeps_story: 0 }]);
     });
 
     it('puts the new parent inside the Item the first is inside, beside it, counted there', async () => {
@@ -301,7 +301,7 @@ describe('Triage', () => {
       expect(read.filings.filter((filing) => filing.itemId === parent)).toEqual([]);
       const inbox = itemsInTheInbox(read.items, filingsThatFile(read.filings, read.panels), read.children ?? []).map((item) => item.id);
       expect(inbox).not.toContain(parent);
-      expect(await rows('SELECT keeps_story FROM items WHERE id = ?', parent)).toEqual([{ keeps_story: 1 }]);
+      expect(await rows('SELECT description, keeps_story FROM items WHERE id = ?', parent)).toEqual([{ description: null, keeps_story: 0 }]);
     });
 
     it('takes the Item the first was put inside first, when it is inside several', async () => {

@@ -3,11 +3,11 @@ import type { Filing, Panel } from './panel.js';
 
 /**
  * Combine ("Brainstorming: related loose notes can't be brought together",
- * issue 1826): what the dialog works out before it sends one change. The texts
- * are stitched from the parts and what the person adds, which is what stands
- * until Claude's description of what was made replaces them, as it does while
- * they are still proposed ("Keep its story up to date", issue 1827), and
- * where Claude cannot write one.
+ * issue 1826): what the dialog works out before it sends one change. A Merge's
+ * texts are stitched from the parts and what the person adds, which is what
+ * stands until Claude's description of what was made replaces them while they
+ * are still proposed, and where Claude cannot write one. A new parent's
+ * description is only what the person adds.
  */
 
 /** Cut to `max` characters, never between the halves of one. */
@@ -51,12 +51,6 @@ export function titleFromAnyTab(sent: string, items: readonly Pick<Item, 'title'
   const ours = made === 'merge' ? mergedTitle(items) : newParentTitle(items);
   const olderTabs = sent.startsWith('Combined: ') && (sent.endsWith(` +${items.length - 1}`) || (sent.endsWith('…') && sent.length <= NAME_MAX_LENGTH));
   return olderTabs && sent !== ours ? ours : sent;
-}
-
-/** "“A”, “B” and “C”", for a sentence naming the parts. */
-function namedParts(items: readonly Pick<Item, 'title'>[]): string {
-  const titles = items.map((item) => `“${itemLabel(item)}”`);
-  return titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}` : (titles[0] ?? '');
 }
 
 /** Cut to what a description may hold. */
@@ -104,10 +98,10 @@ export function stitchedDescription(items: readonly Pick<Item, 'title' | 'descri
   return withinADescription(text === '' && first ? itemLabel(first) : text);
 }
 
-/** A new parent's description: which Items it brings together, and what the person added. */
-export function parentDescription(items: readonly Pick<Item, 'title'>[], note: string): string {
+/** A new parent's description: only what the person added, on one line, or none. The Items it holds keep their own words. */
+export function parentDescription(note: string): string | null {
   const added = addedWords(note);
-  return withinADescription(`This brings together ${namedParts(items)}.${added ? ` ${added}` : ''}`);
+  return added === '' ? null : withinADescription(added);
 }
 
 /**

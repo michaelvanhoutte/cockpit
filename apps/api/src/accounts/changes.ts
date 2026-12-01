@@ -8383,7 +8383,6 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
       change('due_date_chosen_at', since);
     }
     if (whole.stage !== undefined && filed) change('stage_id', filed.stages.get(whole.stage));
-    if (whole.story !== undefined) change('keeps_story', 1);
     if (whole.inside?.length) {
       change('children_count', whole.inside.length);
       change('children_done', whole.inside.filter((child) => child.finished !== undefined).length);

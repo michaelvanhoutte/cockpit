@@ -35,10 +35,11 @@ type Choice = 'merge' | 'new-parent' | 'existing-parent';
  * context*, wired to stored data. Three actions as cards, the Items being
  * combined named above them, and "Anything to add?" below. Pressing Combine
  * sends one change: `merge_items`, `combine_under_new_parent`, or
- * `put_inside` for an Item you pick. The texts sent are stitched
+ * `put_inside` for an Item you pick. A Merge's texts are stitched
  * (`stitchedDescription`), which is what stands where Claude cannot write: the
- * server asks Claude for the description of what a Merge or a new parent makes,
- * replacing the stitched one while it is still Claude's ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827).
+ * server asks Claude for the description of what a Merge makes, replacing the
+ * stitched one while it is still Claude's. A new parent takes the first Item's title and, as its
+ * description, only what you add ("Parent story: Claude rewrites a parent's description from its children…", issue 2084).
  */
 export default function CombineDialog({
   workspaceId,
@@ -151,7 +152,7 @@ export default function CombineDialog({
           ...envelope(),
           parentId,
           title,
-          description: parentDescription(chosen, note),
+          description: parentDescription(note),
           childIds,
           panelId,
           // From the Inbox the new parent is an Item that stays there holding them, never a Panel ("Brainstorming: a Panel is an Item nobody can open", issue 1846).
@@ -290,7 +291,9 @@ export default function CombineDialog({
             />
           </label>
           <p className="text-xs text-ink-faint">
-            The new Item's title and description are made from these and what you add. You can change them afterwards.
+            {choice === 'new-parent'
+              ? "The new Item takes the first Item's title, and what you add is its description. You can change both afterwards."
+              : "The new Item's title and description are made from these and what you add. You can change them afterwards."}
           </p>
           <div className="flex justify-end gap-2">
             <Dialog.Close className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">

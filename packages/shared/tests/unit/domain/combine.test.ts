@@ -36,10 +36,11 @@ describe('Triage', () => {
     });
 
     it.each([
-      { situation: 'with nothing added', note: '', expected: 'This brings together “A”, “B” and “C”.' },
-      { situation: 'with your words added on one line', note: '  the\ncrossing ', expected: 'This brings together “A”, “B” and “C”. the crossing' },
-    ])('describes a new parent $situation', ({ note: added, expected }) => {
-      expect(parentDescription([note('A'), note('B'), note('C')], added)).toBe(expected);
+      { situation: 'with nothing added', note: '', expected: null },
+      { situation: 'with only blanks added', note: ' \n ', expected: null },
+      { situation: 'with your words added on one line', note: '  the\ncrossing ', expected: 'the crossing' },
+    ])('gives a new parent $situation only what you added, or none', ({ note: added, expected }) => {
+      expect(parentDescription(added)).toBe(expected);
     });
 
     it("stitches a Merge from your words, the first Item's description, then each other part's words with its title where it has a description", () => {
@@ -94,13 +95,11 @@ describe('Triage', () => {
 
   describe('the texts never pass what a description may hold', () => {
     it('cuts a new parent’s description at 60 000 characters, never between the halves of one', () => {
-      const parts = [note('A'), note('B')];
-      const lead = parentDescription(parts, 'x').length - 1;
       // The cut lands exactly between the two halves of the first emoji.
-      const text = parentDescription(parts, `${'x'.repeat(59_999 - lead)}😀😀`);
+      const text = parentDescription(`${'x'.repeat(59_999)}😀😀`);
 
-      expect(text.length).toBe(59_999);
-      expect(text.at(-1)).toBe('x');
+      expect(text?.length).toBe(59_999);
+      expect(text?.at(-1)).toBe('x');
     });
   });
 

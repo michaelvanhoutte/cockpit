@@ -226,8 +226,7 @@ describe('Triage', () => {
       expect(onSplit).toHaveBeenCalledTimes(1);
     });
 
-    it('says a title was typed only for a card whose title the person changed, and Undo carries the story setting it had', async () => {
-      held.snapshot = { ...(held.snapshot as object), items: [theNote({ keepsStory: true })] };
+    it('says a title was typed only for a card whose title the person changed, and Undo sends no story setting', async () => {
       const user = userEvent.setup();
       open();
       await waitFor(() => expect(held.proposal).not.toBeNull());
@@ -247,7 +246,8 @@ describe('Triage', () => {
       ]);
       held.send.mockClear();
       await (held.offered[0] as Undoable).undo!();
-      expect((held.send.mock.calls[0]![0] as { payload: { keepsStory: boolean } }).payload.keepsStory).toBe(true);
+      expect((held.send.mock.calls[0]![0] as { name: string; payload: object }).name).toBe('unsplit_item');
+      expect(held.send.mock.calls[0]![0] as { payload: object }).not.toHaveProperty('payload.keepsStory');
     });
 
     it('does not call a title typed when the same words were typed back', async () => {

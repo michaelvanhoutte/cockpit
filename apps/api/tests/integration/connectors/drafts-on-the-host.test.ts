@@ -565,7 +565,7 @@ describe('Triage', () => {
 
     const filedOnPanels = (itemId: string) => inTheStore((sql) => sql.exec('SELECT count(*) AS n FROM panel_items WHERE item_id = ?', itemId).one().n);
 
-    // A story is asked for only where the environment has a key it may spend.
+    // A rewrite would be asked for only where the environment has a key it may spend, so the cases below have one.
     let realKey: string | undefined;
     beforeEach(() => {
       realKey = env.ANTHROPIC_API_KEY;
@@ -575,21 +575,17 @@ describe('Triage', () => {
       env.ANTHROPIC_API_KEY = realKey ?? '';
     });
 
-    /** The Item's story kept up to date by Claude, as its form's switch sets it. */
-    async function keepingItsStory(itemId: string): Promise<void> {
-      const res = await asUser('http://cockpit.test/v1/commands/set_keeps_story', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: now().toISOString(), workspaceId: WORKSPACE_ID, itemId, keepsStory: true }),
-      });
-      expect(res.status).toBe(200);
-      held = held.filter((job) => job.kind !== 'rewrite-story');
+    const STORY = 'A story Claude wrote when the setting was on.';
+
+    /** A parent as the store of an older release left it: the setting on and a description Claude wrote, which nothing reads now. */
+    async function aParentThatOnceKeptItsStory(itemId: string): Promise<void> {
+      await inTheStore((sql) => void sql.exec('UPDATE items SET keeps_story = 1, description = ? WHERE id = ?', STORY, itemId));
     }
 
-    /** Waits for the rewrites of an Item's story a change queues behind its answer, then says how many were asked. */
-    const untilStoriesAskedOf = async (itemId: string, count: number) => {
-      const asked = () => held.filter((job) => job.kind === 'rewrite-story' && job.itemId === itemId).length;
-      await vi.waitFor(() => expect(asked()).toBe(count), { timeout: 15_000, interval: 25 });
+    /** Whether any rewrite of a parent's story is queued: none ever is now, and the description is as it was. */
+    const noStoryAskedOf = async (itemId: string) => {
+      expect(held.filter((job) => job.kind === 'rewrite-story')).toEqual([]);
+      expect((await theItem(itemId)).description).toBe(STORY);
     };
 
     it('makes one child titled as the Item, In progress and Draft started, in its Workspace on no Panel, and leaves the Item as it was', async () => {
@@ -744,31 +740,31 @@ describe('Triage', () => {
       expect(statusOf(await theItem(child!.id))).toBe('to do');
     });
 
-    it('asks for the story of an Item that keeps it up to date when a child is made for it, and again when the child goes with its draft', async () => {
+    it('leaves the description of a parent that once kept its story as it was when a child is made for it, and when the child goes with its draft', async () => {
       const connection = await connected();
       const parentId = await captured(TITLE);
-      await keepingItsStory(parentId);
+      await aParentThatOnceKeptItsStory(parentId);
 
       expect((await emailedInANewChild(parentId, connection)).status).toBe(200);
-      await untilStoriesAskedOf(parentId, 1);
+      await noStoryAskedOf(parentId);
 
       mailbox.deletes(gmailDrafts[0]!.id);
       await nextCheckRuns();
 
       expect((await insideOf(parentId))[0]).toMatchObject({ dismissed: expect.any(String) });
-      await untilStoriesAskedOf(parentId, 2);
+      await noStoryAskedOf(parentId);
     });
 
-    it('asks for the story again when Gmail will not make the draft and the child goes at once', async () => {
+    it('leaves the description as it was when Gmail will not make the draft and the child goes at once', async () => {
       const connection = await connected();
       const parentId = await captured(TITLE);
-      await keepingItsStory(parentId);
+      await aParentThatOnceKeptItsStory(parentId);
       gmailAnswersWith(401, (call) => call === 'drafts');
       googleRefreshes('refuses');
 
       expect((await emailedInANewChild(parentId, connection)).status).toBe(502);
 
-      await untilStoriesAskedOf(parentId, 2);
+      await noStoryAskedOf(parentId);
     });
 
     it('never dismisses a child already sent: a later draft in it deleted unsent puts its status back and it stays', async () => {

@@ -134,7 +134,6 @@ export async function makeTheDraft(
   accountName: string,
   ask: { workspaceId: string; itemId: string; sourceAccountId: string; clickId: string; inNewChild?: boolean },
   claude: { points: string } | undefined,
-  rewriteStory: (itemId: string) => void,
 ): Promise<string> {
   // Refused before anything is logged, asked or paid for.
   if (claude && !claudeMayDraft(env, accountName)) throw new RefusedByAccountError(CLAUDE_CANNOT_DRAFT);
@@ -189,9 +188,6 @@ export async function makeTheDraft(
   }
   if (wanted.status === 'recorded') return wanted.link;
   if (wanted.status === 'failed') throw new ConflictInAccountError(DRAFT_FAILED_BEFORE);
-  // The child made for a new draft joined its parent, which keeps its story up to date where it is set to (issue 1925).
-  // Read as an older store may answer it: without the field.
-  for (const itemId of wanted.rewriteStoryOf ?? []) rewriteStory(itemId);
 
   const host = onDemandHost(env, account, ask.sourceAccountId, sealedIn(wanted), wanted.state, wanted.connectorId);
   let draft;
@@ -203,8 +199,7 @@ export async function makeTheDraft(
     draft = await connector!.makeDraft!(host, { subject: wanted.subject, replyIn: wanted.replyIn, ...(body === undefined ? {} : { body }) });
   } catch (error) {
     // Nothing was made: the Item has its status back, and the person is told why.
-    const dropped = await account.dropDraft({ ...where, replyIn: wanted.replyIn });
-    for (const itemId of dropped?.rewriteStoryOf ?? []) rewriteStory(itemId);
+    await account.dropDraft({ ...where, replyIn: wanted.replyIn });
     if (error instanceof SourceError) throw new DraftNotMadeError(error.message);
     logged(wanted.connectorId, 'error', 'a draft could not be made', error instanceof Error ? error.message : String(error));
     throw new DraftNotMadeError('something went wrong');

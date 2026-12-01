@@ -226,7 +226,7 @@ export interface Account {
   itemIsFiled(itemId: string): Promise<boolean>;
   /** The due date a pulled connection gave the Item, or null where it gave none (issue 1409). */
   givenDueDateOf(itemId: string): Promise<string | null>;
-  /** What a rewrite of a parent's story is made from, the first `limit` of what it is about; null where it is gone ("Brainstorming: a parent's description goes stale as children join or leave", issue 1827). */
+  /** What a Merge's description is made from, the first `limit` of what it is about; null where it is gone. */
   storySources(itemId: string, limit: number): Promise<StorySources | null>;
   /** What a Split is proposed from: the Item's words, Additions and files; null where it is gone ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828). */
   splitSources(itemId: string): Promise<SplitSources | null>;
@@ -435,7 +435,7 @@ export interface Account {
    */
   wantDraft(ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string } & DraftClick): Promise<DraftWantedAnswer>;
   recordDraft(record: { workspaceId: string; itemId: string; sourceAccountId: string; draft: DraftMade; claudeDigest?: string | null } & DraftClick): Promise<null>;
-  dropDraft(drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick): Promise<{ rewriteStoryOf: string[] }>;
+  dropDraft(drop: { workspaceId: string; itemId: string; sourceAccountId: string; replyIn: string | null } & DraftClick): Promise<null>;
   /** What the Worker needs to list one connection's recent sent mail (issue 1710). */
   listingAsk(workspaceId: string, sourceAccountId: string): Promise<ListingAsk>;
   /** Every connection of one connector in the account, oldest first, with what each was granted: the ones a pasted link may be read with ("Read pasted Teams links", issue 1755). */
@@ -476,12 +476,12 @@ export interface PulledRun {
   draftsWaiting(): Promise<DraftWaiting[]>;
   /**
    * A draft found gone unsent, under the caller's derived id: the Item's status put back (issue 1708), or an Item made
-   * for the draft dismissed, which asks for its parents' stories to be written again (issue 1925).
+   * for the draft dismissed.
    */
   draftGone(
     draft: { conversationId: string; draftId: string },
     commandId: string,
-  ): Promise<{ answer: 'dropped' | 'not waited on' | 'disconnected'; rewriteStoryOf: string[] }>;
+  ): Promise<{ answer: 'dropped' | 'not waited on' | 'disconnected' }>;
   /** Records an Item's names as the source reported them, filing it by the new ones (issue 1146), and answers what each name did (issue 1197). */
   reportNames(report: NamesReport, forms: NameForms): Promise<{ answer: 'recorded' | 'unknown' | 'disconnected'; named: NamedOn | null }>;
   /** Applies the day the source gives an Item as due, only while its date is still the connection's (issue 1759). */

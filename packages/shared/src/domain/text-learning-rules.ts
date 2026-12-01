@@ -22,7 +22,7 @@ export const GUIDANCE_NO_INVENTION = 'You may not add anything the note does not
  * The one rule for every text Cockpit writes from words a person wrote ("Merge,
  * Split and note clean-up can change what you wrote", issue 2035), stated once
  * and written into each prompt that restructures them: capture's clean-up, a
- * parent's story and Split's card titles.
+ * Merge's description, a new parent's title and Split's card titles.
  */
 export const GUIDANCE_FAITHFUL_TEXT =
   'Keep the meaning of what was written. Add no fact, step, date or item that is not in it. Tidy it - spelling, joining sentences, removing a repeated sentence - only where the meaning plainly stays the same, and leave a phrase whose meaning is unclear exactly as it was typed, word for word, rather than guess what it means.';

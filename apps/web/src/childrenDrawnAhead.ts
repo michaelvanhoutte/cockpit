@@ -85,13 +85,11 @@ function combinedAhead(snapshot: WorkspaceSnapshot, combine: CommandPayload<'com
     capturedMessage: combine.description ?? combine.title,
     source: 'internal',
     title: combine.title,
-    description: combine.description ?? combine.title,
+    // What was typed under *Anything to add?*, or none: Claude never writes a new parent's description.
+    description: combine.description ?? null,
     unseen: false,
     childrenCount: combine.childIds.length,
     childrenDone: combine.childIds.filter(finished).length,
-    keepsStory: true,
-    storyProposal: null,
-    storyProposedAt: null,
     createdAt: combine.issuedAt,
     updatedAt: combine.issuedAt,
   } as Item;

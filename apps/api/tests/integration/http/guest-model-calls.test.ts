@@ -6,7 +6,7 @@ import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { GUEST_MODEL_CALLS_PER_DAY } from '../../../src/accounts/call-window.js';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
-import { A_READING, asked, isACleanUp, isASuggestion, offering, proposing, splitting, theModelIs, writing } from './note-cleanup.support.js';
+import { A_READING, asked, isACleanUp, isASuggestion, offering, proposing, splitting, theModelIs } from './note-cleanup.support.js';
 
 /**
  * Integration level, through the real Worker: the shared guest demo spends the
@@ -182,8 +182,8 @@ async function spend(calls: number): Promise<void> {
   for (let one = 0; one < calls; one += 1) expect(await storeNamed(GUEST_ACCOUNT_NAME).guestModelCallArrived(AT)).toBe('admitted');
 }
 
-/** Every request the model was sent for a note, a proposal, a story or a split: what the day should have counted. */
-const modelWasAskedFor = () => asked.length + proposing.asked.length + writing.asked.length + splitting.asked.length + pageCalls.length;
+/** Every request the model was sent for a note, a proposal or a split: what the day should have counted. */
+const modelWasAskedFor = () => asked.length + proposing.asked.length + splitting.asked.length + pageCalls.length;
 
 beforeEach(async () => {
   // Only the date is faked, so the Worker reads the same UTC day the cases spend on.
@@ -197,7 +197,7 @@ beforeEach(async () => {
   reachedTheModel = 0;
   overloaded = 0;
   reachedWorkersAi = 0;
-  for (const kept of [asked, proposing.asked, writing.asked, splitting.asked, offering.asked]) kept.length = 0;
+  for (const kept of [asked, proposing.asked, splitting.asked, offering.asked]) kept.length = 0;
   proposing.answer = { proposals: [{ destination: 'nothing', label: '', folder: '', prompt: '', why: 'Nothing to do.' }] };
   splitting.answer = { language: 'English', items: [] };
   splitting.fails = false;
@@ -294,19 +294,6 @@ describe('Capture', () => {
       expect(await spentToday()).toBe(1);
     });
 
-    it('writes a parent’s story from its children', async () => {
-      const parentId = await capture('The trip to Texel');
-      const childId = await capture('Book the ferry');
-      await postChange('set_keeps_story', { workspaceId: WORKSPACE, itemId: parentId, keepsStory: true });
-      await postChange('add_children', { workspaceId: WORKSPACE, parentId, childIds: [childId] });
-
-      await vi.waitFor(() => expect(held.some((job) => job.kind === 'rewrite-story')).toBe(true), { timeout: 15_000, interval: 20 });
-      await deliver(held.find((job) => job.kind === 'rewrite-story'));
-
-      expect(writing.asked).toHaveLength(1);
-      expect(await spentToday()).toBe(1);
-    });
-
     it('reads a signed-in account as usual while the guests’ day is spent', async () => {
       await spend(GUEST_MODEL_CALLS_PER_DAY);
       const itemId = nextId();
@@ -353,15 +340,12 @@ describe('Capture', () => {
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
 
-    it('refuses a Split, a story, a proposal and the Workers AI reading alike, each asked after every other reason to decline has passed', async () => {
+    it('refuses a Split, a proposal and the Workers AI reading alike, each asked after every other reason to decline has passed', async () => {
       env.EMBEDDINGS_STAND_IN = 'true';
       const itemId = await capture('Pay the rent before Friday.\n\nBook the ferry to Texel.');
-      const parentId = await capture('The trip to Texel');
-      await postChange('set_keeps_story', { workspaceId: WORKSPACE, itemId: parentId, keepsStory: true });
-      await postChange('add_children', { workspaceId: WORKSPACE, parentId, childIds: [itemId] });
       await vi.waitFor(
         () => {
-          for (const kind of ['rewrite-story', 'propose-for-claude', 'read-what-a-note-means']) expect(held.some((job) => job.kind === kind), kind).toBe(true);
+          for (const kind of ['propose-for-claude', 'read-what-a-note-means']) expect(held.some((job) => job.kind === kind), kind).toBe(true);
         },
         { timeout: 15_000, interval: 20 },
       );
@@ -377,7 +361,7 @@ describe('Capture', () => {
 
       const split = await SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE}/items/${itemId}/split-proposal`, { method: 'POST', headers: { cookie } });
       for (const job of held.splice(0)) {
-        if (['rewrite-story', 'propose-for-claude', 'read-what-a-note-means'].includes(job.kind)) await deliver(job);
+        if (['propose-for-claude', 'read-what-a-note-means'].includes(job.kind)) await deliver(job);
       }
 
       expect(await split.json()).toEqual({ cards: null });

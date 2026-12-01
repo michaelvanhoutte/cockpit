@@ -810,9 +810,6 @@ const itemColumns = {
   updatedAt: items.updatedAt,
   childrenCount: items.childrenCount,
   childrenDone: items.childrenDone,
-  keepsStory: items.keepsStory,
-  storyProposal: items.storyProposal,
-  storyProposedAt: items.storyProposedAt,
 };
 
 /**
@@ -1202,53 +1199,11 @@ export function getItem(db: AccountDb, tenantId: string, itemId: string): Item |
   );
 }
 
-/**
- * Which of these Items keep their story up to date and are not dismissed, each
- * once: what a child joining or leaving asks to be rewritten (`rewriteStoryOf`,
- * "Keep its story up to date", issue 1827).
- */
-export function storyKeepersAmong(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
-  const ids = [...new Set(itemIds)];
-  const found: string[] = [];
-  // Chunked, since the store takes no more than 100 bound values in a statement.
-  for (let at = 0; at < ids.length; at += STORY_IDS_PER_STATEMENT) {
-    const rows = db
-      .select({ id: items.id })
-      .from(items)
-      .where(
-        and(
-          eq(items.tenantId, tenantId),
-          eq(items.keepsStory, true),
-          isNull(items.deletedAt),
-          inArray(items.id, ids.slice(at, at + STORY_IDS_PER_STATEMENT)),
-        ),
-      )
-      .all();
-    for (const row of rows) found.push(row.id);
-  }
-  return found;
-}
-
-const STORY_IDS_PER_STATEMENT = 40;
-
-/**
- * Whether there is anything to write this Item's story from: it holds Items,
- * or it is what a Merge made (its originals left their words on it as
- * Additions). `rewrite_story` refuses an Item that is neither.
- */
-export function holdsAStory(db: AccountDb, tenantId: string, holder: Item): boolean {
-  if ((holder.childrenCount ?? 0) > 0) return true;
-  return (
-    db.all(sql`SELECT 1 FROM item_additions WHERE tenant_id = ${tenantId} AND item_id = ${holder.id} AND from_item_id IS NOT NULL LIMIT 1`).length > 0
-  );
-}
-
 /** What `storySources` reads. */
 export interface StorySources {
   workspaceId: string;
   title: string;
   description: string | null;
-  keepsStory: boolean;
   /** Whether the texts are yours (`textsSettledAt` set): a Merge's rewrite is then dropped. */
   textsSettled: boolean;
   /** The words a Merge's originals left on it as Additions, in the order written, at most `limit`: what its description is rewritten from. */
@@ -1261,7 +1216,7 @@ export interface StorySources {
 }
 
 /**
- * What a rewrite of a story is made from: the Item, and up to `limit` of what
+ * What a Merge's description is made from: the Item, and up to `limit` of what
  * it is about - first the words a Merge's originals left on it as Additions, in
  * the order written, then the Items it holds in its order, with the words each
  * carries. `held` counts both in all. Null where the Item is gone.
@@ -1300,7 +1255,7 @@ export function storySources(
   const children = [...left, ...rows].slice(0, limit);
   const leftWords = left.map((addition) => addition.title);
   const held = Math.max(holder.childrenCount ?? 0, rows.length) + leftInAll;
-  return { workspaceId: holder.workspaceId, title: holder.title, description: holder.description, keepsStory: holder.keepsStory === true, textsSettled: holder.textsSettledAt !== null, left: leftWords, leftInAll, children, held };
+  return { workspaceId: holder.workspaceId, title: holder.title, description: holder.description, textsSettled: holder.textsSettledAt !== null, left: leftWords, leftInAll, children, held };
 }
 
 /** What `splitSources` reads: the Item's words, Additions and files, which `splitBlocksOf` makes blocks of. */
