@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { conversationOf, isDraftStarting, isLinkedInConversation, itemLabel, uuidv7, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
+import { conversationOf, isDraftStarting, isLinkedInConversation, isFollowedThroughItsSource, itemLabel, uuidv7, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
 import { useSendCommand, whyNotDone } from '../api/queries';
 import { emailEntryFor, emailFromItem, lastMailboxIn, useDraftStarting } from '../emailDraft';
 import type { PhoneLinks, SourceNames } from '../itemSource';
@@ -46,7 +46,7 @@ export default function ItemFormEmail({
   if (draftingAt) return null;
   const open = item && !item.completedAt;
   const entry = open ? emailEntryFor(held, mailboxes, lastMailboxIn(workspaceId)) : null;
-  const canStopFollowing = open && held !== undefined && !isDraftStarting(held) && !isLinkedInConversation(held);
+  const canStopFollowing = open && held !== undefined && !isDraftStarting(held) && !isLinkedInConversation(held) && !isFollowedThroughItsSource(item, held);
   if (!entry && !canStopFollowing) return null;
   // Drawn at once with no undo bar, as *Stop waiting* is; a refusal puts the line back and the bar says why.
   const stopFollowing = () => {

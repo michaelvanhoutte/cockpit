@@ -122,6 +122,29 @@ describe('Triage', () => {
     });
   });
 
+  describe('Stop following is refused on an Item the source’s mark keeps following', () => {
+    it('refuses an Item a Gmail connection brought in and follows through its link, and keeps its follow and wait', async () => {
+      const itemId = await anItem();
+      await follows(itemId);
+      await inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO pulled_links (tenant_id, workspace_id, connector_id, external_account_key, source_id, item_id, linked_at)
+           SELECT tenant_id, workspace_id, 'gmail', 'anna@example.com', 'thread-1', id, ? FROM items WHERE id = ?`,
+          CAPTURED,
+          itemId,
+        ),
+      );
+      await waitFor(itemId, 3);
+
+      const answer = await stop(itemId);
+
+      expect(answer.status).toBe(400);
+      expect(((await answer.json()) as { error: string }).error).toMatch(/Remove the star, flag or category/);
+      expect(await storedFollows(itemId)).toBe(1);
+      expect(await logged()).toBe(0);
+    });
+  });
+
   describe('Stop following is refused on a finished Item and changes nothing when sent twice', () => {
     it('refuses an Item that is done, and keeps its follow and wait', async () => {
       const itemId = await anItem();

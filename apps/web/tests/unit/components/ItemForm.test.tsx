@@ -3921,6 +3921,15 @@ describe('Item editing', () => {
       expect(sent()[0]).toMatchObject({ payload: { itemId: 'item-1', workspaceId: 'ws-work' } });
     });
 
+    it('offers no Stop following on an Item its connection brought in, which follows through the source’s mark', async () => {
+      held.mailboxes = [WORK];
+      held.conversations = [FOLLOWING];
+      await theForm(anItem({ source: 'gmail' }));
+
+      expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Stop following' })).toBeNull();
+    });
+
     it('offers no Stop following on an Item following nothing, or on a finished one', async () => {
       held.mailboxes = [WORK];
       await theForm();

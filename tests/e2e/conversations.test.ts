@@ -311,7 +311,7 @@ test.describe("Triage", () => {
         isMobile ? /\/mail\/mu\/mp\/\?authuser=[^#]+#cv\/All%20Mail\/sent-\d+$/ : /#all\/sent-\d+$/,
       );
 
-      // Email ▸ Stop following: the email line and the wait go from the row at once, and the store keeps no follow (issue 2071).
+      // Email ▸ Stop following: the email line and the wait go from the row at once, and the store keeps no follow ("Mail follow-up: an Item can't stop following an email", issue 2071).
       await press(row.getByRole("button", { name: "Item actions" }), isMobile);
       await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
       await press(page.getByRole("menuitem", { name: "Stop following" }), isMobile);

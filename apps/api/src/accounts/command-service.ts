@@ -3767,7 +3767,8 @@ export function runCommand<N extends CommandName>(
       // follow-up: an Item can't stop following an email", issue
       // 2071). The follow is removed, not marked stopped: a stopped one is still
       // drawn and replied in. The status and due date stay, as *Stop waiting*
-      // leaves them. Refused on a finished or dismissed Item as it is.
+      // leaves them. Refused on a finished or dismissed Item as it is, and on one a pulled
+      // connection brought in and follows through its mark at the source.
       const cmd = payload as CommandPayload<'stop_following'>;
       const existing = getItem(db, tenantId, cmd.itemId);
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
@@ -3778,6 +3779,22 @@ export function runCommand<N extends CommandName>(
         .from(itemConversations)
         .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId)))
         .get();
+      // One the source's own mark keeps following is taken off at the source: the next check would follow it again.
+      const markedAtSource = db
+        .select({ itemId: pulledLinks.itemId })
+        .from(pulledLinks)
+        .innerJoin(
+          itemConversations,
+          and(
+            eq(itemConversations.tenantId, pulledLinks.tenantId),
+            eq(itemConversations.itemId, pulledLinks.itemId),
+            eq(itemConversations.connectorId, pulledLinks.connectorId),
+            eq(itemConversations.externalAccountKey, pulledLinks.externalAccountKey),
+          ),
+        )
+        .where(and(eq(pulledLinks.tenantId, tenantId), eq(pulledLinks.itemId, cmd.itemId)))
+        .get();
+      if (markedAtSource) throw new WaitRefusedError('This email is followed through its mark at the source. Remove the star, flag or category there to stop following it.');
       const ended = applyStopWaiting(existing, cmd);
       if (!follows && ended === null) {
         // Sent twice, or already stopped on another device: log the command, change nothing.

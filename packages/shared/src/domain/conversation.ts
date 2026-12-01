@@ -102,3 +102,14 @@ export function isLinkedInConversation(conversation: Pick<Conversation, 'convers
 export function conversationOf(conversations: readonly Conversation[] | undefined, itemId: string): Conversation | undefined {
   return (conversations ?? []).find((conversation) => conversation.itemId === itemId);
 }
+
+/**
+ * Whether an Item follows its conversation through the connection that brought
+ * it in, by the source's own mark (a starred Gmail thread, a flagged or
+ * categorised Outlook mail), so the next check would follow it again ("Mail
+ * follow-up: an Item can't stop following an email", issue 2071). Such an Item
+ * stops following when the mark is taken off at the source, not in Cockpit.
+ */
+export function isFollowedThroughItsSource(item: { source: string }, conversation: Pick<Conversation, 'source'>): boolean {
+  return item.source === conversation.source;
+}

@@ -3690,6 +3690,17 @@ describe('Triage', () => {
       expect(within(screen.getAllByRole('menu').at(-1)!).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(offers);
     });
 
+    it('offers Reply… but no Stop following on an Item its Gmail connection brought in, which follows through the star', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ source: 'gmail' }), extra: { mailboxes: [WORK], conversation: FOLLOWED } });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findByRole('menuitem', { name: /^Status/ });
+      await openSubmenu(user, /^Email/, 'Reply…');
+
+      expect(within(screen.getAllByRole('menu').at(-1)!).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Reply…']);
+    });
+
     it('Stop following under Email ▸ sends stop_following for the Item, and no wait command', async () => {
       const user = userEvent.setup();
       const { send, mutate } = aRow({ item: anItem({ waitingSince: '2026-08-12T10:00:00.000Z' }), extra: { mailboxes: [WORK], conversation: FOLLOWED } });
