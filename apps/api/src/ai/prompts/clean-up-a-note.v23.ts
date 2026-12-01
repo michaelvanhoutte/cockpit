@@ -379,7 +379,7 @@ readings:
  *
  * **`v22` no longer chooses a Panel** ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed", issue 2037): the `panel` answer, `PANEL_FIT`, the Panels, the decision history and the recently captured notes are gone from what it is given and what it answers, and `suggest-a-filing` makes the ranked list in a call of its own. A note that names its Panels is still filed there, from `place`.
  *
- * **`v23` never builds a title from an id in a link** ("Capture video links: the clean-up titles an unreadable link with the id in its URL", issue 2100): `NO_ID_IN_TITLE` beside the title rule and two worked examples, one a link with nothing readable (*Link on <site>*) and one with readable words. Nothing is added to the schema.
+ * **`v23` never builds a title from an id in a link** ("Capture video links: the clean-up titles an unreadable link with the id in its URL", issue 2100): `NO_ID_IN_TITLE` beside the title rule and three worked examples: a note with words beside an id-only link, a bare numeric video link (*Link on <site>*), and a link whose readable words surround an id. Nothing is added to the schema.
  */
 export function buildCleanUpANote(
   corrections: readonly TextCorrectionEntry[],

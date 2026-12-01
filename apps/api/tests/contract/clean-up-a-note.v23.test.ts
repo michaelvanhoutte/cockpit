@@ -947,7 +947,14 @@ ${note}`;
     it('titles a link whose path is only ids as a link on the site', async () => {
       const proposal = await read('https://example.com/1AbC9xYz');
 
-      expect(proposal.title).toMatch(/^Link on example\.com$/i);
+      expect(proposal.title).toMatch(/^Link on example\.com\b/i);
+      expect(proposal.title).not.toMatch(/1AbC9xYz/);
+    });
+
+    it('leaves the id of a document-style link out of the title', async () => {
+      const proposal = await read('https://example.com/d/1AbC9xYz/edit');
+
+      expect(proposal.title).not.toMatch(/1AbC9xYz/);
     });
 
     it('keeps the site and the readable words of a link, and takes no number for an id', async () => {
