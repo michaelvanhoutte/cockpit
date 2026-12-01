@@ -1350,7 +1350,7 @@ export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<
   if (!item.capturedMessage) return say(job.itemId, 'nothing was suggested: the item has no captured note');
   if (!couldStillBeActedOn(item)) return say(job.itemId, 'nothing was suggested: the item is finished with or dismissed');
   // Filed already, by hand or on the Panels the note named: the question is answered.
-  if (await account.itemIsFiled(item.id)) return say(job.itemId, 'nothing was suggested: the item is on a panel already');
+  if (await account.itemIsFiled(item.id)) return say(job.itemId, 'nothing was suggested: the item is on a panel or inside another item already');
 
   // A capture's clean-up made the row this belongs on; anything else makes one of its own.
   const ownRow = job.attemptId === undefined;

@@ -11,6 +11,7 @@ import {
   outcomeOf,
   readEntry,
   showsInTheInbox,
+  drawnBeforeItLands,
   showsOnItsItem,
   stateOf,
   toSend,
@@ -371,6 +372,30 @@ describe('Offline', () => {
       expect(back.message).toBe(message);
       expect(back.files.map((file) => file.id)).toEqual(files);
       expect(back.recording !== null).toBe(recording);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a note kept inside an Item, or under a heading, is sent with where it goes and drawn there while it waits', () => {
+    it('is sent with its parent, category and column status exactly as kept, and with none of them when it kept none', () => {
+      const kept = anEntry({ parentId: 'item-parent', category: 'Natuur', started: true, stageId: 'stage-1' });
+
+      expect(capturePayload(kept)).toMatchObject({ parentId: 'item-parent', category: 'Natuur', started: true, stageId: 'stage-1' });
+      expect(capturePayload(anEntry())).not.toHaveProperty('parentId');
+      expect(capturePayload(anEntry())).not.toHaveProperty('category');
+      expect(capturePayload(anEntry())).not.toHaveProperty('started');
+    });
+
+    it.each([
+      { situation: 'an Inbox note', entry: anEntry(), drawn: true },
+      { situation: 'a note kept inside an Item', entry: anEntry({ parentId: 'item-parent' }), drawn: true },
+      { situation: 'a note kept under a heading, filed on its Panel', entry: anEntry({ panelIds: ['p-1'], category: 'Natuur' }), drawn: true },
+      { situation: 'a note filed on a Panel with no heading, which arrives with the next read as before', entry: anEntry({ panelIds: ['p-1'] }), drawn: false },
+      { situation: 'a note the server refused', entry: anEntry({ parentId: 'item-parent', refused: 'gone' }), drawn: false },
+      { situation: 'an addition to an Item', entry: anAddition({ parentId: 'item-parent' }), drawn: false },
+    ])('draws $situation: $drawn', ({ entry, drawn }) => {
+      expect(drawnBeforeItLands(entry)).toBe(drawn);
     });
   });
 });

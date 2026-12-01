@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import { asRead, FOLLOW_UP_DAYS, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
@@ -8,7 +8,7 @@ import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-sta
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import { refuseASecondList, refuseUnlessStageFollowsOneFlow, secondListReason, settleOneFlow } from './one-flow.js';
-import { isStageCommand, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
+import { isStageCommand, listStageLists, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
   everyItemHolding,
@@ -2148,8 +2148,32 @@ export function runCommand<N extends CommandName>(
       // A person's capture naming Panels of two stage lists is refused whole, and nothing is captured; a source's files on
       // the first list named ("One flow per Item", issue 1992).
       if (!fromTheSource) refuseASecondList(db, tenantId, captured, targets, 'every');
-      const { item, filings, skipped } = decideCaptureFiling(captured, cmd, targets, fromTheSource);
+      const decidedFiling = decideCaptureFiling(captured, cmd, targets, fromTheSource);
+      const { filings, skipped } = decidedFiling;
       panelsSkipped.push(...skipped.map((panel) => panel.name));
+      // Inside an Item, where the capture names one ("Panels: a new Item can't be added straight inside another Item", issue 2088):
+      // never a reason to refuse. A parent that is gone, dismissed or of another Workspace reads as nothing to go inside, and the
+      // note lands where *File on* said. Read only while the Item is not made yet, as the Panels are.
+      const inside = !cmd.parentId || getItem(db, tenantId, cmd.itemId) ? undefined : getItem(db, tenantId, cmd.parentId);
+      const holder = inside && !inside.deletedAt && inside.workspaceDecided && inside.workspaceId === cmd.workspaceId ? inside : null;
+      // What a heading's + and its column say: the category, and the status of the column. A stage is kept only where it is live and
+      // a Panel the note is filed on follows its list, and never inside an Item, which has no stage; otherwise the Item is To do.
+      const lists = listStageLists(db, tenantId, cmd.workspaceId);
+      const offered = offeredListIdsOf(targets.filter((target) => filings.some((filed) => filed.panelId === target.id)));
+      const stageList = cmd.stageId ? listHoldingStage(cmd.stageId, lists) : null;
+      const stageIsKept =
+        cmd.stageId !== undefined &&
+        holder === null &&
+        stageList !== null &&
+        offered.includes(stageList) &&
+        lists.some((list) => list.stages.some((stage) => stage.id === cmd.stageId && !stage.deleted));
+      const started = cmd.stageId !== undefined ? stageIsKept : cmd.started === true;
+      const item: Item = {
+        ...decidedFiling.item,
+        workspaceDecided: decidedFiling.item.workspaceDecided || holder !== null,
+        ...(cmd.category !== undefined ? { category: cmd.category } : {}),
+        ...(started ? { startedAt: cmd.issuedAt, stageId: stageIsKept ? (cmd.stageId ?? null) : null } : {}),
+      };
       // An item belonging to no workspace shows in every workspace's Inbox, so
       // every workspace's snapshot is now stale - not only the one it was
       // captured from ("Capture something before you know which workspace it
@@ -2162,6 +2186,8 @@ export function runCommand<N extends CommandName>(
         // NOT NULL with a CHECK and nothing reads it (schema.ts).
         tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE }).onConflictDoNothing().run();
         for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
+        // The parent's last child. A resend finds the Item made already, so holder is null and the one link stays.
+        if (holder) putInside(tx, tenantId, holder.id, [item.id], cmd.issuedAt);
         tx.insert(commands).values(commandRow).run();
       });
       break;

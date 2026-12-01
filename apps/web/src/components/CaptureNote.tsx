@@ -12,6 +12,9 @@ import {
   type DictationLanguage,
 } from '@cockpit/shared';
 import { FileOnLine, type FiledOn } from './FileOnLine';
+import { filedOnOf, parentOf, type CaptureOpening } from '../captureOpener';
+import { unfoldAll } from '../unfoldedParents';
+import { useUndo } from '../undo';
 import { useFilingConflict } from '../filingConflict';
 import { announce, offerCapture, takeKeptCapture } from '../keptCapture';
 import { tabMemory } from '../updating';
@@ -104,8 +107,12 @@ export function CaptureNote({
   startsIn: string | null;
   /** Whether this is the Capture page or the desk window over a screen, which an update's reload reopens as it was. */
   shownAs?: 'page' | 'window' | undefined;
-  /** A Panel *File on* starts holding, and so its Workspace for Where: what a Panel's + opens (issue 1105). */
-  startsOn?: FiledOn | null | undefined;
+  /**
+   * What a Panel's + or a row's *Add a child item…* opens: a Panel *File on* starts holding, and so its Workspace for
+   * Where (issue 1105), or the Item the note goes inside as a chip *Child of <parent>* and *File on* empty; a heading's
+   * + also brings the category, as a chip, and the status of its column (issue 2088).
+   */
+  startsOn?: CaptureOpening | FiledOn | null | undefined;
   /** What the share sheet handed over, claimed by the page: put on the note once, as if typed and dropped here. */
   arrived?: Arrived | null | undefined;
   /** Said once `arrived` is on the note, so the page can stop offering it to a form drawn again. */
@@ -263,7 +270,17 @@ export function CaptureNote({
    * which the first one picked settles. Like the strip, empty again once a
    * capture is kept, and put back with a refused one.
    */
-  const [filed, setFiled] = useState<FiledOn[]>(startsOn ? [startsOn] : []);
+  const [filed, setFiled] = useState<FiledOn[]>(() => {
+    const opened = filedOnOf(startsOn);
+    return opened ? [opened] : [];
+  });
+  /**
+   * The Item the note goes inside and the category it takes, each a chip that taking off drops
+   * ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088).
+   * Like the strip, empty again once a capture is kept and put back with a refused one.
+   */
+  const [inside, setInside] = useState<{ id: string; name: string } | null>(parentOf(startsOn));
+  const [category, setCategory] = useState<string | null>(filedOnOf(startsOn)?.category ?? null);
   /**
    * The capture just made, until the next one or the form closes: the line
    * beside the button and the draft Undo puts back. In this form's memory
@@ -282,6 +299,7 @@ export function CaptureNote({
   const [undoing, setUndoing] = useState(false);
   const undone = useRef(new Set<string>());
   const send = useSendCommand();
+  const offerToUndo = useUndo();
   /** The refused captures put back while this form was open, whose line no longer offers it. */
   const [putBackRows, setPutBack] = useState<ReadonlySet<string>>(new Set());
   const putBackHere = useRef(new Set<string>());
@@ -337,7 +355,7 @@ export function CaptureNote({
       ? `Adding to “${plainWords(last.message)}”`
       : last.added
       ? `Added to “${plainWords(last.message)}”`
-      : `Captured “${plainWords(last.message)}” → ${last.filed.length > 0 ? last.filed.map((one) => one.name).join(', ') : 'Inbox'}`;
+      : `Captured “${plainWords(last.message)}” → ${last.inside ? `inside ${last.inside.name}` : last.filed.length > 0 ? last.filed.map((one) => one.name).join(', ') : 'Inbox'}`;
   const repeats =
     last && afterCapture
       ? possibleDuplicatesOf(
@@ -559,6 +577,11 @@ export function CaptureNote({
       // Back with the note they were set for, unless something has been chosen since.
       if (entry.priority) setPriority((was) => was ?? entry.priority ?? null);
       if (entry.dueDate) setDue((was) => was ?? entry.dueDate!);
+      if (entry.category) setCategory((was) => was ?? entry.category!);
+      if (entry.parentId) {
+        const heldParent = queryClient.getQueryData<WorkspaceSnapshot>(['snapshot', entry.workspaceId])?.items.find((one) => one.id === entry.parentId);
+        setInside((was) => was ?? { id: entry.parentId!, name: heldParent ? itemLabel(heldParent) : 'an Item' });
+      }
       if (entry.panelIds && entry.panelIds.length > 0) {
         const held = queryClient.getQueryData<WorkspaceSnapshot>(['snapshot', entry.workspaceId]);
         const back = entry.panelIds.map((panelId) => ({
@@ -585,6 +608,8 @@ export function CaptureNote({
     setWhere(draft.where);
     if (draft.priority) setPriority((was) => was ?? draft.priority);
     if (draft.due) setDue((was) => was ?? draft.due);
+    if (draft.category) setCategory((was) => was ?? draft.category);
+    if (draft.inside) setInside((was) => was ?? draft.inside);
     if (draft.filed.length > 0) setFiled((was) => (was.length > 0 ? was : draft.filed));
     setQueued((was) => [...was, ...draft.files.map(toQueued)]);
     setRefused(null);
@@ -787,9 +812,13 @@ export function CaptureNote({
     const priorityAtSubmit = priority;
     const dueAtSubmit = due;
     const filedAtSubmit = filed;
+    const insideAtSubmit = inside;
+    const categoryAtSubmit = category;
     // Only Panels of the Workspace it is captured against: a deleted
     // Workspace's would be skipped by the server anyway.
     const panelIds = filedAtSubmit.filter((one) => one.workspaceId === targetWorkspace).map((one) => one.panelId);
+    // The status of the column a heading's + was pressed in: only for a note filed on a Panel, since a column is a Panel's.
+    const column = panelIds.length > 0 ? filedOnOf(startsOn)?.column : undefined;
     const what = {
       message: trimmed,
       // The workspace chosen, or the one this was captured from - and the
@@ -799,6 +828,9 @@ export function CaptureNote({
       ...(priorityAtSubmit ? { priority: priorityAtSubmit } : {}),
       ...(dueAtSubmit ? { dueDate: dueAtSubmit } : {}),
       ...(panelIds.length > 0 ? { panelIds } : {}),
+      ...(insideAtSubmit ? { parentId: insideAtSubmit.id } : {}),
+      ...(categoryAtSubmit ? { category: categoryAtSubmit } : {}),
+      ...(column ? { started: true, ...(column.stageId ? { stageId: column.stageId } : {}) } : {}),
     };
     // What Undo puts back, and what the line says it was filed on.
     const captured = (itemId: string): Captured => ({
@@ -809,15 +841,38 @@ export function CaptureNote({
       priority: priorityAtSubmit,
       due: dueAtSubmit,
       filed: panelIds.length > 0 ? filedAtSubmit.filter((one) => one.workspaceId === targetWorkspace) : [],
+      inside: insideAtSubmit,
+      category: categoryAtSubmit,
       files: queuedAtSubmit.map((one) => one.file),
       capturedAt: new Date().toISOString(),
     });
+    /**
+     * A note kept inside an Item is offered back at once, since the window closes on it and its own Undo goes with it
+     * (issue 2088): taken out of the outbox where it is still waiting, else dismissed.
+     */
+    const offerBack = (itemId: string) => {
+      if (!insideAtSubmit) return;
+      unfoldAll([insideAtSubmit.id]);
+      offerToUndo({
+        what: `“${plainWords(trimmed)}” added to ${insideAtSubmit.name}`,
+        undo: async () => {
+          const took = await outbox.takeBack(itemId);
+          if (took === 'unsent') return;
+          await send({
+            name: 'set_dismissed',
+            payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: targetWorkspace, itemId, dismissed: true },
+          });
+        },
+      });
+    };
     // Empties the box of what was captured and nothing typed or dropped since.
     const emptied = () => {
       setMessage((was) => (was.trim() === trimmed ? '' : was));
       setPriority((was) => (was === priorityAtSubmit ? null : was));
       setDue((was) => (was === dueAtSubmit ? null : was));
       setFiled((was) => (was === filedAtSubmit ? [] : was));
+      setInside((was) => (was === insideAtSubmit ? null : was));
+      setCategory((was) => (was === categoryAtSubmit ? null : was));
       setRefused(null);
       setQueued((was) => was.filter((file) => !queuedAtSubmit.includes(file)));
       setQueueError(null);
@@ -827,7 +882,7 @@ export function CaptureNote({
     // note twice.
     if (keeping.current) return;
     const { id, over, kept } = startKeeping(
-      JSON.stringify(['capture', trimmed, targetWorkspace, belongsTo !== null, priorityAtSubmit, dueAtSubmit, panelIds, queuedAtSubmit.map((one) => one.id)]),
+      JSON.stringify(['capture', trimmed, targetWorkspace, belongsTo !== null, priorityAtSubmit, dueAtSubmit, panelIds, insideAtSubmit?.id ?? null, categoryAtSubmit, column ?? null, queuedAtSubmit.map((one) => one.id)]),
     );
     // Before the write, since sending starts behind it and can land first.
     madeHere.current.add(id);
@@ -845,6 +900,8 @@ export function CaptureNote({
           setLast(captured(id));
           setAdding(false);
           setRefused(null);
+          // The parent opens on it, so the note is seen where it went.
+          offerBack(id);
           saidNow.current.onKept?.();
         },
         () => {
@@ -861,6 +918,7 @@ export function CaptureNote({
         captured: (itemId) => {
           setLast(captured(itemId));
           setAdding(false);
+          offerBack(itemId);
           // Said only once the files are on the Item too: a window that closed on
           // the note alone would take the line naming a refused file with it.
           void uploadQueued(queuedAtSubmit, itemId, targetWorkspace).then((allAttached) => {
@@ -872,6 +930,8 @@ export function CaptureNote({
           setPriority((was) => was ?? priorityAtSubmit);
           setDue((was) => was ?? dueAtSubmit);
           setFiled((was) => (was.length > 0 ? was : filedAtSubmit));
+          setInside((was) => was ?? insideAtSubmit);
+          setCategory((was) => was ?? categoryAtSubmit);
           setQueued((was) => [...queuedAtSubmit, ...was]);
           setRefused(why);
         },
@@ -1311,6 +1371,27 @@ export function CaptureNote({
         </p>
       )}
 
+      {(inside || category) && (
+        // What a row's *Add a child item…* or a heading's + set, each taken off alone before keeping.
+        <div data-capture-chips className="order-1 flex flex-wrap items-center gap-1.5 pt-2 text-[13px] sm:order-none">
+          {inside && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent-tint px-2 py-0.5 text-accent-deep">
+              Child of {inside.name}
+              <button type="button" aria-label={`Not a child of ${inside.name}`} className="text-ink-soft hover:text-ink" onClick={() => setInside(null)}>
+                ×
+              </button>
+            </span>
+          )}
+          {category && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent-tint px-2 py-0.5 text-accent-deep">
+              Category {category}
+              <button type="button" aria-label={`No category ${category}`} className="text-ink-soft hover:text-ink" onClick={() => setCategory(null)}>
+                ×
+              </button>
+            </span>
+          )}
+        </div>
+      )}
       <FileOnLine
         where={belongsTo}
         from={from ?? null}
@@ -1338,8 +1419,10 @@ export function CaptureNote({
           name="Any workspace"
           chosen={belongsTo === null}
           onChoose={() => {
-            // Panels settle a Workspace, so none can stay once it is left open.
+            // Panels settle a Workspace, so none can stay once it is left open; nor can the Item a note goes inside, or its category.
             setFiled([]);
+            setInside(null);
+            setCategory(null);
             setWhere(null);
           }}
         />
@@ -1352,6 +1435,11 @@ export function CaptureNote({
             onChoose={() => {
               // Panels are of one Workspace: another's do not follow the choice.
               setFiled((was) => was.filter((one) => one.workspaceId === workspace.id));
+              // The Item it goes inside is of the Workspace it was opened in, and the category with it.
+              if (workspace.id !== startsOn?.workspaceId) {
+                setInside(null);
+                setCategory(null);
+              }
               setWhere(workspace.id);
             }}
           />
@@ -1749,6 +1837,9 @@ interface Captured {
   priority: Priority | null;
   due: string | null;
   filed: FiledOn[];
+  /** The Item it went inside and the category it took, which Undo puts back as chips (issue 2088). */
+  inside: { id: string; name: string } | null;
+  category: string | null;
   /** The files it was captured with, to queue again. */
   files: File[];
   /** A note has since been added to it from this line (issue 1640): the line says so, and offers no Undo. */

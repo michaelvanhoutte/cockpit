@@ -54,7 +54,7 @@ import { opensCapture } from '../captureShortcut';
 import { SHORTCUTS_KEY, opensTheShortcuts } from '../keyboardShortcuts';
 import { useShortcutTip } from '../shortcutTip';
 import { captureStateFor } from '../captureState';
-import { CaptureOpenerContext, type PanelOpening } from '../captureOpener';
+import { CaptureOpenerContext, type CaptureOpening } from '../captureOpener';
 import { browserStore } from '../lastVisited';
 import { clampInboxWidth, readInboxWidth, writeInboxWidth } from '../inboxWidth';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
@@ -181,7 +181,7 @@ function TheShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   /** The Panel a + on its header opened the window for; empty for the tab and `C`. */
-  const [capturePanel, setCapturePanel] = useState<PanelOpening | null>(null);
+  const [capturePanel, setCapturePanel] = useState<CaptureOpening | null>(null);
   const openCapture = () => {
     if (onCapture) return;
     setCapturePanel(null);
@@ -194,7 +194,7 @@ function TheShell() {
   };
   /** A Panel's + or **Add an item…**: Capture with that Panel in *File on* (issue 1105). */
   const openCaptureOn = useCallback(
-    (panel: PanelOpening) => {
+    (panel: CaptureOpening) => {
       if (onCapture) return;
       if (roomForTheInbox) {
         setCapturePanel(panel);

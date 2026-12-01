@@ -16,6 +16,8 @@ import {
   pasteKeyFor,
 } from '../../../src/components/CaptureNote';
 import { UndoWhatJustHappened } from '../../../src/undo';
+import type { CaptureOpening } from '../../../src/captureOpener';
+import { foldEveryParent, unfoldedNow } from '../../../src/unfoldedParents';
 import { dueDateLabel } from '../../../src/dueDate';
 import {
   CaptureOutbox,
@@ -227,7 +229,7 @@ async function thePage({
   /** The workspace Where starts on, or null for *Any workspace*. */
   startsIn?: string | null;
   /** The Panel a + on its header opened this for. */
-  startsOn?: { panelId: string; name: string; workspaceId: string } | null;
+  startsOn?: CaptureOpening | { panelId: string; name: string; workspaceId: string } | null;
   /**
    * True for a test that needs a capture still in flight - `busy` (and
    * `held.pending`) stays true until the test calls `held.settle()`, which
@@ -2534,6 +2536,126 @@ describe('Capture', () => {
       await user.click(chip('Capture'));
 
       expect((await captured()).payload).toMatchObject({ workspaceId: 'ws-work', panelIds: ['p-falcon'] });
+    });
+  });
+
+  describe('a row’s Add a child item… and a heading’s + open Capture with chips that taking off drops', () => {
+    const CHILD_OF_BART = { workspaceId: 'ws-work', dashboardId: 'd-today', parent: { id: 'item-bart', name: 'Reply to Bart' } };
+    const UNDER_NATUUR = { panelId: 'p-falcon', name: 'Falcon', workspaceId: 'ws-work', dashboardId: 'd-today', category: 'Natuur' };
+    const chipOff = (name: string) => screen.getByRole('button', { name });
+    /** The undo bar's offer, and the Captured line's own Undo, which are two statuses each with an Undo. */
+    const theBar = async () => (await screen.findByText(/added to Reply to Bart/)).closest('[role="status"]') as HTMLElement;
+    const theLinesUndo = () => screen.getAllByRole('button', { name: 'Undo' }).find((button) => !button.closest('[role="status"]')?.textContent?.includes('added to'))!;
+
+    it('with a parent: Where is its Workspace, File on is empty, and the chip says Child of the parent', async () => {
+      await thePage({ startsIn: 'ws-home', startsOn: CHILD_OF_BART });
+
+      expect(chip('Work')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('Child of Reply to Bart')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /^Do not file on/ })).toBeNull();
+    });
+
+    it('with a parent: the kept note is sent inside it and filed on no Panel, and the parent opens on it', async () => {
+      foldEveryParent();
+      const user = await thePage({ startsOn: CHILD_OF_BART });
+
+      await user.type(box(), 'Check the hinges');
+      await user.click(chip('Capture'));
+
+      const sent = (await captured()).payload;
+      expect(sent).toMatchObject({ workspaceId: 'ws-work', parentId: 'item-bart' });
+      expect(sent).not.toHaveProperty('panelIds');
+      await waitFor(() => expect(unfoldedNow().has('item-bart')).toBe(true));
+    });
+
+    it('with a parent: the Captured line says where it went, and Undo puts the chip back with the note', async () => {
+      const user = await thePage({ startsOn: CHILD_OF_BART });
+      await user.type(box(), 'Check the hinges');
+      await user.click(chip('Capture'));
+
+      expect(await screen.findByText(/inside Reply to Bart/)).toBeVisible();
+      expect(screen.queryByText('Child of Reply to Bart')).toBeNull();
+      await user.click(theLinesUndo());
+
+      expect(await screen.findByText('Child of Reply to Bart')).toBeVisible();
+      expect(box()).toHaveValue('Check the hinges');
+    });
+
+    it('with a parent: the kept note is offered back in the undo bar, which dismisses it', async () => {
+      const user = await thePage({ startsOn: CHILD_OF_BART });
+      await user.type(box(), 'Check the hinges');
+      await user.click(chip('Capture'));
+      const offer = await theBar();
+      expect(offer).toHaveTextContent('“Check the hinges” added to Reply to Bart');
+
+      await user.click(within(offer).getByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => expect(vi.mocked(sendCommand).mock.calls.some(([name, payload]) => name === 'set_dismissed' && (payload as { dismissed?: boolean }).dismissed === true)).toBe(true));
+    });
+
+    it('taking the Child of chip off before keeping makes a plain capture, and the next note starts with no chip', async () => {
+      const user = await thePage({ startsOn: CHILD_OF_BART });
+
+      await user.click(chipOff('Not a child of Reply to Bart'));
+      await user.type(box(), 'Check the hinges');
+      await user.click(chip('Capture'));
+
+      const sent = (await captured()).payload;
+      expect(sent).not.toHaveProperty('parentId');
+      expect(screen.queryByText('Child of Reply to Bart')).toBeNull();
+    });
+
+    it('choosing another Workspace drops the chip, since the parent is not in it', async () => {
+      const user = await thePage({ startsOn: CHILD_OF_BART });
+
+      await user.click(chip('Home'));
+
+      expect(screen.queryByText('Child of Reply to Bart')).toBeNull();
+    });
+
+    it('with a heading: File on holds the Panel and the chip says Category with its name, sent as the note’s category', async () => {
+      const user = await thePage({ startsOn: UNDER_NATUUR });
+      expect(screen.getByText('Category Natuur')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Do not file on Falcon' })).toBeVisible();
+
+      await user.type(box(), 'Hagel in de zomer');
+      await user.click(chip('Capture'));
+
+      expect((await captured()).payload).toMatchObject({ panelIds: ['p-falcon'], category: 'Natuur' });
+      expect((await captured()).payload).not.toHaveProperty('started');
+    });
+
+    it('with a heading in a board column: the column’s status goes with the note, and a stage with its id', async () => {
+      const user = await thePage({ startsOn: { ...UNDER_NATUUR, column: { stageId: 'stage-beslist' } } });
+
+      await user.type(box(), 'Hagel in de zomer');
+      await user.click(chip('Capture'));
+
+      expect((await captured()).payload).toMatchObject({ panelIds: ['p-falcon'], category: 'Natuur', started: true, stageId: 'stage-beslist' });
+    });
+
+    it('taking the Category chip off leaves the category empty and keeps the filing and the column', async () => {
+      const user = await thePage({ startsOn: { ...UNDER_NATUUR, column: { stageId: 'stage-beslist' } } });
+
+      await user.click(chipOff('No category Natuur'));
+      await user.type(box(), 'Hagel in de zomer');
+      await user.click(chip('Capture'));
+
+      const sent = (await captured()).payload;
+      expect(sent).toMatchObject({ panelIds: ['p-falcon'], started: true, stageId: 'stage-beslist' });
+      expect(sent).not.toHaveProperty('category');
+    });
+
+    it('takes the column’s status away with the Panel, since a column is a Panel’s', async () => {
+      const user = await thePage({ startsOn: { ...UNDER_NATUUR, column: { stageId: 'stage-beslist' } } });
+
+      await user.click(screen.getByRole('button', { name: 'Do not file on Falcon' }));
+      await user.type(box(), 'Hagel in de zomer');
+      await user.click(chip('Capture'));
+
+      const sent = (await captured()).payload;
+      expect(sent).not.toHaveProperty('started');
+      expect(sent).not.toHaveProperty('stageId');
     });
   });
 
