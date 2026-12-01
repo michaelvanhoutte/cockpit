@@ -75,6 +75,7 @@ export default function HeldRows({
         gathered
         heldBy={parent}
         onTakeOut={takeOut}
+        takenOutInto={inside}
         hidden={hidden}
         sorted={sorted}
         emptyMessage=""

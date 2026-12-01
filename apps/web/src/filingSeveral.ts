@@ -11,12 +11,10 @@ import {
   type Answered,
   type HowToFileSelected,
 } from './filing';
-import { browserStore } from './lastVisited';
 import { takesStatus } from './takesStatus';
 import { askAboutStages } from './stageQuestion';
 import { addGreyedFor, leavingWithOtherLists, lossesOf, otherListPanelIds, putStagesBack, stageLossLine } from './stageLoss';
 import { putSeveralBack, putSeveralBackInParents, takeOffAgain, type LeftParent, type Putting, type WasOn } from './puttingBack';
-import { rememberRecentPanel } from './recentPanels';
 import { dashboardOfScope, pickWhereItLands, scopeWhereItLands, updateSelection } from './selection';
 import type { Undoable } from './undo';
 // What these send is drawn ahead by it (`ChildrenDrawn`, drawnAhead.ts).
@@ -49,8 +47,6 @@ export interface FilingSeveral {
   closeQuestion: () => void;
   /** Closes the question asked by the undo bar's Also show on…. */
   closeAdding: () => void;
-  /** Why adding stopped with nothing added, said in that question. */
-  setAddingRefusal: (why: string | null) => void;
 }
 
 /**
@@ -353,9 +349,6 @@ export async function fileOnto(
   }
 
   const { landed, refused } = await answered;
-  // Remembered only once something has happened, the way a single move does:
-  // a panel everything was refused for is not one you have been filing into.
-  if (target && landed.length > 0) rememberRecentPanel(browserStore(), d.workspaceId, target);
   if (refused.length === 0) return kept;
   d.setRefusal(refusalFrom({ error: refused[0]!.error }));
   // What stopped is picked again, so asking again files exactly the remainder.
@@ -379,7 +372,7 @@ export async function addSeveral(d: FilingSeveral, items: readonly Item[], panel
   if (running) return;
   running = true;
   d.setFiling(true);
-  d.setAddingRefusal(null);
+  d.setRefusal(null);
   let handedOver: { toAdd: Item[]; answered: Answered<Item> } | null = null;
   try {
     const filings = (await d.latest(d.workspaceId)).filings;
@@ -407,8 +400,8 @@ export async function addSeveral(d: FilingSeveral, items: readonly Item[], panel
     );
     handedOver = { toAdd, answered: allAnswered(sends, toAdd) };
   } catch (error) {
-    // Nothing was sent, so the question stays up with the reason on it.
-    d.setAddingRefusal(refusalFrom({ error }));
+    // Nothing was sent: the reason is said above the rows, the window having closed on the pick.
+    d.setRefusal(refusalFrom({ error }));
   } finally {
     running = false;
     d.setFiling(false);
@@ -428,7 +421,6 @@ export async function addSeveral(d: FilingSeveral, items: readonly Item[], panel
     undo: async () => takeOffAgain({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, (await answered).landed, panelId),
   });
   const { landed, refused } = await answered;
-  if (landed.length > 0) rememberRecentPanel(browserStore(), d.workspaceId, panelId);
   if (refused.length > 0) d.setRefusal(refusalFrom({ error: refused[0]!.error }));
 }
 

@@ -5,7 +5,6 @@ import { dashboardScope, endSelection, showsABar, useHeldTo, useSelection, useSe
 import { SelectionBar } from './SelectionBar';
 import { useEditingSeveral } from './useEditingSeveral';
 import { useFilingSeveral } from './useFilingSeveral';
-import { useAddingAsChild } from './useAddingAsChild';
 import { stillOpen } from '@cockpit/shared';
 
 /**
@@ -58,14 +57,11 @@ export function DashboardSelection({
     scope,
     picked,
   });
-  const addingAsChild = useAddingAsChild(workspaceId, () => endSelection(scope), { panelId: null, heldBy: null, dashboardId });
   const editing = useEditingSeveral({
     workspaceId,
     picked,
     filing: filingSeveral.filing,
     scope,
-    onAddAsChildOf: () => addingAsChild.ask(picked, null, true),
-    onCombine: (ids) => addingAsChild.combine(ids, null, true),
   });
 
   return (
@@ -84,7 +80,6 @@ export function DashboardSelection({
           onClear={() => endSelection(scope)}
         />
       )}
-      {addingAsChild.dialog}
       {filingSeveral.pickers}
       {editing.dismissQuestion}
     </>

@@ -228,7 +228,7 @@ test.describe('Selection', () => {
 
       await page.getByRole('button', { name: 'Move to…' }).click();
       const picker = page.getByRole('dialog');
-      await expect(picker.getByRole('heading', { name: 'Move 3 items to' })).toBeVisible();
+      await expect(picker.getByRole('heading', { name: 'Move 3 Items' })).toBeVisible();
       await picker.getByRole('button', { name: panel, exact: true }).click();
       await expect(picker).toHaveCount(0);
 
@@ -374,7 +374,7 @@ test.describe('Selection', () => {
       await addToSelection(page, third, isMobile);
       await page.getByRole('button', { name: 'Move to…' }).click();
       const picker = page.getByRole('dialog');
-      await expect(picker.getByRole('heading', { name: 'Move 2 items to' })).toBeVisible();
+      await expect(picker.getByRole('heading', { name: 'Move 2 Items' })).toBeVisible();
       await picker.getByRole('button', { name: done, exact: true }).click();
       await expect(picker).toHaveCount(0);
       await expect.poll(() => itemsOn(page, done)).toEqual([first, third]);

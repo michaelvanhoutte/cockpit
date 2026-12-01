@@ -1,6 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { browserStore, forgetEveryView } from '../lastVisited';
-import { forgetEveryRecentPanel } from '../recentPanels';
 import { forgetItemFormSize } from '../itemFormSize';
 import { forgetItemFormDockedWidth } from '../itemFormDockedWidth';
 import { forgetInboxWidth } from '../inboxWidth';
@@ -70,7 +69,7 @@ export async function forgetEverything(queryClient: QueryClient): Promise<void> 
     // which is worse than the thing that could not happen anyway.
   }
   forgetEveryView(browserStore());
-  forgetEveryRecentPanel(browserStore());
+  forgetOldRecentPanels(browserStore());
   forgetItemFormSize(browserStore());
   forgetItemFormDockedWidth(browserStore());
   forgetInboxWidth(browserStore());
@@ -86,4 +85,23 @@ export async function forgetEverything(queryClient: QueryClient): Promise<void> 
   forgetWhatJustHappened();
   discardKeptCapture(tabMemory());
   changes.forgetAnswered();
+}
+
+/**
+ * The Panels you last filed into, which Move to…'s picker kept per Workspace until it gave way to the File… window
+ * (issue 2087). Nothing writes them now, but a browser that used the picker still holds them, and signing out leaves
+ * nothing of the person behind. Only the keys that are ours, since the storage is the origin's.
+ */
+function forgetOldRecentPanels(store: Storage | undefined): void {
+  try {
+    if (!store) return;
+    const ours: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key?.startsWith('cockpit.recent-panels.')) ours.push(key);
+    }
+    for (const key of ours) store.removeItem(key);
+  } catch {
+    // A browser that refuses storage remembered nothing to forget.
+  }
 }

@@ -42,17 +42,24 @@ describe('Whiteboard', () => {
     });
 
     it.each([
-      { situation: 'an Item with nothing to do with the card', itemId: 'ferry', rows: [] as ChildRow[], offers: ['inside', 'combine'] },
-      { situation: 'an Item let go on its own card', itemId: 'chapter', rows: [] as ChildRow[], offers: ['combine'] },
-      { situation: 'an Item that already holds the card', itemId: 'volume', rows: [row('volume', 'chapter')], offers: ['combine'] },
-      { situation: 'an Item that holds something that holds the card', itemId: 'book', rows: [row('book', 'volume'), row('volume', 'chapter')], offers: ['combine'] },
-      { situation: 'an Item already inside the card', itemId: 'ferry', rows: [row('chapter', 'ferry')], offers: ['combine'] },
+      { situation: 'an Item with nothing to do with the card', itemId: 'ferry', rows: [] as ChildRow[], offers: ['inside', 'merge'] },
+      { situation: 'an Item let go on its own card', itemId: 'chapter', rows: [] as ChildRow[], offers: ['merge'] },
+      { situation: 'an Item that already holds the card', itemId: 'volume', rows: [row('volume', 'chapter')], offers: ['merge'] },
+      { situation: 'an Item that holds something that holds the card', itemId: 'book', rows: [row('book', 'volume'), row('volume', 'chapter')], offers: ['merge'] },
+      { situation: 'an Item already inside the card', itemId: 'ferry', rows: [row('chapter', 'ferry')], offers: ['merge'] },
     ])('offers $offers for $situation', ({ itemId, rows, offers }) => {
       expect(dropAnswers(itemId, 'chapter', rows)).toEqual(offers);
     });
+
+    it.each([
+      { situation: 'an Item that finishes from a source, which a merge refuses', rows: [] as ChildRow[], offers: ['inside'] },
+      { situation: 'one that finishes from a source and is already inside the card', rows: [row('chapter', 'ferry')], offers: [] },
+    ])('leaves Merge into out for $situation', ({ rows, offers }) => {
+      expect(dropAnswers('ferry', 'chapter', rows, false)).toEqual(offers);
+    });
   });
 
-  describe('putting an Item inside a card moves it out of where it was picked, as Add as child of… does', () => {
+  describe('putting an Item inside a card moves it out of where it was picked, as Child of an Item does', () => {
     // Ferry is on both Panels of this Dashboard and one of another, and inside Act one.
     const filings: Filing[] = [
       { itemId: 'ferry', panelId: 'scenes', position: 0 },

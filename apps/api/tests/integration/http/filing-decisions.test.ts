@@ -61,7 +61,7 @@ const putInsideByAdding = (parentId: string, childIds: string[]) => send('add_ch
 const putInsideByDropping = (parentId: string, childIds: string[]) =>
   send('put_inside', { workspaceId: WORKSPACE_ID, parentId, childIds, order: childIds, leaves: [] });
 
-/** One note merged into another, naming the one it went into, as *Extra info for…* sends it. */
+/** One note merged into another, naming the one it went into, as *Merge into an Item* sends it. */
 const mergeInto = (into: string, note: string, extra: Record<string, unknown> = { into }, itemId: string = nextId()) =>
   send('merge_items', { workspaceId: WORKSPACE_ID, itemId, originalIds: [into, note], title: 'Merged', description: 'Merged words', ...extra });
 

@@ -21,15 +21,15 @@ import {
 } from '@xyflow/react';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { childIdsOf, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { childIdsOf, itemFromASource, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
-import { cardWanted, takeUnfolds, useCardWanted } from '../boardFocus';
+import { cardWanted, useCardWanted } from '../boardFocus';
 import { firstDrawnOf, focusWhenDrawn, lastPickedItem } from '../focusLastPicked';
-import { addAsChildren } from '../components/AddAsChildOf';
+import { addAsChildren } from '../components/addAsChildren';
+import { VERB } from '../filingWords';
 import { DeleteQuestion } from '../components/DeleteQuestion';
-import { useAddingAsChild } from '../components/useAddingAsChild';
 import { ItemList } from '../components/ItemList';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { browserStore } from '../lastVisited';
@@ -75,8 +75,8 @@ import './boardDrawn';
  *
  * "Brainstorming: cards on the whiteboard can't be nested, combined or moved
  * between boxes" (issue 1830): **a card dropped on a card** - a row from the
- * Panels or another card - offers *Put inside* (the Item joins it as a child
- * and shows in its unfolded card) or *Combine with…*; a card dropped anywhere
+ * Panels or another card - offers *Child of* (the Item joins it as a child
+ * and shows in its unfolded card) or *Merge into*; a card dropped anywhere
  * else moves between boxes and open space and files nothing; *Take off the
  * whiteboard* is in a card's menu; and a selected card's title or a box's name
  * renames in place from a click on it or F2.
@@ -300,10 +300,10 @@ function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
 const nodeTypes = { card: CardView, box: BoxView };
 
 /**
- * What was let go on a card (the POC's *Dropped on an Item* menu): *Put inside*
- * it, which makes it the parent of the Item, or *Combine with it…*. Put inside
- * is not offered where it would put the Item inside itself or something it
- * holds, or where it is already inside.
+ * What was let go on a card (the POC's *Dropped on an Item* menu): *Child of* it,
+ * which makes it the parent of the Item, or *Merge into* it, which adds the Item's
+ * words to it. Child of is not offered where it would put the Item inside itself or
+ * something it holds, or where it is already inside.
  */
 function DropQuestion({
   ask,
@@ -316,23 +316,28 @@ function DropQuestion({
   board: Board;
   items: ReadonlyMap<string, Item>;
   children: readonly ChildRow[];
-  onAnswer: (answer: 'inside' | 'combine' | null) => void;
+  onAnswer: (answer: 'inside' | 'merge' | null) => void;
 }) {
   const target = board.cards.find((card) => card.id === ask.targetCardId);
   const parent = target && items.get(target.itemId);
   if (!parent) return null;
   const name = itemLabel(parent);
-  const canGoInside = dropAnswers(ask.itemId, parent.id, children).includes('inside');
+  const dropped = items.get(ask.itemId);
+  const answers = dropAnswers(ask.itemId, parent.id, children, itemFromASource(dropped ? [dropped, parent] : [parent]) === undefined);
+  const canGoInside = answers.includes('inside');
   return (
     <Floating at={{ x: ask.at.x + 4, y: ask.at.y + 4 }} label="Dropped on an Item" onClose={() => onAnswer(null)}>
       {canGoInside && (
         <button type="button" role="menuitem" onClick={() => onAnswer('inside')} className={entryClass}>
-          Put inside {name}
+          {VERB.parent} {name}
         </button>
       )}
-      <button type="button" role="menuitem" onClick={() => onAnswer('combine')} className={entryClass}>
-        Combine with {name}…
-      </button>
+      {answers.includes('merge') && (
+        <button type="button" role="menuitem" onClick={() => onAnswer('merge')} className={entryClass}>
+          {VERB.merge} {name}
+        </button>
+      )}
+      {answers.length === 0 && <p className="px-3 py-1.5 text-sm text-ink-faint">Nothing can be done with it here</p>}
     </Floating>
   );
 }
@@ -581,14 +586,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   const [boxMenu, setBoxMenu] = useState<{ boxId: string; at: { x: number; y: number } } | null>(null);
   const [cardMenu, setCardMenu] = useState<{ itemId: string; at: { x: number; y: number }; n: number } | null>(null);
   const [deleting, setDeleting] = useState<BoardBox | null>(null);
-  /** The card a card or row being dragged is over, and what was let go over a card, waiting for *Put inside* or *Combine with…*. */
+  /** The card a card or row being dragged is over, and what was let go over a card, waiting for *Child of* or *Merge into*. */
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropAsk, setDropAsk] = useState<DropAsk | null>(null);
   /** Counted up to draw every node again from the read, where a card was dragged and nothing is sent. */
   const [redrawn, setRedrawn] = useState(0);
-  // Picked on this Dashboard, as its selection is: what goes inside a parent leaves the Panels of it each is on
-  // ("Panels: Items put inside a parent stay where they were", issue 1876).
-  const addingAsChild = useAddingAsChild(workspaceId, undefined, { panelId: null, heldBy: null, dashboardId });
   const wrapper = useRef<HTMLDivElement>(null);
   const renameLater = useRef<number | null>(null);
   const nodesNow = useRef<FlowNode[]>([]);
@@ -667,12 +669,6 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       return [...boxes, ...cards];
     });
   }, [board, items, redrawn, dashboardId]);
-
-  // A parent made by Combine from this Dashboard is drawn unfolded to its children the first time its card is here.
-  useEffect(() => {
-    const now = takeUnfolds(new Set(board.cards.map((card) => card.itemId)));
-    if (now.length > 0) setUnfolded((was) => new Set([...was, ...now]));
-  }, [board.cards]);
 
   // ---- Links: every one with both Items drawn here, as a card or inside an unfolded card ----
   const linksOnBoard = useMemo(
@@ -1068,7 +1064,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     });
   };
 
-  // ---- Dropped on a card: Put inside it, or Combine with it ----
+  // ---- Dropped on a card: Child of it, or Merge into it ----
   /** The card on the board under a point on it, other than `leaving`: the one drawn last where several overlap. */
   const cardAt = (point: { x: number; y: number }, leaving: ReadonlySet<string>): PlacedCard | null => {
     const frames = board.cards.flatMap((card) => {
@@ -1085,7 +1081,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     return at ? { x: at.clientX, y: at.clientY } : null;
   };
   /**
-   * *Put inside* moves the Item, as *Add as child of…* does ("Panels: Items put inside a parent stay where they were",
+   * *Child of* moves the Item, as *Move to…*'s Child of an Item does ("Panels: Items put inside a parent stay where they were",
    * issue 1876): a card leaves the Panels of this Dashboard it is on, as a selection here does, and a lone row the
    * Panel or parent it was lifted from, as a row dropped onto a row does. Its own card here comes off too, since the
    * parent's unfolded card draws it now, and Undo puts it back once the Item is back where it was.
@@ -1118,16 +1114,18 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       parent,
     );
   };
-  const answerDrop = (answer: 'inside' | 'combine' | null) => {
+  const answerDrop = (answer: 'inside' | 'merge' | null) => {
     const ask = dropAsk;
     setDropAsk(null);
     setDropTargetId(null);
     if (!ask || !answer) return;
     if (answer === 'inside') putInside(ask);
     else {
+      // The dropped Item's words go into the card's Item, which keeps its title; Undo brings the dropped Item back.
       const target = cardOf(ask.targetCardId);
-      // The card dropped on is the first, so the new parent is drawn where it is.
-      if (target) addingAsChild.combine([target.itemId, ask.itemId], null, true);
+      const into = target && items.get(target.itemId);
+      const merged = items.get(ask.itemId);
+      if (into && merged && data) void import('../topFiling').then(({ mergeInto }) => mergeInto({ workspaceId, send, latest, offerToUndo, data, readEveryInboxAgain: () => {} }, into, [merged]));
     }
   };
 
@@ -1930,7 +1928,6 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         />
       )}
       {dropAsk && <DropQuestion ask={dropAsk} board={board} items={items} children={data?.children ?? []} onAnswer={answerDrop} />}
-      {addingAsChild.dialog}
 
       <DeleteQuestion
         open={deleting !== null}

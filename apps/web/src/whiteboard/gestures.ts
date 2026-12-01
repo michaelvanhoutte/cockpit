@@ -31,13 +31,13 @@ export function cardUnder(frames: readonly Frame[], point: { x: number; y: numbe
 }
 
 /**
- * What may be done with an Item let go on a card holding another: *Put inside* it,
+ * What may be done with an Item let go on a card holding another: *Child of* it,
  * unless that would put the Item inside itself or something it holds, or it is
- * already inside; and *Combine with* it, always.
+ * already inside; and *Merge into* it, unless either Item finishes from a source, which a merge refuses.
  */
-export function dropAnswers(itemId: string, onto: string, rows: readonly ChildRow[]): ('inside' | 'combine')[] {
+export function dropAnswers(itemId: string, onto: string, rows: readonly ChildRow[], mergeable = true): ('inside' | 'merge')[] {
   const inside = !refusesNesting([itemId], onto, rows) && !rows.some((row) => row.parentId === onto && row.childId === itemId);
-  return inside ? ['inside', 'combine'] : ['combine'];
+  return [...(inside ? ['inside' as const] : []), ...(mergeable ? ['merge' as const] : [])];
 }
 
 /**
@@ -52,7 +52,7 @@ export function pickedOnTheBoard(dashboardId: string, lifted: { panelId: string 
 }
 
 /**
- * *Put inside* a card, offered back with the Item's own card on this board: the card comes off only once the Item is
+ * *Child of* a card, offered back with the Item's own card on this board: the card comes off only once the Item is
  * accepted inside, a refusal of either is the refusal of both, and Undo puts the card back only after the Item is
  * back where it was, so it is never brought back onto the board while the Item is in the Inbox. Without a card of its
  * own here, the change is offered as it is.

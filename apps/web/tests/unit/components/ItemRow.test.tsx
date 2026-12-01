@@ -16,6 +16,7 @@ import { UndoWhatJustHappened } from '../../../src/undo';
 import { DockedItemContext, type DockedItem } from '../../../src/itemForm';
 import { useCommand, useSendCommand } from '../../../src/api/queries';
 import { aClipboard } from '../support/clipboard';
+import { chooseFromSubmenu, openSubmenu as openRowSubmenu, submenuEntries } from '../support/submenu';
 
 /** The chip's usual proposal: a task on a Panel, sure of it. */
 const ON_A_PANEL = {
@@ -1044,15 +1045,15 @@ describe('Item editing', () => {
     it('names what it does and to what, and holds where, why and how sure on hover and as its name', () => {
       aRow({ routingProposal: ON_A_PANEL, onAcceptRouting: () => {} });
 
-      const hover = 'Task on Compliance questions (Day to day ▸ Compliance questions) - a compliance question (Claude is sure)';
+      const hover = 'On Compliance questions (Day to day ▸ Compliance questions) - a compliance question (Claude is sure)';
       const chip = screen.getByRole('button', { name: hover });
-      expect(chip).toHaveTextContent('Task on Compliance questions');
+      expect(chip).toHaveTextContent('On Compliance questions');
       expect(chip).toHaveAttribute('title', hover);
     });
 
     it.each([
-      { kind: 'parent' as const, words: 'Sub-task of Company X proposal' },
-      { kind: 'merge' as const, words: 'Extra info for Company X proposal' },
+      { kind: 'parent' as const, words: 'Child of Company X proposal' },
+      { kind: 'merge' as const, words: 'Merge into Company X proposal' },
     ])('says $words for an Item, with the kind whole and the name cut', ({ kind, words }) => {
       aRow({
         routingProposal: { kind, target: 'Company X proposal', place: '', reason: 'about their proposal', sureness: 'likely' },
@@ -1075,7 +1076,7 @@ describe('Item editing', () => {
         onOpen,
       });
 
-      await user.click(screen.getByRole('button', { name: /^Task on Compliance questions/ }));
+      await user.click(screen.getByRole('button', { name: /^On Compliance questions/ }));
 
       expect(onAcceptRouting).toHaveBeenCalledOnce();
       expect(onOpen).not.toHaveBeenCalled();
@@ -1096,7 +1097,7 @@ describe('Item editing', () => {
       const onAcceptRouting = vi.fn();
       aRow({ routingProposal: { ...ON_A_PANEL, sureness }, onAcceptRouting });
 
-      const chip = screen.getByRole('button', { name: /^Task on Compliance questions/ });
+      const chip = screen.getByRole('button', { name: /^On Compliance questions/ });
       expect(chip.getAttribute('title')).toContain(`(Claude is ${said})`);
       expect(chip.className).toContain(colour);
       expect(chip.className).not.toContain('outline-dashed');
@@ -1108,7 +1109,7 @@ describe('Item editing', () => {
     it('says only File under a group header, which names what the group is filed on, still coloured', () => {
       aRow({ routingProposal: { ...ON_A_PANEL, sureness: 'maybe' }, onAcceptRouting: () => {}, extra: { inProposalGroup: true } });
 
-      const chip = screen.getByRole('button', { name: /^Task on Compliance questions/ });
+      const chip = screen.getByRole('button', { name: /^On Compliance questions/ });
       expect(chip).toHaveTextContent(/^File$/);
       expect(chip.className).toContain('text-cat-grey');
     });
@@ -1182,22 +1183,21 @@ describe('Item editing', () => {
       );
     };
 
-    it('orders Open, Filing, Claude, Status with Wait for reply…, and Dismiss, a divider between each', async () => {
+    it('orders Open, Place ▸, Children ▸, Send to Claude…, Status ▸ and Dismiss, a divider between each group', async () => {
       const user = userEvent.setup();
       onAScreen(A_DESK);
       aRow({
         onOpen: () => {},
         onMoveTo: () => {},
-        extra: { onAddTo: () => {}, onRemoveFromHere: () => {}, onSendToClaude: () => {} },
+        extra: { onSplit: () => {}, onAddTo: () => {}, onRemoveFromHere: () => {}, onSendToClaude: () => {} },
       });
       await user.click(screen.getByLabelText('Item actions'));
 
       expect(await menuTopToBottom()).toEqual([
         'Open',
         '---',
-        'Move to…',
-        'Also show on…',
-        'Remove from this panel',
+        expect.stringMatching(/^Place/),
+        expect.stringMatching(/^Children/),
         '---',
         'Send to Claude…',
         '---',
@@ -1207,6 +1207,53 @@ describe('Item editing', () => {
       ]);
     });
 
+    it('holds Move to…, Also show on… and Remove from this panel in Place ▸, and Split… in Children ▸', async () => {
+      const user = userEvent.setup();
+      aRow({
+        onOpen: () => {},
+        onMoveTo: () => {},
+        extra: { onSplit: () => {}, onAddTo: () => {}, onRemoveFromHere: () => {}, onTakeOffTheWhiteboard: () => {} },
+      });
+      await user.click(screen.getByLabelText('Item actions'));
+
+      expect(await submenuEntries(user, 'Place')).toEqual(['Move to…', 'Also show on…', 'Remove from this panel', 'Take off the whiteboard']);
+      await user.keyboard('{ArrowLeft}');
+      expect(await submenuEntries(user, 'Children')).toEqual(['Split…']);
+    });
+
+    it.each([
+      { situation: 'a row on a Filter panel, which has no panel to move from', row: { extra: { onSplit: () => {}, onAddTo: () => {} } }, place: ['Also show on…'] },
+      { situation: 'a row with nothing to move, show or take off', row: { extra: { onSplit: () => {} } }, place: null },
+    ])('draws Place ▸ only where one of its entries is shown: $situation', async ({ row, place }) => {
+      const user = userEvent.setup();
+      aRow({ onOpen: () => {}, ...row });
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findAllByRole('menuitem');
+
+      if (place === null) expect(screen.queryByRole('menuitem', { name: /^Place/ })).toBeNull();
+      else expect(await submenuEntries(user, 'Place')).toEqual(place);
+    });
+
+    it('draws no Children ▸ where Split… is not offered', async () => {
+      const user = userEvent.setup();
+      aRow({ onOpen: () => {}, onMoveTo: () => {} });
+      await user.click(screen.getByLabelText('Item actions'));
+      await screen.findAllByRole('menuitem');
+
+      expect(screen.queryByRole('menuitem', { name: /^Children/ })).toBeNull();
+    });
+
+    it('keeps an Inbox row’s menu flat: File… and Split…, with no Place ▸ or Children ▸', async () => {
+      const user = userEvent.setup();
+      aRow({ onOpen: () => {}, onMoveTo: () => {}, extra: { onSplit: () => {}, asksToFile: true, inInbox: true } });
+      await user.click(screen.getByLabelText('Item actions'));
+
+      const menu = await menuTopToBottom();
+
+      expect(menu.slice(0, 4)).toEqual(['Open', '---', 'File…', 'Split…']);
+      expect(menu.some((entry) => /^(Place|Children)/.test(entry))).toBe(false);
+    });
+
     it('leaves the Claude group, and its divider, out where it offers nothing', async () => {
       const user = userEvent.setup();
       aRow({ onOpen: () => {}, onMoveTo: () => {} });
@@ -1214,17 +1261,8 @@ describe('Item editing', () => {
 
       const menu = await menuTopToBottom();
 
-      expect(menu).toEqual([
-        'Open',
-        '---',
-        'Move to…',
-        '---',
-        expect.stringMatching(/^Status/),
-        '---',
-        'Dismiss',
-      ]);
+      expect(menu).toEqual(['Open', '---', expect.stringMatching(/^Place/), '---', expect.stringMatching(/^Status/), '---', 'Dismiss']);
     });
-
     it('starts no menu and doubles no divider on a row with nothing to open or file', async () => {
       const user = userEvent.setup();
       aRow();
@@ -1249,7 +1287,7 @@ describe('Item editing', () => {
       expect(last.className).toContain('text-over');
     });
 
-    it('puts Move to this workspace in Filing, above Move to…', async () => {
+    it('puts Move to this workspace in Place ▸, above Move to…', async () => {
       const user = userEvent.setup();
       aRow({
         item: anItem({ workspaceDecided: false }),
@@ -1258,10 +1296,9 @@ describe('Item editing', () => {
         extra: { inInbox: true },
       });
       await user.click(screen.getByLabelText('Item actions'));
+      await screen.findAllByRole('menuitem');
 
-      const menu = await menuTopToBottom();
-
-      expect(menu.slice(0, 2)).toEqual(['Move to this workspace', 'Move to…']);
+      expect(await submenuEntries(user, 'Place')).toEqual(['Move to this workspace', 'Move to…']);
     });
 
     it('puts Not a duplicate and Dismiss as duplicate in a group of their own, between Status and Dismiss', async () => {
@@ -1281,7 +1318,8 @@ describe('Item editing', () => {
       aRow({ extra: { onAddTo } });
 
       await user.click(screen.getByLabelText('Item actions'));
-      expect(screen.queryByRole('menuitem', { name: 'Add to…' })).toBeNull();
+      await screen.findAllByRole('menuitem');
+      expect((await submenuEntries(user, 'Place')).includes('Add to…')).toBe(false);
       await user.click(await screen.findByRole('menuitem', { name: 'Also show on…' }));
 
       expect(onAddTo).toHaveBeenCalledOnce();
@@ -1417,7 +1455,7 @@ describe('Item editing', () => {
     // reads `window.setTimeout`, which fake ones do not reach here.
     it.each([
       { where: 'the row', target: () => screen.getByRole('listitem') },
-      { where: 'a control of its own', target: () => screen.getByRole('button', { name: /^Task on Compliance questions/ }) },
+      { where: 'a control of its own', target: () => screen.getByRole('button', { name: /^On Compliance questions/ }) },
     ])('opens nothing on a long press by touch on ', async ({ target }) => {
       aRow({
         routingProposal: ON_A_PANEL,
@@ -2508,6 +2546,9 @@ describe('Capture', () => {
       aRow({ item: anItem({ workspaceDecided: decided }), onMoveHere: vi.fn() });
 
       await user.click(screen.getByLabelText('Item actions'));
+      await screen.findAllByRole('menuitem');
+      const place = screen.queryByRole('menuitem', { name: /^Place/ });
+      if (place) await openRowSubmenu(user, 'Place');
 
       expect(screen.queryByText('Move to this workspace') !== null).toBe(offered);
     });
@@ -2534,7 +2575,8 @@ describe('Capture', () => {
       const onMoveHere = vi.fn();
       aRow({ item: anItem({ workspaceDecided: false }), onMoveHere });
 
-      await choose(user, 'Move to this workspace');
+      await user.click(screen.getByLabelText('Item actions'));
+      await chooseFromSubmenu(user, 'Place', 'Move to this workspace');
 
       expect(onMoveHere).toHaveBeenCalled();
     });
@@ -3212,7 +3254,7 @@ describe('Selection', () => {
         selecting: { picked: false, revealed: true, held: true, onPickAlone: () => {}, onPick, onEndSelection: vi.fn() },
       });
 
-      await user.click(screen.getByRole('button', { name: /^Task on Compliance questions/ }));
+      await user.click(screen.getByRole('button', { name: /^On Compliance questions/ }));
 
       expect(onAcceptRouting).toHaveBeenCalledOnce();
       expect(onOpen).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -115,13 +116,13 @@ function aNote(suggestions: FilingSuggestion[] | null | undefined, more: Partial
   return anItem(NOTE_ID, 'Use the Ghent dentist', { filingSuggestions: suggestions, ...more });
 }
 
-async function show(note: Item, onPanel = vi.fn()) {
+async function show(note: Item, onPanel = vi.fn(), more: Partial<ComponentProps<typeof FilingWindow>> = {}) {
   held.items = [note, ...held.items.filter((one) => one.id !== note.id)];
   const onClose = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <UndoWhatJustHappened>
-        <FilingWindow workspaceId="ws" item={note} onClose={onClose} onPanel={onPanel} />
+        <FilingWindow workspaceId="ws" item={note} onClose={onClose} onPanel={onPanel} {...more} />
       </UndoWhatJustHappened>
     </QueryClientProvider>,
   );
@@ -158,19 +159,19 @@ describe('Triage', () => {
   describe('File… says what each suggestion ends up as, and where', () => {
     it.each([
       {
-        situation: 'a Panel showing categories reads Task on, under the heading, in its Dashboard',
+        situation: 'a Panel showing categories reads On, under the heading, in its Dashboard',
         list: [suggestion({ kind: 'panel', panelId: 'p-falcon', category: 'Health' }, 'sure')],
-        reads: 'Task on Falcon · under HealthinWork ▸ TodaySureEnter',
+        reads: 'On Falcon · under HealthinWork ▸ TodaySureEnter',
       },
       {
-        situation: 'an Item on a Panel reads Sub-task of, in its Dashboard and Panel',
+        situation: 'an Item on a Panel reads Child of, in its Dashboard and Panel',
         list: [suggestion({ kind: 'parent', itemId: PROPOSAL_ID })],
-        reads: 'Sub-task of Send Acme my feedbackinWork ▸ Today ▸ FalconLikelyEnter',
+        reads: 'Child of Send Acme my feedbackinWork ▸ Today ▸ FalconLikelyEnter',
       },
       {
-        situation: 'an Item in the Inbox reads Extra info for, in the Inbox',
+        situation: 'an Item in the Inbox reads Merge into, in the Inbox',
         list: [suggestion({ kind: 'merge', itemId: DENTIST_ID }, 'maybe')],
-        reads: 'Extra info for Make dentist appointmentinWork ▸ InboxGuessEnter',
+        reads: 'Merge into Make dentist appointmentinWork ▸ InboxGuessEnter',
       },
     ])('$situation', async ({ list, reads }) => {
       const { dialog } = await show(aNote(list));
@@ -235,7 +236,7 @@ describe('Triage', () => {
       expect(onClose).toHaveBeenCalled();
     });
 
-    it('puts the note inside the Item for a Sub-task, and offers Undo', async () => {
+    it('puts the note inside the Item for Child of an Item, and offers Undo', async () => {
       const { user, dialog } = await show(aNote([suggestion({ kind: 'parent', itemId: DENTIST_ID })]));
 
       await user.click(dialog.querySelector<HTMLElement>('[data-suggestion]')!);
@@ -245,7 +246,7 @@ describe('Triage', () => {
       expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent('added to Make dentist appointment');
     });
 
-    it('merges for Extra info into the existing Item itself, naming it as the one merged into, with Undo and no rewrite', async () => {
+    it('merges for Merge into an Item into the existing Item itself, naming it as the one merged into, with Undo and no rewrite', async () => {
       const { user, dialog } = await show(aNote([suggestion({ kind: 'merge', itemId: DENTIST_ID })], { description: 'make sure I use the Ghent dentist' }));
 
       await user.click(dialog.querySelector<HTMLElement>('[data-suggestion]')!);
@@ -261,7 +262,7 @@ describe('Triage', () => {
       held.items = [anItem(DENTIST_ID, 'Make dentist appointment', { source: 'gmail' })];
       const { dialog } = await show(aNote([suggestion({ kind: 'merge', itemId: DENTIST_ID }), suggestion({ kind: 'parent', itemId: DENTIST_ID })]));
 
-      expect(suggested(dialog).map((text) => text.split('inWork')[0])).toEqual(['Sub-task of Make dentist appointment']);
+      expect(suggested(dialog).map((text) => text.split('inWork')[0])).toEqual(['Child of Make dentist appointment']);
     });
   });
 
@@ -271,26 +272,26 @@ describe('Triage', () => {
       const { user, dialog } = await show(aNote([]), onPanel);
 
       expect(chosenFrom(dialog)).toEqual(['Today', 'Falcon', 'Research', 'To read']);
-      expect(within(dialog).getByText('It becomes a task of its own on the Panel you pick.')).toBeInTheDocument();
+      expect(within(dialog).getByText('It goes on the Panel you pick.')).toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'To read' }));
 
       expect(onPanel).toHaveBeenCalledWith('p-reading', null);
     });
 
-    it('lists open Items under their Panel and then the Inbox for a Sub-task, never the note itself', async () => {
+    it('lists open Items under their Panel and then the Inbox for Child of an Item, never the note itself', async () => {
       const { user, dialog } = await show(aNote([]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
 
       expect(chosenFrom(dialog)).toEqual(['Today ▸ Falcon', 'Send Acme my feedback', 'Inbox', 'Make dentist appointment', 'Pay the invoice']);
-      expect(within(dialog).getByText('It goes inside the Item you pick, as one of its steps.')).toBeInTheDocument();
+      expect(within(dialog).getByText('It becomes a child of the Item you pick.')).toBeInTheDocument();
     });
 
     it('files an Item inside another where it is drawn, so it is listed under that Item’s place', async () => {
       held.children = [{ parentId: PROPOSAL_ID, childId: LOOSE_ID } as ChildRow];
       const { user, dialog } = await show(aNote([]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
 
       expect(chosenFrom(dialog)).toEqual(['Today ▸ Falcon', 'Send Acme my feedback', 'Pay the invoice', 'Inbox', 'Make dentist appointment']);
     });
@@ -298,7 +299,7 @@ describe('Triage', () => {
     it('narrows the list as you type, and Enter takes the first match', async () => {
       const { user, dialog } = await show(aNote([suggestion({ kind: 'panel', panelId: 'p-falcon' })]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
       await user.type(within(dialog).getByRole('searchbox'), 'dentist');
       expect(chosenFrom(dialog)).toEqual(['Inbox', 'Make dentist appointment']);
       await user.keyboard('{Enter}');
@@ -308,7 +309,7 @@ describe('Triage', () => {
 
     it('says under the merge that its words are added below, with a tickbox to have Claude rewrite instead, off each time the window opens', async () => {
       const first = await show(aNote([]));
-      await first.user.click(within(first.dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      await first.user.click(within(first.dialog).getByRole('tab', { name: 'Merge into an Item' }));
 
       expect(within(first.dialog).getByText('Its words are added below the description of the Item you pick.')).toBeInTheDocument();
       const tickbox = within(first.dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' });
@@ -316,12 +317,12 @@ describe('Triage', () => {
       await first.user.click(tickbox);
       expect(tickbox).toBeChecked();
       // Only the merge asks it.
-      await first.user.click(within(first.dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
+      await first.user.click(within(first.dialog).getByRole('tab', { name: 'Child of an Item' }));
       expect(within(first.dialog).queryByRole('checkbox')).toBeNull();
       cleanup();
 
       const again = await show(aNote([]));
-      await again.user.click(within(again.dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      await again.user.click(within(again.dialog).getByRole('tab', { name: 'Merge into an Item' }));
       expect(within(again.dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' })).not.toBeChecked();
     });
 
@@ -331,7 +332,7 @@ describe('Triage', () => {
     ])('$situation', async ({ tick, sends }) => {
       const { user, dialog } = await show(aNote([]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
       if (tick) await user.click(within(dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' }));
       await user.click(within(dialog).getByRole('button', { name: 'Make dentist appointment' }));
 
@@ -346,9 +347,9 @@ describe('Triage', () => {
     ])('$situation', async ({ back, asks }) => {
       const { user, dialog } = await show(aNote([suggestion({ kind: 'merge', itemId: DENTIST_ID })]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
       await user.click(within(dialog).getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' }));
-      if (back) await user.click(within(dialog).getByRole('radio', { name: 'Task on a Panel' }));
+      if (back) await user.click(within(dialog).getByRole('tab', { name: 'On a Panel' }));
       await user.click(dialog.querySelector<HTMLElement>('[data-suggestion]')!);
 
       expect(held.sent[0]!.payload.rewrite === true).toBe(asks);
@@ -359,7 +360,7 @@ describe('Triage', () => {
       held.filings = [];
       const { user, dialog } = await show(aNote([]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
       expect(within(dialog).getByText('Nothing here yet')).toBeInTheDocument();
       await user.type(within(dialog).getByRole('searchbox'), 'zzz');
       expect(within(dialog).getByText('Nothing matches “zzz”')).toBeInTheDocument();
@@ -370,7 +371,7 @@ describe('Triage', () => {
       held.filings = [];
       const { user, dialog } = await show(aNote([]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
       expect(dialog.querySelectorAll('[data-choice]')).toHaveLength(300);
       await user.type(within(dialog).getByRole('searchbox'), 'Open Item 299');
       expect(chosenFrom(dialog)).toEqual(['Inbox', 'Open Item 299']);
@@ -380,7 +381,7 @@ describe('Triage', () => {
       held.items = [...held.items, anItem('11111111-1111-7111-8111-000000000009', 'Somewhere', { workspaceDecided: false })];
       const { user, dialog } = await show(aNote([suggestion({ kind: 'parent', itemId: '11111111-1111-7111-8111-000000000009' })]));
 
-      await user.click(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
 
       expect(suggested(dialog)).toEqual([]);
       expect(chosenFrom(dialog)).not.toContain('Somewhere');
@@ -414,22 +415,45 @@ describe('Triage', () => {
       held.children = [{ parentId: NOTE_ID, childId: LOOSE_ID } as ChildRow];
       const { user, dialog } = await show(aNote([suggestion({ kind: 'parent', itemId: LOOSE_ID }), suggestion({ kind: 'merge', itemId: LOOSE_ID })]));
 
-      expect(suggested(dialog)).toEqual(['Extra info for Pay the invoiceinWork ▸ InboxLikelyEnter']);
-      await user.click(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' }));
+      expect(suggested(dialog)).toEqual(['Merge into Pay the invoiceinWork ▸ InboxLikelyEnter']);
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
       expect(chosenFrom(dialog)).not.toContain('Pay the invoice');
-      await user.click(within(dialog).getByRole('radio', { name: 'Extra info for an Item' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
       expect(chosenFrom(dialog)).toContain('Pay the invoice');
     });
 
-    it('leaves the arrow keys to the mode switch, which steps its own radios', async () => {
+    it('steps the tabs with the arrow keys, Home and End, and the explanation follows the open one', async () => {
       const { user, dialog } = await show(aNote([suggestion({ kind: 'panel', panelId: 'p-falcon' })]));
+      const tab = (name: string) => within(dialog).getByRole('tab', { name });
 
-      within(dialog).getByRole('radio', { name: 'Task on a Panel' }).focus();
-      await user.keyboard('{ArrowDown}');
-
-      expect(within(dialog).getByRole('radio', { name: 'Sub-task of an Item' })).toBeChecked();
+      tab('On a Panel').focus();
+      await user.keyboard('{ArrowRight}');
+      expect(tab('Child of an Item')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Child of an Item')).toHaveFocus();
+      expect(within(dialog).getByRole('tabpanel')).toHaveTextContent('It becomes a child of the Item you pick.');
+      await user.keyboard('{End}');
+      expect(tab('Merge into an Item')).toHaveAttribute('aria-selected', 'true');
+      expect(within(dialog).getByRole('tabpanel')).toHaveTextContent('Its words are added below the description of the Item you pick.');
+      await user.keyboard('{ArrowRight}');
+      expect(tab('On a Panel')).toHaveAttribute('aria-selected', 'true');
+      await user.keyboard('{ArrowLeft}');
+      expect(tab('Merge into an Item')).toHaveAttribute('aria-selected', 'true');
+      await user.keyboard('{Home}');
+      expect(tab('On a Panel')).toHaveAttribute('aria-selected', 'true');
     });
 
+    it('draws each way as a tab, the open one selected and the others not, with its page labelled by it', async () => {
+      const { dialog } = await show(aNote([]));
+
+      const tabs = within(dialog).getAllByRole('tab');
+
+      expect(tabs.map((one) => [one.textContent, one.getAttribute('aria-selected')])).toEqual([
+        ['On a Panel', 'true'],
+        ['Child of an Item', 'false'],
+        ['Merge into an Item', 'false'],
+      ]);
+      expect(within(dialog).getByRole('tabpanel')).toHaveAccessibleName('On a Panel');
+    });
     it('does not let Enter on an empty search file the first row of the list', async () => {
       const onPanel = vi.fn();
       const { user } = await show(aNote([]), onPanel);
@@ -438,6 +462,200 @@ describe('Triage', () => {
 
       expect(onPanel).not.toHaveBeenCalled();
       expect(held.sent).toEqual([]);
+    });
+  });
+});
+
+/**
+ * F1: *Move to…* and *Also show on…* open this window too ("Panels: a new Item can't be added straight inside another
+ * Item or under a category heading, the row menu is too long to scan, and filing has three sets of names", issue 2087),
+ * with the same three ways and no Suggested part. What each way sends once chosen is the list's own and is proved there.
+ */
+describe('Panels', () => {
+  const onInbox = vi.fn();
+  const onInside = vi.fn();
+  const onTakeOut = vi.fn();
+  const MOVE = { from: 'p-falcon' as string | null, inbox: true, onInbox, onInside };
+  const title = (dialog: HTMLElement) => within(dialog).getByRole('heading', { level: 2 }).textContent;
+  const placeRows = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>('h3, [data-choice]')].map((el) => el.textContent ?? '');
+
+  beforeEach(() => {
+    onInbox.mockReset();
+    onInside.mockReset();
+    onTakeOut.mockReset();
+  });
+
+  describe('Move to… opens the window with its three ways and no suggestions, the Panel the row is on left out', () => {
+    it('names the Item, has no Suggested part, and lists the other Panels by Dashboard and then the Inbox', async () => {
+      const { dialog } = await show(aNote([suggestion({ kind: 'panel', panelId: 'p-reading' })]), vi.fn(), { asMove: MOVE });
+
+      expect(title(dialog)).toBe('Move “Use the Ghent dentist”');
+      expect(within(dialog).queryByText('Suggested')).toBeNull();
+      expect(dialog.querySelector('[data-suggestion]')).toBeNull();
+      expect(within(dialog).getAllByRole('tab').map((one) => one.textContent)).toEqual(['On a Panel', 'Child of an Item', 'Merge into an Item']);
+      expect(placeRows(dialog)).toEqual(['Research', 'To read', 'Inbox', 'Inbox']);
+      expect(within(dialog).getByText('It goes on the Panel you pick.')).toBeInTheDocument();
+    });
+
+    it('moves it on the Panel picked, or to the Inbox', async () => {
+      const onPanel = vi.fn();
+      const { user, dialog } = await show(aNote([]), onPanel, { asMove: MOVE });
+
+      await user.click(within(dialog).getByRole('button', { name: 'To read' }));
+      expect(onPanel).toHaveBeenCalledWith('p-reading', null);
+    });
+
+    it('moves it to the Inbox with the list’s own move to the Inbox', async () => {
+      const { user, dialog } = await show(aNote([]), vi.fn(), { asMove: MOVE });
+
+      await user.click(dialog.querySelectorAll<HTMLElement>('[data-choice]')[1]!);
+
+      expect(onInbox).toHaveBeenCalledOnce();
+    });
+
+    it('offers the Inbox for a row that is not on a Panel only where it is somewhere else', async () => {
+      const { dialog } = await show(aNote([]), vi.fn(), { asMove: { ...MOVE, inbox: false } });
+
+      expect(placeRows(dialog)).not.toContain('Inbox');
+    });
+
+    it('puts it inside the Item picked through the list’s own put inside, never the note itself', async () => {
+      const { user, dialog } = await show(aNote([]), vi.fn(), { asMove: MOVE });
+
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
+      expect(placeRows(dialog)).not.toContain('Use the Ghent dentist');
+      await user.click(within(dialog).getByRole('button', { name: 'Make dentist appointment' }));
+
+      expect(onInside).toHaveBeenCalledWith(expect.objectContaining({ id: DENTIST_ID }));
+      expect(held.sent).toEqual([]);
+    });
+
+    it('merges it into the Item picked, which stays itself, with one Undo', async () => {
+      const { user, dialog } = await show(aNote([], { description: 'with the Ghent dentist' }), vi.fn(), { asMove: MOVE });
+
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Make dentist appointment' }));
+
+      expect(held.sent.map((one) => one.name)).toEqual(['merge_items']);
+      expect(held.sent[0]!.payload).toMatchObject({ itemId: DENTIST_ID, into: DENTIST_ID, originalIds: [DENTIST_ID, NOTE_ID] });
+      expect(held.sent[0]!.payload).not.toHaveProperty('title');
+      expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent('Merged into “Make dentist appointment”');
+    });
+
+    it('says what the window is for to a screen reader', async () => {
+      const { dialog } = await show(aNote([]), vi.fn(), { asMove: MOVE });
+
+      expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/^Move the Item/));
+    });
+  });
+
+  describe('a child’s Move to… puts the place its parent is drawn in first, and picking it takes the child out of the parent', () => {
+    const OUT = { parent: 'Send Acme my feedback', place: 'Falcon', onTakeOut };
+
+    it('heads the list with Out of the parent and the Panel it is drawn on', async () => {
+      const { dialog } = await show(aNote([]), vi.fn(), { asMove: { ...MOVE, from: null, outOf: OUT } });
+
+      expect(placeRows(dialog).slice(0, 2)).toEqual(['Out of Send Acme my feedback', 'Falcon']);
+    });
+
+    it('takes it out of the parent when that place is picked', async () => {
+      const onPanel = vi.fn();
+      const { user, dialog } = await show(aNote([]), onPanel, { asMove: { ...MOVE, from: null, outOf: OUT } });
+
+      await user.click(dialog.querySelector<HTMLElement>('[data-choice]')!);
+
+      expect(onTakeOut).toHaveBeenCalledOnce();
+      expect(onPanel).not.toHaveBeenCalled();
+    });
+
+    it('leaves it out once the search no longer matches that place', async () => {
+      const { user, dialog } = await show(aNote([]), vi.fn(), { asMove: { ...MOVE, from: null, outOf: OUT } });
+
+      await user.type(within(dialog).getByRole('searchbox'), 'read');
+
+      expect(placeRows(dialog)).toEqual(['Research', 'To read']);
+    });
+  });
+
+  describe('a selection’s Move to… is asked once for every picked Item', () => {
+    const picked = () => [anItem(DENTIST_ID, 'Make dentist appointment'), anItem(LOOSE_ID, 'Pay the invoice'), anItem(PROPOSAL_ID, 'Send Acme my feedback')];
+
+    it('is titled for how many, says They go, and offers none of the picked Items to put them inside', async () => {
+      const several = picked();
+      const { user, dialog } = await show(several[0]!, vi.fn(), { asMove: { ...MOVE, from: null }, several });
+
+      expect(title(dialog)).toBe('Move 3 Items');
+      expect(within(dialog).getByText('They go on the Panel you pick.')).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
+      expect(within(dialog).getByText('They become children of the Item you pick.')).toBeInTheDocument();
+      // Every Item of the Workspace is picked, so none is left to put them inside.
+      expect(placeRows(dialog)).toEqual([]);
+      expect(within(dialog).getByText('Nothing here yet')).toBeInTheDocument();
+    });
+
+    it('merges every picked Item into the Item chosen in one change, and says it is placed for the selection to end', async () => {
+      const afterPlacing = vi.fn();
+      const several = picked();
+      held.items = [...held.items, anItem(NOTE_ID, 'The Item to merge into')];
+      const { user, dialog } = await show(several[0]!, vi.fn(), { asMove: { ...MOVE, from: null }, several, afterPlacing });
+
+      await user.click(within(dialog).getByRole('tab', { name: 'Merge into an Item' }));
+      await user.click(within(dialog).getByRole('button', { name: 'The Item to merge into' }));
+
+      expect(held.sent.map((one) => one.name)).toEqual(['merge_items']);
+      expect(held.sent[0]!.payload).toMatchObject({ into: NOTE_ID, originalIds: [NOTE_ID, DENTIST_ID, LOOSE_ID, PROPOSAL_ID] });
+      expect(afterPlacing).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('Also show on… opens the window with On a Panel and Child of an Item only, and adds without moving', () => {
+    const ALSO = { alreadyOn: ['p-falcon'], cannotTake: [] as string[], onChildOf: vi.fn() };
+
+    it('names the Item, has no Merge tab and no suggestions, and says it stays where it is', async () => {
+      const { dialog } = await show(aNote([suggestion({ kind: 'panel', panelId: 'p-reading' })]), vi.fn(), { asAlso: ALSO });
+
+      expect(title(dialog)).toBe('Also show “Use the Ghent dentist” on…');
+      expect(within(dialog).getAllByRole('tab').map((one) => one.textContent)).toEqual(['On a Panel', 'Child of an Item']);
+      expect(within(dialog).queryByText('Suggested')).toBeNull();
+      expect(within(dialog).getByText('It also shows on the Panel you pick, and stays where it is.')).toBeInTheDocument();
+      expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/^Also show the Item/));
+    });
+
+    it.each([
+      { situation: 'the Panels it is already on', alreadyOn: ['p-falcon'], cannotTake: [] as string[], left: ['Research', 'To read'] },
+      { situation: 'the Panels of another stage list', alreadyOn: [] as string[], cannotTake: ['p-reading'], left: ['Today', 'Falcon'] },
+    ])('leaves out $situation, and no Inbox', async ({ alreadyOn, cannotTake, left }) => {
+      const { dialog } = await show(aNote([]), vi.fn(), { asAlso: { ...ALSO, alreadyOn, cannotTake } });
+
+      expect(placeRows(dialog)).toEqual(left);
+    });
+
+    it('adds it to the Panel picked through the list’s own add', async () => {
+      const onPanel = vi.fn();
+      const { user, dialog } = await show(aNote([]), onPanel, { asAlso: ALSO });
+
+      await user.click(within(dialog).getByRole('button', { name: 'To read' }));
+      expect(onPanel).toHaveBeenCalledWith('p-reading', null);
+    });
+
+    it('adds it as a child of the Item picked', async () => {
+      const onChildOf = vi.fn();
+      const { user, dialog } = await show(aNote([]), vi.fn(), { asAlso: { ...ALSO, onChildOf } });
+
+      await user.click(within(dialog).getByRole('tab', { name: 'Child of an Item' }));
+      expect(within(dialog).getByText('It also becomes a child of the Item you pick, and stays where it is.')).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Make dentist appointment' }));
+
+      expect(onChildOf).toHaveBeenCalledWith(expect.objectContaining({ id: DENTIST_ID }));
+      expect(held.sent).toEqual([]);
+    });
+
+    it('is titled for how many, and says They also, for a selection', async () => {
+      const several = [anItem(DENTIST_ID, 'Make dentist appointment'), anItem(LOOSE_ID, 'Pay the invoice')];
+      const { dialog } = await show(several[0]!, vi.fn(), { asAlso: ALSO, several });
+
+      expect(title(dialog)).toBe('Also show 2 Items on…');
+      expect(within(dialog).getByText('They also show on the Panel you pick, and stay where they are.')).toBeInTheDocument();
     });
   });
 });

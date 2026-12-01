@@ -32,7 +32,7 @@ async function mergeThroughTheWindow(page: Page, note: string, into: string, isM
   await press(itemRow(page, note).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'File…' }), isMobile);
   const window = page.getByRole('dialog');
-  await press(window.getByText('Extra info for an Item', { exact: true }), isMobile);
+  await press(window.getByRole('tab', { name: 'Merge into an Item' }), isMobile);
   await expect(window.getByText('Its words are added below the description of the Item you pick.')).toBeVisible();
   await expect(window.getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' })).not.toBeChecked();
   await window.getByRole('searchbox').fill(into);

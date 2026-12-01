@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { arrange, giveADashboard, giveAnEmptyDashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
-import { ADA, captureBox, expect, itemRow, openDashboard, press, signIn, test, uniqueTitle } from './support/app';
+import { ADA, captureBox, expect, itemRow, openDashboard, press, pressInSubmenu, signIn, test, uniqueTitle } from './support/app';
 
 /**
  * F3, because Capture's window at a desk and its page on a phone, the row menu
@@ -28,7 +28,7 @@ test.describe('Panels', () => {
       await openDashboard(page, dashboard.name, isMobile);
 
       await press(itemRow(page, parent).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Add a child item…' }), isMobile);
+      await pressInSubmenu(page, /^Children/, 'Add a child item…', isMobile);
       // Capture holds the parent as a chip, with nothing under File on.
       await expect(page.getByText(`Child of ${parent}`)).toBeVisible();
       await expect(page.getByRole('button', { name: /^Do not file on/ })).toHaveCount(0);
