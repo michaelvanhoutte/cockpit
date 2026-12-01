@@ -283,6 +283,12 @@ ${LINE}`);
       expect(longer.description.split(VIDEO)).toHaveLength(3);
     });
 
+    it.each(['.', '?', '!', ','])('a link that ends a sentence with %s in your words shows once', (stop) => {
+      const texts = textsOfThePage({ pages: [media], wordsBeside: 'Watch', words: 'Watch', linksAsked: 1 }, { description: `Watch ${VIDEO}${stop} Then reply`, readings: [] });
+
+      expect(texts.description.split(VIDEO)).toHaveLength(2);
+    });
+
     it('a video and an article with words: the title is from your words, each link’s text under its own bold title', () => {
       const article = { link: A, page: pageTitled('The article') };
 

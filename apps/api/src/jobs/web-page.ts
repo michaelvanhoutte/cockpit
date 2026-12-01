@@ -53,10 +53,10 @@ const titleOfThe = (read: PageOfTheNote): string => ('page' in read ? read.page.
 const textOfThe = (read: PageOfTheNote, words = ''): string =>
   'page' in read ? summaryText(read.page) : linkIsIn(words, read.link) ? read.media.line : `${read.link}\n\n${read.media.line}`;
 
-/** Whether the words hold the link whole, not as the start of a longer link. */
+/** Whether the words hold the link whole, not as the start of a longer link: a full stop or question mark ends a sentence, and a word character after it means the address goes on. */
 function linkIsIn(words: string, link: string): boolean {
   for (let at = words.indexOf(link); at !== -1; at = words.indexOf(link, at + 1)) {
-    if (!/[\w/?&=#%.~+-]/.test(words[at + link.length] ?? ' ')) return true;
+    if (!/^(?:[\w/&=#%~+-]|[.?,;:!]+[\w/&=#%~+-])/.test(words.slice(at + link.length))) return true;
   }
   return false;
 }
