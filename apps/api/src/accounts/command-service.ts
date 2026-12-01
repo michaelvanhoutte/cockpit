@@ -3762,6 +3762,55 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
+    case 'stop_following': {
+      // The Item follows nothing and its wait ends, in one transaction ("Mail
+      // follow-up: an Item can't stop following an email", issue
+      // 2071). The follow is removed, not marked stopped: a stopped one is still
+      // drawn and replied in. The status and due date stay, as *Stop waiting*
+      // leaves them. Refused on a finished or dismissed Item as it is, and on one a pulled
+      // connection brought in and follows through its mark at the source.
+      const cmd = payload as CommandPayload<'stop_following'>;
+      const existing = getItem(db, tenantId, cmd.itemId);
+      if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
+      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+
+      const follows = db
+        .select({ itemId: itemConversations.itemId })
+        .from(itemConversations)
+        .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId)))
+        .get();
+      // One the source's own mark keeps following is taken off at the source: the next check would follow it again.
+      const markedAtSource = db
+        .select({ itemId: pulledLinks.itemId })
+        .from(pulledLinks)
+        .innerJoin(
+          itemConversations,
+          and(
+            eq(itemConversations.tenantId, pulledLinks.tenantId),
+            eq(itemConversations.itemId, pulledLinks.itemId),
+            eq(itemConversations.connectorId, pulledLinks.connectorId),
+            eq(itemConversations.externalAccountKey, pulledLinks.externalAccountKey),
+          ),
+        )
+        .where(and(eq(pulledLinks.tenantId, tenantId), eq(pulledLinks.itemId, cmd.itemId)))
+        .get();
+      if (markedAtSource) throw new WaitRefusedError('This email is followed through its mark at the source. Remove the star, flag or category there to stop following it.');
+      const ended = applyStopWaiting(existing, cmd);
+      if (!follows && ended === null) {
+        // Sent twice, or already stopped on another device: log the command, change nothing.
+        db.insert(commands).values(commandRow).run();
+        applied = false;
+      } else {
+        db.transaction((tx) => {
+          tx.delete(itemConversations)
+            .where(and(eq(itemConversations.tenantId, tenantId), eq(itemConversations.itemId, cmd.itemId)))
+            .run();
+          if (ended !== null) storeItem(tx, tenantId, ended);
+          tx.insert(commands).values(commandRow).run();
+        });
+      }
+      break;
+    }
     case 'follow_conversation': {
       // An Item comes to follow a conversation at its source ("A Gmail starred
       // conversation is one Item whose status follows who wrote last", issue

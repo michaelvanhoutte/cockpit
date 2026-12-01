@@ -311,7 +311,23 @@ test.describe("Triage", () => {
         isMobile ? /\/mail\/mu\/mp\/\?authuser=[^#]+#cv\/All%20Mail\/sent-\d+$/ : /#all\/sent-\d+$/,
       );
 
+      // Email ▸ Stop following: the email line and the wait go from the row at once, and the store keeps no follow ("Mail follow-up: an Item can't stop following an email", issue 2071).
+      await press(row.getByRole("button", { name: "Item actions" }), isMobile);
+      await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
+      await press(page.getByRole("menuitem", { name: "Stop following" }), isMobile);
+      await expect(row.getByText("Gmail · You wrote just now")).toBeHidden();
+      await expect(row.getByText(/^Waiting since/)).toBeHidden();
+      await expect(row).toBeVisible();
+
       const workspaceId = new URL(page.url()).pathname.split("/")[2]!;
+      await expect
+        .poll(async () => {
+          const read = (await (
+            await page.request.get(`/v1/workspaces/${workspaceId}/snapshot`)
+          ).json()) as { conversations?: unknown[] };
+          return read.conversations?.length ?? 0;
+        })
+        .toBe(0);
       const listed = (await (
         await page.request.get(`/v1/workspaces/${workspaceId}/connections`)
       ).json()) as {

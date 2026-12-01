@@ -2243,6 +2243,7 @@ const routes = app
   .openapi(commandRoute('set_started'), async (c) => c.json(await change(c, 'set_started', c.req.valid('json')), 200))
   .openapi(commandRoute('wait_for_reply'), async (c) => c.json(await change(c, 'wait_for_reply', c.req.valid('json')), 200))
   .openapi(commandRoute('stop_waiting'), async (c) => c.json(await change(c, 'stop_waiting', c.req.valid('json')), 200))
+  .openapi(commandRoute('stop_following'), async (c) => c.json(await change(c, 'stop_following', c.req.valid('json')), 200))
   .openapi(commandRoute('end_claude_run'), async (c) => c.json(await change(c, 'end_claude_run', c.req.valid('json')), 200))
   .openapi(commandRoute('finish_agent_run'), async (c) =>
     c.json(await change(c, 'finish_agent_run', c.req.valid('json')), 200),

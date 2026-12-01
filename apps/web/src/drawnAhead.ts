@@ -192,6 +192,15 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
         ...(replyDays !== undefined && { dueDate: daysOnFrom(dayOf(new Date(issuedAt)), replyDays) }),
       });
     }
+    case 'stop_following': {
+      // The row loses its email line and its wait at once, the status and due date staying, as the server writes it.
+      const { itemId } = change.payload;
+      const held = snapshot.conversations?.some((conversation) => conversation.itemId === itemId);
+      const waiting = snapshot.items.find((item) => item.id === itemId)?.waitingSince;
+      if (!held && !waiting) return snapshot;
+      const ended = waiting ? withItem(snapshot, itemId, { waitingSince: null }) : snapshot;
+      return held ? { ...ended, conversations: snapshot.conversations!.filter((conversation) => conversation.itemId !== itemId) } : ended;
+    }
     case 'set_priority':
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
     case 'set_due_date':
@@ -717,6 +726,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_started',
   'wait_for_reply',
   'stop_waiting',
+  'stop_following',
   'set_follow_up_days',
   'set_reply_days',
   'set_priority',
