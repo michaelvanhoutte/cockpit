@@ -10,6 +10,7 @@ import {
   filingsThatFile,
   additionsOf,
   type DictationLanguage,
+  type Mailbox,
 } from '@cockpit/shared';
 import { FileOnLine, type FiledOn } from './FileOnLine';
 import { filedOnOf, parentOf, type CaptureOpening } from '../captureOpener';
@@ -26,7 +27,7 @@ import { useDrawnSelect } from '../api/useSnapshot';
 import { checkAttachmentFiles, formatFileSize, takesFiles } from '../attachmentQueue';
 import { browserStore, workspaceToCaptureFrom } from '../lastVisited';
 import { useCapture } from '../capture';
-import { languageOfRecording, stateOf, whatGoesBack, type OutboxEntry } from '../captureOutbox';
+import { languageOfRecording, sentOf, stateOf, whatGoesBack, type KeptEmail, type OutboxEntry } from '../captureOutbox';
 import { fileOf, useOutbox, type KeepingStep, useWaitingCaptures } from '../captureOutboxSender';
 import { useHeldCopy, useWorkspaceHolding } from '../api/useWorkspaceHolding';
 import { useDockedItem, useOpenItem } from '../itemForm';
@@ -45,9 +46,27 @@ import { useIsOffline } from '../offline';
 import { mostUsedPanelsQuery } from '../api/mostUsedPanels';
 import { panelsToOffer } from '../mostUsedPanels';
 import { sentEmailsAvailable } from '../api/sentEmails';
+import type { EmailEntry } from '@cockpit/shared/sent-emails';
+import { emailFromItem, lastMailboxIn } from '../emailDraft';
+import { aTab } from '../draftAsk';
 
-/** *Follow a sent email…* is a chunk of its own, fetched when its entry is first pressed ("Follow a sent email… in Capture", issue 1710). */
-const FollowSentEmail = lazy(() => import('./FollowSentEmail').then((one) => ({ default: one.FollowSentEmail })));
+/** *Follow an email…* is a chunk of its own, fetched when its entry is first pressed ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075). */
+const FollowEmail = lazy(() => import('./FollowEmail').then((one) => ({ default: one.FollowEmail })));
+
+/** The title an empty note gets on Capture's *Write…* until the email is sent, when its subject replaces it. */
+export const NEW_EMAIL_TITLE = 'New email';
+
+/** What Capture keeps of an email picked in the list. */
+const keptOf = (email: EmailEntry): KeptEmail => ({
+  sourceAccountId: email.sourceAccountId,
+  conversationId: email.conversationId,
+  link: email.link,
+  byYou: email.byYou,
+  person: email.to,
+  at: email.sentAt,
+  excerpt: email.excerpt,
+  subject: email.subject,
+});
 
 /**
  * How long Capture waits for the outbox to keep a note before it says so. A write
@@ -571,9 +590,11 @@ export function CaptureNote({
       }
     }
     if (back.message !== null) {
-      const note = back.message;
-      setMessage((was) => (was.trim() ? `${was}\n${note}` : note));
+      // An empty note was titled by the email's subject, which is no note to put back (issue 2075).
+      const note = entry.follows && back.message === entry.follows.subject ? '' : back.message;
+      if (note) setMessage((was) => (was.trim() ? `${was}\n${note}` : note));
       setWhere(entry.decided ? entry.workspaceId : null);
+      if (entry.follows) setFollowed((was) => was ?? { workspaceId: entry.workspaceId, email: entry.follows! });
       // Back with the note they were set for, unless something has been chosen since.
       if (entry.priority) setPriority((was) => was ?? entry.priority ?? null);
       if (entry.dueDate) setDue((was) => was ?? entry.dueDate!);
@@ -604,8 +625,9 @@ export function CaptureNote({
 
   /** A draft back in the box: after what is already there, and not over a choice made since. */
   const restore = (draft: Captured) => {
-    setMessage((was) => (was.trim() ? `${was}\n${draft.message}` : draft.message));
+    if (draft.note) setMessage((was) => (was.trim() ? `${was}\n${draft.note}` : draft.note));
     setWhere(draft.where);
+    if (draft.follows) setFollowed((was) => was ?? { workspaceId: draft.workspaceId, email: draft.follows! });
     if (draft.priority) setPriority((was) => was ?? draft.priority);
     if (draft.due) setDue((was) => was ?? draft.due);
     if (draft.category) setCategory((was) => was ?? draft.category);
@@ -729,10 +751,10 @@ export function CaptureNote({
   const offered = panelsToOffer(used?.panels ?? [], belongsTo);
 
   /**
-   * *Follow a sent email…* ("Follow a sent email… in Capture", issue 1710) reads
-   * the mailboxes of the Workspace this is captured against; with none, the entry
-   * is not shown. It takes the place of the note
-   * while its list is open, and leaves a line saying what was followed.
+   * *Follow an email…* and *Write…* ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075) read
+   * the mailboxes of the Workspace this is captured against; with none, the entries
+   * are not shown. The list takes the place of the note while it is open, and a pick
+   * is a field of the note, applied when Capture is pressed.
    */
   const target = belongsTo ?? from ?? null;
   const { data: canFollow } = useQuery({
@@ -744,29 +766,49 @@ export function CaptureNote({
   });
   const offline = useIsOffline();
   const [following, setFollowing] = useState(false);
-  const [followed, setFollowed] = useState<{ itemId: string; subject: string; made: boolean; filedOn: string } | null>(null);
+  /**
+   * The email the note follows, picked in the list (issue 2075): a field of the note like *File on*, applied when Capture is pressed.
+   * A mailbox is one Workspace's, so it is the form's only while that Workspace is where this is captured.
+   */
+  const [followed, setFollowed] = useState<{ workspaceId: string; email: KeptEmail } | null>(null);
+  const follows = followed && followed.workspaceId === target ? followed.email : null;
+  const followsNow = useRef(follows);
+  followsNow.current = follows;
 
   /** Capture was pressed and is waiting on words still being recorded or transcribed. */
   const waitingOnWords = useRef(false);
+  /** *Write…* is making its Item and draft: a second press meanwhile makes no second. */
+  const writing = useRef(false);
 
   const filingConflict = useFilingConflict(filed);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /**
+   * Capture pressed, or *Write…* (`write`: the tab it opened at the press, while the press still allowed it): the note is made an
+   * Item and the email started on it, sent at once rather than kept in the outbox, since the draft is made on the Item (issue 2075).
+   */
+  const submit = async (e?: React.FormEvent, write?: { tab: Window | null }) => {
+    e?.preventDefault();
+    const closeTheTab = () => write?.tab?.close();
     // Pressed mid-dictation: the recording ends and the press waits for its
     // words, which then join the note as they would have. Where they cannot be
     // had, nothing is captured and the line under the strip says why, so that
     // speech is never dropped without a word.
     if (dictation.busy) {
-      if (waitingOnWords.current) return;
+      if (waitingOnWords.current) {
+        closeTheTab();
+        return;
+      }
       waitingOnWords.current = true;
       const heard = await dictation.finish().finally(() => {
         waitingOnWords.current = false;
       });
-      if (!heard) return;
+      if (!heard) {
+        closeTheTab();
+        return;
+      }
     }
     const trimmed = noteNow.current.trim();
-    // Nothing written is nothing to say anything about.
-    if (!trimmed) return;
+    // Nothing written is nothing to say anything about, unless an email was picked to follow, or an email is to be written.
+    if (!trimmed && !followsNow.current && !write) return;
 
     /**
      * **A capture this page cannot make is said out loud, never swallowed** -
@@ -787,16 +829,18 @@ export function CaptureNote({
      * promise nothing can keep.
      */
     if (!from) {
+      closeTheTab();
       setRefused(NO_WORKSPACE);
       return;
     }
     // Panels of two stage lists would be refused: said now, with the note kept open to fix ("One flow per Item", issue 1994).
     if (filingConflict) {
+      closeTheTab();
       setRefused(filingConflict);
       return;
     }
 
-    if (adding && last) {
+    if (adding && last && !write) {
       addToLast(last, trimmed);
       return;
     }
@@ -814,6 +858,10 @@ export function CaptureNote({
     const filedAtSubmit = filed;
     const insideAtSubmit = inside;
     const categoryAtSubmit = category;
+    // *Write…* follows no email picked: the email it starts is its own.
+    const followsAtSubmit = write ? null : followsNow.current;
+    // The note, or where it is empty the subject of the email it follows, or the title *Write…* gives it until the email is sent.
+    const named = trimmed || followsAtSubmit?.subject || NEW_EMAIL_TITLE;
     // Only Panels of the Workspace it is captured against: a deleted
     // Workspace's would be skipped by the server anyway.
     const panelIds = filedAtSubmit.filter((one) => one.workspaceId === targetWorkspace).map((one) => one.panelId);
@@ -821,7 +869,7 @@ export function CaptureNote({
     const opened = filedOnOf(startsOn);
     const column = opened && panelIds.includes(opened.panelId) ? opened.column : undefined;
     const what = {
-      message: trimmed,
+      message: named,
       // The workspace chosen, or the one this was captured from - and the
       // difference between the two is the whole of `decided`.
       workspaceId: targetWorkspace,
@@ -832,11 +880,14 @@ export function CaptureNote({
       ...(insideAtSubmit ? { parentId: insideAtSubmit.id } : {}),
       ...(categoryAtSubmit ? { category: categoryAtSubmit } : {}),
       ...(column ? { started: true, ...(column.stageId ? { stageId: column.stageId } : {}) } : {}),
+      ...(followsAtSubmit ? { follows: followsAtSubmit } : {}),
     };
     // What Undo puts back, and what the line says it was filed on.
     const captured = (itemId: string): Captured => ({
       id: itemId,
-      message: trimmed,
+      message: named,
+      note: trimmed,
+      follows: followsAtSubmit,
       workspaceId: targetWorkspace,
       where: belongsTo,
       priority: priorityAtSubmit,
@@ -883,16 +934,41 @@ export function CaptureNote({
       setFiled((was) => (was === filedAtSubmit ? [] : was));
       setInside((was) => (was === insideAtSubmit ? null : was));
       setCategory((was) => (was === categoryAtSubmit ? null : was));
+      setFollowed((was) => (was !== null && was.email === followsAtSubmit ? null : was));
       setRefused(null);
       setQueued((was) => was.filter((file) => !queuedAtSubmit.includes(file)));
       setQueueError(null);
     };
 
+    // *Write…*: the note made an Item at once, then the email started on it, from the mailbox last written from.
+    if (write) {
+      if (writing.current) {
+        closeTheTab();
+        return;
+      }
+      writing.current = true;
+      try {
+        const held = await queryClient.fetchQuery(snapshotQuery(targetWorkspace)).catch(() => null);
+        const mailboxes = held?.mailboxes ?? [];
+        const lastUsed = lastMailboxIn(targetWorkspace);
+        const mailbox = mailboxes.find((one) => one.sourceAccountId === lastUsed) ?? mailboxes[0];
+        if (!mailbox) {
+          closeTheTab();
+          setRefused('No mailbox is connected to write from.');
+          return;
+        }
+        sendDirectly({ mailbox, tab: write.tab });
+      } finally {
+        writing.current = false;
+      }
+      return;
+    }
+
     // One write at a time, so a second press during it cannot keep the same
     // note twice.
     if (keeping.current) return;
     const { id, over, kept } = startKeeping(
-      JSON.stringify(['capture', trimmed, targetWorkspace, belongsTo !== null, priorityAtSubmit, dueAtSubmit, panelIds, insideAtSubmit?.id ?? null, categoryAtSubmit, column ?? null, queuedAtSubmit.map((one) => one.id)]),
+      JSON.stringify(['capture', trimmed, followsAtSubmit?.conversationId ?? null, targetWorkspace, belongsTo !== null, priorityAtSubmit, dueAtSubmit, panelIds, insideAtSubmit?.id ?? null, categoryAtSubmit, column ?? null, queuedAtSubmit.map((one) => one.id)]),
     );
     // Before the write, since sending starts behind it and can land first.
     madeHere.current.add(id);
@@ -922,13 +998,21 @@ export function CaptureNote({
       .finally(over);
 
     /** Where the outbox cannot be written: sent at once, and refused offline, as before it existed. */
-    function sendDirectly() {
-      ask(what, {
+    function sendDirectly(draft?: { mailbox: Mailbox; tab: Window | null }) {
+      ask({ ...what, ...(followsAtSubmit ? { follows: sentOf(followsAtSubmit) } : {}), ...(draft && !trimmed ? { title: NEW_EMAIL_TITLE } : {}) }, {
         asking: emptied,
         captured: (itemId) => {
           setLast(captured(itemId));
           setAdding(false);
           offerBack(itemId);
+          // The email started on the Item it made; the tab was opened by the press and is pointed at the draft, or closed (issue 2075).
+          if (draft) {
+            void emailFromItem(
+              queryClient,
+              { workspaceId: targetWorkspace, itemId, mailbox: draft.mailbox, label: named, tab: draft.tab, madeForIt: !trimmed },
+              (undo) => offerToUndo(undo),
+            );
+          }
           // Said only once the files are on the Item too: a window that closed on
           // the note alone would take the line naming a refused file with it.
           void uploadQueued(queuedAtSubmit, itemId, targetWorkspace).then((allAttached) => {
@@ -936,6 +1020,8 @@ export function CaptureNote({
           });
         },
         refused: (why) => {
+          draft?.tab?.close();
+          setFollowed((was) => was ?? (followsAtSubmit ? { workspaceId: targetWorkspace, email: followsAtSubmit } : null));
           setMessage(trimmed);
           setPriority((was) => was ?? priorityAtSubmit);
           setDue((was) => was ?? dueAtSubmit);
@@ -1066,31 +1152,21 @@ export function CaptureNote({
   );
 
   if (following && target) {
-    const filedHere = filed.filter((one) => one.workspaceId === target);
     return (
       <Suspense
         fallback={
           <p role="status" className="mt-3 text-sm text-ink-soft">
-            Reading your sent emails…
+            Reading your emails…
           </p>
         }
       >
-        <FollowSentEmail
+        <FollowEmail
           workspaceId={target}
-          decided={belongsTo !== null}
-          panelIds={filedHere.map((one) => one.panelId)}
           onBack={() => setFollowing(false)}
-          onFollowed={(result) => {
-            setFollowed({ ...result, filedOn: result.made ? filedHere.map((one) => one.name).join(', ') : '' });
+          onPick={(email) => {
+            // The last pick wins: it replaces one already picked.
+            setFollowed({ workspaceId: target, email: keptOf(email) });
             setFollowing(false);
-            if (!result.made) return;
-            void queryClient.invalidateQueries({ queryKey: ['snapshot', target] });
-            // Only where nothing was typed here: whoever closes this on hearing it would take a half-written note with it,
-            // and the note keeps the Panels chosen for it.
-            if (noteNow.current.trim() === '' && queuedRef.current.length === 0) {
-              setFiled((was) => (was === filed ? [] : was));
-              saidNow.current.onKept?.();
-            }
           }}
         />
       </Suspense>
@@ -1462,32 +1538,35 @@ export function CaptureNote({
       {/* Not shown with no mailbox to read; unavailable offline, since the list is read from the mailboxes. */}
       {canFollow && (
         <Choice label="Follow up">
-          <button
-            type="button"
-            disabled={busy || offline}
-            onClick={() => {
-              setFollowed(null);
-              setFollowing(true);
-            }}
-            className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-shade/10 bg-field px-3 text-sm text-ink hover:border-accent hover:bg-accent-tint disabled:opacity-50 sm:min-h-0 sm:px-2.5 sm:py-[3px] sm:text-[13px]"
-          >
-            Follow a sent email…
-          </button>
-          {offline && <span className="text-xs text-ink-faint">Needs a connection.</span>}
-          {followed && (
-            <span role="status" className="flex min-w-0 max-w-full items-center gap-2 text-sm text-ink-soft">
+          {follows ? (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-accent bg-accent-tint px-3 py-[3px] text-[13px] text-ink">
               <span className="min-w-0 truncate">
-                {followed.made ? `Following “${followed.subject}” → ${followed.filedOn || 'Inbox'}` : `Already following “${followed.subject}”`}
+                Follows: {follows.subject} · {follows.person ?? 'nobody named'}
               </span>
-              <button
-                type="button"
-                onClick={() => openItem(followed.itemId)}
-                className="shrink-0 rounded-md border border-shade/10 px-2 py-0.5 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint hover:text-accent-deep"
-              >
-                Open it
+              <button type="button" aria-label="Don't follow this email" onClick={() => setFollowed(null)} className="shrink-0 px-1 text-ink-soft hover:text-ink">
+                ✕
               </button>
             </span>
+          ) : (
+            <button
+              type="button"
+              disabled={busy || offline}
+              onClick={() => setFollowing(true)}
+              className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-shade/10 bg-field px-3 text-sm text-ink hover:border-accent hover:bg-accent-tint disabled:opacity-50 sm:min-h-0 sm:px-2.5 sm:py-[3px] sm:text-[13px]"
+            >
+              Follow an email…
+            </button>
           )}
+          {/* Not beside a picked email, which the note follows: the draft would be a second email for it. */}
+          <button
+            type="button"
+            disabled={busy || offline || follows !== null || adding}
+            onClick={() => void submit(undefined, { tab: aTab() })}
+            className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-shade/10 bg-field px-3 text-sm text-ink hover:border-accent hover:bg-accent-tint disabled:opacity-50 sm:min-h-0 sm:px-2.5 sm:py-[3px] sm:text-[13px]"
+          >
+            Write…
+          </button>
+          {offline && <span className="text-xs text-ink-faint">Needs a connection.</span>}
         </Choice>
       )}
 
@@ -1840,6 +1919,10 @@ interface Captured {
   /** The Item's id. */
   id: string;
   message: string;
+  /** What was typed, which Undo puts back: the line's `message` is the email's subject where nothing was (issue 2075). */
+  note: string;
+  /** The email it follows, which Undo puts back under the note. */
+  follows: KeptEmail | null;
   /** The workspace it was captured against. */
   workspaceId: string;
   /** Where was chosen: null for *Any workspace*. */

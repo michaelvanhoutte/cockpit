@@ -387,6 +387,25 @@ export const saveLayoutSchema = commandEnvelopeSchema.extend({
 export type SaveLayoutCommand = z.infer<typeof saveLayoutSchema>;
 
 /**
+ * The email an Item follows where it was picked in *Follow an email…*, as `follow_email` and a capture carrying one both say it
+ * ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075). The mailbox is named by `sourceAccountId` and
+ * must be one of the envelope's Workspace; the server resolves the connector and account from it.
+ */
+const followedEmailShape = {
+  sourceAccountId: z.string().min(1).max(100),
+  conversationId: z.string().min(1).max(500),
+  /** Where the source shows the conversation: always an https address. */
+  link: z.string().max(2_000).regex(/^https:\/\//),
+  /** Whether you wrote the newest message, which is what makes it your turn. */
+  byYou: z.boolean(),
+  /** The other person: whom you wrote to, or whom it came from; null where it names nobody. */
+  person: z.string().max(TITLE_LENGTH).nullable(),
+  /** When the newest message was sent. */
+  at: z.iso.datetime(),
+  excerpt: z.string().max(CONVERSATION_EXCERPT_LENGTH),
+};
+
+/**
  * capture_item — the one command with many front doors (architecture.md,
  * "Multi-channel capture and the task-creator merge"; §4.4 for the payload).
  */
@@ -455,6 +474,14 @@ export const captureItemSchema = commandEnvelopeSchema.extend({
    * `panelIds` said, the Inbox with none. Left out by every other front door.
    */
   parentId: z.uuid().optional(),
+  /**
+   * The email the note follows, picked in Capture's *Follow an email…* ("Mail follow-up: an email picked in Capture makes a
+   * second Item", issue 2075): the Item is made and follows it in the one transaction, by the rule `follow_email` gives
+   * following - taken from any other Item that follows it, Waiting for reply where you wrote it and To do where it was received.
+   * **A refusal is the capture's**: nothing is made. A due date the note carries stays, as the Item's own. Left out by every
+   * other front door.
+   */
+  follows: z.object(followedEmailShape).optional(),
   /**
    * The category a heading's + gave the note, as `set_item_category` would. The name is an existing category, so it is
    * held to the same rule as one set by hand.
@@ -1010,17 +1037,7 @@ export type FollowConversationCommand = z.infer<typeof followConversationSchema>
  */
 export const followEmailSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
-  sourceAccountId: z.string().min(1).max(100),
-  conversationId: z.string().min(1).max(500),
-  /** Where the source shows the conversation: always an https address. */
-  link: z.string().max(2_000).regex(/^https:\/\//),
-  /** Whether you wrote the newest message, which is what makes it your turn. */
-  byYou: z.boolean(),
-  /** The other person: whom you wrote to, or whom it came from; null where it names nobody. */
-  person: z.string().max(TITLE_LENGTH).nullable(),
-  /** When the newest message was sent. */
-  at: z.iso.datetime(),
-  excerpt: z.string().max(CONVERSATION_EXCERPT_LENGTH),
+  ...followedEmailShape,
 });
 export type FollowEmailCommand = z.infer<typeof followEmailSchema>;
 
@@ -1051,6 +1068,13 @@ export const startDraftSchema = commandEnvelopeSchema.extend({
    * dropped once the draft is sent. `replyIn` is null.
    */
   replaceFollowed: z.boolean().optional(),
+  /**
+   * The Item was made for this email, by Capture's *Write…* on an empty note ("Mail follow-up: an email picked in Capture makes
+   * a second Item", issue 2075): once the email is sent its subject replaces the title the Item was made with unless it was
+   * renamed since, and a draft deleted unsent dismisses the Item as long as nothing was done to it, as *Email in a new child…*
+   * has it. `replyIn` is null.
+   */
+  madeForIt: z.boolean().optional(),
 });
 export type StartDraftCommand = z.infer<typeof startDraftSchema>;
 

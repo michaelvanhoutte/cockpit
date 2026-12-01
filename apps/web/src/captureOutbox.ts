@@ -1,4 +1,10 @@
 import { dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
+
+/** The email a capture follows, as the command carries it. */
+export type FollowedEmail = NonNullable<CommandPayload<'capture_item'>['follows']>;
+
+/** The same as an entry keeps it: with the subject, which puts the field back under the note and is never sent. */
+export type KeptEmail = FollowedEmail & { subject: string };
 import { CommandRefused } from './api/client';
 
 /**
@@ -70,9 +76,10 @@ export interface OutboxEntry {
    * for a spoken one, which an older build leaves alone rather than sending
    * its empty message, and `ADDITION_ENTRY_VERSION` for a note added to an
    * Item, which an older build leaves alone rather than capturing it as an
-   * Item of its own. An entry with any other is left alone, never deleted.
+   * Item of its own, and `EMAIL_ENTRY_VERSION` for a note that follows an email, which an older build leaves alone rather
+   * than sending it without the email (issue 2075). An entry with any other is left alone, never deleted.
    */
-  v: typeof ENTRY_VERSION | typeof RECORDED_ENTRY_VERSION | typeof ADDITION_ENTRY_VERSION;
+  v: typeof ENTRY_VERSION | typeof RECORDED_ENTRY_VERSION | typeof ADDITION_ENTRY_VERSION | typeof EMAIL_ENTRY_VERSION;
   /** The Item's id, which is also the entry's - or, for an addition, the addition's. */
   id: string;
   /**
@@ -108,6 +115,8 @@ export interface OutboxEntry {
   category?: string;
   started?: boolean;
   stageId?: string;
+  /** The email the note follows, picked in Capture's *Follow an email…* (issue 2075); present only on a `EMAIL_ENTRY_VERSION` entry. */
+  follows?: KeptEmail;
   /** The device's time zone when Capture was pressed ("Read a due date you say when you capture, on your own calendar", issue 1077); absent on an entry kept before it, which is sent without one. */
   timeZone?: string;
   files: WaitingFile[];
@@ -122,16 +131,18 @@ export interface OutboxEntry {
 export const ENTRY_VERSION = 1;
 export const RECORDED_ENTRY_VERSION = 2;
 export const ADDITION_ENTRY_VERSION = 3;
+export const EMAIL_ENTRY_VERSION = 4;
 
 /** The entry, if this build can read it, or null for one it must leave alone. */
 export function readEntry(raw: unknown): OutboxEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Partial<OutboxEntry>;
-  if (entry.v !== ENTRY_VERSION && entry.v !== RECORDED_ENTRY_VERSION && entry.v !== ADDITION_ENTRY_VERSION) return null;
+  if (entry.v !== ENTRY_VERSION && entry.v !== RECORDED_ENTRY_VERSION && entry.v !== ADDITION_ENTRY_VERSION && entry.v !== EMAIL_ENTRY_VERSION) return null;
   if (typeof entry.id !== 'string' || typeof entry.owner !== 'string') return null;
   if (typeof entry.capturedAt !== 'string' || !Array.isArray(entry.files)) return null;
   if (entry.v === RECORDED_ENTRY_VERSION && !readRecording(entry.recording)) return null;
   if (entry.v === ADDITION_ENTRY_VERSION && typeof entry.appendTo !== 'string') return null;
+  if (entry.v === EMAIL_ENTRY_VERSION && !readFollowed(entry.follows)) return null;
   return entry as OutboxEntry;
 }
 
@@ -153,6 +164,18 @@ export function itemOf(entry: OutboxEntry): string {
 export function waitsBehind(entry: OutboxEntry, entries: readonly OutboxEntry[]): boolean {
   if (!isAddition(entry)) return false;
   return entries.some((one) => one.id === entry.appendTo && !one.landed && one.refused === null);
+}
+
+/** What the command carries of a kept email: its subject is for the screen. */
+export const sentOf = ({ subject: _subject, ...email }: KeptEmail): FollowedEmail => email;
+
+/** The email an entry follows, if it holds what the command needs of one. */
+function readFollowed(raw: unknown): KeptEmail | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const one = raw as Partial<KeptEmail>;
+  if (typeof one.sourceAccountId !== 'string' || typeof one.conversationId !== 'string' || typeof one.link !== 'string') return null;
+  if (typeof one.byYou !== 'boolean' || typeof one.at !== 'string' || typeof one.excerpt !== 'string') return null;
+  return one as KeptEmail;
 }
 
 function readRecording(raw: unknown): WaitingRecording | null {
@@ -346,6 +369,8 @@ export function capturePayload(entry: OutboxEntry): CommandPayload<'capture_item
     ...(entry.category ? { category: entry.category } : {}),
     ...(entry.started ? { started: true } : {}),
     ...(entry.stageId ? { stageId: entry.stageId } : {}),
+    // Only on an entry an older build leaves alone (`EMAIL_ENTRY_VERSION`), so it is never sent without it.
+    ...(entry.follows ? { follows: sentOf(entry.follows) } : {}),
     // Kept from when Capture was pressed, not read now (issue 1077).
     ...(entry.timeZone ? { timeZone: entry.timeZone } : {}),
   } as unknown as CommandPayload<'capture_item'>;

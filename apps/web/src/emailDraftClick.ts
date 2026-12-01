@@ -49,6 +49,7 @@ export async function makeTheDraft(
     followed,
     phoneLinks,
     replacing,
+    madeForIt,
   }: {
     workspaceId: string;
     itemId: string;
@@ -58,6 +59,8 @@ export async function makeTheDraft(
     phoneLinks?: DeclaredPhoneLinks;
     /** *Write a new email* on an Item that follows one (issue 2072): the new email takes the followed one's place once it is sent. */
     replacing?: boolean | undefined;
+    /** Capture's *Write…* on an empty note made the Item for this email (issue 2075): its subject titles it once sent. */
+    madeForIt?: boolean | undefined;
   },
   tab: Window | null,
   claude?: { points: string },
@@ -67,6 +70,7 @@ export async function makeTheDraft(
       clickId: uuidv7(),
       sourceAccountId: mailbox.sourceAccountId,
       ...(replacing ? { replaceFollowed: true } : {}),
+      ...(madeForIt ? { madeForIt: true } : {}),
       ...(claude ? { withClaude: true, points: claude.points } : {}),
     });
     rememberMailbox(workspaceId, mailbox.sourceAccountId);

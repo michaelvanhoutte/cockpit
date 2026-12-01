@@ -317,8 +317,8 @@ test.describe("Triage", () => {
     });
   });
 
-  test.describe("Follow a sent email… in Capture lists the mailbox’s newest sent mail, and a pick is an Item waiting for a reply", () => {
-    test("lists the newest first, one entry a row, and picking the first reads Gmail · You wrote in the Inbox, Waiting since", async ({
+  test.describe("Follow an email… in Capture lists the mailbox’s newest mail, and a pick is a field of the note that follows it as one Item waiting for a reply", () => {
+    test("lists the newest first, one entry a row, and a note with the first picked reads Gmail · You wrote in the Inbox, Waiting since", async ({
       page,
       isMobile,
     }) => {
@@ -337,14 +337,16 @@ test.describe("Triage", () => {
       );
 
       await openCapture(page, isMobile);
+      const note = uniqueTitle("Ask Marc about the quote");
+      await page.getByLabel("What is on your mind?").fill(note);
       await press(
-        page.getByRole("button", { name: "Follow a sent email…" }),
+        page.getByRole("button", { name: "Follow an email…" }),
         isMobile,
       );
-      const list = page.getByRole("region", { name: "Follow a sent email" });
-      const entries = list.locator("[data-sent-email]");
+      const list = page.getByRole("region", { name: "Follow an email" });
+      const entries = list.locator("[data-email]");
       await expect(entries.first()).toContainText(subject);
-      await expect(entries.first()).toContainText("To Marc Lambrecht");
+      await expect(entries.first()).toContainText("You wrote to Marc Lambrecht");
       await expect(entries.nth(1)).toBeVisible();
       expect(await entries.count()).toBeLessThanOrEqual(10);
 
@@ -370,10 +372,19 @@ test.describe("Triage", () => {
         );
 
       await press(entries.first(), isMobile);
+      // The note is back, with the email a field of it, and nothing is made until Capture is pressed.
+      await expect(page.getByLabel("What is on your mind?")).toHaveValue(note);
+      await expect(
+        page.getByText(`Follows: ${subject} · Marc Lambrecht`),
+      ).toBeVisible();
+      await press(
+        page.getByRole("button", { name: "Capture", exact: true }),
+        isMobile,
+      );
       await expect(
         page
           .getByRole("status")
-          .filter({ hasText: `Following “${subject}” → Inbox` }),
+          .filter({ hasText: `Captured “${note}” → Inbox` }),
       ).toBeVisible();
       await closeCapture(page, isMobile);
 
@@ -383,8 +394,10 @@ test.describe("Triage", () => {
           dashboardBar(page).getByRole("link", { name: "Inbox" }),
           isMobile,
         );
-      const row = itemRow(page, subject);
+      // One Item, titled by the note.
+      const row = itemRow(page, note);
       await expect(row).toBeVisible();
+      await expect(itemRow(page, subject)).toBeHidden();
       await expect(row.getByText(/^Waiting since/)).toBeVisible();
       await expect(row.getByText("Gmail · You wrote just now")).toBeVisible();
       // A phone opens Gmail's phone website at the conversation, which ignores the computer link.

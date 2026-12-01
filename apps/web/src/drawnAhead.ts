@@ -129,8 +129,12 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
   switch (change.name) {
     case 'end_claude_run':
       return runEndedAhead(snapshot, change.payload);
-    case 'capture_item':
-      return capturedAhead(snapshot, change.payload);
+    case 'capture_item': {
+      const drawn = capturedAhead(snapshot, change.payload);
+      const { follows, itemId, workspaceId, issuedAt, dueDate } = change.payload;
+      // A note that follows an email is drawn following it, as the store makes it (issue 2075); one the read holds already is left.
+      return follows && drawn !== snapshot ? followEmailDrawn(drawn, { ...follows, itemId, workspaceId, issuedAt }, dueDate !== undefined) : drawn;
+    }
     case 'append_to_item':
       return appendedAhead(snapshot, change.payload);
     case 'add_attachment': {
@@ -518,7 +522,12 @@ function runEndedAhead(
  * the reply delay on, for one received - and every other Item's follow of it is gone, an open one's wait ended. The mailbox's
  * connector is read off the Workspace's mailboxes; without it the line is left to the read that follows.
  */
-function followEmailDrawn(snapshot: WorkspaceSnapshot, change: CommandPayload<'follow_email'>): WorkspaceSnapshot {
+function followEmailDrawn(
+  snapshot: WorkspaceSnapshot,
+  change: Omit<CommandPayload<'follow_email'>, 'commandId'>,
+  /** A capture whose due date the person chose keeps it (issue 2075). */
+  keepsItsDueDate = false,
+): WorkspaceSnapshot {
   const { itemId, issuedAt, byYou } = change;
   const item = snapshot.items.find((one) => one.id === itemId);
   if (!item) return snapshot;
@@ -554,7 +563,7 @@ function followEmailDrawn(snapshot: WorkspaceSnapshot, change: CommandPayload<'f
     waitingSince: byYou ? (item.waitingSince ?? issuedAt) : null,
     // A received email makes the Item To do, whatever it was; one you wrote leaves the status.
     ...(byYou ? {} : { startedAt: null, stageId: null }),
-    dueDate: daysOnFrom(dayOf(new Date(issuedAt)), byYou ? snapshot.followUpDays : snapshot.replyDays),
+    ...(keepsItsDueDate ? {} : { dueDate: daysOnFrom(dayOf(new Date(issuedAt)), byYou ? snapshot.followUpDays : snapshot.replyDays) }),
   });
   return drawn;
 }

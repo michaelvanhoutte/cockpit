@@ -39,6 +39,9 @@ export const sentEmailsAvailableSchema = z.object({ available: z.boolean() });
 export type SentEmailsAvailable = z.infer<typeof sentEmailsAvailableSchema>;
 
 /**
+ * **No longer asked by this app** ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075: Capture's pick is a field of
+ * the note, sent with the capture), but still answered, so a tab loaded before it keeps working until it reloads.
+ *
  * A sent email picked: what the list showed, and where it is filed as Capture's
  * *Where* and *File on* have it (an Item in the Inbox, of every Workspace until
  * somebody says which, unless `decided`).

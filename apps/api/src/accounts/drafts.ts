@@ -96,7 +96,7 @@ export const DRAFT_ALREADY_STARTED = 'A draft is already started in this convers
 export function wantDraft(
   db: AccountDb,
   accountName: string,
-  ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string; replaceFollowed?: boolean } & DraftClick,
+  ask: { workspaceId: string; itemId: string; sourceAccountId: string; replacing?: string; childOf?: string; replaceFollowed?: boolean; madeForIt?: boolean } & DraftClick,
   at: string,
 ): DraftWantedAnswer {
   const connection = getSourceAccount(db, accountName, ask.sourceAccountId);
@@ -191,6 +191,7 @@ export function wantDraft(
     replyIn,
     ...(ask.childOf === undefined ? {} : { childOf: ask.childOf }),
     ...(ask.replaceFollowed === true ? { replaceFollowed: true } : {}),
+    ...(ask.madeForIt === true ? { madeForIt: true } : {}),
   });
   return {
     status: 'make',
