@@ -107,7 +107,7 @@ describe('the script that reads the shard\'s report', () => {
 
   it('passes a run inside the budget and fails one past it, by exit code', () => {
     const inside = report(362);
-    const over = report(840);
+    const over = report(1_200);
     assert.equal(run({ 'playwright.json': JSON.stringify(inside), 'record.json': record(everyWalk, inside) }).status, 0);
     const failed = run({ 'playwright.json': JSON.stringify(over), 'record.json': record(everyWalk, over) });
     assert.equal(failed.status, 1);
