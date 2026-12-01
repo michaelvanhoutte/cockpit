@@ -569,6 +569,16 @@ export interface SentEmail {
   excerpt: string;
 }
 
+/**
+ * One conversation of the mailbox as *Follow an email…* lists it (`listRecentEmails`, "Mail follow-up: an existing Item can't
+ * follow an email", issue 2073): a `SentEmail` of its newest message, received or sent. `to` is then the other person:
+ * whom you wrote to where `byYou`, whom it came from where not.
+ */
+export interface RecentEmail extends SentEmail {
+  /** Whether you wrote the conversation's newest message (the source's Sent label), as opposed to someone else. */
+  byYou: boolean;
+}
+
 /** A draft an open Item still waits on: its conversation, its id, and the time after which a message of yours means it was sent. */
 export interface DraftWaiting {
   conversationId: string;
@@ -960,6 +970,14 @@ export interface Connector {
    * Changes nothing at the source.
    */
   listRecentSent?(host: OnDemandHost, limit: number): Promise<SentEmail[]>;
+
+  /**
+   * Lists the newest `limit` conversations of the mailbox's inbox or sent mail, one each (its newest message), newest
+   * first, saying for each whether you wrote that message, on demand while a person waits (*Follow an email…*, "Mail
+   * follow-up: an existing Item can't follow an email", issue 2073). As `listRecentSent` otherwise. Absent: the
+   * connector's sent mail (`listRecentSent`) is listed, each as yours.
+   */
+  listRecentEmails?(host: OnDemandHost, limit: number): Promise<RecentEmail[]>;
 
   /**
    * Reads the newest messages of a conversation for a reply to be written from,

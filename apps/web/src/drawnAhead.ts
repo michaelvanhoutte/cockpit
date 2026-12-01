@@ -201,6 +201,8 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       const ended = waiting ? withItem(snapshot, itemId, { waitingSince: null }) : snapshot;
       return held ? { ...ended, conversations: snapshot.conversations!.filter((conversation) => conversation.itemId !== itemId) } : ended;
     }
+    case 'follow_email':
+      return followEmailDrawn(snapshot, change.payload);
     case 'set_priority':
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
     case 'set_due_date':
@@ -477,6 +479,51 @@ function runEndedAhead(
  * the day it first started waiting, and due `days` after the day the change was
  * made on, on this device's calendar.
  */
+/**
+ * *Follow an email…* ("Mail follow-up: an existing Item can't follow an email", issue 2073): the Item follows the conversation at
+ * once, with the status the server will give it - waiting, due the Follow-ups delay on, for an email you wrote, not waiting, due
+ * the reply delay on, for one received - and every other Item's follow of it is gone, an open one's wait ended. The mailbox's
+ * connector is read off the Workspace's mailboxes; without it the line is left to the read that follows.
+ */
+function followEmailDrawn(snapshot: WorkspaceSnapshot, change: CommandPayload<'follow_email'>): WorkspaceSnapshot {
+  const { itemId, issuedAt, byYou } = change;
+  const item = snapshot.items.find((one) => one.id === itemId);
+  if (!item) return snapshot;
+  const source = snapshot.mailboxes?.find((one) => one.sourceAccountId === change.sourceAccountId)?.connectorId;
+  const conversations = snapshot.conversations ?? [];
+  const taken = source === undefined ? [] : conversations.filter((one) => one.itemId !== itemId && one.source === source && one.conversationId === change.conversationId);
+  const takenFrom = new Set(taken.map((one) => one.itemId));
+  let drawn: WorkspaceSnapshot = {
+    ...snapshot,
+    items: snapshot.items.map((one) => (takenFrom.has(one.id) && one.waitingSince !== null && one.completedAt === null ? { ...one, waitingSince: null } : one)),
+    conversations: [
+      ...conversations.filter((one) => one.itemId !== itemId && !taken.includes(one)),
+      ...(source === undefined
+        ? []
+        : [
+            {
+              itemId,
+              source,
+              conversationId: change.conversationId,
+              link: change.link,
+              lastBy: byYou ? ('you' as const) : ('them' as const),
+              lastFrom: byYou ? null : change.person,
+              lastAt: change.at,
+              lastExcerpt: change.excerpt,
+              messageCount: 1,
+              startedAt: change.at,
+              withWhom: change.person,
+            },
+          ]),
+    ],
+  };
+  drawn = withItem(drawn, itemId, {
+    waitingSince: byYou ? (item.waitingSince ?? issuedAt) : null,
+    dueDate: daysOnFrom(dayOf(new Date(issuedAt)), byYou ? snapshot.followUpDays : snapshot.replyDays),
+  });
+  return drawn;
+}
+
 function waitDrawn(snapshot: WorkspaceSnapshot, change: CommandPayload<'wait_for_reply'>): WorkspaceSnapshot {
   const item = snapshot.items.find((one) => one.id === change.itemId);
   if (!item) return snapshot;
@@ -727,6 +774,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'wait_for_reply',
   'stop_waiting',
   'stop_following',
+  'follow_email',
   'set_follow_up_days',
   'set_reply_days',
   'set_priority',

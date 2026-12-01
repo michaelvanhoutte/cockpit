@@ -233,6 +233,90 @@ async function gmailAndOutlookConnected(
 }
 
 test.describe("Triage", () => {
+  test.describe("Follow an email… on an Item lists the mailbox’s newest conversations, and a pick moves it from any other Item", () => {
+    test("picks one another Item follows, which the list marks: the row shows the email, Waiting, and the other row loses both; a received one is To do", async ({
+      page,
+      isMobile,
+    }) => {
+      await openFirstWorkspace(page, isMobile);
+      const workspace = uniqueTitle("Followed email");
+      await giveAWorkspace(page, workspace);
+      await page.reload();
+      await switchTo(page, workspace, isMobile);
+      await connectedByStarFromTheAddress(page, isMobile);
+
+      const subject = uniqueTitle("Lawn mowing schedule");
+      const { thread } = (await (
+        await fetch(
+          `${issuer}/gmail-stub/send?${new URLSearchParams({ email: MAILBOX, subject, to: "Marc Lambrecht <marc@example.com>", text: "Can you start in March?" })}`,
+          { method: "POST" },
+        )
+      ).json()) as { thread: string };
+      const first = uniqueTitle("Ask Bart to start mowing");
+      const second = uniqueTitle("Plan the garden");
+      const third = uniqueTitle("Answer Sofie");
+      await giveToTheInbox(page, [first, second, third]);
+      await page.reload();
+      if (isMobile)
+        await press(dashboardBar(page).getByRole("link", { name: "Inbox" }), isMobile);
+
+      const followAnEmail = async (title: string) => {
+        await press(itemRow(page, title).getByRole("button", { name: "Item actions" }), isMobile);
+        await press(page.getByRole("menuitem", { name: /^Email/ }), isMobile);
+        await press(page.getByRole("menuitem", { name: "Follow an email…" }), isMobile);
+        return page.getByRole("region", { name: "Follow an email" }).locator("[data-email]");
+      };
+
+      // The first Item picks the email I wrote: its row names Gmail and says I wrote, and it waits.
+      let entries = await followAnEmail(first);
+      await expect(entries.first()).toContainText(subject);
+      await expect(entries.first()).toContainText("You wrote to Marc Lambrecht");
+      await expect(entries.first()).not.toContainText("Followed by");
+      expect(await entries.count()).toBeLessThanOrEqual(10);
+      await press(entries.first(), isMobile);
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(itemRow(page, first).getByText("Gmail · You wrote just now")).toBeVisible();
+      await expect(itemRow(page, first).getByText(/^Waiting since/)).toBeVisible();
+
+      // The second Item sees who follows it, and picking it moves it: the first row loses the line and the wait.
+      entries = await followAnEmail(second);
+      await expect(entries.first()).toContainText(`Followed by “${first}”: picking it moves it here`);
+      await press(entries.first(), isMobile);
+      await expect(itemRow(page, second).getByText("Gmail · You wrote just now")).toBeVisible();
+      await expect(itemRow(page, second).getByText(/^Waiting since/)).toBeVisible();
+      await expect(itemRow(page, first).getByText("Gmail · You wrote just now")).toBeHidden();
+      await expect(itemRow(page, first).getByText(/^Waiting since/)).toBeHidden();
+
+      // Sofie answers: the list says she wrote, and picking it for a third Item is To do, with no wait.
+      await inGmail("reply", { thread, from: "Sofie Maes <sofie@example.com>", text: "Yes, from March." });
+      entries = await followAnEmail(third);
+      await expect(entries.first()).toContainText("Sofie Maes wrote");
+      await expect(entries.first()).toContainText(`Followed by “${second}”`);
+      await press(entries.first(), isMobile);
+      await expect(itemRow(page, third).getByText(/Gmail · Sofie wrote/)).toBeVisible();
+      await expect(itemRow(page, third).getByText(/^Waiting since/)).toBeHidden();
+      await expect(itemRow(page, second).getByText("Gmail · You wrote just now")).toBeHidden();
+
+      const workspaceId = new URL(page.url()).pathname.split("/")[2]!;
+      await expect
+        .poll(async () => {
+          const read = (await (
+            await page.request.get(`/v1/workspaces/${workspaceId}/snapshot`)
+          ).json()) as { conversations?: { conversationId: string }[] };
+          return read.conversations?.map((one) => one.conversationId);
+        })
+        .toEqual([thread]);
+
+      const listed = (await (
+        await page.request.get(`/v1/workspaces/${workspaceId}/connections`)
+      ).json()) as { sourceAccounts: { id: string; connectorId: string }[] };
+      await arrange(page, "disconnect_source_account", {
+        sourceAccountId: listed.sourceAccounts.find((one) => one.connectorId === "gmail")!.id,
+      });
+      await deleteWorkspace(page, workspace, isMobile);
+    });
+  });
+
   test.describe("Follow a sent email… in Capture lists the mailbox’s newest sent mail, and a pick is an Item waiting for a reply", () => {
     test("lists the newest first, one entry a row, and picking the first reads Gmail · You wrote in the Inbox, Waiting since", async ({
       page,

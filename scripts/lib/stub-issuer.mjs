@@ -261,7 +261,8 @@ export async function startStubIssuer({ port, seedPath }) {
       id,
       thread.id,
       sent ? ['SENT'] : ['INBOX', 'UNREAD'],
-      'Re:',
+      // A reply carries its conversation's subject, as Gmail's does, so *Follow an email…* lists it by what it is about.
+      `Re: ${(thread.messages[0]?.payload.headers.find((one) => one.name === 'Subject')?.value ?? '').replace(/^Re: /, '')}`.trim(),
       sent ? email : (url.searchParams.get('from') ?? 'pieter@example.com'),
       url.searchParams.get('text') ?? 'A reply, arriving without the label.',
     );
@@ -574,6 +575,18 @@ export async function startStubIssuer({ port, seedPath }) {
           .map((message) => ({ id: message.id, threadId: thread.id })),
       );
       return json(response, { messages: sentBy, resultSizeEstimate: sentBy.length });
+    }
+    if (path === 'messages' && url.searchParams.get('q') === 'in:inbox OR in:sent') {
+      // `users.messages.list` of the newest mail received or sent, newest first (*Follow an email…*, "Mail follow-up: an existing Item can't follow an email", issue 2073).
+      const either = mailbox.threads
+        .flatMap((thread) =>
+          thread.messages
+            .filter((message) => (message.labelIds.includes('SENT') || message.labelIds.includes('INBOX')) && !message.labelIds.includes('TRASH'))
+            .map((message) => ({ id: message.id, threadId: thread.id, at: Number(message.internalDate) })),
+        )
+        .sort((a, b) => b.at - a.at)
+        .slice(0, Number(url.searchParams.get('maxResults') ?? 100));
+      return json(response, { messages: either.map(({ id, threadId }) => ({ id, threadId })), resultSizeEstimate: either.length });
     }
     if (path === 'messages' && url.searchParams.get('labelIds') === 'SENT') {
       // `users.messages.list` of the mail sent from the mailbox, newest first as Gmail lists it ("Follow a sent email… in Capture", issue 1710).

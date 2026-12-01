@@ -1,5 +1,5 @@
-import { SourceError, type SentEmail } from '@cockpit/connector-sdk';
-import { SENT_EMAILS_SHOWN, type FollowSentAsked, type SentEmailEntry, type SentEmails } from '@cockpit/shared/sent-emails';
+import { SourceError, type RecentEmail, type SentEmail } from '@cockpit/connector-sdk';
+import { SENT_EMAILS_SHOWN, type EmailEntry, type Emails, type FollowSentAsked, type SentEmailEntry, type SentEmails } from '@cockpit/shared/sent-emails';
 import type { Env } from '../env.js';
 import { NotFoundInAccountError, type Account } from '../accounts/index.js';
 import { derivedUuid } from '../domain/derived-uuid.js';
@@ -75,6 +75,51 @@ export async function listSentEmails(env: Env, account: Account, workspaceId: st
     if (error instanceof SourceError) failing.push({ mailbox: connection.displayName, why: error.message });
     else {
       logged(connection.connectorId, 'error', 'sent mail could not be listed', error instanceof Error ? error.message : String(error));
+      failing.push({ mailbox: connection.displayName, why: 'something went wrong' });
+    }
+  });
+  emails.sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
+  return { emails: emails.slice(0, SENT_EMAILS_SHOWN), failing };
+}
+
+/**
+ * *Follow an email…* on an Item ("Mail follow-up: an existing Item can't follow an email", issue 2073): the newest ten
+ * conversations of the Workspace's mailboxes, received or sent, newest first, each saying whether you wrote its newest message. As
+ * the sent list is asked, one wait on each mailbox at once; a connector that lists sent mail only (Outlook) gives its sent
+ * mail, each as yours. A mailbox that cannot be read is named with why, and the others are listed all the same.
+ */
+export async function listEmails(env: Env, account: Account, workspaceId: string): Promise<Emails> {
+  const connections = await connectionsListingSent(env, account, workspaceId);
+  const read = await Promise.allSettled(
+    connections.map(async (one) => {
+      const connector = getConnector(env, one.connectorId)!;
+      const asked = await account.listingAsk(workspaceId, one.id);
+      const host = onDemandHost(
+        env,
+        account,
+        one.id,
+        { sealedCredential: asked.sealedCredential, credentialNonce: asked.credentialNonce },
+        asked.state,
+        one.connectorId,
+      );
+      const listed: RecentEmail[] = connector.listRecentEmails
+        ? await connector.listRecentEmails(host, SENT_EMAILS_SHOWN)
+        : (await connector.listRecentSent!(host, SENT_EMAILS_SHOWN)).map((email: SentEmail) => ({ ...email, byYou: true }));
+      return listed.map((email): EmailEntry => ({ sourceAccountId: one.id, connectorId: one.connectorId, mailbox: one.displayName, ...email }));
+    }),
+  );
+  const emails: EmailEntry[] = [];
+  const failing: Emails['failing'] = [];
+  read.forEach((result, at) => {
+    const connection = connections[at]!;
+    if (result.status === 'fulfilled') {
+      emails.push(...result.value);
+      return;
+    }
+    const error = result.reason;
+    if (error instanceof SourceError) failing.push({ mailbox: connection.displayName, why: error.message });
+    else {
+      logged(connection.connectorId, 'error', 'mail could not be listed', error instanceof Error ? error.message : String(error));
       failing.push({ mailbox: connection.displayName, why: 'something went wrong' });
     }
   });

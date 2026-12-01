@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env } from 'cloudflare:test';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import type { SentEmails } from '@cockpit/shared/sent-emails';
+import type { Emails, SentEmails } from '@cockpit/shared/sent-emails';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import { ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, signInAs, startFromEmpty } from '../seed.js';
@@ -158,6 +158,28 @@ function picked(entry: Entry, extra: { decided?: boolean; panelIds?: string[] } 
   });
 }
 
+/** What Gmail holds: conversations as a mailbox holds them, each its newest message sent (Sent label) or received (Inbox). */
+function gmailMail(mail: readonly { id: string; subject: string; person: string; at: string; byYou: boolean; text?: string }[]): void {
+  const threads = mail.map((one) => {
+    const email = message(one.id, {
+      id: one.id,
+      sentAt: one.at,
+      subject: one.subject,
+      ...(one.byYou ? { to: one.person, from: 'Anna Peeters <anna@example.com>' } : { to: 'anna@example.com', from: one.person }),
+      plain: one.text ?? `The text of ${one.id}.`,
+      labelled: false,
+    });
+    email.labelIds = one.byYou ? ['SENT'] : ['INBOX', 'UNREAD'];
+    return { id: one.id, labelled: false, answer: threadAnswer(one.id, [email]) };
+  });
+  gmailHolds({ labels: labelsAnswer(), historyId: '100', threads, history: [], historyLapsed: false });
+}
+
+async function listedEmails(workspaceId: string = WORKSPACE_ID): Promise<{ status: number; body: Emails }> {
+  const res = await asUser(`http://cockpit.test/v1/workspaces/${workspaceId}/emails`);
+  return { status: res.status, body: (await res.json()) as Emails };
+}
+
 async function opened(): Promise<WorkspaceSnapshot> {
   const res = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`);
   expect(res.status).toBe(200);
@@ -290,6 +312,82 @@ describe('Triage', () => {
 
       expect(status).toBe(200);
       expect(body).toEqual({ emails: [], failing: [] });
+    });
+  });
+
+  describe('Follow an email… lists the newest ten conversations, received or sent, from the Workspace’s mailboxes', () => {
+    const MIXED = Array.from({ length: 12 }, (_, n) => ({
+      id: `m-${n + 1}`,
+      subject: `Mail ${n + 1}`,
+      person: n % 2 === 0 ? 'Sofie Maes <sofie@example.com>' : 'Marc Lambrecht <marc@example.com>',
+      at: `2026-10-${String(n + 1).padStart(2, '0')}T09:00:00Z`,
+      byYou: n % 2 === 1,
+    }));
+
+    it('lists received and sent together, newest first, saying who wrote and whom the other person is', async () => {
+      gmailMail(MIXED);
+      await connect('gmail');
+
+      const { status, body } = await listedEmails();
+
+      expect(status).toBe(200);
+      expect(body.failing).toEqual([]);
+      expect(body.emails.map((one) => one.subject)).toEqual(
+        ['Mail 12', 'Mail 11', 'Mail 10', 'Mail 9', 'Mail 8', 'Mail 7', 'Mail 6', 'Mail 5', 'Mail 4', 'Mail 3'],
+      );
+      expect(body.emails[0]).toEqual(expect.objectContaining({ connectorId: 'gmail', conversationId: 'm-12', byYou: true, to: 'Marc Lambrecht' }));
+      expect(body.emails[1]).toEqual(expect.objectContaining({ conversationId: 'm-11', byYou: false, to: 'Sofie Maes' }));
+    });
+
+    it('lists the newest ten of a Gmail and an Outlook mailbox together, Outlook’s as mail you wrote', async () => {
+      gmailMail(MIXED.slice(0, 6));
+      graphHolds([]);
+      await connect('gmail');
+      await connect('outlook');
+      outlookSent(
+        ['04', '07', '09', '11', '13'].map((day) => ({ id: `o-${day}`, subject: `Outlook ${day}`, to: 'Sofie Maes', at: `2026-10-${day}T12:00:00Z` })),
+      );
+
+      const { body } = await listedEmails();
+
+      expect(body.emails).toHaveLength(10);
+      expect(new Set(body.emails.map((one) => one.connectorId))).toEqual(new Set(['gmail', 'outlook']));
+      expect(body.emails.filter((one) => one.connectorId === 'outlook').every((one) => one.byYou)).toBe(true);
+      expect(body.emails.map((one) => Date.parse(one.sentAt))).toEqual([...body.emails.map((one) => Date.parse(one.sentAt))].sort((a, b) => b - a));
+    });
+
+    it('lists the others and names the mailbox that failed, and why', async () => {
+      gmailMail(MIXED.slice(0, 3));
+      graphHolds([]);
+      await connect('gmail');
+      await connect('outlook');
+      outlookSent([{ id: 'o-1', subject: 'Outlook one', to: 'Sofie Maes', at: '2026-10-09T12:00:00Z' }]);
+      gmailAnswersWith(503, (call) => call.startsWith('messages?q='), { once: false });
+
+      const { status, body } = await listedEmails();
+
+      expect(status).toBe(200);
+      expect(body.emails.map((one) => one.subject)).toEqual(['Outlook one']);
+      expect(body.failing).toEqual([{ mailbox: expect.any(String), why: 'Gmail did not answer. Try again in a moment.' }]);
+    });
+
+    it('never lists, nor reaches, another Workspace’s connections, and lists nothing where there is none', async () => {
+      await alsoWorkspaces();
+      gmailMail(MIXED.slice(0, 3));
+      await connect('gmail');
+      gmailCalls.length = 0;
+
+      expect(await listedEmails('ws-atlas')).toEqual({ status: 200, body: { emails: [], failing: [] } });
+      expect(gmailCalls).toEqual([]);
+    });
+
+    it('still answers the sent list, as the previous release asks for it, with sent mail only', async () => {
+      gmailMail(MIXED.slice(0, 4));
+      await connect('gmail');
+
+      const { body } = await listed();
+
+      expect(body.emails.map((one) => one.subject)).toEqual(['Mail 4', 'Mail 2']);
     });
   });
 

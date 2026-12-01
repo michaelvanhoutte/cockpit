@@ -509,6 +509,18 @@ export class GmailWorld {
       );
       return json(messagesPage(sentBy.slice(0, Number(url.searchParams.get('maxResults')))));
     }
+    if (query === 'in:inbox OR in:sent') {
+      // The newest messages of the inbox or sent, newest first, the bin and spam left out as Gmail leaves them.
+      const either = this.#threads
+        .flatMap((thread) =>
+          thread.messages
+            .filter((one) => (one.labelIds.includes('INBOX') || one.labelIds.includes('SENT')) && !one.labelIds.includes('TRASH'))
+            .map((one) => ({ id: one.id, threadId: thread.id, at: Number(one.internalDate) })),
+        )
+        .sort((a, b) => b.at - a.at)
+        .slice(0, Number(url.searchParams.get('maxResults')));
+      return json(messagesPage(either.map(({ id, threadId }) => ({ id, threadId }))));
+    }
     const markId = url.searchParams.get('labelIds')!;
     const size = Math.min(Number(url.searchParams.get('maxResults')), this.emailPageSize);
     const offset = Number(url.searchParams.get('pageToken') ?? 0);

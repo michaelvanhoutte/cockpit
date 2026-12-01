@@ -186,8 +186,8 @@ import { storyCommandSchemas } from '@cockpit/shared/story-commands';
 import { boardCommandSchemas } from '@cockpit/shared/board-commands';
 import { onWhiteboardsRefusalSchema, whiteboardsSchema } from '@cockpit/shared/board';
 import { draftMadeSchema, draftNotMadeSchema, draftRequestSchema } from '@cockpit/shared/draft';
-import { followSentAnswerSchema, followSentAskedSchema, sentEmailsAvailableSchema, sentEmailsSchema } from '@cockpit/shared/sent-emails';
-import { followSentEmail, listSentEmails, sentMailCanBeListed } from '../connectors/sent.js';
+import { emailsSchema, followSentAnswerSchema, followSentAskedSchema, sentEmailsAvailableSchema, sentEmailsSchema } from '@cockpit/shared/sent-emails';
+import { followSentEmail, listEmails, listSentEmails, sentMailCanBeListed } from '../connectors/sent.js';
 import { rememberConnectionAfterStoring } from '../connectors/directory.js';
 import { forgetAddressAfterLettingGo, holdAddress } from '../email/register.js';
 import { confirmTextedCode, sendTextedCode } from '../connectors/texted-code.js';
@@ -965,6 +965,23 @@ const sentEmailsRoute = createRoute({
     200: {
       description: 'The newest sent emails of the Workspace mail connections, newest first, and the connections that could not be read',
       content: { 'application/json': { schema: sentEmailsSchema } },
+    },
+  },
+});
+
+/**
+ * *Follow an email…* on an Item ("Mail follow-up: an existing Item can't follow an email", issue 2073): the newest ten
+ * conversations of the Workspace's mail connections, received or sent, newest first. A request of its own: the sent list above
+ * is still answered, for a tab on the previous release.
+ */
+const emailsRoute = createRoute({
+  method: 'get',
+  path: '/v1/workspaces/{workspaceId}/emails',
+  request: { params: z.object({ workspaceId: z.string() }) },
+  responses: {
+    200: {
+      description: 'The newest conversations of the Workspace mail connections, received or sent, newest first, and the connections that could not be read',
+      content: { 'application/json': { schema: emailsSchema } },
     },
   },
 });
@@ -1751,6 +1768,11 @@ const routes = app
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(await listSentEmails(c.env, account, workspaceId), 200);
   })
+  .openapi(emailsRoute, async (c) => {
+    const { workspaceId } = c.req.valid('param');
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    return c.json(await listEmails(c.env, account, workspaceId), 200);
+  })
   .openapi(sentEmailsAvailableRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
@@ -2245,6 +2267,7 @@ const routes = app
   .openapi(commandRoute('set_started'), async (c) => c.json(await change(c, 'set_started', c.req.valid('json')), 200))
   .openapi(commandRoute('wait_for_reply'), async (c) => c.json(await change(c, 'wait_for_reply', c.req.valid('json')), 200))
   .openapi(commandRoute('stop_waiting'), async (c) => c.json(await change(c, 'stop_waiting', c.req.valid('json')), 200))
+  .openapi(commandRoute('follow_email'), async (c) => c.json(await change(c, 'follow_email', c.req.valid('json')), 200))
   .openapi(commandRoute('stop_following'), async (c) => c.json(await change(c, 'stop_following', c.req.valid('json')), 200))
   .openapi(commandRoute('end_claude_run'), async (c) => c.json(await change(c, 'end_claude_run', c.req.valid('json')), 200))
   .openapi(commandRoute('finish_agent_run'), async (c) =>

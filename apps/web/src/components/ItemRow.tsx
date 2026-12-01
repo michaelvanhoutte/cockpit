@@ -40,6 +40,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
 import { putCardsBackAfter } from '../whiteboardQuestion';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
+import { FOLLOW_AN_EMAIL, askToFollowAnEmail } from '../followEmailAsk';
 import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftReplacing, useDraftStarting, writeEntryFor } from '../emailDraft';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { replyDaysHeld } from '../replyDays';
@@ -526,6 +527,13 @@ export function ItemRow({
       offerToUndo({ what: `“${itemLabel(item)}” still follows its email. ${whyNotDone(failure)}` }),
     );
   };
+  /**
+   * *Follow an email…* ("Mail follow-up: an existing Item can't follow an email", issue 2073): offered where the Item follows nothing and a
+   * mailbox of the Workspace lists mail (the ones that can make a draft do). A window lists the newest conversations; a pick is
+   * drawn at once.
+   */
+  const canFollowAnEmail = conversation === undefined && emailEntry !== null && !draftingAt && !item.completedAt;
+  const askToFollow = () => askToFollowAnEmail({ workspaceId, itemId: item.id, label: itemLabel(item) });
   const askToWait = () => {
     // The question takes the focus itself, as the pickers do.
     opening.current = true;
@@ -1231,6 +1239,11 @@ export function ItemRow({
                           </M.Portal>
                         </M.Sub>
                       ),
+                    )}
+                    {canFollowAnEmail && (
+                      <M.Item className={menuItemClass} onSelect={askToFollow}>
+                        {FOLLOW_AN_EMAIL}
+                      </M.Item>
                     )}
                     {canStopFollowing && (
                       <M.Item className={menuItemClass} onSelect={stopFollowing}>

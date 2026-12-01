@@ -249,6 +249,79 @@ describe('Item editing', () => {
       });
     });
 
+    describe('follow an email', () => {
+      const MAILBOX = 'src-gmail';
+      const held = (itemId: string, conversationId: string) => ({ itemId, source: 'gmail', conversationId, link: 'https://mail.example/t' }) as never;
+      const pick = (itemId: string, over: Record<string, unknown> = {}) =>
+        ({
+          name: 'follow_email',
+          payload: {
+            ...envelope(itemId),
+            sourceAccountId: MAILBOX,
+            conversationId: 't-lawn',
+            link: 'https://mail.google.com/mail/#all/t-lawn',
+            byYou: true,
+            person: 'Bart',
+            at: '2026-10-20T08:00:00.000Z',
+            excerpt: 'Can you start in March?',
+            ...over,
+          },
+        }) as CommandArgs;
+      const copyOf = (items: Item[], conversations: unknown[] = []) =>
+        ({
+          ...workspace(items),
+          mailboxes: [{ sourceAccountId: MAILBOX, connectorId: 'gmail', name: 'Anna' }],
+          conversations,
+          followUpDays: 3,
+          replyDays: 1,
+        }) as unknown as WorkspaceSnapshot;
+
+      it('draws an email you wrote as the email line, Waiting for reply since now, due the follow-up delay on', () => {
+        const drawn = drawnAhead(copyOf([anItem(BART)]), pick(BART));
+
+        expect(drawn.conversations).toEqual([
+          expect.objectContaining({ itemId: BART, source: 'gmail', conversationId: 't-lawn', lastBy: 'you', withWhom: 'Bart', lastFrom: null }),
+        ]);
+        expect([read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual([AT, '2026-10-23']);
+      });
+
+      it('draws an email received as theirs, not waiting, due the reply delay on, the status kept', () => {
+        const copy = copyOf([anItem(BART, { startedAt: '2026-10-18T09:00:00.000Z', waitingSince: '2026-10-19T09:00:00.000Z' })]);
+
+        const drawn = drawnAhead(copy, pick(BART, { byYou: false, person: 'Sofie Maes' }));
+
+        expect(drawn.conversations).toEqual([expect.objectContaining({ lastBy: 'them', lastFrom: 'Sofie Maes', withWhom: 'Sofie Maes' })]);
+        expect([itemStatus(read(drawn, BART)!), read(drawn, BART)?.waitingSince, read(drawn, BART)?.dueDate]).toEqual(['in_progress', null, '2026-10-21']);
+      });
+
+      it('takes the email from another Item at once, ending its wait and keeping its due date, and leaves its other emails', () => {
+        const copy = copyOf(
+          [anItem(BART), anItem(LISA, { waitingSince: '2026-10-19T09:00:00.000Z', dueDate: '2026-10-25' })],
+          [held(LISA, 't-lawn'), held(BART, 't-old')],
+        );
+
+        const drawn = drawnAhead(copy, pick(BART));
+
+        expect(drawn.conversations?.map((one) => [one.itemId, one.conversationId])).toEqual([[BART, 't-lawn']]);
+        expect([read(drawn, LISA)?.waitingSince, read(drawn, LISA)?.dueDate]).toEqual([null, '2026-10-25']);
+      });
+
+      it('leaves another conversation of another Item alone', () => {
+        const copy = copyOf([anItem(BART), anItem(LISA)], [held(LISA, 't-else')]);
+
+        expect(drawnAhead(copy, pick(BART)).conversations?.map((one) => one.itemId)).toEqual([LISA, BART]);
+      });
+
+      it('draws the status alone where the Workspace holds no mailbox it can name the source from', () => {
+        const copy = { ...copyOf([anItem(BART)]), mailboxes: [] } as unknown as WorkspaceSnapshot;
+
+        const drawn = drawnAhead(copy, pick(BART));
+
+        expect(drawn.conversations).toEqual([]);
+        expect(read(drawn, BART)?.waitingSince).toBe(AT);
+      });
+    });
+
     it('moves no due date for a stop of a wait on an Item no longer waiting, as the server writes nothing', () => {
       const copy = workspace([anItem(BART, { waitingSince: null, dueDate: '2026-10-25' }), anItem(LISA)]);
       const change = { name: 'stop_waiting', payload: { ...envelope(BART), replyDays: 1, timeZone: 'Europe/Brussels' } } as CommandArgs;

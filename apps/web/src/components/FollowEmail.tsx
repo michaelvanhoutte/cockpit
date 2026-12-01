@@ -1,0 +1,121 @@
+import { useQuery } from '@tanstack/react-query';
+import { isFollowedThroughItsSource, itemLabel } from '@cockpit/shared';
+import type { EmailEntry } from '@cockpit/shared/sent-emails';
+import { fetchEmails } from '../api/sentEmails';
+import { useSnapshot } from '../api/useSnapshot';
+import { agoLabel } from '../conversationLine';
+
+/**
+ * The list *Follow an email…* shows ("Mail follow-up: an existing Item can't
+ * follow an email", issue 2073): the newest ten conversations of the Workspace's
+ * mailboxes, received and sent, newest first, read from the sources when this
+ * opens. It only picks; the window around it (`FollowEmailWindow`) makes the Item
+ * follow the pick.
+ *
+ * **Nothing is refused for what another Item holds**: a conversation another open
+ * Item follows is marked "Followed by “T”: picking it moves it here", read from the
+ * copy the tab holds, and picking it moves it. The one exception is an Item the
+ * source's own mark keeps following (a starred Gmail thread): the next check would
+ * follow it there again, so it says so and is not offered.
+ *
+ * **A chunk of its own**, fetched when the window is first opened.
+ */
+export function FollowEmail({
+  workspaceId,
+  exceptItem,
+  onBack,
+  onPick,
+}: {
+  workspaceId: string;
+  /** The Item the window is open for, which is not marked as following its own email. */
+  exceptItem: string;
+  onBack: () => void;
+  onPick: (email: EmailEntry, movedFrom: string | null) => void;
+}) {
+  // Read afresh every time it opens: an email is news the moment it arrives.
+  const emails = useQuery({
+    queryKey: ['emails', workspaceId],
+    queryFn: () => fetchEmails(workspaceId),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const snapshot = useSnapshot(workspaceId, { enabled: false }).data;
+
+  /** The open Item, other than this one, that follows the email, and whether the source's own mark keeps it following. */
+  const heldBy = (email: EmailEntry): { title: string; byItsMark: boolean } | null => {
+    const row = snapshot?.conversations?.find(
+      (one) => one.source === email.connectorId && one.conversationId === email.conversationId && one.itemId !== exceptItem,
+    );
+    const item = row && snapshot?.items.find((one) => one.id === row.itemId && one.completedAt === null && one.deletedAt === null);
+    return row && item ? { title: itemLabel(item), byItsMark: isFollowedThroughItsSource(item, row) } : null;
+  };
+
+  const now = Date.now();
+  return (
+    <section aria-label="Follow an email" data-follow-email="" className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-9 shrink-0 rounded-md border border-shade/10 bg-field px-3 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint hover:text-ink sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[13px]"
+        >
+          Cancel
+        </button>
+        <h2 className="text-sm font-semibold text-ink">Follow an email</h2>
+      </div>
+
+      {emails.isPending && (
+        <p role="status" className="text-sm text-ink-soft">
+          Reading your emails…
+        </p>
+      )}
+      {emails.isError && (
+        <p role="alert" className="text-sm text-over-ink">
+          Your emails could not be read. Try again in a moment.
+        </p>
+      )}
+      {emails.data?.failing.map((one) => (
+        <p key={one.mailbox} role="alert" className="text-sm text-over-ink">
+          {one.mailbox} could not be read: {one.why}
+        </p>
+      ))}
+      {emails.data && emails.data.emails.length === 0 && emails.data.failing.length === 0 && (
+        <p className="text-sm text-ink-soft">No emails in the connected mailboxes yet.</p>
+      )}
+
+      {emails.data && emails.data.emails.length > 0 && (
+        <ul className="flex flex-col divide-y divide-shade/8 overflow-y-auto rounded-md border border-shade/10 bg-field">
+          {emails.data.emails.map((email) => {
+            const held = heldBy(email);
+            return (
+              <li key={keyOf(email)}>
+                <button
+                  type="button"
+                  data-email=""
+                  disabled={held?.byItsMark === true}
+                  onClick={() => onPick(email, held?.title ?? null)}
+                  className="flex min-h-14 w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-accent-tint disabled:opacity-60 disabled:hover:bg-transparent sm:px-4"
+                >
+                  <span className="w-full truncate text-[15px] font-medium text-ink">{email.subject}</span>
+                  <span className="w-full truncate text-sm text-ink-faint">
+                    {email.byYou ? `You wrote to ${email.to ?? 'nobody named'}` : `${email.to ?? 'Someone'} wrote`} · {agoLabel(email.sentAt, now)} · {email.mailbox}
+                  </span>
+                  {held && (
+                    <span className="w-full truncate text-xs text-ink-soft">
+                      {held.byItsMark
+                        ? `Followed by “${held.title}” through its mark at the source: remove the mark there to follow it here`
+                        : `Followed by “${held.title}”: picking it moves it here`}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const keyOf = (email: EmailEntry) => `${email.sourceAccountId}\u0000${email.conversationId}`;

@@ -26,6 +26,7 @@ import { cardWanted } from '../../../src/boardFocus';
 import { changes } from '../../../src/api/changes';
 import { CommandRefused, attachmentUrl, uploadAttachment } from '../../../src/api/client';
 import { makeADraft } from '../../../src/api/drafts';
+import { askToFollowAnEmail } from '../../../src/followEmailAsk';
 import { dateTimeLabel, timeOfDayLabel } from '../../../src/dateFormat';
 import { ItemForm, whatChanged } from '../../../src/components/ItemForm';
 import { DESCRIPTION_TEXT_CLASS } from '../../../src/description/textClass';
@@ -46,6 +47,12 @@ vi.mock('../../../src/api/drafts', async (importOriginal) => ({
 }));
 
 // The phone page's chips, which a case can make fail to draw as a chunk that never arrived would ("The fields could not load").
+// The window *Follow an email…* opens is drawn once, beside the app (components/FollowEmailWindow.test.tsx): the form's part is asking for it.
+vi.mock('../../../src/followEmailAsk', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/followEmailAsk')>()),
+  askToFollowAnEmail: vi.fn(),
+}));
+
 vi.mock('../../../src/components/ItemFormChips', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/components/ItemFormChips')>();
   return {
@@ -3921,6 +3928,28 @@ describe('Item editing', () => {
 
       await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['stop_following']));
       expect(sent()[0]).toMatchObject({ payload: { itemId: 'item-1', workspaceId: 'ws-work' } });
+    });
+
+    it('offers Follow an email… beside Write… on an Item following nothing, and opens the list for the Item', async () => {
+      held.mailboxes = [WORK];
+      const user = await theForm();
+
+      const write = await screen.findByRole('button', { name: 'Write…' });
+      const follow = screen.getByRole('button', { name: 'Follow an email…' });
+      expect(write.compareDocumentPosition(follow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await user.click(follow);
+
+      expect(askToFollowAnEmail).toHaveBeenCalledWith({ workspaceId: 'ws-work', itemId: 'item-1', label: expect.any(String) });
+      expect(sent()).toEqual([]);
+    });
+
+    it('offers no Follow an email… on an Item that follows one', async () => {
+      held.mailboxes = [WORK];
+      held.conversations = [FOLLOWING];
+      await theForm();
+
+      expect(await screen.findByRole('button', { name: 'Reply…' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Follow an email…' })).toBeNull();
     });
 
     it('offers no Stop following on an Item its connection brought in, which follows through the source’s mark', async () => {
