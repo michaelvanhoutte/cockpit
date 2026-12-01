@@ -133,7 +133,9 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       const drawn = capturedAhead(snapshot, change.payload);
       const { follows, itemId, workspaceId, issuedAt, dueDate } = change.payload;
       // A note that follows an email is drawn following it, as the store makes it (issue 2075); one the read holds already is left.
-      return follows && drawn !== snapshot ? followEmailDrawn(drawn, { ...follows, itemId, workspaceId, issuedAt }, dueDate !== undefined) : drawn;
+      // Not in a Workspace's copy whose mailboxes lack the one picked: an undecided capture is drawn in every Workspace.
+      const hasMailbox = snapshot.mailboxes === undefined || snapshot.mailboxes.some((one) => one.sourceAccountId === follows?.sourceAccountId);
+      return follows && hasMailbox && drawn !== snapshot ? followEmailDrawn(drawn, { ...follows, itemId, workspaceId, issuedAt }, dueDate !== undefined) : drawn;
     }
     case 'append_to_item':
       return appendedAhead(snapshot, change.payload);

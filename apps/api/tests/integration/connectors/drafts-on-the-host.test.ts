@@ -1121,6 +1121,17 @@ describe('Triage', () => {
       expect(statusOf(await theItem(itemId))).toBe('in progress, waiting');
     });
 
+    it('dismisses the Item once its draft is deleted unsent, as nothing was done to it', async () => {
+      const connection = await connected();
+      const itemId = await anEmptyNote();
+      expect((await emailed(itemId, connection, undefined, undefined, { madeForIt: true })).status).toBe(200);
+
+      mailbox.deletes(gmailDrafts[0]!.id);
+      await nextCheckRuns();
+
+      expect((await opened()).items.map((one) => one.id)).not.toContain(itemId);
+    });
+
     it('keeps a title you gave it in Cockpit before sending', async () => {
       const connection = await connected();
       const itemId = await anEmptyNote();

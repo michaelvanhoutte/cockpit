@@ -1535,7 +1535,7 @@ function planFollowEmail(
 }
 
 /** A write's stamp, never earlier than the one on the row, which every other change measures staleness by. */
-const neverBackwards =(recorded: string, issuedAt: string): string => (recorded > issuedAt ? recorded : issuedAt);
+const neverBackwards = (recorded: string, issuedAt: string): string => (recorded > issuedAt ? recorded : issuedAt);
 
 /** Clears an Item's thumbnail where its file is no longer one of the Item's own, as after a Merge or its Undo. */
 function dropThumbnailNotHeld(tx: InATransaction, tenantId: string, itemId: string): void {
@@ -4491,8 +4491,14 @@ export function runCommand<N extends CommandName>(
               textsSettledAt: cmd.issuedAt,
             }
           : null;
-      const existing = made ?? madeAlready ?? getItem(db, tenantId, cmd.itemId);
-      if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
+      const found = made ?? madeAlready ?? getItem(db, tenantId, cmd.itemId);
+      if (!found || !couldStillBeActedOn(found)) throw new ItemNotFoundError(cmd.itemId);
+      // Capture's *Write…* on an empty note (issue 2075) makes the Item with its title as the message: that echo is no story, so a
+      // draft deleted unsent still finds it untouched and dismisses it.
+      const existing =
+        cmd.madeForIt && cmd.replyIn === null && !made && found.description !== null && found.description === found.title
+          ? { ...found, description: null, textsSettledAt: found.textsSettledAt ?? cmd.issuedAt }
+          : found;
       const ofTheItem = and(
         eq(itemConversations.tenantId, tenantId),
         eq(itemConversations.itemId, cmd.itemId),

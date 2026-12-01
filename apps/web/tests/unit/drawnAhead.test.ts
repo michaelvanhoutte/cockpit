@@ -1144,6 +1144,15 @@ describe('Capture', () => {
         expect(read(drawn, BART)?.waitingSince).toBe(AT);
       });
 
+      it('not in a Workspace whose mailboxes lack the one picked', () => {
+        const other = { ...withMailbox(), mailboxes: [{ sourceAccountId: 'src-other', connectorId: 'gmail', name: 'Other' }] } as unknown as WorkspaceSnapshot;
+
+        const drawn = drawnAhead(other, captured({ follows: email }));
+
+        expect(drawn.conversations).toEqual([]);
+        expect(read(drawn, BART)?.waitingSince).toBeNull();
+      });
+
       it('not at all where the read already holds the Item', () => {
         const copy = { ...withMailbox(), items: [anItem(BART)] } as unknown as WorkspaceSnapshot;
 

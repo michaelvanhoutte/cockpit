@@ -498,6 +498,7 @@ export function CaptureNote({
             due: now.due,
             where: now.where,
             panels: now.filed,
+            follows: followedNow.current,
             shownAs: now.shownAs,
           };
         },
@@ -515,6 +516,7 @@ export function CaptureNote({
     setPriority(kept.priority);
     setDue(kept.due);
     setFiled(kept.panels);
+    if (kept.follows) setFollowed(kept.follows);
     cursorAtEnd.current = true;
   }, []);
   useEffect(() => {
@@ -774,6 +776,8 @@ export function CaptureNote({
   const follows = followed && followed.workspaceId === target ? followed.email : null;
   const followsNow = useRef(follows);
   followsNow.current = follows;
+  const followedNow = useRef(followed);
+  followedNow.current = followed;
 
   /** Capture was pressed and is waiting on words still being recorded or transcribed. */
   const waitingOnWords = useRef(false);
@@ -841,6 +845,8 @@ export function CaptureNote({
     }
 
     if (adding && last && !write) {
+      // An email picked and no words: adding is words, so there is nothing to add.
+      if (!trimmed) return;
       addToLast(last, trimmed);
       return;
     }

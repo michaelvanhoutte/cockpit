@@ -175,6 +175,7 @@ function readFollowed(raw: unknown): KeptEmail | null {
   const one = raw as Partial<KeptEmail>;
   if (typeof one.sourceAccountId !== 'string' || typeof one.conversationId !== 'string' || typeof one.link !== 'string') return null;
   if (typeof one.byYou !== 'boolean' || typeof one.at !== 'string' || typeof one.excerpt !== 'string') return null;
+  if (typeof one.subject !== 'string' || (one.person !== null && typeof one.person !== 'string')) return null;
   return one as KeptEmail;
 }
 

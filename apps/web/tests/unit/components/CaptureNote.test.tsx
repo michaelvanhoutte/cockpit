@@ -3727,6 +3727,30 @@ describe('Capture', () => {
       expect(everythingAsked()).toEqual([]);
     });
 
+    it('keeps the pick across an update reload, even with no note written yet', async () => {
+      const user = await thePage();
+      await pick(user, 'Quote for the kitchen renovation');
+
+      keepCaptureForReload(sessionStorage);
+      expect(peekKeptCapture(sessionStorage)).toMatchObject({ note: '', follows: { workspaceId: 'ws-home', email: { conversationId: 'thread-1', subject: 'Quote for the kitchen renovation' } } });
+      sessionStorage.clear();
+    });
+
+    it('adds nothing where Add to this is pressed with an email picked and no words, and keeps the pick', async () => {
+      const user = await thePage();
+      await user.type(box(), 'Ring the plumber');
+      await user.click(chip('Capture'));
+      await captured();
+      await user.click(await screen.findByRole('button', { name: 'Add to this' }));
+      await pick(user, 'Quote for the kitchen renovation');
+
+      await user.click(chip('Add to this Item'));
+
+      await settled();
+      expect(everythingAsked()).not.toContain('append_to_item');
+      expect(picked('Quote for the kitchen renovation · Marc Lambrecht')).toBeVisible();
+    });
+
     it('replaces the email with another pick: the last pick wins', async () => {
       const user = await thePage();
       await pick(user, 'Quote for the kitchen renovation');
