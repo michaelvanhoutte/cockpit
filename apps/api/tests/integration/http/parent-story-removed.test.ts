@@ -3,7 +3,7 @@ import { env } from 'cloudflare:test';
 import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inStoreAsItIs, inTheStore } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
-import { aModelThatReads, batchOf, captureANote, nextId, postChange } from './note-cleanup.support.js';
+import { aModelThatReads, asked, batchOf, captureANote, merging, nextId, offering, postChange, proposing, splitting } from './note-cleanup.support.js';
 import { connected, mcp } from './connected-apps.support.js';
 
 /**
@@ -50,10 +50,13 @@ async function settled(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 150));
 }
 
-/** What a rewrite of a story would have been asked as: none is ever queued now. */
 /** What a new Item asks for as any Item does (what to do with it, what it means): neither writes its title or description. */
 const TEXT_FREE_JOBS: string[] = ['propose-for-claude', 'read-what-a-note-means'];
+/** What a rewrite of a story would have been asked as: none is ever queued now. */
 const rewrites = () => held.filter((job) => job.kind === 'rewrite-story');
+
+/** Every call the faked model has answered, of every kind. */
+const modelCalls = () => asked.length + proposing.asked.length + offering.asked.length + merging.asked.length + splitting.asked.length;
 
 async function aNote(message = 'A note about the crossing'): Promise<string> {
   const itemId = nextId();
@@ -257,10 +260,19 @@ describe('Triage', () => {
       expect(await rowOf(parentId)).toMatchObject({ description: 'Due Friday', keeps_story: 0, story_proposal: null });
     });
 
+    it('keeps only what was added after the older tab\'s "This brings together…" line', async () => {
+      const [first, second] = [await aNote('Storm scene'), await aNote('Ferry scene')];
+
+      const parentId = await combine([first, second], 'This brings together “Storm scene” and “Ferry scene”. Due Friday');
+
+      expect(await rowOf(parentId)).toMatchObject({ description: 'Due Friday' });
+    });
+
     it('ends a story job queued before the release without a call and without writing', async () => {
       const parentId = await aParentThatOnceKeptItsStory();
       await postChange('add_children', { ...envelope(), parentId, childIds: [await aNote('Storm scene')] });
       const before = await rowOf(parentId);
+      const callsBefore = modelCalls();
       let retried = false;
       const queued = batchOf({
         kind: 'rewrite-story',
@@ -278,6 +290,7 @@ describe('Triage', () => {
       await handleQueue(queued, env);
 
       expect(retried).toBe(false);
+      expect(modelCalls()).toBe(callsBefore);
       expect(await rowOf(parentId)).toEqual(before);
     });
   });

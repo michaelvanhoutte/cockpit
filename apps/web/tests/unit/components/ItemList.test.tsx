@@ -5538,6 +5538,28 @@ describe('Triage', () => {
       );
     });
 
+    it('gives a new parent only what you add as its description, and says so', async () => {
+      const { user, dialog } = await combining([BART, LISA]);
+
+      expect(within(dialog).getByText(/The new Item takes the first Item's title, and what you add is its description/)).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText('Anything to add?'), 'Due Friday');
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ description: 'Due Friday' }) }),
+      );
+    });
+
+    it('gives a new parent no description when nothing is added', async () => {
+      const { user, dialog } = await combining([BART, LISA]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Combine' }));
+
+      expect(held.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'combine_under_new_parent', payload: expect.objectContaining({ description: null }) }),
+      );
+    });
+
     it('sends the opened whiteboard Panel with the new parent, so its card is drawn where the first card is', async () => {
       held.dashboards = [TODAY];
       held.panels = [aPanel('p-falcon', TODAY.id, 'Falcon')];

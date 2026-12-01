@@ -31,10 +31,7 @@ export function mergedTitle(items: readonly Pick<Item, 'title'>[]): string {
   return items[0] ? itemLabel(items[0]) : 'Items';
 }
 
-/**
- * The title a new parent shows until Claude's proposed one replaces it: the
- * first Item's, within a Panel's name length where it is longer.
- */
+/** The title a new parent takes: the first Item's, within a Panel's name length where it is longer. */
 export function newParentTitle(items: readonly Pick<Item, 'title'>[]): string {
   return clipped(mergedTitle(items));
 }
@@ -102,6 +99,20 @@ export function stitchedDescription(items: readonly Pick<Item, 'title' | 'descri
 export function parentDescription(note: string): string | null {
   const added = addedWords(note);
   return added === '' ? null : withinADescription(added);
+}
+
+/**
+ * The description the store gives a new parent from the one its tab sent. A tab from before the parent story was
+ * removed ("Parent story: Claude rewrites a parent's description from its children…", issue 2084), left open across
+ * the deploy, still opens it with "This brings together “A” and “B”.", which Claude's story used to replace and
+ * nothing replaces now; the store keeps only what was added after it, or none. Told by its shape, as
+ * `titleFromAnyTab` tells an older title, since the tab read the titles and they may have changed since.
+ */
+export function descriptionFromAnyTab(sent: string | null): string | null {
+  if (sent === null) return null;
+  const older = /^This brings together “.*?”\.(?: (.*))?$/su.exec(sent);
+  if (!older) return sent;
+  return older[1] ? older[1] : null;
 }
 
 /**

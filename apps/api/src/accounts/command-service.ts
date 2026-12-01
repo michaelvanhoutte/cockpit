@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
+import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
@@ -2686,7 +2686,8 @@ export function runCommand<N extends CommandName>(
       };
       const title = titleFromAnyTab(cmd.title, children, 'parent');
       // Its description is only what was typed under *Anything to add?*, or none; the message a capture keeps is that or the title.
-      const story = cmd.description ?? title;
+      const description = descriptionFromAnyTab(cmd.description);
+      const story = description ?? title;
       // Where the first Item is ("Brainstorming: a Panel is an Item nobody can open", issue 1846). From a Panel: a new
       // Item filed on it, as a row there. From inside an Item: inside that Item too. From the Inbox: an Item filed
       // nowhere, so it stays in the Inbox holding them. A Dashboard an older tab names makes no Panel: a Panel is
@@ -2732,7 +2733,7 @@ export function runCommand<N extends CommandName>(
             ? leftByFirst
             : itemParentsHolding(db, tenantId, cmd.childIds.slice(0, 1)).find(beside);
       db.transaction((tx) => {
-        tx.insert(items).values({ ...asStored(item), description: cmd.description ?? null, status: DEAD_STATUS_VALUE }).run();
+        tx.insert(items).values({ ...asStored(item), description, status: DEAD_STATUS_VALUE }).run();
         // Filed by Cockpit for an Item it made, so nothing is learned from it (Combine's own dialog records nothing).
         for (const decided of filings) writeFiling(tx, tenantId, item.id, { ...decided, decision: null });
         if (besideFirst) {

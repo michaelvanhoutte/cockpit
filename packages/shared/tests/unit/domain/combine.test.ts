@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemFromASource, mergedTitle, newParentTitle, panelTheFirstIsOn, parentDescription, stitchedDescription, titleFromAnyTab } from '../../../src/domain/combine.js';
+import { descriptionFromAnyTab, itemFromASource, mergedTitle, newParentTitle, panelTheFirstIsOn, parentDescription, stitchedDescription, titleFromAnyTab } from '../../../src/domain/combine.js';
 import { NAME_MAX_LENGTH, type Item } from '../../../src/domain/item.js';
 
 /**
@@ -90,6 +90,19 @@ describe('Triage', () => {
 
       expect(titleFromAnyTab(sent, [note(long), note('y')], 'merge')).toBe(long);
       expect(titleFromAnyTab(sent, [note(long), note('y')], 'parent')).toBe(newParentTitle([note(long), note('y')]));
+    });
+  });
+
+  describe('a tab from before the parent story was removed still sending "This brings together…" gives a new parent only what was added', () => {
+    it.each([
+      { situation: 'the older line with words added after it', sent: 'This brings together “Storm scene” and “Ferry”. Due Friday', expected: 'Due Friday' },
+      { situation: 'the older line alone', sent: 'This brings together “Storm scene”, “Ferry” and “Gulls”.', expected: null },
+      { situation: 'a title that changed since the tab read it', sent: 'This brings together “storm thing” and “Ferry”.', expected: null },
+      { situation: "this release's own words", sent: 'Due Friday', expected: 'Due Friday' },
+      { situation: 'words that only mention bringing things together', sent: 'This brings together the storm notes', expected: 'This brings together the storm notes' },
+      { situation: 'nothing sent', sent: null, expected: null },
+    ])('$situation', ({ sent, expected }) => {
+      expect(descriptionFromAnyTab(sent)).toBe(expected);
     });
   });
 
