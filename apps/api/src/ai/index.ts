@@ -13,6 +13,8 @@ import { buildRememberASentence, type EditToRemember } from './prompts/remember-
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
 import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
 import { readMergedText, type MergeWritten } from './merge-text.js';
+import { buildTidyADescription, type TidyBrief } from './prompts/tidy-a-description.v1.js';
+import { readTidiedText, type TidyWritten } from './tidy-text.js';
 import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v3.js';
 import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
@@ -38,6 +40,8 @@ export type { ReplyBrief } from './prompts/draft-a-reply.v1.js';
 export type { ReplyWritten } from './reply-body.js';
 export type { MergeBrief } from './prompts/merge-items.v1.js';
 export type { MergeWritten } from './merge-text.js';
+export type { TidyBrief } from './prompts/tidy-a-description.v1.js';
+export type { TidyWritten } from './tidy-text.js';
 export type { SplitBrief } from './prompts/propose-a-split.v3.js';
 export type { SplitProposed } from './split-cards.js';
 export type { ClaudeProposalsRead } from './claude-proposals.js';
@@ -54,6 +58,7 @@ const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
+const TIDY_A_DESCRIPTION = 'tidy-a-description.v1';
 const PROPOSE_A_SPLIT = 'propose-a-split.v3';
 
 /** Whom and what a call is for, as its record names it ("Record every Claude call Cockpit makes", issue 917). */
@@ -201,6 +206,12 @@ export interface AiService {
    * the same terms as `cleanUpNote`.
    */
   mergeItems(brief: MergeBrief, callFor: CallFor): Promise<MergeWritten>;
+
+  /**
+   * One Item's description tidied, keeping what it says and adding nothing ("Split: the new Items keep their fragments exactly as
+   * cut…", issue 2120). Refuses and throws on the same terms as `cleanUpNote`.
+   */
+  tidyADescription(brief: TidyBrief, callFor: CallFor): Promise<TidyWritten>;
 
   /**
    * The parts an Item could be cut into, whole consecutive runs of its blocks
@@ -415,6 +426,12 @@ export class ClaudeAiService implements AiService {
     const prompt = buildMergeItems(brief);
     const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'merge-items', promptVersion: MERGE_ITEMS });
     return 'refused' in answer ? { discarded: answer.refused } : readMergedText(answer.text);
+  }
+
+  async tidyADescription(brief: TidyBrief, callFor: CallFor): Promise<TidyWritten> {
+    const prompt = buildTidyADescription(brief);
+    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'tidy-a-description', promptVersion: TIDY_A_DESCRIPTION });
+    return 'refused' in answer ? { discarded: answer.refused } : readTidiedText(answer.text);
   }
 
   async proposeASplit(brief: SplitBrief, callFor: CallFor): Promise<SplitProposed> {

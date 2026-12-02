@@ -15,6 +15,7 @@ import {
   suggestFilings,
   endRewriteStory,
   rewriteMerge,
+  tidyADescription,
   type EnrichmentJob,
 } from './enrichment.js';
 import { captureGuestArrival } from './guest-arrival.js';
@@ -36,6 +37,8 @@ export {
   endRewriteStory,
   rewriteMerge,
   enqueueMergeRewrite,
+  tidyADescription,
+  enqueueDescriptionTidies,
 } from './enrichment.js';
 export type {
   EnrichmentJob,
@@ -45,6 +48,7 @@ export type {
   ProposeForClaudeJob,
   RewriteStoryJob,
   RewriteMergeJob,
+  TidyDescriptionJob,
   GuestArrivalJob,
 } from './enrichment.js';
 export { enqueueGuestArrivals } from './guest-arrival.js';
@@ -290,6 +294,8 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
       return endRewriteStory(job);
     case 'rewrite-merge':
       return rewriteMerge(env, job);
+    case 'tidy-a-description':
+      return tidyADescription(env, job);
     case 'read-what-a-note-means':
       return readWhatANoteMeans(env, job);
     case 'guest-arrival':
@@ -316,6 +322,7 @@ function describe(job: EnrichmentJob): string {
     case 'propose-for-claude':
     case 'rewrite-story':
     case 'rewrite-merge':
+    case 'tidy-a-description':
       return `item ${job.itemId}`;
     case 're-propose-panels':
       return `workspace ${job.workspaceId}`;

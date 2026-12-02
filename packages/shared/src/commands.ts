@@ -1724,6 +1724,8 @@ export type SelfSentCommandName =
   | 'propose_item_for_claude'
   // Claude's description for what a Merge made ("Faithful text", issue 2042).
   | 'propose_story'
+  // Claude's tidy of the words of an Item a Split made ("Split: the new Items keep their fragments exactly as cut…", issue 2120).
+  | 'tidy_description'
   // Sent by the callback Microsoft returns to, which is a navigation rather
   // than a request a page makes - and which carries a sealed credential no
   // browser may ever hand over (see `connectSourceAccountSchema` above).

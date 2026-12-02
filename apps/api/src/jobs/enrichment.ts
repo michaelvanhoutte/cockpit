@@ -34,6 +34,7 @@ import { itemsToReadAgain } from '../domain/panel-refresh.js';
 import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
 import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
 import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
+import { TIDY_TEXT_READ } from '../ai/prompts/tidy-a-description.v1.js';
 
 /**
  * The Panel an Item's list suggests first, which What Cockpit changed records as the one proposed. Read from the list,
@@ -96,7 +97,8 @@ export type EnrichmentJob =
   | CheckPulledConnectionJob
   | ProposeForClaudeJob
   | RewriteStoryJob
-  | RewriteMergeJob;
+  | RewriteMergeJob
+  | TidyDescriptionJob;
 
 /**
  * Asks for what to do with one Item to be proposed - Cowork, Claude Code, or
@@ -144,6 +146,21 @@ export interface RewriteMergeJob {
    * into the Item. Absent on a job for an Item a Merge made, and on one queued before it.
    */
   asked?: { replacing: string | null; mergedIds: string[] } | undefined;
+}
+
+/**
+ * Asks for one Item's description to be tidied after a Split, keeping what it says ("Split: the new Items keep their fragments
+ * exactly as cut…", issue 2120). An Item and not its words, for `CleanUpJob`'s reasons, except that the words it is asked about are
+ * the ones its rewrite-history row recorded when this was queued (`attemptId`): what is written is written only while the
+ * description is still those, so a word typed since, or an Undo, is never written over.
+ */
+export interface TidyDescriptionJob {
+  kind: 'tidy-a-description';
+  accountName: string;
+  itemId: string;
+  /** The row of what Cockpit changed this was queued as, which holds the description at queue time. */
+  attemptId: string;
+  triggeredBy?: Trigger | undefined;
 }
 
 /**
@@ -341,6 +358,13 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     ask: refreshAskSchema,
     triggeredBy: triggerSchema.optional(),
     asked: z.object({ replacing: z.string().nullable(), mergedIds: z.array(z.uuid()).min(1) }).optional(),
+  }),
+  z.object({
+    kind: z.literal('tidy-a-description'),
+    accountName: z.string().min(1),
+    itemId: z.uuid(),
+    attemptId: z.uuid(),
+    triggeredBy: triggerSchema.optional(),
   }),
   z.object({
     kind: z.literal('propose-for-claude'),
@@ -1832,6 +1856,132 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
     }
   } catch (error) {
     if (error instanceof NotFoundInAccountError) return say(job.itemId, 'nothing was written: the item went while it was being read');
+    throw error;
+  }
+}
+
+
+/**
+ * Queues one description-only rewrite for each Item named, as a Split with its tidy ticked asks ("Split: the new Items keep their
+ * fragments exactly as cut…", issue 2120): the description is read as it stands now and recorded as the row of what Cockpit changed
+ * the tidy is, which the job later writes only against. **One read of one Item each, never a scan.** An Item with no words is
+ * left out, and where there is no key the row says so and nothing is queued, as a capture's does. A queue that will not take the
+ * message settles its row as failed, and costs the Split nothing: the text stays as cut.
+ */
+export async function enqueueDescriptionTidies(env: Env, accountName: string, itemIds: readonly string[], triggeredBy: Trigger): Promise<void> {
+  const hasKey = hasClaudeKey(env);
+  let account;
+  try {
+    account = await openAccount(env, accountName);
+  } catch (error) {
+    if (error instanceof AccountNotInRegisterError) return;
+    console.error(JSON.stringify({ level: 'error', message: `the descriptions of a Split were not queued to be tidied: ${error instanceof Error ? error.message : String(error)}` }));
+    return;
+  }
+  for (const itemId of itemIds) {
+    try {
+      const item = await account.item(itemId);
+      if (!item || item.deletedAt !== null || !item.description?.trim()) continue;
+      const attemptId = crypto.randomUUID();
+      await account.queueRewriteAttempt({
+        id: attemptId,
+        tenantId: accountName,
+        workspaceId: item.workspaceId,
+        itemId,
+        titleBefore: item.title,
+        descriptionBefore: item.description,
+        looksAt: 'description',
+        panelBeforeId: null,
+        attemptedAt: new Date().toISOString(),
+      });
+      if (!hasKey) {
+        await recordHistory(() => account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: `nothing was tidied: ${noClaudeKeyBecause(env)}` }));
+        continue;
+      }
+      const job: EnrichmentJob = { kind: 'tidy-a-description', accountName, itemId, attemptId, triggeredBy };
+      try {
+        await env.ENRICHMENT.send(job);
+      } catch (error) {
+        await recordHistory(() =>
+          account.recordRewriteOutcome(attemptId, { status: 'failed', message: error instanceof Error ? error.message : String(error) }),
+        );
+        console.error(JSON.stringify({ level: 'error', message: `item ${itemId} was split but its description was not queued to be tidied: ${error instanceof Error ? error.message : String(error)}` }));
+      }
+    } catch (error) {
+      // A store that hiccups on one Item leaves that Item's text as cut and the rest still queued.
+      console.error(JSON.stringify({ level: 'error', message: `item ${itemId} was split but its description was not queued to be tidied: ${error instanceof Error ? error.message : String(error)}` }));
+    }
+  }
+}
+
+/**
+ * Tidies one Item's description after a Split, behind the answer ("Split: the new Items keep their fragments exactly as cut…",
+ * issue 2120). **Written only if the description is still what it was when the tidy was queued**, so a word typed since, or an
+ * Undo, is never written over; the title is never touched, and the row of what Cockpit changed says what happened either way.
+ * **A decision is a return and a failure is a throw**, as `rewriteMerge` splits them.
+ */
+export async function tidyADescription(env: Env, job: TidyDescriptionJob): Promise<void> {
+  let account;
+  try {
+    account = await openAccount(env, job.accountName);
+  } catch (error) {
+    if (error instanceof AccountNotInRegisterError) return say(job.itemId, 'no text was tidied: the account is no longer in the register');
+    throw error;
+  }
+  /** Settles the row, never over one that already says the words were tidied: a redelivery of a tidy that landed finds them changed. */
+  const settle = (status: 'left-as-is' | 'failed', message: string) =>
+    recordHistory(() => account.recordRewriteOutcome(job.attemptId, { status, message, unlessRewritten: true }));
+  const leave = async (why: string) => {
+    await settle('left-as-is', `nothing was tidied: ${why}`);
+    say(job.itemId, `no text was tidied: ${why}`);
+  };
+
+  const ai = aiFor(env);
+  if (!ai) return leave(noClaudeKeyBecause(env));
+
+  // The one row this was queued as holds the words it was asked about: one Item's attempts, never the account's.
+  const attempt = (await account.rewriteHistoryForItem(job.itemId)).find((row) => row.id === job.attemptId);
+  if (!attempt) return say(job.itemId, 'no text was tidied: the attempt is not recorded');
+  if (attempt.status === 'rewritten') return say(job.itemId, 'no text was tidied: it was tidied already');
+  const was = attempt.descriptionBefore;
+  if (was === null || was.trim() === '') return leave('there were no words');
+  const item = await account.item(job.itemId);
+  if (!item || item.deletedAt !== null) return leave('the item is gone');
+  if ((item.description ?? null) !== was) return leave('the description was changed since the Split');
+  // More than one call can read: a rewrite would leave out what it cannot see, so the words stay as cut.
+  if (was.length > TIDY_TEXT_READ) return leave('there is more than one call can read, so the text stays as cut');
+
+  const admission = await admitCall(env, job.accountName, account);
+  if (!admission.admitted) return leave(admission.why);
+  let written;
+  try {
+    written = await admission.run(() =>
+      ai.tidyADescription({ title: item.title, description: was }, { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null }),
+    );
+  } catch (error) {
+    await settle('failed', error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+  if (!('description' in written)) return leave(written.discarded);
+  try {
+    const result = await account.applyChange('tidy_description', {
+      commandId: crypto.randomUUID(),
+      issuedAt: new Date().toISOString(),
+      workspaceId: item.workspaceId,
+      itemId: job.itemId,
+      was,
+      description: written.description,
+      attemptId: job.attemptId,
+    });
+    if (!result.applied) return leave('the description changed while Claude was reading it, or it already said so');
+    say(job.itemId, 'tidied the description');
+    // New words: what they mean and what to do with the Item are read again, as after a clean-up.
+    if (result.textsWritten) {
+      await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy ?? 'split-in-app');
+      await enqueueProposalForClaude(env, job.accountName, job.itemId, 'item-changed');
+    }
+  } catch (error) {
+    if (error instanceof NotFoundInAccountError) return leave('the item went while it was being read');
     throw error;
   }
 }

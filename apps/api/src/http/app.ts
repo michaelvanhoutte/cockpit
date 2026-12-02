@@ -120,6 +120,7 @@ import {
   enqueueReadingItsMeaning,
   enqueueRepropose,
   enqueueMergeRewrite,
+  enqueueDescriptionTidies,
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
@@ -2215,6 +2216,11 @@ const routes = app
       }
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId, 'item-changed'));
       c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
+      // Ticked: Claude tidies the words of every Item of the Split, the original's included, one description-only rewrite each ("Split: the new
+      // Items keep their fragments exactly as cut…", issue 2120). A tab from before the tickbox sends none, and nothing is tidied.
+      if (payload.tidy === true) {
+        c.executionCtx.waitUntil(enqueueDescriptionTidies(c.env, accountName, [payload.itemId, ...payload.children.map((child: { itemId: string }) => child.itemId)], 'split-in-app'));
+      }
     }
     return c.json(result, 200);
   })

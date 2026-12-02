@@ -22,8 +22,10 @@ export type RewriteAttemptStatus = z.infer<typeof rewriteAttemptStatusSchema>;
  * looks at all three, a refresh after you file another item at the suggested
  * Panel alone. `texts` is a re-read after you edited another item, which
  * nothing queues any more (issue 887); the rows it left stay readable.
+ * `description` is Claude tidying the words of an Item a Split made, which looks at
+ * the description alone ("Split: the new Items keep their fragments exactly as cut…", issue 2120).
  */
-export const refinementScopeSchema = z.enum(['texts-and-panel', 'texts', 'panel']);
+export const refinementScopeSchema = z.enum(['texts-and-panel', 'texts', 'panel', 'description']);
 export type RefinementScope = z.infer<typeof refinementScopeSchema>;
 
 /**

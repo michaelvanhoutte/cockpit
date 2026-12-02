@@ -29,6 +29,9 @@ import { SPLIT_ITEMS_AT_ONCE } from './domain/split.js';
  * files it on no Panel. `beside` makes each where the original is: inside every Item that holds it and on every Panel it is
  * filed on, at the top in the order shown, and in the Inbox where it is in the Inbox.
  *
+ * `tidy` asks Claude to tidy the description of every Item of the Split once it is made, the original's included: keeping the
+ * meaning, adding nothing, leaving the titles. Absent from an older tab, nothing is tidied.
+ *
  * `was` is the description the dialog was drawn from: a Split of words that
  * changed since is refused, as the blocks it names would be other words.
  * Sent twice, it applies once.
@@ -51,6 +54,7 @@ export const splitItemSchema = commandEnvelopeSchema
       .max(SPLIT_ITEMS_AT_ONCE),
     originalBlockIds: z.array(z.string().min(1).max(60)).max(1_000).optional(),
     placement: z.enum(['inside', 'beside']).optional(),
+    tidy: z.boolean().optional(),
   })
   .refine((cmd) => new Set(cmd.children.map((child) => child.itemId)).size === cmd.children.length && !cmd.children.some((child) => child.itemId === cmd.itemId), {
     message: 'each new item once, and not the original',
@@ -95,7 +99,22 @@ export const unsplitItemSchema = commandEnvelopeSchema.extend({
 });
 export type UnsplitItemCommand = z.infer<typeof unsplitItemSchema>;
 
+/**
+ * tidy_description — Claude's tidy of one Item's description after a Split ("Split: the new Items keep their fragments exactly
+ * as cut…", issue 2120), sent by the enrichment job and by nothing else. It writes only while the description is still `was`, what
+ * it was when the tidy was queued, so a word typed since, or an Undo, is never written over. `attemptId` is the row of what
+ * Cockpit changed that the tidy was queued as, which this settles in the same change as the words. The title is never touched.
+ */
+export const tidyDescriptionSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  was: z.string().max(DESCRIPTION_MAX_LENGTH).nullable(),
+  description: z.string().trim().min(1).max(DESCRIPTION_MAX_LENGTH),
+  attemptId: z.uuid(),
+});
+export type TidyDescriptionCommand = z.infer<typeof tidyDescriptionSchema>;
+
 export const splitCommandSchemas = {
   split_item: splitItemSchema,
   unsplit_item: unsplitItemSchema,
+  tidy_description: tidyDescriptionSchema,
 } as const;
