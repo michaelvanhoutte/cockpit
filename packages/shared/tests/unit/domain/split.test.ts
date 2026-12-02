@@ -52,7 +52,19 @@ describe('Triage', () => {
       const blocks = splitBlocksOf({ description: '- Parent\n  - child 1\n  - child 2\n- Other' }, [], []);
 
       expect(wordsOfBlocks(blocks.filter((block) => block.id !== 'b3'))).toBe('- Parent\n  - child 1\n  - child 2');
-      expect(wordsOfBlocks(blocks.filter((block) => block.id !== 'b1'))).toBe('- Parent\n\n  - child 2\n- Other');
+      expect(wordsOfBlocks(blocks.filter((block) => block.id !== 'b1'))).toBe('- Parent\n\n- child 2\n- Other');
+    });
+
+    it('dedents a run of indented siblings together, and a lone nested line after a blank line', () => {
+      const nested = splitBlocksOf({ description: '- Parent\n  - child 1\n  - child 2\n- Other' }, [], []);
+      expect(wordsOfBlocks(nested.filter((block) => block.id === 'b1' || block.id === 'b2'))).toBe('- child 1\n- child 2');
+
+      const deep = splitBlocksOf({ description: 'Intro\n\n- Parent\n    - child' }, [], []);
+      expect(wordsOfBlocks(deep.filter((block) => block.id !== 'b1'))).toBe('Intro\n\n- child');
+    });
+
+    it('cuts at a line of two markers, which is an entry, not a rule', () => {
+      expect(paragraphsOf('- a\n- -\n- b')).toEqual(['- a', '- -', '- b']);
     });
 
     it('does not cut at a line of repeated markers', () => {

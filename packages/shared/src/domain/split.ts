@@ -31,7 +31,7 @@ export type SplitBlock =
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
 
 /** A line of one marker repeated (`* * *`, `- - -`) is a rule between parts, not a list entry. */
-const RULE_LINE = /^\s*([-*+])(?:\s+\1)+\s*$/;
+const RULE_LINE = /^\s*([-*+])(?:\s*\1){2,}\s*$/;
 
 /**
  * What the words of an Item are cut into: one paragraph per blank line, and
@@ -128,12 +128,18 @@ export interface SplitProposal {
 export function wordsOfBlocks(blocks: readonly SplitBlock[]): string {
   let words = '';
   let before: string | null = null;
+  let base = 0;
   for (const block of blocks) {
     if (block.kind !== 'paragraph') continue;
-    // List lines that stood on consecutive lines and stay together keep their line break and indentation, so a list stays one list.
+    const raw = block.raw ?? block.text;
+    // List lines that stood on consecutive lines and stay together keep their line break and their indentation relative to the first of them, so a list stays one list. Where a run starts its indentation is dropped, so a lone nested line reads as the top of a list, not as code.
     const together = before !== null && block.tightAfter === before;
-    if (before === null) words = (block.raw ?? block.text).trimStart();
-    else words += `${together ? '\n' : '\n\n'}${block.raw ?? block.text}`;
+    if (!together) base = raw.length - raw.trimStart().length;
+    const text = raw
+      .split('\n')
+      .map((line) => line.slice(Math.min(base, line.length - line.trimStart().length)))
+      .join('\n');
+    words += before === null ? text : `${together ? '\n' : '\n\n'}${text}`;
     before = block.id;
   }
   return words;
