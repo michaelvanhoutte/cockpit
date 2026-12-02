@@ -3296,8 +3296,8 @@ const ITEM_CHILDREN_MERGED_FROM: Change = {
  * How a first filing was made ("Inbox filing suggestions: a match can't tell a
  * taken suggestion from your own choice", issue 2108): `filing_decisions.how`;
  * `schema.ts` says what it carries. Expand only, with no index: the scoring
- * command reads it along the rows `filing_decisions_tenant_workspace_decided`
- * already finds.
+ * command reads it with the note's other filings, a bounded scan of the tenant's
+ * rows, as it did before.
  *
  * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
  *   nullable with no default, and no statement that reads or writes a row. Every
@@ -3317,7 +3317,7 @@ const FILING_DECISIONS_HOW: Change = {
   name: '0138-filing-decisions-how',
   statements: [
     {
-      sql: "ALTER TABLE `filing_decisions` ADD COLUMN `how` text CHECK (how IS NULL OR how IN ('suggestion', 'chosen', 'named'))",
+      sql: `ALTER TABLE \`filing_decisions\` ADD COLUMN \`how\` text CONSTRAINT "filing_decisions_how_is_known" CHECK (how IS NULL OR how IN ('suggestion', 'chosen', 'named'))`,
     },
   ],
 };

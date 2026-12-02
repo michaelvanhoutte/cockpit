@@ -293,6 +293,39 @@ describe('Triage', () => {
       await expect(fileItem(override)).rejects.toThrow();
     });
 
+    it.each([
+      { how: 'guessed', stored: false },
+      { how: 'suggestion', stored: true },
+      { how: null, stored: true },
+    ])('holds how a first filing was made to the three kinds, or none: $how', async ({ how, stored }) => {
+      const itemId = nextId();
+      await fileItem({ id: itemId });
+      const panelId = nextId();
+      await inTheStore((sql) => {
+        sql.exec(
+          `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, created_at) VALUES (?, ?, ?, 'Falcon', 'falcon', ?)`,
+          panelId,
+          ACCOUNT_NAME,
+          DASHBOARD_ID,
+          AT,
+        );
+      });
+      const filed = inTheStore((sql) => {
+        sql.exec(
+          `INSERT INTO filing_decisions (id, tenant_id, workspace_id, item_id, kind, chosen_panel_id, decided_at, how) VALUES (?, ?, ?, ?, 'panel', ?, ?, ?)`,
+          nextId(),
+          ACCOUNT_NAME,
+          WORKSPACE_ID,
+          itemId,
+          panelId,
+          AT,
+          how,
+        );
+      });
+      if (stored) await filed;
+      else await expect(filed).rejects.toThrow();
+    });
+
     it('still accepts a moment on the far side of the day from UTC', async () => {
       // Late-evening UTC is the case a day-boundary bug shows up on first.
       await expect(

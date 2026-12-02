@@ -210,14 +210,14 @@ export async function fileOnto(
       // a move naming none would take it off every Panel (`howToFileSelected`).
       const moved =
         sent.how === 'add'
-          ? d.send({ name: 'add_item_to_panel', payload: { ...envelope, panelId: target!, order: orders[at]!, how: 'chosen' } })
+          ? d.send({ name: 'add_item_to_panel', payload: { ...envelope, panelId: target!, order: orders[at]!, ...(target !== null ? { how: 'chosen' as const } : {}) } })
           : d.send({
               name: 'move_item_to_panel',
               payload: {
                 ...envelope,
                 panelId: target,
                 // A place picked by hand, whether by Move to… or a drop: never a suggestion taken.
-                how: 'chosen',
+                ...(target !== null ? { how: 'chosen' as const } : {}),
                 // The Inbox has no order - it is by age - so filing there sends none.
                 order: target ? orders[at]! : [],
                 ...(sent.fromPanelIds ? { fromPanelIds: sent.fromPanelIds } : {}),

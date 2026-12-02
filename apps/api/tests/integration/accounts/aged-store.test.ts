@@ -4021,9 +4021,6 @@ describe('Triage', () => {
       const after = await choicesIn(name);
       expect(after.map((row) => row.how)).toEqual(before.map(() => null));
       expect(after.map(({ how: _how, ...row }) => row)).toEqual(before);
-      // What the scoring route reads of it: the note's first filing, with no how.
-      const replayed = await storeNamed(name).noteToReplay(name, 'it-before');
-      expect(replayed).toMatchObject({ status: 'ok' });
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();

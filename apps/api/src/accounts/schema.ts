@@ -28,6 +28,7 @@ import type {
   AgentRunStatus,
   ClaudeDestination,
   ClaudeProposal,
+  FiledHow,
   FilingSuggestion,
   AssociationKind,
   ItemFormPresentation,
@@ -1835,7 +1836,7 @@ export const filingDecisions = sqliteTable(
     chosenItemId: text('chosen_item_id').references(() => items.id, { onDelete: 'restrict' }),
     topSuggestion: text('top_suggestion', { mode: 'json' }).$type<FilingSuggestion>(),
     decidedAt: text('decided_at').notNull(),
-    how: text('how').$type<'suggestion' | 'chosen' | 'named'>(),
+    how: text('how').$type<FiledHow>(),
   },
   (t) => [
     // The prompt's last fifty per Workspace, newest first, and the refresh's choices since its last run: one access pattern, as `decision_history` has.
