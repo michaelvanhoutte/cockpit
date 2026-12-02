@@ -734,9 +734,30 @@ describe('Panels', () => {
       expect(entries.some((entry) => /^(Place|Children)/.test(entry))).toBe(false);
     });
 
+    it.each([
+      { situation: 'one paragraph', description: 'Pay the rent before Friday.', greyed: true },
+      { situation: 'no description at all', description: null, greyed: true },
+      { situation: 'one list of three lines', description: '- Pay the rent\n- Book the ferry\n- Ask Sam', greyed: false },
+    ])('greys out Split… on a row’s menu and says why only where there is nothing to cut between: $situation', async ({ description, greyed }) => {
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await showList({ items: [{ ...BART, description }], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await menuOf(user);
+      await submenuEntries(user, 'Children');
+
+      const split = screen.getByRole('menuitem', { name: /^Split…/ });
+      if (greyed) {
+        expect(split).toHaveAttribute('aria-disabled', 'true');
+        expect(split).toHaveTextContent('Nothing to split: it holds one paragraph');
+      } else {
+        expect(split).not.toHaveAttribute('aria-disabled');
+        expect(split).not.toHaveTextContent('Nothing to split');
+      }
+    });
+
     it('groups a Panel row’s menu: Move to… in Place ▸, Split… in Children ▸, no File…, and no Add as child of…, Combine with… or Take out of', async () => {
       held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      const user = await showList({ openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      const user = await showList({ items: [{ ...BART, description: 'Pay the rent.\n\nBook the ferry.' }], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       const entries = await menuOf(user);
 

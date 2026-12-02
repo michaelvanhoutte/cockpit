@@ -124,11 +124,11 @@ describe('Triage', () => {
       const file = await aFile(original, 'quote.png');
       const [rent, ferry] = [nextId(), nextId()];
       const blocks = await blocksOf(original);
-      expect(blocks.map((block) => block.id)).toEqual(['p0', 'p1', 'p2', `a-${addition}`, `f-${file}`]);
+      expect(blocks.map((block) => block.id)).toEqual(['b0', 'b1', 'b2', `a-${addition}`, `f-${file}`]);
 
       const answer = await split(original, THREE_PARAGRAPHS, [
-        { itemId: rent, title: 'Pay the rent', blockIds: ['p0'] },
-        { itemId: ferry, title: 'Book the ferry', blockIds: ['p1', `a-${addition}`, `f-${file}`] },
+        { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+        { itemId: ferry, title: 'Book the ferry', blockIds: ['b1', `a-${addition}`, `f-${file}`] },
       ]);
 
       expect(answer.status).toBe(200);
@@ -148,7 +148,7 @@ describe('Triage', () => {
       const original = await aNote();
       const rent = nextId();
 
-      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['p0'] }])).status).toBe(200);
+      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['b0'] }])).status).toBe(200);
 
       expect((await itemOf(original))?.description).toBe('Book the ferry to Texel for the 7:45 boat.\n\nAsk Sam whether the quote is final.');
       expect(((await snapshot()).children ?? []).map((row) => row.childId)).toEqual([rent]);
@@ -157,7 +157,7 @@ describe('Triage', () => {
     it('applies the same split sent twice once', async () => {
       const original = await aNote();
       const rent = nextId();
-      const children = [{ itemId: rent, title: 'Pay the rent', blockIds: ['p0'] }];
+      const children = [{ itemId: rent, title: 'Pay the rent', blockIds: ['b0'] }];
 
       expect((await split(original, THREE_PARAGRAPHS, children)).status).toBe(200);
       const again = await split(original, THREE_PARAGRAPHS, children);
@@ -177,8 +177,8 @@ describe('Triage', () => {
       expect(
         (
           await split(original, THREE_PARAGRAPHS, [
-            { itemId: rent, title: 'Pay the rent', blockIds: ['p0'] },
-            { itemId: ferry, title: 'Book the ferry', blockIds: ['p1'] },
+            { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+            { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
           ])
         ).status,
       ).toBe(200);
@@ -197,7 +197,7 @@ describe('Triage', () => {
       expect((await postChange('capture_item', { ...envelope(), itemId: original, message: THREE_PARAGRAPHS, workspaceDecided: false })).status).toBe(200);
       const rent = nextId();
 
-      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['p0'] }])).status).toBe(200);
+      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['b0'] }])).status).toBe(200);
 
       const row = (await inTheStore((sql) => sql.exec<{ workspace_decided: number }>('SELECT workspace_decided FROM items WHERE id = ?', original).toArray()))[0];
       expect(row?.workspace_decided).toBe(1);
@@ -217,8 +217,8 @@ describe('Triage', () => {
       const original = await aNote();
       const rent = nextId();
 
-      const stale = await split(original, 'Something it said before', [{ itemId: rent, title: 'Pay the rent', blockIds: ['p0'] }]);
-      const unknown = await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['p7'] }]);
+      const stale = await split(original, 'Something it said before', [{ itemId: rent, title: 'Pay the rent', blockIds: ['b0'] }]);
+      const unknown = await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['b7'] }]);
 
       expect(stale.status).toBe(400);
       expect(unknown.status).toBe(400);
@@ -226,12 +226,28 @@ describe('Triage', () => {
       expect((await itemOf(original))?.description).toBe(THREE_PARAGRAPHS);
     });
 
+    it('cuts a note that is one list into a block a line, refuses a Split naming the blocks of the cut before list lines were cut, and applies one naming these', async () => {
+      const list = '- Pay the rent\n- Book the ferry\n- Ask Sam';
+      const original = await aNote(list);
+      const [oldChild, newChild] = [nextId(), nextId()];
+
+      const fromAStaleTab = await split(original, list, [{ itemId: oldChild, title: 'Pay the rent', blockIds: ['p0'] }]);
+
+      expect(fromAStaleTab.status).toBe(400);
+      expect((await snapshot()).children ?? []).toEqual([]);
+      expect((await itemOf(original))?.description).toBe(list);
+      expect((await blocksOf(original)).map((block) => block.id)).toEqual(['b0', 'b1', 'b2']);
+      expect((await split(original, list, [{ itemId: newChild, title: 'Book the ferry', blockIds: ['b1'] }])).status).toBe(200);
+      expect((await itemOf(newChild))?.description).toBe('- Book the ferry');
+      expect((await itemOf(original))?.description).toBe('- Pay the rent\n\n- Ask Sam');
+    });
+
     it('queues each new Item to be cleaned up for a title and proposed for, and the original to be proposed for again, once', async () => {
       const original = await aNote();
       const [rent, ferry] = [nextId(), nextId()];
       const children = [
-        { itemId: rent, title: 'Pay the rent', blockIds: ['p0'] },
-        { itemId: ferry, title: 'Book the ferry', blockIds: ['p1'] },
+        { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+        { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
       ];
       held = [];
 
@@ -259,8 +275,8 @@ describe('Triage', () => {
       expect(
         (
           await split(original, THREE_PARAGRAPHS, [
-            { itemId: typed, title: 'Ferry', blockIds: ['p1'], titleTyped: true },
-            { itemId: proposed, title: 'Pay the rent', blockIds: ['p0'] },
+            { itemId: typed, title: 'Ferry', blockIds: ['b1'], titleTyped: true },
+            { itemId: proposed, title: 'Pay the rent', blockIds: ['b0'] },
           ])
         ).status,
       ).toBe(200);
@@ -284,7 +300,7 @@ describe('Triage', () => {
 
       for (const [original, before] of [[off, 0], [on, 1]] as const) {
         const child = nextId();
-        expect((await split(original, THREE_PARAGRAPHS, [{ itemId: child, title: 'Pay the rent', blockIds: ['p0'] }])).status).toBe(200);
+        expect((await split(original, THREE_PARAGRAPHS, [{ itemId: child, title: 'Pay the rent', blockIds: ['b0'] }])).status).toBe(200);
         expect(await keeps(original)).toBe(before);
         // A tab from before sends the setting it knew: dropped, so the stored one is as the Split left it.
         const fromAnOlderTab = {
@@ -316,7 +332,7 @@ describe('Triage', () => {
       await inTheStore((sql) => void sql.exec('UPDATE items SET keeps_story = 1 WHERE id = ?', original));
       held = [];
 
-      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: nextId(), title: 'Pay the rent', blockIds: ['p0'] }])).status).toBe(200);
+      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: nextId(), title: 'Pay the rent', blockIds: ['b0'] }])).status).toBe(200);
       await settled();
 
       expect(held.filter((job) => job.kind === 'rewrite-story')).toEqual([]);
@@ -329,7 +345,7 @@ describe('Triage', () => {
       const additions: string[] = [];
       for (let at = 0; at < 120; at += 1) additions.push(await anAddition(original, `Addition ${at}`));
       const ferry = nextId();
-      const blockIds = ['p1', ...additions.map((id) => `a-${id}`)];
+      const blockIds = ['b1', ...additions.map((id) => `a-${id}`)];
 
       const made = await split(original, THREE_PARAGRAPHS, [{ itemId: ferry, title: 'Book the ferry', blockIds }]);
 
@@ -401,8 +417,8 @@ describe('Triage', () => {
       expect(
         (
           await split(original, THREE_PARAGRAPHS, [
-            { itemId: rent, title: 'Pay the rent', blockIds: ['p0'] },
-            { itemId: ferry, title: 'Book the ferry', blockIds: ['p1'] },
+            { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+            { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
           ])
         ).status,
       ).toBe(200);
@@ -433,8 +449,8 @@ describe('Triage', () => {
       expect(
         (
           await split(original, THREE_PARAGRAPHS, [
-            { itemId: rent, title: 'Pay the rent', blockIds: ['p0'] },
-            { itemId: ferry, title: 'Book the ferry', blockIds: ['p1', `a-${addition}`, `f-${file}`] },
+            { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+            { itemId: ferry, title: 'Book the ferry', blockIds: ['b1', `a-${addition}`, `f-${file}`] },
           ])
         ).status,
       ).toBe(200);
@@ -463,7 +479,7 @@ describe('Triage', () => {
     it('leaves words edited since the Split as they are, and still dismisses the children', async () => {
       const original = await aNote();
       const rent = nextId();
-      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['p0'] }])).status).toBe(200);
+      expect((await split(original, THREE_PARAGRAPHS, [{ itemId: rent, title: 'Pay the rent', blockIds: ['b0'] }])).status).toBe(200);
       expect((await postChange('set_description', { ...envelope(), issuedAt: '2026-11-19T10:05:00.000Z', itemId: original, description: 'My own words now.' })).status).toBe(200);
 
       const undone = await postChange('unsplit_item', {
@@ -501,7 +517,7 @@ describe('Triage', () => {
       expect(answer.status).toBe(200);
       const { cards } = (await answer.json()) as { cards: { title: string; blockIds: string[] }[] };
       expect(cards).toHaveLength(6);
-      expect(cards[0]).toEqual({ title: 'First', blockIds: ['p0', 'p1'] });
+      expect(cards[0]).toEqual({ title: 'First', blockIds: ['b0', 'b1'] });
       expect(splitting.asked).toHaveLength(1);
       const sent = splitting.asked[0]!.item;
       expect(sent).toContain('(the first 40 of 46)');

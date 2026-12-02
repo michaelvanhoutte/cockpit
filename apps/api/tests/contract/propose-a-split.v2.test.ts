@@ -22,7 +22,7 @@ const proposing = claude((_model, usage) => {
 });
 afterAll(() => console.log(`propose-a-split.v2: ${JSON.stringify(spent)}`));
 
-const paragraph = (n: number, text: string): SplitBlock => ({ id: `p${n}`, kind: 'paragraph', text });
+const paragraph = (n: number, text: string): SplitBlock => ({ id: `b${n}`, kind: 'paragraph', text });
 
 async function proposed(title: string, blocks: SplitBlock[]) {
   const answer = await proposing.proposeASplit({ title, blocks }, A_CONTRACT_RUN);
@@ -49,10 +49,10 @@ describe('Triage', () => {
       ]);
 
       expect(cards.length).toBeGreaterThanOrEqual(3);
-      expect(cardOf(cards, 'p0')).toBe(cardOf(cards, 'p1'));
-      expect(cardOf(cards, 'p2')).toBe(cardOf(cards, 'p3'));
-      expect(cardOf(cards, 'p4')).toBe(cardOf(cards, 'p5'));
-      expect(new Set([cardOf(cards, 'p0'), cardOf(cards, 'p2'), cardOf(cards, 'p4')]).size).toBe(3);
+      expect(cardOf(cards, 'b0')).toBe(cardOf(cards, 'b1'));
+      expect(cardOf(cards, 'b2')).toBe(cardOf(cards, 'b3'));
+      expect(cardOf(cards, 'b4')).toBe(cardOf(cards, 'b5'));
+      expect(new Set([cardOf(cards, 'b0'), cardOf(cards, 'b2'), cardOf(cards, 'b4')]).size).toBe(3);
     });
 
     it('proposes one Item for blocks that are all about one thing', async () => {
@@ -63,7 +63,7 @@ describe('Triage', () => {
       ]);
 
       expect(cards).toHaveLength(1);
-      expect(cards[0]!.blockIds).toEqual(['p0', 'p1', 'p2']);
+      expect(cards[0]!.blockIds).toEqual(['b0', 'b1', 'b2']);
     });
 
     it('puts a file with the words it belongs to', async () => {
@@ -73,8 +73,8 @@ describe('Triage', () => {
         { id: 'f-1', kind: 'attachment', text: 'roofing-quote-sam.pdf', contentType: 'application/pdf' },
       ]);
 
-      expect(cardOf(cards, 'f-1')).toBe(cardOf(cards, 'p1'));
-      expect(cardOf(cards, 'f-1')).not.toBe(cardOf(cards, 'p0'));
+      expect(cardOf(cards, 'f-1')).toBe(cardOf(cards, 'b1'));
+      expect(cardOf(cards, 'f-1')).not.toBe(cardOf(cards, 'b0'));
     });
 
     it('proposes at most 6 Items, each block in one at most', async () => {
@@ -123,7 +123,7 @@ describe('Triage', () => {
         paragraph(1, 'Book the ferry to Texel for the 07:45 boat.'),
       ]);
 
-      const card = cards[cardOf(cards, 'p0')]!;
+      const card = cards[cardOf(cards, 'b0')]!;
       const kept = /the thing from tues/i.test(card.title);
       // Left out, a title says nothing of the phrase; reinterpreted it would name what "the thing" is.
       if (!kept) expect(card.title).not.toMatch(/\b(invoice|contract|meeting|report|document|tuesday)\b/i);

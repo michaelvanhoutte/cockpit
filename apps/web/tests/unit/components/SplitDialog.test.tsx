@@ -76,7 +76,7 @@ describe('Triage', () => {
     it('draws every block in its own order at once, with no card and Split not yet possible', async () => {
       open();
 
-      await waitFor(() => expect(blocksDrawn()).toEqual(['p0', 'p1', 'p2', `a-${ADDITION}`, `f-${FILE}`]));
+      await waitFor(() => expect(blocksDrawn()).toEqual(['b0', 'b1', 'b2', `a-${ADDITION}`, `f-${FILE}`]));
       expect(screen.getByRole('status')).toHaveTextContent('Claude is reading it');
       expect(document.querySelector('[data-proposal]')).toBeNull();
       expect(screen.getByRole('button', { name: 'Split' })).toBeDisabled();
@@ -87,16 +87,16 @@ describe('Triage', () => {
       await waitFor(() => expect(held.proposal).not.toBeNull());
 
       answer([
-        { title: 'Pay the rent', blockIds: ['p0'] },
-        { title: 'Book the ferry', blockIds: ['p1', `a-${ADDITION}`] },
+        { title: 'Pay the rent', blockIds: ['b0'] },
+        { title: 'Book the ferry', blockIds: ['b1', `a-${ADDITION}`] },
       ]);
 
       await screen.findByText(/Claude proposes 2 new Items/);
-      expect(blocksDrawn()).toEqual(['p0', 'p1', 'p2', `a-${ADDITION}`, `f-${FILE}`]);
+      expect(blocksDrawn()).toEqual(['b0', 'b1', 'b2', `a-${ADDITION}`, `f-${FILE}`]);
       const tagOf = (block: string) => within(document.querySelector<HTMLElement>(`[data-block="${block}"]`)!).getByRole('combobox');
-      expect(tagOf('p0')).toHaveDisplayValue('Pay the rent');
+      expect(tagOf('b0')).toHaveDisplayValue('Pay the rent');
       expect(tagOf(`a-${ADDITION}`)).toHaveDisplayValue('Book the ferry');
-      expect(tagOf('p2')).toHaveDisplayValue('Stays here');
+      expect(tagOf('b2')).toHaveDisplayValue('Stays here');
       expect(screen.getByText(/Makes 2 Items/)).toBeInTheDocument();
     });
 
@@ -128,8 +128,8 @@ describe('Triage', () => {
       open();
       await waitFor(() => expect(held.proposal).not.toBeNull());
       answer([
-        { title: 'Pay the rent', blockIds: ['p0'] },
-        { title: 'Book the ferry', blockIds: ['p1'] },
+        { title: 'Pay the rent', blockIds: ['b0'] },
+        { title: 'Book the ferry', blockIds: ['b1'] },
       ]);
       await screen.findByText(/Claude proposes 2 new Items/);
 
@@ -138,7 +138,7 @@ describe('Triage', () => {
 
       expect(screen.getByRole('status')).toHaveTextContent('Claude proposes 2 new Items');
       expect(screen.getByText(/Makes 2 Items/)).toBeInTheDocument();
-      expect(within(document.querySelector<HTMLElement>('[data-block="p1"]')!).getByRole('combobox')).toHaveDisplayValue('Stays here');
+      expect(within(document.querySelector<HTMLElement>('[data-block="b1"]')!).getByRole('combobox')).toHaveDisplayValue('Stays here');
     });
 
     it('names the one card from the first words of the first paragraph, cut to a title, so a long link in it still splits', async () => {
@@ -163,22 +163,22 @@ describe('Triage', () => {
       open();
       await waitFor(() => expect(held.proposal).not.toBeNull());
       answer([
-        { title: 'Pay the rent', blockIds: ['p0'] },
-        { title: 'Book the ferry', blockIds: ['p1'] },
+        { title: 'Pay the rent', blockIds: ['b0'] },
+        { title: 'Book the ferry', blockIds: ['b1'] },
       ]);
       await screen.findByText(/Claude proposes 2 new Items/);
       const data = new Map<string, string>();
       const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? '', effectAllowed: '' };
 
-      fireEvent(document.querySelector('[data-block="p0"]')!, Object.assign(createEvent.dragStart(document.querySelector('[data-block="p0"]')!), { dataTransfer }));
+      fireEvent(document.querySelector('[data-block="b0"]')!, Object.assign(createEvent.dragStart(document.querySelector('[data-block="b0"]')!), { dataTransfer }));
       fireEvent(document.querySelector('[data-proposal="2"]')!, Object.assign(createEvent.drop(document.querySelector('[data-proposal="2"]')!), { dataTransfer }));
 
       const tag = (block: string) => within(document.querySelector<HTMLElement>(`[data-block="${block}"]`)!).getByRole('combobox');
-      expect(tag('p0')).toHaveDisplayValue('Book the ferry');
-      expect(blocksDrawn().slice(0, 2)).toEqual(['p0', 'p1']);
+      expect(tag('b0')).toHaveDisplayValue('Book the ferry');
+      expect(blocksDrawn().slice(0, 2)).toEqual(['b0', 'b1']);
 
-      await user.selectOptions(tag('p1'), 'Stays here');
-      expect(tag('p1')).toHaveDisplayValue('Stays here');
+      await user.selectOptions(tag('b1'), 'Stays here');
+      expect(tag('b1')).toHaveDisplayValue('Stays here');
     });
   });
 
@@ -188,9 +188,9 @@ describe('Triage', () => {
       const onClose = open();
       await waitFor(() => expect(held.proposal).not.toBeNull());
       answer([
-        { title: 'Pay the rent', blockIds: ['p0'] },
-        { title: 'Book the ferry', blockIds: ['p1', `a-${ADDITION}`, `f-${FILE}`] },
-        { title: 'Ask Sam', blockIds: ['p2'] },
+        { title: 'Pay the rent', blockIds: ['b0'] },
+        { title: 'Book the ferry', blockIds: ['b1', `a-${ADDITION}`, `f-${FILE}`] },
+        { title: 'Ask Sam', blockIds: ['b2'] },
       ]);
       await screen.findByText(/Claude proposes 3 new Items/);
       await user.click(screen.getByRole('checkbox', { name: 'Make Item 3' }));
@@ -205,8 +205,8 @@ describe('Triage', () => {
       expect(sent.payload.itemId).toBe(ITEM);
       expect(sent.payload.was).toBe('Pay the rent before Friday.\n\nBook the ferry to Texel.\n\nAsk Sam about the quote.');
       expect(sent.payload.children.map((child) => [child.title, child.blockIds])).toEqual([
-        ['Rent', ['p0']],
-        ['Book the ferry', ['p1', `a-${ADDITION}`, `f-${FILE}`]],
+        ['Rent', ['b0']],
+        ['Book the ferry', ['b1', `a-${ADDITION}`, `f-${FILE}`]],
       ]);
       expect(onClose).toHaveBeenCalled();
       expect(held.offered).toHaveLength(1);
@@ -231,8 +231,8 @@ describe('Triage', () => {
       open();
       await waitFor(() => expect(held.proposal).not.toBeNull());
       answer([
-        { title: 'Pay the rent', blockIds: ['p0'] },
-        { title: 'Book the ferry', blockIds: ['p1'] },
+        { title: 'Pay the rent', blockIds: ['b0'] },
+        { title: 'Book the ferry', blockIds: ['b1'] },
       ]);
       await screen.findByText(/Claude proposes 2 new Items/);
       await user.type(screen.getByRole('textbox', { name: 'Title of Item 2' }), '!');
@@ -254,7 +254,7 @@ describe('Triage', () => {
       const user = userEvent.setup();
       open();
       await waitFor(() => expect(held.proposal).not.toBeNull());
-      answer([{ title: 'Pay the rent', blockIds: ['p0'] }]);
+      answer([{ title: 'Pay the rent', blockIds: ['b0'] }]);
       await screen.findByText(/Claude proposes 1 new Item/);
       await user.type(screen.getByRole('textbox', { name: 'Title of Item 1' }), 'x{Backspace}');
 
@@ -269,8 +269,8 @@ describe('Triage', () => {
       open();
       await waitFor(() => expect(held.proposal).not.toBeNull());
       answer([
-        { title: 'Pay the rent', blockIds: ['p0'] },
-        { title: 'Book the ferry', blockIds: ['p1', `a-${ADDITION}`, `f-${FILE}`] },
+        { title: 'Pay the rent', blockIds: ['b0'] },
+        { title: 'Book the ferry', blockIds: ['b1', `a-${ADDITION}`, `f-${FILE}`] },
       ]);
       await screen.findByText(/Claude proposes 2 new Items/);
       await user.click(screen.getByRole('button', { name: 'Split' }));

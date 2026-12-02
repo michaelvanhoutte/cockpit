@@ -846,7 +846,8 @@ test.describe('Panels', () => {
   test.describe('a Panel row’s menu groups its filing entries in submenus that open by pointer, keyboard and finger', () => {
     test('Place ▸ opens Move to…’s window, and Children ▸ opens Split… from the keyboard', async ({ page, isMobile }) => {
       const title = uniqueTitle('Reply to Bart');
-      await ownDashboardWithAPanel(page, isMobile, { onThePanel: [title] });
+      // Two paragraphs, so there is somewhere to cut and Split… is not greyed out.
+      await ownDashboardWithAPanel(page, isMobile, { onThePanel: [`${title}\n\nAnd ask about the date`] });
       const actions = itemRow(page, title).getByRole('button', { name: 'Item actions' });
 
       // A pointer or a finger: Place ▸ opens, and Move to… opens the window with its three ways.
