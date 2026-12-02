@@ -20,6 +20,7 @@ export const LOOKS_AT: Record<RefinementScope, ChangedField[]> = {
   'texts-and-panel': ['title', 'description', 'suggestedPanel'],
   texts: ['title', 'description'],
   panel: ['suggestedPanel'],
+  description: ['description'],
 };
 
 /**

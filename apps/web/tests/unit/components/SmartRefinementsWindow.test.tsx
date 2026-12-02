@@ -148,6 +148,7 @@ describe('Suggestions', () => {
       { situation: 'captured', looksAt: 'texts-and-panel' as const, why: 'When you captured it' },
       { situation: 'another item edited', looksAt: 'texts' as const, why: 'After you edited another item' },
       { situation: 'another item filed', looksAt: 'panel' as const, why: 'After you filed another item' },
+      { situation: 'the Item was split', looksAt: 'description' as const, why: 'After you split it' },
     ])('says why: $situation', async ({ looksAt, why }) => {
       const dialog = await openWith([aRefinement({ looksAt })]);
 

@@ -135,6 +135,11 @@ describe('Triage', () => {
     expect(answer, JSON.stringify(answer)).toHaveProperty('description');
   });
 
+  it('tidy-a-description.v1 answers with a description, not a discard', async () => {
+    const answer = await asking.tidyADescription({ title: 'Pay the rent', description: 'pay the rent before friday' }, A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('description');
+  });
+
   it('propose-a-split.v3 answers with cards, not a discard', async () => {
     const answer = await asking.proposeASplit(
       {

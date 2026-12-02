@@ -40,6 +40,11 @@ export interface RewriteOutcome {
    * 2037).
    */
   onlyThePanel?: boolean;
+  /**
+   * Settles the row only while it is not already `rewritten`: a redelivery of a tidy that landed finds the words changed since
+   * and would otherwise record that nothing was done over the row that says what was.
+   */
+  unlessRewritten?: boolean;
   /** The suggested Panel the item carries once this settled - never one the store refused. */
   proposedPanelId?: string | null;
   proposedPanelReason?: string | null;

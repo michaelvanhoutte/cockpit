@@ -95,6 +95,8 @@ import {
   settleDuplicate,
   storedRowsOf,
   textCorrectionExistsFor,
+  descriptionTidiesOf,
+  recordRewriteOutcome,
 } from './repo.js';
 import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
@@ -1715,6 +1717,17 @@ function applyAskedRewrite(
   return { ...holder, description: story, textsProposedAt: null, readings: null };
 }
 
+/**
+ * Whether the original's words are what a tidy of this Split left: a tidy that landed on the words the Split left (`kept`) and wrote
+ * exactly what it holds now ("Split: the new Items keep their fragments exactly as cut…", issue 2120). Read from the rewrite history
+ * of this one Item through its (tenant, item, attempted) index, the newest few: a rewrite whose before text is not `kept` was not
+ * queued by this Split and is not read as its tidy, and an edit since matches none.
+ */
+function readsAsItsTidyLeftIt(db: AccountDb, tenantId: string, original: Item, kept: string | null): boolean {
+  if (original.description === null) return false;
+  return descriptionTidiesOf(db, tenantId, original.id, 20).some((tidy) => (tidy.before ?? null) === kept && tidy.after === original.description);
+}
+
 /** A day, the leeway Undo of a Merge allows the clock of the tab that made it. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -1879,6 +1892,8 @@ export function runCommand<N extends CommandName>(
   const mergeRewriteInto: NonNullable<CommandResult['mergeRewriteInto']> = [];
   // Set only by `unmerge_items`, where it took a Merge into an Item back and that Item stays.
   let unmergedFrom: string | null = null;
+  // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
+  let splitTexts: { itemId: string; description: string | null }[] | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
     ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
     ...(mergeRewriteInto.length > 0 ? { mergeRewriteInto } : {}),
@@ -3134,6 +3149,11 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
+      // The words the Split left, for the tidy the route queues from them: never read back later, when an Undo may have changed them.
+      splitTexts = [
+        { itemId: original.id, description: paragraphsTaken || reordered ? (kept.length === 0 ? null : wordsOfBlocks(kept)) : (original.description ?? null) },
+        ...made.map((child) => ({ itemId: child.id, description: child.item.description ?? null })),
+      ];
       break;
     }
     case 'unsplit_item': {
@@ -3226,8 +3246,8 @@ export function runCommand<N extends CommandName>(
           if (thumbnailBack) {
             tx.update(items).set({ thumbnailAttachmentId: thumbnailBack.file }).where(and(eq(items.tenantId, tenantId), eq(items.id, original.id))).run();
           }
-          // The words come back only where the original still reads as the Split left it: an edit since is the person's.
-          if ((original.description ?? null) === cmd.kept) {
+          // The words come back only where the original still reads as the Split left it, or as this Split's own tidy left it: an edit since is the person's.
+          if ((original.description ?? null) === cmd.kept || readsAsItsTidyLeftIt(db, tenantId, original, cmd.kept)) {
             tx.update(items)
               .set({ description: cmd.description, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt) })
               .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
@@ -3544,6 +3564,32 @@ export function runCommand<N extends CommandName>(
     case 'keep_my_story': {
       db.insert(commands).values(commandRow).run();
       applied = false;
+      break;
+    }
+    case 'tidy_description': {
+      const cmd = payload as CommandPayload<'tidy_description'>;
+      const holder = getItem(db, tenantId, cmd.itemId);
+      // The same 404, for the reason `propose_item_texts` above gives: an Item an Undo dismissed since is not written to.
+      if (!holder || holder.deletedAt) throw new ItemNotFoundError(cmd.itemId);
+      if (!holder.workspaceDecided) everyWorkspaceSees(commandRow);
+      // Only the words the tidy was asked about: whatever was typed since stays, and the title is never in it.
+      if ((holder.description ?? null) !== cmd.was || holder.description === cmd.description) {
+        db.insert(commands).values(commandRow).run();
+        applied = false;
+      } else {
+        textsWritten = true;
+        db.transaction((tx) => {
+          storeItem(tx, tenantId, { ...holder, description: cmd.description, textsProposedAt: null, readings: null });
+          // In the same change as the words, so an Undo that finds these words finds the row that says they are the tidy's.
+          recordRewriteOutcome(tx, tenantId, cmd.attemptId, {
+            status: 'rewritten',
+            message: 'tidied the description, keeping what it says',
+            titleAfter: holder.title,
+            descriptionAfter: cmd.description,
+          });
+          tx.insert(commands).values(commandRow).run();
+        });
+      }
       break;
     }
     case 'propose_story': {
@@ -5224,6 +5270,7 @@ export function runCommand<N extends CommandName>(
     ...(settledRouting ? { settledRouting } : {}),
     ...(applied ? asksForClaude() : {}),
     ...(unmergedFrom ? { unmergedFrom } : {}),
+    ...(splitTexts && applied ? { splitTexts } : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),

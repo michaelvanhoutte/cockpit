@@ -2291,7 +2291,7 @@ export function queueRewriteAttempt(db: AccountDb, attempt: QueuedRewriteAttempt
  * retries for), and there is nothing here to update onto.
  */
 export function recordRewriteOutcome(
-  db: AccountDb,
+  db: InTheStore,
   tenantId: string,
   attemptId: string,
   outcome: RewriteOutcome,
@@ -2343,8 +2343,41 @@ export function recordRewriteOutcome(
       // capture was filed on in What Cockpit changed", issue 1117).
       panelsFiledOn: sql`coalesce(${outcome.panelsFiledOn?.length ? JSON.stringify(outcome.panelsFiledOn) : null}, ${rewriteHistory.panelsFiledOn})`,
     })
-    .where(and(eq(rewriteHistory.tenantId, tenantId), eq(rewriteHistory.id, attemptId)))
+    .where(
+      and(
+        eq(rewriteHistory.tenantId, tenantId),
+        eq(rewriteHistory.id, attemptId),
+        ...(outcome.unlessRewritten ? [ne(rewriteHistory.status, 'rewritten')] : []),
+      ),
+    )
     .run();
+}
+
+/**
+ * What Claude's tidies of one Item's description left, newest first: the words before and after of each that landed ("Split: the
+ * new Items keep their fragments exactly as cut…", issue 2120). One Item's attempts through `rewrite_history_tenant_item_attempted`
+ * and no more than `limit` of them, so Undo reads a handful of rows however long the account's history is.
+ */
+export function descriptionTidiesOf(
+  db: InTheStore,
+  tenantId: string,
+  itemId: string,
+  limit: number,
+): { before: string | null; after: string | null }[] {
+  return db
+    .select({ before: rewriteHistory.descriptionBefore, after: rewriteHistory.descriptionAfter })
+    .from(rewriteHistory)
+    .where(
+      and(
+        eq(rewriteHistory.tenantId, tenantId),
+        eq(rewriteHistory.itemId, itemId),
+        eq(rewriteHistory.looksAt, 'description'),
+        eq(rewriteHistory.status, 'rewritten'),
+      ),
+    )
+    .orderBy(desc(rewriteHistory.attemptedAt))
+    .limit(limit)
+    .all();
 }
 
 /**

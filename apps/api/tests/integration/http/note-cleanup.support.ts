@@ -127,6 +127,21 @@ export const merging: { asked: { system: string; item: string }[]; answer: unkno
 export const isAMerge = (call: { system: string }) => call.system.includes('Someone has merged several items into one');
 
 /**
+ * The calls tidying the description of an Item a Split made ("Split: the new Items keep their fragments exactly as cut…", issue
+ * 2120), kept apart and answered apart for the same reason. `answer` is what the model writes; `fails` makes the call itself fail;
+ * `during` runs while the call is out, as an edit or an Undo does in life.
+ */
+export const tidying: { asked: { system: string; item: string }[]; answer: unknown; fails: boolean; during: (() => Promise<unknown>) | null } = {
+  asked: [],
+  answer: { language: 'English', description: 'A tidied description.' },
+  fails: false,
+  during: null,
+};
+
+/** Whether a call is a description being tidied, by the sentence only that prompt carries. */
+export const isATidy = (call: { system: string }) => call.system.includes('You tidy the description of one item');
+
+/**
  * The calls proposing how to split an Item ("Brainstorming: a note holding
  * several ideas can't be taken apart", issue 1828), kept apart and answered
  * apart for the same reason. `answer` is what the model proposes; `fails` makes
@@ -182,6 +197,20 @@ export function theModelIs(answering: Answering): void {
         role: 'assistant',
         model: sent.model,
         content: [{ type: 'text', text: JSON.stringify(splitting.answer) }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 1, output_tokens: 1 },
+      });
+    }
+    if (isATidy({ system })) {
+      tidying.asked.push({ system, item: sent.messages[0]!.content });
+      if (tidying.during) await tidying.during();
+      if (tidying.fails) throw new Error('the model could not be reached');
+      return Response.json({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: sent.model,
+        content: [{ type: 'text', text: JSON.stringify(tidying.answer) }],
         stop_reason: 'end_turn',
         usage: { input_tokens: 1, output_tokens: 1 },
       });
@@ -783,6 +812,10 @@ export function aModelThatReads(): void {
     merging.asked.length = 0;
     merging.answer = { language: 'English', description: 'A joined description.' };
     merging.fails = false;
+    tidying.asked.length = 0;
+    tidying.answer = { language: 'English', description: 'A tidied description.' };
+    tidying.fails = false;
+    tidying.during = null;
     splitting.asked.length = 0;
     splitting.answer = { language: 'English', items: [] };
     splitting.fails = false;

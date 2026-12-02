@@ -480,6 +480,21 @@ describe('Triage', () => {
       expect((held.send.mock.calls[0]![0] as { payload: { placement: string } }).payload.placement).toBe(placement);
     });
 
+    it.each([
+      { situation: 'the window opens', unticks: false, tidy: true },
+      { situation: 'it is unticked and Split is pressed', unticks: true, tidy: false },
+    ])('asks Claude to tidy each Item’s text exactly as the tickbox says: $situation', async ({ unticks, tidy }) => {
+      const user = userEvent.setup();
+      await openCut();
+      const tickbox = screen.getByRole('checkbox', { name: 'Let Claude tidy each Item’s text' });
+      expect(tickbox).toBeChecked();
+      if (unticks) await user.click(tickbox);
+
+      await user.click(screen.getByRole('button', { name: 'Split off 2 Items' }));
+
+      expect((held.send.mock.calls[0]![0] as { payload: { tidy: boolean } }).payload.tidy).toBe(tidy);
+    });
+
     it('names a new part with no title of its own by the first words of its paragraphs, cut to a title, so a long link in it still splits', async () => {
       held.snapshot = snapshotOf(theNote({ description: `First paragraph.\n\nhttps://maps.example/${'x'.repeat(400)}` }), false);
       const user = userEvent.setup();

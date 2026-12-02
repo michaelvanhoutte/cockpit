@@ -28,6 +28,7 @@ export const WHY: Record<RefinementScope, string> = {
   'texts-and-panel': 'When you captured it',
   texts: 'After you edited another item',
   panel: 'After you filed another item',
+  description: 'After you split it',
 };
 
 type FieldLine =

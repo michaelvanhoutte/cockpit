@@ -1724,6 +1724,8 @@ export type SelfSentCommandName =
   | 'propose_item_for_claude'
   // Claude's description for what a Merge made ("Faithful text", issue 2042).
   | 'propose_story'
+  // Claude's tidy of the words of an Item a Split made ("Split: the new Items keep their fragments exactly as cut…", issue 2120).
+  | 'tidy_description'
   // Sent by the callback Microsoft returns to, which is a navigation rather
   // than a request a page makes - and which carries a sealed credential no
   // browser may ever hand over (see `connectSourceAccountSchema` above).
@@ -1771,7 +1773,8 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * the Worker and never sent to the browser. `unmergedFrom` is the Item an
  * applied Undo of such a Merge took its words back from, which stays and is
  * read again; absent where the Undo dismissed the Item a Combine made. Read by
- * the Worker and never sent to the browser either.
+ * the Worker and never sent to the browser either. `splitTexts` is what an applied Split left each of its Items holding (the
+ * original first), the words a tidy queued from it is asked about; the same, read by the Worker alone.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1820,6 +1823,7 @@ export const commandResultSchema = z.object({
   mergeRewriteOf: z.array(z.string()).optional(),
   mergeRewriteInto: z.array(z.object({ itemId: z.string(), replacing: z.string().nullable(), mergedIds: z.array(z.string()) })).optional(),
   unmergedFrom: z.string().optional(),
+  splitTexts: z.array(z.object({ itemId: z.string(), description: z.string().nullable() })).optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),
