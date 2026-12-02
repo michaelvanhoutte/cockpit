@@ -475,6 +475,20 @@ describe('Triage', () => {
       expect(sent.payload.children[0]!.title.length).toBeLessThanOrEqual(200);
     });
 
+    it('names a part whose title was cleared by its first words rather than Untitled', async () => {
+      held.snapshot = snapshotOf(theNote({ description: 'First paragraph.\n\nPay the rent' }), false);
+      const user = userEvent.setup();
+      await open();
+      await answer(null);
+      await user.click(screen.getAllByRole('button', { name: /cut here/ })[0]!);
+      await user.clear(screen.getAllByRole('textbox')[0]!);
+
+      await user.click(screen.getByRole('button', { name: 'Split off 1 Item' }));
+
+      const sent = held.send.mock.calls[0]![0] as Sent;
+      expect(sent.payload.children[0]!.title).toBe('Pay the rent');
+    });
+
     it('tells whoever opened it that the change is on its way, so the form holding the words from before can close', async () => {
       const user = userEvent.setup();
       const onSplit = vi.fn();

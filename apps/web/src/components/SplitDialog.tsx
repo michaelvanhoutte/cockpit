@@ -240,7 +240,7 @@ export default function SplitDialog({
     const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
     const children = parts.slice(1).map((part) => ({
       itemId: uuidv7(),
-      title: cutTo(titleOf(part).trim(), TITLE_LENGTH) || 'Untitled',
+      title: cutTo(titleOf(part).trim() || firstWords(byId.get(part.ids[0]!)?.text ?? '').trim(), TITLE_LENGTH) || 'Untitled',
       blockIds: part.ids,
     }));
     const keptWords = parts[0]!.ids.map((id) => byId.get(id)!).filter((block) => block.kind === 'paragraph');

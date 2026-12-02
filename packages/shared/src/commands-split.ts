@@ -56,8 +56,8 @@ export const splitItemSchema = commandEnvelopeSchema
       return new Set(named).size === named.length;
     },
     {
-    message: 'each block in one part only',
-    path: ['children'],
+      message: 'each block in one part only',
+      path: ['children'],
     },
   );
 export type SplitItemCommand = z.infer<typeof splitItemSchema>;
