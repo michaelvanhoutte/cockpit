@@ -143,7 +143,7 @@ pnpm filings:score --user tenant-anna
 pnpm filings:score --user tenant-anna --count 250
 ```
 
-It makes one model call a note on the key the local Worker holds (about sixty cents for the default 100, at most 500), prints hit rates and every miss, and keeps the report in `filing-score-reports/` (gitignored, since it holds note texts). A few points between two runs of 100 is noise.
+It makes one model call a note on the key the local Worker holds (about sixty cents for the default 100, at most 500), prints hit rates, every miss and how often the suggestion was taken, and keeps the report in `filing-score-reports/` (gitignored, since it holds note texts). A few points between two runs of 100 is noise.
 
 ### Tidying up branches
 
