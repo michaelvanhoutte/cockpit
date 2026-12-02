@@ -3030,29 +3030,42 @@ export function runCommand<N extends CommandName>(
         .all();
       const blocks = new Map(splitBlocksOf(original, additionRows, fileRows).map((block) => [block.id, block]));
       // The blocks named are the ones the dialog drew from these words, or none of this is what was asked.
-      if ((original.description ?? '') !== cmd.was || cmd.children.some((child) => child.blockIds.some((id) => !blocks.has(id)))) {
+      const keptIds = cmd.originalBlockIds;
+      if (
+        (original.description ?? '') !== cmd.was ||
+        cmd.children.some((child) => child.blockIds.some((id) => !blocks.has(id))) ||
+        (keptIds ?? []).some((id) => !blocks.has(id))
+      ) {
         throw new SplitRefusedError(itemLabel(original));
       }
       const taken = new Set(cmd.children.flatMap((child) => child.blockIds));
-      const kept = [...blocks.values()].filter((block) => block.kind === 'paragraph' && !taken.has(block.id));
+      // What the dialog showed the original holding, in its order. A paragraph named nowhere would be lost, so it is refused.
+      const named = new Set([...taken, ...(keptIds ?? [])]);
+      if (keptIds && [...blocks.values()].some((block) => block.kind === 'paragraph' && !named.has(block.id))) throw new SplitRefusedError(itemLabel(original));
+      const kept = keptIds
+        ? keptIds.map((id) => blocks.get(id)!).filter((block) => block.kind === 'paragraph')
+        : [...blocks.values()].filter((block) => block.kind === 'paragraph' && !taken.has(block.id));
+      const noteOrder = [...blocks.values()].filter((block) => block.kind === 'paragraph' && !taken.has(block.id));
       const made = cmd.children.map((child) => {
         const mine = child.blockIds.map((id) => blocks.get(id)!);
         return {
           id: child.itemId,
-          // Its own, as a capture's: Claude proposes its title when the clean-up reads it. A card holding no words makes an Item holding its title.
+          // Its own, as a capture's, under the title shown. A part holding no words makes an Item holding its title.
           item: {
             ...captureItem(
               { commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: child.itemId, message: wordsOfBlocks(mine) || child.title, title: child.title },
               tenantId,
             ),
-            // A title the person typed makes both texts theirs, as editing one does: the clean-up never replaces them.
-            ...(child.titleTyped ? { textsSettledAt: cmd.issuedAt } : {}),
+            // The title is final as shown, so both texts are settled and no clean-up may replace them.
+            textsSettledAt: cmd.issuedAt,
           },
           additionIds: mine.filter((block) => block.kind === 'addition').map((block) => block.id.slice('a-'.length)),
           attachmentIds: mine.filter((block) => block.kind === 'attachment').map((block) => block.id.slice('f-'.length)),
         };
       });
       const paragraphsTaken = [...blocks.values()].some((block) => block.kind === 'paragraph' && taken.has(block.id));
+      // The original's words are also written again where it keeps paragraphs in another order than the note's: it received one from a part, dropped above one of its own.
+      const reordered = kept.length !== noteOrder.length || kept.some((block, at) => block.id !== noteOrder[at]!.id);
       // One in every Inbox until now is this Workspace's from here, as filing settles it.
       const settled = original.workspaceDecided ? null : decideWorkspace(original, cmd.workspaceId, cmd.issuedAt);
       if (!original.workspaceDecided) everyWorkspaceSees(commandRow);
@@ -3088,8 +3101,8 @@ export function runCommand<N extends CommandName>(
           .set({ textsSettledAt: original.textsSettledAt ?? cmd.issuedAt, updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt) })
           .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))
           .run();
-        if (paragraphsTaken) {
-          // What no card took stays, and is the person's own from here: Claude's clean-up may not read it back over the words that left.
+        if (paragraphsTaken || reordered) {
+          // What no part took stays, and is the person's own from here: Claude's clean-up may not read it back over the words that left.
           tx.update(items)
             .set({
               description: kept.length === 0 ? null : wordsOfBlocks(kept),

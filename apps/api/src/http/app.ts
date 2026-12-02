@@ -2204,13 +2204,12 @@ const routes = app
   .openapi(commandRoute('split_item'), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'split_item', payload);
-    // Only where it was made, so a resend buys nothing. Each new Item is read as a capture is, and proposed a title ("Brainstorming: a note
-    // holding several ideas can't be taken apart", issue 1828); the original has lost words, which is what an edit is told as.
+    // Only where it was made, so a resend buys nothing. Each new Item is read for what it means and proposed for, as a capture is ("Brainstorming:
+    // a note holding several ideas can't be taken apart", issue 1828); the original has lost words, which is what an edit is told as. **No
+    // clean-up is queued: the titles are final as the window showed them** ("Split: the window shows every paragraph twice…", issue 2118).
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
       for (const child of payload.children) {
-        // A title typed in the card is theirs, and so are the words: nothing is proposed over them.
-        if (!child.titleTyped) c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, child.itemId, 'split-in-app'));
         c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, child.itemId, 'split-in-app'));
         c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, child.itemId, 'split-in-app'));
       }

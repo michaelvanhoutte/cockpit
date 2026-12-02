@@ -139,7 +139,7 @@ export const splitting: { asked: { system: string; item: string }[]; answer: unk
 };
 
 /** Whether a call is a split being proposed, by the sentence only that prompt carries. */
-export const isASplit = (call: { system: string }) => call.system.includes('You propose how to take it apart');
+export const isASplit = (call: { system: string }) => call.system.includes('You propose where to cut it');
 
 /** Whether a call is an offer to remember, by the sentence only that prompt asks for. */
 export const isAnOffer = (call: { system: string }) => call.system.includes('Offer one sentence they could remember');

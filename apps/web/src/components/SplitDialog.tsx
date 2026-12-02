@@ -1,11 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SPLIT_ITEMS_AT_ONCE,
   TITLE_LENGTH,
   cutTo,
   additionsOf,
   itemLabel,
+  partsOfProposal,
   splitBlocksOf,
   uuidv7,
   workspaceIsDecided,
@@ -21,41 +22,34 @@ import { proposeASplit } from '../api/split';
 import { useSnapshot } from '../api/useSnapshot';
 import { useUndo } from '../undo';
 
-/** The theme's category colours a proposed Item and its blocks share, each a solid and its tint, which both themes define. */
-const TAGS = ['violet', 'teal', 'amber', 'green', 'slate', 'grey'].map((name) => ({
-  solid: `var(--color-cat-${name})`,
-  tint: `var(--color-cat-${name}-tint)`,
-}));
-
-/** One card as the dialog holds it: what its Item would be called, whether it is made, and a key of its own. */
-interface Card {
-  key: string;
-  title: string;
-  on: boolean;
-  /** The person typed in its title, so it is theirs. */
-  typed?: boolean;
-  /** What it was first called, which typing the same words back does not change. */
-  proposed: string;
-}
-
-/** What a card with nothing to go by is called, from the words of the first block in it. */
+/** What a part with no title of its own is called, from the words of the first block in it. */
 const firstWords = (text: string) => {
-  const words = cutTo(text.replace(/[#*_>`]/g, '').trim().split(/\s+/).slice(0, 6).join(' '), TITLE_LENGTH);
+  // A bullet or number a list line starts with is not part of what it is called.
+  const words = cutTo(text.replace(/^\s*(?:[-+]|\d+[.)])\s+/, '').replace(/[#*_>`]/g, '').trim().split(/\s+/).slice(0, 6).join(' '), TITLE_LENGTH);
   return words.length > 0 ? words.replace(/[.,;:]$/, '') : 'New Item';
 };
 
+/** One part of the note: the Item it becomes. The first part is the original. */
+interface Part {
+  key: string;
+  /** What the new Item is called: Claude's, or the person's. Absent, it is named from the words of its first block. */
+  title?: string;
+  ids: string[];
+}
+
+/** What is being dragged: a cut (the one above part `s`) or a paragraph. */
+type Dragging = { cut: number } | { block: string } | null;
+
 /**
- * *Split* ("Brainstorming: a note holding several ideas can't be taken apart",
- * issue 1828): the POC's dialog, *A · Split: blocks dragged into proposed
- * Items*, wired to stored data. The Item's paragraphs, Additions and files are
- * drawn at once as blocks in their own order; Claude's proposed Items fill in as
- * cards when its answer arrives (`proposeASplit`), each block tagged with its
- * card's name. A block is moved by dragging it onto another card, or by the
- * tag on it, which is also how a keyboard or a phone moves one. Where Claude
- * cannot be asked, or proposes nothing, one card holds every block.
+ * *Split* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828; "Split: the window shows
+ * every paragraph twice and is unusable on a long note", issue 2118): the note itself, cut into parts. Every block is
+ * drawn once, in its own order, at once; Claude's cuts land when its answer does (`proposeASplit`), and a part that
+ * is not a whole consecutive run of blocks discards the answer, so the note stays uncut. Each part becomes one Item,
+ * its title in a field above it; the first part stays the original. Click a gap to cut, × to remove a cut, drag a cut
+ * (or ↑/↓ on a focused one) to move it; drag a paragraph by ⠿ (or Alt+↑/↓) to another part.
  *
- * Pressing Split sends one change (`split_item`) naming the blocks of each card,
- * never their words, and offers Undo (`unsplit_item`).
+ * Pressing Split sends one change (`split_item`) naming the blocks of each part in the order shown, never their
+ * words, and offers Undo (`unsplit_item`). The new Items always go inside the original.
  */
 export default function SplitDialog({
   workspaceId,
@@ -88,34 +82,55 @@ export default function SplitDialog({
     });
   }, [read, item, data]);
 
-  const [cards, setCards] = useState<Card[] | null>(null);
-  const [placed, setPlaced] = useState<Record<string, string | null>>({});
-  /** Whether the cards are Claude's: false where it could not be asked, and the one card is ours. */
-  const [claudeProposed, setClaudeProposed] = useState(0);
-  const [over, setOver] = useState<string | null>(null);
+  /** The parts, in order: the whole note as one part until Claude's cuts arrive or the person cuts. */
+  const [parts, setParts] = useState<Part[] | null>(null);
+  /** Whether Claude's answer is still awaited. */
+  const [reading, setReading] = useState(true);
+  /** Whether the cuts shown first are Claude's. */
+  const [claudeCut, setClaudeCut] = useState(false);
+  /** The person has cut or moved something, so a late answer from Claude is not drawn over it. */
+  const touched = useRef(false);
+  const [dragging, setDragging] = useState<Dragging>(null);
+  /** What is in hand, set the moment the drag starts: the state above only redraws a moment later. */
+  const held = useRef<Dragging>(null);
+  /** Where what is dragged would land: before paragraph `b` of part `t`. */
+  const [aim, setAimState] = useState<{ t: number; b: number } | null>(null);
+  const aimNow = useRef<{ t: number; b: number } | null>(null);
+  const setAim = (to: { t: number; b: number } | null) => {
+    aimNow.current = to;
+    setAimState(to);
+  };
   const send = useSendCommand();
   const offerToUndo = useUndo();
 
   const blocks = useMemo(() => read?.blocks ?? [], [read]);
+  const byId = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks]);
   const hasBlocks = read !== null;
+  useEffect(() => {
+    if (!hasBlocks) return;
+    setParts([{ key: uuidv7(), ids: blocks.map((block) => block.id) }]);
+  }, [hasBlocks, blocks]);
+
   useEffect(() => {
     if (!hasBlocks) return;
     const ask = new AbortController();
     let gone = false;
     const arrive = (proposed: SplitCard[] | null) => {
       if (gone) return;
-      const cardsOf =
-        proposed && proposed.length > 0
-          ? proposed
-          : [{ title: firstWords(blocks.find((block) => block.kind === 'paragraph')?.text ?? ''), blockIds: blocks.map((block) => block.id) }];
-      const made = cardsOf.map((card) => ({ key: uuidv7(), title: card.title, proposed: card.title, on: true }));
-      const where: Record<string, string | null> = {};
-      cardsOf.forEach((card, n) => card.blockIds.forEach((id) => (where[id] = made[n]!.key)));
-      setClaudeProposed(proposed !== null && proposed.length > 0 ? proposed.length : 0);
-      setPlaced(where);
-      setCards(made);
+      setReading(false);
+      // Discarded, never repaired, and never drawn over what the person has done meanwhile.
+      const cut = proposed && !touched.current ? partsOfProposal(blocks.map((block) => block.id), proposed) : null;
+      if (!cut || cut.length < 2) return;
+      setClaudeCut(true);
+      setParts(
+        cut.map((card, n) => ({
+          key: uuidv7(),
+          ...(n > 0 && card.title.trim() !== '' ? { title: card.title.trim() } : {}),
+          ids: card.blockIds,
+        })),
+      );
     };
-    // Nothing to propose from fewer than two blocks; the dialog then draws the one card at once.
+    // Nothing to propose from fewer than two blocks.
     if (blocks.length < 2) arrive(null);
     else proposeASplit(workspaceId, itemId, ask.signal).then((proposal) => arrive(proposal.cards), () => arrive(null));
     return () => {
@@ -125,34 +140,112 @@ export default function SplitDialog({
   }, [hasBlocks, blocks, workspaceId, itemId]);
 
   if (!item || !read) return null;
-  const tagOf = (cardKey: string | null | undefined) => {
-    const at = (cards ?? []).findIndex((card) => card.key === cardKey && card.on);
-    return at === -1 ? null : { n: at + 1, colour: TAGS[at % TAGS.length]!, name: cards![at]!.title.trim() || `Item ${at + 1}` };
+  const label = itemLabel(read.item);
+  const titleOf = (part: Part) => part.title ?? firstWords(byId.get(part.ids[0]!)?.text ?? '');
+  const change = (edit: (was: Part[]) => Part[]) => {
+    touched.current = true;
+    setParts((was) => (was ? edit(was.map((part) => ({ ...part, ids: [...part.ids] }))) : was));
   };
-  const making = (cards ?? []).filter((card) => card.on);
-  const setCard = (key: string, change: Partial<Card>) => setCards((was) => (was ?? []).map((card) => (card.key === key ? { ...card, ...change } : card)));
+  /** Drops every new part left empty; the original stays even when empty. */
+  const dropEmpty = (all: Part[]) => all.filter((part, s) => s === 0 || part.ids.length > 0);
+  const newItems = Math.max(0, (parts?.length ?? 1) - 1);
+  const atTheMost = newItems >= SPLIT_ITEMS_AT_ONCE;
 
-  const dropOn = (cardKey: string) => (event: React.DragEvent) => {
+  const cutAt = (s: number, b: number) => {
+    if (atTheMost) return;
+    change((all) => {
+      const part = all[s]!;
+      all.splice(s + 1, 0, { key: uuidv7(), ids: part.ids.splice(b) });
+      return all;
+    });
+  };
+  const removeCut = (s: number) =>
+    change((all) => {
+      all[s - 1]!.ids.push(...all[s]!.ids);
+      all.splice(s, 1);
+      return all;
+    });
+  /** Moves the cut above part `s` to before paragraph `b` of part `t` (t is s-1 or s), never emptying either. */
+  const moveCutTo = (s: number, t: number, b: number) =>
+    change((all) => {
+      const above = all[s - 1]!;
+      const below = all[s]!;
+      if (t === s - 1 && b > 0 && b < above.ids.length) below.ids.unshift(...above.ids.splice(b));
+      if (t === s && b > 0 && b < below.ids.length) above.ids.push(...below.ids.splice(0, b));
+      return all;
+    });
+  /** Moves a paragraph to before paragraph `b` of part `t` (b may be the part's length: its end). */
+  const moveBlockTo = (id: string, t: number, b: number) =>
+    change((all) => {
+      const from = all.findIndex((part) => part.ids.includes(id));
+      const at = all[from]!.ids.indexOf(id);
+      if (from === t) return all;
+      all[from]!.ids.splice(at, 1);
+      all[t]!.ids.splice(b, 0, id);
+      return dropEmpty(all);
+    });
+  /** Alt+arrow: to the end of the part above, or the start of the part below. */
+  const stepBlock = (id: string, up: boolean) => {
+    if (!parts) return;
+    const s = parts.findIndex((part) => part.ids.includes(id));
+    if (up && s > 0) moveBlockTo(id, s - 1, parts[s - 1]!.ids.length);
+    if (!up && s < parts.length - 1) moveBlockTo(id, s + 1, 0);
+    requestAnimationFrame(() => (document.querySelector(`[data-para="${id}"]`) as HTMLElement | null)?.focus());
+  };
+  /** Whether a gap (before paragraph `b` of part `t`) takes what is being dragged. */
+  const takes = (t: number, b: number) => {
+    const inHand = held.current;
+    if (!inHand || !parts) return false;
+    // A paragraph moves to another Item only: its own part's order stays the note's.
+    if ('block' in inHand) return !parts[t]!.ids.includes(inHand.block);
+    const s = inHand.cut;
+    if (t === s - 1 || t === s) return b > 0 && b < parts[t]!.ids.length;
+    return false;
+  };
+  const drop = (t: number, b: number) => {
+    const inHand = held.current;
+    if (!inHand) return;
+    if ('block' in inHand) moveBlockTo(inHand.block, t, b);
+    else moveCutTo(inHand.cut, t, b);
+    held.current = null;
+    setDragging(null);
+    setAim(null);
+  };
+  /**
+   * Anywhere over a part, its cut line and title included, as a list in any other app: it aims at the gap nearest
+   * the pointer, before the first paragraph whose middle is below it. A cut aims at the nearest gap it may take.
+   */
+  const overPart = (t: number) => (event: React.DragEvent) => {
+    if (!held.current || !parts) return;
+    const middles = [...event.currentTarget.querySelectorAll('[data-para]')].map((one) => {
+      const box = one.getBoundingClientRect();
+      return box.top + box.height / 2;
+    });
+    const want = middles.findIndex((middle) => event.clientY < middle);
+    const near = want === -1 ? middles.length : want;
+    const at = Array.from({ length: middles.length + 1 }, (_, b) => b)
+      .filter((b) => takes(t, b))
+      .sort((a, b) => Math.abs(a - near) - Math.abs(b - near))[0];
+    if (at === undefined) {
+      // Over a part that takes nothing (its own): a drop here lands nowhere.
+      if (aimNow.current) setAim(null);
+      return;
+    }
     event.preventDefault();
-    const blockId = event.dataTransfer.getData('application/x-split-block');
-    if (blockId) setPlaced((was) => ({ ...was, [blockId]: cardKey }));
-    setOver(null);
+    if (aimNow.current?.t !== t || aimNow.current.b !== at) setAim({ t, b: at });
   };
 
   const split = () => {
-    if (!cards) return;
+    if (!parts || newItems === 0) return;
     const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
-    const children = making.map((card) => ({
+    const children = parts.slice(1).map((part) => ({
       itemId: uuidv7(),
-      title: cutTo(card.title.trim(), TITLE_LENGTH) || 'Untitled',
-      ...(card.typed && card.title.trim() !== '' ? { titleTyped: true } : {}),
-      blockIds: blocks.filter((block) => placed[block.id] === card.key).map((block) => block.id),
+      title: cutTo(titleOf(part).trim(), TITLE_LENGTH) || 'Untitled',
+      blockIds: part.ids,
     }));
-    const moved = new Set(children.flatMap((child) => child.blockIds));
-    const keptWords = blocks.filter((block) => block.kind === 'paragraph' && !moved.has(block.id));
+    const keptWords = parts[0]!.ids.map((id) => byId.get(id)!).filter((block) => block.kind === 'paragraph');
     const was = read.item.description ?? '';
-    const answer = send({ name: 'split_item', payload: { ...envelope(), itemId, was, children } });
-    const label = itemLabel(read.item);
+    const answer = send({ name: 'split_item', payload: { ...envelope(), itemId, was, children, originalBlockIds: parts[0]!.ids } });
     offerToUndo({
       what: `“${label}” split into ${children.length} ${children.length === 1 ? 'Item' : 'Items'}`,
       unlessRefused: answer,
@@ -181,11 +274,57 @@ export default function SplitDialog({
     onSplit?.();
   };
 
-  const intro = !cards
-    ? 'Claude is reading it to propose new Items…'
-    : claudeProposed > 0
-      ? `Claude proposes ${claudeProposed} new ${claudeProposed === 1 ? 'Item' : 'Items'}. Each colour is one Item. Drag a block onto another Item to move it, or untick an Item to keep its blocks here.`
-      : 'Claude could not propose a split, so everything is in one Item. Drag blocks onto another Item, add more Items, or untick one to keep its blocks here.';
+  const intro = reading
+    ? 'Claude is reading it…'
+    : claudeCut && !touched.current
+      ? `Claude suggests cutting it into ${parts?.length ?? 1} Items. Click between paragraphs to cut; drag a cut or a paragraph to move it.`
+      : newItems > 0
+        ? 'Click between paragraphs to cut; drag a cut or a paragraph to move it.'
+        : 'Click between two paragraphs to cut it there.';
+
+  /** A gap: between paragraphs it also cuts; at a part's top or end it only shows while a paragraph is dragged. */
+  const gap = (t: number, b: number, between: boolean) => {
+    const landing = takes(t, b);
+    const aimed = landing && aim?.t === t && aim.b === b;
+    if (!between && !dragging) return null;
+    const full = between && atTheMost;
+    return (
+      <button
+        type="button"
+        onClick={() => between && cutAt(t, b)}
+        onDragEnter={(event) => {
+          if (!takes(t, b)) return;
+          event.preventDefault();
+          setAim({ t, b });
+        }}
+        onDragOver={(event) => {
+          if (!takes(t, b)) return;
+          event.preventDefault();
+          if (!aimed) setAim({ t, b });
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          drop(t, b);
+        }}
+        // Not `disabled`: a disabled button takes no drag events, and a gap is also where a paragraph is dropped.
+        aria-disabled={full || undefined}
+        title={between ? (full ? `Split makes at most ${SPLIT_ITEMS_AT_ONCE} Items` : 'Cut here') : undefined}
+        className={`group relative flex h-3 w-full items-center gap-2 text-[11px] ${full ? 'cursor-not-allowed text-ink-faint' : 'text-accent-deep'}`}
+      >
+        {aimed ? (
+          <span className="h-0.5 flex-1 rounded bg-accent" />
+        ) : (
+          <>
+            <span className={`h-px flex-1 border-t border-dashed ${dragging || full ? 'border-transparent' : 'border-transparent group-hover:border-accent'}`} />
+            <span className={dragging ? 'opacity-0' : 'opacity-0 group-hover:opacity-100'}>
+              {full ? `Split makes at most ${SPLIT_ITEMS_AT_ONCE} Items` : '✂ cut here'}
+            </span>
+            <span className={`h-px flex-1 border-t border-dashed ${dragging || full ? 'border-transparent' : 'border-transparent group-hover:border-accent'}`} />
+          </>
+        )}
+      </button>
+    );
+  };
 
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
@@ -193,153 +332,155 @@ export default function SplitDialog({
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
           aria-describedby={undefined}
+          // The window itself, not the first paragraph: a focus ring on one paragraph of the note reads as it being chosen, and
+          // Claude's cuts, when they land, draw the parts again and would drop the focus to the window with its ring anyway.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+          }}
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
             returnFocusTo.focus();
           }}
-          className="fixed z-floating left-1/2 top-1/2 flex max-h-[90vh] w-[min(64rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-shade/10 bg-surface p-5 shadow-lg"
+          className="fixed z-floating left-1/2 top-1/2 flex h-[min(46rem,calc(100vh-4rem))] w-[min(52rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg outline-none border border-shade/10 bg-surface p-5 shadow-lg"
         >
-          <Dialog.Title className="text-base font-semibold">Split “{itemLabel(read.item)}”</Dialog.Title>
+          <Dialog.Title className="text-base font-semibold">Split “{label}”</Dialog.Title>
           <p className="-mt-2 text-sm text-ink-soft" role="status">
             {intro}
           </p>
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-2">
-            <section className="well flex flex-col gap-2 p-3" aria-label="What it holds">
-              <h3 className="text-xs font-semibold tracking-[0.12em] text-accent-deep uppercase">What it holds</h3>
-              {blocks.length === 0 && <p className="text-sm text-ink-faint">Nothing written in it to split.</p>}
-              {blocks.map((block) => {
-                const tag = tagOf(placed[block.id]);
-                return (
+
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-shade/10 bg-field">
+            {blocks.length === 0 && <p className="m-3 text-sm text-ink-faint">Nothing written in it to split.</p>}
+            {parts?.map((part, s) => (
+              <div
+                key={part.key}
+                data-part={s}
+                onDragEnter={overPart(s)}
+                onDragOver={overPart(s)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  if (aimNow.current) drop(aimNow.current.t, aimNow.current.b);
+                }}
+              >
+                {s > 0 && (
+                  // The cut: drag it to another gap, arrow keys move it, × removes it.
                   <div
-                    key={block.id}
-                    draggable={cards !== null}
+                    draggable
+                    tabIndex={0}
+                    data-cut={part.key}
+                    aria-label="Cut. Drag or use the arrow keys to move it."
                     onDragStart={(event) => {
-                      event.dataTransfer.setData('application/x-split-block', block.id);
+                      event.dataTransfer.setData('text/plain', 'cut');
                       event.dataTransfer.effectAllowed = 'move';
+                      // After the drag has begun: Chrome drops a drag whose page changes as it starts.
+                      held.current = { cut: s };
+                      setTimeout(() => held.current && setDragging(held.current), 0);
                     }}
-                    data-block={block.id}
-                    className="flex items-start gap-2 rounded-md border border-shade/10 bg-field p-2 text-sm"
-                    style={tag ? { boxShadow: `inset 3px 0 0 0 ${tag.colour.solid}` } : undefined}
+                    onDragEnd={() => {
+                      held.current = null;
+                      setDragging(null);
+                      setAim(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        moveCutTo(s, s - 1, parts[s - 1]!.ids.length - 1);
+                      }
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        moveCutTo(s, s, 1);
+                      }
+                      if (event.key === 'Delete' || event.key === 'Backspace') removeCut(s);
+                    }}
+                    className={`group flex cursor-grab items-center gap-2 px-3 py-1 text-xs text-accent-deep outline-none focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing ${
+                      dragging && 'cut' in dragging && dragging.cut === s ? 'opacity-40' : ''
+                    }`}
                   >
-                    <span aria-hidden="true" className="cursor-grab select-none pt-0.5 text-ink-faint" title="Drag to an Item">
-                      ⠿
+                    <span aria-hidden="true" className="select-none">✂</span>
+                    <span className="h-0.5 flex-1 bg-accent/70" />
+                    <span aria-hidden="true" className="select-none text-ink-faint opacity-0 group-hover:opacity-100">
+                      drag to move
                     </span>
-                    {block.kind === 'attachment' ? (
-                      <span className="flex min-w-0 flex-1 items-center gap-2">
-                        {block.contentType.startsWith('image/') ? (
-                          <img src={attachmentUrl(block.id.slice('f-'.length))} alt="" draggable={false} className="size-10 rounded object-cover" />
-                        ) : (
-                          <span className="flex size-10 items-center justify-center rounded bg-cat-grey-tint text-[10px] font-semibold text-cat-grey uppercase">
-                            {block.text.split('.').at(-1)?.slice(0, 4)}
-                          </span>
-                        )}
-                        <span className="truncate text-ink">{block.text}</span>
-                      </span>
-                    ) : (
-                      <span className="min-w-0 flex-1 text-ink">
-                        {block.kind === 'addition' && (
-                          <span className="mr-1 text-xs font-medium text-ink-faint">
-                            Added {momentDayMonthLabel(block.createdAt, new Date())} ·
-                          </span>
-                        )}
-                        <span className="line-clamp-4 whitespace-pre-wrap">{block.text}</span>
-                      </span>
-                    )}
-                    {cards && (
-                      // The tag is the way to move a block without dragging it: a keyboard, and a phone, which cannot drag.
-                      <select
-                        aria-label={`Where “${block.text.slice(0, 40)}” goes`}
-                        value={tag ? (placed[block.id] ?? '') : ''}
-                        onChange={(event) => setPlaced((was) => ({ ...was, [block.id]: event.target.value || null }))}
-                        className={`max-w-36 shrink-0 truncate rounded-full border-0 px-2 py-0.5 text-xs font-semibold ${tag ? '' : 'bg-cat-grey-tint text-cat-grey'}`}
-                        style={tag ? { background: tag.colour.tint, color: tag.colour.solid } : undefined}
-                      >
-                        <option value="">Stays here</option>
-                        {cards.map((card, n) => (
-                          <option key={card.key} value={card.key} disabled={!card.on}>
-                            {card.title.trim() || `Item ${n + 1}`}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeCut(s)}
+                      className="rounded px-1.5 py-0.5 text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
+                    >
+                      × Remove cut
+                    </button>
                   </div>
-                );
-              })}
-            </section>
-            <section className="flex flex-col gap-2" aria-label="New Items">
-              <h3 className="text-xs font-semibold tracking-[0.12em] text-accent-deep uppercase">
-                {claudeProposed > 0 ? 'New Items Claude proposes' : 'New Items'}
-              </h3>
-              {!cards && (
-                <div aria-hidden="true" className="flex flex-col gap-2">
-                  {[0, 1].map((n) => (
-                    <div key={n} className="h-20 animate-pulse rounded-md border border-shade/10 bg-field" />
-                  ))}
-                </div>
-              )}
-              {(cards ?? []).map((card, n) => {
-                const colour = TAGS[n % TAGS.length]!;
-                const inIt = blocks.filter((block) => placed[block.id] === card.key);
-                return (
-                  <div
-                    key={card.key}
-                    data-proposal={n + 1}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setOver(card.key);
-                    }}
-                    onDragLeave={() => setOver(null)}
-                    onDrop={dropOn(card.key)}
-                    className={`flex flex-col gap-2 rounded-md border bg-field p-3 ${
-                      over === card.key ? 'border-accent ring-2 ring-accent-soft/40' : 'border-shade/10'
-                    } ${card.on ? '' : 'opacity-50'}`}
-                    style={{ borderLeft: `4px solid ${colour.solid}` }}
-                  >
-                    <div className="flex items-center gap-2">
+                )}
+                <div className="px-3 pb-2 pt-1.5">
+                  {s === 0 ? (
+                    <p className="truncate px-1 py-1 text-sm font-semibold text-ink-strong" title={label}>
+                      {label} <span className="font-normal text-ink-faint">· the original</span>
+                    </p>
+                  ) : (
+                    <label className="flex items-center gap-2 rounded-md border border-shade/20 bg-surface px-2 py-1 hover:border-shade/40 focus-within:border-accent">
+                      <span className="shrink-0 text-xs text-ink-faint">New Item title</span>
                       <input
-                        type="checkbox"
-                        checked={card.on}
-                        aria-label={`Make Item ${n + 1}`}
-                        onChange={(event) => setCard(card.key, { on: event.target.checked })}
-                        className="accent-[var(--color-accent)]"
-                      />
-                      <span className="rounded-full px-1.5 text-xs font-semibold" style={{ background: colour.tint, color: colour.solid }}>
-                        {n + 1}
-                      </span>
-                      <input
-                        value={card.title}
+                        value={titleOf(part)}
                         maxLength={200}
-                        aria-label={`Title of Item ${n + 1}`}
-                        onChange={(event) => setCard(card.key, { title: event.target.value, typed: event.target.value.trim() !== card.proposed.trim() })}
-                        className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-medium text-ink-strong outline-none hover:border-shade/10 focus:border-accent"
+                        aria-label={`Title of new Item ${s}`}
+                        onChange={(event) => change((all) => all.map((one) => (one.key === part.key ? { ...one, title: event.target.value } : one)))}
+                        className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-ink-strong outline-none"
                       />
-                    </div>
-                    {inIt.map((block) => (
-                      <p key={block.id} className="line-clamp-2 pl-6 text-xs text-ink-soft">
-                        {block.text}
-                      </p>
+                      <span aria-hidden="true" className="shrink-0 text-ink-faint">✎</span>
+                    </label>
+                  )}
+                  <div className="px-1">
+                    {gap(s, 0, false)}
+                    {part.ids.length === 0 && <p className="py-2 text-xs text-ink-faint">Nothing stays in the original.</p>}
+                    {part.ids.map((id, b) => (
+                      <div key={id}>
+                        {b > 0 && gap(s, b, true)}
+                        <div
+                          draggable
+                          tabIndex={0}
+                          data-para={id}
+                          aria-label="Paragraph. Drag, or Alt and the arrow keys, to move it."
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData('text/plain', id);
+                            event.dataTransfer.effectAllowed = 'move';
+                            held.current = { block: id };
+                            setTimeout(() => held.current && setDragging(held.current), 0);
+                          }}
+                          onDragEnd={() => {
+                            held.current = null;
+                            setDragging(null);
+                            setAim(null);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                              event.preventDefault();
+                              stepBlock(id, event.key === 'ArrowUp');
+                            }
+                          }}
+                          className={`group/para relative -ml-5 flex gap-1 rounded pl-5 outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                            dragging && 'block' in dragging && dragging.block === id ? 'opacity-40' : ''
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            title="Drag to move this paragraph"
+                            className="absolute left-0 top-1 cursor-grab select-none text-ink-faint opacity-0 group-hover/para:opacity-100"
+                          >
+                            ⠿
+                          </span>
+                          <SplitText block={byId.get(id)!} />
+                        </div>
+                      </div>
                     ))}
-                    <p className="rounded border border-dashed border-shade/20 py-2 text-center text-xs text-ink-faint">Drop a block here</p>
+                    {gap(s, part.ids.length, false)}
                   </div>
-                );
-              })}
-              {cards && cards.length < SPLIT_ITEMS_AT_ONCE && (
-                <button
-                  type="button"
-                  onClick={() => setCards((was) => [...(was ?? []), { key: uuidv7(), title: '', proposed: '', on: true }])}
-                  className="self-start rounded-md px-2 py-1 text-sm text-accent-deep hover:bg-accent-tint"
-                >
-                  + Another Item
-                </button>
-              )}
-            </section>
+                </div>
+              </div>
+            ))}
           </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-shade/10 pt-3">
-            <p className="text-sm text-ink-soft">
-              {cards ? `Makes ${making.length} ${making.length === 1 ? 'Item' : 'Items'}. ` : ''}
-              {itemLabel(read.item)} becomes their parent and keeps what isn't split off.
-            </p>
+            <p className="text-sm text-ink-soft">The new Items are made inside “{label}”.</p>
             <div className="flex shrink-0 gap-2">
               <Dialog.Close className="rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
                 Cancel
@@ -347,15 +488,42 @@ export default function SplitDialog({
               <button
                 type="button"
                 onClick={split}
-                disabled={!cards || making.length === 0 || blocks.length === 0}
+                disabled={!parts || newItems === 0}
                 className="milled rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
               >
-                Split
+                {newItems === 0 ? 'Split' : `Split off ${newItems} ${newItems === 1 ? 'Item' : 'Items'}`}
               </button>
             </div>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** One block of the note. */
+function SplitText({ block }: { block: SplitBlock }) {
+  return (
+    <div className="min-w-0 flex-1 py-1 text-sm text-ink">
+      {block.kind === 'attachment' ? (
+        <span className="flex min-w-0 items-center gap-2">
+          {block.contentType.startsWith('image/') ? (
+            <img src={attachmentUrl(block.id.slice('f-'.length))} alt="" draggable={false} className="size-10 rounded object-cover" />
+          ) : (
+            <span className="flex size-10 items-center justify-center rounded bg-cat-grey-tint text-[10px] font-semibold text-cat-grey uppercase">
+              {block.text.split('.').at(-1)?.slice(0, 4)}
+            </span>
+          )}
+          <span className="truncate">{block.text}</span>
+        </span>
+      ) : (
+        <>
+          {block.kind === 'addition' && (
+            <span className="mr-1 text-xs font-medium text-ink-faint">Added {momentDayMonthLabel(block.createdAt, new Date())} ·</span>
+          )}
+          <span className="whitespace-pre-wrap">{block.text}</span>
+        </>
+      )}
+    </div>
   );
 }

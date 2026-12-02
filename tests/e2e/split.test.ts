@@ -1,74 +1,110 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { giveADashboard, giveToTheInbox } from './support/arrange';
 import { ADA, dashboardBar, expect, inbox, itemRow, openDashboard, press, signIn, test, uniqueTitle } from './support/app';
 
 /**
- * F3: the walk that says taking one Item apart works for a person ("Brainstorming: a note holding several ideas can't
- * be taken apart", issue 1828). What a Split writes and what Undo puts back is
- * apps/api/tests/integration/http/split.test.ts; what the dialog draws and sends is
- * apps/web/tests/unit/components/SplitDialog.test.tsx. **What is only true in a browser** is that a block really drags
- * onto another card (a desk), that a finger moves one by the tag instead, and where the cards sit (right of the blocks
- * on a desk, under them on a phone).
+ * F3: the walks that say taking one Item apart works for a person ("Brainstorming: a note holding several ideas can't
+ * be taken apart", issue 1828; "Split: the window shows every paragraph twice and is unusable on a long note", issue
+ * 2118). What a Split writes and what Undo puts back is apps/api/tests/integration/http/split.test.ts; what the window
+ * draws, keeps and sends is apps/web/tests/unit/components/SplitDialog.test.tsx. **What is only true in a browser** is
+ * that the window keeps its size however the note is cut, that a paragraph and a cut really drag, and that a Split from
+ * it makes Items the Item's form then lists.
  *
- * **Every walk arranges its rows through the API** and drives only the dialog through the UI (`./support/arrange`).
+ * **Every walk arranges its rows through the API** and drives only the window through the UI (`./support/arrange`).
+ * Claude cannot be asked in this stack, so its proposal is stood in for at the route, with the parts it would answer.
  */
 
-/** A dashboard of this walk's own with one empty panel, and the rows given to the Inbox, opened with the Inbox on screen. */
-async function inboxWithRows(page: Page, isMobile: boolean, titles: string[]) {
+/** A note of twelve blocks: four paragraphs, a heading line over a three-line list, and four more paragraphs. */
+function aLongNote(first: string) {
+  return [
+    first,
+    'The rent reference is the flat number, 4B.',
+    'Book the ferry to Texel for the 07:45 boat.',
+    'The ferry takes bikes for an extra 6 euro.',
+    'Bring:\n- Passport\n- Insurance\n- Garden key',
+    'Ask Sam whether the roofing quote is final.',
+    'The roofing quote was 4,200 euro.',
+    'Send Bart a summary of the call.',
+    'Plan the offsite for March.',
+  ].join('\n\n');
+}
+
+/** The parts Claude would cut that note into, by block: the original, the ferry, the quote, the offsite. */
+const CLAUDES_PARTS = [
+  { title: 'Pay the rent', blockIds: ['b0', 'b1'] },
+  { title: 'Book the ferry', blockIds: ['b2', 'b3', 'b4', 'b5', 'b6'] },
+  { title: 'Ask Sam about the quote', blockIds: ['b7', 'b8'] },
+  { title: 'Plan the offsite', blockIds: ['b9', 'b10', 'b11'] },
+];
+
+/** A dashboard of this walk's own, the note given to the Inbox, and the Split window opened on it from the row's menu once Claude has answered. */
+async function splitOpenOn(page: Page, isMobile: boolean, first: string): Promise<Locator> {
+  await page.route('**/split-proposal', (route) => route.fulfill({ json: { cards: CLAUDES_PARTS } }));
   await signIn(page, ADA, isMobile);
   const board = await giveADashboard(page, uniqueTitle('Gather'), [uniqueTitle('Falcon')]);
-  await giveToTheInbox(page, titles);
+  await giveToTheInbox(page, [aLongNote(first)]);
   await page.reload();
   await openDashboard(page, board.name, isMobile);
   if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
   await expect(inbox(page)).toBeVisible();
-  return board;
+  await press(itemRow(page, first).getByRole('button', { name: 'Item actions' }), isMobile);
+  await press(page.getByRole('menuitem', { name: 'Split…' }), isMobile);
+  const split = page.getByRole('dialog');
+  await expect(split.getByRole('heading', { name: /^Split “/ })).toBeVisible();
+  // The note is drawn at once; Claude's cuts land when its answer does.
+  await expect(split.locator('[data-para]')).toHaveCount(12);
+  await expect(split.locator('[data-cut]')).toHaveCount(3);
+  return split;
 }
+
+const block = (split: Locator, text: string) => split.locator('[data-para]').filter({ hasText: text });
+const part = (split: Locator, n: number) => split.locator(`[data-part="${n}"]`);
 
 test.describe('Triage', () => {
   test.describe('one note is taken apart', () => {
-    test('a note of two ideas is split by dragging a block, and Undo puts it back', async ({ page, isMobile }) => {
-      const [rent, ferry] = [uniqueTitle('Pay the rent'), uniqueTitle('Book the ferry')] as const;
-      const twoIdeas = `${rent}\n\n${ferry}`;
-      await inboxWithRows(page, isMobile, [twoIdeas]);
+    test('desk: the window keeps its height as Claude’s cuts land and a paragraph is dragged onto the next part’s title field', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a paragraph is dragged with a pointer, which a phone has none of');
+      const split = await splitOpenOn(page, isMobile, uniqueTitle('Pay the rent'));
+      const height = (await split.boundingBox())!.height;
 
-      // Opened from the row's menu. Claude cannot be asked in this stack, so one card holds both blocks.
-      await press(itemRow(page, rent).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Split…' }), isMobile);
-      const split = page.getByRole('dialog');
-      await expect(split.getByRole('heading', { name: /^Split “/ })).toBeVisible();
-      const blocks = split.locator('[data-block]');
-      await expect(blocks).toHaveCount(2);
-      await expect(blocks.first()).toContainText(rent);
-      await expect(blocks.last()).toContainText(ferry);
-      await expect(split.getByRole('status')).toContainText('Claude could not propose a split');
-      await split.getByRole('button', { name: '+ Another Item' }).click();
-      const [one, two] = [split.locator('[data-proposal="1"]'), split.locator('[data-proposal="2"]')];
+      // Dropped on the title field of the part below it, the paragraph opens that part, and the field keeps its own words.
+      await block(split, 'The rent reference').dragTo(split.getByRole('textbox', { name: 'Title of new Item 1' }));
 
-      // Blocks left and cards right on a desk; cards under the blocks, full width, on a phone.
-      const [blockBox, cardBox] = [await blocks.first().boundingBox(), await two.boundingBox()];
-      if (isMobile) {
-        expect(cardBox!.y).toBeGreaterThan(blockBox!.y + blockBox!.height);
-        expect(cardBox!.width).toBeGreaterThan(blockBox!.width * 0.9);
-      } else {
-        expect(cardBox!.x).toBeGreaterThan(blockBox!.x + blockBox!.width);
-      }
+      await expect(part(split, 1).locator('[data-para]').first()).toContainText('The rent reference');
+      await expect(part(split, 0).locator('[data-para]')).toHaveCount(1);
+      await expect(split.getByRole('textbox', { name: 'Title of new Item 1' })).toHaveValue('Book the ferry');
+      expect((await split.boundingBox())!.height).toBe(height);
+    });
 
-      // A mouse drags the second block onto the new card; a finger cannot drag, and moves it by the tag.
-      if (isMobile) await blocks.last().getByRole('combobox').selectOption({ label: 'Item 2' });
-      else await blocks.last().dragTo(two);
-      await expect(two).toContainText(ferry);
-      await expect(one).not.toContainText(ferry);
-      await two.getByRole('textbox', { name: 'Title of Item 2' }).fill('Ferry');
-      await one.getByRole('textbox', { name: 'Title of Item 1' }).fill('Rent');
-      await split.getByRole('button', { name: 'Split' }).click();
+    test('desk: dragging a cut down one paragraph gives that paragraph to the part above', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a cut is dragged with a pointer, which a phone has none of');
+      const split = await splitOpenOn(page, isMobile, uniqueTitle('Pay the rent'));
+      const next = part(split, 1).locator('[data-para]').first();
+      const box = (await next.boundingBox())!;
 
-      // Two new Items are inside it, so only the original is in the Inbox, now holding them.
-      await expect(page.getByRole('status').filter({ hasText: 'split into 2 Items' })).toBeVisible();
-      await expect(itemRow(page, rent)).toContainText('0 of 2 done');
-      await expect(inbox(page).getByText('Ferry', { exact: true })).toHaveCount(0);
-      await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
-      await expect(itemRow(page, rent)).not.toContainText('of 2 done');
+      // Let go on the lower half of the first paragraph of the part below (clear of the gap under it): the nearest gap is the one after it.
+      await split.locator('[data-cut]').first().dragTo(next, { targetPosition: { x: box.width / 2, y: box.height * 0.7 } });
+
+      await expect(part(split, 0).locator('[data-para]')).toHaveCount(3);
+      await expect(part(split, 0).locator('[data-para]').last()).toContainText('Book the ferry to Texel');
+      await expect(split.getByRole('textbox', { name: 'Title of new Item 1' })).toHaveValue('Book the ferry');
+    });
+
+    test('Split off 3 Items makes them the original’s children, under the titles the window showed', async ({ page, isMobile }) => {
+      const first = uniqueTitle('Pay the rent');
+      const split = await splitOpenOn(page, isMobile, first);
+      await split.getByRole('textbox', { name: 'Title of new Item 2' }).fill('Ask Sam');
+
+      await press(split.getByRole('button', { name: 'Split off 3 Items' }), isMobile);
+
+      await expect(page.getByRole('status').filter({ hasText: 'split into 3 Items' })).toBeVisible();
+      await expect(itemRow(page, first)).toContainText('0 of 3 done');
+      // Opened, the original lists them as its children, as titled in the window and left as cut: no clean-up rewrote them.
+      await press(itemRow(page, first).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+      await press(page.getByRole('dialog').getByRole('tab', { name: /^Relations/ }), isMobile);
+      const children = page.getByRole('dialog').getByRole('region', { name: 'Relations' });
+      for (const title of ['Book the ferry', 'Ask Sam', 'Plan the offsite']) await expect(children.getByRole('button', { name: title, exact: true })).toBeVisible();
     });
   });
 });

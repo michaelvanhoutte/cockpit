@@ -135,7 +135,7 @@ describe('Triage', () => {
     expect(answer, JSON.stringify(answer)).toHaveProperty('description');
   });
 
-  it('propose-a-split.v2 answers with cards, not a discard', async () => {
+  it('propose-a-split.v3 answers with cards, not a discard', async () => {
     const answer = await asking.proposeASplit(
       {
         title: 'Things for the weekend',

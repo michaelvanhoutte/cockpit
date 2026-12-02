@@ -20,7 +20,7 @@ const proposing = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`propose-a-split.v2: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`propose-a-split.v3: ${JSON.stringify(spent)}`));
 
 const paragraph = (n: number, text: string): SplitBlock => ({ id: `b${n}`, kind: 'paragraph', text });
 
@@ -77,13 +77,12 @@ describe('Triage', () => {
       expect(cardOf(cards, 'f-1')).not.toBe(cardOf(cards, 'b0'));
     });
 
-    it('proposes at most 6 Items, each block in one at most', async () => {
+    it('cuts into at most 6 parts, whole consecutive runs holding every block once, in order', async () => {
       const topics = ['rent', 'ferry', 'dentist', 'taxes', 'birthday gift', 'car service', 'passport', 'garden', 'insurance', 'piano'];
       const cards = await proposed('Everything', topics.map((topic, n) => paragraph(n, `Something to do about the ${topic}.`)));
 
       expect(cards.length).toBeLessThanOrEqual(6);
-      const all = cards.flatMap((card) => card.blockIds);
-      expect(new Set(all).size).toBe(all.length);
+      expect(cards.flatMap((card) => card.blockIds)).toEqual(topics.map((_, n) => `b${n}`));
     });
   });
 

@@ -5625,9 +5625,10 @@ describe('Item editing', () => {
       const user = await theForm(anItem({ description: 'One idea.\n\nAnother idea.' }));
       await user.click(await screen.findByRole('button', { name: 'Split…' }));
       await screen.findByRole('heading', { name: /^Split “/ });
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Split' })).toBeEnabled());
+      // The window opens on the note uncut: a cut between the two paragraphs is what makes something to split off.
+      await user.click(await screen.findByRole('button', { name: /cut here/ }));
 
-      await user.click(screen.getByRole('button', { name: 'Split' }));
+      await user.click(screen.getByRole('button', { name: 'Split off 1 Item' }));
 
       expect(held.close).toHaveBeenCalled();
     });

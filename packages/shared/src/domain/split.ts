@@ -13,8 +13,11 @@ import type { Item } from './item.js';
 /** The most blocks Claude is shown; the rest are drawn and stay in the original until you drag them. */
 export const SPLIT_BLOCKS_READ = 40;
 
-/** The most Items Claude proposes. */
+/** The most parts Claude is asked to cut a note into, the original's included. */
 export const SPLIT_ITEMS_PROPOSED = 6;
+
+/** The most parts a proposal may have before it is discarded: the original's and 19 new Items, one short of what a person may cut. */
+export const SPLIT_PARTS_PROPOSED_AT_MOST = 20;
 
 /** The most Items one Split makes: what Claude proposed and what you added. */
 export const SPLIT_ITEMS_AT_ONCE = 20;
@@ -105,7 +108,7 @@ export function splitBlocksOf(
   ];
 }
 
-/** One card Claude proposes: the name of a new Item and the blocks that go in it. */
+/** One part Claude proposes: the name of the Item it becomes and the blocks in it, a run of consecutive ones. The first part is the original. */
 export interface SplitCard {
   title: string;
   blockIds: string[];
@@ -113,8 +116,7 @@ export interface SplitCard {
 
 /**
  * What the proposal route answers. `cards` is null where Claude could not be
- * asked or wrote nothing usable, and the dialog then draws one card holding
- * every block.
+ * asked or wrote nothing usable, and the dialog then leaves the note uncut.
  */
 export interface SplitProposal {
   cards: SplitCard[] | null;
@@ -143,4 +145,29 @@ export function wordsOfBlocks(blocks: readonly SplitBlock[]): string {
     before = block.id;
   }
   return words;
+}
+
+/**
+ * Reads what Claude proposed as the parts of a note ("Split: the window shows every paragraph twice and is unusable on a
+ * long note", issue 2118): whole consecutive runs of the note's blocks, in order, each block in one part, at most
+ * `SPLIT_PARTS_PROPOSED_AT_MOST` parts. **Anything else is discarded (null), never repaired**: a part that skips a block, a
+ * block in two parts or a block the note does not have means the answer was not read from this note.
+ *
+ * Claude is shown only the first `shown` blocks, so the parts must run exactly over those, and the blocks past them
+ * follow the last part. Both sides read it, so what the route sends and what the dialog draws agree.
+ */
+export function partsOfProposal(blockIds: readonly string[], cards: readonly SplitCard[], shown: number = SPLIT_BLOCKS_READ): SplitCard[] | null {
+  const read = Math.min(shown, blockIds.length);
+  if (cards.length === 0 || cards.length > SPLIT_PARTS_PROPOSED_AT_MOST) return null;
+  let at = 0;
+  const parts: SplitCard[] = [];
+  for (const card of cards) {
+    if (card.blockIds.length === 0 || at + card.blockIds.length > read) return null;
+    if (card.blockIds.some((id, n) => id !== blockIds[at + n])) return null;
+    parts.push({ title: card.title, blockIds: [...card.blockIds] });
+    at += card.blockIds.length;
+  }
+  if (at !== read) return null;
+  parts[parts.length - 1]!.blockIds.push(...blockIds.slice(read));
+  return parts;
 }

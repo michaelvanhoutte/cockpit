@@ -1,14 +1,15 @@
 import { z } from 'zod';
-import { SPLIT_BLOCKS_READ, SPLIT_ITEMS_PROPOSED, TITLE_LENGTH, cutTo, type SplitBlock, type SplitCard } from '@cockpit/shared';
+import { SPLIT_BLOCKS_READ, TITLE_LENGTH, cutTo, partsOfProposal, type SplitBlock, type SplitCard } from '@cockpit/shared';
 
 /**
- * Reading what the model proposed as a split ("Brainstorming: a note holding
- * several ideas can't be taken apart", issue 1828). Pure and apart from the
- * call, as `story-text.ts` is: every way an answer can be unusable ends in no
- * proposal, which the dialog meets as one card holding every block.
+ * Reading what the model proposed as the cuts of a note ("Brainstorming: a note
+ * holding several ideas can't be taken apart", issue 1828; "Split: the window
+ * shows every paragraph twice…", issue 2118). Pure and apart from the call, as
+ * `story-text.ts` is: every way an answer can be unusable ends in no proposal,
+ * which the dialog meets as the note left uncut.
  */
 
-/** The cards proposed, or why Claude proposed none - which changes nothing but what the dialog first draws. */
+/** The parts proposed, or why Claude proposed none - which changes nothing but what the dialog first draws. */
 export type SplitProposed = { cards: SplitCard[] } | { discarded: string };
 
 const answerShape = z.object({
@@ -17,10 +18,12 @@ const answerShape = z.object({
 });
 
 /**
- * **Held to what was offered**: a block number outside the blocks shown, or one
- * already in an earlier card, is dropped; a card is at most `SPLIT_ITEMS_PROPOSED`
- * and names only the first `SPLIT_BLOCKS_READ` blocks; a title is one line of at
- * most `TITLE_LENGTH`, and a card with no title or no block is dropped.
+ * **Discarded, never repaired**: the parts must be whole consecutive runs over
+ * the first `SPLIT_BLOCKS_READ` blocks, which were all Claude was shown, in
+ * order, each block in one (`partsOfProposal`). A block number it was not shown,
+ * a part that skips one or repeats one, or more parts than a Split may make
+ * discards the answer. A title is one line of at most `TITLE_LENGTH`; one left
+ * empty is named by the dialog from the words of its part.
  */
 export function readSplit(raw: unknown, blocks: readonly SplitBlock[]): SplitProposed {
   if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
@@ -33,16 +36,16 @@ export function readSplit(raw: unknown, blocks: readonly SplitBlock[]): SplitPro
   const answer = answerShape.safeParse(parsed);
   if (!answer.success) return { discarded: 'the answer was not a language and items' };
   const shown = blocks.slice(0, SPLIT_BLOCKS_READ);
-  const taken = new Set<number>();
-  const cards: SplitCard[] = [];
-  for (const proposed of answer.data.items) {
-    if (cards.length === SPLIT_ITEMS_PROPOSED) break;
-    const title = cutTo(proposed.title.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim(), TITLE_LENGTH).trim();
-    const numbers = proposed.blocks.filter((n) => Number.isInteger(n) && n >= 1 && n <= shown.length && !taken.has(n));
-    if (title === '' || numbers.length === 0) continue;
-    for (const n of numbers) taken.add(n);
-    cards.push({ title, blockIds: [...new Set(numbers)].sort((a, b) => a - b).map((n) => shown[n - 1]!.id) });
+  const proposed: SplitCard[] = [];
+  for (const part of answer.data.items) {
+    const ids = part.blocks.map((n) => (Number.isInteger(n) ? shown[n - 1]?.id : undefined));
+    if (ids.some((id) => id === undefined)) return { discarded: 'a part named a block that was not shown' };
+    proposed.push({ title: cutTo(part.title.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim(), TITLE_LENGTH).trim(), blockIds: ids as string[] });
   }
-  if (cards.length === 0) return { discarded: 'the answer proposed no item' };
+  const cards = partsOfProposal(
+    shown.map((block) => block.id),
+    proposed,
+  );
+  if (!cards) return { discarded: 'the parts were not whole consecutive runs of the blocks shown' };
   return { cards };
 }

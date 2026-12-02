@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paragraphsOf, splitBlocksOf, wordsOfBlocks } from '../../../src/domain/split.js';
+import { SPLIT_BLOCKS_READ, paragraphsOf, partsOfProposal, splitBlocksOf, wordsOfBlocks } from '../../../src/domain/split.js';
 
 /**
  * L1: an Item's words, Additions and files read as blocks ("Brainstorming: a
@@ -81,6 +81,47 @@ describe('Triage', () => {
       const blocks = splitBlocksOf({ description: 'A\n\nB' }, [{ id: 'x', message: 'Added', createdAt: '2026-11-01T10:00:00.000Z' }], []);
 
       expect(wordsOfBlocks(blocks)).toBe('A\n\nB');
+    });
+  });
+
+  describe('a proposed cut is used only where its parts are whole consecutive runs, at most 20', () => {
+    const ids = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5'];
+    const part = (...blockIds: string[]) => ({ title: blockIds.join('+'), blockIds });
+
+    it('keeps three consecutive runs that hold every block once, in order', () => {
+      expect(partsOfProposal(ids, [part('b0', 'b1'), part('b2', 'b3'), part('b4', 'b5')])).toEqual([part('b0', 'b1'), part('b2', 'b3'), part('b4', 'b5')]);
+    });
+
+    it.each([
+      ['a part holding blocks 2 and 5 only', [part('b0', 'b1'), part('b2', 'b5'), part('b3', 'b4')]],
+      ['a block left out between two parts', [part('b0', 'b1'), part('b3', 'b4', 'b5')]],
+      ['a block in two parts', [part('b0', 'b1', 'b2'), part('b2', 'b3', 'b4', 'b5')]],
+      ['parts out of order', [part('b3', 'b4', 'b5'), part('b0', 'b1', 'b2')]],
+      ['a block id the note does not have', [part('b0', 'b1', 'b2'), part('b3', 'b4', 'b9')]],
+      ['a part with no block', [part('b0', 'b1', 'b2'), part(), part('b3', 'b4', 'b5')]],
+      ['parts that stop before the last block', [part('b0', 'b1'), part('b2', 'b3')]],
+      ['no part at all', []],
+    ])('discards %s, as it is never repaired', (_situation, cards) => {
+      expect(partsOfProposal(ids, cards)).toBeNull();
+    });
+
+    it('keeps 20 parts and discards 21', () => {
+      const many = Array.from({ length: 21 }, (_, n) => `b${n}`);
+
+      expect(partsOfProposal(many, [...many.slice(0, 19).map((id) => part(id)), part(...many.slice(19))])).toHaveLength(20);
+      expect(partsOfProposal(many, many.map((id) => part(id)))).toBeNull();
+    });
+
+    it('puts the blocks past the ones Claude was shown in the last part it proposed', () => {
+      const long = Array.from({ length: SPLIT_BLOCKS_READ + 5 }, (_, n) => `b${n}`);
+      const shown = long.slice(0, SPLIT_BLOCKS_READ);
+
+      const parts = partsOfProposal(long, [part(...shown.slice(0, 10)), part(...shown.slice(10))]);
+
+      expect(parts?.map((one) => one.blockIds.length)).toEqual([10, SPLIT_BLOCKS_READ - 10 + 5]);
+      expect(parts?.[1]?.blockIds.at(-1)).toBe(`b${SPLIT_BLOCKS_READ + 4}`);
+      // Parts that stop short of what was shown are still discarded, however many blocks follow.
+      expect(partsOfProposal(long, [part(...shown.slice(0, 10))])).toBeNull();
     });
   });
 });
