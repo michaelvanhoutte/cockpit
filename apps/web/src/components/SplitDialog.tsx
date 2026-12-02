@@ -141,7 +141,8 @@ export default function SplitDialog({
 
   if (!item || !read) return null;
   const label = itemLabel(read.item);
-  const titleOf = (part: Part) => part.title ?? firstWords(byId.get(part.ids[0]!)?.text ?? '');
+  const wordsOf = (part: Part) => firstWords(byId.get(part.ids[0]!)?.text ?? '');
+  const titleOf = (part: Part) => part.title ?? wordsOf(part);
   const change = (edit: (was: Part[]) => Part[]) => {
     touched.current = true;
     setParts((was) => (was ? edit(was.map((part) => ({ ...part, ids: [...part.ids] }))) : was));
@@ -240,7 +241,7 @@ export default function SplitDialog({
     const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
     const children = parts.slice(1).map((part) => ({
       itemId: uuidv7(),
-      title: cutTo(titleOf(part).trim() || firstWords(byId.get(part.ids[0]!)?.text ?? '').trim(), TITLE_LENGTH) || 'Untitled',
+      title: cutTo(titleOf(part).trim() || wordsOf(part), TITLE_LENGTH),
       blockIds: part.ids,
     }));
     const keptWords = parts[0]!.ids.map((id) => byId.get(id)!).filter((block) => block.kind === 'paragraph');
