@@ -90,7 +90,7 @@ const DUTCH = new Set(
   'de het een en van dat niet ik je op te voor met zijn aan er maar ook om als dan nog wel naar bij uit mijn wat hoe kan moet geen deze die wij hebben worden nodig graag over nu weer zou ze hij'.split(' '),
 );
 const ENGLISH = new Set(
-  'the a an and of to that not i you on for with are at it but also or if then still from my what how can must no this those we have be need please about now again would she he was'.split(' '),
+  'the a an and to that not you on for with are at it but also if then still from my what how can must no this those have be need please about now again would she he'.split(' '),
 );
 
 /**
@@ -135,7 +135,7 @@ export function judge(note) {
   if (note.status !== 'scored') return { scored: false, why: note.why };
   const { panels, inside, mergedInto } = note.sitsNow;
   if (panels.length === 0 && inside.length === 0 && !mergedInto) {
-    return { scored: false, why: 'the note sits nowhere now, so there is no answer to score against' };
+    return { scored: false, why: 'the note sits nowhere a suggestion could name now (no Panel that takes proposals, no Item), so there is no answer to score against' };
   }
   const hits = (one) =>
     one.kind === 'panel'
@@ -220,6 +220,7 @@ export function buildReport({ user, commit, when, run }) {
     '',
     `All: ${rates(scored)}`,
     'A few points between two runs of 100 is noise: the model does not answer the same note the same way twice, and 100 notes is a small sample.',
+    'The replay reads the Panels, their headings, Item texts and meanings as they are now, and where an Item sat as of the filing, so it is a little kinder than the day itself. Notes the clean-up filed on a Panel the note named are counted like any other.',
   ];
   if (run.stoppedBecause !== null) {
     lines.push('', `THE RUN STOPPED: ${run.stoppedBecause}`, `${run.left} note${run.left === 1 ? '' : 's'} left unscored; the numbers cover the rest.`);

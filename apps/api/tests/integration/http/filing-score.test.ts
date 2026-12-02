@@ -187,6 +187,20 @@ describe('Triage', () => {
 
         expect(ids.includes(other)).toBe(offered);
       });
+
+      it.each([
+        { situation: 'before the note was filed', filedOn: '09:30:00', panelName: 'Falcon' },
+        { situation: 'after the note was filed', filedOn: '11:00:00', panelName: null },
+      ])('names the Panel an Item was filed on only if that was $situation', async ({ filedOn, panelName }) => {
+        const other = await item('08:00:00', 'another item');
+        await fileOn(other, panel, filedOn);
+
+        const offered = (await offeredFor(note, at(FILED))).items.find((one) => one.id === other);
+
+        expect(offered?.panelName ?? null).toBe(panelName);
+        // Asked for now, where it sits is named whenever it was filed.
+        expect((await offeredFor(note, undefined)).items.find((one) => one.id === other)?.panelName).toBe('Falcon');
+      });
     });
   });
 
@@ -231,6 +245,74 @@ describe('Triage', () => {
       expect(sits[onAPanel]).toMatchObject({ panels: [{ id: panel }], inside: [], mergedInto: null });
       expect(sits[inside]).toMatchObject({ panels: [], inside: [{ id: parent }], mergedInto: null });
       expect(sits[merged]).toMatchObject({ panels: [], inside: [], mergedInto: { id: target } });
+    });
+  });
+
+  describe('the notes listed to score', () => {
+    it('lists each note once, at its earliest filing, newest first, up to the count, and leaves out a dismissed note and one with no captured text', async () => {
+      aLocalWorker();
+      const panel = await aPanel('Falcon');
+      const notes: string[] = [];
+      for (const clock of ['08:00:00', '08:10:00', '08:20:00', '08:30:00']) {
+        const id = await aNoteCapturedAt(clock, `note at ${clock}`);
+        await fileOn(id, panel, `09:${clock.slice(3, 5)}:00`);
+        notes.push(id);
+      }
+      const [oldest, filedTwice, dismissed, noText] = notes as [string, string, string, string];
+      await inTheStore((sql) => {
+        // Also in the older record, and earlier than the filing: one note, not two.
+        sql.exec(
+          `INSERT INTO decision_history (id, tenant_id, workspace_id, item_id, chosen_panel_id, decided_at) VALUES (?, ?, ?, ?, ?, ?)`,
+          nextId(),
+          ACCOUNT_NAME,
+          WORKSPACE_ID,
+          oldest,
+          panel,
+          at('07:00:00'),
+        );
+        sql.exec('UPDATE items SET deleted_at = ? WHERE id = ?', at('12:00:00'), dismissed);
+        sql.exec('UPDATE items SET captured_message = NULL WHERE id = ?', noText);
+      });
+
+      const listed = async (count: number) =>
+        ((await (await scoring(`notes?count=${count}`)).json()) as { notes: { itemId: string }[] }).notes.map((one) => one.itemId);
+
+      expect(await listed(10)).toEqual([filedTwice, oldest]);
+      expect(await listed(1)).toEqual([filedTwice]);
+    });
+  });
+
+  describe('a replay that cannot or need not ask the model', () => {
+    it('answers a note that is gone as not scored', async () => {
+      aLocalWorker();
+      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
+      theModelIs({ says: { suggestions: [] } });
+
+      const answered = (await (await scoring('replay', { noteIds: ['no-such-note'] })).json()) as { notes: { itemId: string; status: string }[] };
+
+      expect(answered.notes).toMatchObject([{ itemId: 'no-such-note', status: 'not-scored' }]);
+    });
+
+    it('makes no call where nothing could be offered, and does not count a Panel set to Never propose as where the note sits', async () => {
+      aLocalWorker();
+      const panel = await aPanel('Archive');
+      const filed = await aNoteCapturedAt('09:00:00', 'a note filed on an Archive Panel');
+      await fileOn(filed, panel, '09:10:00');
+      await inTheStore((sql) => {
+        sql.exec('UPDATE panels SET never_propose = 1');
+        // The seed's other open Items would still be offered, so finish them: nothing is left to suggest from or onto.
+        sql.exec('UPDATE items SET completed_at = ? WHERE id <> ? AND completed_at IS NULL', at('09:05:00'), filed);
+      });
+      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
+      theModelIs({ says: { suggestions: [] } });
+      const before = asked.length;
+
+      const answered = (await (await scoring('replay', { noteIds: [filed] })).json()) as {
+        notes: { status: string; suggestions: unknown[]; sitsNow: { panels: unknown[] } }[];
+      };
+
+      expect(asked.length).toBe(before);
+      expect(answered.notes[0]).toMatchObject({ status: 'scored', suggestions: [], sitsNow: { panels: [] } });
     });
   });
 

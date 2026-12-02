@@ -2903,6 +2903,7 @@ export function filingContextFor(
     for (const row of db.all<{ item_id: string; name: string }>(
       sql`SELECT f.item_id AS item_id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
           WHERE f.tenant_id = ${tenantId} AND f.item_id IN (${ids}) AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
+            ${asOf === undefined ? sql`` : sql`AND f.filed_at IS NOT NULL AND f.filed_at <= ${asOf}`}
           ORDER BY f.created_at DESC`,
     )) {
       if (!places.has(row.item_id)) places.set(row.item_id, row.name);
@@ -2981,8 +2982,9 @@ export interface NoteToReplay {
 /**
  * What the replay of one note needs besides the context it is offered
  * (`filingContextFor` with the filing's time): its words, the Workspace and
- * moment it was first filed, and the answer key, where it sits now (decision 3
- * of issue 2106). Null where the note, its filing or its Workspace is gone.
+ * moment it was first filed, and the answer key, where it sits now (the
+ * parent issue "Inbox filing suggestions: how often the suggestion is right is
+ * unknown and seems to be falling" scores against the place a note ended up). Null where the note, its filing or its Workspace is gone.
  */
 export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): NoteToReplay | null {
   const note = db
@@ -3005,7 +3007,8 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
 
   const panelsHolding = db.all<{ id: string; name: string }>(
     sql`SELECT p.id AS id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
-         WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL`,
+         WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
+           AND p.never_propose = 0`,
   );
   const holders = db.all<{ id: string; title: string }>(
     sql`SELECT p.id AS id, p.title AS title FROM item_children c JOIN items p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id

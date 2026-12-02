@@ -150,12 +150,13 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   /**
    * What a suggestion call reads beside a waiting note ("Inbox filing
    * suggestions: a waiting note only ever gets one Panel proposed", issue
-   * 2037). Read by the enrichment job and by nothing else.
+   * 2037). Read by the enrichment job and by the scoring replay, which passes `asOf`
+   * to read the Items open at the moment a note was filed.
    */
   filingContext(accountName: string, noteId: string, workspaceId: string, model: string, asOf?: string): Awaitable<Answer<FilingContext>>;
   /**
    * The last `count` first filings out of the Inbox, newest first, and one note
-   * with where it sits now: what the scoring command replays (issue 2107). Read
+   * with where it sits now: what the scoring command replays ("Inbox filing suggestions: there is no way to tell how often the suggestion is right", issue 2107). Read
    * by the operator's scoring route and by nothing else.
    */
   firstFilings(accountName: string, count: number): Awaitable<Answer<FirstFiling[]>>;

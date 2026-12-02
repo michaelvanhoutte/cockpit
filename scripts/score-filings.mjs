@@ -83,6 +83,8 @@ writeFileSync(join(folder, name), report, { flag: 'wx' });
 console.log(`Kept in ${join(REPORT_FOLDER, name)}`);
 if (run.stoppedBecause !== null) process.exit(1);
 
+const REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
+
 /** One call to a scoring route, or the reason it did not happen. */
 async function ask(method, path, body) {
   let answer;
@@ -92,9 +94,14 @@ async function ask(method, path, body) {
       headers: { authorization: `Bearer ${secret}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'manual',
+      // Ten model calls one after another can outlast fetch's own five minutes.
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     answer = { status: response.status, body: await response.text() };
-  } catch {
+  } catch (error) {
+    if (error?.name === 'TimeoutError') {
+      throw new Error('a request took longer than 20 minutes and was given up on; the Worker may still be working through it, so wait for it to finish before running again');
+    }
     answer = { status: 0, body: '' };
   }
   if (answer.status !== 200) throw new Error(readRefusal(answer));

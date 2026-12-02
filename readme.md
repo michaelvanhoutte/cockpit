@@ -136,7 +136,7 @@ pnpm duplicates:backfill --env production --user tenant-anna --stop-after 500
 
 **It never writes to a note itself** — only what a note means and which notes repeat each other — so a run that stops has done part of the work and destroyed none of it, and running it again finishes the rest at no cost for what was already read. What that costs you, the flags, and how it is paced across days is in [docs/deployment.md](docs/deployment.md), under "Migrations and rollback". Read it before pointing this at anything but `local`.
 
-How often the filing suggestion is right is not known until it is scored. This replays the suggestion this checkout holds on an account's last first filings out of the Inbox, each as of the day it was filed, and scores the answers against where each note sits now. Run it against the local Worker (`pnpm dev`) holding a restored production backup; the Worker refuses staging and production, and nothing is written to the account:
+How often the filing suggestion is right is not known until it is scored. This replays the suggestion this checkout holds on an account's last first filings out of the Inbox, each as of the day it was filed (Panels, headings and Item texts are read as they are now), and scores the answers against where each note sits now. Run it against the local Worker (`pnpm dev`) holding a restored production backup; the Worker refuses staging and production, and nothing is written to the account:
 
 ```bash
 pnpm filings:score --user tenant-anna

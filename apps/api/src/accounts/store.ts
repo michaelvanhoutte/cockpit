@@ -768,13 +768,13 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * The last `count` notes filed out of the Inbox for the first time, newest
-   * first - what the scoring command replays (issue 2107). Reads only.
+   * first - what the scoring command replays ("Inbox filing suggestions: there is no way to tell how often the suggestion is right", issue 2107). Reads only.
    */
   firstFilings(accountName: string, count: number): Answer<FirstFiling[]> {
     return this.#answer(accountName, (db) => firstFilingsOf(db, accountName, count));
   }
 
-  /** One note to replay, with where it sits now (issue 2107). Reads only. */
+  /** One note to replay, with where it sits now (see `firstFilings`). Reads only. */
   noteToReplay(accountName: string, itemId: string): Answer<NoteToReplay | null> {
     return this.#answer(accountName, (db) => noteToReplay(db, accountName, itemId));
   }
