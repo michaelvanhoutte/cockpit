@@ -21,15 +21,15 @@ describe('Panels', () => {
     it.each([
       { situation: 'an open Item onto another, neither from a source', carried: [BART], target: LISA, held: [], offers: ['inside', 'merge'] },
       { situation: 'an Item onto its own parent', carried: [BART], target: LISA, held: rows(['lisa', 'bart']), offers: ['merge'] },
-      { situation: 'an Item onto one it holds', carried: [LISA], target: BART, held: rows(['lisa', 'bart']), offers: ['merge'] },
-      { situation: 'an Item onto one it holds, at any depth', carried: [LISA], target: HOMER, held: rows(['lisa', 'bart'], ['bart', 'homer']), offers: ['merge'] },
+      { situation: 'an Item onto one it holds', carried: [LISA], target: BART, held: rows(['lisa', 'bart']), offers: [] },
+      { situation: 'an Item onto one it holds, at any depth', carried: [LISA], target: HOMER, held: rows(['lisa', 'bart'], ['bart', 'homer']), offers: [] },
       { situation: 'an Item onto an Item from a source', carried: [BART], target: mail('lisa'), held: [], offers: ['inside'] },
       { situation: 'an Item from a source onto an Item', carried: [mail('bart')], target: LISA, held: [], offers: ['inside'] },
       { situation: 'a selection holding one Item from a source', carried: [BART, mail('maggie')], target: LISA, held: [], offers: ['inside'] },
       { situation: 'an Item onto a note waiting in every Inbox', carried: [BART], target: item('lisa', { workspaceDecided: false } as Partial<Item>), held: [], offers: [] },
       { situation: 'a carried note waiting in every Inbox onto an Item', carried: [item('bart', { workspaceDecided: false } as Partial<Item>)], target: LISA, held: [], offers: ['inside', 'merge'] },
       { situation: 'a selection where one is already inside the target', carried: [BART, MAGGIE], target: LISA, held: rows(['lisa', 'bart']), offers: ['merge'] },
-      { situation: 'a selection where one holds the target', carried: [BART, LISA], target: HOMER, held: rows(['lisa', 'homer']), offers: ['merge'] },
+      { situation: 'a selection where one holds the target', carried: [BART, LISA], target: HOMER, held: rows(['lisa', 'homer']), offers: [] },
       { situation: 'an Item onto itself', carried: [BART], target: BART, held: [], offers: [] },
     ])('offers $offers for $situation', ({ carried, target, held, offers }) => {
       expect(dropEntries({ carried, target, rows: held })).toEqual(offers);

@@ -25,8 +25,8 @@ export const CANT_MERGE_SO_MANY = `Can't merge more than ${MERGED_AT_ONCE} Items
 
 /**
  * The entries a drop of `carried` on `target` offers, in the order the menu shows them. A note waiting in every Inbox
- * belongs to no Workspace to hold anything, so it takes neither. *Child of* is left out where any carried Item would
- * go inside itself or something it holds, or is already inside; *Merge into* where the target or any carried Item
+ * belongs to no Workspace to hold anything, so it takes neither. Neither is offered where the target is inside a carried Item, however
+ * deep. *Child of* is left out where any carried Item is already inside; *Merge into* where the target or any carried Item
  * finishes from a source, which the server refuses.
  */
 export function dropEntries(d: { carried: readonly Item[]; target: Item; rows: readonly ChildRow[] }): DropEntry[] {
@@ -34,8 +34,9 @@ export function dropEntries(d: { carried: readonly Item[]; target: Item; rows: r
   if (carried.length === 0 || !workspaceIsDecided(target)) return [];
   const ids = carried.map((item) => item.id);
   if (ids.includes(target.id)) return [];
-  const inside =
-    !refusesNesting(ids, target.id, rows) && !rows.some((row) => row.parentId === target.id && ids.includes(row.childId));
+  // Onto something inside a carried Item, a merge would move that Item's children, the target among them, into the target: neither is offered.
+  if (refusesNesting(ids, target.id, rows)) return [];
+  const inside = !rows.some((row) => row.parentId === target.id && ids.includes(row.childId));
   const merge = itemFromASource([...carried, target]) === undefined;
   return [...(inside ? ['inside' as const] : []), ...(merge ? ['merge' as const] : [])];
 }

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider, type QueryClient as Client } from '@tanstack/react-query';
 import type { Dashboard, Filing, Item, Panel, WorkspaceSnapshot } from '@cockpit/shared';
 import { InboxPanel } from '../../../src/components/InboxPanel';
+import { DropMenu } from '../../../src/components/DropMenu';
 import { OpensItemForms } from '../../../src/itemForm';
 import { CommandRefused } from '../../../src/api/client';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -206,6 +207,22 @@ describe('Triage', () => {
       expect(sent()[0]).toMatchObject({ name, payload: { itemId: second, ...(panel ? { panelId: panel, how: 'suggestion' } : {}) } });
       await waitFor(() => expect(screen.queryByText('Second')).toBeNull());
       await waitFor(() => expect(rowOfTitle('Third')).toHaveFocus());
+    });
+
+    it('files nothing on Enter while the drop menu is open over the Inbox, and picks the focused entry instead', async () => {
+      const user = await showInbox([anItem('First'), anItem('Second', FALCON.id), anItem('Third')]);
+      act(() => rowOfTitle('Second').focus());
+      const onAnswer = vi.fn();
+      render(<DropMenu at={{ x: 10, y: 10 }} name="First" answers={['inside', 'merge']} onAnswer={onAnswer} />);
+
+      // Pressed on the row, as when the focus is still there: the menu's key, not the Inbox's.
+      act(() => {
+        fireEvent.keyDown(rowOfTitle('Second'), { key: 'Enter' });
+      });
+      await user.keyboard('{Enter}');
+
+      expect(onAnswer).toHaveBeenCalledWith('inside');
+      expect(sent()).toEqual([]);
     });
 
     it('focuses the new last row when the last one was acted on', async () => {

@@ -58,15 +58,54 @@ export function Floating({ at, label, onClose, children }: { at: { x: number; y:
     const { width, height } = el.getBoundingClientRect();
     setPlace({ x: Math.max(8, Math.min(at.x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(at.y, window.innerHeight - height - 8)) });
   }, [at]);
+  // The first entry takes the focus, so the keys below act on the menu and not on the rows under it; a field in the menu that took it first (a line's label) keeps it.
   useEffect(() => {
+    const el = menu.current;
+    if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, []);
+  useEffect(() => {
+    // Captured on the window, ahead of the lists' and the board's own keys, and every key handled is claimed (preventDefault) so they stand down.
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      // Claimed, so the selection held beside the board is not dropped by the same key.
-      event.preventDefault();
-      onClose();
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      // A field in the menu (a link's or line's label) keeps its own keys, Escape and Enter included.
+      const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]');
+      if (typing) return;
+      const entries = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+      const at = entries.indexOf(document.activeElement as HTMLElement);
+      const goTo = (next: number) => entries[(next + entries.length) % entries.length]?.focus();
+      switch (event.key) {
+        case 'Escape':
+          // Claimed, so the selection held beside the board is not dropped by the same key.
+          event.preventDefault();
+          onClose();
+          return;
+        case 'ArrowDown':
+          event.preventDefault();
+          goTo(at + 1);
+          return;
+        case 'ArrowUp':
+          event.preventDefault();
+          goTo(at < 0 ? -1 : at - 1);
+          return;
+        case 'Home':
+          event.preventDefault();
+          goTo(0);
+          return;
+        case 'End':
+          event.preventDefault();
+          goTo(-1);
+          return;
+        case 'Enter':
+        case ' ':
+          // Picks the focused entry itself: a claimed key press would not click the button.
+          if (at < 0) return;
+          event.preventDefault();
+          entries[at]?.click();
+          return;
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
   return createPortal(
     <>
