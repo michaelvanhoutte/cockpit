@@ -2846,6 +2846,8 @@ export function filingContextFor(
     const rows = db.all<{ category: string }>(
       sql`SELECT i.category AS category FROM panel_items f JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
           WHERE f.tenant_id = ${tenantId} AND f.panel_id = ${panel.id} AND i.deleted_at IS NULL AND i.category IS NOT NULL
+            AND i.id <> ${note.id}
+            ${asOf === undefined ? sql`` : sql`AND (f.filed_at IS NULL OR f.filed_at <= ${asOf})`}
           GROUP BY i.category ORDER BY count(*) DESC, i.category LIMIT ${CATEGORIES_LISTED_PER_PANEL}`,
     );
     headings.set(panel.id, rows.map((row) => row.category));
@@ -2903,7 +2905,7 @@ export function filingContextFor(
     for (const row of db.all<{ item_id: string; name: string }>(
       sql`SELECT f.item_id AS item_id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
           WHERE f.tenant_id = ${tenantId} AND f.item_id IN (${ids}) AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
-            ${asOf === undefined ? sql`` : sql`AND f.filed_at IS NOT NULL AND f.filed_at <= ${asOf}`}
+            ${asOf === undefined ? sql`` : sql`AND (f.filed_at IS NULL OR f.filed_at <= ${asOf})`}
           ORDER BY f.created_at DESC`,
     )) {
       if (!places.has(row.item_id)) places.set(row.item_id, row.name);
@@ -3008,11 +3010,17 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
   const panelsHolding = db.all<{ id: string; name: string }>(
     sql`SELECT p.id AS id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
          WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
-           AND p.never_propose = 0`,
+`,
+  );
+  // Only a Panel the suggestion could have named: one of the filing's Workspace that takes Items and is not set to Never propose.
+  const nameable = new Set(
+    listPanelsInWorkspace(db, tenantId, workspace.id)
+      .filter((panel) => panelTakesItems(panel) && !panel.neverPropose)
+      .map((panel) => panel.id),
   );
   const holders = db.all<{ id: string; title: string }>(
     sql`SELECT p.id AS id, p.title AS title FROM item_children c JOIN items p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id
-         WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL`,
+         WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL AND p.deleted_at IS NULL`,
   );
   const mergedInto =
     note.mergedIntoId === null
@@ -3030,7 +3038,7 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
     title: note.title,
     description: note.description,
     decidedAt: filing.decided_at,
-    sitsNow: { panels: panelsHolding, inside: holders, mergedInto },
+    sitsNow: { panels: panelsHolding.filter((panel) => nameable.has(panel.id)), inside: holders, mergedInto },
   };
 }
 

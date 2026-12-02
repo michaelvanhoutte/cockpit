@@ -201,6 +201,30 @@ describe('Triage', () => {
         // Asked for now, where it sits is named whenever it was filed.
         expect((await offeredFor(note, undefined)).items.find((one) => one.id === other)?.panelName).toBe('Falcon');
       });
+
+      it('names the Panel of an Item filed before filing times were recorded', async () => {
+        const other = await item('08:00:00', 'another item');
+        await fileOn(other, panel, '11:00:00');
+        await inTheStore((sql) => sql.exec('UPDATE panel_items SET filed_at = NULL WHERE item_id = ?', other));
+
+        expect((await offeredFor(note, at(FILED))).items.find((one) => one.id === other)?.panelName).toBe('Falcon');
+      });
+
+      it('leaves the note’s own category and those of notes filed after it out of the Panel’s headings', async () => {
+        const later = await item('10:30:00', 'filed after');
+        await fileOn(later, panel, '11:00:00');
+        await inTheStore((sql) => {
+          sql.exec('UPDATE items SET category = ? WHERE id = ?', 'Boiler', note);
+          sql.exec('UPDATE items SET category = ? WHERE id = ?', 'Roof', later);
+          sql.exec('UPDATE panels SET show_categories = 1 WHERE id = ?', panel);
+        });
+
+        const offered = (await offeredFor(note, at(FILED))).panels.find((one) => one.id === panel);
+
+        expect(offered?.categories ?? []).toEqual([]);
+        // Asked for now, the later note's heading is there.
+        expect((await offeredFor(note, undefined)).panels.find((one) => one.id === panel)?.categories).toEqual(['Roof']);
+      });
     });
   });
 

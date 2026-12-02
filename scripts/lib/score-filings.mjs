@@ -55,8 +55,8 @@ export function batchesOf(ids, size = NOTES_PER_REQUEST) {
  * `ask(method, path, body)` makes one request and answers the parsed body or
  * throws the reason it did not. **A request that fails after the first stops
  * the run** and says how many notes were left, so the report covers what was
- * done rather than being lost; one that fails before it has done nothing and
- * throws.
+ * done rather than being lost; one that fails before any note is done has
+ * nothing to report and throws.
  */
 export async function scoreRun({ ask, user, count, say = () => {} }) {
   const listed = await ask('GET', `${scoringPath(user)}/notes?count=${count}`);
@@ -74,6 +74,8 @@ export async function scoreRun({ ask, user, count, say = () => {} }) {
       answer = await ask('POST', `${scoringPath(user)}/replay`, { noteIds: batch });
       if (!answer || !Array.isArray(answer.notes)) throw new Error('an answer that is not a batch of notes');
     } catch (error) {
+      // Nothing was done yet: a refusal of the first batch is the command's to report, not a report with nothing in it.
+      if (run.results.length === 0) throw error;
       run.stoppedBecause = error.message;
       run.left = ids.length - run.results.length;
       return run;
@@ -180,6 +182,13 @@ function splitBy(judged, keyOf, order) {
   return keys.map((key) => `  ${key}: ${rates(groups.get(key))}`);
 }
 
+/** A Workspace's name, with the start of its id where another Workspace of the same name was scored. */
+function workspaceKey(judged) {
+  const idsByName = new Map();
+  for (const { note } of judged) idsByName.set(note.workspace, new Set([...(idsByName.get(note.workspace) ?? []), note.workspaceId]));
+  return ({ note }) => (idsByName.get(note.workspace).size > 1 ? `${note.workspace} (${note.workspaceId.slice(0, 6)})` : note.workspace);
+}
+
 function shown(text, most = 140) {
   const one = text.replace(/\s+/g, ' ').trim();
   return one.length <= most ? one : `${one.slice(0, most)}…`;
@@ -220,14 +229,14 @@ export function buildReport({ user, commit, when, run }) {
     '',
     `All: ${rates(scored)}`,
     'A few points between two runs of 100 is noise: the model does not answer the same note the same way twice, and 100 notes is a small sample.',
-    'The replay reads the Panels, their headings, Item texts and meanings as they are now, and where an Item sat as of the filing, so it is a little kinder than the day itself. Notes the clean-up filed on a Panel the note named are counted like any other.',
+    'The replay reads the Panels, their headings, Item texts and meanings as they are now, and where an Item sat as of the filing, so it is a little kinder than the day itself. Notes the clean-up filed on a Panel the note named are counted like any other, and suggestions the app would drop before showing (a merge with a note from a source) are scored as the model gave them.',
   ];
   if (run.stoppedBecause !== null) {
     lines.push('', `THE RUN STOPPED: ${run.stoppedBecause}`, `${run.left} note${run.left === 1 ? '' : 's'} left unscored; the numbers cover the rest.`);
   }
   if (scored.length > 0) {
     lines.push('', 'By sureness of the top suggestion', ...splitBy(scored, (one) => one.judgement.sureness, ['sure', 'likely', 'maybe']));
-    lines.push('', 'By Workspace', ...splitBy(scored, (one) => one.note.workspace), `  all: ${rates(scored)}`);
+    lines.push('', 'By Workspace', ...splitBy(scored, workspaceKey(scored)), `  all: ${rates(scored)}`);
     lines.push('', 'By note language (guessed from common words)', ...splitBy(scored, (one) => guessLanguage(one.note.note), ['Dutch', 'English', 'unsure']));
   }
 

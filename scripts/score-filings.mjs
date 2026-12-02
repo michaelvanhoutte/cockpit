@@ -23,6 +23,8 @@
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,6 +34,9 @@ import { isLinkedWorktree, portsFor } from './lib/ports.mjs';
 import { buildReport, nextReportName, readArguments, readRefusal, REPORT_FOLDER, scoreRun } from './lib/score-filings.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Ten model calls one after another can take many minutes, and the answer starts only when all are done. */
+const REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
 
 let args;
 try {
@@ -83,21 +88,34 @@ writeFileSync(join(folder, name), report, { flag: 'wx' });
 console.log(`Kept in ${join(REPORT_FOLDER, name)}`);
 if (run.stoppedBecause !== null) process.exit(1);
 
-const REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
+/**
+ * One request, with no limit on how long the answer takes beyond ours: `fetch`
+ * gives up after five minutes without response headers, and a replay's headers
+ * come only once every note in it is done.
+ */
+function send(url, { method, headers, body }) {
+  return new Promise((resolveAnswer, rejectAnswer) => {
+    const request = (url.startsWith('https:') ? https : http).request(url, { method, headers }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => resolveAnswer({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+      response.on('error', rejectAnswer);
+    });
+    request.setTimeout(REQUEST_TIMEOUT_MS, () => request.destroy(Object.assign(new Error('timed out'), { name: 'TimeoutError' })));
+    request.on('error', rejectAnswer);
+    request.end(body);
+  });
+}
 
 /** One call to a scoring route, or the reason it did not happen. */
 async function ask(method, path, body) {
   let answer;
   try {
-    const response = await fetch(`${base}${path}`, {
+    answer = await send(`${base}${path}`, {
       method,
       headers: { authorization: `Bearer ${secret}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      redirect: 'manual',
-      // Ten model calls one after another can outlast fetch's own five minutes.
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
-    answer = { status: response.status, body: await response.text() };
   } catch (error) {
     if (error?.name === 'TimeoutError') {
       throw new Error('a request took longer than 20 minutes and was given up on; the Worker may still be working through it, so wait for it to finish before running again');
@@ -105,9 +123,12 @@ async function ask(method, path, body) {
     answer = { status: 0, body: '' };
   }
   if (answer.status !== 200) throw new Error(readRefusal(answer));
-  return JSON.parse(answer.body);
+  try {
+    return JSON.parse(answer.body);
+  } catch {
+    throw new Error(`${base}${path} answered 200 with something that is not JSON - is another server on that port?`);
+  }
 }
-
 /** The commit the checkout is on, marked where it holds changes the commit does not. */
 function commitScored() {
   const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: root, encoding: 'utf8' }).trim();

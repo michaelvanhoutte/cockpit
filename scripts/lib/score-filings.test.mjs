@@ -6,6 +6,7 @@
 //
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
@@ -13,6 +14,7 @@ import {
   guessLanguage,
   judge,
   MOST_NOTES,
+  NOTES_PER_REQUEST,
   nextReportName,
   readArguments,
   scoreRun,
@@ -232,6 +234,25 @@ describe('a run is bounded by what it is asked for', () => {
     assert.match(report, /THE RUN STOPPED: nothing answered/);
     assert.match(report, /15 notes left unscored/);
     assert.match(report, /All: top-1 10\/10/);
+  });
+
+  it('throws, and keeps no report, where the first request is refused', async () => {
+    const worker = aWorkerHolding(25, { stopsAfter: 0 });
+    await assert.rejects(() => scoreRun({ ask: worker.ask, user: 'tenant-anna', count: 25 }), /nothing answered/);
+  });
+
+  it('keeps the route’s limits in step with the command’s', () => {
+    const route = readFileSync(new URL('../../apps/api/src/jobs/score-filings.ts', import.meta.url), 'utf8');
+    assert.equal(Number(/NOTES_PER_REQUEST = (\d+)/.exec(route)?.[1]), NOTES_PER_REQUEST);
+    assert.equal(Number(/MOST_NOTES_PER_RUN = (\d+)/.exec(route)?.[1]), MOST_NOTES);
+  });
+
+  it('keeps two Workspaces of one name apart in the report', () => {
+    const one = { ...replayed({ id: 'a', workspace: 'Home', suggestions: [suggestion('panel', 'p1')], panels: ['p1'] }), workspaceId: 'aaaaaa-1' };
+    const other = { ...replayed({ id: 'b', workspace: 'Home', suggestions: [suggestion('panel', 'p9')], panels: ['p1'] }), workspaceId: 'bbbbbb-2' };
+    const report = buildReport({ user: 'u', commit: 'c', when: 'w', run: { asked: 2, found: 2, results: [one, other], left: 0, stoppedBecause: null } });
+    assert.match(report, /Home \(aaaaaa\): top-1 1\/1/);
+    assert.match(report, /Home \(bbbbbb\): top-1 0\/1/);
   });
 
   it('lists a note whose call failed as not scored, never as a miss', () => {
