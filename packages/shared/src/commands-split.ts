@@ -12,11 +12,17 @@ import { SPLIT_ITEMS_AT_ONCE } from './domain/split.js';
 
 /**
  * split_item — **Split**: the Item named holds the new Items made from it, each
- * one the blocks of a card the dialog drew (`splitBlocksOf`). A new Item is
- * inside the original (`item_children`) and filed on no Panel. Its paragraphs
- * leave the original's description, its Additions and files move to it, and the
- * original keeps everything no card took. A card with no block makes an Item
- * holding its title.
+ * one the blocks of a part the dialog drew (`splitBlocksOf`), **in the order
+ * the dialog showed them**. A new Item is inside the original (`item_children`)
+ * and filed on no Panel. Its paragraphs leave the original's description, its
+ * Additions and files move to it, and the original keeps everything no part
+ * took. A part with no block makes an Item holding its title. The titles are
+ * final as sent: no clean-up is queued over them.
+ *
+ * `originalBlockIds` is the original's own part, in the order shown: the
+ * original keeps those paragraphs in that order, and every paragraph must be in
+ * a part or in it. Absent from an older tab, the original keeps what no part took,
+ * in the note's order.
  *
  * `was` is the description the dialog was drawn from: a Split of words that
  * changed since is refused, as the blocks it names would be other words.
@@ -32,21 +38,28 @@ export const splitItemSchema = commandEnvelopeSchema
           itemId: z.uuid(),
           title: itemTitleSchema.min(1),
           blockIds: z.array(z.string().min(1).max(60)).max(1_000),
-          /** The person typed or edited this card's title, so the new Item's texts are theirs from the start and the clean-up never replaces them. Absent from an older tab: proposed. */
+          /** Sent by a tab from before the title was final as shown, and ignored: no clean-up is queued over a Split's titles. */
           titleTyped: z.boolean().optional(),
         }),
       )
       .min(1)
       .max(SPLIT_ITEMS_AT_ONCE),
+    originalBlockIds: z.array(z.string().min(1).max(60)).max(1_000).optional(),
   })
   .refine((cmd) => new Set(cmd.children.map((child) => child.itemId)).size === cmd.children.length && !cmd.children.some((child) => child.itemId === cmd.itemId), {
     message: 'each new item once, and not the original',
     path: ['children'],
   })
-  .refine((cmd) => new Set(cmd.children.flatMap((child) => child.blockIds)).size === cmd.children.flatMap((child) => child.blockIds).length, {
-    message: 'each block in one card only',
-    path: ['children'],
-  });
+  .refine(
+    (cmd) => {
+      const named = [...cmd.children.flatMap((child) => child.blockIds), ...(cmd.originalBlockIds ?? [])];
+      return new Set(named).size === named.length;
+    },
+    {
+      message: 'each block in one part only',
+      path: ['children'],
+    },
+  );
 export type SplitItemCommand = z.infer<typeof splitItemSchema>;
 
 /**

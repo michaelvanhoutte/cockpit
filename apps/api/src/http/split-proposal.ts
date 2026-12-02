@@ -5,13 +5,14 @@ import { aiFor } from '../ai/index.js';
 import { admitCall } from '../jobs/guest-model-calls.js';
 
 /**
- * The cards Claude proposes for Split ("Brainstorming: a note holding several
+ * The parts Claude proposes for Split ("Brainstorming: a note holding several
  * ideas can't be taken apart", issue 1828), asked for while the dialog is open
- * on blocks it has already drawn. **The Item is read here, from the store, never
+ * on blocks it has already drawn, as whole consecutive runs of them ("Split:
+ * the window shows every paragraph twice…", issue 2118). **The Item is read here, from the store, never
  * taken from the request**: what is sent to Claude is what the account holds,
  * and the blocks are the ones the dialog drew (`splitBlocksOf`).
  *
- * `cards` is null, one card holding every block in the dialog, where the guest
+ * `cards` is null, the note left uncut in the dialog, where the guest
  * asks (the guest's day of calls is spent), where there is no key, where the
  * Item has no block to propose from, or where the call fails, runs past its
  * cut-off or answers nothing usable. None of these is an error: Split still

@@ -13,7 +13,7 @@ import { buildRememberASentence, type EditToRemember } from './prompts/remember-
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
 import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
 import { readMergedText, type MergeWritten } from './merge-text.js';
-import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v2.js';
+import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v3.js';
 import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
 import { readSentenceOffer, type SentenceOfferRead } from './sentence-offers.js';
@@ -38,7 +38,7 @@ export type { ReplyBrief } from './prompts/draft-a-reply.v1.js';
 export type { ReplyWritten } from './reply-body.js';
 export type { MergeBrief } from './prompts/merge-items.v1.js';
 export type { MergeWritten } from './merge-text.js';
-export type { SplitBrief } from './prompts/propose-a-split.v2.js';
+export type { SplitBrief } from './prompts/propose-a-split.v3.js';
 export type { SplitProposed } from './split-cards.js';
 export type { ClaudeProposalsRead } from './claude-proposals.js';
 
@@ -54,7 +54,7 @@ const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
-const PROPOSE_A_SPLIT = 'propose-a-split.v2';
+const PROPOSE_A_SPLIT = 'propose-a-split.v3';
 
 /** Whom and what a call is for, as its record names it ("Record every Claude call Cockpit makes", issue 917). */
 export interface CallFor {
@@ -203,11 +203,12 @@ export interface AiService {
   mergeItems(brief: MergeBrief, callFor: CallFor): Promise<MergeWritten>;
 
   /**
-   * The Items an Item could be split into, each with the blocks that go in it
+   * The parts an Item could be cut into, whole consecutive runs of its blocks
    * ("Brainstorming: a note holding several ideas can't be taken apart", issue
-   * 1828). **The second call a person waits on**, cut off at 20 seconds and never
-   * repeated as `writeAReply` is, with 2,000 tokens out. A
-   * call that fails or passes the cut-off throws, and the dialog draws one card.
+   * 1828; "Split: the window shows every paragraph twice…", issue 2118). **The
+   * second call a person waits on**, cut off at 20 seconds and never repeated as
+   * `writeAReply` is, with 2,000 tokens out. A call that fails or passes the
+   * cut-off throws, and the dialog leaves the note uncut.
    */
   proposeASplit(brief: SplitBrief, callFor: CallFor): Promise<SplitProposed>;
 }

@@ -12,12 +12,12 @@ import { aModelThatReads, nextId, postChange, splitting } from './note-cleanup.s
  * back in another, so each holds only against a real store. The dialog that
  * sends them is the browser's (SplitDialog.test.tsx, the F3 walk); whether the
  * real model proposes a split that holds is the contract tier's
- * (tests/contract/propose-a-split.v2.test.ts).
+ * (tests/contract/propose-a-split.v3.test.ts).
  */
 
 aModelThatReads();
 
-/** What the queue was handed, held at its binding so nothing runs behind a case: a new Item's clean-up, which is all a Split asks for. */
+/** What the queue was handed, held at its binding so nothing runs behind a case: what a Split asks for is each new Item read for its meaning and proposed for. */
 let held: { kind: string; itemId?: string; triggeredBy?: string }[] = [];
 let realQueue: typeof env.ENRICHMENT;
 
@@ -107,8 +107,12 @@ async function blocksOf(itemId: string) {
   );
 }
 
-const split = (itemId: string, was: string, children: { itemId: string; title: string; blockIds: string[]; titleTyped?: boolean }[]) =>
-  postChange('split_item', { ...envelope(), itemId, was, children });
+const split = (
+  itemId: string,
+  was: string,
+  children: { itemId: string; title: string; blockIds: string[]; titleTyped?: boolean }[],
+  originalBlockIds?: string[],
+) => postChange('split_item', { ...envelope(), itemId, was, children, ...(originalBlockIds ? { originalBlockIds } : {}) });
 
 async function aPanel(name: string): Promise<string> {
   const panelId = nextId();
@@ -152,6 +156,95 @@ describe('Triage', () => {
 
       expect((await itemOf(original))?.description).toBe('Book the ferry to Texel for the 7:45 boat.\n\nAsk Sam whether the quote is final.');
       expect(((await snapshot()).children ?? []).map((row) => row.childId)).toEqual([rent]);
+    });
+
+    it('gives each part its blocks in the order sent, a paragraph moved into the middle of a part included, and the original its own order', async () => {
+      const original = await aNote('One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.');
+      const [first, second] = [nextId(), nextId()];
+
+      // The first part holds Four. and Two. in that order, and the original received Five. above One.
+      const answer = await split(
+        original,
+        'One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.',
+        [
+          { itemId: first, title: 'Mixed', blockIds: ['b3', 'b1'] },
+          { itemId: second, title: 'Three', blockIds: ['b2'] },
+        ],
+        ['b4', 'b0'],
+      );
+
+      expect(answer.status).toBe(200);
+      expect((await itemOf(first))?.description).toBe('Four.\n\nTwo.');
+      expect((await itemOf(second))?.description).toBe('Three.');
+      expect((await itemOf(original))?.description).toBe('Five.\n\nOne.');
+    });
+
+    it('writes the original’s words in the order shown where it received a paragraph above its own, though no part took a paragraph', async () => {
+      const original = await aNote('One.\n\nTwo.\n\nThree.');
+      const file = await aFile(original, 'quote.png');
+
+      expect((await split(original, 'One.\n\nTwo.\n\nThree.', [{ itemId: nextId(), title: 'Quote', blockIds: [`f-${file}`] }], ['b1', 'b0', 'b2'])).status).toBe(200);
+
+      expect((await itemOf(original))?.description).toBe('Two.\n\nOne.\n\nThree.');
+    });
+
+    it('leaves the original with nothing where every paragraph is in a part', async () => {
+      const original = await aNote('One.\n\nTwo.');
+
+      expect((await split(original, 'One.\n\nTwo.', [{ itemId: nextId(), title: 'All', blockIds: ['b0', 'b1'] }], [])).status).toBe(200);
+
+      expect((await itemOf(original))?.description ?? null).toBeNull();
+    });
+
+    it('keeps what no part took, in the note’s order, where an older tab names no order for the original', async () => {
+      const original = await aNote('One.\n\nTwo.\n\nThree.');
+
+      expect((await split(original, 'One.\n\nTwo.\n\nThree.', [{ itemId: nextId(), title: 'Two', blockIds: ['b1'] }])).status).toBe(200);
+
+      expect((await itemOf(original))?.description).toBe('One.\n\nThree.');
+    });
+
+    it('carries an Addition and a file named in a part to that Item, and keeps the one named for the original', async () => {
+      const original = await aNote();
+      const [addition, other] = [await anAddition(original, 'Stays.'), await anAddition(original, 'Goes.')];
+      const file = await aFile(original, 'quote.png');
+      const child = nextId();
+
+      expect(
+        (
+          await split(
+            original,
+            THREE_PARAGRAPHS,
+            [{ itemId: child, title: 'Ferry', blockIds: ['b1', `a-${other}`, `f-${file}`] }],
+            ['b0', 'b2', `a-${addition}`],
+          )
+        ).status,
+      ).toBe(200);
+
+      const read = await snapshot();
+      expect((read.additions ?? []).filter((one) => one.itemId === child).map((one) => one.message)).toEqual(['Goes.']);
+      expect((read.additions ?? []).filter((one) => one.itemId === original).map((one) => one.message)).toEqual(['Stays.']);
+      expect(read.attachments.filter((one) => one.itemId === child).map((one) => one.filename)).toEqual(['quote.png']);
+    });
+
+    it.each([
+      ['a block named in two parts', [['b0'], ['b0']], ['b1', 'b2']],
+      ['a block named in a part and in the original’s order', [['b0']], ['b0', 'b1', 'b2']],
+      ['a block the note does not have, named for the original', [['b0']], ['b1', 'b2', 'b9']],
+      ['a paragraph named nowhere, which would be lost', [['b0']], ['b1']],
+    ])('refuses %s, and nothing moves', async (_situation, parts, kept) => {
+      const original = await aNote();
+
+      const answer = await split(
+        original,
+        THREE_PARAGRAPHS,
+        parts.map((blockIds) => ({ itemId: nextId(), title: 'Part', blockIds })),
+        kept,
+      );
+
+      expect(answer.status).toBe(400);
+      expect((await snapshot()).children ?? []).toEqual([]);
+      expect((await itemOf(original))?.description).toBe(THREE_PARAGRAPHS);
     });
 
     it('applies the same split sent twice once', async () => {
@@ -242,7 +335,7 @@ describe('Triage', () => {
       expect((await itemOf(original))?.description).toBe('- Pay the rent\n\n- Ask Sam');
     });
 
-    it('queues each new Item to be cleaned up for a title and proposed for, and the original to be proposed for again, once', async () => {
+    it('queues each new Item to be read for its meaning and proposed for, and the original to be proposed for again, once, and no clean-up over any title', async () => {
       const original = await aNote();
       const [rent, ferry] = [nextId(), nextId()];
       const children = [
@@ -257,20 +350,19 @@ describe('Triage', () => {
       // Queued after the answers, so waited for rather than assumed. The original's own capture may still be arriving: only what the Split asked for is looked at.
       await vi.waitFor(
         () => {
-          const cleanUps = held.filter((job) => job.kind === 'clean-up-a-note' && job.triggeredBy === 'split-in-app');
-          expect(cleanUps.map((job) => job.itemId).sort()).toEqual([rent, ferry].sort());
           // What to do with each is proposed again where its words changed, and for each new one as for a capture.
           const proposals = held.filter((job) => job.kind === 'propose-for-claude' && [original, rent, ferry].includes(job.itemId ?? ''));
           expect(proposals.map((job) => job.itemId).sort()).toEqual([original, rent, ferry].sort());
         },
         { timeout: 10_000, interval: 25 },
       );
+      await settled();
+      expect(held.filter((job) => job.kind === 'clean-up-a-note' && job.triggeredBy === 'split-in-app')).toEqual([]);
     });
 
-    it('settles the texts of a card whose title was typed and asks no clean-up for it, and leaves the others proposed', async () => {
+    it('settles the texts of every new Item whether or not a tab says its title was typed, so its title is final as shown', async () => {
       const original = await aNote();
       const [typed, proposed] = [nextId(), nextId()];
-      held = [];
 
       expect(
         (
@@ -280,16 +372,14 @@ describe('Triage', () => {
           ])
         ).status,
       ).toBe(200);
-      await settled();
 
       const rows = await inTheStore((sql) =>
-        sql.exec<{ id: string; texts_settled_at: string | null }>('SELECT id, texts_settled_at FROM items WHERE id IN (?, ?)', typed, proposed).toArray(),
+        sql.exec<{ id: string; title: string; texts_settled_at: string | null }>('SELECT id, title, texts_settled_at FROM items WHERE id IN (?, ?)', typed, proposed).toArray(),
       );
-      expect(rows.find((row) => row.id === typed)?.texts_settled_at).not.toBeNull();
-      expect(rows.find((row) => row.id === proposed)?.texts_settled_at).toBeNull();
-      const cleanUps = () => held.filter((job) => job.kind === 'clean-up-a-note' && job.triggeredBy === 'split-in-app').map((job) => job.itemId);
-      await vi.waitFor(() => expect(cleanUps()).toContain(proposed), { timeout: 10_000, interval: 25 });
-      expect(cleanUps()).toEqual([proposed]);
+      expect(rows.map((row) => [row.title, row.texts_settled_at !== null]).sort()).toEqual([
+        ['Ferry', true],
+        ['Pay the rent', true],
+      ]);
     });
 
     it('turns nothing on for the original, and Undo accepts the story setting a tab of the release before still sends, dropping it unread', async () => {
@@ -497,18 +587,17 @@ describe('Triage', () => {
     });
   });
 
-  describe('the proposal names at most 6 Items from at most 40 blocks; with Claude down, one card holds everything', () => {
+  describe('the proposal cuts at most 40 blocks into whole consecutive runs; with Claude down, the note is left uncut', () => {
     const propose = (itemId: string) => asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/items/${itemId}/split-proposal`, { method: 'POST' });
 
-    it('reads only the first 40 blocks and keeps at most 6 cards, each holding only blocks it was shown', async () => {
+    it('reads only the first 40 blocks and answers parts that run over them in order', async () => {
       const original = await aNote(Array.from({ length: 45 }, (_, at) => `Paragraph number ${at + 1}`).join('\n\n'));
       await aFile(original, 'secret-contents.png');
       splitting.answer = {
         language: 'English',
         items: [
-          { title: 'First', blocks: [1, 2, 99] },
-          ...[3, 4, 5, 6, 7, 8].map((n) => ({ title: `Item ${n}`, blocks: [n] })),
-          { title: 'Too late', blocks: [41, 44] },
+          { title: 'First', blocks: [1, 2] },
+          { title: 'Second', blocks: Array.from({ length: 38 }, (_, n) => n + 3) },
         ],
       };
 
@@ -516,8 +605,11 @@ describe('Triage', () => {
 
       expect(answer.status).toBe(200);
       const { cards } = (await answer.json()) as { cards: { title: string; blockIds: string[] }[] };
-      expect(cards).toHaveLength(6);
-      expect(cards[0]).toEqual({ title: 'First', blockIds: ['b0', 'b1'] });
+      expect(cards.map((card) => [card.title, card.blockIds.length])).toEqual([
+        ['First', 2],
+        ['Second', 38],
+      ]);
+      expect(cards[0]!.blockIds).toEqual(['b0', 'b1']);
       expect(splitting.asked).toHaveLength(1);
       const sent = splitting.asked[0]!.item;
       expect(sent).toContain('(the first 40 of 46)');
@@ -529,8 +621,10 @@ describe('Triage', () => {
 
     it.each([
       ['the model cannot be reached', () => { splitting.fails = true; }],
-      ['the model answers nothing usable', () => { splitting.answer = { language: 'English', items: [{ title: '', blocks: [1] }] }; }],
-    ])('answers no cards, and so one card in the dialog, where %s', async (_what, arrange) => {
+      ['the model answers nothing usable', () => { splitting.answer = { language: 'English', items: [] }; }],
+      ['the model answers parts that skip a block', () => { splitting.answer = { language: 'English', items: [{ title: 'One', blocks: [1] }, { title: 'Two', blocks: [3] }] }; }],
+      ['the model answers a block in two parts', () => { splitting.answer = { language: 'English', items: [{ title: 'One', blocks: [1, 2] }, { title: 'Two', blocks: [2, 3] }] }; }],
+    ])('answers no cards, and so the note uncut in the dialog, where %s', async (_what, arrange) => {
       const original = await aNote();
       arrange();
 
