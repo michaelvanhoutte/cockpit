@@ -99,10 +99,16 @@ function send(url, { method, headers, body }) {
       const chunks = [];
       response.on('data', (chunk) => chunks.push(chunk));
       response.on('end', () => resolveAnswer({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
-      response.on('error', rejectAnswer);
+      response.on('error', (error) => rejectAnswer(gaveUp ? timedOut : error));
     });
-    request.setTimeout(REQUEST_TIMEOUT_MS, () => request.destroy(Object.assign(new Error('timed out'), { name: 'TimeoutError' })));
-    request.on('error', rejectAnswer);
+    // The timeout may land before or after the headers, so it is rejected by name from either path.
+    const timedOut = Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+    let gaveUp = false;
+    request.setTimeout(REQUEST_TIMEOUT_MS, () => {
+      gaveUp = true;
+      request.destroy(timedOut);
+    });
+    request.on('error', (error) => rejectAnswer(gaveUp ? timedOut : error));
     request.end(body);
   });
 }
@@ -129,6 +135,7 @@ async function ask(method, path, body) {
     throw new Error(`${base}${path} answered 200 with something that is not JSON - is another server on that port?`);
   }
 }
+
 /** The commit the checkout is on, marked where it holds changes the commit does not. */
 function commitScored() {
   const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: root, encoding: 'utf8' }).trim();

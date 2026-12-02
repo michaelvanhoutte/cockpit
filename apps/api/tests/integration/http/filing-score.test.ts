@@ -202,12 +202,15 @@ describe('Triage', () => {
         expect((await offeredFor(note, undefined)).items.find((one) => one.id === other)?.panelName).toBe('Falcon');
       });
 
-      it('names the Panel of an Item filed before filing times were recorded', async () => {
+      it.each([
+        { situation: 'before the note was filed', createdAt: '08:30:00', panelName: 'Falcon' },
+        { situation: 'after the note was filed', createdAt: '11:00:00', panelName: null },
+      ])('reads an Item with no filing time recorded from when its row was made: $situation', async ({ createdAt, panelName }) => {
         const other = await item('08:00:00', 'another item');
         await fileOn(other, panel, '11:00:00');
-        await inTheStore((sql) => sql.exec('UPDATE panel_items SET filed_at = NULL WHERE item_id = ?', other));
+        await inTheStore((sql) => sql.exec('UPDATE panel_items SET filed_at = NULL, created_at = ? WHERE item_id = ?', at(createdAt), other));
 
-        expect((await offeredFor(note, at(FILED))).items.find((one) => one.id === other)?.panelName).toBe('Falcon');
+        expect((await offeredFor(note, at(FILED))).items.find((one) => one.id === other)?.panelName ?? null).toBe(panelName);
       });
 
       it('leaves the note’s own category and those of notes filed after it out of the Panel’s headings', async () => {
@@ -303,6 +306,26 @@ describe('Triage', () => {
 
       expect(await listed(10)).toEqual([filedTwice, oldest]);
       expect(await listed(1)).toEqual([filedTwice]);
+    });
+  });
+
+  describe('where a note sits now leaves out what the suggestion could not have named', () => {
+    it('leaves out an Item the note is inside once that Item is dismissed', async () => {
+      aLocalWorker();
+      const parent = await aNoteCapturedAt('08:00:00', 'the Item that holds one');
+      const inside = await aNoteCapturedAt('09:20:00', 'a note put inside an Item');
+      const panel = await aPanel('Falcon');
+      await fileOn(inside, panel, '09:10:00');
+      expect(
+        (await postChange('put_inside', { commandId: nextId(), issuedAt: at('09:30:00'), workspaceId: WORKSPACE_ID, parentId: parent, childIds: [inside], order: [inside], leaves: [] })).status,
+      ).toBe(200);
+      await inTheStore((sql) => sql.exec('UPDATE items SET deleted_at = ? WHERE id = ?', at('12:00:00'), parent));
+      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
+      theModelIs({ says: { suggestions: [] } });
+
+      const answered = (await (await scoring('replay', { noteIds: [inside] })).json()) as { notes: { sitsNow: { inside: unknown[] } }[] };
+
+      expect(answered.notes[0]?.sitsNow.inside).toEqual([]);
     });
   });
 

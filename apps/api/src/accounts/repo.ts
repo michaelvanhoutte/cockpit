@@ -2847,7 +2847,7 @@ export function filingContextFor(
       sql`SELECT i.category AS category FROM panel_items f JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
           WHERE f.tenant_id = ${tenantId} AND f.panel_id = ${panel.id} AND i.deleted_at IS NULL AND i.category IS NOT NULL
             AND i.id <> ${note.id}
-            ${asOf === undefined ? sql`` : sql`AND (f.filed_at IS NULL OR f.filed_at <= ${asOf})`}
+            ${asOf === undefined ? sql`` : sql`AND coalesce(f.filed_at, f.created_at) <= ${asOf}`}
           GROUP BY i.category ORDER BY count(*) DESC, i.category LIMIT ${CATEGORIES_LISTED_PER_PANEL}`,
     );
     headings.set(panel.id, rows.map((row) => row.category));
@@ -2905,7 +2905,7 @@ export function filingContextFor(
     for (const row of db.all<{ item_id: string; name: string }>(
       sql`SELECT f.item_id AS item_id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
           WHERE f.tenant_id = ${tenantId} AND f.item_id IN (${ids}) AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
-            ${asOf === undefined ? sql`` : sql`AND (f.filed_at IS NULL OR f.filed_at <= ${asOf})`}
+            ${asOf === undefined ? sql`` : sql`AND coalesce(f.filed_at, f.created_at) <= ${asOf}`}
           ORDER BY f.created_at DESC`,
     )) {
       if (!places.has(row.item_id)) places.set(row.item_id, row.name);
@@ -3009,8 +3009,7 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
 
   const panelsHolding = db.all<{ id: string; name: string }>(
     sql`SELECT p.id AS id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
-         WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
-`,
+         WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL`,
   );
   // Only a Panel the suggestion could have named: one of the filing's Workspace that takes Items and is not set to Never propose.
   const nameable = new Set(

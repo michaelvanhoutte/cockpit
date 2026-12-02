@@ -248,11 +248,11 @@ describe('a run is bounded by what it is asked for', () => {
   });
 
   it('keeps two Workspaces of one name apart in the report', () => {
-    const one = { ...replayed({ id: 'a', workspace: 'Home', suggestions: [suggestion('panel', 'p1')], panels: ['p1'] }), workspaceId: 'aaaaaa-1' };
-    const other = { ...replayed({ id: 'b', workspace: 'Home', suggestions: [suggestion('panel', 'p9')], panels: ['p1'] }), workspaceId: 'bbbbbb-2' };
+    const one = { ...replayed({ id: 'a', workspace: 'Home', suggestions: [suggestion('panel', 'p1')], panels: ['p1'] }), workspaceId: '018f3a00-0000-7000-8000-00000000a1b2' };
+    const other = { ...replayed({ id: 'b', workspace: 'Home', suggestions: [suggestion('panel', 'p9')], panels: ['p1'] }), workspaceId: '018f3a00-0000-7000-8000-00000000c3d4' };
     const report = buildReport({ user: 'u', commit: 'c', when: 'w', run: { asked: 2, found: 2, results: [one, other], left: 0, stoppedBecause: null } });
-    assert.match(report, /Home \(aaaaaa\): top-1 1\/1/);
-    assert.match(report, /Home \(bbbbbb\): top-1 0\/1/);
+    assert.match(report, /Home \(00a1b2\): top-1 1\/1/);
+    assert.match(report, /Home \(00c3d4\): top-1 0\/1/);
   });
 
   it('lists a note whose call failed as not scored, never as a miss', () => {

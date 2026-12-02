@@ -186,7 +186,7 @@ function splitBy(judged, keyOf, order) {
 function workspaceKey(judged) {
   const idsByName = new Map();
   for (const { note } of judged) idsByName.set(note.workspace, new Set([...(idsByName.get(note.workspace) ?? []), note.workspaceId]));
-  return ({ note }) => (idsByName.get(note.workspace).size > 1 ? `${note.workspace} (${note.workspaceId.slice(0, 6)})` : note.workspace);
+  return ({ note }) => (idsByName.get(note.workspace).size > 1 ? `${note.workspace} (${note.workspaceId.slice(-6)})` : note.workspace);
 }
 
 function shown(text, most = 140) {
@@ -229,7 +229,7 @@ export function buildReport({ user, commit, when, run }) {
     '',
     `All: ${rates(scored)}`,
     'A few points between two runs of 100 is noise: the model does not answer the same note the same way twice, and 100 notes is a small sample.',
-    'The replay reads the Panels, their headings, Item texts and meanings as they are now, and where an Item sat as of the filing, so it is a little kinder than the day itself. Notes the clean-up filed on a Panel the note named are counted like any other, and suggestions the app would drop before showing (a merge with a note from a source) are scored as the model gave them.',
+    'The replay reads the Panels, their headings, Item texts and meanings as they are now, and where an Item sat as of the filing (from when it was filed, or where that was not recorded when it was made), so it is a little kinder than the day itself. Notes the clean-up filed on a Panel the note named are counted like any other, and suggestions the app would drop before showing (a merge with a note from a source) are scored as the model gave them.',
   ];
   if (run.stoppedBecause !== null) {
     lines.push('', `THE RUN STOPPED: ${run.stoppedBecause}`, `${run.left} note${run.left === 1 ? '' : 's'} left unscored; the numbers cover the rest.`);
