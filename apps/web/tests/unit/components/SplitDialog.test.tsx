@@ -344,6 +344,8 @@ describe('Triage', () => {
       para('b2').focus();
       await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
       expect(partsDrawn().slice(0, 2)).toEqual([['b0', 'b1', 'b2'], ['b3']]);
+      // The move gives the focus back to the paragraph on the next frame; moving it first would be undone by that frame.
+      await waitFor(() => expect(document.activeElement).toBe(para('b2')));
 
       para('b3').focus();
       await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
