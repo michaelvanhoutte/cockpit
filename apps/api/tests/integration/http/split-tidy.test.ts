@@ -256,6 +256,35 @@ describe('Triage', () => {
       expect(tidying.asked.some((call) => call.item.includes('Ask Sam'))).toBe(false);
     });
 
+    it('writes nothing over the original where Undo left its words as they were, before or after the tidies were queued', async () => {
+      const original = await aNote();
+      const { rent, children } = await splitTwo(original, false);
+      await postChange('unsplit_item', {
+        ...envelope(),
+        itemId: original,
+        description: THREE_PARAGRAPHS,
+        kept: WHAT_IS_LEFT,
+        children: children.map((child) => ({ itemId: child.itemId, additionIds: [], attachmentIds: [] })),
+      });
+
+      // The words the Split left for the original are the ones it holds again, as when the Split took only a file.
+      await enqueueDescriptionTidies(env, ACCOUNT_NAME, [{ itemId: original, description: THREE_PARAGRAPHS }, { itemId: rent, description: 'Pay the rent before friday.' }], 'split-in-app');
+      await tidiesDelivered();
+
+      expect(await shown(original)).toMatchObject({ description: THREE_PARAGRAPHS });
+      expect(await recorded(original)).toEqual([expect.objectContaining({ status: 'left-as-is', description_after: null })]);
+      expect(tidying.asked).toEqual([]);
+    });
+
+    it('queues nothing for a new Item whose words are its title', async () => {
+      const original = await aNote();
+      const { rent } = await splitTwo(original, false);
+
+      await enqueueDescriptionTidies(env, ACCOUNT_NAME, [{ itemId: original, description: WHAT_IS_LEFT }, { itemId: rent, description: 'Pay the rent' }], 'split-in-app');
+
+      expect(tidyJobs().map((job) => job.itemId)).toEqual([original]);
+    });
+
     it('writes nothing, and says it failed, where Claude fails, asking the queue to try again', async () => {
       const original = await aNote();
       const { rent } = await splitTwo(original, true);

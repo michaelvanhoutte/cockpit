@@ -160,6 +160,8 @@ export interface TidyDescriptionJob {
   itemId: string;
   /** The row of what Cockpit changed this was queued as, which holds the description at queue time. */
   attemptId: string;
+  /** On the original's: the new Items of its Split, at least one of which must still be there, as Undo dismisses them and may leave the original's words as they were. */
+  splitInto?: string[] | undefined;
   triggeredBy?: Trigger | undefined;
 }
 
@@ -364,6 +366,7 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     accountName: z.string().min(1),
     itemId: z.uuid(),
     attemptId: z.uuid(),
+    splitInto: z.array(z.uuid()).max(100).optional(),
     triggeredBy: triggerSchema.optional(),
   }),
   z.object({
@@ -1884,10 +1887,14 @@ export async function enqueueDescriptionTidies(
     console.error(JSON.stringify({ level: 'error', message: `the descriptions of a Split were not queued to be tidied: ${error instanceof Error ? error.message : String(error)}` }));
     return;
   }
-  for (const { itemId, description } of left) {
+  // The original is the first, and its job asks that a new Item of the Split still stands when it runs.
+  const splitInto = left.slice(1).map((one) => one.itemId);
+  for (const [at, { itemId, description }] of left.entries()) {
     try {
       const item = await account.item(itemId);
       if (!item || item.deletedAt !== null || !description?.trim()) continue;
+      // A part holding no words has its title for them: nothing there to tidy.
+      if (at > 0 && description.trim() === item.title.trim()) continue;
       const attemptId = crypto.randomUUID();
       await account.queueRewriteAttempt({
         id: attemptId,
@@ -1904,7 +1911,7 @@ export async function enqueueDescriptionTidies(
         await recordHistory(() => account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: `nothing was tidied: ${noClaudeKeyBecause(env)}` }));
         continue;
       }
-      const job: EnrichmentJob = { kind: 'tidy-a-description', accountName, itemId, attemptId, triggeredBy };
+      const job: EnrichmentJob = { kind: 'tidy-a-description', accountName, itemId, attemptId, ...(at === 0 && splitInto.length > 0 ? { splitInto } : {}), triggeredBy };
       try {
         await env.ENRICHMENT.send(job);
       } catch (error) {
@@ -1956,6 +1963,18 @@ export async function tidyADescription(env: Env, job: TidyDescriptionJob): Promi
   if ((item.description ?? null) !== was) return leave('the description was changed since the Split');
   // More than one call can read: a rewrite would leave out what it cannot see, so the words stay as cut.
   if (was.length > TIDY_TEXT_READ) return leave('there is more than one call can read, so the text stays as cut');
+  // An Undo of the Split that left the original's words as they were: no new Item stands, and nothing of this Split is left to tidy.
+  if (job.splitInto) {
+    let stands = false;
+    for (const id of job.splitInto) {
+      const one = await account.item(id);
+      if (one && one.deletedAt === null) {
+        stands = true;
+        break;
+      }
+    }
+    if (!stands) return leave('the Split was undone');
+  }
 
   const admission = await admitCall(env, job.accountName, account);
   if (!admission.admitted) return leave(admission.why);
