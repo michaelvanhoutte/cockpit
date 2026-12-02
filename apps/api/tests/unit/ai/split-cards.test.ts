@@ -8,7 +8,7 @@ import { readSplit } from '../../../src/ai/split-cards.js';
  * it was shown, to 6 cards, and to titles that are one line.
  */
 
-const blocks: SplitBlock[] = Array.from({ length: 50 }, (_, n) => ({ id: `p${n}`, kind: 'paragraph', text: `Paragraph ${n}` }));
+const blocks: SplitBlock[] = Array.from({ length: 50 }, (_, n) => ({ id: `b${n}`, kind: 'paragraph', text: `Paragraph ${n}` }));
 const answer = (items: unknown) => JSON.stringify({ language: 'English', items });
 
 describe('Triage', () => {
@@ -16,8 +16,8 @@ describe('Triage', () => {
     it('maps numbers to block ids, in order, each block in the first card that names it', () => {
       expect(readSplit(answer([{ title: 'Rent', blocks: [3, 1] }, { title: 'Ferry', blocks: [1, 2] }]), blocks)).toEqual({
         cards: [
-          { title: 'Rent', blockIds: ['p0', 'p2'] },
-          { title: 'Ferry', blockIds: ['p1'] },
+          { title: 'Rent', blockIds: ['b0', 'b2'] },
+          { title: 'Ferry', blockIds: ['b1'] },
         ],
       });
     });
@@ -36,7 +36,7 @@ describe('Triage', () => {
       expect(read).toMatchObject({ cards: expect.any(Array) });
       const cards = (read as { cards: { title: string; blockIds: string[] }[] }).cards;
       expect(cards).toHaveLength(6);
-      expect(cards[0]).toEqual({ title: 'Kept', blockIds: ['p0'] });
+      expect(cards[0]).toEqual({ title: 'Kept', blockIds: ['b0'] });
     });
 
     it('makes a title one line of at most 200 characters', () => {

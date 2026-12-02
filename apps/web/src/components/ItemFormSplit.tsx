@@ -1,5 +1,6 @@
 import type { Item } from '@cockpit/shared';
-import { useSplitting } from './useSplitting';
+import { useSplitting, splitUnavailableFor } from './useSplitting';
+import { useSnapshot } from '../api/useSnapshot';
 
 /**
  * *Split…* on an Item's form ("Brainstorming: a note holding several ideas
@@ -32,11 +33,13 @@ export default function ItemFormSplit({
   disabled?: boolean;
 }) {
   const splitting = useSplitting(workspaceId);
+  const { data } = useSnapshot(workspaceId);
+  const nothingToSplit = splitUnavailableFor(data, item);
   const button = (
       <button
         type="button"
-        disabled={unwritten || disabled}
-        title={unwritten ? 'Save your changes first' : undefined}
+        disabled={unwritten || disabled || nothingToSplit !== undefined}
+        title={unwritten ? 'Save your changes first' : nothingToSplit}
         onClick={(event) => splitting.split(item.id, event.currentTarget, onSplit)}
         className={buttonClass}
       >

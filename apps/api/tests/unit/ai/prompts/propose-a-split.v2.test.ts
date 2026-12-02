@@ -10,7 +10,7 @@ import { SPLIT_LIMITS, buildProposeASplit } from '../../../../src/ai/prompts/pro
  * (tests/contract/propose-a-split.v2.test.ts).
  */
 
-const paragraph = (n: number, text = `Paragraph ${n}`): SplitBlock => ({ id: `p${n}`, kind: 'paragraph', text });
+const paragraph = (n: number, text = `Paragraph ${n}`): SplitBlock => ({ id: `b${n}`, kind: 'paragraph', text });
 
 describe('Triage', () => {
   describe('the proposal is the next prompt version, and titles take their words from the blocks', () => {

@@ -293,7 +293,7 @@ export const destructiveItemClass =`${menuItemClass} text-over-ink data-[highlig
  * rather than going - so it still highlights as the focus moves over it, and
  * looks unavailable rather than looking like nothing.
  */
-const unavailableItemClass = `${menuItemClass} text-ink-faint data-[highlighted]:bg-shade/5 data-[highlighted]:text-ink-faint`;
+export const unavailableItemClass = `${menuItemClass} text-ink-faint data-[highlighted]:bg-shade/5 data-[highlighted]:text-ink-faint`;
 
 export interface MenuEntry {
   label: string;

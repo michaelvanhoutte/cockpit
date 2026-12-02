@@ -27,12 +27,44 @@ export type SplitBlock =
   | { id: string; kind: 'addition'; text: string; createdAt: string }
   | { id: string; kind: 'attachment'; text: string; contentType: string };
 
-/** What the words of an Item are cut into: one paragraph per blank line. */
+/** A line that starts a bullet (`-`, `*`, `+`) or a numbered (`1.`, `1)`) list entry. */
+const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
+
+/**
+ * What the words of an Item are cut into: one paragraph per blank line, and
+ * within one, each bullet or numbered line is its own ("Split: a note that is
+ * one list can't be cut line by line", issue 2117). A line that follows a list
+ * line without starting an entry belongs to that entry, so a wrapped bullet
+ * stays whole; text before the first entry is a paragraph of its own.
+ */
 export function paragraphsOf(description: string | null): string[] {
-  return (description ?? '')
-    .split(/\n\s*\n/)
-    .map((text) => text.trim())
-    .filter((text) => text !== '');
+  const blocks: string[] = [];
+  for (const chunk of (description ?? '').split(/\n\s*\n/)) {
+    let current: string[] = [];
+    const close = () => {
+      const text = current.join('\n').trim();
+      if (text !== '') blocks.push(text);
+      current = [];
+    };
+    for (const line of chunk.split('\n')) {
+      if (LIST_LINE.test(line)) close();
+      current.push(line);
+    }
+    close();
+  }
+  return blocks;
+}
+
+/** Said on *Split…* where an Item has fewer than two blocks to cut between. */
+export const NOTHING_TO_SPLIT = 'Nothing to split: it holds one paragraph';
+
+/** Whether an Item holds at least two blocks, so there is somewhere to cut. */
+export function hasSomethingToSplit(
+  item: Pick<Item, 'description'>,
+  additions: readonly Pick<Addition, 'id' | 'message' | 'createdAt'>[],
+  attachments: readonly Pick<Attachment, 'id' | 'filename' | 'contentType'>[],
+): boolean {
+  return splitBlocksOf(item, additions, attachments).length >= 2;
 }
 
 /** The paragraphs, the Additions in the order they were made, then the files: the order the dialog draws them in. */
@@ -42,7 +74,8 @@ export function splitBlocksOf(
   attachments: readonly Pick<Attachment, 'id' | 'filename' | 'contentType'>[],
 ): SplitBlock[] {
   return [
-    ...paragraphsOf(item.description).map((text, n): SplitBlock => ({ id: `p${n}`, kind: 'paragraph', text })),
+    // `b`, not the `p` of before list lines were cut: a Split a tab drew from the old cut names ids this one lacks, and is refused rather than moving other words.
+    ...paragraphsOf(item.description).map((text, n): SplitBlock => ({ id: `b${n}`, kind: 'paragraph', text })),
     ...[...additions]
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1))
       .filter((addition) => addition.message.trim() !== '')

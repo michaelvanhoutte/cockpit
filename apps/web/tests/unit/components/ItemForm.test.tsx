@@ -5575,7 +5575,7 @@ describe('Item editing', () => {
     });
 
     it('opens the Split window for the Item, naming it', async () => {
-      const user = await theForm();
+      const user = await theForm(anItem({ description: 'One idea.\n\nAnother idea.' }));
 
       await user.click(await screen.findByRole('button', { name: 'Split…' }));
 
@@ -5584,7 +5584,7 @@ describe('Item editing', () => {
 
     it('waits for what is typed and not written, which is not what the window would read', async () => {
       held.itemFormPresentation = 'centered';
-      const user = await theForm();
+      const user = await theForm(anItem({ description: 'One idea.\n\nAnother idea.' }));
       expect(await screen.findByRole('button', { name: 'Split…' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Split…' })).not.toHaveAttribute('title');
 
@@ -5592,6 +5592,33 @@ describe('Item editing', () => {
 
       expect(screen.getByRole('button', { name: 'Split…' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Split…' })).toHaveAttribute('title', 'Save your changes first');
+    });
+
+    it.each([
+      { situation: 'one paragraph', description: 'Pay the rent before Friday.', enabled: false },
+      { situation: 'no description at all', description: null, enabled: false },
+      { situation: 'one list of three lines', description: '- Pay the rent\n- Book the ferry\n- Ask Sam', enabled: true },
+    ])('greys out Split… on the fields line and says why only where there is nothing to cut between: $situation', async ({ description, enabled }) => {
+      held.itemFormPresentation = 'centered';
+      await theForm(anItem({ description }));
+
+      const button = await screen.findByRole('button', { name: 'Split…' });
+
+      if (enabled) {
+        expect(button).toBeEnabled();
+        expect(button).not.toHaveAttribute('title');
+      } else {
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('title', 'Nothing to split: it holds one paragraph');
+      }
+    });
+
+    it('offers Split… for one paragraph and one file, as there are two blocks to cut between', async () => {
+      held.itemFormPresentation = 'centered';
+      held.attachments = [{ id: 'f1', itemId: 'item-1', filename: 'quote.pdf', contentType: 'application/pdf' }] as never;
+      await theForm(anItem({ description: 'Pay the rent before Friday.' }));
+
+      expect(await screen.findByRole('button', { name: 'Split…' })).toBeEnabled();
     });
 
     it('closes the form once the Item is split, as the form holds the words from before', async () => {

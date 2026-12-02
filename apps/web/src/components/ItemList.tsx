@@ -95,7 +95,7 @@ import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { SelectionBar } from './SelectionBar';
 import { useEditingSeveral } from './useEditingSeveral';
 import { useFilingSeveral } from './useFilingSeveral';
-import { useSplitting } from './useSplitting';
+import { splitUnavailableFor, useSplitting } from './useSplitting';
 import { suggestedTargetId, suggestionGroupKey, suggestionWorld, topSuggestion } from '../shownSuggestions';
 import { VERB } from '../filingWords';
 import { useNestingDrop } from './useNestingDrop';
@@ -1659,6 +1659,7 @@ export function ItemList({
           })}
       // *Split…* from a row's menu: the Item as blocks to take apart (issue 1828).
       onSplit={(from: HTMLElement | null) => splitting.split(item.id, from)}
+      splitUnavailable={splitUnavailableFor(data, item)}
       {...(addAChildTo ? { onAddChild: () => addAChildTo(item) } : {})}
       onTakeOffTheWhiteboard={onTakeOffTheWhiteboard}
     />

@@ -76,6 +76,7 @@ import {
   destructiveItemClass,
   menuButtonClassName,
   menuItemClass,
+  unavailableItemClass,
   menuItemSplitClass,
 } from './Menu';
 
@@ -152,6 +153,7 @@ export function ItemRow({
   conversation,
   mailboxes,
   onSplit,
+  splitUnavailable,
   onAddChild,
   onTakeOffTheWhiteboard,
   stages = NO_STAGES,
@@ -180,6 +182,8 @@ export function ItemRow({
   onAddChild?: (() => void) | undefined;
   /** *Split…* ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828): opens the Item as blocks to take apart. */
   onSplit?: ((from: HTMLElement | null) => void) | undefined;
+  /** Why *Split…* cannot be chosen (nothing to cut between), said on the greyed entry rather than hiding it. */
+  splitUnavailable?: string | undefined;
   item: Item;
   /** What each source is called, from the Workspace's snapshot, handed in by the list rather than looked up per row. */
   sourceNames?: SourceNames;
@@ -1068,13 +1072,19 @@ export function ItemRow({
       split: onSplit && (
         <M.Item
           key="split"
-          className={menuItemClass}
-          onSelect={() => {
+          {...(splitUnavailable ? { 'aria-disabled': true, 'aria-label': `Split…: ${splitUnavailable}` } : {})}
+          className={splitUnavailable ? unavailableItemClass : menuItemClass}
+          onSelect={(event) => {
+            if (splitUnavailable) {
+              event.preventDefault();
+              return;
+            }
             opening.current = true;
             onSplit(trigger.current);
           }}
         >
           Split…
+          {splitUnavailable && <span className="block text-xs">{splitUnavailable}</span>}
         </M.Item>
       ),
       takeOff: onTakeOffTheWhiteboard && (
