@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
-import { WORKSPACE_ID, inTheStore } from '../seed.js';
+import { ACCOUNT_NAME, WORKSPACE_ID, inTheStore } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
-import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
+import { enqueueDescriptionTidies, type EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { aModelThatReads, batchOf, nextId, postChange, tidying } from './note-cleanup.support.js';
 
 /**
@@ -225,6 +225,23 @@ describe('Triage', () => {
       expect(await shown(rent)).toMatchObject({ description: 'Pay the rent before friday.' });
       expect(await recorded(ferry)).toEqual([expect.objectContaining({ status: 'left-as-is', description_after: null })]);
       expect(tidying.asked.some((call) => call.item.includes('Pay the rent before friday'))).toBe(false);
+    });
+
+    it('queues nothing for the original where Undo came before the tidies were queued', async () => {
+      const original = await aNote();
+      const { rent, ferry, children } = await splitTwo(original, false);
+      await postChange('unsplit_item', {
+        ...envelope(),
+        itemId: original,
+        description: THREE_PARAGRAPHS,
+        kept: WHAT_IS_LEFT,
+        children: children.map((child) => ({ itemId: child.itemId, additionIds: [], attachmentIds: [] })),
+      });
+
+      await enqueueDescriptionTidies(env, ACCOUNT_NAME, original, [rent, ferry], 'split-in-app');
+
+      expect(tidyJobs()).toEqual([]);
+      expect(await recorded(original)).toEqual([]);
     });
 
     it('writes nothing, and says it failed, where Claude fails, asking the queue to try again', async () => {

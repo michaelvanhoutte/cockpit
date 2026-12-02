@@ -1860,15 +1860,22 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
   }
 }
 
-
 /**
  * Queues one description-only rewrite for each Item named, as a Split with its tidy ticked asks ("Split: the new Items keep their
  * fragments exactly as cut…", issue 2120): the description is read as it stands now and recorded as the row of what Cockpit changed
  * the tidy is, which the job later writes only against. **One read of one Item each, never a scan.** An Item with no words is
  * left out, and where there is no key the row says so and nothing is queued, as a capture's does. A queue that will not take the
- * message settles its row as failed, and costs the Split nothing: the text stays as cut.
+ * message settles its row as failed, and costs the Split nothing: the text stays as cut. **The original is queued last, and only while a
+ * new Item of the Split is still there**: Undo dismisses them, and an original read after it holds its own words back, which are not
+ * the Split's to tidy.
  */
-export async function enqueueDescriptionTidies(env: Env, accountName: string, itemIds: readonly string[], triggeredBy: Trigger): Promise<void> {
+export async function enqueueDescriptionTidies(
+  env: Env,
+  accountName: string,
+  original: string,
+  children: readonly string[],
+  triggeredBy: Trigger,
+): Promise<void> {
   const hasKey = hasClaudeKey(env);
   let account;
   try {
@@ -1878,9 +1885,12 @@ export async function enqueueDescriptionTidies(env: Env, accountName: string, it
     console.error(JSON.stringify({ level: 'error', message: `the descriptions of a Split were not queued to be tidied: ${error instanceof Error ? error.message : String(error)}` }));
     return;
   }
-  for (const itemId of itemIds) {
+  let splitStands = false;
+  for (const itemId of [...children, original]) {
     try {
       const item = await account.item(itemId);
+      if (item && item.deletedAt === null && itemId !== original) splitStands = true;
+      if (itemId === original && !splitStands) continue;
       if (!item || item.deletedAt !== null || !item.description?.trim()) continue;
       const attemptId = crypto.randomUUID();
       await account.queueRewriteAttempt({
