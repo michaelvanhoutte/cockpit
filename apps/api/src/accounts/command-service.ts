@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
@@ -3143,20 +3143,27 @@ export function runCommand<N extends CommandName>(
       // Only a Split whose Items are all still there comes apart, so a second send finds nothing to do, and an Item
       // dismissed since is not left holding words the original is given back. Where each is now does not
       // matter: the guard follows the text, not the place, so one moved to another Panel or taken out is dismissed too.
+      // A part of this Split is whatever this original's own Split made, whatever it holds now, so an Item the Split never made cannot be named
+      // here. The Split's command was received after its Items were created (createdAt is its issuedAt), so the log is read from a day before the
+      // oldest of them (a day of margin for a clock that runs behind), over the (tenant, received_at) index: one bounded read per Undo, never the whole log.
+      const createdAts = cmd.children.flatMap((child) => getItem(db, tenantId, child.itemId)?.createdAt ?? []);
+      const madeHere = new Set<string>();
+      if (createdAts.length > 0) {
+        const since = new Date(Date.parse(createdAts.reduce((a, b) => (a < b ? a : b))) - 24 * 60 * 60 * 1000).toISOString();
+        const splits = db
+          .select({ payload: commands.payload })
+          .from(commands)
+          .where(and(eq(commands.tenantId, tenantId), gte(commands.receivedAt, since), eq(commands.name, 'split_item')))
+          .all();
+        for (const row of splits) {
+          const split = JSON.parse(row.payload) as { itemId?: string; children?: { itemId: string }[] };
+          if (split.itemId === original.id) for (const part of split.children ?? []) madeHere.add(part.itemId);
+        }
+      }
       const back = cmd.children.filter((child) => {
         const one = getItem(db, tenantId, child.itemId);
         if (one === null || one.deletedAt !== null) return false;
-        // It is a part of this Split, whatever it holds now: only an Item this original's Split made is dismissed, so a part holding nothing of the original's cannot name some other Item.
-        const madeHere = db
-          .select({ payload: commands.payload })
-          .from(commands)
-          .where(and(eq(commands.tenantId, tenantId), eq(commands.name, 'split_item'), sql`instr(${commands.payload}, ${child.itemId}) > 0`))
-          .all()
-          .some((row) => {
-            const split = JSON.parse(row.payload) as { itemId?: string; children?: { itemId: string }[] };
-            return split.itemId === original.id && (split.children ?? []).some((part) => part.itemId === child.itemId);
-          });
-        if (!madeHere) return false;
+        if (!madeHere.has(child.itemId)) return false;
         const gave = child.additionIds.length + child.attachmentIds.length;
         let holds = 0;
         for (const ids of inBatchesOf(child.additionIds, 3)) {
