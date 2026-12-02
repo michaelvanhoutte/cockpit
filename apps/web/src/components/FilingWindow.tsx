@@ -9,6 +9,7 @@ import {
   parentIdsOf,
   stillOpen,
   workspaceIsDecided,
+  type FiledHow,
   type FilingSuggestion,
   type Item,
 } from '@cockpit/shared';
@@ -70,7 +71,7 @@ export default function FilingWindow({
   item: Item;
   onClose: () => void;
   /** Taken as a place on a Panel, under a category where one was named: the list's own move, or its add for *Also show on…*. */
-  onPanel: (panelId: string, category: string | null) => void;
+  onPanel: (panelId: string, category: string | null, how: FiledHow) => void;
   /** Where the focus goes back to, the row's menu button when it was opened from there. */
   returnFocusTo?: HTMLElement | null | undefined;
   /** Opened as *Move to…*: no suggestions, the Panel the row is on left out, and on a child its parent's place first. */
@@ -169,11 +170,11 @@ export default function FilingWindow({
    * Files it the way it says, drawn at once with its Undo, as the menu entries it replaces did. A merge asks Claude to
    * rewrite only while the tickbox is shown ticked, which is on the merge's own tab.
    */
-  const take = (kind: Kind, id: string, category: string | null = null) => {
+  const take = (kind: Kind, id: string, category: string | null = null, how: FiledHow = 'chosen') => {
     onClose();
     if (kind === 'panel' && id === INBOX && asMove) return asMove.onInbox();
     if (kind === 'panel' && id === OUT && asMove?.outOf) return asMove.outOf.onTakeOut();
-    if (kind === 'panel') return onPanel(id, category);
+    if (kind === 'panel') return onPanel(id, category, how);
     const target = items.get(id);
     if (!target || !data) return;
     afterPlacing?.();
@@ -187,12 +188,12 @@ export default function FilingWindow({
       data,
       readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
     };
-    if (kind === 'parent') putInside(filing, target, movers);
+    if (kind === 'parent') putInside(filing, target, movers, how);
     // A merge into the existing Item, which stays itself, naming which Item the note went into.
-    else mergeInto(filing, target, movers, { rewrite: rewrite && mode === 'merge' });
+    else mergeInto(filing, target, movers, { rewrite: rewrite && mode === 'merge', how });
   };
   const takeSuggestion = (one: FilingSuggestion) =>
-    take(one.kind, one.kind === 'panel' ? one.panelId : one.itemId, one.kind === 'panel' ? one.category : null);
+    take(one.kind, one.kind === 'panel' ? one.panelId : one.itemId, one.kind === 'panel' ? one.category : null, 'suggestion');
 
   /** ↓ and ↑ walk the rows, as in Move to…; Enter in the field takes the top suggestion, or the first match once something is typed. */
   const onKeyDown = (e: KeyboardEvent) => {

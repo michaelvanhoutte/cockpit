@@ -232,7 +232,7 @@ describe('Triage', () => {
 
       await user.keyboard('{Enter}');
 
-      expect(onPanel).toHaveBeenCalledWith('p-falcon', 'Health');
+      expect(onPanel).toHaveBeenCalledWith('p-falcon', 'Health', 'suggestion');
       expect(onClose).toHaveBeenCalled();
     });
 
@@ -242,7 +242,7 @@ describe('Triage', () => {
       await user.click(dialog.querySelector<HTMLElement>('[data-suggestion]')!);
 
       expect(held.sent.map((one) => one.name)).toEqual(['put_inside']);
-      expect(held.sent[0]!.payload).toMatchObject({ parentId: DENTIST_ID, childIds: [NOTE_ID] });
+      expect(held.sent[0]!.payload).toMatchObject({ parentId: DENTIST_ID, childIds: [NOTE_ID], how: 'suggestion' });
       expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent('added to Make dentist appointment');
     });
 
@@ -252,7 +252,7 @@ describe('Triage', () => {
       await user.click(dialog.querySelector<HTMLElement>('[data-suggestion]')!);
 
       expect(held.sent.map((one) => one.name)).toEqual(['merge_items']);
-      expect(held.sent[0]!.payload).toEqual(expect.objectContaining({ itemId: DENTIST_ID, into: DENTIST_ID, originalIds: [DENTIST_ID, NOTE_ID] }));
+      expect(held.sent[0]!.payload).toEqual(expect.objectContaining({ itemId: DENTIST_ID, into: DENTIST_ID, originalIds: [DENTIST_ID, NOTE_ID], how: 'suggestion' }));
       expect(held.sent[0]!.payload).not.toHaveProperty('rewrite');
       expect(held.sent[0]!.payload).not.toHaveProperty('title');
       expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent('Merged into “Make dentist appointment”');
@@ -275,7 +275,22 @@ describe('Triage', () => {
       expect(within(dialog).getByText('It goes on the Panel you pick.')).toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'To read' }));
 
-      expect(onPanel).toHaveBeenCalledWith('p-reading', null);
+      expect(onPanel).toHaveBeenCalledWith('p-reading', null, 'chosen');
+    });
+
+    it('says a place browsed to under Child of an Item and Merge into an Item was chosen by hand', async () => {
+      const inside = await show(aNote([]));
+      await inside.user.click(within(inside.dialog).getByRole('tab', { name: 'Child of an Item' }));
+      await inside.user.click(within(inside.dialog).getByRole('button', { name: 'Make dentist appointment' }));
+      cleanup();
+      const merging = await show(aNote([]));
+      await merging.user.click(within(merging.dialog).getByRole('tab', { name: 'Merge into an Item' }));
+      await merging.user.click(within(merging.dialog).getByRole('button', { name: 'Make dentist appointment' }));
+
+      expect(held.sent.map((one) => [one.name, one.payload.how])).toEqual([
+        ['put_inside', 'chosen'],
+        ['merge_items', 'chosen'],
+      ]);
     });
 
     it('lists open Items under their Panel and then the Inbox for Child of an Item, never the note itself', async () => {
@@ -502,7 +517,7 @@ describe('Panels', () => {
       const { user, dialog } = await show(aNote([]), onPanel, { asMove: MOVE });
 
       await user.click(within(dialog).getByRole('button', { name: 'To read' }));
-      expect(onPanel).toHaveBeenCalledWith('p-reading', null);
+      expect(onPanel).toHaveBeenCalledWith('p-reading', null, 'chosen');
     });
 
     it('moves it to the Inbox with the list’s own move to the Inbox', async () => {
@@ -635,7 +650,7 @@ describe('Panels', () => {
       const { user, dialog } = await show(aNote([]), onPanel, { asAlso: ALSO });
 
       await user.click(within(dialog).getByRole('button', { name: 'To read' }));
-      expect(onPanel).toHaveBeenCalledWith('p-reading', null);
+      expect(onPanel).toHaveBeenCalledWith('p-reading', null, 'chosen');
     });
 
     it('adds it as a child of the Item picked', async () => {

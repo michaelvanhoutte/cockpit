@@ -4001,6 +4001,38 @@ describe('Triage', () => {
   });
 
   /**
+   * "Inbox filing suggestions: a match can't tell a taken suggestion from your
+   * own choice" (issue 2108): an account from before it gains a column saying
+   * how each filing was made, and every filing it already made reads as unknown.
+   */
+  describe('every filing an account already made reads as unknown how it was made', () => {
+    const FILING_DECISIONS_HOW = '0138-filing-decisions-how';
+    const choicesIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM filing_decisions ORDER BY id').toArray());
+
+    it('adds the column, leaves every filing as it was, and holds nothing for how', async () => {
+      const name = 'aged-store-before-filing-decisions-how';
+      await agedTo(name, justBefore(FILING_DECISIONS_HOW));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await choicesIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await choicesIn(name);
+      expect(after.map((row) => row.how)).toEqual(before.map(() => null));
+      expect(after.map(({ how: _how, ...row }) => row)).toEqual(before);
+      // What the scoring route reads of it: the note's first filing, with no how.
+      const replayed = await storeNamed(name).noteToReplay(name, 'it-before');
+      expect(replayed).toMatchObject({ status: 'ok' });
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await choicesIn(name)).toEqual(after);
+    });
+  });
+
+  /**
    * "Board view: a Panel can only be a list" (issue 1896): an account from
    * before it gains a column on its Panels, and every Panel it already had is
    * drawn as the list it was.

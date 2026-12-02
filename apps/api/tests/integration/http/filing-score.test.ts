@@ -240,7 +240,7 @@ describe('Triage', () => {
       const parent = await aNoteCapturedAt('08:00:00', 'the Item that holds one');
       const inside = await aNoteCapturedAt('09:20:00', 'a note put inside an Item');
       expect(
-        (await postChange('put_inside', { commandId: nextId(), issuedAt: at('09:30:00'), workspaceId: WORKSPACE_ID, parentId: parent, childIds: [inside], order: [inside], leaves: [] })).status,
+        (await postChange('put_inside', { commandId: nextId(), issuedAt: at('09:30:00'), workspaceId: WORKSPACE_ID, parentId: parent, childIds: [inside], order: [inside], leaves: [], how: 'chosen' })).status,
       ).toBe(200);
       const target = await aNoteCapturedAt('08:10:00', 'the Item another is merged into');
       const merged = await aNoteCapturedAt('09:40:00', 'a note merged into an Item');
@@ -255,6 +255,7 @@ describe('Triage', () => {
             title: 'Merged',
             description: 'Merged words',
             into: target,
+            how: 'suggestion',
           })
         ).status,
       ).toBe(200);
@@ -263,7 +264,7 @@ describe('Triage', () => {
 
       const listed = (await (await scoring('notes?count=10')).json()) as { notes: { itemId: string }[] };
       const answered = (await (await scoring('replay', { noteIds: [onAPanel, inside, merged] })).json()) as {
-        notes: { itemId: string; sitsNow: { panels: { id: string }[]; inside: { id: string }[]; mergedInto: { id: string } | null } }[];
+        notes: { itemId: string; how: string | null; sitsNow: { panels: { id: string }[]; inside: { id: string }[]; mergedInto: { id: string } | null } }[];
       };
       const sits = Object.fromEntries(answered.notes.map((one) => [one.itemId, one.sitsNow]));
 
@@ -272,6 +273,8 @@ describe('Triage', () => {
       expect(sits[onAPanel]).toMatchObject({ panels: [{ id: panel }], inside: [], mergedInto: null });
       expect(sits[inside]).toMatchObject({ panels: [], inside: [{ id: parent }], mergedInto: null });
       expect(sits[merged]).toMatchObject({ panels: [], inside: [], mergedInto: { id: target } });
+      // How each was filed, as the command said, and null where it said nothing.
+      expect(Object.fromEntries(answered.notes.map((one) => [one.itemId, one.how]))).toEqual({ [onAPanel]: null, [inside]: 'chosen', [merged]: 'suggestion' });
     });
   });
 

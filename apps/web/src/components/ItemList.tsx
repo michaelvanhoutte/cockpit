@@ -27,7 +27,7 @@ import {
   groupedByCategory,
   categoryKey,
 } from '@cockpit/shared';
-import type { Filing, FilingSuggestion, FilterGroup, StageGroup } from '@cockpit/shared';
+import type { FiledHow, Filing, FilingSuggestion, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
   refusalFrom,
   useCommand,
@@ -493,6 +493,7 @@ export function ItemList({
         { workspaceId, send, latest: latestSnapshot, offerToUndo, data: snapshot, where: { panelId, heldBy: heldBy?.id ?? null, dashboardId: onDashboard ? openDashboardId : null, selection: false } },
         chosen,
         target,
+        'chosen',
       );
     })();
 
@@ -589,9 +590,9 @@ export function ItemList({
       arrives: panelId === null ? [] : [panelId],
     });
   /** Files an item as `moveNow` does, first asking where that takes its stage off the last Panel of its list ("One flow per Item", issue 1993). */
-  const move: typeof moveNow = (item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf, landed) =>
+  const move: typeof moveNow = (item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf, landed, how) =>
     afterAsking(stageLossLine(movingLoses(item, panelId, leaving), { kind: 'leaves' }), () =>
-      moveNow(item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf, landed),
+      moveNow(item, panelId, atAmongDrawn, intoWorkspace, leaving, outOf, landed, how),
     );
   /**
    * Files an item, at a place counted among the rows the target panel *draws*.
@@ -619,6 +620,8 @@ export function ItemList({
     outOf: readonly string[] = [],
     /** Where the row dragged was picked, when this is the drop of one: it is picked where it lands (`pickWhereItLands`). */
     landed?: { wasIn: string | null },
+    /** How a first filing out of the Inbox was made ("Inbox filing suggestions: a match can't tell a taken suggestion from your own choice", issue 2108): by hand unless the caller took a suggestion. */
+    how: FiledHow = 'chosen',
   ) => {
     const before = whereItIs(item);
     // The stage it takes off its Panel, which an Undo sets again once it is back ("One flow per Item", issue 1993).
@@ -678,6 +681,8 @@ export function ItemList({
         itemId: item.id,
         panelId,
         order,
+        // Only a filing onto a Panel is ever a first filing out of the Inbox.
+        ...(panelId === null ? {} : { how }),
         ...(panelId === null
           ? {}
           : outOf.length > 0
@@ -818,8 +823,8 @@ export function ItemList({
   };
 
   /** Files `item` as a task on `panelId`, under `category` where one was named: the picker's own move, and so a chip's and Enter's. */
-  const fileOnPanel = (item: Item, panelId: string, category: string | null) => {
-    move(item, panelId, 0);
+  const fileOnPanel = (item: Item, panelId: string, category: string | null, how: FiledHow) => {
+    move(item, panelId, 0, undefined, undefined, undefined, undefined, how);
     if (!category) return;
     // A refusal is said above the rows, which leaves the move's Undo in the bar; Undo leaves the category as it is.
     const refused = (failure?: unknown) =>
@@ -845,7 +850,7 @@ export function ItemList({
   const acceptRoutingFor = (item: Item): (() => void) | undefined => {
     const top = topFor(item);
     if (!top) return undefined;
-    return top.kind === 'panel' ? () => fileOnPanel(item, top.panelId, top.category) : () => acceptEach([item]);
+    return top.kind === 'panel' ? () => fileOnPanel(item, top.panelId, top.category, 'suggestion') : () => acceptEach([item]);
   };
 
   /** The note(s) a flagged row may repeat, named for the chip's hover. */
@@ -2235,7 +2240,7 @@ export function ItemList({
               item={filing}
               onClose={() => setFiling(null)}
               returnFocusTo={openedFrom.current}
-              onPanel={(target, category) => fileOnPanel(filing, target, category)}
+              onPanel={(target, category, how) => fileOnPanel(filing, target, category, how)}
             />
           </Suspense>
         </WhateverTheQuestionDoes>

@@ -496,6 +496,14 @@ export async function decisionsOn(itemId: string) {
   );
 }
 
+/** How each filing recorded for an item says it was made ("Inbox filing suggestions: a match can't tell a taken suggestion from your own choice", issue 2108). */
+export async function howOn(itemId: string): Promise<(string | null)[]> {
+  const rows = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+    sql.exec<{ how: string | null }>('SELECT how FROM filing_decisions WHERE item_id = ? AND tenant_id = ?', itemId, ACCOUNT_NAME).toArray(),
+  );
+  return rows.map((row) => row.how);
+}
+
 /**
  * The routing Cockpit proposed for an item, read straight out of the store -
  * the panel half of "Propose where a captured note belongs, without filing it

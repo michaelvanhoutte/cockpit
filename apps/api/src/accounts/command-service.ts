@@ -1,7 +1,7 @@
 import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
-import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
+import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -1156,11 +1156,11 @@ function recordFilingChoices(
   tenantId: string,
   kind: 'parent' | 'merge',
   notes: readonly Item[],
-  cmd: { commandId: string; workspaceId: string; issuedAt: string },
+  cmd: { commandId: string; workspaceId: string; issuedAt: string; how?: FiledHow | undefined },
   chosenItemId: string,
 ): void {
   for (const note of notes) {
-    tx.insert(filingDecisions).values(itemChoiceFor(kind, withoutNeverProposed(tx, tenantId, note), cmd, chosenItemId, notes.length > 1)).onConflictDoNothing().run();
+    tx.insert(filingDecisions).values(itemChoiceFor(kind, withoutNeverProposed(tx, tenantId, note), cmd, chosenItemId, notes.length > 1, cmd.how ?? null)).onConflictDoNothing().run();
     tx.update(items)
       .set({ proposedPanelId: null, proposedPanelReason: null, proposedPanelFit: null, filingSuggestions: null })
       .where(and(eq(items.tenantId, tenantId), eq(items.id, note.id)))

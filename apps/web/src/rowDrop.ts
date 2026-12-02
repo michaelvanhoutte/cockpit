@@ -143,6 +143,8 @@ export function performRowDrop(d: RowDropDeps, asked: Asking, answer: 'move' | '
       childIds: plan.childIds,
       order: plan.order,
       leaves,
+      // Dropped by hand onto a row, never a suggestion taken.
+      how: 'chosen',
     },
   });
   sent.catch((error: unknown) => d.setRefusal(refusalFrom({ error }) ?? 'That could not be done.'));

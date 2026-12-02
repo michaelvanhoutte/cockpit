@@ -1,4 +1,4 @@
-import { itemLabel, uuidv7, workspaceIsDecided, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
+import { itemLabel, uuidv7, workspaceIsDecided, type FiledHow, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../api/queries';
 import { fetchedChunk } from '../filing';
 import { leavesOfAPick, planPuttingInside, wasBeforeLeaving, type PickedIn } from '../nesting';
@@ -14,6 +14,9 @@ import '../childrenDrawnAhead';
  * they were", issue 1876): the change a drop onto a row sends, with the leaves worked out here from where they were
  * picked, and its Undo, which files them back where they were. One already inside that parent with nothing to leave
  * stays, and Undo leaves it there. Fetched with the first put, so none of it is in the initial bundle.
+ *
+ * `how` is how a first filing out of the Inbox was made ("Inbox filing suggestions: a match can't tell a taken suggestion from your own choice", issue 2108),
+ * absent where this is not one of the ways it records.
  */
 export function addAsChildren(
   d: {
@@ -26,6 +29,7 @@ export function addAsChildren(
   },
   chosen: readonly Item[],
   parent: Item,
+  how?: FiledHow,
 ): void {
   const rows = d.data.children ?? [];
   const carried = chosen.map((item) => item.id);
@@ -48,6 +52,7 @@ export function addAsChildren(
         childIds: batch.childIds,
         order: batch.order,
         leaves: batch.leaves,
+        ...(how ? { how } : {}),
       },
     }),
   );

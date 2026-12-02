@@ -3382,6 +3382,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "decidedAt"
+            },
+            {
+              "name": "how",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "how"
             }
           ],
           "indexes": [

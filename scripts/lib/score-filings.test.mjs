@@ -33,6 +33,7 @@ function replayed({
   panels = [],
   inside = [],
   mergedInto = null,
+  how = null,
 } = {}) {
   return {
     itemId: id,
@@ -41,6 +42,7 @@ function replayed({
     workspace,
     note,
     decidedAt: '2026-09-09T10:00:00.000Z',
+    how,
     suggestions,
     sitsNow: {
       panels: panels.map((one) => ({ id: one, name: `Panel ${one}` })),
@@ -161,6 +163,20 @@ describe('misses are grouped by kind, and hit rates split by sureness, Workspace
 
   it('says beside its numbers that a few points between two runs is noise', () => {
     assert.match(reportOf([replayed({ suggestions: [suggestion('panel', 'a')], panels: ['a'] })]), /few points between two runs of 100 is noise/);
+  });
+
+  it('says how often the suggestion was taken, out of the filings where it is known, with unknown on its own line', () => {
+    const hows = ['suggestion', 'suggestion', 'suggestion', 'chosen', 'named', 'named', null, null, null, null];
+    const report = reportOf(hows.map((how, at) => replayed({ id: `n${at}`, how, suggestions: [suggestion('panel', 'a')], panels: ['a'] })));
+    assert.match(report, /Took the suggestion: 3\/6 \(50%\) of the 6 filings where it is known \(3 took it, 1 chose by hand, 2 named it in the note\)/);
+    assert.match(report, /Unknown how it was made: 4,/);
+  });
+
+  it('says it cannot tell yet, and gives no share, where every filing is unknown', () => {
+    const report = reportOf([replayed({ id: 'a', suggestions: [suggestion('panel', 'a')], panels: ['a'] }), replayed({ id: 'b', how: undefined, panels: ['a'] })]);
+    assert.match(report, /How the filings were made: cannot tell yet/);
+    assert.doesNotMatch(report, /Took the suggestion/);
+    assert.match(report, /Unknown how it was made: 2,/);
   });
 
   for (const { situation, text, language } of [

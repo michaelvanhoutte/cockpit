@@ -27,6 +27,7 @@ import {
   moveOnto,
   panelsHolding,
   decisionsOn,
+  howOn,
   aModelThatReads,
   batchOf,
   duringThe,
@@ -280,6 +281,15 @@ describe('Capture', () => {
       await untilTheChangeIsRecorded(itemId);
 
       expect(await decisionsOn(itemId)).toEqual(expected);
+    });
+
+    it('records the filing as named in the note', async () => {
+      theModelReadsAPlace({ panels: ['Admin & money'] });
+
+      const itemId = await captureANote({ workspaceDecided: false });
+      await untilTheChangeIsRecorded(itemId);
+
+      expect(await howOn(itemId)).toEqual(['named']);
     });
 
     it('asks for the rest of the workspace’s Inbox to be proposed again', async () => {

@@ -1,4 +1,4 @@
-import type { FilingSuggestion, Item } from '@cockpit/shared';
+import type { FiledHow, FilingSuggestion, Item } from '@cockpit/shared';
 
 /**
  * Pure handlers for the record of filing choices ("Inbox filing suggestions:
@@ -24,6 +24,8 @@ export interface FilingDecisionRow {
   chosenItemId: string | null;
   topSuggestion: FilingSuggestion | null;
   decidedAt: string;
+  /** How the filing was made, as the issuing client said; null where it did not say (a tab from before, MCP) and for every filing before this was kept. */
+  how: FiledHow | null;
 }
 
 /**
@@ -53,6 +55,7 @@ export function panelChoiceFor(
   item: Pick<Item, 'id' | 'tenantId' | 'filingSuggestions'>,
   cmd: { commandId: string; workspaceId: string; issuedAt: string },
   chosenPanelId: string,
+  how: FiledHow | null,
 ): FilingDecisionRow {
   return {
     id: cmd.commandId,
@@ -64,6 +67,7 @@ export function panelChoiceFor(
     chosenItemId: null,
     topSuggestion: topSuggestionOf(item),
     decidedAt: cmd.issuedAt,
+    how,
   };
 }
 
@@ -74,6 +78,7 @@ export function itemChoiceFor(
   cmd: { commandId: string; workspaceId: string; issuedAt: string },
   chosenItemId: string,
   severalNotes: boolean,
+  how: FiledHow | null,
 ): FilingDecisionRow {
   return {
     id: decisionIdFor(cmd.commandId, note.id, severalNotes),
@@ -85,6 +90,7 @@ export function itemChoiceFor(
     chosenItemId,
     topSuggestion: topSuggestionOf(note),
     decidedAt: cmd.issuedAt,
+    how,
   };
 }
 

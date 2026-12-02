@@ -115,6 +115,11 @@ async function theOldHistory(): Promise<number> {
   return (await inTheStore((sql) => sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM decision_history').toArray()))[0]!.n;
 }
 
+/** How each filing of these notes says it was made, by note: null where the command said nothing. */
+async function howFor(itemId: string): Promise<(string | null)[]> {
+  return (await inTheStore((sql) => sql.exec<{ how: string | null }>('SELECT how FROM filing_decisions WHERE item_id = ? ORDER BY id', itemId).toArray())).map((row) => row.how);
+}
+
 beforeEach(async () => {
   await applyD1Migrations(env.DB, inject('migrations'));
   await startFromEmpty();
@@ -123,6 +128,78 @@ beforeEach(async () => {
 });
 
 describe('Triage', () => {
+  describe('each first filing records how it was made, as the client said, and never guesses it', () => {
+    it.each(['suggestion', 'chosen'])('keeps %s on a Panel filing', async (how) => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const itemId = await anItem('Reply to Bart');
+
+      expect((await send('move_item_to_panel', { workspaceId: WORKSPACE_ID, itemId, panelId: falcon, order: [itemId], how })).status).toBe(200);
+
+      expect(await howFor(itemId)).toEqual([how]);
+    });
+
+    it('keeps it on an add to a Panel', async () => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const itemId = await anItem('Reply to Bart');
+
+      expect((await send('add_item_to_panel', { workspaceId: WORKSPACE_ID, itemId, panelId: falcon, order: [itemId], how: 'suggestion' })).status).toBe(200);
+
+      expect(await howFor(itemId)).toEqual(['suggestion']);
+    });
+
+    it('records unknown where the command says nothing, even when the place was the one suggested', async () => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const itemId = await anItem('Reply to Bart');
+      await suggested(itemId, [aPanelSuggestion(falcon)]);
+
+      expect((await move(itemId, falcon)).status).toBe(200);
+
+      expect(await howFor(itemId)).toEqual([null]);
+    });
+
+    it('keeps it on a note put inside an Item, by add and by drop', async () => {
+      const parent = await anItem('Plan the trip');
+      const added = await anItem('Book the train');
+      const dropped = await anItem('Pack the bags');
+
+      expect((await send('add_children', { workspaceId: WORKSPACE_ID, parentId: parent, childIds: [added], how: 'suggestion' })).status).toBe(200);
+      expect((await send('put_inside', { workspaceId: WORKSPACE_ID, parentId: parent, childIds: [dropped], order: [added, dropped], leaves: [], how: 'chosen' })).status).toBe(200);
+
+      expect(await howFor(added)).toEqual(['suggestion']);
+      expect(await howFor(dropped)).toEqual(['chosen']);
+    });
+
+    it('keeps it on a note merged into an Item', async () => {
+      const into = await anItem('Plan the trip');
+      const note = await anItem('The trip is in May');
+
+      expect((await mergeInto(into, note, { into, how: 'suggestion' })).status).toBe(200);
+
+      expect(await howFor(note)).toEqual(['suggestion']);
+    });
+
+    it('gives every note filed in one command the same value', async () => {
+      const parent = await anItem('Plan the trip');
+      const first = await anItem('Book the train');
+      const second = await anItem('Pack the bags');
+
+      expect((await send('add_children', { workspaceId: WORKSPACE_ID, parentId: parent, childIds: [first, second], how: 'chosen' })).status).toBe(200);
+
+      expect([await howFor(first), await howFor(second)]).toEqual([['chosen'], ['chosen']]);
+    });
+
+    it('refuses a value that is none of the three, and files nothing', async () => {
+      const falcon = await aPanel(await aDashboard(), 'Falcon');
+      const itemId = await anItem('Reply to Bart');
+
+      const refused = await send('move_item_to_panel', { workspaceId: WORKSPACE_ID, itemId, panelId: falcon, order: [itemId], how: 'guessed' });
+
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      expect(await howFor(itemId)).toEqual([]);
+      expect(await choicesFor(itemId)).toEqual([]);
+    });
+  });
+
   describe('every first filing out of the Inbox is remembered with its kind and what was suggested first', () => {
     it('records a move to a Panel, with the top suggestion the note had', async () => {
       const today = await aDashboard();
