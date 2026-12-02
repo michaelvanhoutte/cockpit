@@ -3092,7 +3092,7 @@ export function runCommand<N extends CommandName>(
           // What no card took stays, and is the person's own from here: Claude's clean-up may not read it back over the words that left.
           tx.update(items)
             .set({
-              description: kept.length === 0 ? null : kept.map((block) => block.text).join('\n\n'),
+              description: kept.length === 0 ? null : wordsOfBlocks(kept),
               updatedAt: neverBackwards(original.updatedAt, cmd.issuedAt),
             })
             .where(and(eq(items.tenantId, tenantId), eq(items.id, original.id)))

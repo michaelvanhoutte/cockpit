@@ -48,6 +48,18 @@ describe('Triage', () => {
       expect(ids).toEqual(['b0', 'b1']);
     });
 
+    it('keeps a list tight and its nesting where the blocks left behind were neighbours', () => {
+      const blocks = splitBlocksOf({ description: '- Parent\n  - child 1\n  - child 2\n- Other' }, [], []);
+
+      expect(wordsOfBlocks(blocks.filter((block) => block.id !== 'b3'))).toBe('- Parent\n  - child 1\n  - child 2');
+      expect(wordsOfBlocks(blocks.filter((block) => block.id !== 'b1'))).toBe('- Parent\n\n  - child 2\n- Other');
+    });
+
+    it('does not cut at a line of repeated markers', () => {
+      expect(paragraphsOf('Intro\n* * *\nSecond part')).toEqual(['Intro\n* * *\nSecond part']);
+      expect(paragraphsOf('- a\n- - -\n- b')).toEqual(['- a\n- - -', '- b']);
+    });
+
     it('holds nothing for an Item with no description, Addition or file', () => {
       expect(splitBlocksOf({ description: null }, [], [])).toEqual([]);
       expect(paragraphsOf('')).toEqual([]);
