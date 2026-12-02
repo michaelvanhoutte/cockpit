@@ -1576,7 +1576,7 @@ export function ItemRow({
       {/* Says what letting go on this row does, once the pointer has rested on it (issue 1982). */}
       {receiving && (
         <span className="pointer-events-none absolute right-2 top-0.5 z-10 rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-white shadow">
-          Put inside
+          Child or merge
         </span>
       )}
       <WhatLettingGoWouldDo across={gone} fileWord={asksToFile} />

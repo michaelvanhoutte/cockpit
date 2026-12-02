@@ -1,9 +1,10 @@
-import type { ChildRow } from '@cockpit/shared';
+import { stillOpen, type ChildRow, type Item } from '@cockpit/shared';
 import { ITEM_BEING_DRAGGED } from './dropAt';
 import { itemInTheAir, landItem, panelLiftedFrom, parentLiftedFrom, selectionCarried } from './itemInTheAir';
 import { aimAfter, isArmed, refusesNesting, whereOnARow, type Aim } from './nestingAim';
 import type { AmongChildren } from './nesting';
 import type { LetGo } from './rowDrop';
+import { dropEntries } from './rowDropMenu';
 import { pickedNow } from './selection';
 
 /**
@@ -17,6 +18,8 @@ export interface Over {
   list: HTMLElement | null;
   inColumns: boolean;
   children: readonly ChildRow[];
+  /** The Workspace's Items, which say what a drop on a row could ask. */
+  items: readonly Item[];
 }
 
 let preparing: Promise<unknown> | null = null;
@@ -54,7 +57,16 @@ export function overARow(event: React.DragEvent, at: Over): string | null | unde
   const selection = selectionCarried();
   const one = itemInTheAir();
   // Onto itself or anything inside it, the pointer says no: no `preventDefault`.
-  if (refusesNesting(selection ? selection.ids : one ? [one] : [], target, at.children)) return null;
+  const ids = selection ? selection.ids : one ? [one] : [];
+  if (refusesNesting(ids, target, at.children)) return null;
+  // Where neither Child of nor Merge into may be asked, the row is never armed.
+  const byId = new Map(at.items.map((item) => [item.id, item]));
+  const into = byId.get(target);
+  const carried = ids.flatMap((id) => {
+    const item = byId.get(id);
+    return item && stillOpen(item) ? [item] : [];
+  });
+  if (!into || dropEntries({ carried, target: into, rows: at.children }).length === 0) return null;
   event.preventDefault();
   event.dataTransfer.dropEffect = 'move';
   return target;
@@ -79,6 +91,7 @@ function readDrop(
     target,
     among,
     from: { parentId: parentLiftedFrom(itemId), panelId: panelLiftedFrom(itemId) },
+    at: { x: event.clientX, y: event.clientY },
     keys: { move: event.shiftKey, add: event.ctrlKey || event.altKey },
     list: { panelId: at.panelId, heldBy: at.heldBy },
   };

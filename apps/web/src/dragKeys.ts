@@ -37,7 +37,7 @@ export type LetGoOn =
   /** A Panel's list, or a board's column or column tab. `addRefused` where the Item follows another stage list than the Panel. */
   | { kind: 'panel'; panelId: string; addRefused: boolean }
   | { kind: 'inbox' }
-  /** A row armed for *Put inside*. */
+  /** A row armed for *Child or merge*. */
   | { kind: 'row' }
   /** A Filter panel, which takes no drop. */
   | { kind: 'filter' };
@@ -75,10 +75,8 @@ export function whatLettingGoDoes(from: LetGoFrom, on: LetGoOn, keys: DropKeys):
     case 'filter':
       return { does: 'nothing', label: null };
     case 'row':
-      // Shift puts it inside and leaves what it was in without asking; Ctrl adds, keeping it there.
-      if (!from.arriving) return { does: 'file', label: null };
-      if (keys.move) return { does: 'move', label: MOVE };
-      return { does: keys.add ? 'add' : 'ask', label: null };
+      // Always asked, Child of or Merge into: no held key answers it, so none is said.
+      return { does: 'ask', label: null };
     case 'inbox':
       // A row already in the Inbox goes nowhere new; from a Panel it is a move whichever key is held.
       if (!from.arriving) return { does: 'nothing', label: null };

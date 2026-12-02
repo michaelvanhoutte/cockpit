@@ -5317,11 +5317,11 @@ describe('Panels', () => {
 describe('Panels', () => {
   /**
    * "Drag to nest in Panels and the Inbox" (issue 1857): a row let go on the
-   * middle half of another is put inside it. jsdom has no layout, so each row
+   * middle half of another asks Child of or Merge into ("Drag to nest: dropping a row on an Item always makes it a child, with no way to merge it instead", issue 2113). jsdom has no layout, so each row
    * is given a box here and the pointer is aimed with `clientY`; the same
    * arithmetic is tests/unit/nesting.test.ts's rule.
    */
-  describe('a row dropped on the middle of another row is put inside it, in one change', () => {
+  describe('a row dropped on the middle of another row asks Child of or Merge into, and sends nothing until one is picked', () => {
     const MIDDLE = 120;
     const TOP_QUARTER = 103;
 
@@ -5400,10 +5400,21 @@ describe('Panels', () => {
 
     const onFalcon = (...ids: string[]) => ids.map((itemId, position) => ({ panelId: 'p-falcon', itemId, position }));
 
+    const theMenu = () => screen.findByRole('menu', { name: 'Dropped on an Item' });
+    const entriesOfTheMenu = async () => within(await theMenu()).getAllByRole('menuitem').map((entry) => entry.textContent);
+    /** Picks an entry of the menu the drop asked, and lets what it sends settle. */
+    async function pick(name: string) {
+      await userEvent.click(within(await theMenu()).getByRole('menuitem', { name }));
+      await settle();
+    }
+    const sentOf = (name: string) =>
+      held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> }).filter((args) => args.name === name);
+
     it.each([
-      { key: 'Shift', keys: { shiftKey: true }, says: '→ Move' },
-      { key: 'Ctrl', keys: { ctrlKey: true }, says: null },
-    ])('says $says at the pointer with $key held over a row armed to take it inside', async ({ keys, says }) => {
+      { key: 'Shift', keys: { shiftKey: true } },
+      { key: 'Ctrl', keys: { ctrlKey: true } },
+      { key: 'Option', keys: { altKey: true } },
+    ])('says no key label at the pointer with $key held over a row armed to take it inside, since the drop asks whatever is held', async ({ keys }) => {
       held.items = [BART, LISA];
       held.filings = onFalcon(BART.id, LISA.id);
       await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
@@ -5414,9 +5425,9 @@ describe('Panels', () => {
       drag('dragOver', rowOf(LISA.id), BART.id, MIDDLE, keys);
       await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
 
-      const label = document.querySelector('[data-drag-key-label]');
-      if (says === null) expect(label).toBeNull();
-      else expect(label).toHaveTextContent(says);
+      expect(document.querySelector('[data-drag-key-label]')).toBeNull();
+      expect(within(rowOf(LISA.id)).getByText('Child or merge')).toBeInTheDocument();
+      landItem();
     });
 
     it('says nothing over a row not yet armed to take it inside, whatever key is held', async () => {
@@ -5442,7 +5453,7 @@ describe('Panels', () => {
       rest(rowOf(LISA.id), BART.id, MIDDLE);
 
       expect(rowOf(LISA.id)).toHaveAttribute('data-receiving');
-      expect(within(rowOf(LISA.id)).getByText('Put inside')).toBeInTheDocument();
+      expect(within(rowOf(LISA.id)).getByText('Child or merge')).toBeInTheDocument();
       // The row is the only thing outlined: the Panel's own outline, label and line are gone.
       expect(theListBox()).not.toHaveAttribute('data-filing-here');
       expect(screen.queryByText('File on Falcon')).toBeNull();
@@ -5620,13 +5631,16 @@ describe('Panels', () => {
       expect(puttingInside()).toHaveLength(0);
     });
 
-    it('sends one put-inside leaving the Panel when a row of the same Panel is let go on the middle of another, asking nothing', async () => {
+    it('asks at the pointer and sends nothing when a row of the same Panel is let go on the middle of another; Child of sends one put-inside leaving the Panel', async () => {
       held.items = [BART, LISA];
       held.filings = onFalcon(BART.id, LISA.id);
       await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-falcon');
 
+      expect(await entriesOfTheMenu()).toEqual(['Child of Reply to Lisa', 'Merge into Reply to Lisa']);
+      expect(held.send).not.toHaveBeenCalled();
+      await pick('Child of Reply to Lisa');
       expect(puttingInside()).toHaveLength(1);
       expect(puttingInside()[0]!.payload).toMatchObject({
         parentId: LISA.id,
@@ -5635,9 +5649,10 @@ describe('Panels', () => {
         leaves: [{ itemId: BART.id, panelId: 'p-falcon' }],
       });
       expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(screen.queryByRole('menu')).toBeNull();
     });
 
-    it('keeps the gap for the top quarter of a row, which puts nothing inside', async () => {
+    it('keeps the gap for the top quarter of a row, which puts nothing inside and asks nothing', async () => {
       held.items = [BART, LISA];
       held.filings = onFalcon(BART.id, LISA.id);
       await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
@@ -5645,6 +5660,7 @@ describe('Panels', () => {
       await dropOntoRow(BART.id, LISA.id, TOP_QUARTER, 'p-falcon');
 
       expect(puttingInside()).toHaveLength(0);
+      expect(screen.queryByRole('menu')).toBeNull();
     });
 
     it('says no to the dragged Item’s own row before it is let go', async () => {
@@ -5668,42 +5684,47 @@ describe('Panels', () => {
       await showList({ items: [BART, LISA], openDashboardId: TODAY.id, panelId: 'p-falcon', sorted: true });
 
       await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-falcon');
+      await pick('Child of Reply to Lisa');
 
       expect(puttingInside()).toHaveLength(1);
     });
 
-    it('asks move or add for a row from another Panel, and Move leaves it where Add keeps it', async () => {
-      held.items = [BART, LISA];
-      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
-      const user = await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
-
-      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna');
-
-      const question = await screen.findByRole('alertdialog');
-      expect(question).toHaveTextContent('Move “Reply to Bart” to Reply to Lisa, or add it there as well?');
-      expect(puttingInside()).toHaveLength(0);
-      await user.click(within(question).getByRole('button', { name: 'Move it here' }));
-      await settle();
-      expect(puttingInside()[0]!.payload).toMatchObject({ leaves: [{ itemId: BART.id, panelId: 'p-anna' }] });
-    });
-
-    it('adds without asking when Ctrl is held, and moves without asking when Shift is', async () => {
+    it('moves a row from another Panel inside with Child of, leaving that Panel, and asks no move or add as well', async () => {
       held.items = [BART, LISA];
       held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
       await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
-      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna', { ctrlKey: true });
-      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna', { shiftKey: true });
+      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna');
 
+      expect(puttingInside()).toHaveLength(0);
+      await pick('Child of Reply to Lisa');
       expect(screen.queryByRole('alertdialog')).toBeNull();
-      expect(puttingInside().map((sent) => sent.payload.leaves)).toEqual([[], [{ itemId: BART.id, panelId: 'p-anna' }]]);
+      expect(puttingInside()[0]!.payload).toMatchObject({ leaves: [{ itemId: BART.id, panelId: 'p-anna' }] });
     });
 
-    it('puts an Inbox row inside another Inbox row without asking, leaving nothing', async () => {
+    it.each([
+      { key: 'no key', keys: {} },
+      { key: 'Shift', keys: { shiftKey: true } },
+      { key: 'Ctrl', keys: { ctrlKey: true } },
+      { key: 'Option', keys: { altKey: true } },
+    ])('asks Child of or Merge into with $key held, and sends nothing', async ({ keys }) => {
+      held.items = [BART, LISA];
+      held.filings = [{ panelId: 'p-anna', itemId: BART.id, position: 0 }, ...onFalcon(LISA.id)];
+      await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+      await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-anna', keys);
+
+      expect(await entriesOfTheMenu()).toEqual(['Child of Reply to Lisa', 'Merge into Reply to Lisa']);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('puts an Inbox row inside another Inbox row with Child of, leaving nothing', async () => {
       held.items = [BART, LISA];
       await showList({ items: [BART, LISA] });
 
       await dropOntoRow(BART.id, LISA.id);
+      await pick('Child of Reply to Lisa');
 
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(puttingInside()[0]!.payload).toMatchObject({ parentId: LISA.id, childIds: [BART.id], leaves: [] });
@@ -5721,6 +5742,11 @@ describe('Panels', () => {
       drag('drop', row, BART.id, MIDDLE);
       await settle();
 
+      // Asked once for the whole selection.
+      expect(await theMenu()).toBeInTheDocument();
+      expect(held.send).not.toHaveBeenCalled();
+      await pick('Child of Reply to Lisa');
+
       expect(puttingInside()).toHaveLength(1);
       expect(puttingInside()[0]!.payload).toMatchObject({ parentId: LISA.id, childIds: [BART.id, MAGGIE.id] });
       endSelection(inboxScope('ws-work'));
@@ -5732,8 +5758,290 @@ describe('Panels', () => {
       await showList({ items: [BART, LISA] });
 
       await dropOntoRow(BART.id, LISA.id);
+      await pick('Child of Reply to Lisa');
 
       expect(await screen.findByRole('alert')).toHaveTextContent('this item changed while you were looking at it');
+    });
+
+    /** A selection of `ids` picked in the Inbox, one of them lifted, and let go on `onto`'s middle. */
+    async function dropSelectionOnRow(ids: readonly string[], onto: string) {
+      updateSelection(inboxScope('ws-work'), () => ({ picked: new Set(ids), reachingFrom: null }));
+      await act(async () => {});
+      liftItem(ids[0]!, null, { ids: [...ids], scope: inboxScope('ws-work') });
+      const row = rowOf(onto);
+      rest(row, ids[0]!, MIDDLE);
+      drag('drop', row, ids[0]!, MIDDLE);
+      await settle();
+    }
+
+    /** What another tab does to the Workspace this tab holds. */
+    const another = (change: (items: Item[]) => Item[]) =>
+      act(async () => {
+        theClient.setQueryData(['snapshot', 'ws-work'], (old: WorkspaceSnapshot) => ({ ...old, items: change(old.items) }));
+      });
+
+    describe('Merge into', () => {
+      it('merges one row into the Item it was let go on, asking for no rewrite, with one Undo', async () => {
+        held.items = [BART, LISA];
+        const user = await showList({ items: [BART, LISA] });
+
+        await dropOntoRow(BART.id, LISA.id);
+        await pick('Merge into Reply to Lisa');
+
+        expect(sentOf('merge_items')).toHaveLength(1);
+        expect(sentOf('merge_items')[0]!.payload).toMatchObject({ itemId: LISA.id, into: LISA.id, originalIds: [LISA.id, BART.id] });
+        expect(sentOf('merge_items')[0]!.payload).not.toHaveProperty('rewrite');
+        expect(puttingInside()).toHaveLength(0);
+        expect(await screen.findByText('Merged into “Reply to Lisa”')).toBeVisible();
+        held.send.mockClear();
+
+        await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sentOf('unmerge_items')).toHaveLength(1));
+        expect(sentOf('unmerge_items')[0]!.payload).toMatchObject({ itemId: LISA.id, originalIds: [BART.id] });
+      });
+
+      it('merges a selection of three in one change, says how many, and one Undo brings them all back', async () => {
+        const [A, B, C] = [BART, MAGGIE, anItem('11111111-1111-7111-8111-000000000004', 'Reply to Homer')];
+        held.items = [A, B, C, LISA];
+        const user = await showList({ items: [A, B, C, LISA] });
+
+        await dropSelectionOnRow([A.id, B.id, C.id], LISA.id);
+        expect(await theMenu()).toBeInTheDocument();
+        expect(held.send).not.toHaveBeenCalled();
+        await pick('Merge into Reply to Lisa');
+
+        expect(sentOf('merge_items')).toHaveLength(1);
+        expect(sentOf('merge_items')[0]!.payload).toMatchObject({ into: LISA.id, originalIds: [LISA.id, A.id, B.id, C.id] });
+        expect(await screen.findByText('3 notes merged into “Reply to Lisa”')).toBeVisible();
+        held.send.mockClear();
+        await user.click(screen.getByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(sentOf('unmerge_items')).toHaveLength(1));
+        expect(sentOf('unmerge_items')[0]!.payload).toMatchObject({ originalIds: [A.id, B.id, C.id] });
+        endSelection(inboxScope('ws-work'));
+      });
+
+      const many = (count: number) =>
+        Array.from({ length: count }, (_, at) => anItem(`11111111-1111-7111-8111-${String(at + 100).padStart(12, '0')}`, `Row ${at}`));
+
+      it('merges a selection of 49 in one change', async () => {
+        const notes = many(49);
+        held.items = [LISA, ...notes];
+        await showList({ items: [LISA] });
+
+        await dropSelectionOnRow(notes.map((note) => note.id), LISA.id);
+        await pick('Merge into Reply to Lisa');
+
+        expect(sentOf('merge_items')).toHaveLength(1);
+        expect((sentOf('merge_items')[0]!.payload.originalIds as string[]).length).toBe(50);
+        endSelection(inboxScope('ws-work'));
+      });
+
+      it('refuses a selection of 50 before sending, and the rows stay picked', async () => {
+        const notes = many(50);
+        held.items = [LISA, ...notes];
+        await showList({ items: [LISA] });
+
+        await dropSelectionOnRow(notes.map((note) => note.id), LISA.id);
+        await pick('Merge into Reply to Lisa');
+
+        expect(await screen.findByRole('alert')).toHaveTextContent("Can't merge more than 49 Items into one at once");
+        expect(held.send).not.toHaveBeenCalled();
+        expect(pickedNow(inboxScope('ws-work')).size).toBe(50);
+        endSelection(inboxScope('ws-work'));
+      });
+
+      it('reads every Inbox again after the answer when a carried note is in no Workspace yet', async () => {
+        const loose = { ...BART, workspaceDecided: false };
+        held.items = [loose, LISA];
+        await showList({ items: [LISA] });
+        const reads = vi.spyOn(theClient, 'invalidateQueries');
+
+        await dropOntoRow(loose.id, LISA.id);
+        await pick('Merge into Reply to Lisa');
+
+        await waitFor(() => expect(reads).toHaveBeenCalledWith({ queryKey: ['snapshot'] }));
+      });
+
+      it('sends once when an entry is pressed twice quickly', async () => {
+        held.items = [BART, LISA];
+        const user = await showList({ items: [BART, LISA] });
+        await dropOntoRow(BART.id, LISA.id);
+
+        await user.dblClick(within(await theMenu()).getByRole('menuitem', { name: 'Merge into Reply to Lisa' }));
+        await settle();
+
+        expect(sentOf('merge_items')).toHaveLength(1);
+      });
+    });
+
+    describe('what the menu offers follows the rules Move to… has', () => {
+      it('offers only Child of onto an Item from a source, which a merge refuses', async () => {
+        const mail = { ...LISA, source: 'gmail' } as Item;
+        held.items = [BART, mail];
+        await showList({ items: [BART, mail] });
+
+        await dropOntoRow(BART.id, mail.id);
+
+        expect(await entriesOfTheMenu()).toEqual(['Child of Reply to Lisa']);
+      });
+
+      it('offers only Child of for a selection holding one Item from a source', async () => {
+        const mail = { ...MAGGIE, source: 'gmail' } as Item;
+        held.items = [BART, mail, LISA];
+        await showList({ items: [LISA] });
+
+        await dropSelectionOnRow([BART.id, mail.id], LISA.id);
+
+        expect(await entriesOfTheMenu()).toEqual(['Child of Reply to Lisa']);
+        endSelection(inboxScope('ws-work'));
+      });
+
+      it('offers only Merge into onto its own parent', async () => {
+        held.items = [BART, LISA];
+        held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
+        held.filings = onFalcon(LISA.id);
+        await showList({ items: [LISA], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+        await dropOntoRow(BART.id, LISA.id, MIDDLE, 'p-falcon');
+
+        expect(await entriesOfTheMenu()).toEqual(['Merge into Reply to Lisa']);
+      });
+
+      it('never arms a note waiting in every Inbox, which takes neither', async () => {
+        const waiting = { ...LISA, workspaceDecided: false };
+        held.items = [BART, waiting];
+        await showList({ items: [BART, waiting] });
+        await act(async () => {});
+        liftItem(BART.id, null);
+
+        rest(rowOf(waiting.id), BART.id, MIDDLE);
+
+        expect(rowOf(waiting.id)).not.toHaveAttribute('data-receiving');
+        landItem();
+      });
+    });
+
+    describe('the menu is cancelled, or goes stale while it is open', () => {
+      it('sends nothing on Escape, and the rows stay picked', async () => {
+        held.items = [BART, MAGGIE, LISA];
+        await showList({ items: [LISA] });
+        await dropSelectionOnRow([BART.id, MAGGIE.id], LISA.id);
+        await theMenu();
+
+        await userEvent.keyboard('{Escape}');
+        await act(async () => {});
+
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(held.send).not.toHaveBeenCalled();
+        expect([...pickedNow(inboxScope('ws-work'))]).toEqual([BART.id, MAGGIE.id]);
+        endSelection(inboxScope('ws-work'));
+      });
+
+      it('sends nothing on a press outside the menu, and the rows stay picked', async () => {
+        held.items = [BART, MAGGIE, LISA];
+        await showList({ items: [LISA] });
+        await dropSelectionOnRow([BART.id, MAGGIE.id], LISA.id);
+        const menu = await theMenu();
+
+        fireEvent.pointerDown(menu.previousElementSibling!);
+        await act(async () => {});
+
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(held.send).not.toHaveBeenCalled();
+        expect([...pickedNow(inboxScope('ws-work'))]).toEqual([BART.id, MAGGIE.id]);
+        endSelection(inboxScope('ws-work'));
+      });
+
+      it('closes, sending nothing, when the Item let go on is merged away in another tab', async () => {
+        held.items = [BART, LISA];
+        await showList({ items: [BART, LISA] });
+        await dropOntoRow(BART.id, LISA.id);
+        await theMenu();
+
+        await another((items) => items.filter((item) => item.id !== LISA.id));
+
+        await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        expect(held.send).not.toHaveBeenCalled();
+      });
+
+      it('leaves out an Item finished in another tab, and closes where none is left', async () => {
+        held.items = [BART, MAGGIE, LISA];
+        await showList({ items: [LISA] });
+        await dropSelectionOnRow([BART.id, MAGGIE.id], LISA.id);
+        await theMenu();
+
+        await another((items) => items.map((item) => (item.id === MAGGIE.id ? { ...item, completedAt: '2026-08-31T09:30:00.000Z' } : item)));
+        await pick('Merge into Reply to Lisa');
+
+        expect(sentOf('merge_items')[0]!.payload.originalIds).toEqual([LISA.id, BART.id]);
+        endSelection(inboxScope('ws-work'));
+      });
+
+      it('closes where every Item carried is finished in another tab', async () => {
+        held.items = [BART, LISA];
+        await showList({ items: [BART, LISA] });
+        await dropOntoRow(BART.id, LISA.id);
+        await theMenu();
+
+        await another((items) => items.map((item) => (item.id === BART.id ? { ...item, completedAt: '2026-08-31T09:30:00.000Z' } : item)));
+
+        await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        expect(held.send).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('Child of says the stage it clears under itself, and asks nothing more ("One flow per Item", issue 1993)', () => {
+      const CHAPTER = anItem('11111111-1111-7111-8111-000000000030', 'Chapter 3');
+      const OFFSITE = { ...anItem('11111111-1111-7111-8111-000000000041', 'Offsite'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+      const PLAN = { ...anItem('11111111-1111-7111-8111-000000000042', 'Plan'), startedAt: '2026-11-20T09:00:00.000Z', stageId: 'beslist' } as Item;
+      beforeEach(() => {
+        forgetStageQuestion();
+        held.stageLists = [{ id: 'quiz-list', stages: [{ id: 'beslist', name: 'Beslist', deleted: false }] }];
+        held.panels = [{ ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'quiz-list' } as Panel];
+        held.filings = [OFFSITE, PLAN, CHAPTER].map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+        held.items = [OFFSITE, PLAN, CHAPTER];
+      });
+      afterEach(() => {
+        held.stageLists = [];
+      });
+
+      it('names the stage in the menu, sends nothing until Child of, then asks no second question, and Undo sets the stage again', async () => {
+        const user = await showList({ items: [OFFSITE, CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+        await dropOntoRow(OFFSITE.id, CHAPTER.id, MIDDLE, 'p-falcon');
+
+        expect(await screen.findByText('Putting Offsite inside Chapter 3 clears its stage Beslist.')).toBeVisible();
+        expect(held.send).not.toHaveBeenCalled();
+        await pick('Child of Chapter 3');
+        expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+        expect(puttingInside()).toHaveLength(1);
+        held.send.mockClear();
+
+        await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+        await waitFor(() => expect(sentOf('set_started')).toHaveLength(1));
+        expect(sentOf('set_started')[0]!.payload).toMatchObject({ itemId: OFFSITE.id, started: true, stageId: 'beslist' });
+      });
+
+      it('says one line naming both for a selection where two Items have stages', async () => {
+        await showList({ items: [CHAPTER], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+
+        await dropSelectionOnRow([OFFSITE.id, PLAN.id], CHAPTER.id);
+
+        expect(await screen.findByText('Putting Offsite and Plan inside Chapter 3 clears their stages (Beslist).')).toBeVisible();
+        endSelection(inboxScope('ws-work'));
+      });
+
+      it('says no line for an Item with no stage', async () => {
+        held.items = [BART, CHAPTER];
+        await showList({ items: [BART, CHAPTER] });
+
+        await dropOntoRow(BART.id, CHAPTER.id);
+
+        await theMenu();
+        expect(screen.queryByText(/clears/)).toBeNull();
+      });
     });
   });
 });

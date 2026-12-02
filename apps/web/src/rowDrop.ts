@@ -45,6 +45,9 @@ export interface LetGo {
   /** Set where it was let go between the children of `target`, which is then the parent of the list. */
   among?: AmongChildren | undefined;
   from: { parentId: string | null; panelId: string | null };
+  /** Where the pointer was, which the drop menu opens at. */
+  at: { x: number; y: number };
+  /** The keys held, which answer the move-or-add question of a drop between children; a drop on a row asks Child of or Merge into whatever is held. */
   keys: { move: boolean; add: boolean };
   list: { panelId: string | null; heldBy: string | null };
 }

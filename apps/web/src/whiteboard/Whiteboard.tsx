@@ -19,7 +19,7 @@ import {
   type NodeChange,
   type NodeProps,
 } from '@xyflow/react';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { childIdsOf, itemFromASource, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
@@ -28,7 +28,8 @@ import { useSnapshot } from '../api/useSnapshot';
 import { cardWanted, useCardWanted } from '../boardFocus';
 import { firstDrawnOf, focusWhenDrawn, lastPickedItem } from '../focusLastPicked';
 import { addAsChildren } from '../components/addAsChildren';
-import { VERB } from '../filingWords';
+import { DropMenu, Floating, entryClass } from '../components/DropMenu';
+import { lossesOf, stageLossLine } from '../stageLoss';
 import { DeleteQuestion } from '../components/DeleteQuestion';
 import { ItemList } from '../components/ItemList';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
@@ -303,19 +304,22 @@ const nodeTypes = { card: CardView, box: BoxView };
  * What was let go on a card (the POC's *Dropped on an Item* menu): *Child of* it,
  * which makes it the parent of the Item, or *Merge into* it, which adds the Item's
  * words to it. Child of is not offered where it would put the Item inside itself or
- * something it holds, or where it is already inside.
+ * something it holds, or where it is already inside. The menu is the one a row let go
+ * on a row asks (`DropMenu`), with what going inside clears said under *Child of*.
  */
 function DropQuestion({
   ask,
   board,
   items,
   children,
+  held,
   onAnswer,
 }: {
   ask: DropAsk;
   board: Board;
   items: ReadonlyMap<string, Item>;
   children: readonly ChildRow[];
+  held: Parameters<typeof lossesOf>[0];
   onAnswer: (answer: 'inside' | 'merge' | null) => void;
 }) {
   const target = board.cards.find((card) => card.id === ask.targetCardId);
@@ -324,56 +328,9 @@ function DropQuestion({
   const name = itemLabel(parent);
   const dropped = items.get(ask.itemId);
   const answers = dropAnswers(ask.itemId, parent.id, children, itemFromASource(dropped ? [dropped, parent] : [parent]) === undefined);
-  const canGoInside = answers.includes('inside');
-  return (
-    <Floating at={{ x: ask.at.x + 4, y: ask.at.y + 4 }} label="Dropped on an Item" onClose={() => onAnswer(null)}>
-      {canGoInside && (
-        <button type="button" role="menuitem" onClick={() => onAnswer('inside')} className={entryClass}>
-          {VERB.parent} {name}
-        </button>
-      )}
-      {answers.includes('merge') && (
-        <button type="button" role="menuitem" onClick={() => onAnswer('merge')} className={entryClass}>
-          {VERB.merge} {name}
-        </button>
-      )}
-      {answers.length === 0 && <p className="px-3 py-1.5 text-sm text-ink-faint">Nothing can be done with it here</p>}
-    </Floating>
-  );
+  const stageLine = answers.includes('inside') ? stageLossLine(lossesOf(held, [ask.itemId], { kind: 'inside', parent: name }), { kind: 'inside', parent: name }) : null;
+  return <DropMenu at={ask.at} name={name} answers={answers} stageLine={stageLine} onAnswer={onAnswer} />;
 }
-
-/** A menu drawn at a press, moved back inside the window where it would spill out of it. */
-function Floating({ at, label, onClose, children }: { at: { x: number; y: number }; label: string; onClose: () => void; children: ReactNode }) {
-  const menu = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState(at);
-  useLayoutEffect(() => {
-    const el = menu.current;
-    if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    setPlace({ x: Math.max(8, Math.min(at.x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(at.y, window.innerHeight - height - 8)) });
-  }, [at]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      // Claimed, so the selection held beside the board is not dropped by the same key.
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return createPortal(
-    <>
-      <div className="fixed inset-0 z-floating" onPointerDown={onClose} onContextMenu={(event) => (event.preventDefault(), onClose())} />
-      <div ref={menu} role="menu" aria-label={label} className="fixed z-floating min-w-48 rounded-md border border-shade/10 bg-surface p-1 shadow-lg" style={{ left: place.x, top: place.y }}>
-        {children}
-      </div>
-    </>,
-    document.body,
-  );
-}
-
-const entryClass = 'block w-full rounded px-3 py-1.5 text-left text-sm text-ink hover:bg-accent-tint hover:text-accent-deep';
 
 /**
  * A label typed for a link or a free line: kept on Enter, on leaving it, or
@@ -1099,6 +1056,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         send,
         latest,
         data,
+        // What it clears was said in the drop menu, under Child of.
+        stageAsked: true,
         where: pickedOnTheBoard(dashboardId, ask.lifted),
         offerToUndo: offeredWithItsCard(
           offerToUndo,
@@ -1927,7 +1886,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           onClose={() => setLineMenu(null)}
         />
       )}
-      {dropAsk && <DropQuestion ask={dropAsk} board={board} items={items} children={data?.children ?? []} onAnswer={answerDrop} />}
+      {dropAsk && <DropQuestion ask={dropAsk} board={board} items={items} children={data?.children ?? []} held={data} onAnswer={answerDrop} />}
 
       <DeleteQuestion
         open={deleting !== null}
