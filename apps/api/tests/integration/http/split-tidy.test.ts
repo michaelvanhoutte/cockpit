@@ -222,12 +222,13 @@ describe('Triage', () => {
 
       await tidiesDelivered();
 
+      expect(await shown(original)).toMatchObject({ description: THREE_PARAGRAPHS });
       expect(await shown(rent)).toMatchObject({ description: 'Pay the rent before friday.' });
       expect(await recorded(ferry)).toEqual([expect.objectContaining({ status: 'left-as-is', description_after: null })]);
       expect(tidying.asked.some((call) => call.item.includes('Pay the rent before friday'))).toBe(false);
     });
 
-    it('queues nothing for the original where Undo came before the tidies were queued', async () => {
+    it('writes nothing over the restored words of the original where Undo came before the tidies were queued', async () => {
       const original = await aNote();
       const { rent, ferry, children } = await splitTwo(original, false);
       await postChange('unsplit_item', {
@@ -238,10 +239,21 @@ describe('Triage', () => {
         children: children.map((child) => ({ itemId: child.itemId, additionIds: [], attachmentIds: [] })),
       });
 
-      await enqueueDescriptionTidies(env, ACCOUNT_NAME, original, [rent, ferry], 'split-in-app');
+      // What the route hands over: the words the Split left, not what the Items hold by the time this runs.
+      await enqueueDescriptionTidies(
+        env,
+        ACCOUNT_NAME,
+        [
+          { itemId: original, description: WHAT_IS_LEFT },
+          { itemId: rent, description: 'Pay the rent before friday.' },
+        ],
+        'split-in-app',
+      );
+      await tidiesDelivered();
 
-      expect(tidyJobs()).toEqual([]);
-      expect(await recorded(original)).toEqual([]);
+      expect(await shown(original)).toMatchObject({ description: THREE_PARAGRAPHS });
+      expect(await recorded(original)).toEqual([expect.objectContaining({ status: 'left-as-is', description_before: WHAT_IS_LEFT, description_after: null })]);
+      expect(tidying.asked.some((call) => call.item.includes('Ask Sam'))).toBe(false);
     });
 
     it('writes nothing, and says it failed, where Claude fails, asking the queue to try again', async () => {

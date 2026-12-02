@@ -2204,7 +2204,7 @@ const routes = app
   })
   .openapi(commandRoute('split_item'), async (c) => {
     const payload = c.req.valid('json');
-    const result = await change(c, 'split_item', payload);
+    const { splitTexts, ...result } = await change(c, 'split_item', payload);
     // Only where it was made, so a resend buys nothing. Each new Item is read for what it means and proposed for, as a capture is ("Brainstorming:
     // a note holding several ideas can't be taken apart", issue 1828); the original has lost words, which is what an edit is told as. **No
     // clean-up is queued: the titles are final as the window showed them** ("Split: the window shows every paragraph twice…", issue 2118).
@@ -2219,7 +2219,7 @@ const routes = app
       // Ticked: Claude tidies the words of every Item of the Split, the original's included, one description-only rewrite each ("Split: the new
       // Items keep their fragments exactly as cut…", issue 2120). A tab from before the tickbox sends none, and nothing is tidied.
       if (payload.tidy === true) {
-        c.executionCtx.waitUntil(enqueueDescriptionTidies(c.env, accountName, payload.itemId, payload.children.map((child: { itemId: string }) => child.itemId), 'split-in-app'));
+        c.executionCtx.waitUntil(enqueueDescriptionTidies(c.env, accountName, splitTexts ?? [], 'split-in-app'));
       }
     }
     return c.json(result, 200);

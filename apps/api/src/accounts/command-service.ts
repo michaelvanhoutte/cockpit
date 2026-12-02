@@ -1892,6 +1892,8 @@ export function runCommand<N extends CommandName>(
   const mergeRewriteInto: NonNullable<CommandResult['mergeRewriteInto']> = [];
   // Set only by `unmerge_items`, where it took a Merge into an Item back and that Item stays.
   let unmergedFrom: string | null = null;
+  // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
+  let splitTexts: { itemId: string; description: string | null }[] | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
     ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
     ...(mergeRewriteInto.length > 0 ? { mergeRewriteInto } : {}),
@@ -3147,6 +3149,11 @@ export function runCommand<N extends CommandName>(
         }
         tx.insert(commands).values(commandRow).run();
       });
+      // The words the Split left, for the tidy the route queues from them: never read back later, when an Undo may have changed them.
+      splitTexts = [
+        { itemId: original.id, description: paragraphsTaken || reordered ? (kept.length === 0 ? null : wordsOfBlocks(kept)) : (original.description ?? null) },
+        ...made.map((child) => ({ itemId: child.id, description: child.item.description ?? null })),
+      ];
       break;
     }
     case 'unsplit_item': {
@@ -5263,6 +5270,7 @@ export function runCommand<N extends CommandName>(
     ...(settledRouting ? { settledRouting } : {}),
     ...(applied ? asksForClaude() : {}),
     ...(unmergedFrom ? { unmergedFrom } : {}),
+    ...(splitTexts && applied ? { splitTexts } : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),

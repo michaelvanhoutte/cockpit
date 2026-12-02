@@ -1861,19 +1861,18 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
 }
 
 /**
- * Queues one description-only rewrite for each Item named, as a Split with its tidy ticked asks ("Split: the new Items keep their
- * fragments exactly as cut…", issue 2120): the description is read as it stands now and recorded as the row of what Cockpit changed
- * the tidy is, which the job later writes only against. **One read of one Item each, never a scan.** An Item with no words is
+ * Queues one description-only rewrite for each Item the Split left, as a Split with its tidy ticked asks ("Split: the new Items keep their
+ * fragments exactly as cut…", issue 2120): the words the Split left are recorded as the row of what Cockpit changed
+ * the tidy is, which the job later writes only against. **The words are the ones the Split left, handed in by the route that applied it**
+ * and not read now, so an Undo that came first (or comes after) has changed them and the job writes nothing. An Item with no words is
  * left out, and where there is no key the row says so and nothing is queued, as a capture's does. A queue that will not take the
- * message settles its row as failed, and costs the Split nothing: the text stays as cut. **The original is queued last, and only while a
- * new Item of the Split is still there**: Undo dismisses them, and an original read after it holds its own words back, which are not
- * the Split's to tidy.
+ * message settles its row as failed, and costs the Split nothing: the text stays as cut. **One read of one Item each** (for its title and
+ * Workspace), never a scan.
  */
 export async function enqueueDescriptionTidies(
   env: Env,
   accountName: string,
-  original: string,
-  children: readonly string[],
+  left: readonly { itemId: string; description: string | null }[],
   triggeredBy: Trigger,
 ): Promise<void> {
   const hasKey = hasClaudeKey(env);
@@ -1885,13 +1884,10 @@ export async function enqueueDescriptionTidies(
     console.error(JSON.stringify({ level: 'error', message: `the descriptions of a Split were not queued to be tidied: ${error instanceof Error ? error.message : String(error)}` }));
     return;
   }
-  let splitStands = false;
-  for (const itemId of [...children, original]) {
+  for (const { itemId, description } of left) {
     try {
       const item = await account.item(itemId);
-      if (item && item.deletedAt === null && itemId !== original) splitStands = true;
-      if (itemId === original && !splitStands) continue;
-      if (!item || item.deletedAt !== null || !item.description?.trim()) continue;
+      if (!item || item.deletedAt !== null || !description?.trim()) continue;
       const attemptId = crypto.randomUUID();
       await account.queueRewriteAttempt({
         id: attemptId,
@@ -1899,7 +1895,7 @@ export async function enqueueDescriptionTidies(
         workspaceId: item.workspaceId,
         itemId,
         titleBefore: item.title,
-        descriptionBefore: item.description,
+        descriptionBefore: description,
         looksAt: 'description',
         panelBeforeId: null,
         attemptedAt: new Date().toISOString(),
