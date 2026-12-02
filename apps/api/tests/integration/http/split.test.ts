@@ -735,6 +735,34 @@ describe('Triage', () => {
       expect(await second.json()).toMatchObject({ applied: false });
     });
 
+    it('does not dismiss an Item the Split did not make, even one holding nothing to give back', async () => {
+      const original = await aNote();
+      const stranger = await aNote('Not a part of any Split.');
+
+      const undone = await postChange('unsplit_item', {
+        ...envelope(),
+        itemId: original,
+        description: THREE_PARAGRAPHS,
+        kept: THREE_PARAGRAPHS,
+        children: [{ itemId: stranger, additionIds: [], attachmentIds: [] }],
+      });
+
+      expect(await undone.json()).toMatchObject({ applied: false });
+      expect(await itemOf(stranger)).toBeDefined();
+      expect((await itemOf(original))?.description).toBe(THREE_PARAGRAPHS);
+    });
+
+    it('still undoes a part holding only words that the person has emptied since', async () => {
+      const made = await splitInTwo('beside');
+      await inTheStore((sql) => sql.exec('UPDATE items SET description = NULL WHERE id = ?', made.rent));
+
+      const undone = await made.undo();
+
+      expect(await undone.json()).toMatchObject({ applied: true });
+      expect(await itemOf(made.rent)).toBeUndefined();
+      expect(await itemOf(made.ferry)).toBeUndefined();
+    });
+
     it('brings back its words, Addition and file, dismisses the children, and applies once', async () => {
       const original = await aNote();
       const addition = await anAddition(original, 'The ferry is 12 euro.');

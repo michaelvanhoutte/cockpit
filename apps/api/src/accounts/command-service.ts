@@ -3141,11 +3141,22 @@ export function runCommand<N extends CommandName>(
       const original = getItem(db, tenantId, cmd.itemId);
       if (!original || (original.workspaceDecided && original.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       // Only a Split whose Items are all still there comes apart, so a second send finds nothing to do, and an Item
-      // dismissed or emptied since is not left holding words the original is given back. Where each is now does not
+      // dismissed since is not left holding words the original is given back. Where each is now does not
       // matter: the guard follows the text, not the place, so one moved to another Panel or taken out is dismissed too.
       const back = cmd.children.filter((child) => {
         const one = getItem(db, tenantId, child.itemId);
         if (one === null || one.deletedAt !== null) return false;
+        // It is a part of this Split, whatever it holds now: only an Item this original's Split made is dismissed, so a part holding nothing of the original's cannot name some other Item.
+        const madeHere = db
+          .select({ payload: commands.payload })
+          .from(commands)
+          .where(and(eq(commands.tenantId, tenantId), eq(commands.name, 'split_item'), sql`instr(${commands.payload}, ${child.itemId}) > 0`))
+          .all()
+          .some((row) => {
+            const split = JSON.parse(row.payload) as { itemId?: string; children?: { itemId: string }[] };
+            return split.itemId === original.id && (split.children ?? []).some((part) => part.itemId === child.itemId);
+          });
+        if (!madeHere) return false;
         const gave = child.additionIds.length + child.attachmentIds.length;
         let holds = 0;
         for (const ids of inBatchesOf(child.additionIds, 3)) {
@@ -3162,7 +3173,7 @@ export function runCommand<N extends CommandName>(
             .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, child.itemId), inArray(attachments.id, ids)))
             .all().length;
         }
-        return holds === gave && (gave > 0 || (one.description ?? '').trim() !== '');
+        return holds === gave;
       });
       applied = back.length === cmd.children.length;
       // A child's thumbnail that is a file going back: it is cleared there, and handed to the original if that has none.
