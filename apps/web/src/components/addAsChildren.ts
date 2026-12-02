@@ -26,6 +26,8 @@ export function addAsChildren(
     offerToUndo: (change: Undoable) => void;
     data: Pick<WorkspaceSnapshot, 'children' | 'filings' | 'panels' | 'items' | 'stageLists'>;
     where: PickedIn;
+    /** That what it clears was already said, in a menu that carried the line (the drop menu's *Child of*), so it is not asked again. */
+    stageAsked?: boolean;
   },
   chosen: readonly Item[],
   parent: Item,
@@ -39,7 +41,7 @@ export function addAsChildren(
   const arriving = chosen.filter((item) => batches.some((batch) => batch.childIds.includes(item.id)));
   // Put inside a parent a stage is cleared: said first, and set again by Undo ("One flow per Item", issue 1993).
   const losses = lossesOf(d.data, arriving.map((item) => item.id), { kind: 'inside', parent: itemLabel(parent) });
-  afterAsking(stageLossLine(losses, { kind: 'inside', parent: itemLabel(parent) }), () => putInside());
+  afterAsking(d.stageAsked ? null : stageLossLine(losses, { kind: 'inside', parent: itemLabel(parent) }), () => putInside());
   function putInside() {
   const sent = batches.map((batch) =>
     d.send({

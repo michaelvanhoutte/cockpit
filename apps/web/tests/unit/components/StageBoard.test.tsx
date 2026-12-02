@@ -1674,9 +1674,9 @@ describe('Panels', () => {
         expect(panelLiftedFrom('northwind')).toBe('jobs-panel');
       });
 
-      it('let go on the middle of another card goes inside that Item', async () => {
+      it('let go on the middle of another card asks Child of or Merge into, and Child of puts it inside that Item', async () => {
         await loadNestingDrag();
-        await showBoard({ rows: [anItem('a', 'First'), anItem('b', 'Second')] });
+        await showBoard({ rows: [anItem('a', 'First', { source: 'internal' }), anItem('b', 'Second', { source: 'internal' })] });
         const carried = dataTransfer();
         rowOf('Second').getBoundingClientRect = () => ({ top: 100, height: 40, left: 0, width: 300 }) as DOMRect;
         const aimed = (kind: 'dragOver' | 'drop') => {
@@ -1702,12 +1702,53 @@ describe('Panels', () => {
           for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
         });
 
+        // Nothing is sent until one is picked.
+        expect(within(await screen.findByRole('menu', { name: 'Dropped on an Item' })).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Child of Second', 'Merge into Second']);
+        expect(sent()).toEqual([]);
+        await userEvent.click(screen.getByRole('menuitem', { name: 'Child of Second' }));
+        await act(async () => {});
+
         expect(sent().filter(({ name }) => name === 'put_inside').map(({ payload }) => [payload.parentId, payload.childIds])).toEqual([['b', ['a']]]);
         // Not also a status change for the column it was let go over.
         expect(names()).not.toContain('set_started');
       });
 
-      describe('a staged card let go on another card says what it costs first ("One flow per Item", issue 1993)', () => {
+      it('asks the same of a row of a list let go on a card, and Merge into merges it into that card’s Item', async () => {
+        await loadNestingDrag();
+        await showBoard({ rows: [anItem('b', 'Second', { source: 'internal' })], elsewhere: [{ ...KATROL, source: 'internal' } as Item] });
+        const carried = dataTransfer();
+        carried.setData(ITEM_BEING_DRAGGED, 'katrol');
+        rowOf('Second').getBoundingClientRect = () => ({ top: 100, height: 40, left: 0, width: 300 }) as DOMRect;
+        const aimed = (kind: 'dragOver' | 'drop') => {
+          const event = createEvent[kind](rowOf('Second'), { dataTransfer: carried });
+          Object.defineProperty(event, 'clientY', { value: 120 });
+          Object.defineProperty(event, 'clientX', { value: 150 });
+          fireEvent(rowOf('Second'), event);
+        };
+        liftItem('katrol', LIST_PANEL.id);
+        let clock = 10_000;
+        const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+        for (let tick = 0; tick < 6; tick += 1) {
+          aimed('dragOver');
+          clock += 100;
+        }
+        aimed('drop');
+        now.mockRestore();
+        await act(async () => {
+          await import('../../../src/components/RowDropOutcome');
+          for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(within(await screen.findByRole('menu', { name: 'Dropped on an Item' })).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Child of Second', 'Merge into Second']);
+        expect(sent()).toEqual([]);
+        await userEvent.click(screen.getByRole('menuitem', { name: 'Merge into Second' }));
+        await act(async () => {});
+
+        expect(sent().filter(({ name }) => name === 'merge_items').map(({ payload }) => [payload.into, payload.originalIds])).toEqual([['b', ['b', 'katrol']]]);
+        expect(sent().filter(({ name }) => name === 'put_inside')).toEqual([]);
+      });
+
+      describe('a staged card let go on another card says what it costs in the menu, under Child of ("One flow per Item", issue 1993)', () => {
         beforeEach(() => forgetStageQuestion());
         const STAGED = anItem('offsite', 'Offsite', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'applied' });
         const NATUUR = anItem('natuur', 'Categorie: Natuur');
@@ -1744,28 +1785,32 @@ describe('Panels', () => {
           render(<StageLossQuestion />);
         };
 
-        it('asks Continue or Cancel, naming the stage, and sends nothing until Continue', async () => {
+        it('says the stage under Child of, and sends nothing until Child of is picked, then asks nothing more', async () => {
           await showWithQuestion([STAGED, NATUUR]);
 
           await letGoInside('Offsite', 'Categorie: Natuur');
 
           expect(await screen.findByText('Putting Offsite inside Categorie: Natuur clears its stage Applied.')).toBeTruthy();
           expect(sent()).toEqual([]);
-          await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+          await userEvent.click(screen.getByRole('menuitem', { name: 'Child of Categorie: Natuur' }));
+          // One question, not two: the menu's line was it.
+          expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
           await waitFor(() => expect(sent().filter(({ name }) => name === 'put_inside')).toHaveLength(1));
         });
 
-        it('sends nothing after Cancel', async () => {
+        it('sends nothing after Escape', async () => {
           await showWithQuestion([STAGED, NATUUR]);
 
           await letGoInside('Offsite', 'Categorie: Natuur');
-          await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+          await screen.findByRole('menu', { name: 'Dropped on an Item' });
+          await userEvent.keyboard('{Escape}');
           await act(async () => {});
 
+          expect(screen.queryByRole('menu')).toBeNull();
           expect(sent()).toEqual([]);
         });
 
-        it('asks with Shift held too, which moves without asking where nothing is lost', async () => {
+        it('asks with Shift held too, since no key answers it', async () => {
           await showWithQuestion([STAGED, NATUUR]);
 
           await letGoInside('Offsite', 'Categorie: Natuur', { shiftKey: true });
@@ -1774,10 +1819,13 @@ describe('Panels', () => {
           expect(sent()).toEqual([]);
         });
 
-        it('asks nothing of a card with no stage', async () => {
+        it('says no stage of a card with none', async () => {
           await showWithQuestion([QUIET, NATUUR]);
 
           await letGoInside('Quiet', 'Categorie: Natuur');
+          await screen.findByRole('menu', { name: 'Dropped on an Item' });
+          expect(screen.queryByText(/clears its stage/)).toBeNull();
+          await userEvent.click(screen.getByRole('menuitem', { name: 'Child of Categorie: Natuur' }));
 
           expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
           expect(sent().filter(({ name }) => name === 'put_inside')).toHaveLength(1);
@@ -1786,7 +1834,7 @@ describe('Panels', () => {
         it('Undo takes it out again and sets the stage again', async () => {
           await showWithQuestion([STAGED, NATUUR]);
           await letGoInside('Offsite', 'Categorie: Natuur');
-          await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+          await userEvent.click(await screen.findByRole('menuitem', { name: 'Child of Categorie: Natuur' }));
           await waitFor(() => expect(sent().filter(({ name }) => name === 'put_inside')).toHaveLength(1));
           held.send.mockClear();
 

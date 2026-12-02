@@ -1191,14 +1191,6 @@ export function ItemList({
     return (!inThisList || (cameFrom !== null && cameFrom !== panelId)) && onAPanel(carried);
   };
 
-  /** Whether putting what is in the air inside a row leaves anything: a Panel it is on, or the parent it was picked up in. */
-  const leavesSomething = (): boolean => {
-    const carried = itemInTheAir();
-    if (carried === null) return false;
-    const ids = selectionCarried()?.ids ?? [carried];
-    return ids.some((id) => filed.some((filing) => filing.itemId === id) || parentLiftedFrom(id) !== null);
-  };
-
   /**
    * What letting go here would do, and so what the label at the pointer says: this list's Panel (or the Inbox), or the row
    * the pointer is resting on to go inside it. Null while nothing is in the air.
@@ -1206,7 +1198,7 @@ export function ItemList({
   const lettingGoHere = (event: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean }, on: 'list' | 'row') => {
     const carried = itemInTheAir();
     if (carried === null) return null;
-    const from: LetGoFrom = { panelId: panelLiftedFrom(carried), arriving: on === 'row' ? leavesSomething() : arrivesHere() };
+    const from: LetGoFrom = { panelId: panelLiftedFrom(carried), arriving: on === 'row' ? true : arrivesHere() };
     const where: LetGoOn =
       on === 'row'
         ? { kind: 'row' }
@@ -1837,7 +1829,7 @@ export function ItemList({
           if (nesting.over(event)) {
             setLandingAt(null);
             setFilingHere(false);
-            // Shift puts it inside without asking, and says so at the pointer (`whatLettingGoDoes`).
+            // Letting go there asks Child of or Merge into whatever key is held, so no key label is said (`whatLettingGoDoes`).
             sayWhatLettingGoDoes(lettingGoHere(event, 'row')?.label ?? null, event);
             return;
           }

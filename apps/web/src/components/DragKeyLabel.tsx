@@ -3,7 +3,7 @@ import { forgetWhatLettingGoDoes, useDragKeyLabel } from '../dragKeyLabel';
 import { CANT_ADD } from '../dragKeys';
 
 /**
- * What a held key makes letting go do, drawn just below and right of the pointer, in the style of the *Put inside*
+ * What a held key makes letting go do, drawn just below and right of the pointer, in the style of the *Child or merge*
  * label ("Show what a held Shift or Ctrl does as a row is dragged", issue 2030). Mounted once, by the shell.
  *
  * It goes where the drag does: as every `dragover` begins (the place the pointer is over says it again where it

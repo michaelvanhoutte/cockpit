@@ -66,27 +66,20 @@ describe('Panels', () => {
         label: null,
         does: 'nothing',
       },
-      {
-        situation: 'Shift, resting on a row armed for Put inside',
-        at: [{ panelId: 'a', arriving: true }, { kind: 'row' }] as [LetGoFrom, LetGoOn],
-        keys: SHIFT,
-        label: '→ Move',
-        does: 'move',
-      },
-      {
-        situation: 'Ctrl, resting on a row armed for Put inside: it adds, and says nothing',
-        at: [{ panelId: 'a', arriving: true }, { kind: 'row' }] as [LetGoFrom, LetGoOn],
-        keys: CTRL,
+      // A row armed for Child or merge is always asked: no held key answers it, and none is said.
+      ...[
+        { key: 'no key', keys: NONE, from: { panelId: 'a', arriving: true } },
+        { key: 'Shift', keys: SHIFT, from: { panelId: 'a', arriving: true } },
+        { key: 'Ctrl', keys: CTRL, from: { panelId: 'a', arriving: true } },
+        { key: 'Option', keys: OPTION, from: { panelId: 'a', arriving: true } },
+        { key: 'Shift, for an Item on no Panel and in no parent', keys: SHIFT, from: { panelId: null, arriving: false } },
+      ].map(({ key, keys, from }) => ({
+        situation: `${key}, resting on a row armed for Child or merge`,
+        at: [from, { kind: 'row' }] as [LetGoFrom, LetGoOn],
+        keys,
         label: null,
-        does: 'add',
-      },
-      {
-        situation: 'Shift, resting on a row armed for Put inside, for an Item on no Panel and in no parent: nothing to leave',
-        at: [{ panelId: null, arriving: false }, { kind: 'row' }] as [LetGoFrom, LetGoOn],
-        keys: SHIFT,
-        label: null,
-        does: 'file',
-      },
+        does: 'ask',
+      })),
       ...[SHIFT, CTRL, OPTION, NONE].map((keys) => ({
         situation: `over a Filter panel, ${JSON.stringify(keys)}`,
         at: [{ panelId: 'a', arriving: true }, { kind: 'filter' }] as [LetGoFrom, LetGoOn],

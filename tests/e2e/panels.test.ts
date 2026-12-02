@@ -245,9 +245,11 @@ async function dragRowOnto(page: Page, title: string, onto: string, side: 'left'
  * waits for the pointer to rest on it for half a second ("Drag to nest: nothing shows that a drop between rows files
  * an Item on the Panel", issue 1982), which `dragTo` never does. A drag held by `page.mouse` is only seen on a move,
  * and a row not seen for 600 ms starts its wait again, so it is nudged move after move; a busy run that spaces the
- * moves out only waits longer, which is why this waits on the row's own mark rather than on a fixed time.
+ * moves out only waits longer, which is why this waits on the row's own mark rather than on a fixed time. Letting go asks
+ * Child of or Merge into ("Drag to nest: dropping a row on an Item always makes it a child, with no way to merge it
+ * instead", issue 2113), and `answer` is the entry picked.
  */
-async function dragRowInto(page: Page, dragged: Locator, target: Locator): Promise<void> {
+async function dragRowInto(page: Page, dragged: Locator, target: Locator, answer: 'Child of' | 'Merge into' = 'Child of'): Promise<void> {
   await dragged.scrollIntoViewIfNeeded();
   await target.scrollIntoViewIfNeeded();
   const [from, to] = [await dragged.boundingBox(), await target.boundingBox()];
@@ -261,6 +263,7 @@ async function dragRowInto(page: Page, dragged: Locator, target: Locator): Promi
     if (nudge % 8 === 7 && (await target.evaluate((row) => row.hasAttribute('data-receiving')))) break;
   }
   await page.mouse.up();
+  await page.getByRole('menu', { name: 'Dropped on an Item' }).getByRole('menuitem', { name: new RegExp(`^${answer} `) }).click();
 }
 test.describe('Panels', () => {
   /**
@@ -660,6 +663,78 @@ test.describe('Panels', () => {
   });
 
   /**
+   * "Drag to nest: dropping a row on an Item always makes it a child, with no way to merge it instead" (issue 2113): the
+   * drag exists only in a browser. Which entries the menu offers, what each sends and what Escape does are
+   * apps/web/tests/unit/rowDropMenu.test.ts's and components/ItemList.test.tsx's; what is only true here is that a real
+   * drop asks, and that a row merged this way leaves the Panel and its words show under the other Item, with Undo.
+   * Desktop only: a phone has no row drag.
+   */
+  test.describe('a row dropped on the middle of another asks Child of or Merge into', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
+
+    test('Merge into takes the row off the Panel and shows its words under the other Item, and Undo brings it back', async ({
+      page,
+      isMobile,
+    }) => {
+      const panel = uniqueTitle('Falcon');
+      const [gutter, house] = [uniqueTitle('Fix gutter'), uniqueTitle('House repairs')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [gutter, house]);
+      });
+      await expect(itemRow(page, gutter)).toBeVisible();
+
+      const merged = answerTo(page, 'merge_items');
+      await dragRowInto(page, itemRow(page, gutter), itemRow(page, house), 'Merge into');
+      expect((await merged).status()).toBe(200);
+      await expect(itemRow(page, gutter)).toHaveCount(0);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([house]);
+
+      // Its words are under the other Item's description once the read lands.
+      await press(itemRow(page, house).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+      const form = page.getByRole('dialog');
+      await press(form.getByRole('tab', { name: 'Details' }), isMobile);
+      await expect(form.getByRole('tabpanel').getByText(`Added from ${gutter}`)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(form).toHaveCount(0);
+
+      const unmerged = answerTo(page, 'unmerge_items');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await unmerged).status()).toBe(200);
+      await expect(itemRow(page, gutter)).toBeVisible();
+      await expect.poll(async () => (await itemsOn(page, panel)).sort()).toEqual([gutter, house].sort());
+    });
+
+    test('a card dropped on a card in board view asks too, Child of shows it inside that card, and Undo puts it back as a card', async ({
+      page,
+      isMobile,
+    }) => {
+      const panel = uniqueTitle('Falcon');
+      const [storm, chapter] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4')];
+      await ownDashboard(page, isMobile, [panel], async (board) => {
+        await giveToAPanel(page, board.panels[0]!, [storm, chapter]);
+        await arrange(page, 'set_panel_settings', { panelId: board.panels[0]!.id, view: 'board' });
+      });
+      const region = page.getByRole('region', { name: panel });
+      const cards = region.locator('[data-card]');
+      await expect(cards).toHaveCount(2);
+
+      const put = answerTo(page, 'put_inside');
+      // A card is a list item inside its own item, so the row is found by its mark, not by its role.
+      const cardRow = (title: string) => region.locator('[data-item-row]').filter({ hasText: title });
+      await dragRowInto(page, cardRow(storm), cardRow(chapter), 'Child of');
+      expect((await put).status()).toBe(200);
+      await expect(cards).toHaveCount(1);
+      await expect(region.locator('[data-child-rows] [data-item-row]')).toContainText(storm);
+
+      const filedAgain = answerTo(page, 'move_item_to_panel');
+      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
+      expect((await filedAgain).status()).toBe(200);
+      await expect(cards).toHaveCount(2);
+    });
+  });
+
+  /**
    * "Drag to nest: nothing shows that a drop between rows files an Item on the Panel" (issue 1982): the rest, the
    * outline and the label only happen with a real drag. When each shows and what each outline is called are
    * apps/web/tests/unit/components/ItemList.test.tsx's and nesting.test.ts's. Desktop only: a phone has no row drag.
@@ -667,7 +742,7 @@ test.describe('Panels', () => {
   test.describe('dragging from the Inbox onto a sorted Panel shows where it will land, and lands there', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
 
-    test('says File on the Panel until a row has been rested on, then Put inside, and lets go where it says', async ({
+    test('says File on the Panel until a row has been rested on, then Child or merge, and lets go where it says', async ({
       page,
       isMobile,
     }) => {
@@ -709,7 +784,7 @@ test.describe('Panels', () => {
       // Over a row only for a moment: the Panel is what a drop files on, and says so.
       await carryTo(ferry, itemRow(page, chapter), 200);
       await expect(region.getByText(`File on ${panel}`)).toBeVisible();
-      await expect(region.getByText('Put inside')).toHaveCount(0);
+      await expect(region.getByText('Child or merge')).toHaveCount(0);
       // Off the middle half and let go: a top-level row, as the label said.
       const row = (await itemRow(page, chapter).boundingBox())!;
       await page.mouse.move(row.x + row.width / 2, row.y + row.height - 3, { steps: 4 });
@@ -719,12 +794,13 @@ test.describe('Panels', () => {
       await expect(topLevel).toHaveCount(3);
       await expect(inside).toHaveCount(0);
 
-      // Rested on a row for over half a second: that row says Put inside, and the Panel no longer says File on.
+      // Rested on a row for over half a second: that row says Child or merge, and the Panel no longer says File on.
       await carryTo(offsite, itemRow(page, chapter), 'until armed');
-      await expect(region.getByText('Put inside')).toBeVisible();
+      await expect(region.getByText('Child or merge')).toBeVisible();
       await expect(region.getByText(`File on ${panel}`)).toHaveCount(0);
       const put = answerTo(page, 'put_inside');
       await page.mouse.up();
+      await page.getByRole('menu', { name: 'Dropped on an Item' }).getByRole('menuitem', { name: new RegExp(`^Child of ${chapter}`) }).click();
       expect((await put).status()).toBe(200);
       await expect(inside).toHaveCount(1);
       await expect(inside).toContainText(offsite);

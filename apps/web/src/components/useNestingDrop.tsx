@@ -71,7 +71,7 @@ export function useNestingDrop({
     return () => document.removeEventListener('dragend', clear);
   }, [into]);
 
-  const at = () => ({ list: list.current, inColumns, children: data?.children ?? [] });
+  const at = () => ({ list: list.current, inColumns, children: data?.children ?? [], items: data?.items ?? [] });
   // Read as each event comes, since the drag's code may arrive after the last render.
   const available = () => drag !== null && (!gathered || heldBy !== undefined);
 
