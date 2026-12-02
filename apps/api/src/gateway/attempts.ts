@@ -46,6 +46,8 @@ export type Trigger =
   /** Split was opened, or its Items were made: the proposal for its cards and the clean-up of each new Item ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828). */
   | 'split-in-app'
   | 'backfill'
+  /** A replay of the filing suggestion on a note already filed, run by `pnpm filings:score` against a local Worker ("Inbox filing suggestions: there is no way to tell how often the suggestion is right", issue 2107). */
+  | 'filing-scored'
   | 'agent-started'
   | 'connection-test'
   /** A call the contract tier made to check the model, not a call made for anyone (issue 1459). */
