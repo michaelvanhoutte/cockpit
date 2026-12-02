@@ -38,3 +38,7 @@ usage/
 # What the Test job selected, and why (scripts/ci-test.mjs)
 test-record/
 e2e-record/
+
+# What `pnpm filings:score` keeps, one file a run. Each holds note texts from a
+# restored backup, so it never goes in git.
+/filing-score-reports/

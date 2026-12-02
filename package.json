@@ -35,6 +35,7 @@
     "usage:export": "node scripts/usage-export.mjs",
     "guest:reset": "node scripts/guest-reset.mjs",
     "duplicates:backfill": "node scripts/duplicates-backfill.mjs",
+    "filings:score": "node scripts/score-filings.mjs",
     "bundle:budget": "node scripts/bundle-budget.mjs",
     "branches:tidy": "node scripts/tidy-branches.mjs",
     "cost:issue": "node scripts/issue-cost.mjs",

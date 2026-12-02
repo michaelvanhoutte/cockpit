@@ -1,5 +1,5 @@
 import { alias } from 'drizzle-orm/sqlite-core';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, ne, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, max, ne, notExists, or, sql } from 'drizzle-orm';
 import type { Column, SQLWrapper } from 'drizzle-orm';
 import { z } from 'zod';
 import { swatchSchema } from '@cockpit/shared/board';
@@ -2008,6 +2008,7 @@ export function decisionHistoryForWorkspace(
   db: AccountDb,
   tenantId: string,
   workspaceId: string,
+  before?: string,
 ): DecisionHistoryEntry[] {
   const proposedPanels = alias(panels, 'proposed_panels');
   const chosenPanels = alias(panels, 'chosen_panels');
@@ -2035,6 +2036,8 @@ export function decisionHistoryForWorkspace(
       and(
         eq(decisionHistory.tenantId, tenantId),
         eq(decisionHistory.workspaceId, workspaceId),
+        // Only what had been decided before `before`, where a replay asks for the Workspace as it stood (`filingContextFor`).
+        ...(before === undefined ? [] : [lt(decisionHistory.decidedAt, before)]),
         isNull(items.deletedAt),
         panelIsLive(chosenPanels),
         isNull(dashboards.deletedAt),
@@ -2074,7 +2077,7 @@ export function decisionHistoryForWorkspace(
  * into an Item that was dismissed. An Item merged away since stays, named by
  * its title.
  */
-export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, workspaceId: string): FilingChoice[] {
+export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, workspaceId: string, before?: string): FilingChoice[] {
   const chosenPanels = alias(panels, 'chosen_panels');
   const chosenItems = alias(items, 'chosen_items');
   const madeFromNote = alias(items, 'made_from_note');
@@ -2102,6 +2105,8 @@ export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, works
       and(
         eq(filingDecisions.tenantId, tenantId),
         eq(filingDecisions.workspaceId, workspaceId),
+        // Only what had been decided before `before`, where a replay asks for the Workspace as it stood.
+        ...(before === undefined ? [] : [lt(filingDecisions.decidedAt, before)]),
         // A note merged away stays while what it was merged into is still there (itself dismissed or merged on, it goes).
         or(isNull(items.deletedAt), and(isNotNull(items.mergedIntoId), or(isNull(madeFromNote.deletedAt), isNotNull(madeFromNote.mergedIntoId)))),
         // A Panel choice's Panel is live and on a live Dashboard and not set to Never propose; an Item choice's Item is not dismissed.
@@ -2153,7 +2158,7 @@ export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, works
   });
 
   // Oldest first, as the prompt reads them; the old record fills in under the new ones.
-  const old = decisionHistoryForWorkspace(db, tenantId, workspaceId).map(
+  const old = decisionHistoryForWorkspace(db, tenantId, workspaceId, before).map(
     (entry): FilingChoice => ({
       kind: 'panel',
       note: entry.capturedMessage ?? entry.itemTitle,
@@ -2827,6 +2832,7 @@ export function filingContextFor(
   tenantId: string,
   note: { id: string; workspaceId: string },
   model: string,
+  asOf?: string,
 ): {
   panels: { id: string; name: string; categories: string[] }[];
   history: FilingChoice[];
@@ -2868,7 +2874,17 @@ export function filingContextFor(
     })
     .from(items)
     .leftJoin(itemMeanings, and(eq(itemMeanings.itemId, items.id), eq(itemMeanings.tenantId, tenantId), eq(itemMeanings.model, model)))
-    .where(and(eq(items.tenantId, tenantId), eq(items.workspaceId, note.workspaceId), isNull(items.completedAt), isNull(items.deletedAt), ne(items.id, note.id)))
+    .where(
+      and(
+        eq(items.tenantId, tenantId),
+        eq(items.workspaceId, note.workspaceId),
+        ne(items.id, note.id),
+        // Open now, or - where a replay names the moment - open then: made by it and not finished or dismissed by it.
+        ...(asOf === undefined
+          ? [isNull(items.completedAt), isNull(items.deletedAt)]
+          : [lte(items.createdAt, asOf), or(isNull(items.completedAt), gt(items.completedAt, asOf)), or(isNull(items.deletedAt), gt(items.deletedAt, asOf))]),
+      ),
+    )
     .all()
     .filter((row) => !inside.has(row.id));
   const noteReading = db
@@ -2894,7 +2910,7 @@ export function filingContextFor(
   }
   return {
     panels: taking.map((panel) => ({ id: panel.id, name: panel.name, categories: headings.get(panel.id) ?? [] })),
-    history: filingChoicesForWorkspace(db, tenantId, note.workspaceId),
+    history: filingChoicesForWorkspace(db, tenantId, note.workspaceId, asOf),
     items: nearest.slice(0, OPEN_ITEMS_READ).map((one) => ({
       id: one.id,
       title: one.title,
@@ -2907,6 +2923,113 @@ export function filingContextFor(
 
 /** What `filingContextFor` answers. */
 export type FilingContext = ReturnType<typeof filingContextFor>;
+
+/** A note's first filing out of the Inbox, as the scoring command lists it. */
+export interface FirstFiling {
+  itemId: string;
+  workspaceId: string;
+  decidedAt: string;
+}
+
+/**
+ * The last `count` notes filed out of the Inbox for the first time, newest
+ * first, across the filing record and the older Panel-only one ("Inbox filing
+ * suggestions: there is no way to tell how often the suggestion is right",
+ * issue 2107).
+ *
+ * **First**: an Item the older record holds twice, or both records hold, counts
+ * once, at its earliest filing, in the Workspace that filing was made in. **A
+ * note with no captured text, or dismissed rather than merged away, is left out**:
+ * the first has nothing to suggest from and the second no place it sits now to
+ * score against. Read only by the scoring route.
+ */
+export function firstFilingsOf(db: AccountDb, tenantId: string, count: number): FirstFiling[] {
+  return db
+    .all<{ item_id: string; workspace_id: string; decided_at: string }>(
+      sql`SELECT f.item_id AS item_id, f.workspace_id AS workspace_id, min(f.decided_at) AS decided_at
+            FROM (SELECT item_id, workspace_id, decided_at FROM filing_decisions WHERE tenant_id = ${tenantId}
+                  UNION ALL
+                  SELECT item_id, workspace_id, decided_at FROM decision_history WHERE tenant_id = ${tenantId}) f
+            JOIN items i ON i.id = f.item_id AND i.tenant_id = ${tenantId}
+           WHERE i.captured_message IS NOT NULL AND (i.deleted_at IS NULL OR i.merged_into_id IS NOT NULL)
+           GROUP BY f.item_id
+           ORDER BY decided_at DESC, f.item_id DESC
+           LIMIT ${count}`,
+    )
+    .map((row) => ({ itemId: row.item_id, workspaceId: row.workspace_id, decidedAt: row.decided_at }));
+}
+
+/** One note to replay: what it said, when it was first filed and where it sits now. */
+export interface NoteToReplay {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  capturedMessage: string;
+  title: string;
+  description: string | null;
+  decidedAt: string;
+  sitsNow: {
+    /** Every live Panel holding it. */
+    panels: { id: string; name: string }[];
+    /** Every Item it is inside. */
+    inside: { id: string; title: string }[];
+    /** The Item it was merged into, where it was. */
+    mergedInto: { id: string; title: string } | null;
+  };
+}
+
+/**
+ * What the replay of one note needs besides the context it is offered
+ * (`filingContextFor` with the filing's time): its words, the Workspace and
+ * moment it was first filed, and the answer key, where it sits now (decision 3
+ * of issue 2106). Null where the note, its filing or its Workspace is gone.
+ */
+export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): NoteToReplay | null {
+  const note = db
+    .select({ id: items.id, capturedMessage: items.capturedMessage, title: items.title, description: items.description, mergedIntoId: items.mergedIntoId })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
+    .get();
+  if (!note || note.capturedMessage === null) return null;
+  const filing = db
+    .all<{ workspace_id: string; decided_at: string }>(
+      sql`SELECT workspace_id, min(decided_at) AS decided_at
+            FROM (SELECT workspace_id, decided_at FROM filing_decisions WHERE tenant_id = ${tenantId} AND item_id = ${itemId}
+                  UNION ALL
+                  SELECT workspace_id, decided_at FROM decision_history WHERE tenant_id = ${tenantId} AND item_id = ${itemId})`,
+    )
+    .at(0);
+  if (!filing?.workspace_id || !filing.decided_at) return null;
+  const workspace = getWorkspace(db, tenantId, filing.workspace_id);
+  if (!workspace) return null;
+
+  const panelsHolding = db.all<{ id: string; name: string }>(
+    sql`SELECT p.id AS id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
+         WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL`,
+  );
+  const holders = db.all<{ id: string; title: string }>(
+    sql`SELECT p.id AS id, p.title AS title FROM item_children c JOIN items p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id
+         WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL`,
+  );
+  const mergedInto =
+    note.mergedIntoId === null
+      ? null
+      : (db
+          .select({ id: items.id, title: items.title })
+          .from(items)
+          .where(and(eq(items.tenantId, tenantId), eq(items.id, note.mergedIntoId)))
+          .get() ?? null);
+  return {
+    id: note.id,
+    workspaceId: workspace.id,
+    workspaceName: workspace.name,
+    capturedMessage: note.capturedMessage,
+    title: note.title,
+    description: note.description,
+    decidedAt: filing.decided_at,
+    sitsNow: { panels: panelsHolding, inside: holders, mergedInto },
+  };
+}
 
 /**
  * One Item a settled filing's refresh reads again: the note and the two texts

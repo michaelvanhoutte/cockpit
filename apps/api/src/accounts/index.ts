@@ -31,7 +31,7 @@ import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
-import type { ClaudeProposalContext, FilingContext, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { ClaudeProposalContext, FilingContext, FirstFiling, NoteToReplay, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
@@ -213,7 +213,10 @@ export interface Account {
    * waiting note only ever gets one Panel proposed", issue 2037). Read by the
    * enrichment job and by nothing else.
    */
-  filingContext(noteId: string, workspaceId: string, model: string): Promise<FilingContext>;
+  filingContext(noteId: string, workspaceId: string, model: string, asOf?: string): Promise<FilingContext>;
+  /** What the scoring command replays (issue 2107): the last first filings, and one note with where it sits now. */
+  firstFilings(count: number): Promise<FirstFiling[]>;
+  noteToReplay(itemId: string): Promise<NoteToReplay | null>;
   /**
    * The distinct time zones of the account's latest captures, most recent
    * first, and none where none carried one ("Read a due date you say when you
@@ -548,7 +551,9 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     panelsThatTakeItems: async (workspaceId) =>
       unwrap(await store.panelsThatTakeItems(accountName, workspaceId)),
     placeTree: async (workspaceId) => unwrap(await store.placeTree(accountName, workspaceId)),
-    filingContext: async (noteId, workspaceId, model) => unwrap(await store.filingContext(accountName, noteId, workspaceId, model)),
+    filingContext: async (noteId, workspaceId, model, asOf) => unwrap(await store.filingContext(accountName, noteId, workspaceId, model, asOf)),
+    firstFilings: async (count) => unwrap(await store.firstFilings(accountName, count)),
+    noteToReplay: async (itemId) => unwrap(await store.noteToReplay(accountName, itemId)),
     routingContext: async (workspaceId, excludeItemId) =>
       unwrap(await store.routingContext(accountName, workspaceId, excludeItemId)),
     textLearningContext: async () => unwrap(await store.textLearningContext(accountName)),

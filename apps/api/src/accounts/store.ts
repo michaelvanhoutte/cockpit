@@ -225,6 +225,10 @@ import {
   textCorrectionsForAccount,
   unfiledItemsInWorkspace,
   filingContextFor,
+  firstFilingsOf,
+  noteToReplay,
+  type FirstFiling,
+  type NoteToReplay,
   type UnfiledCandidate,
   type FilingContext,
 } from './repo.js';
@@ -758,8 +762,21 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * and the open Items nearest it in meaning ("Inbox filing suggestions: a
    * waiting note only ever gets one Panel proposed", issue 2037).
    */
-  filingContext(accountName: string, noteId: string, workspaceId: string, model: string): Answer<FilingContext> {
-    return this.#answer(accountName, (db) => filingContextFor(db, accountName, { id: noteId, workspaceId }, model));
+  filingContext(accountName: string, noteId: string, workspaceId: string, model: string, asOf?: string): Answer<FilingContext> {
+    return this.#answer(accountName, (db) => filingContextFor(db, accountName, { id: noteId, workspaceId }, model, asOf));
+  }
+
+  /**
+   * The last `count` notes filed out of the Inbox for the first time, newest
+   * first - what the scoring command replays (issue 2107). Reads only.
+   */
+  firstFilings(accountName: string, count: number): Answer<FirstFiling[]> {
+    return this.#answer(accountName, (db) => firstFilingsOf(db, accountName, count));
+  }
+
+  /** One note to replay, with where it sits now (issue 2107). Reads only. */
+  noteToReplay(accountName: string, itemId: string): Answer<NoteToReplay | null> {
+    return this.#answer(accountName, (db) => noteToReplay(db, accountName, itemId));
   }
 
   /**

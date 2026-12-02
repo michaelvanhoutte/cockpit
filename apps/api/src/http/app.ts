@@ -105,6 +105,14 @@ import {
   openAttachmentLink,
 } from '../auth/attachment-link.js';
 import {
+  CannotSuggestError,
+  MOST_NOTES_PER_RUN,
+  NOTES_PER_REQUEST,
+  NotALocalWorkerError,
+  notesToScore,
+  replayNotes,
+} from '../jobs/score-filings.js';
+import {
   CannotReadMeaningError,
   enqueueCleanUp,
   enqueueProposalForClaude,
@@ -1540,6 +1548,14 @@ function ownAliasAnswered(asked: string | undefined): string | null | undefined 
   const typed = asked.trim();
   if (typed === '' || typed === 'none') return null;
   return ownAliasSchema.safeParse(typed).success ? typed : 'not an answer';
+}
+
+/** What a scoring route says for what stopped it, or throws what is not its to say. */
+function scoringRefused(c: Context, error: unknown, accountName: string) {
+  if (error instanceof NotALocalWorkerError) return c.json({ error: error.message }, 403);
+  if (error instanceof AccountNotInRegisterError) return c.json({ error: `no account ${accountName}` }, 404);
+  if (error instanceof CannotSuggestError) return c.json({ error: error.message }, 409);
+  throw error;
 }
 
 /** The batch a call asked for, or that what it asked for is not one. */
@@ -3289,6 +3305,37 @@ const routes = app
         return c.json({ error: error.message }, 409);
       }
       throw error;
+    }
+  })
+  // Scoring the filing suggestion on notes already filed ("Inbox filing
+  // suggestions: there is no way to tell how often the suggestion is right",
+  // issue 2107): `pnpm filings:score`, run against a local Worker holding a
+  // restored backup. **Both routes answer on a Worker that is neither staging
+  // nor production and nothing else**, because the second spends a model call a
+  // note on demand, which deployed Cockpit gains no way to do. They write
+  // nothing to the account.
+  .get('/v1/operator/scoring/accounts/:name/notes', async (c) => {
+    const asked = c.req.query('count') ?? '';
+    const count = /^\d+$/.test(asked) ? Number(asked) : 0;
+    if (count < 1 || count > MOST_NOTES_PER_RUN) {
+      return c.json({ error: `a run scores 1 to ${MOST_NOTES_PER_RUN} notes` }, 400);
+    }
+    try {
+      return c.json({ notes: await notesToScore(c.env, c.req.param('name'), count) }, 200);
+    } catch (error) {
+      return scoringRefused(c, error, c.req.param('name'));
+    }
+  })
+  .post('/v1/operator/scoring/accounts/:name/replay', async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    const ids = (body as { noteIds?: unknown } | null)?.noteIds;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > NOTES_PER_REQUEST || ids.some((id) => typeof id !== 'string')) {
+      return c.json({ error: `a request replays 1 to ${NOTES_PER_REQUEST} notes, named by id` }, 400);
+    }
+    try {
+      return c.json({ notes: await replayNotes(c.env, c.req.param('name'), ids as string[]) }, 200);
+    } catch (error) {
+      return scoringRefused(c, error, c.req.param('name'));
     }
   });
 
