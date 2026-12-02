@@ -752,6 +752,30 @@ describe('Triage', () => {
       expect((await itemOf(original))?.description).toBe(THREE_PARAGRAPHS);
     });
 
+    it('does not dismiss an Item named by a resent Split that made nothing', async () => {
+      const original = await aNote();
+      const stranger = await aNote('Not a part of any Split.');
+      const resent = await postChange('split_item', {
+        ...envelope(),
+        issuedAt: '2026-11-19T10:09:00.000Z',
+        itemId: original,
+        was: THREE_PARAGRAPHS,
+        children: [{ itemId: stranger, title: 'Pay the rent', blockIds: ['b0'] }],
+      });
+      expect(await resent.json()).toMatchObject({ applied: false });
+
+      const undone = await postChange('unsplit_item', {
+        ...envelope(),
+        itemId: original,
+        description: THREE_PARAGRAPHS,
+        kept: THREE_PARAGRAPHS,
+        children: [{ itemId: stranger, additionIds: [], attachmentIds: [] }],
+      });
+
+      expect(await undone.json()).toMatchObject({ applied: false });
+      expect(await itemOf(stranger)).toBeDefined();
+    });
+
     it('still undoes a part holding only words that the person has emptied since', async () => {
       const made = await splitInTwo('beside');
       await inTheStore((sql) => sql.exec('UPDATE items SET description = NULL WHERE id = ?', made.rent));

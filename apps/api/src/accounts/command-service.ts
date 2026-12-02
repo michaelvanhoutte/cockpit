@@ -3148,16 +3148,20 @@ export function runCommand<N extends CommandName>(
       // oldest of them (a day of margin for a clock that runs behind), over the (tenant, received_at) index: one bounded read per Undo, never the whole log.
       const createdAts = cmd.children.flatMap((child) => getItem(db, tenantId, child.itemId)?.createdAt ?? []);
       const madeHere = new Set<string>();
+      const createdAtOf = new Map(cmd.children.map((child) => [child.itemId, getItem(db, tenantId, child.itemId)?.createdAt]));
       if (createdAts.length > 0) {
         const since = new Date(Date.parse(createdAts.reduce((a, b) => (a < b ? a : b))) - 24 * 60 * 60 * 1000).toISOString();
         const splits = db
-          .select({ payload: commands.payload })
+          .select({ payload: commands.payload, issuedAt: commands.issuedAt })
           .from(commands)
           .where(and(eq(commands.tenantId, tenantId), gte(commands.receivedAt, since), eq(commands.name, 'split_item')))
           .all();
         for (const row of splits) {
           const split = JSON.parse(row.payload) as { itemId?: string; children?: { itemId: string }[] };
-          if (split.itemId === original.id) for (const part of split.children ?? []) madeHere.add(part.itemId);
+          if (split.itemId === original.id) {
+            // A Split's Items are born at its issuedAt: a resent Split that made nothing is logged too, and names Items it did not make.
+            for (const part of split.children ?? []) if (createdAtOf.get(part.itemId) === row.issuedAt) madeHere.add(part.itemId);
+          }
         }
       }
       const back = cmd.children.filter((child) => {

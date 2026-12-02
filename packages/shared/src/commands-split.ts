@@ -13,8 +13,9 @@ import { SPLIT_ITEMS_AT_ONCE } from './domain/split.js';
 /**
  * split_item — **Split**: the Item named holds the new Items made from it, each
  * one the blocks of a part the dialog drew (`splitBlocksOf`), **in the order
- * the dialog showed them**. A new Item is inside the original (`item_children`)
- * and filed on no Panel. Its paragraphs leave the original's description, its
+ * the dialog showed them**. Where a new Item goes depends on `placement`
+ * (below): beside the original by default, or inside it (`item_children`) and
+ * filed on no Panel. Its paragraphs leave the original's description, its
  * Additions and files move to it, and the original keeps everything no part
  * took. A part with no block makes an Item holding its title. The titles are
  * final as sent: no clean-up is queued over them.
