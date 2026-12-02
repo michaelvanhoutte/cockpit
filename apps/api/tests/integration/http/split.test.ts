@@ -429,6 +429,110 @@ describe('Triage', () => {
     });
   });
 
+  describe('a Split made beside the original puts each new Item where the original is', () => {
+    const TWO = (rent: string, ferry: string) => [
+      { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+      { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
+    ];
+    const beside = (original: string, rent: string, ferry: string) =>
+      postChange('split_item', { ...envelope(), itemId: original, was: THREE_PARAGRAPHS, children: TWO(rent, ferry), originalBlockIds: ['b2'], placement: 'beside' });
+    const fileOn = async (itemId: string, panelId: string) => {
+      const held = (await snapshot()).filings.filter((filing) => filing.panelId === panelId).map((filing) => filing.itemId);
+      expect((await postChange('add_item_to_panel', { ...envelope(), itemId, panelId, order: [itemId, ...held.filter((id) => id !== itemId)] })).status).toBe(200);
+    };
+    const onPanel = async (panelId: string) => (await snapshot()).filings.filter((filing) => filing.panelId === panelId).sort((a, b) => a.position - b.position).map((filing) => filing.itemId);
+    const holders = async (itemId: string) => (await snapshot()).children!.filter((row) => row.childId === itemId).map((row) => row.parentId);
+
+    it.each([
+      { situation: 'the original is on Panel A', panels: ['A'], expected: ['A'] },
+      { situation: 'the original is on Panels A and B', panels: ['A', 'B'], expected: ['A', 'B'] },
+    ])('files each new Item on the Panels the original is on, above what is there, in the order shown, where $situation', async ({ panels, expected }) => {
+      const original = await aNote();
+      const ids: Record<string, string> = {};
+      for (const name of panels) ids[name] = await aPanel(name);
+      const there = await aNote('Already on the Panel.');
+      for (const name of panels) await fileOn(there, ids[name]!);
+      for (const name of panels) await fileOn(original, ids[name]!);
+      const [rent, ferry] = [nextId(), nextId()];
+
+      expect((await beside(original, rent, ferry)).status).toBe(200);
+
+      for (const name of expected) {
+        const order = await onPanel(ids[name]!);
+        expect(order.slice(0, 2)).toEqual([rent, ferry]);
+        expect([...order.slice(2)].sort()).toEqual([original, there].sort());
+      }
+      expect(await holders(rent)).toEqual([]);
+      expect(await holders(ferry)).toEqual([]);
+    });
+
+    it('puts each new Item inside the Item that holds the original, where the original is on no Panel', async () => {
+      const parent = await aNote('The parent.');
+      const original = await aNote();
+      expect((await postChange('put_inside', { ...envelope(), parentId: parent, childIds: [original], order: [original], leaves: [] })).status).toBe(200);
+      const [rent, ferry] = [nextId(), nextId()];
+
+      expect((await beside(original, rent, ferry)).status).toBe(200);
+
+      expect(await holders(rent)).toEqual([parent]);
+      expect(await holders(ferry)).toEqual([parent]);
+      expect((await snapshot()).children!.some((row) => row.parentId === original)).toBe(false);
+      expect((await snapshot()).filings.filter((filing) => [rent, ferry].includes(filing.itemId))).toEqual([]);
+    });
+
+    it('puts each new Item inside the holder and on the Panel where the original is both', async () => {
+      const parent = await aNote('The parent.');
+      const original = await aNote();
+      const panel = await aPanel('Home');
+      await fileOn(original, panel);
+      expect((await postChange('put_inside', { ...envelope(), parentId: parent, childIds: [original], order: [original], leaves: [] })).status).toBe(200);
+      const [rent, ferry] = [nextId(), nextId()];
+
+      expect((await beside(original, rent, ferry)).status).toBe(200);
+
+      expect(await holders(rent)).toEqual([parent]);
+      expect((await onPanel(panel)).slice(0, 2)).toEqual([rent, ferry]);
+    });
+
+    it('leaves each new Item in the Inbox where the original is in the Inbox', async () => {
+      const original = await aNote();
+      const [rent, ferry] = [nextId(), nextId()];
+
+      expect((await beside(original, rent, ferry)).status).toBe(200);
+
+      const read = await snapshot();
+      const inbox = itemsInTheInbox(read.items, read.filings, read.children).map((item) => item.id);
+      expect(inbox).toEqual(expect.arrayContaining([original, rent, ferry]));
+    });
+
+    it('settles an original no Workspace owned yet in this Workspace with the new Items', async () => {
+      const original = nextId();
+      expect((await postChange('capture_item', { ...envelope(), itemId: original, message: THREE_PARAGRAPHS, workspaceDecided: false })).status).toBe(200);
+      const [rent, ferry] = [nextId(), nextId()];
+
+      expect((await beside(original, rent, ferry)).status).toBe(200);
+
+      const rows = await inTheStore((sql) => sql.exec<{ id: string; workspace_id: string; workspace_decided: number }>('SELECT id, workspace_id, workspace_decided FROM items WHERE id IN (?, ?, ?)', original, rent, ferry).toArray());
+      expect(rows).toHaveLength(3);
+      for (const row of rows) expect(row).toMatchObject({ workspace_id: WORKSPACE_ID, workspace_decided: 1 });
+    });
+
+    it('puts each new Item inside the original, filed nowhere, where the Split says inside or an older tab says nothing', async () => {
+      const original = await aNote();
+      const panel = await aPanel('Home');
+      await fileOn(original, panel);
+      const [rent, ferry, other] = [nextId(), nextId(), nextId()];
+
+      expect((await postChange('split_item', { ...envelope(), itemId: original, was: THREE_PARAGRAPHS, children: TWO(rent, ferry), originalBlockIds: ['b2'], placement: 'inside' })).status).toBe(200);
+      expect((await split(original, 'Ask Sam whether the quote is final.', [{ itemId: other, title: 'Ask Sam', blockIds: ['b0'] }])).status).toBe(200);
+
+      expect(await holders(rent)).toEqual([original]);
+      expect(await holders(ferry)).toEqual([original]);
+      expect(await holders(other)).toEqual([original]);
+      expect(await onPanel(panel)).toEqual([original]);
+    });
+  });
+
   describe('Undo dismisses the new Items and restores the original', () => {
     it('splits and undoes an Item holding more Additions and files than one statement can name', async () => {
       const original = await aNote();
@@ -501,18 +605,110 @@ describe('Triage', () => {
       expect(await thumb(ferry)).toBeNull();
     });
 
-    it('leaves it all as it is when one of its Items was taken out of the original since, rather than give back words an Item still holds', async () => {
+    /** A Split into rent and ferry, and the Undo that would take it back. */
+    async function splitInTwo(placement: 'inside' | 'beside', extra: { ferryAddition?: string } = {}) {
       const original = await aNote();
       const [rent, ferry] = [nextId(), nextId()];
+      const ferryBlocks = ['b1', ...(extra.ferryAddition ? [`a-${extra.ferryAddition}`] : [])];
       expect(
         (
-          await split(original, THREE_PARAGRAPHS, [
-            { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
-            { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
-          ])
+          await postChange('split_item', {
+            ...envelope(),
+            itemId: original,
+            was: THREE_PARAGRAPHS,
+            children: [
+              { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+              { itemId: ferry, title: 'Book the ferry', blockIds: ferryBlocks },
+            ],
+            originalBlockIds: ['b2'],
+            placement,
+          })
         ).status,
       ).toBe(200);
-      expect((await postChange('remove_child', { ...envelope(), parentId: original, childId: ferry })).status).toBe(200);
+      const undo = () =>
+        postChange('unsplit_item', {
+          ...envelope(),
+          itemId: original,
+          description: THREE_PARAGRAPHS,
+          kept: 'Ask Sam whether the quote is final.',
+          children: [
+            { itemId: rent, additionIds: [], attachmentIds: [] },
+            { itemId: ferry, additionIds: extra.ferryAddition ? [extra.ferryAddition] : [], attachmentIds: [] },
+          ],
+        });
+      return { original, rent, ferry, undo };
+    }
+
+    it.each([
+      { situation: 'untouched, made beside', placement: 'beside' as const, after: async () => {} },
+      {
+        situation: 'one moved to another Panel since, made beside',
+        placement: 'beside' as const,
+        after: async ({ ferry }: { ferry: string }) => {
+          const panel = await aPanel('Elsewhere');
+          expect((await postChange('move_item_to_panel', { ...envelope(), itemId: ferry, panelId: panel, order: [ferry] })).status).toBe(200);
+        },
+      },
+      {
+        situation: 'one taken out of the original since, made inside',
+        placement: 'inside' as const,
+        after: async ({ original, ferry }: { original: string; ferry: string }) => {
+          expect((await postChange('remove_child', { ...envelope(), parentId: original, childId: ferry })).status).toBe(200);
+        },
+      },
+    ])('dismisses every new Item and makes the original whole again, where $situation', async ({ placement, after }) => {
+      const made = await splitInTwo(placement);
+      await after(made);
+
+      const undone = await made.undo();
+
+      expect(await undone.json()).toMatchObject({ applied: true });
+      const read = await snapshot();
+      expect(read.items.some((item) => [made.rent, made.ferry].includes(item.id))).toBe(false);
+      expect((await itemOf(made.original))?.description).toBe(THREE_PARAGRAPHS);
+    });
+
+    it.each([
+      {
+        situation: 'one was dismissed since',
+        after: async ({ rent }: { rent: string }) => {
+          expect((await postChange('set_dismissed', { ...envelope(), itemId: rent, dismissed: true })).status).toBe(200);
+        },
+      },
+    ])('does nothing where $situation', async ({ after }) => {
+      const made = await splitInTwo('beside');
+      await after(made);
+
+      const undone = await made.undo();
+
+      expect(await undone.json()).toMatchObject({ applied: false });
+      expect(await itemOf(made.ferry)).toBeDefined();
+      expect((await itemOf(made.original))?.description).toBe('Ask Sam whether the quote is final.');
+    });
+
+    it('does nothing where one new Item’s Addition was moved elsewhere since', async () => {
+      const original = await aNote();
+      const addition = await anAddition(original, 'The ferry is 12 euro.');
+      const made = await (async () => {
+        const [rent, ferry] = [nextId(), nextId()];
+        expect(
+          (
+            await postChange('split_item', {
+              ...envelope(),
+              itemId: original,
+              was: THREE_PARAGRAPHS,
+              children: [
+                { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+                { itemId: ferry, title: 'Book the ferry', blockIds: ['b1', `a-${addition}`] },
+              ],
+              originalBlockIds: ['b2'],
+              placement: 'beside',
+            })
+          ).status,
+        ).toBe(200);
+        return { rent, ferry };
+      })();
+      await inTheStore((sql) => sql.exec('UPDATE item_additions SET item_id = ? WHERE id = ?', made.rent, addition));
 
       const undone = await postChange('unsplit_item', {
         ...envelope(),
@@ -520,15 +716,23 @@ describe('Triage', () => {
         description: THREE_PARAGRAPHS,
         kept: 'Ask Sam whether the quote is final.',
         children: [
-          { itemId: rent, additionIds: [], attachmentIds: [] },
-          { itemId: ferry, additionIds: [], attachmentIds: [] },
+          { itemId: made.rent, additionIds: [], attachmentIds: [] },
+          { itemId: made.ferry, additionIds: [addition], attachmentIds: [] },
         ],
       });
 
       expect(await undone.json()).toMatchObject({ applied: false });
-      expect((await itemOf(original))?.description).toBe('Ask Sam whether the quote is final.');
-      expect(await itemOf(rent)).toBeDefined();
-      expect(await itemOf(ferry)).toBeDefined();
+      expect(await itemOf(made.ferry)).toBeDefined();
+    });
+
+    it('applies once where Undo is sent twice, made beside', async () => {
+      const made = await splitInTwo('beside');
+
+      const first = await made.undo();
+      const second = await made.undo();
+
+      expect(await first.json()).toMatchObject({ applied: true });
+      expect(await second.json()).toMatchObject({ applied: false });
     });
 
     it('brings back its words, Addition and file, dismisses the children, and applies once', async () => {

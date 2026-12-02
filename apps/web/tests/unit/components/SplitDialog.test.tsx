@@ -462,6 +462,22 @@ describe('Triage', () => {
       expect(held.offered).toHaveLength(1);
     });
 
+    it.each([
+      { situation: 'left unticked', ticks: false, placement: 'beside', first: '· the original' },
+      { situation: 'ticked', ticks: true, placement: 'inside', first: '· the original, their parent' },
+    ])('makes the new Items $placement the original where the tickbox is $situation, and the first part says so', async ({ ticks, placement, first }) => {
+      const user = userEvent.setup();
+      await openCut();
+      const tickbox = screen.getByRole('checkbox', { name: 'Make the new Items children of “Weekend”' });
+      expect(tickbox).not.toBeChecked();
+      if (ticks) await user.click(tickbox);
+
+      expect(screen.getByText(first)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Split off 2 Items' }));
+
+      expect((held.send.mock.calls[0]![0] as { payload: { placement: string } }).payload.placement).toBe(placement);
+    });
+
     it('names a new part with no title of its own by the first words of its paragraphs, cut to a title, so a long link in it still splits', async () => {
       held.snapshot = snapshotOf(theNote({ description: `First paragraph.\n\nhttps://maps.example/${'x'.repeat(400)}` }), false);
       const user = userEvent.setup();

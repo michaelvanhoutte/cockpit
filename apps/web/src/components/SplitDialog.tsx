@@ -49,7 +49,7 @@ type Dragging = { cut: number } | { block: string } | null;
  * (or ↑/↓ on a focused one) to move it; drag a paragraph by ⠿ (or Alt+↑/↓) to another part.
  *
  * Pressing Split sends one change (`split_item`) naming the blocks of each part in the order shown, never their
- * words, and offers Undo (`unsplit_item`). The new Items always go inside the original.
+ * words, and offers Undo (`unsplit_item`). The new Items go beside the original, or inside it where the tickbox says so.
  */
 export default function SplitDialog({
   workspaceId,
@@ -90,6 +90,8 @@ export default function SplitDialog({
   const [claudeCut, setClaudeCut] = useState(false);
   /** The person has cut or moved something, so a late answer from Claude is not drawn over it. */
   const touched = useRef(false);
+  /** Whether the new Items are made inside the original, as its children, or beside it, where it is. */
+  const [inside, setInside] = useState(false);
   const [dragging, setDragging] = useState<Dragging>(null);
   /** What is in hand, set the moment the drag starts: the state above only redraws a moment later. */
   const held = useRef<Dragging>(null);
@@ -246,7 +248,7 @@ export default function SplitDialog({
     }));
     const keptWords = parts[0]!.ids.map((id) => byId.get(id)!).filter((block) => block.kind === 'paragraph');
     const was = read.item.description ?? '';
-    const answer = send({ name: 'split_item', payload: { ...envelope(), itemId, was, children, originalBlockIds: parts[0]!.ids } });
+    const answer = send({ name: 'split_item', payload: { ...envelope(), itemId, was, children, originalBlockIds: parts[0]!.ids, placement: inside ? 'inside' : 'beside' } });
     offerToUndo({
       what: `“${label}” split into ${children.length} ${children.length === 1 ? 'Item' : 'Items'}`,
       unlessRefused: answer,
@@ -415,7 +417,7 @@ export default function SplitDialog({
                 <div className="px-3 pb-2 pt-1.5">
                   {s === 0 ? (
                     <p className="truncate px-1 py-1 text-sm font-semibold text-ink-strong" title={label}>
-                      {label} <span className="font-normal text-ink-faint">· the original</span>
+                      {label} <span className="font-normal text-ink-faint">· the original{inside ? ', their parent' : ''}</span>
                     </p>
                   ) : (
                     <label className="flex items-center gap-2 rounded-md border border-shade/20 bg-surface px-2 py-1 hover:border-shade/40 focus-within:border-accent">
@@ -481,7 +483,10 @@ export default function SplitDialog({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-shade/10 pt-3">
-            <p className="text-sm text-ink-soft">The new Items are made inside “{label}”.</p>
+            <label className="flex items-center gap-2 text-sm text-ink-soft">
+              <input type="checkbox" checked={inside} onChange={(event) => setInside(event.target.checked)} className="accent-[var(--color-accent)]" />
+              Make the new Items children of “{label}”
+            </label>
             <div className="flex shrink-0 gap-2">
               <Dialog.Close className="rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
                 Cancel

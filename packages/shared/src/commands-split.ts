@@ -24,6 +24,10 @@ import { SPLIT_ITEMS_AT_ONCE } from './domain/split.js';
  * a part or in it. Absent from an older tab, the original keeps what no part took,
  * in the note's order.
  *
+ * `placement` says where the new Items are made. `inside`, and absent from an older tab, puts each inside the original and
+ * files it on no Panel. `beside` makes each where the original is: inside every Item that holds it and on every Panel it is
+ * filed on, at the top in the order shown, and in the Inbox where it is in the Inbox.
+ *
  * `was` is the description the dialog was drawn from: a Split of words that
  * changed since is refused, as the blocks it names would be other words.
  * Sent twice, it applies once.
@@ -45,6 +49,7 @@ export const splitItemSchema = commandEnvelopeSchema
       .min(1)
       .max(SPLIT_ITEMS_AT_ONCE),
     originalBlockIds: z.array(z.string().min(1).max(60)).max(1_000).optional(),
+    placement: z.enum(['inside', 'beside']).optional(),
   })
   .refine((cmd) => new Set(cmd.children.map((child) => child.itemId)).size === cmd.children.length && !cmd.children.some((child) => child.itemId === cmd.itemId), {
     message: 'each new item once, and not the original',
@@ -65,8 +70,9 @@ export type SplitItemCommand = z.infer<typeof splitItemSchema>;
 /**
  * unsplit_item — Undo of a Split: the new Items named are dismissed, and what
  * they were made from comes back, in one change. `children` is what the Split
- * moved into each, which the store checks against what the new Item holds now,
- * so nothing else is touched; `description` is the original's as it was, put
+ * moved into each. Undo follows the text, not the place: it applies only while
+ * every new Item is undismissed and still holds what Split gave it, wherever it
+ * was moved since, inside or beside, so nothing else is touched; `description` is the original's as it was, put
  * back only where the original still reads as the Split left it (`kept`). A tab
  * from before the parent story was removed still sends `keepsStory`, which is
  * dropped unread. Sent twice, it applies once.

@@ -3069,13 +3069,34 @@ export function runCommand<N extends CommandName>(
       // One in every Inbox until now is this Workspace's from here, as filing settles it.
       const settled = original.workspaceDecided ? null : decideWorkspace(original, cmd.workspaceId, cmd.issuedAt);
       if (!original.workspaceDecided) everyWorkspaceSees(commandRow);
+      // Beside: where the original is, through the same tables as a Merge's Item. Inside, and absent from an older tab: inside the original.
+      const beside = cmd.placement === 'beside';
+      const holders = beside ? itemParentsHolding(db, tenantId, [original.id]) : [];
+      const onPanels = beside ? panelsHeldBy(db, tenantId, [original.id]).flatMap((id) => panelNamedFor(db, tenantId, cmd.workspaceId, id) ?? []) : [];
+      const panelOrders = new Map<string, FilingRow[]>();
+      if (onPanels.length > 0) {
+        // The last of the parts first, each at the top of every Panel, so the Items end in the order shown above what was there.
+        let held = onPanels;
+        for (const child of [...made].reverse()) {
+          const { filings, skipped } = decideCaptureFiling(child.item, cmd, held);
+          for (const decided of filings) {
+            if (!decided.panelId) continue;
+            panelOrders.set(decided.panelId, decided.rows);
+            held = held.map((panel) => (panel.id === decided.panelId ? { ...panel, held: decided.rows } : panel));
+          }
+          if (child === made[made.length - 1]) panelsSkipped.push(...skipped.map((panel) => panel.name));
+        }
+      }
       db.transaction((tx) => {
         for (const child of made) {
-          // Filed on no Panel: inside the original, which is where the Inbox rule and the Panel it is on look for them.
+          // Inside, filed on no Panel: inside the original, which is where the Inbox rule and the Panel it is on look for them.
           tx.insert(items).values({ ...asStored(child.item), status: DEAD_STATUS_VALUE }).run();
         }
         if (settled) settleWorkspace(tx, tenantId, original.id, settled);
-        putInside(tx, tenantId, original.id, made.map((child) => child.id), cmd.issuedAt);
+        if (!beside) putInside(tx, tenantId, original.id, made.map((child) => child.id), cmd.issuedAt);
+        for (const parentId of holders) putInside(tx, tenantId, parentId, made.map((child) => child.id), cmd.issuedAt);
+        // Filed by Cockpit for Items it made, so nothing is learned from it.
+        writePanelOrders(tx, tenantId, [...panelOrders].map(([panelId, rows]) => ({ panelId, rows })));
         for (const child of made) {
           // In batches, as no statement binds more than 100 values: a card may hold every Addition and file an Item has.
           for (const ids of inBatchesOf(child.additionIds, 3)) {
@@ -3119,11 +3140,29 @@ export function runCommand<N extends CommandName>(
       const cmd = payload as CommandPayload<'unsplit_item'>;
       const original = getItem(db, tenantId, cmd.itemId);
       if (!original || (original.workspaceDecided && original.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
-      // Only a Split whose Items are all still inside the original comes apart, so a second send finds nothing to do, and an
-      // Item taken out or dismissed since is not left holding words the original is given back.
+      // Only a Split whose Items are all still there comes apart, so a second send finds nothing to do, and an Item
+      // dismissed or emptied since is not left holding words the original is given back. Where each is now does not
+      // matter: the guard follows the text, not the place, so one moved to another Panel or taken out is dismissed too.
       const back = cmd.children.filter((child) => {
         const one = getItem(db, tenantId, child.itemId);
-        return one !== null && one.deletedAt === null && isInside(db, tenantId, original.id, child.itemId);
+        if (one === null || one.deletedAt !== null) return false;
+        const gave = child.additionIds.length + child.attachmentIds.length;
+        let holds = 0;
+        for (const ids of inBatchesOf(child.additionIds, 3)) {
+          holds += db
+            .select({ id: itemAdditions.id })
+            .from(itemAdditions)
+            .where(and(eq(itemAdditions.tenantId, tenantId), eq(itemAdditions.itemId, child.itemId), inArray(itemAdditions.id, ids)))
+            .all().length;
+        }
+        for (const ids of inBatchesOf(child.attachmentIds, 3)) {
+          holds += db
+            .select({ id: attachments.id })
+            .from(attachments)
+            .where(and(eq(attachments.tenantId, tenantId), eq(attachments.itemId, child.itemId), inArray(attachments.id, ids)))
+            .all().length;
+        }
+        return holds === gave && (gave > 0 || (one.description ?? '').trim() !== '');
       });
       applied = back.length === cmd.children.length;
       // A child's thumbnail that is a file going back: it is cleared there, and handed to the original if that has none.
