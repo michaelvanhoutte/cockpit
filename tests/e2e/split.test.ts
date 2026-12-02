@@ -90,10 +90,12 @@ test.describe('Triage', () => {
       await expect(split.getByRole('textbox', { name: 'Title of new Item 1' })).toHaveValue('Book the ferry');
     });
 
-    test('Split off 3 Items makes them the original’s children, under the titles the window showed', async ({ page, isMobile }) => {
+    test('Split off 3 Items with the tickbox ticked makes them the original’s children, under the titles the window showed', async ({ page, isMobile }) => {
       const first = uniqueTitle('Pay the rent');
       const split = await splitOpenOn(page, isMobile, first);
       await split.getByRole('textbox', { name: 'Title of new Item 2' }).fill('Ask Sam');
+      // Beside is the default; children are asked for.
+      await split.getByRole('checkbox', { name: /^Make the new Items children of/ }).check();
 
       await press(split.getByRole('button', { name: 'Split off 3 Items' }), isMobile);
 

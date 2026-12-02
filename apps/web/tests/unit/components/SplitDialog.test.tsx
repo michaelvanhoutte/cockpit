@@ -344,6 +344,8 @@ describe('Triage', () => {
       para('b2').focus();
       await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
       expect(partsDrawn().slice(0, 2)).toEqual([['b0', 'b1', 'b2'], ['b3']]);
+      // The move gives the focus back to the paragraph on the next frame; moving it first would be undone by that frame.
+      await waitFor(() => expect(document.activeElement).toBe(para('b2')));
 
       para('b3').focus();
       await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
@@ -460,6 +462,22 @@ describe('Triage', () => {
       expect(sent.payload.children[0]).not.toHaveProperty('titleTyped');
       expect(onClose).toHaveBeenCalled();
       expect(held.offered).toHaveLength(1);
+    });
+
+    it.each([
+      { situation: 'left unticked', ticks: false, placement: 'beside', first: '· the original' },
+      { situation: 'ticked', ticks: true, placement: 'inside', first: '· the original, their parent' },
+    ])('makes the new Items $placement the original where the tickbox is $situation, and the first part says so', async ({ ticks, placement, first }) => {
+      const user = userEvent.setup();
+      await openCut();
+      const tickbox = screen.getByRole('checkbox', { name: 'Make the new Items children of “Weekend”' });
+      expect(tickbox).not.toBeChecked();
+      if (ticks) await user.click(tickbox);
+
+      expect(screen.getByText(first)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Split off 2 Items' }));
+
+      expect((held.send.mock.calls[0]![0] as { payload: { placement: string } }).payload.placement).toBe(placement);
     });
 
     it('names a new part with no title of its own by the first words of its paragraphs, cut to a title, so a long link in it still splits', async () => {
