@@ -439,6 +439,19 @@ describe('MCP connections', () => {
       expect(await onPanel(admin)).toEqual([itemId]);
     });
 
+    it('records a note filed on a Panel from the Inbox as filed in a way nobody said', async () => {
+      const { token } = await connected();
+      const admin = await aPanel('Admin');
+      const itemId = await anItem('Pay the invoice');
+
+      expect((await updateItem(token, { id: itemId, add_panels: ['Admin'] })).isError).toBeFalsy();
+
+      const choices = await inStoreAsItIs(accountOf(USER_ID), (sql) =>
+        sql.exec<{ chosen_panel_id: string; how: string | null }>('SELECT chosen_panel_id, how FROM filing_decisions WHERE item_id = ?', itemId).toArray(),
+      );
+      expect(choices).toEqual([{ chosen_panel_id: admin, how: null }]);
+    });
+
     it('takes it off its only Panel and leaves it in the Inbox', async () => {
       const { token } = await connected();
       const admin = await aPanel('Admin');

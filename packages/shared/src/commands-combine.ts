@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { commandEnvelopeSchema, leaveSchema } from './commands.js';
+import { commandEnvelopeSchema, filedHowSchema, leaveSchema } from './commands.js';
 import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
 import { itemDescriptionSchema, itemTitleSchema } from './domain/item.js';
 import { panelNameSchema } from './domain/panel.js';
@@ -42,6 +42,8 @@ export const mergeItemsSchema = commandEnvelopeSchema
     description: itemDescriptionSchema.min(1).optional(),
     into: z.uuid().optional(),
     rewrite: z.boolean().optional(),
+    /** How a merge into an Item was made, where it files a note out of the Inbox; absent is unknown. */
+    how: filedHowSchema.optional(),
   })
   .refine((cmd) => eachOnce(cmd.originalIds, cmd.itemId === cmd.into ? undefined : cmd.itemId), {
     message: 'each item once, and not the new one',

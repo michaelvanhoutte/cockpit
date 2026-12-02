@@ -417,8 +417,11 @@ describe('Panels', () => {
       expect(inboxRows().queryByText('Reply to Bart')).toBeNull();
       expect(inboxRows().queryByText('Reply to Lisa')).toBeNull();
       expect(waiting.map((request) => request.name)).toEqual(['move_item_to_panel']);
+      // Every row of the selection picked its place by hand, never a suggestion taken.
+      expect(waiting[0]!.payload.how).toBe('chosen');
       await answerNext();
       expect(waiting.map((request) => request.name)).toEqual(['move_item_to_panel']);
+      expect(waiting[0]!.payload.how).toBe('chosen');
     });
 
     it('files an Inbox row where Cockpit proposed when the proposal is accepted', async () => {

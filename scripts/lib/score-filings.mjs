@@ -182,6 +182,28 @@ function splitBy(judged, keyOf, order) {
   return keys.map((key) => `  ${key}: ${rates(groups.get(key))}`);
 }
 
+/**
+ * How often the suggestion was taken, out of the filings where it is known
+ * ("Inbox filing suggestions: a match can't tell a taken suggestion from your
+ * own choice", issue 2108): a filing says `suggestion` (Enter, the chip or a
+ * suggestion in File…), `chosen` (browsed to, dragged, Move to…) or `named`
+ * (in the note at capture), and `null` or absent where it was not said.
+ *
+ * **Unknown is its own line, never in the share**, and where every filing is
+ * unknown no share is given, since nothing is known to take a share of.
+ */
+export function howLines(notes) {
+  const counts = { suggestion: 0, chosen: 0, named: 0, unknown: 0 };
+  for (const note of notes) counts[note.how === 'suggestion' || note.how === 'chosen' || note.how === 'named' ? note.how : 'unknown'] += 1;
+  const known = counts.suggestion + counts.chosen + counts.named;
+  return [
+    known === 0
+      ? 'How the filings were made: cannot tell yet, none of them says.'
+      : `Took the suggestion: ${share(counts.suggestion, known)} of the ${known} filings where it is known (${counts.suggestion} took it, ${counts.chosen} chose by hand, ${counts.named} named it in the note).`,
+    `Unknown how it was made: ${counts.unknown}, filed before this was kept or by a client that does not say.`,
+  ];
+}
+
 /** A Workspace's name, with the start of its id where another Workspace of the same name was scored. */
 function workspaceKey(judged) {
   const idsByName = new Map();
@@ -228,6 +250,7 @@ export function buildReport({ user, commit, when, run }) {
     `No suggestion for ${withNone.length} of the ${scored.length} scored, left out of the rates below.`,
     '',
     `All: ${rates(scored)}`,
+    ...howLines(scored.map((one) => one.note)),
     'A few points between two runs of 100 is noise: the model does not answer the same note the same way twice, and 100 notes is a small sample.',
     'The replay reads the Panels, their headings, Item texts and meanings as they are now, and where an Item sat as of the filing (from when it was filed, or where that was not recorded when it was made), so it is a little kinder than the day itself. Notes the clean-up filed on a Panel the note named are counted like any other, and suggestions the app would drop before showing (a merge with a note from a source) are scored as the model gave them.',
   ];

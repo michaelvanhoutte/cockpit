@@ -680,7 +680,7 @@ describe('Backup', () => {
         ...taken,
         // `0126-panel-new-sections-at` and the whiteboard columns' drop came after the rebuild, so a backup from before it has neither record, nor the column the first adds.
         changesApplied: taken.changesApplied.filter(
-          (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', '0131-panel-show-categories', '0132-item-filing-suggestions', '0133-filing-decisions', WHITEBOARD_COLUMNS_DROPPED].includes(name),
+          (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', '0131-panel-show-categories', '0132-item-filing-suggestions', '0133-filing-decisions', '0138-filing-decisions-how', WHITEBOARD_COLUMNS_DROPPED].includes(name),
         ),
         // The demo's whiteboard rows are keyed by Panel, which is the shape this backup predates: it held none.
         tables: {

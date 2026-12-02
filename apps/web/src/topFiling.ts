@@ -4,6 +4,7 @@ import {
   itemLabel,
   uuidv7,
   workspaceIsDecided,
+  type FiledHow,
   type FilingSuggestion,
   type Item,
   type WorkspaceSnapshot,
@@ -39,7 +40,7 @@ interface Filing {
  * the notes leave the screen, and Undo draws them back from what the held copy had of them now. `rewrite` is the File…
  * window's tickbox, the one way to ask Claude to rewrite the target's description; every other merge adds below.
  */
-export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rewrite = false }: { rewrite?: boolean } = {}): void {
+export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rewrite = false, how }: { rewrite?: boolean; how?: FiledHow } = {}): void {
   const noteIds = notes.map((note) => note.id);
   const originalIds = [target.id, ...noteIds];
   const kept = keptBeforeMerging(d.data, target.id, noteIds);
@@ -54,7 +55,7 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
   const answer = everyInbox(
     d.send({
       name: 'merge_items',
-      payload: { ...envelope(), itemId: target.id, originalIds, into: target.id, ...(rewrite ? { rewrite: true } : {}) },
+      payload: { ...envelope(), itemId: target.id, originalIds, into: target.id, ...(rewrite ? { rewrite: true } : {}), ...(how ? { how } : {}) },
     }),
   );
   d.offerToUndo({
@@ -70,7 +71,7 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
 }
 
 /** Puts `notes` inside `target`, as the window's *Child of an Item* does. */
-export function putInside(d: Filing, target: Item, notes: readonly Item[]): void {
+export function putInside(d: Filing, target: Item, notes: readonly Item[], how?: FiledHow): void {
   addAsChildren(
     {
       workspaceId: d.workspaceId,
@@ -82,6 +83,7 @@ export function putInside(d: Filing, target: Item, notes: readonly Item[]): void
     },
     notes,
     target,
+    how,
   );
 }
 
@@ -183,7 +185,10 @@ export function fileOnTop(
   const done: Promise<unknown>[] = [];
   if (onPanels.length > 0) done.push(d.onPanels(onPanels, offerFor(onPanels.length)));
   for (const group of groups.values()) {
-    (group.kind === 'parent' ? putInside : mergeInto)({ ...d, offerToUndo: offerFor(group.notes.length) }, group.target, group.notes);
+    // Taking the top suggestion is the suggestion taken, whichever way it names.
+    const filing = { ...d, offerToUndo: offerFor(group.notes.length) };
+    if (group.kind === 'parent') putInside(filing, group.target, group.notes, 'suggestion');
+    else mergeInto(filing, group.target, group.notes, { how: 'suggestion' });
   }
   // Held until every part has offered and been answered, so a press while it is still filing sends nothing more.
   return Promise.all(done).then(() => Promise.all(answers)).then(() => undefined);

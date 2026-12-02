@@ -544,6 +544,15 @@ const namesEachItemOnce = (cmd: { order: string[] }) =>
   new Set(cmd.order).size === cmd.order.length;
 const ONCE = { message: 'an item can only be in one place in the order', path: ['order'] };
 
+/**
+ * How a first filing out of the Inbox was made ("Inbox filing suggestions: a match can't tell a taken suggestion from your own choice", issue 2108):
+ * the suggestion taken (Enter on a row, its chip, or one picked in File…), or a place chosen by hand (browsed to in File…, a drag, Move to…), or
+ * named in the note at capture. A command that says nothing is stored as unknown, never guessed from whether the place matched.
+ * Written once with the filing's record and never changed.
+ */
+export const filedHowSchema = z.enum(['suggestion', 'chosen', 'named']);
+export type FiledHow = z.infer<typeof filedHowSchema>;
+
 /** move_item_to_panel — where an Item lives now, and the target Panel's whole order ("Panels hold the items filed into them, and the Inbox holds the rest", issue 36; architecture.md §4.4). */
 export const moveItemToPanelSchema = commandEnvelopeSchema
   .extend({
@@ -572,6 +581,8 @@ export const moveItemToPanelSchema = commandEnvelopeSchema
      * comes from, or the one it lands on, to take it off no other.
      */
     fromParentIds: z.array(z.uuid()).max(CHILDREN_ADDED_AT_ONCE).optional(),
+    /** How the filing was made, where it is a first filing out of the Inbox; absent is unknown. */
+    how: filedHowSchema.optional(),
   })
   .refine(namesEachItemOnce, ONCE)
   .refine((cmd) => (cmd.panelId === null ? cmd.order.length === 0 : cmd.order.includes(cmd.itemId)), {
@@ -586,6 +597,8 @@ export const addItemToPanelSchema = commandEnvelopeSchema
     itemId: z.uuid(),
     panelId: z.uuid(),
     order: z.array(z.uuid()),
+    /** How the filing was made, where it is a first filing out of the Inbox; absent is unknown. */
+    how: filedHowSchema.optional(),
   })
   .refine(namesEachItemOnce, ONCE)
   .refine((cmd) => cmd.order.includes(cmd.itemId), {
@@ -612,6 +625,8 @@ export const addChildrenSchema = commandEnvelopeSchema
   .extend({
     parentId: z.uuid(),
     childIds: z.array(z.uuid()).min(1).max(CHILDREN_ADDED_AT_ONCE),
+    /** How the filing was made, where it is a first filing out of the Inbox; absent is unknown. */
+    how: filedHowSchema.optional(),
   })
   .refine((cmd) => new Set(cmd.childIds).size === cmd.childIds.length, {
     message: 'an item can only be added once',
@@ -644,6 +659,8 @@ export const putInsideSchema = commandEnvelopeSchema
     order: z.array(z.uuid()),
     /** One entry per place an Item leaves: the Item, and the parent or the Panel it comes out of. */
     leaves: z.array(leaveSchema).max(CHILDREN_ADDED_AT_ONCE * 4),
+    /** How the filing was made, where it is a first filing out of the Inbox; absent is unknown. */
+    how: filedHowSchema.optional(),
   })
   // One check with one message, since the initial bundle carries every schema and a sent change is never malformed:
   // each Item named once, and in the order; the order naming each once, and never the parent; only an Item put

@@ -28,6 +28,7 @@ import type {
   AgentRunStatus,
   ClaudeDestination,
   ClaudeProposal,
+  FiledHow,
   FilingSuggestion,
   AssociationKind,
   ItemFormPresentation,
@@ -1812,6 +1813,12 @@ export const decisionHistory = sqliteTable(
  * **`top_suggestion`** is the first of the note's ranked list at that moment, as
  * JSON, or NULL where it had none (a note the clean-up filed where it said, a
  * filing before any suggestion was made).
+ *
+ * **`how`** is how the filing was made ("Inbox filing suggestions: a match can't
+ * tell a taken suggestion from your own choice", issue 2108): `suggestion`,
+ * `chosen`, or `named` at capture, as the issuing client said, written once with
+ * the row. NULL is unknown: a client that did not say, MCP, and every filing
+ * before the column.
  */
 export const filingDecisions = sqliteTable(
   'filing_decisions',
@@ -1829,6 +1836,7 @@ export const filingDecisions = sqliteTable(
     chosenItemId: text('chosen_item_id').references(() => items.id, { onDelete: 'restrict' }),
     topSuggestion: text('top_suggestion', { mode: 'json' }).$type<FilingSuggestion>(),
     decidedAt: text('decided_at').notNull(),
+    how: text('how').$type<FiledHow>(),
   },
   (t) => [
     // The prompt's last fifty per Workspace, newest first, and the refresh's choices since its last run: one access pattern, as `decision_history` has.
@@ -1841,6 +1849,7 @@ export const filingDecisions = sqliteTable(
       ),
     ),
     check('filing_decisions_decided_at_is_timestamp', isTimestamp('decided_at')),
+    check('filing_decisions_how_is_known', sql.raw(`how IS NULL OR how IN ('suggestion', 'chosen', 'named')`)),
   ],
 );
 

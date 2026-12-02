@@ -529,6 +529,8 @@ describe('Panels', () => {
             itemId: BART.id,
             panelId: 'p-falcon',
             order: [BART.id, held.items[1]!.id],
+            // Browsed to in File…, never a suggestion taken.
+            how: 'chosen',
           }),
         }),
       );
@@ -686,7 +688,7 @@ describe('Panels', () => {
       expect(held.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'move_item_to_panel',
-          payload: expect.objectContaining({ itemId: BART.id, panelId: 'p-falcon' }),
+          payload: expect.objectContaining({ itemId: BART.id, panelId: 'p-falcon', how: 'suggestion' }),
         }),
       );
     });
@@ -1521,7 +1523,8 @@ describe('Panels', () => {
       expect(held.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'move_item_to_panel',
-          payload: expect.objectContaining({ panelId: 'p-falcon', order: [arriving.id, BART.id, other.id] }),
+          // Let go on a Panel by hand, never a suggestion taken.
+          payload: expect.objectContaining({ panelId: 'p-falcon', order: [arriving.id, BART.id, other.id], how: 'chosen' }),
         }),
       );
     });

@@ -216,6 +216,7 @@ export function useFilingSeveral({
         { workspaceId, send, latest: latestSnapshot, offerToUndo, data: snapshot, where: { panelId: null, heldBy: null, dashboardId: openDashboardId, selection: true } },
         chosen,
         target,
+        'chosen',
       );
     })();
 

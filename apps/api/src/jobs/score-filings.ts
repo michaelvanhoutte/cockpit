@@ -1,4 +1,4 @@
-import type { FilingSuggestion } from '@cockpit/shared';
+import type { FiledHow, FilingSuggestion } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import { openAccount } from '../accounts/index.js';
 import type { NoteToReplay } from '../accounts/repo.js';
@@ -59,6 +59,8 @@ export type NoteReplayed =
       workspace: string;
       note: string;
       decidedAt: string;
+      /** How the first filing was made, or null where it was not said. */
+      how: FiledHow | null;
       suggestions: SuggestionScored[];
       sitsNow: {
         panels: { id: string; name: string }[];
@@ -142,6 +144,7 @@ function replayedAs(note: NoteToReplay, suggestions: SuggestionScored[]): NoteRe
     workspace: note.workspaceName,
     note: note.capturedMessage,
     decidedAt: note.decidedAt,
+    how: note.how,
     suggestions,
     sitsNow: note.sitsNow,
   };

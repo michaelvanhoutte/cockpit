@@ -246,6 +246,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     BOARD_LINE_HELD_ENDS,
     BOARD_LINK_ENDS,
     ITEM_CHILDREN_MERGED_FROM,
+    FILING_DECISIONS_HOW,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3289,6 +3290,36 @@ const BOARD_LINK_ENDS: Change = {
 const ITEM_CHILDREN_MERGED_FROM: Change = {
   name: '0137-item-children-merged-from',
   statements: [{ sql: 'ALTER TABLE `item_children` ADD COLUMN `merged_from_id` text' }],
+};
+
+/**
+ * How a first filing was made ("Inbox filing suggestions: a match can't tell a
+ * taken suggestion from your own choice", issue 2108): `filing_decisions.how`;
+ * `schema.ts` says what it carries. Expand only, with no index: the scoring
+ * command reads it with the note's other filings, a bounded scan of the tenant's
+ * rows, as it did before.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row. Every
+ *   filing already there reads as unknown, which is what it is.
+ * - **Rows the new rule rejects:** none; each existing row holds NULL, which the
+ *   check allows.
+ * - **If it stops halfway, or runs twice:** the statement and the record that
+ *   it ran commit in one transaction, so a failure leaves neither and the change
+ *   is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns on
+ *   insert and never reads this one, so it writes NULL; what is held is kept for
+ *   when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const FILING_DECISIONS_HOW: Change = {
+  name: '0138-filing-decisions-how',
+  statements: [
+    {
+      sql: `ALTER TABLE \`filing_decisions\` ADD COLUMN \`how\` text CONSTRAINT "filing_decisions_how_is_known" CHECK (how IS NULL OR how IN ('suggestion', 'chosen', 'named'))`,
+    },
+  ],
 };
 
 /** What Combine put before the first Item's title until "Faithful text" (issue 2042) stopped writing it. */

@@ -83,7 +83,7 @@ export function useItemPanels({
     const filings = (await latestSnapshot(workspaceId)).filings;
     if (filings.some((filing) => filing.itemId === itemId && filing.panelId === one.panelId)) return null;
     const [order] = ordersForFilingSeveral(filedOrderOnPanel(filings, one.panelId), [itemId]);
-    const answer = send({ name: 'add_item_to_panel', payload: { ...envelope(), panelId: one.panelId, order: order! } });
+    const answer = send({ name: 'add_item_to_panel', payload: { ...envelope(), panelId: one.panelId, order: order!, how: 'chosen' } });
     return { answer };
   };
 
@@ -133,7 +133,7 @@ export function useItemPanels({
   };
 
   const putOn = (panelId: string, order: string[]) =>
-    send({ name: 'add_item_to_panel', payload: { ...envelope(), panelId, order } });
+    send({ name: 'add_item_to_panel', payload: { ...envelope(), panelId, order, how: 'chosen' } });
   const putOff = (panelId: string) =>
     send({ name: 'remove_item_from_panel', payload: { ...envelope(), panelId } });
 

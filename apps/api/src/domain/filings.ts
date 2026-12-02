@@ -326,7 +326,7 @@ function decideFiling(
     ],
     decision:
       panel && !facts.alreadyFiled && !facts.bySource
-        ? panelChoiceFor(proposalAsShown(item, facts.neverProposedPanelIds), cmd, panel.id)
+        ? panelChoiceFor(proposalAsShown(item, facts.neverProposedPanelIds), cmd, panel.id, cmd.how ?? null)
         : null,
   };
 }
@@ -457,6 +457,7 @@ export function decideFilingWhereSaid(
       { ...item, filingSuggestions: null },
       { ...cmd, workspaceId: item.workspaceId },
       first.id,
+      'named',
     ),
   };
 }

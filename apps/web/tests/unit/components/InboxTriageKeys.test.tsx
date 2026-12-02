@@ -203,7 +203,7 @@ describe('Triage', () => {
       await user.keyboard(key);
 
       await waitFor(() => expect(sent()).toHaveLength(1));
-      expect(sent()[0]).toMatchObject({ name, payload: { itemId: second, ...(panel ? { panelId: panel } : {}) } });
+      expect(sent()[0]).toMatchObject({ name, payload: { itemId: second, ...(panel ? { panelId: panel, how: 'suggestion' } : {}) } });
       await waitFor(() => expect(screen.queryByText('Second')).toBeNull());
       await waitFor(() => expect(rowOfTitle('Third')).toHaveFocus());
     });
@@ -249,7 +249,8 @@ describe('Triage', () => {
       expect(sent()).toHaveLength(0);
       await user.click(within(picker).getByRole('button', { name: 'Falcon' }));
 
-      expect(sent()[0]).toMatchObject({ name: 'move_item_to_panel', payload: { itemId: first, panelId: FALCON.id } });
+      // Picked by hand in Move to…, never a suggestion taken.
+      expect(sent()[0]).toMatchObject({ name: 'move_item_to_panel', payload: { itemId: first, panelId: FALCON.id, how: 'chosen' } });
       await waitFor(() => expect(rowOfTitle('Second')).toHaveFocus());
     });
 
@@ -486,6 +487,8 @@ describe('Selection', () => {
         [b, HARBOR.id],
         [c, FALCON.id],
       ]);
+      // Each one is the suggestion taken.
+      expect(moves().map((m) => m.payload.how)).toEqual(['suggestion', 'suggestion', 'suggestion']);
       expect(await screen.findByRole('status')).toHaveTextContent('3 items moved');
     });
 
@@ -521,6 +524,11 @@ describe('Selection', () => {
       await user.keyboard('{Enter}');
 
       await waitFor(() => expect(sent().map((one) => one.name).sort()).toEqual(['merge_items', 'move_item_to_panel', 'put_inside']));
+      expect(sent().map((one) => [one.name, one.payload.how]).sort()).toEqual([
+        ['merge_items', 'suggestion'],
+        ['move_item_to_panel', 'suggestion'],
+        ['put_inside', 'suggestion'],
+      ]);
       const status = await screen.findByRole('status');
       await waitFor(() => expect(status).toHaveTextContent('3 notes filed, 1 had no suggestion'));
       expect(within(status).getAllByRole('button', { name: 'Undo' })).toHaveLength(1);

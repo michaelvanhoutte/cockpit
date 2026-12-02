@@ -52,7 +52,7 @@ import type { FilingChoice, FilingKind } from '../domain/filing-decisions.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import { CATEGORIES_LISTED_PER_PANEL, OPEN_ITEMS_READ, nearestOpenItems } from '../domain/filing-suggestions.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
-import type { ChildRow, ClosedCount, FilingSuggestion } from '@cockpit/shared';
+import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
 import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
 import { sentencesThatFit, ITEMS_PROPOSED_AGAIN, type RememberedSentence } from '../domain/remembered-sentences.js';
 import { SENDS_COMPARED, closestSends, type ClaudeSendRecord, type PastSend } from '../domain/claude-send-records.js';
@@ -2971,6 +2971,8 @@ export interface NoteToReplay {
   title: string;
   description: string | null;
   decidedAt: string;
+  /** How the first filing was made, as its record says; null where it does not (the older record, a client that did not say, MCP). */
+  how: FiledHow | null;
   sitsNow: {
     /** Every live Panel holding it. */
     panels: { id: string; name: string }[];
@@ -2996,11 +2998,13 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
     .get();
   if (!note || note.capturedMessage === null) return null;
   const filing = db
-    .all<{ workspace_id: string; decided_at: string }>(
-      sql`SELECT workspace_id, min(decided_at) AS decided_at
-            FROM (SELECT workspace_id, decided_at FROM filing_decisions WHERE tenant_id = ${tenantId} AND item_id = ${itemId}
+    .all<{ workspace_id: string; decided_at: string; how: FiledHow | null }>(
+      sql`SELECT workspace_id, decided_at, how
+            FROM (SELECT workspace_id, decided_at, how FROM filing_decisions WHERE tenant_id = ${tenantId} AND item_id = ${itemId}
                   UNION ALL
-                  SELECT workspace_id, decided_at FROM decision_history WHERE tenant_id = ${tenantId} AND item_id = ${itemId})`,
+                  SELECT workspace_id, decided_at, NULL AS how FROM decision_history WHERE tenant_id = ${tenantId} AND item_id = ${itemId})
+           ORDER BY decided_at ASC
+           LIMIT 1`,
     )
     .at(0);
   if (!filing?.workspace_id || !filing.decided_at) return null;
@@ -3037,6 +3041,7 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
     title: note.title,
     description: note.description,
     decidedAt: filing.decided_at,
+    how: filing.how ?? null,
     sitsNow: { panels: panelsHolding.filter((panel) => nameable.has(panel.id)), inside: holders, mergedInto },
   };
 }

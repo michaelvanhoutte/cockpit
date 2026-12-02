@@ -248,6 +248,7 @@ export function acceptSelection(d: AcceptingSelection): void {
           itemId: item.id,
           panelId,
           order: [...filed, item.id, ...held.filter((id) => id !== item.id && !filed.includes(id))],
+          how: 'suggestion',
         },
       });
     });
