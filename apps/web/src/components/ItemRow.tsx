@@ -1766,22 +1766,32 @@ export function ItemRow({
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
                 since when", issue 568). */}
-            {status === 'in_progress' && (
-              <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
-                {/* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */}
-                {stages.named && item.stageId && item.startedAt
-                  ? `${stages.named} since ${momentDayMonthLabel(item.startedAt, new Date())}`
-                  : 'In progress'}
-              </span>
-            )}
+            {/* A card on a board leaves out what its column already says (issue 2167): the stage, the plain *In progress*, the ending. */}
+            {status === 'in_progress' &&
+              (stages.named && item.stageId && item.startedAt ? (
+                /* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */
+                <StatusPill
+                  text={
+                    card
+                      ? `since ${momentDayMonthLabel(item.startedAt, new Date())}`
+                      : `${stages.named} since ${momentDayMonthLabel(item.startedAt, new Date())}`
+                  }
+                />
+              ) : (
+                !card && <StatusPill text="In progress" />
+              ))}
             {/* How a closed Item ended and the day: *Rejected · 21 Nov* (issue 1956). A closed Item names no stage. */}
             {finished && item.endingId && endings.named && item.completedAt && (
-              <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
-                {closedPillText({
-                  ending: endings.named,
-                  day: momentDayMonthLabel(item.completedAt, new Date()),
-                })}
-              </span>
+              <StatusPill
+                text={
+                  card
+                    ? momentDayMonthLabel(item.completedAt, new Date())
+                    : closedPillText({
+                        ending: endings.named,
+                        day: momentDayMonthLabel(item.completedAt, new Date()),
+                      })
+                }
+              />
             )}
             {/* The run on this Item, and the Agent that started it where one
                 did ("Drop an agent on an item to start a Claude Code session
@@ -2203,4 +2213,22 @@ function underThePointer(transfer: DataTransfer, count: number) {
   document.body.appendChild(label);
   transfer.setDragImage(label, 12, 12);
   setTimeout(() => label.remove(), 0);
+}
+
+/**
+ * A status pill of a row or card. With no room it is cut off with an ellipsis rather than run under the row's ⋮, and
+ * hovering a cut-off one gives its full text, as the Next action line does (issue 2167).
+ */
+function StatusPill({ text }: { text: string }) {
+  const [cutOff, setCutOff] = useState(false);
+  return (
+    <span
+      className="max-w-full truncate rounded-full bg-accent-tint px-1.5 text-accent-deep"
+      onPointerEnter={(event) => setCutOff(isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth))}
+      onPointerLeave={() => setCutOff(false)}
+      title={cutOff ? text : undefined}
+    >
+      {text}
+    </span>
+  );
 }

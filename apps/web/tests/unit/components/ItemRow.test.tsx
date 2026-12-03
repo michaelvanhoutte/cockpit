@@ -1748,6 +1748,42 @@ describe('Triage', () => {
     });
   });
 
+  /** "A card on a board says what its column does not: the pill leaves the status out" (issue 2167). */
+  describe('a card on a board leaves the status out of its pill, and a list row keeps it', () => {
+    const AT_RESEARCHING = '018f0000-0000-7000-8000-0000000000b1';
+    const REJECTED = '018f0000-0000-7000-8000-0000000000b2';
+    const researching = anItem({ startedAt: '2026-12-03T10:00:00.000Z', stageId: AT_RESEARCHING });
+    const inProgress = anItem({ startedAt: '2026-12-03T10:00:00.000Z' });
+    const rejected = anItem({ startedAt: '2026-11-03T10:00:00.000Z', completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED });
+    const named = {
+      stages: { choices: [], named: 'Researching' },
+      endings: { choices: [], named: 'Rejected' },
+    };
+    // The day as the device's region writes it (*3 Dec*, *Dec 3*), which `dateFormat.ts` owns.
+    const DAY = '\\S+ \\S+( \\S+)?';
+
+    const situations = [
+      { situation: 'In progress at a stage', item: researching, card: new RegExp(`^since ${DAY}$`), row: new RegExp(`^Researching since ${DAY}$`) },
+      { situation: 'In progress with no stage', item: inProgress, card: null, row: /^In progress$/ },
+      { situation: 'closed under an ending', item: rejected, card: new RegExp(`^${DAY}$`), row: new RegExp(`^Rejected · ${DAY}$`) },
+      { situation: 'To do', item: anItem({ startedAt: null }), card: null, row: null },
+    ];
+    /** The status pills the row draws, whatever else is on its source line. */
+    const pills = () => [...document.querySelectorAll('.rounded-full.bg-accent-tint')].map((pill) => pill.textContent);
+
+    it.each(situations)('as a card: $situation', ({ item, card }) => {
+      aRow({ item, extra: { ...named, card: true } });
+
+      expect(pills()).toEqual(card ? [expect.stringMatching(card)] : []);
+    });
+
+    it.each(situations)('as a list row: $situation', ({ item, row }) => {
+      aRow({ item, extra: named });
+
+      expect(pills()).toEqual(row ? [expect.stringMatching(row)] : []);
+    });
+  });
+
   /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
   describe('Status menus and the row show the stage', () => {
     const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';

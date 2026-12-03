@@ -169,6 +169,10 @@ async function expectTheDashboardFits(page: Page): Promise<void> {
     .toBeLessThanOrEqual(0);
 }
 
+/** A day as the device writes it (*21 Nov*, *Nov 21*), which is all a card on a board says of how it ended (issue 2167). */
+const DAY_ONLY = /^(\d{1,2} [A-Z][a-z]{2,}|[A-Z][a-z]{2,} \d{1,2})( \d{4})?$/;
+const A_DAY = /\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \d{1,2}/;
+
 /**
  * The server's answer to the one change an arrangement gesture sends, waited
  * for from before the gesture is made.
@@ -2574,7 +2578,7 @@ test.describe('Panels', () => {
    * done, so there it closes from the row's Status, which asks the same.
    */
   test.describe('an Item closed from a Filter panel is asked how it ended, and its card says how, from which step and when', () => {
-    test('asks beside the row, closes it as Rejected, and the Done card reads Rejected · date', async ({ page, isMobile }) => {
+    test('asks beside the row, closes it as Rejected, and the Closed card reads only the date', async ({ page, isMobile }) => {
       const [gathering, interviews, title] = [uniqueTitle('Due soon'), uniqueTitle('Interviews'), uniqueTitle('Northwind Labs')];
       const name = await ownDashboard(page, isMobile, [{ name: gathering, kind: 'filter' }, interviews], async (board) => {
         const [filter, panel] = [board.panels[0]!, board.panels[1]!];
@@ -2622,7 +2626,7 @@ test.describe('Panels', () => {
       expect((await closed).status()).toBe(200);
       await expect(question).toHaveCount(0);
 
-      // The board's Closed column keeps it under its ending: its card wears the ending and the day, and no step.
+      // The board's Closed column keeps it under its ending: its card wears only the day, which the ending's own row already names (issue 2167), and no step.
       // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
       const done = page.getByRole('region', { name: interviews }).locator('[data-item-row]', { hasText: title });
       const toDone = async () => {
@@ -2631,13 +2635,15 @@ test.describe('Panels', () => {
         if ((await rejected.getAttribute('aria-expanded')) !== 'true') await press(rejected, isMobile);
       };
       await toDone();
-      await expect(done.getByText(/^Rejected · \S/)).toBeVisible();
+      await expect(done.getByText(DAY_ONLY)).toBeVisible();
+      await expect(done.getByText(/Rejected/)).toHaveCount(0);
       await expect(done.getByText(/from Interviewing/)).toHaveCount(0);
 
       await page.reload();
       await openDashboard(page, name, isMobile);
       await toDone();
-      await expect(done.getByText(/^Rejected · \S/)).toBeVisible();
+      await expect(done.getByText(DAY_ONLY)).toBeVisible();
+      await expect(done.getByText(/Rejected/)).toHaveCount(0);
     });
   });
 
@@ -2711,7 +2717,8 @@ test.describe('Panels', () => {
         await button(/^Rejected/).click();
         const cards = ending(rejected).locator('[data-card]');
         await expect(cards.first()).toContainText(brightwave);
-        await expect(cards.first()).toContainText(/Rejected · \S/);
+        await expect(cards.first()).toContainText(A_DAY);
+        await expect(cards.first()).not.toContainText('Rejected');
         await expect(cards.first()).not.toContainText('from Interviewing');
         await expect(cards).toHaveCount(25);
         await ending(rejected).getByRole('button', { name: '+ 3 more' }).click();

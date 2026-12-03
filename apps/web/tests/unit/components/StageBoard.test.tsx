@@ -311,6 +311,16 @@ describe('Panels', () => {
       held.children = [];
     });
 
+    it('leaves the column’s own name out of a card’s pill: a stage column’s says only since when, and a board without stages draws none', async () => {
+      await showBoard({ rows: [NORTHWIND, ACME, LOOSE] });
+
+      const applied = within(column('Applied'));
+      expect(applied.getByText(/^since \S/)).toBeTruthy();
+      expect(applied.queryByText(/Applied since/)).toBeNull();
+      // Wingtip is In progress at no stage: the plain pill is not drawn on a card.
+      expect(within(cardOf('Wingtip')).queryByText('In progress')).toBeNull();
+    });
+
     it('draws the Items it is given as finished in Done', async () => {
       await showBoard({ finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
 
@@ -708,8 +718,9 @@ describe('Panels', () => {
       await screen.findByRole('region', { name: 'In progress' });
 
       expect(screen.getAllByRole('region').map((one) => one.getAttribute('aria-label'))).toEqual(['To do', 'In progress', 'Done']);
-      // The stage is the pill's, since it is where the card is, not a column of this board.
-      expect(await within(column('In progress')).findByText(/Applied since/)).toBeTruthy();
+      // No column of this board names the stage, but a card's pill still leaves it out (issue 2167).
+      expect(await within(column('In progress')).findByText(/^since \S/)).toBeTruthy();
+      expect(within(column('In progress')).queryByText(/Applied/)).toBeNull();
       // Status offers the stages of the Panels the card is filed on, as its row does in a list: none for one filed on a Panel without.
       await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
       const status = await screen.findByRole('menuitem', { name: /^Status/ });
@@ -2024,8 +2035,9 @@ describe('Panels', () => {
 
       const titles = [...row('ending:rejected').querySelectorAll('[data-card]')].map((card) => card.textContent);
       expect(titles[0]).toMatch(/Brightwave/);
-      // Closed with a stage still stored, which the card never says.
-      expect(titles[0]).toMatch(/Rejected · (22 Nov|Nov 22)/);
+      // The ending is the row's name and the card says only the day (issue 2167); a stage still stored is never said.
+      expect(titles[0]).toMatch(/(22 Nov|Nov 22)/);
+      expect(titles[0]).not.toMatch(/Rejected/);
       expect(titles[0]).not.toMatch(/from Interview/);
       expect(titles[1]).toMatch(/Older/);
     });
