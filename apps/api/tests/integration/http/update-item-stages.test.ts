@@ -116,7 +116,7 @@ describe('MCP connections', () => {
       const found = await findItems(token);
 
       expect(found.isError).toBeFalsy();
-      expect(textOf(found)).toContain('Status: In progress\n');
+      expect(textOf(found)).toContain('Status: Interview\n');
       expect(textOf(found)).toContain('Stage: Interview');
       expect(textOf(found)).toMatch(/Waiting for a reply: yes, since \d{4}-\d{2}-\d{2}/);
     });

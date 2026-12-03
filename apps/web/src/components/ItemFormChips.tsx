@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import { prioritySchema, type Priority, type Day, type StageGroup, type StatusPick } from '@cockpit/shared';
-import { pickName, statusLines, tickedPick } from '../statusChoices';
+import { statusLines, tickedPick } from '../statusChoices';
 import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
@@ -38,7 +38,8 @@ export interface ItemFormChipsProps {
   status: StatusPick;
   /** The stages Status offers and the name of the one it is at, as on the desk's line ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stages?: readonly StageGroup[];
-  stageName?: string | null;
+  /** What the Status chip says: the Item's status as every screen names it (`statusLabel`, issue 2135). */
+  statusName: string;
   /** The endings Done offers beneath it, listed under it in Status (`endingChoicesOf`, issue 1956). */
   endings?: readonly StageGroup[];
   priority: Priority | null;
@@ -69,7 +70,7 @@ function Ticked({ on }: { on: boolean }) {
 export default function ItemFormChips(props: ItemFormChipsProps) {
   const { status, priority, dueDate, disabled } = props;
   const stages = props.stages ?? [];
-  const statusName = pickName(status, stages, props.stageName);
+  const { statusName } = props;
   const deadline = deadlineOf(dueDate, Date.now());
   const dueText = dueDateLabel(dueDate);
   const [dueOpen, setDueOpen] = useState(false);

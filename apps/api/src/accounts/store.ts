@@ -20,6 +20,9 @@ import {
   ACCOUNT_WIDE,
   CLOSED_PAGE_SIZE,
   endingNamed,
+  itemStatus,
+  itemStatusLabel,
+  statusGroupName,
   itemIdsWithRun,
   itemLabel,
   panelIsBoard,
@@ -1177,6 +1180,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
             files.filter((file) => file.itemId === item.id).map(({ id, filename }) => ({ id, filename })),
             stageOf(item),
             item.endingId ? endingNamed(item.endingId, listsFor(item.workspaceId)) : null,
+            // Plain To do, In progress or Done need no list read.
+            item.stageId || item.endingId ? itemStatusLabel(item, listsFor(item.workspaceId)) : statusGroupName(itemStatus(item)),
           ),
         ),
         next: page.next,

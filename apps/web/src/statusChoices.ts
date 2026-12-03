@@ -1,4 +1,4 @@
-import { endingOfPick, endingPick, isStatus, type ItemStatus, type StageGroup, type StatusPick } from '@cockpit/shared';
+import { endingOfPick, endingPick, isStatus, statusGroupName, statusLabel, type ItemStatus, type StageGroup, type StatusPick } from '@cockpit/shared';
 
 /**
  * What every Status menu offers, one list for the row's menu, its ✓'s
@@ -39,13 +39,12 @@ export function statusLines(groups: readonly StageGroup[], endings: readonly Sta
   ];
 }
 
-/** What a Status control says a pick is: a stage by its name, which `stageName` gives where the choices no longer hold it. */
-export function pickName(pick: StatusPick, groups: readonly StageGroup[], stageName?: string | null): string {
-  if (isStatus(pick)) return STATUS_NAMES[pick];
-  // An ending says it is Done, which is how a control reads a closed Item.
-  if (endingOfPick(pick) !== null) return STATUS_NAMES.done;
-  for (const group of groups) for (const stage of group.stages) if (stage.id === pick) return stage.name;
-  return stageName ?? STATUS_NAMES.in_progress;
+/** What a Status control says a pick is, as every screen names a status (`statusLabel`, issue 2135): a stage or an ending by its name, a deleted one marked, and a status by its group. */
+export function pickName(pick: StatusPick, lists: Parameters<typeof statusLabel>[1]): string {
+  if (isStatus(pick)) return statusGroupName(pick);
+  const ending = endingOfPick(pick);
+  if (ending !== null) return statusLabel({ status: 'done', ending }, lists);
+  return statusLabel({ status: 'in_progress', stage: pick }, lists);
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   PANEL_COLUMN_WIDTHS,
   endingChoicesOf,
   endingNamed,
+  itemStatusLabel,
   stageChoicesOf,
   stageNamed,
   groupedByCategory,
@@ -1635,6 +1636,7 @@ export function ItemList({
         choices: endingChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
         named: endingNamed(item.endingId, data?.stageLists),
       }}
+      statusName={itemStatusLabel(heldBy || insideAParent.has(item.id) ? { ...item, stageId: null } : item, data?.stageLists)}
       mayBeADuplicate={flagged.has(item.id)}
       duplicateOf={flagged.has(item.id) ? duplicateNamesOf(item) : undefined}
       onSettleNotADuplicate={flagged.has(item.id)

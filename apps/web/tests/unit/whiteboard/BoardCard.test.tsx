@@ -89,9 +89,16 @@ describe('Whiteboard', () => {
 
     // "Board view: an Item's step in a process can't be recorded" (issue 1895).
     it('names the stage of an Item In progress at one, in place of In progress (issue 1895)', () => {
-      render(<BoardCard item={anItem({ startedAt: '2026-11-19T10:00:00.000Z', stageId: 'stage-interview' })} stageName="Interview" sourceNames={{}} now={NOW} />);
+      render(<BoardCard item={anItem({ startedAt: '2026-11-19T10:00:00.000Z', stageId: 'stage-interview' })} statusName="Interview" sourceNames={{}} now={NOW} />);
       expect(within(card()).getByText('Interview')).toBeVisible();
       expect(within(card()).queryByText('In progress')).toBeNull();
+    });
+
+    // "Item status: a closed Item's ending shows nowhere but a hidden All items column" (issue 2135).
+    it('names the ending of an Item closed as Cancelled, in place of Done', () => {
+      render(<BoardCard item={anItem({ completedAt: '2026-10-10T10:00:00.000Z', endingId: 'ending-cancelled' })} statusName="Cancelled" sourceNames={{}} now={NOW} />);
+      expect(within(card()).getByText('Cancelled')).toBeVisible();
+      expect(within(card()).queryByText('Done')).toBeNull();
     });
 
     it('draws a finished Item done, with no due pill', () => {

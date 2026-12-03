@@ -11,6 +11,9 @@ import {
   sharedStageChoices,
   stageChoicesOf,
   stageNamed,
+  statusLabel,
+  itemStatusLabel,
+  statusGroupName,
   type Filing,
   type Panel,
   type StageGroup,
@@ -232,6 +235,63 @@ describe('Triage', () => {
 });
 
 // "Endings: All items and connected apps can't see how an Item ended" (issue 1957).
+describe('Triage', () => {
+  // "Item status: a closed Item's ending shows nowhere but a hidden All items column" (issue 2135).
+  describe('an Item’s status is named by its most specific step', () => {
+    const lists = [
+      {
+        id: 'list',
+        stages: [
+          { id: 'interview', name: 'Interview', deleted: false },
+          { id: 'screening', name: 'Screening', deleted: true },
+        ],
+        endings: [
+          { id: 'cancelled', name: 'Cancelled', deleted: false },
+          { id: 'rejected', name: 'Rejected', deleted: true },
+        ],
+      },
+    ];
+    const OPEN = { startedAt: null, completedAt: null, stageId: null, endingId: null };
+    const STARTED = '2026-09-08T09:00:00.000Z';
+    const DONE = '2026-09-09T09:00:00.000Z';
+
+    it.each([
+      { situation: 'not started, not finished', item: OPEN, reads: 'To do' },
+      { situation: 'started, no stage', item: { ...OPEN, startedAt: STARTED }, reads: 'In progress' },
+      { situation: 'started at a stage', item: { ...OPEN, startedAt: STARTED, stageId: 'interview' }, reads: 'Interview' },
+      { situation: 'at a stage since deleted', item: { ...OPEN, startedAt: STARTED, stageId: 'screening' }, reads: 'Screening (deleted)' },
+      { situation: 'at a stage no list holds', item: { ...OPEN, startedAt: STARTED, stageId: 'gone' }, reads: 'In progress' },
+      { situation: 'finished, no ending', item: { ...OPEN, startedAt: STARTED, completedAt: DONE }, reads: 'Done' },
+      { situation: 'finished with an ending', item: { ...OPEN, completedAt: DONE, endingId: 'cancelled' }, reads: 'Cancelled' },
+      { situation: 'finished with an ending since deleted', item: { ...OPEN, completedAt: DONE, endingId: 'rejected' }, reads: 'Rejected (deleted)' },
+      {
+        situation: 'finished, a stage stored from before this change, no ending',
+        item: { ...OPEN, startedAt: STARTED, completedAt: DONE, stageId: 'interview' },
+        reads: 'Done',
+      },
+      { situation: 'finished with an ending no list holds', item: { ...OPEN, completedAt: DONE, endingId: 'unknown' }, reads: 'Done' },
+    ])('$situation reads $reads', ({ item, reads }) => {
+      expect(itemStatusLabel(item, lists)).toBe(reads);
+    });
+
+    it('reads plain To do, In progress or Done where it is given no lists', () => {
+      expect(statusLabel({ status: 'in_progress', stage: 'interview' }, undefined)).toBe('In progress');
+      expect(statusLabel({ status: 'done', ending: 'cancelled' }, undefined)).toBe('Done');
+      expect(statusLabel({ status: 'to_do' }, undefined)).toBe('To do');
+    });
+  });
+
+  describe('its group is To do, In progress or Done whatever the step', () => {
+    it.each([
+      { step: 'a stage', status: 'in_progress' as const, group: 'In progress' },
+      { step: 'an ending', status: 'done' as const, group: 'Done' },
+      { step: 'no step', status: 'to_do' as const, group: 'To do' },
+    ])('$step is in $group', ({ status, group }) => {
+      expect(statusGroupName(status)).toBe(group);
+    });
+  });
+});
+
 describe('Dashboards', () => {
   describe('All items’ Ending filter offers the Workspace’s endings and Done, no ending', () => {
     it('lists each live ending in list order, one choice for the endings of one name, then Done, no ending', () => {

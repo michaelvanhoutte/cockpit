@@ -1,7 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { Priority, StageGroup, StatusPick } from '@cockpit/shared';
 import { WaitingPill } from './WaitingPill';
-import { pickName, statusLines, tickedPick } from '../statusChoices';
+import { statusLines, tickedPick } from '../statusChoices';
 import { MenuContent, menuItemSplitClass } from './Menu';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { WaitChoice } from './WaitForReply';
@@ -39,7 +39,7 @@ const LINE_BUTTON = `${STRIP_BUTTON} ${QUIET_BUTTON} text-ink-soft`;
 export function ItemFormLine({
   status,
   stages = [],
-  stageName = null,
+  statusName,
   endings = [],
   priority,
   dueDate,
@@ -60,7 +60,8 @@ export function ItemFormLine({
   status: StatusPick;
   /** The stages of the Panels the Item is filed on (`stageChoicesOf`), and the name of the one it is at, offered and said as the row's Status does ("Board view: an Item's step in a process can't be recorded", issue 1895). */
   stages?: readonly StageGroup[];
-  stageName?: string | null;
+  /** What the Status chip says: the Item's status as every screen names it (`statusLabel`, issue 2135). */
+  statusName: string;
   /** The endings Done offers beneath it, listed under it in Status (`endingChoicesOf`, issue 1956). */
   endings?: readonly StageGroup[];
   priority: Priority | null;
@@ -90,7 +91,7 @@ export function ItemFormLine({
     setWaitFailed(false);
     setWaitOpen(false);
   }, [waits]);
-  const statusName = pickName(status, stages, stageName);
+
   return (
     <div role="group" aria-label="Fields" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <DropdownMenu.Root>

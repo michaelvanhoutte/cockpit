@@ -129,7 +129,7 @@ export function EditSeveralMenu({
     const named = choices.find((choice) => !choice.heading && choice.value === shared.value)?.name;
     if (named) return named;
     // A stage shared but not offered here: one of other Panels' lists.
-    if (field === 'status') return pickName(shared.value as string, stages, stageNamed(shared.value as string, stageLists));
+    if (field === 'status') return pickName(shared.value as string, stageLists);
     if (shared.value === null) return 'None';
     // A due date that is not one of the shortcuts' days.
     return dueDateLabel(shared.value) ?? 'None';

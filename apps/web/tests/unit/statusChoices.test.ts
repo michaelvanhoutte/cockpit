@@ -36,11 +36,17 @@ describe('Triage', () => {
       expect(picks).toEqual(['to_do', 'in_progress', 'done', endingPick('r'), endingPick('w')]);
     });
 
-    it('a closed Item ticks Done where the menu does not offer its ending, and reads Done', () => {
+    it('a closed Item ticks Done where the menu does not offer its ending, and reads Done where no list holds it', () => {
       const lines = statusLines([], []);
 
       expect(tickedPick(endingPick('gone'), lines)).toBe('done');
       expect(pickName(endingPick('gone'), [])).toBe('Done');
+    });
+
+    it('names an ending, a stage and a status as the shared label does, a deleted ending marked', () => {
+      const lists = [{ id: 'l', stages: [{ id: 's', name: 'Interview', deleted: false }], endings: [{ id: 'c', name: 'Cancelled', deleted: false }, { id: 'o', name: 'Old', deleted: true }] }];
+
+      expect([endingPick('c'), endingPick('o'), 's', 'to_do', 'done'].map((pick) => pickName(pick, lists))).toEqual(['Cancelled', 'Old (deleted)', 'Interview', 'To do', 'Done']);
     });
   });
 });

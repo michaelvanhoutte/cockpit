@@ -299,23 +299,47 @@ describe('Inbox', () => {
       anItem('open'),
     ];
 
-    it('has an Ending column reading each finished Item’s ending, and none for the rest', async () => {
+    it('names each finished Item’s ending in its Status column, and Done where it has none', async () => {
       held.endings = [REJECTED, WITHDREW];
       theTable(items());
       await screen.findByRole('table');
 
-      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Ending');
-      expect(within(screen.getByRole('row', { name: /northwind/ })).getAllByText('Rejected')).not.toHaveLength(0);
-      expect(within(screen.getByRole('row', { name: /tessellate/ })).getAllByText('Withdrew')).not.toHaveLength(0);
-      expect(within(screen.getByRole('row', { name: /plain/ })).queryByText(/Rejected|Withdrew/)).toBeNull();
+      const status = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell')[1]!.textContent;
+      expect(status(/northwind/)).toBe('Rejected');
+      expect(status(/tessellate/)).toBe('Withdrew');
+      expect(status(/plain/)).toBe('Done');
+      expect(status(/open/)).toBe('To do');
     });
 
-    it('draws no Ending column or filter where the Workspace has no endings', async () => {
+    it.each([
+      { width: 'desk', size: A_DESK },
+      { width: 'phone', size: A_PHONE },
+    ])('has no Ending column and no ending line under the title at $width width, and the Ending filter stays at desk width', async ({ size }) => {
+      onAScreen(size);
+      held.endings = [REJECTED, WITHDREW];
+      theTable(items(), { barOpen: size === A_DESK });
+      await screen.findByRole('table');
+
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent?.replace(/ [▾▴]$/, ''))).toEqual(['Title', 'Status', 'Priority', 'Due', 'Where it is', 'Last changed']);
+      const titleCell = within(screen.getByRole('row', { name: /northwind/ })).getAllByRole('cell')[0]!;
+      expect(titleCell.textContent).toBe('northwind');
+      // On a phone the filter is on the sheet, which the next case opens.
+      if (size === A_DESK) expect(screen.getByRole('group', { name: 'Ending' })).toBeVisible();
+    });
+
+    it('draws no Ending filter where the Workspace has no endings', async () => {
       theTable([closed('plain', null)], { barOpen: true });
       await screen.findByRole('table');
 
-      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Ending');
       expect(screen.queryByRole('group', { name: 'Ending' })).toBeNull();
+    });
+
+    it('marks a deleted ending in the Status column', async () => {
+      held.endings = [{ id: 'end-old', name: 'Old', deleted: true }];
+      theTable([closed('gone', 'end-old')]);
+      await screen.findByRole('table');
+
+      expect(within(screen.getByRole('row', { name: /gone/ })).getAllByRole('cell')[1]!.textContent).toBe('Old (deleted)');
     });
 
     it('keeps exactly the Items closed with the endings chosen, and those closed with none on Done, no ending', async () => {
@@ -372,7 +396,6 @@ describe('Inbox', () => {
       const line = await screen.findByRole('group', { name: 'Dashboard filter summary' });
       expect(within(line).getByText('Rejected')).toBeVisible();
       expect(titleButtons().sort()).toEqual(['brightwave', 'northwind']);
-      // The ending is on the row itself, under its title, since the table scrolls sideways.
       expect(within(screen.getByRole('row', { name: /northwind/ })).getAllByText('Rejected')[0]).toBeVisible();
 
       await user.click(within(line).getByText('Edit'));

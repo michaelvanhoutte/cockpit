@@ -159,7 +159,12 @@ function FakeRichDescription({
   uploadImage,
   reading = false,
   focusWhenReady = false,
+  onExpand,
+  expandedAs,
 }: {
+  /** *Expand*, offered where the form can draw the description as the whole window; and the header that window draws, which names the Item's status. */
+  onExpand?: (() => void) | undefined;
+  expandedAs?: { title: string; status: string; onBack: () => void } | undefined;
   initial: string;
   onChange: (markdown: string) => void;
   editable: boolean;
@@ -197,6 +202,12 @@ function FakeRichDescription({
   }
   return (
     <>
+      {onExpand && (
+        <button type="button" onClick={onExpand}>
+          Expand
+        </button>
+      )}
+      {expandedAs && <div data-testid="expanded-header">{`${expandedAs.title} · ${expandedAs.status}`}</div>}
       {/* An image put in at the end of the text at once, and taken back out
           if the upload fails - what the real editor does with the form's
           upload, in tests/unit/description/RichDescription.test.tsx. Ahead
@@ -1268,6 +1279,56 @@ describe('Item editing', () => {
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
         expect(sent().map((change) => change.name)).toEqual(['set_done']);
         expect(sent()[0]).toMatchObject({ payload: { done: false } });
+      });
+    });
+
+    // "Item status: a closed Item's ending shows nowhere but a hidden All items column" (issue 2135).
+    describe('every place the form names the Item’s status says how a closed Item ended', () => {
+      const CANCELLED = '018f0000-0000-7000-8000-0000000000c1';
+      const closedAsCancelled = () => {
+        held.panels = [{ ...aPanelNamed('p-jobs', 'Interviews'), stageListId: 'list-jobs' }];
+        held.filings = [{ panelId: 'p-jobs', itemId: 'item-1', position: 0 }];
+        held.stageLists = [
+          { id: 'list-jobs', stages: [{ id: '018f0000-0000-7000-8000-0000000000a2', name: 'Interview', deleted: false }], endings: [{ id: CANCELLED, name: 'Cancelled', deleted: false }] },
+        ];
+        return anItem({ startedAt: '2026-11-03T08:00:00.000Z', completedAt: '2026-11-04T08:00:00.000Z', endingId: CANCELLED, stageId: '018f0000-0000-7000-8000-0000000000a2' });
+      };
+
+      it('the form’s Status line says Cancelled, never the stage it left from', async () => {
+        await theForm(closedAsCancelled());
+
+        expect(statusChip()).toHaveTextContent('Cancelled');
+      });
+
+      it('the form’s Status chip says Cancelled when docked', async () => {
+        held.itemFormPresentation = 'docked';
+        await theForm(closedAsCancelled());
+
+        expect(statusChip()).toHaveTextContent('Cancelled');
+      });
+
+      it('the form’s Status chip on a phone page says Cancelled', async () => {
+        await atWidth(390, async () => {
+          await theEditingPhonePage(closedAsCancelled());
+
+          expect(await screen.findByRole('button', { name: 'Cancelled' })).toBeVisible();
+        });
+      });
+
+      it('the form’s read-only line says Cancelled', async () => {
+        await atWidth(390, async () => {
+          await thePhonePage(closedAsCancelled());
+
+          expect(await screen.findByText(/^Cancelled/)).toBeVisible();
+        });
+      });
+
+      it('the form’s expanded header says Cancelled', async () => {
+        const user = await theForm(closedAsCancelled());
+
+        await user.click(await screen.findByRole('button', { name: 'Expand' }));
+
+        expect(await screen.findByTestId('expanded-header')).toHaveTextContent('Cancelled');
       });
     });
 

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AgentRun, Dashboard, Filing, Item, Panel, WorkspaceSnapshot } from '@cockpit/shared';
 import type { StageList } from '@cockpit/shared/stages';
+import { EditSeveralMenu } from '../../../src/components/EditSeveralMenu';
 import { PanelBoard } from '../../../src/components/PanelBoard';
 import { ItemList } from '../../../src/components/ItemList';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -361,6 +362,28 @@ describe('Selection', () => {
       await openField(user, 'Status');
       await user.click(screen.getByRole('menuitemradio', { name: 'Done' }));
     }
+
+    // "Item status: a closed Item's ending shows nowhere but a hidden All items column" (issue 2135).
+    it('Status reads the ending two picked Items both closed with', async () => {
+      const closed = (item: typeof RENEW) => ({ ...item, completedAt: '2026-11-04T08:00:00.000Z', endingId: WITHDREW });
+      const user = userEvent.setup();
+      render(
+        <EditSeveralMenu
+          picked={[closed(RENEW), closed(CHASE)]}
+          disabled={false}
+          onSet={() => undefined}
+          onPickDate={() => undefined}
+          endRuns={{ available: false, why: null }}
+          onEndRuns={() => undefined}
+          onStopWaiting={() => undefined}
+          stageLists={[JOBS]}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent('Withdrew');
+    });
 
     it('Items with the same endings are asked once, and all close with the one chosen', async () => {
       const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
