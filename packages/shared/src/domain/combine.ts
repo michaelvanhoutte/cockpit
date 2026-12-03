@@ -1,4 +1,5 @@
 import { DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH, itemLabel, type Item } from './item.js';
+import { isChatSource } from './chat-sources.js';
 import type { Filing, Panel } from './panel.js';
 
 /**
@@ -136,6 +137,6 @@ export function panelTheFirstIsOn(
 
 /** The Item among these that comes from a source, which a Merge refuses: it is finished at its source, not here. */
 export function itemFromASource<T extends Pick<Item, 'source'>>(items: readonly T[]): T | undefined {
-  // A capture over MCP (`mcp`) and a note read as a web page (`web`) have no source they finish at, so they merge as a note does.
-  return items.find((item) => item.source !== 'internal' && item.source !== 'mcp' && item.source !== 'web');
+  // A capture over MCP (`mcp`), a note read as a web page (`web`) and a read chat screenshot have no source they finish at, so they merge as a note does.
+  return items.find((item) => item.source !== 'internal' && item.source !== 'mcp' && item.source !== 'web' && !isChatSource(item.source));
 }

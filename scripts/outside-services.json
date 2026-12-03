@@ -22,7 +22,7 @@
       "suite": [
         "apps/api/tests/contract/one-call.test.ts",
         "apps/api/tests/contract/suggest-a-filing.v2.test.ts",
-        "apps/api/tests/contract/clean-up-a-note.v24.test.ts",
+        "apps/api/tests/contract/clean-up-a-note.v25.test.ts",
         "apps/api/tests/contract/merge-items.v1.test.ts",
         "apps/api/tests/contract/tidy-a-description.v1.test.ts",
         "apps/api/tests/contract/draft-a-reply.v1.test.ts",
