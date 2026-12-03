@@ -6,7 +6,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * The contract tier for summarising a pasted link ("Capture link summaries",
  * issue 1853): the real Claude API, Anthropic's real web fetch and the real
  * prompt, a behaviour suite run by hand and only when named -
- * `clean-up-a-note.v23.test.ts`'s class comment says why. The behaviour held is
+ * `clean-up-a-note.v24.test.ts`'s class comment says why. The behaviour held is
  * the one the prompt was written to get: a public page summarised as its
  * title, a gist and 3 to 5 bullets in its own language, and a sign-in page
  * never summarised as if it were the content. Only the live API can show web

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AiService, PageRead } from '../../../src/ai/index.js';
 import type { Env } from '../../../src/env.js';
 import { NOT_COUNTED, type Admission } from '../../../src/jobs/guest-model-calls.js';
-import { hostOf, readTheWebPages, textsOfThePage, webLinksIn } from '../../../src/jobs/web-page.js';
+import { hostOf, namesOfTheLinks, readTheWebPages, textsOfThePage, webLinksIn } from '../../../src/jobs/web-page.js';
 
 /**
  * L1: how the clean-up job puts a note's web page together ("Capture link
@@ -42,6 +42,8 @@ const under = (title: string) => `**${title}**\n\n${SUMMARY}`;
 const A = 'https://a.example.com/x';
 const B = 'https://www.b.example.org/y';
 const C = 'https://c.example.net/z';
+/** The title capture wrote from the typed note. */
+const TYPED = 'Typed title';
 
 describe('Capture', () => {
   describe('only an Own note’s first 3 web links are read', () => {
@@ -62,20 +64,32 @@ describe('Capture', () => {
     });
   });
 
-  describe('a note with one web link is titled with the page’s name and described with your words, then the summary', () => {
+  describe('a note with one web link is described with your words, then the summary', () => {
     it.each([
       { situation: 'a bare link', words: '', cleaned: 'https://example.com/a', description: SUMMARY },
       { situation: 'a link with words beside it', words: 'call her back Friday', cleaned: 'Call her back on Friday.', description: `Call her back on Friday.\n\n${SUMMARY}` },
     ])('$situation', ({ words, cleaned, description }) => {
-      const texts = textsOfThePage({ pages: [{ link: A, page: PAGE }], wordsBeside: words, words, linksAsked: 1 }, { description: cleaned, readings: [] });
+      const texts = textsOfThePage({ pages: [{ link: A, page: PAGE }], wordsBeside: words, words }, { description: cleaned, readings: [] }, TYPED);
 
-      expect(texts).toEqual({ title: PAGE.title, description, readings: [] });
+      expect(texts.description).toBe(description);
+    });
+
+    it('a link with words beside it keeps the title the clean-up wrote from them, never the page’s name', () => {
+      const texts = textsOfThePage({ pages: [{ link: A, page: PAGE }], wordsBeside: 'try this on Conselit', words: 'try this on Conselit' }, { title: 'Try this on Conselit', description: 'Try this on Conselit.', readings: [] }, TYPED);
+
+      expect(texts.title).toBe('Try this on Conselit');
+    });
+
+    it('a link with words beside it, where no clean-up ran, keeps the title capture wrote', () => {
+      const texts = textsOfThePage({ pages: [{ link: A, page: PAGE }], wordsBeside: 'try this on Conselit', words: 'try this on Conselit' }, { description: 'try this on Conselit', readings: [] }, TYPED);
+
+      expect(texts.title).toBe(TYPED);
     });
 
     it('keeps the Next action and the other readings the words made', () => {
       const readings = [{ title: 'Other', description: '', meaning: 'm' }];
 
-      expect(textsOfThePage({ pages: [{ link: A, page: PAGE }], wordsBeside: 'words', words: 'words', linksAsked: 1 }, { description: 'Words.', readings, nextAction: 'Call' })).toMatchObject({ readings, nextAction: 'Call' });
+      expect(textsOfThePage({ pages: [{ link: A, page: PAGE }], wordsBeside: 'words', words: 'words' }, { description: 'Words.', readings, nextAction: 'Call' }, TYPED)).toMatchObject({ readings, nextAction: 'Call' });
     });
   });
 
@@ -129,34 +143,34 @@ describe('Capture', () => {
         expected: { title: 'Compare a and b', description: `Compare them.\n\n${under('First')}\n\n${under('Second')}` },
       },
       {
-        situation: 'two links with no words: the first page’s title, and the summaries alone',
+        situation: 'two links with no words: Read: and the first page’s name, and the summaries alone',
         words: '',
         cleaned: { title: 'Two links', description: `${A} ${B}` },
-        expected: { title: 'First', description: `${under('First')}\n\n${under('Second')}` },
+        expected: { title: 'Read: First', description: `${under('First')}\n\n${under('Second')}` },
       },
     ])('$situation', ({ words, cleaned, expected }) => {
-      const texts = textsOfThePage({ pages: both, wordsBeside: words, words, linksAsked: 2 }, { ...cleaned, readings: [] });
+      const texts = textsOfThePage({ pages: both, wordsBeside: words, words }, { ...cleaned, readings: [] }, TYPED);
 
       expect(texts).toEqual({ ...expected, readings: [] });
     });
 
     it('a page title with asterisks stays inside its bold', () => {
-      const texts = textsOfThePage({ pages: [{ link: A, page: pageTitled('a **b**') }, both[1]!], wordsBeside: '', words: '', linksAsked: 2 }, { description: '', readings: [] });
+      const texts = textsOfThePage({ pages: [{ link: A, page: pageTitled('a **b**') }, both[1]!], wordsBeside: '', words: '' }, { description: '', readings: [] }, TYPED);
 
       expect(texts.description).toContain('**a \\*\\*b\\*\\***');
     });
 
     it('two links of which one is not readable, with words: the title is still from your words', () => {
-      const texts = textsOfThePage({ pages: [both[0]!], wordsBeside: `compare ${B}`, words: 'compare', linksAsked: 2 }, { title: 'Compare a and b', description: `Compare ${B}`, readings: [] });
+      const texts = textsOfThePage({ pages: [both[0]!], wordsBeside: `compare ${B}`, words: 'compare' }, { title: 'Compare a and b', description: `Compare ${B}`, readings: [] }, TYPED);
 
       expect(texts.title).toBe('Compare a and b');
     });
 
     it('a link not read stays in your cleaned-up words, which still come first', () => {
-      const texts = textsOfThePage({ pages: [both[0]!], wordsBeside: B, words: '', linksAsked: 2 }, { description: B, readings: [] });
+      const texts = textsOfThePage({ pages: [both[0]!], wordsBeside: B, words: '' }, { description: B, readings: [] }, TYPED);
 
       expect(texts.description).toBe(`${B}\n\n${SUMMARY}`);
-      expect(texts.title).toBe('First');
+      expect(texts.title).toBe('Read: First');
     });
   });
 
@@ -233,6 +247,49 @@ describe('Capture', () => {
     });
   });
 
+  describe('a note of links alone is titled Read:, Watch: or Listen: and the name of the first link read', () => {
+    const media = (link: string, title: string) => ({ link, media: { title, line: 'line' } });
+    const bare = (...pages: Parameters<typeof textsOfThePage>[0]['pages']) =>
+      textsOfThePage({ pages, wordsBeside: '', words: '' }, { title: 'Link on example.com', description: '', readings: [] }, TYPED).title;
+
+    it.each([
+      { situation: 'a web page', pages: [{ link: A, page: PAGE }], title: 'Read: How we cut our build times' },
+      { situation: 'a PDF', pages: [{ link: 'https://example.com/report.pdf', page: pageTitled('Annual report') }], title: 'Read: Annual report' },
+      { situation: 'a YouTube link', pages: [media('https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'A talk')], title: 'Watch: A talk' },
+      { situation: 'a youtu.be link', pages: [media('https://youtu.be/dQw4w9WgXcQ', 'A talk')], title: 'Watch: A talk' },
+      { situation: 'a Vimeo link', pages: [media('https://vimeo.com/76979871', 'A film')], title: 'Watch: A film' },
+      { situation: 'a TikTok link', pages: [media('https://www.tiktok.com/@a/video/7000000000000000000', 'A clip')], title: 'Watch: A clip' },
+      { situation: 'a Spotify link', pages: [media('https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC', 'A track')], title: 'Listen: A track' },
+      { situation: 'a Dutch page: the prefix stays English', pages: [{ link: A, page: pageTitled('Zo verkorten we onze bouwtijd') }], title: 'Read: Zo verkorten we onze bouwtijd' },
+      { situation: 'several links, the first not read and the second a video', pages: [media('https://vimeo.com/76979871', 'The second')], title: 'Watch: The second' },
+      { situation: 'several links read: the first one’s kind and name', pages: [{ link: A, page: pageTitled('First') }, media('https://vimeo.com/76979871', 'Second')], title: 'Read: First' },
+    ])('$situation', ({ pages, title }) => {
+      expect(bare(...pages)).toBe(title);
+    });
+
+    it('a name so long that the prefix would push the title past what a title may hold is cut', () => {
+      const title = bare({ link: A, page: pageTitled('x'.repeat(200)) });
+
+      expect(title).toBe(`Read: ${'x'.repeat(194)}`);
+      expect(title).toHaveLength(200);
+    });
+
+    it('is the same whatever the clean-up wrote', () => {
+      const texts = textsOfThePage({ pages: [{ link: A, page: PAGE }], wordsBeside: '', words: '' }, { title: 'Something the model made', description: A, readings: [] }, TYPED);
+
+      expect(texts.title).toBe('Read: How we cut our build times');
+    });
+  });
+
+  describe('the clean-up is given the names of the links that were read', () => {
+    it('a page’s title or a media link’s title each, in the order the links appear, and none where none were read', () => {
+      const pages = [{ link: A, page: pageTitled('A page') }, { link: 'https://vimeo.com/76979871', media: { title: 'A film', line: 'line' } }];
+
+      expect(namesOfTheLinks({ pages })).toEqual(['A page', 'A film']);
+      expect(namesOfTheLinks(null)).toEqual([]);
+    });
+  });
+
   describe('a video or audio link is named by its own title, with its creator under the link, and is never summarised', () => {
     const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
     const OTHER = 'https://www.vimeo.com/76979871';
@@ -257,15 +314,15 @@ describe('Capture', () => {
       { situation: 'a bare link: its address, then the line', words: '', cleaned: VIDEO, description: `${VIDEO}\n\n${LINE}` },
       { situation: 'a link with words beside it: your words first, then the link and its line', words: 'for the talk', cleaned: 'For the talk.', description: `For the talk.\n\n${VIDEO}\n\n${LINE}` },
     ])('$situation', ({ words, cleaned, description }) => {
-      const texts = textsOfThePage({ pages: [media], wordsBeside: words, words, linksAsked: 1 }, { description: cleaned, readings: [] });
+      const texts = textsOfThePage({ pages: [media], wordsBeside: words, words }, { description: cleaned, readings: [] }, TYPED);
 
-      expect(texts).toEqual({ title: 'Never Gonna Give You Up', description, readings: [] });
+      expect(texts).toEqual({ title: words === '' ? 'Watch: Never Gonna Give You Up' : TYPED, description, readings: [] });
     });
 
     it('a link with words that already hold the link: the link shows once, with its line under your words', () => {
       const words = `Check ${VIDEO} before Friday.`;
 
-      const texts = textsOfThePage({ pages: [media], wordsBeside: 'Check before Friday', words: 'Check before Friday', linksAsked: 1 }, { description: words, readings: [] });
+      const texts = textsOfThePage({ pages: [media], wordsBeside: 'Check before Friday', words: 'Check before Friday' }, { description: words, readings: [] }, TYPED);
 
       expect(texts.description).toBe(`${words}
 
@@ -276,15 +333,15 @@ ${LINE}`);
     it('several links: a video whose link is in your words shows it once, a link that only starts a longer one does not count', () => {
       const article = { link: A, page: pageTitled('The article') };
 
-      const held = textsOfThePage({ pages: [media, article], wordsBeside: 'Watch and read', words: 'Watch and read', linksAsked: 2 }, { description: `Watch ${VIDEO} and read ${A}`, readings: [] });
-      const longer = textsOfThePage({ pages: [media, article], wordsBeside: 'Watch', words: 'Watch', linksAsked: 2 }, { description: `Watch ${VIDEO}1234`, readings: [] });
+      const held = textsOfThePage({ pages: [media, article], wordsBeside: 'Watch and read', words: 'Watch and read' }, { description: `Watch ${VIDEO} and read ${A}`, readings: [] }, TYPED);
+      const longer = textsOfThePage({ pages: [media, article], wordsBeside: 'Watch', words: 'Watch' }, { description: `Watch ${VIDEO}1234`, readings: [] }, TYPED);
 
       expect(held.description.split(VIDEO)).toHaveLength(2);
       expect(longer.description.split(VIDEO)).toHaveLength(3);
     });
 
     it.each(['.', '?', '!', ','])('a link that ends a sentence with %s in your words shows once', (stop) => {
-      const texts = textsOfThePage({ pages: [media], wordsBeside: 'Watch', words: 'Watch', linksAsked: 1 }, { description: `Watch ${VIDEO}${stop} Then reply`, readings: [] });
+      const texts = textsOfThePage({ pages: [media], wordsBeside: 'Watch', words: 'Watch' }, { description: `Watch ${VIDEO}${stop} Then reply`, readings: [] }, TYPED);
 
       expect(texts.description.split(VIDEO)).toHaveLength(2);
     });
@@ -292,7 +349,7 @@ ${LINE}`);
     it('a video and an article with words: the title is from your words, each link’s text under its own bold title', () => {
       const article = { link: A, page: pageTitled('The article') };
 
-      const texts = textsOfThePage({ pages: [media, article], wordsBeside: 'compare', words: 'compare', linksAsked: 2 }, { title: 'Compare the talk and the article', description: 'Compare.', readings: [] });
+      const texts = textsOfThePage({ pages: [media, article], wordsBeside: 'compare', words: 'compare' }, { title: 'Compare the talk and the article', description: 'Compare.', readings: [] }, TYPED);
 
       expect(texts).toEqual({
         title: 'Compare the talk and the article',

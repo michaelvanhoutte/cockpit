@@ -10,7 +10,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * The contract tier for the ranked ways a waiting note could be filed
  * ("Inbox filing suggestions: a waiting note only ever gets one Panel
  * proposed", issue 2037): the real Claude API, the real prompt, no fake
- * anywhere, run by hand and only when named - `clean-up-a-note.v23.test.ts`'s
+ * anywhere, run by hand and only when named - `clean-up-a-note.v24.test.ts`'s
  * class comment says why, and a failure here is priority work for the same
  * reasons.
  *
