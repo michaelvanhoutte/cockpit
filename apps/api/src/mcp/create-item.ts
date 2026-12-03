@@ -3,7 +3,8 @@ import {
   MOST_FOLLOW_UP_DAYS,
   NEXT_ACTION_LENGTH,
   TITLE_LENGTH,
-  captureItemSchema,
+  CAPTURED_WORDS_LIMIT,
+  capturedWordsSchema,
   panelPlace,
   cutTo,
   prioritySchema,
@@ -142,7 +143,7 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
 }
 
 /** The capture page's own limit, read off the contract rather than written again. */
-const MESSAGE_LIMIT = captureItemSchema.shape.message.maxLength ?? 60_000;
+const MESSAGE_LIMIT = CAPTURED_WORDS_LIMIT;
 
 /** What a call's arguments come to: a capture to make, or what to tell the model. */
 export type ReadCapture =
@@ -188,7 +189,7 @@ const ARGUMENTS = [
  * renamed or deleted in between.
  *
  * - The message is held to the capture page's own rule (the contract's
- *   `captureItemSchema`), so it trims and is 1 to 60,000 characters.
+ *   `capturedWordsSchema`), so it trims and is 1 to 60,000 characters.
  * - The title, next action, priority, due date and status are held to the
  *   Item form's own rules (`readFieldArgs`); one given empty is left out, since
  *   a new item has nothing to clear.
@@ -209,7 +210,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
   const given = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
   const workspaces = catalogue.map((one) => one.workspace);
 
-  const message = captureItemSchema.shape.message.safeParse(given.message);
+  const message = capturedWordsSchema.safeParse(given.message);
   if (!message.success) {
     return {
       ok: false,

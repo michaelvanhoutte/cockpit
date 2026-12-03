@@ -181,6 +181,46 @@ test.describe('Capture', () => {
       await expect(itemRow(page, thought)).toHaveCount(1);
     });
 
+    test('captures a lone screenshot with an empty box, titled by its file, and Undo puts it back in the box', async ({
+      page,
+      isMobile,
+    }) => {
+      await openInbox(page, isMobile);
+      await openCapture(page, isMobile);
+      const file = `${uniqueTitle('Screenshot')}.png`;
+      await page.getByLabel('Files to attach').setInputFiles({
+        name: file,
+        mimeType: 'image/png',
+        buffer: Buffer.from(A_PNG_BASE64, 'base64'),
+      });
+      await expect(captureBox(page)).toHaveValue('');
+
+      // Nothing written and one file queued is enough: the Item is titled with the file's name.
+      const uploaded = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          /\/v1\/items\/[^/]+\/attachments$/.test(new URL(response.url()).pathname),
+      );
+      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
+      await expect(capturedLine(page, file)).toBeVisible();
+      expect((await uploaded).status()).toBe(201);
+
+      // Undo puts the file back, and the note stays empty.
+      await press(capturedLine(page, file).getByRole('button', { name: 'Undo' }), isMobile);
+      await expect(page.getByText(file)).toBeVisible();
+      await expect(captureBox(page)).toHaveValue('');
+      await expect(capturedLine(page, file)).toHaveCount(0);
+
+      // Captured again it is the one row, with the file on its Attachments tab.
+      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
+      await expect(capturedLine(page, file)).toBeVisible();
+      await closeCapture(page, isMobile);
+      await expect(itemRow(page, file)).toHaveCount(1);
+      await press(itemRow(page, file).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+      await expect(page.getByRole('dialog').getByRole('img', { name: file })).toBeVisible({ timeout: 15_000 });
+    });
+
     test('adds the next note to the Item just captured with Add to this, listed under it on Details', async ({
       page,
       isMobile,

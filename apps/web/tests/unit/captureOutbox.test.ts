@@ -4,6 +4,7 @@ import {
   ADDITION_ENTRY_VERSION,
   EMAIL_ENTRY_VERSION,
   ENTRY_VERSION,
+  FILES_ONLY_ENTRY_VERSION,
   NOTHING_HEARD,
   RECORDED_ENTRY_VERSION,
   TimedOut,
@@ -150,7 +151,8 @@ describe('Offline', () => {
 
   describe('a waiting capture this version cannot read is left alone', () => {
     it.each([
-      { situation: 'written by a later version', raw: { ...anEntry(), v: 5 } },
+      { situation: 'written by a later version', raw: { ...anEntry(), v: 6 } },
+      { situation: 'holding only files, with no files', raw: { ...anEntry({ message: '' }), v: 5 } },
       { situation: 'following an email, without the email', raw: { ...anEntry(), v: 4 } },
       { situation: 'missing whose it is', raw: { ...anEntry(), owner: undefined } },
       { situation: 'not a capture at all', raw: 'a string' },
@@ -165,6 +167,7 @@ describe('Offline', () => {
       { situation: 'spoken, waiting for its words', entry: aSpokenEntry() },
       { situation: 'added to an Item', entry: anAddition() },
       { situation: 'following an email', entry: anEntry({ v: 4, follows: AN_EMAIL }) },
+      { situation: 'holding only files', entry: anEntry({ v: 5, message: '', files: [aFile()] }) },
     ])('reads one written by this version: $situation', ({ entry }) => {
       expect(readEntry(entry)).toEqual(entry);
     });
@@ -317,6 +320,49 @@ describe('Offline', () => {
     it('is drawn on its Item, never as an Inbox row', () => {
       expect([showsInTheInbox(anAddition()), showsOnItsItem(anAddition())]).toEqual([false, true]);
       expect(showsOnItsItem(anAddition({ refused: 'gone' }))).toBe(false);
+    });
+  });
+
+  describe('a capture holding only files is drawn titled by its first file, and sent naming its files', () => {
+    const SCREENSHOT = aFile({ id: 'file-1', name: 'Screenshot_20261203-142210.png' });
+    const wordless = (over: Partial<OutboxEntry> = {}) => anEntry({ v: 5, message: '', files: [SCREENSHOT], ...over });
+
+    it('is drawn in the Inbox while it waits, as a spoken note with no words yet is not', () => {
+      expect(showsInTheInbox(wordless())).toBe(true);
+      expect(drawnBeforeItLands(wordless())).toBe(true);
+      expect(showsInTheInbox(aSpokenEntry())).toBe(false);
+      expect(drawnBeforeItLands(aSpokenEntry())).toBe(false);
+    });
+
+    it('is not drawn once the server has refused it, nor when there is nothing in it', () => {
+      expect(showsInTheInbox(wordless({ refused: 'a capture holds words or files' }))).toBe(false);
+      expect(showsInTheInbox(anEntry({ message: '', files: [] }))).toBe(false);
+    });
+
+    it('names each file with its id, name and type, in the order they are uploaded', () => {
+      const second = aFile({ id: 'file-2', name: 'contract.pdf', type: 'application/pdf' });
+
+      const payload = capturePayload(wordless({ files: [SCREENSHOT, second] }));
+
+      expect(payload.message).toBe('');
+      expect(payload.files).toEqual([
+        { id: 'file-1', name: 'Screenshot_20261203-142210.png', type: 'image/png' },
+        { id: 'file-2', name: 'contract.pdf', type: 'application/pdf' },
+      ]);
+    });
+
+    it('names the same files whether or not some have landed, so a resend is the same capture', () => {
+      const landed = wordless({ files: [{ ...SCREENSHOT, landed: true }] });
+
+      expect(capturePayload(landed)).toEqual(capturePayload(wordless()));
+    });
+
+    it('names no files on a capture that carries none', () => {
+      expect(capturePayload(anEntry())).not.toHaveProperty('files');
+    });
+
+    it('is a version the one before it does not read, so it leaves the entry in the outbox rather than sending it with no words', () => {
+      expect([ENTRY_VERSION, RECORDED_ENTRY_VERSION, ADDITION_ENTRY_VERSION, EMAIL_ENTRY_VERSION]).not.toContain(FILES_ONLY_ENTRY_VERSION);
     });
   });
 

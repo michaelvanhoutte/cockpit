@@ -12,6 +12,7 @@ import {
   ADDITION_ENTRY_VERSION,
   EMAIL_ENTRY_VERSION,
   ENTRY_VERSION,
+  FILES_ONLY_ENTRY_VERSION,
   NOTHING_HEARD,
   RECORDED_ENTRY_VERSION,
   SEND_TIMEOUT_MS,
@@ -143,6 +144,7 @@ function zoneNow(): { timeZone?: string } {
 /** A capture as the form hands it over. */
 export interface NewCapture {
   id: string;
+  /** Empty for a capture holding only files (issue 2148), which is titled with the first file's name. */
   message: string;
   workspaceId: string;
   decided: boolean;
@@ -398,7 +400,14 @@ export class CaptureOutbox {
     );
     const entry: OutboxEntry = {
       // An email makes it an entry an older build leaves alone, since it would send the note without it.
-      v: capture.appendTo ? ADDITION_ENTRY_VERSION : capture.follows ? EMAIL_ENTRY_VERSION : ENTRY_VERSION,
+      // A capture holding only files makes it one an older build leaves alone, since it would send it with no words (issue 2148).
+      v: capture.appendTo
+        ? ADDITION_ENTRY_VERSION
+        : capture.follows
+          ? EMAIL_ENTRY_VERSION
+          : capture.message === '' && files.length > 0
+            ? FILES_ONLY_ENTRY_VERSION
+            : ENTRY_VERSION,
       id: capture.id,
       ...(capture.appendTo ? { appendTo: capture.appendTo } : {}),
       owner,

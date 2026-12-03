@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   itemLabel,
   plainWords,
+  titleFromFileName,
   uuidv7,
   type Priority,
   type Workspace,
@@ -811,8 +812,9 @@ export function CaptureNote({
       }
     }
     const trimmed = noteNow.current.trim();
-    // Nothing written is nothing to say anything about, unless an email was picked to follow, or an email is to be written.
-    if (!trimmed && !followsNow.current && !write) return;
+    // Nothing written is nothing to say anything about, unless an email was picked to follow, an email is to be written, or a
+    // file is queued (a capture holding only files is titled with the first one's name, issue 2148).
+    if (!trimmed && !followsNow.current && !write && queued.length === 0) return;
 
     /**
      * **A capture this page cannot make is said out loud, never swallowed** -
@@ -867,7 +869,9 @@ export function CaptureNote({
     // *Write…* follows no email picked: the email it starts is its own.
     const followsAtSubmit = write ? null : followsNow.current;
     // The note, or where it is empty the subject of the email it follows, or the title *Write…* gives it until the email is sent.
-    const named = trimmed || followsAtSubmit?.subject || NEW_EMAIL_TITLE;
+    // With no words, no email and no draft to write, only files are left: the first one's name, which the server titles it with too.
+    const wordless = !trimmed && !followsAtSubmit && !write;
+    const named = trimmed || followsAtSubmit?.subject || (wordless ? titleFromFileName(queuedAtSubmit[0]!.file.name) : NEW_EMAIL_TITLE);
     // Only Panels of the Workspace it is captured against: a deleted
     // Workspace's would be skipped by the server anyway.
     const panelIds = filedAtSubmit.filter((one) => one.workspaceId === targetWorkspace).map((one) => one.panelId);
@@ -875,7 +879,8 @@ export function CaptureNote({
     const opened = filedOnOf(startsOn);
     const column = opened && panelIds.includes(opened.panelId) ? opened.column : undefined;
     const what = {
-      message: named,
+      message: wordless ? '' : named,
+      ...(queuedAtSubmit.length > 0 ? { files: queuedAtSubmit.map(({ id: fileId, file }) => ({ id: fileId, name: file.name, type: file.type })) } : {}),
       // The workspace chosen, or the one this was captured from - and the
       // difference between the two is the whole of `decided`.
       workspaceId: targetWorkspace,
@@ -912,7 +917,7 @@ export function CaptureNote({
       if (!insideAtSubmit) return;
       unfoldAll([insideAtSubmit.id]);
       offerToUndo({
-        what: `“${plainWords(trimmed)}” added to ${insideAtSubmit.name}`,
+        what: `“${plainWords(named)}” added to ${insideAtSubmit.name}`,
         undo: async () => {
           const took = await outbox.takeBack(itemId);
           if (took === 'unsent') return;

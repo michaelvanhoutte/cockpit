@@ -10,7 +10,7 @@ import {
   daysOnFrom,
   firstDashboardId,
   itemSchema,
-  textsFromCapture,
+  textsOfNewCapture,
   nextColor,
   offeredListIdsOf,
   panelTakesItems,
@@ -393,8 +393,8 @@ function heldBlank(workspaceId: string): WorkspaceSnapshot {
 
 /**
  * A captured note as an Inbox row, named as the server names it from the note
- * (`textsFromCapture`): its words for the title, the note itself as the
- * description where those differ. What Cockpit makes of it later - a better
+ * (`textsOfNewCapture`): its words for the title, the note itself as the
+ * description where those differ, or with no words its first file's name. What Cockpit makes of it later - a better
  * title, the readings - arrives with a read. **In the Workspace it names, or in every
  * one while it belongs to none**, and not at all where the read holds the row.
  */
@@ -417,6 +417,8 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
       (snapshot.stageLists ?? []).some((list) => list.id === panel.stageListId && list.stages.some((stage) => stage.id === note.stageId && !stage.deleted)),
     );
   const started = !holder && (note.stageId !== undefined ? stageIsKept : note.started === true);
+  // Named as the server names it: by its words, or with none by its first file (issue 2148).
+  const texts = textsOfNewCapture(note);
   const item = {
     // Nothing is read, proposed or settled yet: every field the note does not fill is null.
     ...Object.fromEntries(Object.keys(itemSchema.shape).map((field) => [field, null])),
@@ -427,9 +429,10 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
     category: note.category ?? null,
     startedAt: started ? note.issuedAt : null,
     stageId: stageIsKept ? (note.stageId ?? null) : null,
-    capturedMessage: note.message,
+    capturedMessage: texts.capturedMessage,
     source: 'internal',
-    ...(note.title ? { title: note.title, description: note.message } : textsFromCapture(note.message)),
+    title: texts.title,
+    description: texts.description,
     priority: note.priority ?? null,
     dueDate: note.dueDate ?? null,
     unseen: false,
