@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MAX_ATTACHMENT_SIZE } from '@cockpit/shared';
 import RichDescription from '../../../src/description/RichDescription';
@@ -317,6 +317,125 @@ describe('Item editing', () => {
       );
       expect(uploading.files()).toEqual([]);
       expect(changes).toEqual([]);
+    });
+  });
+
+  describe('a link in a description being edited opens in a new tab on Ctrl+click or a middle-click, and on nothing else', () => {
+    const opened = () => vi.spyOn(window, 'open').mockReturnValue(null);
+    const withLink = async (editable = true, initial = 'See [the runbook](https://example.com/runbook) now', words = 'the runbook') => {
+      const changes: string[] = [];
+      render(<RichDescription initial={initial} onChange={(md) => changes.push(md)} editable={editable} />);
+      const link = await screen.findByText(words);
+      return { link, changes };
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ['Ctrl+click', { ctrlKey: true }],
+      ['Cmd+click', { metaKey: true }],
+    ])('opens its address with no handle back on %s', async (_name, modifier) => {
+      const open = opened();
+      const { link, changes } = await withLink();
+
+      fireEvent.click(link, modifier);
+
+      expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/runbook', '_blank', 'noopener');
+      expect(changes).toEqual([]);
+    });
+
+    it('opens its address on a middle-click, and keeps the browser from opening it as well', async () => {
+      const open = opened();
+      const { link, changes } = await withLink();
+
+      const down = fireEvent.mouseDown(link, { button: 1 });
+      const up = fireEvent(link, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+
+      expect(down).toBe(false);
+      expect(up).toBe(false);
+      expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/runbook', '_blank', 'noopener');
+      expect(changes).toEqual([]);
+    });
+
+    it('opens nothing on a plain click, or on Ctrl+click over words that are no link', async () => {
+      const open = opened();
+      const { link } = await withLink();
+
+      fireEvent.click(link);
+      fireEvent.click(screen.getByText(/See/), { ctrlKey: true });
+
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('opens it while the form is saving and the text is closed to typing', async () => {
+      const open = opened();
+      const { link } = await withLink(false);
+      await waitFor(() => expect(screen.getByLabelText('Description')).toHaveAttribute('contenteditable', 'false'));
+
+      fireEvent.click(link, { ctrlKey: true });
+
+      expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/runbook', '_blank', 'noopener');
+    });
+
+    it('opens an email address', async () => {
+      const open = opened();
+      const { link } = await withLink(true, 'Ask [Ana](mailto:ana@example.com)', 'Ana');
+
+      fireEvent.click(link, { ctrlKey: true });
+
+      expect(open).toHaveBeenCalledExactlyOnceWith('mailto:ana@example.com', '_blank', 'noopener');
+    });
+  });
+
+  describe('a link whose address is not a web or email address opens nothing', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('ignores Ctrl+click and a middle-click on a stored javascript: link', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      render(<RichDescription initial="[bad](javascript:alert(1))" onChange={() => {}} editable />);
+      const link = await screen.findByText('bad');
+
+      fireEvent.click(link, { ctrlKey: true });
+      fireEvent(link, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+
+      expect(open).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a link in the editor says how to open it when the mouse rests on it', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const doc = 'See [the runbook](https://example.com/runbook)';
+
+    it.each([
+      ['Windows or Linux', 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0', 'Ctrl'],
+      ['a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Chrome/126.0', 'Cmd'],
+    ])('on %s the tooltip holds the address and the key', async (_name, userAgent, key) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+      render(<RichDescription initial={doc} onChange={() => {}} editable />);
+      const link = await screen.findByText('the runbook');
+
+      expect(link.closest('[title]')?.getAttribute('title')).toBe(
+        `https://example.com/runbook\n${key}+click to open`,
+      );
+    });
+
+    it('is not in the text that is stored once it is edited', async () => {
+      const changes: string[] = [];
+      render(<RichDescription initial={doc} onChange={(md) => changes.push(md)} editable />);
+      await screen.findByText('the runbook');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'bold' })).toBeEnabled());
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('button', { name: 'bullet list' }));
+
+      expect(changes.length).toBeGreaterThan(0);
+      expect(changes.at(-1)).not.toMatch(/click to open/);
+    });
+
+    it('is not drawn in the read view, where a tap opens the link', async () => {
+      render(<RichDescription initial={doc} onChange={() => {}} editable={false} reading fill />);
+      const link = await screen.findByText('the runbook');
+
+      expect(link.closest('[title]')).toBeNull();
     });
   });
 
