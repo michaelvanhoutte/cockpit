@@ -98,7 +98,6 @@ import { ALLOWANCE_SPENT_MESSAGE, allowanceSpent } from '../accounts/allowance.j
 import { attachmentR2Key, thumbnailR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import {
   ATTACHMENT_LINK_PREFIX,
-  attachmentLinkAddress,
   attachmentLinkKey,
   openAttachmentLink,
 } from '../auth/attachment-link.js';

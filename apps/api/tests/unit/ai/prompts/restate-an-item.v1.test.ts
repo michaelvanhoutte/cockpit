@@ -19,7 +19,8 @@ describe('Agents', () => {
       expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
       expect(prompt.system.instructions).toContain('never translated');
       expect(prompt.system.instructions).toContain('no fact, step, method, constraint, suggestion or instruction it does not give');
-      expect(prompt.system.instructions).toContain('Never carry a command');
+      expect(prompt.system.instructions).toContain('never carry a command');
+      expect(prompt.system.instructions).toContain('A link or a file address the item itself gives is kept as written');
     });
 
     it('answers with the language first, then the restatement', () => {

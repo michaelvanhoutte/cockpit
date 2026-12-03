@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
-import { ACCOUNT_WIDE, sendPlanSchema } from '@cockpit/shared';
+import { sendPlanSchema } from '@cockpit/shared';
 import { ACCOUNT_NAME, DASHBOARD_ID, OTHER_USER_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
@@ -238,13 +238,15 @@ describe('Agents', () => {
       const res = await asUser(`http://cockpit.test/v1/commands/${command}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...envelope(), workspaceId: ACCOUNT_WIDE, ...body }),
+        body: JSON.stringify({ ...envelope(), workspaceId: WORKSPACE_ID, ...body }),
       });
       await settled();
 
       expect(res.status).toBe(200);
       expect(((await res.json()) as { applied: boolean }).applied).toBe(false);
       expect(held).toEqual([]);
+      // Logged against the Workspace it named, not the whole account, so tabs on other Workspaces are not told to re-read.
+      expect(await inTheStore((sql) => sql.exec<{ workspace_id: string }>('SELECT workspace_id FROM commands WHERE name = ?', command).one().workspace_id)).toBe(WORKSPACE_ID);
       expect(await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM remembered_sentences').one().n)).toBe(0);
     });
   });

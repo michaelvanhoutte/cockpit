@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -58,7 +58,7 @@ function rememberFolder(folder: string): void {
 /**
  * The review window over the screen ("Send an item to Cowork or Claude Code
  * with its prompt reviewed first", issue 1159): a Cowork | Code switch, a
- * folder, the prompt to edit, and what goes along. **Open in Cowork ↗** records
+ * folder, the prompt to edit, and what goes along. **Open in Code ↗** (or Cowork) records
  * the Run as *Sent* and only then opens Claude's desktop app with exactly this
  * prompt and folder, so a send the server refused opens nothing.
  *
@@ -108,8 +108,18 @@ export function SendToClaudeWindow({
     // A link works for an hour, and the words are asked for once per opening: never reuse either from an earlier one.
     staleTime: Infinity,
     gcTime: 0,
+    // A failed ask is not asked again under the person: a second paid call would rewrite the prompt they are reading.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retryOnMount: false,
   });
   const ready = !plan.isPending;
+  // The prompt is disabled until the words arrive, so autofocus finds nothing to take: focus it then, unless the person has already pressed a key or a button in the window (focus is theirs then).
+  const promptBox = useRef<HTMLTextAreaElement>(null);
+  const touched = useRef(false);
+  useEffect(() => {
+    if (ready && !touched.current) promptBox.current?.focus();
+  }, [ready]);
   const apps = useQuery(connectedAppsQuery);
 
   // Where an Item someone else sent came from; an app's capture is named by the app alone.
@@ -167,6 +177,8 @@ export function SendToClaudeWindow({
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
           aria-describedby={undefined}
+          onKeyDownCapture={() => (touched.current = true)}
+          onPointerDownCapture={() => (touched.current = true)}
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
@@ -216,7 +228,7 @@ export function SendToClaudeWindow({
             <label className="mt-3 flex min-h-0 flex-1 flex-col text-sm text-ink-soft">
               Prompt
               <textarea
-                autoFocus
+                ref={promptBox}
                 value={ready ? prompt : ''}
                 placeholder={ready ? undefined : 'Reading the item…'}
                 disabled={sending || !ready}

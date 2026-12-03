@@ -141,7 +141,7 @@ export interface ProposedFrom {
  * quotes, since a sender's name is the sender's to choose and must neither end
  * the line that names it nor read as Cockpit's own words.
  */
-export function messageFrom(from: ProposedFrom): string {
+function messageFrom(from: ProposedFrom): string {
   const sender = from.sender ? oneShortLine(from.sender.replace(/["“”]/g, '')) : '';
   return `a ${oneShortLine(from.source)} message${sender ? ` by “${sender}”` : ''}`;
 }

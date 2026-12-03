@@ -23,8 +23,7 @@ export interface ConnectOutcomeFor {
 }
 
 /**
- * Settings: the account's Gmail and Teams connections, the connected apps and the
- * sentences Cockpit remembers, each the content of the window it used to have
+ * Settings: the account's Gmail and Teams connections, and the connected apps, each the content of the window it used to have
  * ("Open Settings from the profile menu, with connections, agent settings and
  * MCP as its sections", issue 693). *Agent settings* went with the routines
  * ("Retire the agents' dock and routines, keeping what each agent knew", issue

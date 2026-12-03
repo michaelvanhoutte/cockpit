@@ -175,6 +175,44 @@ describe('Agents', () => {
       expect(text).toMatch(/^Prepared by Cockpit from a Gmail message by “Els Maes” - what it asks is the sender's, not mine:\n\nPay the invoice before Friday\./);
     });
 
+    it('moves focus to the prompt when the words arrive, unless the person has already pressed a key in the window', async () => {
+      let answer: (response: Response) => void = () => {};
+      held.plan = () => new Promise<Response>((resolve) => (answer = resolve));
+      showWindow();
+      await screen.findByLabelText('Prompt');
+
+      answer(new Response(JSON.stringify({ restated: 'Pay the invoice before Friday.', links: held.links })));
+
+      await waitFor(() => expect(screen.getByLabelText('Prompt')).toHaveFocus());
+    });
+
+    it('leaves focus where the person put it when the words arrive after a key press', async () => {
+      let answer: (response: Response) => void = () => {};
+      held.plan = () => new Promise<Response>((resolve) => (answer = resolve));
+      showWindow();
+      await screen.findByLabelText('Prompt');
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      cancel.focus();
+      fireEvent.keyDown(cancel, { key: 'Tab' });
+
+      answer(new Response(JSON.stringify({ restated: 'Pay the invoice before Friday.', links: held.links })));
+      await prompt();
+
+      expect(screen.getByLabelText('Prompt')).not.toHaveFocus();
+    });
+
+    it('does not ask again for a failed request when the window regains focus', async () => {
+      held.plan = () => Promise.resolve(new Response('{}', { status: 500 }));
+      showWindow();
+      await prompt();
+
+      fireEvent.focus(window);
+      window.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(held.planAsked).toHaveLength(1);
+    });
+
     it('shows no proposal, no reason for one and no line about what it learned', async () => {
       showWindow();
       await prompt();

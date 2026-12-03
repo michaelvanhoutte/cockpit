@@ -3570,7 +3570,6 @@ export function runCommand<N extends CommandName>(
     case 'remember_sentence':
     case 'edit_remembered_sentence':
     case 'delete_remembered_sentence': {
-      everyWorkspaceSees(commandRow);
       db.insert(commands).values(commandRow).run();
       applied = false;
       break;
