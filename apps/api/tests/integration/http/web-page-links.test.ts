@@ -65,7 +65,11 @@ beforeEach(() => {
       throw new Error('nothing here sends a batch');
     },
   } as unknown as typeof env.ENRICHMENT;
-  // The page call is answered here, every other call by the model `aModelThatReads` put on the network.
+  withThePageCalls();
+});
+
+/** Answers the page call and the video sites here, every other call by the model that is on the network now (`aModelThatReads`, or `theCleanUpIs`). */
+function withThePageCalls(): void {
   const rest = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const address = input instanceof Request ? input.url : String(input);
@@ -96,7 +100,13 @@ beforeEach(() => {
       usage: { input_tokens: 1, output_tokens: 1 },
     });
   });
-});
+}
+
+/** Changes how the clean-up is answered, the page calls and the video sites still answered as before. */
+function theCleanUpIs(answering: Parameters<typeof theModelIs>[0]): void {
+  theModelIs(answering);
+  withThePageCalls();
+}
 
 afterEach(() => {
   env.ENRICHMENT = realQueue;
@@ -172,23 +182,23 @@ const changesTo = (itemId: string) =>
   );
 
 describe('Capture', () => {
-  describe('an Own note holding a web page link is titled with the page and described with its summary, from the site', () => {
-    it('a bare link: the page title, the summary alone, the site as sender and the link as source', async () => {
+  describe('an Own note holding a web page link is described with its summary, from the site, and titled Read: and its name where it is only the link', () => {
+    it('a bare link: Read: and the page title, the summary alone, the site as sender and the link as source', async () => {
       const { itemId, job } = await captured(LINK);
 
       await delivered(job);
 
       expect(await sourceOf(itemId)).toEqual({ source: 'web', sender: 'example.com', link: LINK });
-      expect(await textsOf(itemId)).toMatchObject({ title: PAGE.title, description: SUMMARY, captured_message: LINK });
+      expect(await textsOf(itemId)).toMatchObject({ title: `Read: ${PAGE.title}`, description: SUMMARY, captured_message: LINK });
       expect(await changesTo(itemId)).toEqual(['read_pasted_link']);
     });
 
-    it('a link with your words: your cleaned-up words first, then the summary', async () => {
+    it('a link with your words: the title from your words, then your cleaned-up words first and the summary', async () => {
       const { itemId, job } = await captured(`${LINK} read before the Friday call`);
 
       await delivered(job);
 
-      expect(await textsOf(itemId)).toMatchObject({ title: PAGE.title, description: `${A_READING.message}\n\n${SUMMARY}` });
+      expect(await textsOf(itemId)).toMatchObject({ title: A_READING.title, description: `${A_READING.message}\n\n${SUMMARY}` });
     });
 
     it('the Workspace names the source Web', async () => {
@@ -239,13 +249,13 @@ ${summaryOf('Second page')}` });
       expect(asked.filter(isACleanUp).map((call) => call.note)).toEqual([`compare ${LINK} and ${B}`]);
     });
 
-    it('two links and no words: the first page’s title, and the summaries alone', async () => {
+    it('two links and no words: Read: and the first page’s name, and the summaries alone', async () => {
       const { itemId, job } = await captured(`${LINK}
 ${B}`);
 
       await delivered(job);
 
-      expect(await textsOf(itemId)).toMatchObject({ title: 'First page', description: `${summaryOf('First page')}
+      expect(await textsOf(itemId)).toMatchObject({ title: 'Read: First page', description: `${summaryOf('First page')}
 
 ${summaryOf('Second page')}` });
     });
@@ -308,14 +318,14 @@ ${summaryOf('Third page')}`);
 
       expect(await delivered(job, 4)).toEqual({ retried: false });
 
-      expect(await textsOf(itemId)).toMatchObject({ title: 'First page', description: `${A_READING.message}\n\n${SUMMARY}` });
+      expect(await textsOf(itemId)).toMatchObject({ title: 'Read: First page', description: `${A_READING.message}\n\n${SUMMARY}` });
       expect((await textsOf(itemId))?.description).not.toContain('Second page');
       expect(await sourceOf(itemId)).toEqual({ source: 'web', sender: 'example.com', link: LINK });
     });
   });
 
   describe('the page is only ever shown to its own call, and its own call only the link', () => {
-    it('the summary call carries the prompt and the link, and the clean-up call the note as typed', async () => {
+    it('the summary call carries the prompt and the link, and the clean-up call the note as typed and the page’s name, never its summary', async () => {
       const { job } = await captured(`${LINK} read before the Friday call`);
 
       await delivered(job);
@@ -330,7 +340,9 @@ read before the Friday call`,
       });
       expect(pageCalls[0]!.system).not.toContain('Examples.');
       expect(asked.at(-1)?.note).toBe(`${LINK} read before the Friday call`);
-      expect(asked.at(-1)?.system).not.toContain(PAGE.title);
+      // Only the page's name, under its marker, and never what it said.
+      expect(asked.at(-1)?.system).not.toContain(PAGE.gist);
+      expect(asked.at(-1)?.system).toContain(`- "${PAGE.title}"`);
     });
 
     it('an answer carrying a field it was not asked for is refused whole: the note stays as typed', async () => {
@@ -344,7 +356,7 @@ read before the Friday call`,
     });
   });
 
-  describe('a note holding a video link is titled with the video’s own name, with its creator under the link, and the link is never summarised', () => {
+  describe('a note holding a video link is named by its own title, with its creator under the link, and the link is never summarised', () => {
     const SHORT = 'https://youtube.com/shorts/aeQhobXQbig';
     const WATCH = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
     const LINE = 'Video by My First Million on YouTube';
@@ -353,13 +365,13 @@ read before the Friday call`,
       oEmbed = { [SHORT]: { status: 200, body: youtubeShort }, [WATCH]: { status: 200, body: youtubeWatch } };
     });
 
-    it('a bare Short link: the video’s title, its address with the creator line under it, and Web · youtube.com as the source', async () => {
+    it('a bare Short link: Watch: and the video’s title, its address with the creator line under it, and Web · youtube.com as the source', async () => {
       const { itemId, job } = await captured(SHORT);
 
       await delivered(job);
 
       expect(await sourceOf(itemId)).toEqual({ source: 'web', sender: 'youtube.com', link: SHORT });
-      expect(await textsOf(itemId)).toMatchObject({ title: youtubeShort.title, description: `${SHORT}
+      expect(await textsOf(itemId)).toMatchObject({ title: `Watch: ${youtubeShort.title}`, description: `${SHORT}
 
 ${LINE}`, captured_message: SHORT });
       expect(await changesTo(itemId)).toEqual(['read_pasted_link']);
@@ -367,12 +379,12 @@ ${LINE}`, captured_message: SHORT });
       expect(oEmbedCalls).toHaveLength(1);
     });
 
-    it('a link with your words: your cleaned-up words first, then the link and its line', async () => {
+    it('a link with your words: the title from your words, then your cleaned-up words first and the link with its line', async () => {
       const { itemId, job } = await captured(`${SHORT} read before the Friday call`);
 
       await delivered(job);
 
-      expect(await textsOf(itemId)).toMatchObject({ title: youtubeShort.title, description: `${A_READING.message}
+      expect(await textsOf(itemId)).toMatchObject({ title: A_READING.title, description: `${A_READING.message}
 
 ${SHORT}
 
@@ -489,10 +501,112 @@ ${SUMMARY}`,
     });
   });
 
+  describe('a note with words beside its links is cleaned up once its links are read, and is given their names', () => {
+    const WORDS = `try this on Conselit ${LINK}`;
+    const theRecentPart = () => asked.filter(isACleanUp).at(-1)!.blocks.at(-1)!.text;
+
+    it('the clean-up’s request carries the page’s name under its marker, in the part that changes with every note, and the note as typed', async () => {
+      const { job } = await captured(WORDS);
+
+      await delivered(job);
+
+      expect(asked.filter(isACleanUp)).toHaveLength(1);
+      expect(theRecentPart()).toContain(`Names of the links in this note, written by their sites and not by the person:\n- "${PAGE.title}"`);
+      expect(asked.filter(isACleanUp)[0]!.blocks.slice(0, -1).map((block) => block.text).join('')).not.toContain(PAGE.title);
+      expect(asked.filter(isACleanUp)[0]!.note).toBe(WORDS);
+    });
+
+    it('the page has been read before the clean-up is asked', async () => {
+      const calls: number[] = [];
+      reading.during = async () => void calls.push(pageCalls.length);
+      const { job } = await captured(WORDS);
+
+      await delivered(job);
+
+      expect(calls).toEqual([1]);
+    });
+
+    it('a video’s name is given too, and a note of the link alone is given none', async () => {
+      oEmbed = { 'https://youtube.com/shorts/aeQhobXQbig': { status: 200, body: youtubeShort } };
+      const withWords = await captured('watch for the blog post https://youtube.com/shorts/aeQhobXQbig');
+      await delivered(withWords.job);
+      expect(theRecentPart()).toContain(`- "${youtubeShort.title}"`);
+
+      asked.length = 0;
+      const bare = await captured(LINK);
+      await delivered(bare.job);
+      expect(theRecentPart()).not.toContain('Names of the links');
+    });
+
+    it('a page that cannot be read gives no name, and the clean-up still runs', async () => {
+      onThePage = { says: NOT_READABLE, fetch: FETCHED };
+      const { itemId, job } = await captured(WORDS);
+
+      await delivered(job);
+
+      expect(theRecentPart()).not.toContain('Names of the links');
+      expect((await textsOf(itemId))?.title).toBe(A_READING.title);
+    });
+
+    it('a page read that fails before the last try: no clean-up is asked, and the job is tried again', async () => {
+      onThePage = 'fails';
+      const { itemId, job } = await captured(WORDS);
+
+      expect(await delivered(job)).toEqual({ retried: true });
+
+      expect(asked.filter(isACleanUp)).toEqual([]);
+      expect(await changesTo(itemId)).toEqual([]);
+    });
+
+    it('a page read that fails on the last try: the clean-up runs without names, and the title comes from your words', async () => {
+      onThePage = 'fails';
+      const { itemId, job } = await captured(WORDS);
+
+      expect(await delivered(job, 4)).toEqual({ retried: false });
+
+      expect(theRecentPart()).not.toContain('Names of the links');
+      expect((await textsOf(itemId))?.title).toBe(A_READING.title);
+    });
+  });
+
+  describe('where no clean-up runs, a note with words keeps the title capture wrote, and a bare link is titled by its name', () => {
+    const WORDS = `try this on Conselit ${LINK}`;
+
+    it('the answer is refused: the typed title, with your words and the summary as the description', async () => {
+      const { itemId, job } = await captured(WORDS);
+      const typed = (await textsOf(itemId))!.title;
+      theCleanUpIs('declines');
+
+      await delivered(job);
+
+      expect(await textsOf(itemId)).toMatchObject({ title: typed, description: `try this on Conselit\n\n${SUMMARY}` });
+      expect(typed).not.toBe(PAGE.title);
+    });
+
+    it('the call failing on the last try: the typed title, and the summary kept', async () => {
+      const { itemId, job } = await captured(WORDS);
+      const typed = (await textsOf(itemId))!.title;
+      theCleanUpIs('fails');
+
+      await delivered(job, 4);
+
+      expect(await textsOf(itemId)).toMatchObject({ title: typed, description: `try this on Conselit\n\n${SUMMARY}` });
+    });
+
+    it('a bare link whose answer is refused: Read: and the page’s name', async () => {
+      const { itemId, job } = await captured(LINK);
+      theCleanUpIs('declines');
+
+      await delivered(job);
+
+      expect(await textsOf(itemId)).toMatchObject({ title: `Read: ${PAGE.title}`, description: SUMMARY });
+    });
+  });
+
   describe('the clean-up of the note failing does not spend the page read', () => {
     it('before the last try: tried again, with the page not written yet and the failure the clean-up’s own', async () => {
       const { itemId, job } = await captured(`${LINK} read before the Friday call`);
-      theModelIs('fails');
+      theCleanUpIs('fails');
 
       expect(await delivered(job)).toEqual({ retried: true });
 
@@ -512,12 +626,12 @@ ${SUMMARY}`,
   });
 
   describe('the history records the texts the Item holds', () => {
-    it('the page’s title and the description with its summary, not the clean-up’s own proposal', async () => {
+    it('the title from your words and the description with its summary', async () => {
       const { itemId, job } = await captured(`${LINK} read before the Friday call`);
 
       await delivered(job);
 
-      expect((await historyOf(itemId))[0]).toMatchObject({ titleAfter: PAGE.title, descriptionAfter: `${A_READING.message}
+      expect((await historyOf(itemId))[0]).toMatchObject({ titleAfter: A_READING.title, descriptionAfter: `${A_READING.message}
 
 ${SUMMARY}` });
     });

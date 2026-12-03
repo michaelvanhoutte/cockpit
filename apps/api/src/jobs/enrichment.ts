@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FilingSuggestion } from '@cockpit/shared';
-import { asRead, type ReadPastedLinkCommand } from '@cockpit/shared';
+import { asRead, wordsBesideTheLinks, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { GuestArrivalSource } from './guest-arrival.js';
 import type { Account } from '../accounts/index.js';
@@ -28,7 +28,7 @@ import {
 import { couldStillBeActedOn, whatAnItemSays } from '../domain/duplicates.js';
 import { sourceNames, sourcesTitledBySubject } from '../connectors/registry.js';
 import { pastedLinkIn, readsPastedLinks, readThePastedLink, type PastedLinkRead } from '../connectors/pasted-link.js';
-import { readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
+import { namesOfTheLinks, readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
 import { WEB } from '../domain/named-sources.js';
 import { itemsToReadAgain } from '../domain/panel-refresh.js';
 import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
@@ -619,7 +619,8 @@ export async function cleanUpACapturedNote(
     if (item && fromLink) await writeThePastedLinkRead(env, account, job, item, fromLink);
     const web = withThePage ? await pageOrFail() : null;
     if (item && web) {
-      const texts = textsOfThePage(web, { description: web.wordsBeside, readings: [] });
+      // No clean-up wrote a title, so a note with words keeps the one capture wrote; a bare link is titled by its first link.
+      const texts = textsOfThePage(web, { description: web.wordsBeside, readings: [] }, item.title);
       await writeThePastedLinkRead(env, account, job, item, { capturedFrom: web.capturedFrom, capturedMessage: web.capturedMessage }, texts);
     }
   };
@@ -647,6 +648,8 @@ export async function cleanUpACapturedNote(
   if (!item) return say(job.itemId, 'nothing was enriched: no such item in this account');
   // Where the Teams step read nothing, the first 3 web pages or PDFs the note links.
   const links = fromLink ? [] : webLinksIn(env, item);
+  /** Whether the person typed words beside the links, which the clean-up titles from (a bare link is titled in the Worker). */
+  const wordsBesideLinks = links.length > 0 && wordsBesideTheLinks(item.capturedMessage ?? '', links) !== '';
   if (links.length > 0) {
     webPage = readTheWebPages(ai, item, links, { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null }, delivery.lastAttempt, mayCall, (input, init) => fetch(input, init));
     webPage.catch(() => {});
@@ -716,6 +719,12 @@ export async function cleanUpACapturedNote(
   // account").
   const { promptCorrections, promptStood } = await account.textLearningContext();
 
+  // A note with words beside its links is cleaned up once its links are read, and is given their names ("Capture link
+  // summaries: a title keeps the intent in your own words…", issue 2125). A page that failed to read throws here, before the
+  // clean-up is paid for; on the last try the clean-up runs with the names that were read. Where the guest's last call was
+  // spent on a page, the clean-up below is refused and the note keeps the title capture wrote.
+  const linkNames = wordsBesideLinks ? namesOfTheLinks(await pageOrFail()) : [];
+
   // The guest's own call is asked for once the note has been looked at and every
   // reason to decline has passed, so a call is never spent to be refused. Where
   // the day's calls are spent the capture keeps its raw words, as for an
@@ -739,6 +748,7 @@ export async function cleanUpACapturedNote(
       promptStood,
       day,
       { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
+      linkNames,
     ));
   } catch (error) {
     // The read is kept rather than paid for again: the retry finds the Item
@@ -785,7 +795,7 @@ export async function cleanUpACapturedNote(
       })),
     };
     const texts = web
-      ? textsOfThePage(web, { title: proposed.title, description: proposed.description, readings: proposed.readings, ...(proposed.nextAction === undefined ? {} : { nextAction: proposed.nextAction }) })
+      ? textsOfThePage(web, { title: proposed.title, description: proposed.description, readings: proposed.readings, ...(proposed.nextAction === undefined ? {} : { nextAction: proposed.nextAction }) }, item.title)
       : proposed;
     writtenTexts = { title: texts.title, description: texts.description };
     const envelope = {

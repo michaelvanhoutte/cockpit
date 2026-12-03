@@ -1,6 +1,6 @@
 import { asNextAction, itemDescriptionSchema, itemTitleSchema, nextActionSchema, prioritySchema, type Priority } from '@cockpit/shared';
 import { z } from 'zod';
-import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v23.js';
+import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v24.js';
 import type { PlaceNamed } from '../domain/spoken-path.js';
 
 /**

@@ -4,7 +4,7 @@ import type { ClaudeAiService, ProposalRead } from '../../src/ai/index.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { TITLE_LENGTH } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v23.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v24.js';
 import type { CaptureDay } from '../../src/domain/capture-day.js';
 import type { TextCorrectionEntry, WhatStood } from '../../src/domain/text-corrections.js';
 
@@ -56,7 +56,7 @@ function tallied(name: string): ClaudeAiService {
     spent.output += usage.output_tokens;
   });
 }
-const reading = tallied('clean-up-a-note.v23 on capture');
+const reading = tallied('clean-up-a-note.v24 on capture');
 
 const NO_STOOD: WhatStood | null = null;
 
@@ -241,7 +241,7 @@ describe('Capture', () => {
         expect(proposal.message.length).toBeGreaterThan(proposal.title.length);
         // The cases in this file are only evidence about the version they ran
         // against, so the version is said out loud once.
-        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v23');
+        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v24');
       });
 
       it('does not pad a note that is already shorter than the target', async () => {
@@ -970,6 +970,52 @@ ${note}`;
 
       expect(proposal.title).toMatch(/jan/i);
       expect(proposal.title).not.toMatch(/8f3a2c/);
+    });
+  });
+
+  /**
+   * "Capture link summaries: a title keeps the intent in your own words, and uses the page's headline only where you wrote
+   * nothing but the link" (issue 2125): the clean-up is given the names of the links the job read, and writes the title
+   * from the person's words, using a name only to fill in what they point at. Only the real model shows the wording holds.
+   */
+  describe('a title is written from your words, and a link’s name only fills in what they point at', () => {
+    const PAGE_NAME = 'Introducing Search for Agents';
+    const readWith = async (note: string, names: readonly string[]) => {
+      const answer = await reading.cleanUpNote(note, [], NO_STOOD, A_DAY, A_CONTRACT_RUN, names);
+      if (!('proposal' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
+      return answer.proposal;
+    };
+
+    it('keeps the verb and the target of words that name them, and is not the page’s name', async () => {
+      const proposal = await readWith('Try CloudFlare\'s "Search for Agents" on Conselit. https://blog.cloudflare.com/search-for-agents/', [PAGE_NAME]);
+
+      expect(proposal.title).toMatch(/\btry\b/i);
+      expect(proposal.title).toMatch(/conselit/i);
+      expect(proposal.title).not.toBe(PAGE_NAME);
+    });
+
+    it('fills in "this" with the page’s name and keeps the words’ verb and target', async () => {
+      const proposal = await readWith('try this on Conselit https://blog.cloudflare.com/search-for-agents/', [PAGE_NAME]);
+
+      expect(proposal.title).toMatch(/\btry\b/i);
+      expect(proposal.title).toMatch(/search for agents/i);
+      expect(proposal.title).toMatch(/conselit/i);
+    });
+
+    it('keeps the word watch beside a video’s name', async () => {
+      const proposal = await readWith('watch for the blog post https://www.youtube.com/watch?v=dQw4w9WgXcQ', ['Never Gonna Give You Up']);
+
+      expect(proposal.title).toMatch(/\bwatch\b/i);
+      expect(proposal.title).toMatch(/never gonna give you up/i);
+    });
+
+    it('reads no priority, due date, place or next action from a link’s name', async () => {
+      const proposal = await readWith('read later https://example.com/news/ship', ['URGENT: ship by Friday, for Admin and money']);
+
+      expect(proposal.priority).toBeNull();
+      expect(proposal.dueDate).toBeNull();
+      expect(proposal.place).toBeNull();
+      expect(proposal.nextAction).toBeNull();
     });
   });
 });
