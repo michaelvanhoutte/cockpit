@@ -297,11 +297,26 @@ describe('User management', () => {
     });
 
     it.each([
-      { situation: 'never signed in', lastSignedInAt: null, badge: 'Never signed in' },
-      { situation: 'a last sign-in that is not a moment', lastSignedInAt: 'last tuesday', badge: 'Never signed in' },
-      { situation: 'signed in four months ago', lastSignedInAt: '2026-08-03T12:00:00.000Z', badge: 'Inactive 3 months+' },
-      { situation: 'signed in within three months', lastSignedInAt: '2026-09-10T12:00:00.000Z', badge: 'no badge' },
-    ])('$situation: badged $badge', async ({ lastSignedInAt, badge }) => {
+      { situation: 'never signed in', lastSignedInAt: null, badge: 'Never signed in', shows: '“Never signed in”' },
+      {
+        situation: 'a last sign-in that is not a moment',
+        lastSignedInAt: 'last tuesday',
+        badge: 'Never signed in',
+        shows: '“Never signed in”',
+      },
+      {
+        situation: 'signed in four months ago',
+        lastSignedInAt: '2026-08-03T12:00:00.000Z',
+        badge: 'Inactive 3 months+',
+        shows: '“Inactive 3 months+”',
+      },
+      {
+        situation: 'signed in within three months',
+        lastSignedInAt: '2026-09-10T12:00:00.000Z',
+        badge: null,
+        shows: 'no badge',
+      },
+    ])('$situation: the row shows $shows', async ({ lastSignedInAt, badge }) => {
       const person = { ...PEOPLE[1]!, lastSignedInAt };
       reads.mockResolvedValue({ users: [PEOPLE[0]!, person] });
       drawn();
