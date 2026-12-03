@@ -346,7 +346,7 @@ describe('Selection', () => {
   });
 
   /** "Endings: closing an Item records nothing about how it ended" (issue 1956; the parent's decision 3). */
-  describe('the selection bar asks how it ended only when every picked Item has the same endings', () => {
+  describe('the selection bar offers endings in place of Done only when every picked Item has the same ones', () => {
     const REJECTED = '11111111-1111-7111-8111-0000000000e1';
     const WITHDREW = '11111111-1111-7111-8111-0000000000e2';
     const JOBS: StageList = {
@@ -357,7 +357,7 @@ describe('Selection', () => {
         { id: WITHDREW, name: 'Withdrew', deleted: false },
       ],
     };
-    /** Done chosen from Status, which asks. */
+    /** Done chosen from Status, which is offered where the picked Items share no endings. */
     async function chooseDone(user: ReturnType<typeof userEvent.setup>) {
       await openField(user, 'Status');
       await user.click(screen.getByRole('menuitemradio', { name: 'Done' }));
@@ -385,41 +385,7 @@ describe('Selection', () => {
       expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent('Withdrew');
     });
 
-    it('Items with the same endings are asked once, and all close with the one chosen', async () => {
-      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
-      await tick(user, RENEW.title);
-      await tick(user, CHASE.title);
-
-      await chooseDone(user);
-      const question = await screen.findByRole('dialog', { name: 'How did it end?' });
-      expect(question).toHaveTextContent('2 items');
-      expect(sent).toEqual([]);
-      await user.click(within(question).getByRole('button', { name: 'Withdrew' }));
-
-      await waitFor(() => expect(sent).toHaveLength(2));
-      expect(sent.map((change) => [change.name, (change.payload as { itemId: string }).itemId, (change.payload as { endingId?: string }).endingId])).toEqual([
-        ['set_done', RENEW.id, WITHDREW],
-        ['set_done', CHASE.id, WITHDREW],
-      ]);
-    });
-
-    it('Escape is Just done for all of them', async () => {
-      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
-      await tick(user, RENEW.title);
-      await tick(user, CHASE.title);
-
-      await chooseDone(user);
-      await screen.findByRole('dialog', { name: 'How did it end?' });
-      await user.keyboard('{Escape}');
-
-      await waitFor(() => expect(sent).toHaveLength(2));
-      expect(sent.map((change) => [change.name, (change.payload as { endingId?: string }).endingId])).toEqual([
-        ['set_done', undefined],
-        ['set_done', undefined],
-      ]);
-    });
-
-    it('Status lists the endings under Done, and choosing one asks nothing', async () => {
+    it('Items with the same endings are offered them in place of Done, and all close with the one chosen, asking nothing', async () => {
       const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [JOBS] });
       await tick(user, RENEW.title);
       await tick(user, CHASE.title);
@@ -428,13 +394,29 @@ describe('Selection', () => {
       expect(screen.getAllByRole('menuitemradio').map((option) => option.textContent?.replace('✓', ''))).toEqual([
         'To do',
         'Applied',
-        'Done',
         'Rejected',
         'Withdrew',
       ]);
-      await user.click(screen.getByRole('menuitemradio', { name: 'Rejected' }));
+      await user.click(screen.getByRole('menuitemradio', { name: 'Withdrew' }));
 
       expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.map((change) => [change.name, (change.payload as { itemId: string }).itemId, (change.payload as { endingId?: string }).endingId])).toEqual([
+        ['set_done', RENEW.id, WITHDREW],
+        ['set_done', CHASE.id, WITHDREW],
+      ]);
+    });
+
+    it('Items sharing one ending are offered only that one, which closes each with it', async () => {
+      const ONLY: StageList = { ...JOBS, endings: [{ id: REJECTED, name: 'Rejected', deleted: false }] };
+      const user = show({ ...TWO_PANELS, panelLists: { reading: 'list-jobs' }, stageLists: [ONLY] });
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await openField(user, 'Status');
+      expect(screen.getAllByRole('menuitemradio').map((option) => option.textContent?.replace('✓', ''))).toEqual(['To do', 'Applied', 'Rejected']);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Rejected' }));
+
       await waitFor(() => expect(sent).toHaveLength(2));
       expect(sent.map((change) => (change.payload as { endingId?: string }).endingId)).toEqual([REJECTED, REJECTED]);
     });

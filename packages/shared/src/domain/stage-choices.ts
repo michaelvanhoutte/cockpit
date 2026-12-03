@@ -58,8 +58,10 @@ export function endingChoicesOf(
   filings: readonly Pick<Filing, 'itemId' | 'panelId'>[],
   panels: readonly Pick<Panel, 'id' | 'name' | 'kind' | 'stageListId'>[],
   lists: readonly StageList[],
+  /** The Items that are inside another Item, whose Status offers plain Done and no ending ("Item status: let endings replace Done in Status and the close question", issue 2138). */
+  inside?: ReadonlySet<string>,
 ): StageGroup[] {
-  if (lists.length === 0) return [];
+  if (lists.length === 0 || inside?.has(itemId)) return [];
   const filedOn = new Set(filings.filter((filing) => filing.itemId === itemId).map((filing) => filing.panelId));
   const seen = new Set<string>();
   const groups: StageGroup[] = [];
@@ -67,21 +69,27 @@ export function endingChoicesOf(
     const listId = panel.stageListId;
     if (!listId || seen.has(listId) || !filedOn.has(panel.id) || panelGathers(panel)) continue;
     seen.add(listId);
-    const list = lists.find((one) => one.id === listId);
+    const list =lists.find((one) => one.id === listId);
     const endings = (list?.endings ?? []).filter((ending) => !ending.deleted);
     if (endings.length > 0) groups.push({ panel: panel.name, stages: endings.map(({ id, name }) => ({ id, name })) });
   }
   return groups.length === 1 ? [{ ...groups[0]!, panel: null }] : groups;
 }
 
+/** How a close that can ask goes ahead: plain, with the one ending there is, or by asking among several. */
+export type CloseAs = { how: 'plain' } | { how: 'with'; endingId: string } | { how: 'ask'; groups: StageGroup[] };
+
 /**
- * What closing asks, given the pick that closes: the endings to list where the pick is plain Done and the Item's Panels
- * offer some, and nothing where it already names one (*Done › Rejected* in Status skips the question) or there is
- * none to ask about. The one rule every entry point asks - the row's tick, Status, the form and the selection bar, whose
- * `choices` are the endings every picked Item shares.
+ * How closing goes where it can ask ("Item status: let endings replace Done in Status and the close question", issue 2138):
+ * plain where the Item's Panels offer no ending, with the ending where they offer exactly one, and *How did it end?*
+ * where they offer several, with no plain choice among them. The one rule the row's tick and Inbox key ask; `choices`
+ * are the endings the Item's Panels offer, or what every picked Item shares.
  */
-export function closeQuestion(pick: string, choices: readonly StageGroup[]): StageGroup[] | null {
-  return pick === 'done' && choices.length > 0 ? [...choices] : null;
+export function closeAs(choices: readonly StageGroup[]): CloseAs {
+  const endings = choices.flatMap((group) => group.stages);
+  if (endings.length === 0) return { how: 'plain' };
+  if (endings.length === 1) return { how: 'with', endingId: endings[0]!.id };
+  return { how: 'ask', groups: [...choices] };
 }
 
 /** Whether an ending is one of these choices: the only endings a close is accepted with. */
