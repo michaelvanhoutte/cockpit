@@ -128,6 +128,13 @@ export interface Env {
    * nothing else; compared to the literal 'true' as `DRAFT_STAND_IN` is.
    */
   REWRITE_STAND_IN?: string;
+  /**
+   * Reads a capture's screenshot with one recorded answer rather than asking a model (`src/ai/chat-stand-in.ts`, "Capture: a
+   * captured chat screenshot is never seen by the reading", issue 2149), for a capture of images alone and for no other.
+   * Set by the browser tier's stack (scripts/e2e-stack.mjs) and by nothing else, because that stack has no model key on
+   * purpose; compared to the literal 'true' as `EMBEDDINGS_STAND_IN` is.
+   */
+  CLEAN_UP_STAND_IN?: string;
   /** The application Google knows this Cockpit as, and the secret that proves it. */
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;

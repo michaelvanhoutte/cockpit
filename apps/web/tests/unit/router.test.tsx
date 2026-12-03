@@ -1075,6 +1075,7 @@ describe('Item editing', () => {
       stageId: null,
       endingId: null,
       category: null,
+      colour: null,
       sourceResolvedAt: null,
       title: 'Part 11',
       description: null,

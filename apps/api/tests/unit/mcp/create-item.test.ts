@@ -164,6 +164,7 @@ describe('Capture', () => {
       { situation: 'to do, waiting for a reply', status: { wait: 3 }, commands: ['wait_for_reply'] },
       { situation: 'in progress, waiting for a reply', status: { status: 'in_progress', wait: 3 }, commands: ['set_started', 'wait_for_reply'] },
       { situation: 'waiting, with a due date given beside it', status: { wait: 3, due_date: '2026-11-06' }, commands: ['wait_for_reply', 'set_due_date'] },
+      { situation: 'to do, with a colour', status: { colour: 'green' }, commands: ['set_item_colour'] },
     ])('follows the capture, for status $situation, with the row’s own steps', ({ status, commands }) => {
       const read = readCapture({ message: 'x', ...status }, bare(HOME));
       if (!read.ok) throw new Error(read.refusal);

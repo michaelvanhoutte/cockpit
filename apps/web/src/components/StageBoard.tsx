@@ -861,6 +861,7 @@ export default function StageBoard({
         hidden={hidden}
         sorted={sorted}
         categoryHeaded={categoryHeaded}
+        endingHeaded={closed !== undefined}
         emptyMessage=""
         arranged={(rowFor, handed) => {
           drops.current = handed;

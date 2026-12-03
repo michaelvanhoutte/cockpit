@@ -69,6 +69,9 @@ import { useUndo } from '../undo';
 import { waitedSince } from '../waited';
 import { selectionBeingExtended } from '../inboxKeys';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
+import { swatchInk, swatchLabel } from '../panelColour';
+import type { Swatch } from '@cockpit/shared/board';
+import { ColourDot, ColourSwatches } from './ItemColour';
 import {
   ContextMenuContent,
   MenuContent,
@@ -140,6 +143,7 @@ export function ItemRow({
   onAcceptSelection,
   inProposalGroup = false,
   underCategoryHeading = false,
+  underEndingHeading = false,
   landing,
   onFileGroup,
   mayBeADuplicate,
@@ -303,6 +307,8 @@ export function ItemRow({
   inProposalGroup?: boolean;
   /** Drawn under a heading that names its category, which a label would say again (issue 1998). */
   underCategoryHeading?: boolean;
+  /** A board card drawn under the row of the ending it closed with, which then names it, so the pill says only the day. */
+  underEndingHeading?: boolean;
   /**
    * That a dragged row would land before this one, or after it when this is the
    * last, in a Panel drawn in columns - shown as an accent edge on this row,
@@ -514,6 +520,14 @@ export function ItemRow({
   const stopWaiting = () => {
     send({ name: 'stop_waiting', payload: { ...envelope(), replyDays: replyDaysHeld(queryClient, workspaceId), timeZone: deviceTimeZone() ?? 'UTC' } }).catch(
       (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
+    );
+  };
+  /**
+   * *Colour ▸*: drawn at once, with no undo bar, as a priority is; a refusal draws the stripe back and the bar says why.
+   */
+  const setColour = (colour: Swatch | null) => {
+    send({ name: 'set_item_colour', payload: { ...envelope(), colour } }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” kept its colour. ${whyNotDone(failure)}` }),
     );
   };
   /**
@@ -1269,6 +1283,33 @@ export function ItemRow({
             </M.SubContent>
           </M.Portal>
         </M.Sub>,
+        // Colour ▸, after Status: the eight swatches, then None ("Item colour", issue 2152).
+        <M.Sub key="colour">
+          <M.SubTrigger className={subTriggerClass}>
+            <span>Colour</span>{' '}
+            <span className="flex items-center gap-1 text-xs text-ink-faint">
+              {item.colour ? (
+                <>
+                  <ColourDot colour={item.colour} />
+                  {/* The dot is a picture: its name is said to a screen reader, as None is. */}
+                  <span className="sr-only">{swatchLabel(item.colour)}</span>
+                </>
+              ) : (
+                'None'
+              )}
+              <span aria-hidden="true"> ▸</span>
+            </span>
+          </M.SubTrigger>
+          <M.Portal>
+            <M.SubContent
+              sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX}
+              style={{ width: SUBMENU_WIDTH_PX }}
+              className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+            >
+              <ColourSwatches M={M} current={item.colour} onPick={setColour} />
+            </M.SubContent>
+          </M.Portal>
+        </M.Sub>,
       ],
       // Suggestions - what Cockpit changed is on the item's own form, not here.
       [
@@ -1593,6 +1634,10 @@ export function ItemRow({
           Child or merge
         </span>
       )}
+      {/* The Item's colour, a stripe down the row's left edge and nothing else: the row is never tinted ("Item colour", issue 2152). */}
+      {item.colour && (
+        <span aria-hidden="true" data-item-colour={item.colour} className="pointer-events-none absolute inset-y-1 left-0.5 w-[3px] rounded-full" style={{ background: swatchInk(item.colour) }} />
+      )}
       <WhatLettingGoWouldDo across={gone} fileWord={asksToFile} />
       {/* The row itself, which is what moves: the band above has to stay where
           the finger uncovered it, so the transform cannot be on the `li` any
@@ -1764,22 +1809,32 @@ export function ItemRow({
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
                 since when", issue 568). */}
-            {status === 'in_progress' && (
-              <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
-                {/* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */}
-                {stages.named && item.stageId && item.startedAt
-                  ? `${stages.named} since ${momentDayMonthLabel(item.startedAt, new Date())}`
-                  : 'In progress'}
-              </span>
-            )}
+            {/* A card on a board leaves the status out of its pill (issue 2167): the stage, the plain *In progress*, and the ending where its row in Closed names it. */}
+            {status === 'in_progress' &&
+              (stages.named && item.stageId && item.startedAt ? (
+                /* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */
+                <StatusPill
+                  text={
+                    card
+                      ? `since ${momentDayMonthLabel(item.startedAt, new Date())}`
+                      : `${stages.named} since ${momentDayMonthLabel(item.startedAt, new Date())}`
+                  }
+                />
+              ) : (
+                !card && <StatusPill text="In progress" />
+              ))}
             {/* How a closed Item ended and the day: *Rejected · 21 Nov* (issue 1956). A closed Item names no stage. */}
             {finished && item.endingId && endings.named && item.completedAt && (
-              <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
-                {closedPillText({
-                  ending: endings.named,
-                  day: momentDayMonthLabel(item.completedAt, new Date()),
-                })}
-              </span>
+              <StatusPill
+                text={
+                  card && underEndingHeading
+                    ? momentDayMonthLabel(item.completedAt, new Date())
+                    : closedPillText({
+                        ending: endings.named,
+                        day: momentDayMonthLabel(item.completedAt, new Date()),
+                      })
+                }
+              />
             )}
             {/* The run on this Item, and the Agent that started it where one
                 did ("Drop an agent on an item to start a Claude Code session
@@ -1794,7 +1849,7 @@ export function ItemRow({
                   rel="noopener noreferrer"
                   onContextMenu={(event) => event.stopPropagation()}
                   title={chip.hint ?? undefined}
-                  className={`shrink-0 rounded-full px-1.5 underline ${
+                  className={`max-w-full truncate rounded-full px-1.5 underline ${
                     chip.waiting ? 'bg-due-soft text-due-ink' : 'bg-accent-tint text-accent-deep'
                   }`}
                 >
@@ -1804,14 +1859,14 @@ export function ItemRow({
                 <NeedsYouChip
                   box={chip.box}
                   label={`${chip.agent ? `${chip.agent} · ` : ''}${chip.text}`}
-                  className="shrink-0 rounded-full bg-due-soft px-1.5 text-due-ink"
+                  className="max-w-full truncate rounded-full bg-due-soft px-1.5 text-due-ink"
                   onEnd={endRun}
                   onLoadFailure={() => setRowNotice('What Claude needs could not load. Reload Cockpit to try again.')}
                 />
               ) : (
                 <span
                   title={chip.hint ?? undefined}
-                  className={`shrink-0 rounded-full px-1.5 ${
+                  className={`max-w-full truncate rounded-full px-1.5 ${
                     chip.trouble
                       ? 'bg-over/15 text-over-deep-ink'
                       : chip.waiting
@@ -2196,4 +2251,23 @@ function underThePointer(transfer: DataTransfer, count: number) {
   document.body.appendChild(label);
   transfer.setDragImage(label, 12, 12);
   setTimeout(() => label.remove(), 0);
+}
+
+/**
+ * A status pill of a row or card. With no room it is cut off with an ellipsis rather than run under the row's ⋮, and
+ * hovering a cut-off one gives its full text, as the Next action line does (issue 2167).
+ */
+function StatusPill({ text }: { text: string }) {
+  const [cutOff, setCutOff] = useState(false);
+  return (
+    <span
+      data-status-pill
+      className="max-w-full truncate rounded-full bg-accent-tint px-1.5 text-accent-deep"
+      onPointerEnter={(event) => setCutOff(isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth))}
+      onPointerLeave={() => setCutOff(false)}
+      title={cutOff ? text : undefined}
+    >
+      {text}
+    </span>
+  );
 }

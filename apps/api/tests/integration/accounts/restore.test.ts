@@ -505,15 +505,16 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0133-filing-decisions` adds a table (below) and `0134-combined-titles-renamed` none, only renaming titles; the guest's demonstration adds rows only, and only to the guest.
+    // `0139-item-colour` adds `items.colour`; the guest's demonstration adds rows only, and only to the guest.
+    items: ['colour'],
   };
 
   /** The tables the last two changes create: a backup from before them carries no rows for one, as it could not have had the table. */
-  const TABLES_THE_LAST_TWO_CHANGES_ADD = ['filing_decisions'];
+  const TABLES_THE_LAST_TWO_CHANGES_ADD: string[] = [];
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0133-filing-decisions` and `0134-combined-titles-renamed` drop none; the guest's demonstration adds rows only.
+    // `0139-item-colour` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */
@@ -680,7 +681,7 @@ describe('Backup', () => {
         ...taken,
         // `0126-panel-new-sections-at` and the whiteboard columns' drop came after the rebuild, so a backup from before it has neither record, nor the column the first adds.
         changesApplied: taken.changesApplied.filter(
-          (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', '0131-panel-show-categories', '0132-item-filing-suggestions', '0133-filing-decisions', '0138-filing-decisions-how', WHITEBOARD_COLUMNS_DROPPED].includes(name),
+          (name) => ![PANELS_REBUILT, WHITEBOARDS_ON_PANELS, '0126-panel-new-sections-at', '0131-panel-show-categories', '0132-item-filing-suggestions', '0133-filing-decisions', '0138-filing-decisions-how', '0139-item-colour', WHITEBOARD_COLUMNS_DROPPED].includes(name),
         ),
         // The demo's whiteboard rows are keyed by Panel, which is the shape this backup predates: it held none.
         tables: {
@@ -688,7 +689,7 @@ describe('Backup', () => {
           board_boxes: [],
           board_cards: [],
           panels: taken.tables.panels!.map(({ new_sections_at: _at, show_categories: _on, ...row }) => kindAsBefore(row)),
-          items: taken.tables.items!.map(({ filing_suggestions: _suggestions, ...row }) => row),
+          items: taken.tables.items!.map(({ filing_suggestions: _suggestions, colour: _colour, ...row }) => row),
         },
       };
 

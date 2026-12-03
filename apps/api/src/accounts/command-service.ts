@@ -196,6 +196,7 @@ import {
   applySetNextAction,
   applySetPriority,
   applySetItemCategory,
+  applySetItemColour,
   applySetTitle,
   appendToItem,
   asStored,
@@ -4340,6 +4341,21 @@ export function runCommand<N extends CommandName>(
       if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       const updated = applySetItemCategory(existing, cmd);
+      db.transaction((tx) => {
+        // Stale by last-write-wins: logged, and nothing changed.
+        if (updated) storeItem(tx, tenantId, updated);
+        tx.insert(commands).values(commandRow).run();
+      });
+      if (!updated) applied = false;
+      break;
+    }
+    case 'set_item_colour': {
+      const cmd = payload as CommandPayload<'set_item_colour'>;
+      // Refused for an Item of another Workspace, as the category's is.
+      const existing = getItem(db, tenantId, cmd.itemId);
+      if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+      const updated = applySetItemColour(existing, cmd);
       db.transaction((tx) => {
         // Stale by last-write-wins: logged, and nothing changed.
         if (updated) storeItem(tx, tenantId, updated);

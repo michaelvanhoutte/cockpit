@@ -126,6 +126,7 @@ import {
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
+import { imagesToRead } from '../jobs/capture-images.js';
 import { offerToRemember } from '../jobs/offer-to-remember.js';
 import { onOneLine } from '../domain/remembered-sentences.js';
 import { readUsage } from '../accounts/usage.js';
@@ -2131,7 +2132,8 @@ const routes = app
     if (result.applied) {
       await countForGuest(c.env, c.get('sessionId'), 'itemsCaptured');
       const accountName = c.get('visitor').accountName;
-      c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, captured.itemId, 'captured-in-app'));
+      // The images it announced go with it, which the reading reads once they are uploaded (issue 2149).
+      c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, captured.itemId, 'captured-in-app', imagesToRead(captured.files)));
       // The two texts this capture just wrote are what a duplicate is looked
       // for against ("Flag a captured note that says what another one already
       // said", issue 407) - so a note is compared against the Inbox as soon as
@@ -2322,6 +2324,7 @@ const routes = app
   .openapi(commandRoute('set_next_action'), async (c) => c.json(await change(c, 'set_next_action', c.req.valid('json')), 200))
   .openapi(commandRoute('set_priority'), async (c) => c.json(await change(c, 'set_priority', c.req.valid('json')), 200))
   .openapi(commandRoute('set_item_category'), async (c) => c.json(await change(c, 'set_item_category', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_item_colour'), async (c) => c.json(await change(c, 'set_item_colour', c.req.valid('json')), 200))
   .openapi(commandRoute('set_due_date'), async (c) => c.json(await change(c, 'set_due_date', c.req.valid('json')), 200))
   .openapi(commandRoute('set_repeat'), async (c) => c.json(await change(c, 'set_repeat', c.req.valid('json')), 200))
   .openapi(commandRoute('create_recurring_item'), async (c) =>
