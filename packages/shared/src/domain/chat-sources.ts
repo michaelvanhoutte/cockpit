@@ -37,9 +37,12 @@ export function chatAppNamed(name: unknown): ChatApp {
   return CHAT_APPS.find((app) => app.name.toLowerCase() === wanted) ?? CHAT_UNKNOWN_APP;
 }
 
-/** Whether an Item's source is a chat screenshot's: the closed list above or *Chat*. */
+/**
+ * Whether an Item's source is a chat screenshot's: *Chat* or one of the list above. Asked of the id's shape and not of
+ * the list, since the web app's first load asks it and would otherwise carry the whole list.
+ */
 export function isChatSource(source: string): boolean {
-  return source === CHAT_UNKNOWN_APP.id || CHAT_APPS.some((app) => app.id === source);
+  return source === 'chat' || source.startsWith('chat-');
 }
 
 /** What each chat source is called on screen, by its id: what the snapshot's source names carry for them. */
