@@ -6,7 +6,7 @@ import { VERB } from '../filingWords';
 import { RecurringMark } from './RecurringMark';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import {
-  closeQuestion,
+  closeAs,
   closedPillText,
   endingOfPick,
   endingPick,
@@ -69,6 +69,9 @@ import { useUndo } from '../undo';
 import { waitedSince } from '../waited';
 import { selectionBeingExtended } from '../inboxKeys';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
+import { swatchInk, swatchLabel } from '../panelColour';
+import type { Swatch } from '@cockpit/shared/board';
+import { ColourDot, ColourSwatches } from './ItemColour';
 import {
   ContextMenuContent,
   MenuContent,
@@ -517,6 +520,14 @@ export function ItemRow({
     );
   };
   /**
+   * *Colour ▸*: drawn at once, with no undo bar, as a priority is; a refusal draws the stripe back and the bar says why.
+   */
+  const setColour = (colour: Swatch | null) => {
+    send({ name: 'set_item_colour', payload: { ...envelope(), colour } }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” kept its colour. ${whyNotDone(failure)}` }),
+    );
+  };
+  /**
    * *Stop following* ("Mail follow-up: an Item can't stop following an email", issue 2071): offered where the Item follows an email, which is neither one still being started, a LinkedIn one (answered in LinkedIn, not an email), nor one the source's own mark keeps following (taken off at the source). Drawn
    * at once, with no undo bar, as *Stop waiting* is; a refusal puts the line and the pill back and the bar says why.
    */
@@ -591,16 +602,18 @@ export function ItemRow({
     });
   };
 
-  /** Whether *How did it end?* is open beside the row, asked by every way of marking it done (issue 1956). */
+  /** Whether *How did it end?* is open beside the row, asked by the ✓ and the Inbox's key where its Panels offer several endings (issues 1956, 2138). */
   const [endingAsked, setEndingAsked] = useState(false);
   const rowElement = useRef<HTMLLIElement>(null);
   /**
-   * Marking it done from the ✓, Status, or the Inbox's key: asks *How did it end?* where the Panels it is filed on offer endings, and is plain Done where none does
-   * (`closeQuestion`). Choosing an ending in Status skips the question, as `markDone` takes it.
+   * Marking it done from the ✓, Status's plain Done or the Inbox's key (`closeAs`): plain where the Panels it is filed on
+   * offer no ending, with the one ending where they offer exactly one, and *How did it end?* where they offer several.
+   * Choosing an ending in Status skips the question, as `markDone` takes it.
    */
   const closeIt = () => {
-    if (closeQuestion('done', endings.choices)) setEndingAsked(true);
-    else markDone();
+    const close = closeAs(endings.choices);
+    if (close.how === 'ask') setEndingAsked(true);
+    else markDone(close.how === 'with' ? close.endingId : undefined);
   };
   /** A finished Item given another ending, or none: only the ending changes, and when it finished stays (`applySetDone`). */
   const reendWith = (endingId: string | null) => {
@@ -961,7 +974,7 @@ export function ItemRow({
           key={pick}
           role="menuitemradio"
           aria-checked={ticked}
-          className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
+          className={menuItemSplitClass}
           {...(pick === 'done' ? keyed('D') : {})}
           onSelect={() => {
             if (ticked) return;
@@ -971,11 +984,7 @@ export function ItemRow({
               // *Done › Rejected* closes with it and asks nothing; on a finished Item it changes only the ending.
               if (item.completedAt !== null) reendWith(ending);
               else markDone(ending);
-            } else if (pick === 'done') {
-              // The question takes the focus itself, as the pickers do.
-              opening.current = closeQuestion('done', endings.choices) !== null;
-              closeIt();
-            }
+            } else if (pick === 'done') closeIt();
             else if (item.completedAt !== null) reopenAs(pick, name);
             else if (pick === 'to_do') setStarted(false);
             else setStarted(true, pick === 'in_progress' ? null : pick);
@@ -1268,6 +1277,33 @@ export function ItemRow({
                   Stop waiting
                 </M.Item>
               )}
+            </M.SubContent>
+          </M.Portal>
+        </M.Sub>,
+        // Colour ▸, after Status: the eight swatches, then None ("Item colour", issue 2152).
+        <M.Sub key="colour">
+          <M.SubTrigger className={subTriggerClass}>
+            <span>Colour</span>{' '}
+            <span className="flex items-center gap-1 text-xs text-ink-faint">
+              {item.colour ? (
+                <>
+                  <ColourDot colour={item.colour} />
+                  {/* The dot is a picture: its name is said to a screen reader, as None is. */}
+                  <span className="sr-only">{swatchLabel(item.colour)}</span>
+                </>
+              ) : (
+                'None'
+              )}
+              <span aria-hidden="true"> ▸</span>
+            </span>
+          </M.SubTrigger>
+          <M.Portal>
+            <M.SubContent
+              sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX}
+              style={{ width: SUBMENU_WIDTH_PX }}
+              className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+            >
+              <ColourSwatches M={M} current={item.colour} onPick={setColour} />
             </M.SubContent>
           </M.Portal>
         </M.Sub>,
@@ -1594,6 +1630,10 @@ export function ItemRow({
         <span className="pointer-events-none absolute right-2 top-0.5 z-10 rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-white shadow">
           Child or merge
         </span>
+      )}
+      {/* The Item's colour, a stripe down the row's left edge and nothing else: the row is never tinted ("Item colour", issue 2152). */}
+      {item.colour && (
+        <span aria-hidden="true" data-item-colour={item.colour} className="pointer-events-none absolute inset-y-1 left-0.5 w-[3px] rounded-full" style={{ background: swatchInk(item.colour) }} />
       )}
       <WhatLettingGoWouldDo across={gone} fileWord={asksToFile} />
       {/* The row itself, which is what moves: the band above has to stay where
@@ -2020,13 +2060,8 @@ export function ItemRow({
           </MenuContent>
         </DropdownMenu.Root>
         {endingAsked && (
-          // A chunk that never arrives marks it plainly done rather than leaving the ✓ doing nothing.
-          <WhateverTheQuestionDoes
-            onFailure={() => {
-              setEndingAsked(false);
-              markDone();
-            }}
-          >
+          // A chunk that never arrives closes the question and leaves it open, as Escape does.
+          <WhateverTheQuestionDoes onFailure={() => setEndingAsked(false)}>
             <Suspense fallback={null}>
               <EndingQuestion
                 anchor={rowElement}
@@ -2035,7 +2070,7 @@ export function ItemRow({
                 onCancel={() => setEndingAsked(false)}
                 onChoose={(endingId) => {
                   setEndingAsked(false);
-                  markDone(endingId ?? undefined);
+                  markDone(endingId);
                 }}
               />
             </Suspense>

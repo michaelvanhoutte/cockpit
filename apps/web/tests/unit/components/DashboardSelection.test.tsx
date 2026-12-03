@@ -82,6 +82,7 @@ function anItem(id: string, title: string): Item {
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,

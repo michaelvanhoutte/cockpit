@@ -987,6 +987,47 @@ describe('Capture', () => {
 
 
   /**
+   * "Merge into an Item: the merged words show only on the Details tab…" (issue 2159): a merge writes the merged
+   * words at the end of the description, and its Undo finds them by building them again from the merged note. A
+   * reading delivered again after the merge would otherwise write over the one, or change the other so Undo misses it.
+   */
+  describe('a note read again after a merge leaves the merged words where the merge wrote them', () => {
+    const readAgain = (itemId: string) =>
+      handleQueue(batchOf({ kind: 'clean-up-a-note', accountName: ACCOUNT_NAME, itemId, attemptId: nextId() }), env);
+
+    async function merged(): Promise<{ into: string; note: string; described: string | null | undefined }> {
+      const into = await captureANote();
+      const note = await captureANote({ message: 'fix gutr b4 winter' });
+      await untilTheNoteHasBeenRead(into);
+      await untilTheNoteHasBeenRead(note);
+      const merge = { commandId: nextId(), issuedAt: '2026-09-09T10:00:02.000Z', workspaceId: WORKSPACE_ID, itemId: into, into, originalIds: [into, note] };
+      expect((await postChange('merge_items', merge)).status).toBe(200);
+      theModelIs({ says: SOMETHING_ELSE });
+      return { into, note, described: (await textsOf(into))?.description };
+    }
+
+    it('keeps the words at the end of the description of the Item merged into', async () => {
+      const { into, described } = await merged();
+
+      await readAgain(into);
+
+      expect(described).toContain(`${A_READING.message}\n\n`);
+      expect((await textsOf(into))?.description).toBe(described);
+    });
+
+    it('leaves the merged note as it was merged, so Undo still takes its words out', async () => {
+      const { into, note } = await merged();
+
+      await readAgain(note);
+      const undo = { commandId: nextId(), issuedAt: '2026-09-09T10:00:03.000Z', workspaceId: WORKSPACE_ID, itemId: into, originalIds: [note] };
+      expect((await postChange('unmerge_items', undo)).status).toBe(200);
+
+      expect((await textsOf(note))?.title).toBe(A_READING.title);
+      expect((await textsOf(into))?.description).toBe(A_READING.message);
+    });
+  });
+
+  /**
    * The reading is Cockpit's own, so there is no way to ask for it from
    * outside. Held here rather than left to the comment on the command that says
    * so: the registry's own note says adding a command means adding it there and

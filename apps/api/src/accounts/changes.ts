@@ -246,6 +246,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     BOARD_LINK_ENDS,
     ITEM_CHILDREN_MERGED_FROM,
     FILING_DECISIONS_HOW,
+    ITEM_COLOUR,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3319,6 +3320,28 @@ const FILING_DECISIONS_HOW: Change = {
       sql: `ALTER TABLE \`filing_decisions\` ADD COLUMN \`how\` text CONSTRAINT "filing_decisions_how_is_known" CHECK (how IS NULL OR how IN ('suggestion', 'chosen', 'named'))`,
     },
   ],
+};
+
+/**
+ * An Item's colour ("Item colour: an Item can't carry a mark of your own",
+ * issue 2152): `items.colour`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as having no colour, which is what each had. Nothing is
+ *   backfilled.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again; a failed
+ *   attempt leaves no column and runs again on the next open.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a colour set is not drawn there, and is kept for when the release
+ *   comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_COLOUR: Change = {
+  name: '0139-item-colour',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `colour` text' }],
 };
 
 /** What Combine put before the first Item's title until "Faithful text" (issue 2042) stopped writing it. */

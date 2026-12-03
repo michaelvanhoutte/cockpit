@@ -940,6 +940,18 @@ export const setItemCategorySchema = commandEnvelopeSchema.extend({
 });
 export type SetItemCategoryCommand = z.infer<typeof setItemCategorySchema>;
 
+/**
+ * set_item_colour ("Item colour: an Item can't carry a mark of your own",
+ * issue 2152) - one of the eight swatch names an Item is marked with, or `null`
+ * for *None*. The later of two writes wins, as for a priority; refused for an
+ * Item of another Workspace.
+ */
+export const setItemColourSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  colour: swatchSchema.nullable(),
+});
+export type SetItemColourCommand = z.infer<typeof setItemColourSchema>;
+
 export const setDueDateSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   dueDate: z.iso.date().nullable(),
@@ -1637,6 +1649,7 @@ export const commandSchemas = {
   set_next_action: setNextActionSchema,
   set_priority: setPrioritySchema,
   set_item_category: setItemCategorySchema,
+  set_item_colour: setItemColourSchema,
   set_due_date: setDueDateSchema,
   set_repeat: setRepeatSchema,
   create_recurring_item: createRecurringItemSchema,
@@ -1749,7 +1762,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * the Worker and never sent to the browser. `unmergedFrom` is the Item an
  * applied Undo of such a Merge took its words back from, which stays and is
  * read again; absent where the Undo dismissed the Item a Combine made. Read by
- * the Worker and never sent to the browser either. `splitTexts` is what an applied Split left each of its Items holding (the
+ * the Worker and never sent to the browser either. `descriptionFull` is `true` where a Merge into an Item left a
+ * merged Item's words off the end of its description, since they would take it past what a description holds: they
+ * reach the Details tab only ("Merge into an Item: the merged words show only on the Details tab…", issue 2159).
+ * `splitTexts` is what an applied Split left each of its Items holding (the
  * original first), the words a tidy queued from it is asked about; the same, read by the Worker alone.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
@@ -1799,6 +1815,7 @@ export const commandResultSchema = z.object({
   mergeRewriteOf: z.array(z.string()).optional(),
   mergeRewriteInto: z.array(z.object({ itemId: z.string(), replacing: z.string().nullable(), mergedIds: z.array(z.string()) })).optional(),
   unmergedFrom: z.string().optional(),
+  descriptionFull: z.literal(true).optional(),
   splitTexts: z.array(z.object({ itemId: z.string(), description: z.string().nullable() })).optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),

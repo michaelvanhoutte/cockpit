@@ -29,6 +29,7 @@ import {
   type StatusState,
   type StatusStep,
 } from '@cockpit/shared';
+import { SWATCHES, swatchSchema, type Swatch } from '@cockpit/shared/board';
 import type { ChangeToRun, ChangesApplied, CommandToRun } from '../accounts/answer.js';
 import { captureDay } from '../domain/capture-day.js';
 import { foldName } from '../domain/names.js';
@@ -58,7 +59,7 @@ import { describePanels, findPanel, namesLeftOut, PANEL_GIVEN_MAX_LENGTH, panelN
 export const UPDATE_ITEM = 'update_item';
 
 /** The fields a call may change, in the order they are written. */
-export const UPDATE_FIELDS = ['title', 'nextAction', 'description', 'priority', 'category', 'status', 'stage', 'wait', 'dueDate', 'panels', 'files'] as const;
+export const UPDATE_FIELDS = ['title', 'nextAction', 'description', 'priority', 'category', 'colour', 'status', 'stage', 'wait', 'dueDate', 'panels', 'files'] as const;
 export type UpdateField = (typeof UPDATE_FIELDS)[number];
 
 /** What each field is called to the model: its argument's name, in words. */
@@ -68,6 +69,7 @@ const FIELD_NAMES: Record<UpdateField, string> = {
   description: 'description',
   priority: 'priority',
   category: 'category',
+  colour: 'colour',
   status: 'status',
   stage: 'stage',
   wait: 'wait for a reply',
@@ -84,6 +86,7 @@ const ARGUMENTS = [
   'description',
   'priority',
   'category',
+  'colour',
   'due_date',
   'status',
   'stage',
@@ -132,7 +135,7 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
     description: [
       "Change an item in the user's Cockpit, as they would on its form: only the fields you give change.",
       'Name the item by the id or the link find_items gives.',
-      `Fields: title, next_action, description, priority (low, normal or high), category (a word or short phrase a Panel can sort and group by, one line of at most ${CATEGORY_LENGTH} characters, find_items shows it), due_date (YYYY-MM-DD) and, apart from each other, status (to_do, in_progress or done), stage, and the wait for a reply (wait, stop_waiting).`,
+      `Fields: title, next_action, description, priority (low, normal or high), category (a word or short phrase a Panel can sort and group by, one line of at most ${CATEGORY_LENGTH} characters, find_items shows it), colour (one of ${SWATCHES.join(', ')}, a mark of the user's own that shows as a stripe down the item's left edge and means whatever they decide; find_items shows it), due_date (YYYY-MM-DD) and, apart from each other, status (to_do, in_progress or done), stage, and the wait for a reply (wait, stop_waiting).`,
       'Waiting for a reply is not a status but a flag beside it: an item can be To do, In progress or Done and waiting too, and changing its status or stage keeps the wait. find_items says each item\'s status, its stage and whether it is waiting.',
       'stage is the name of a step inside In progress, one of the stages the item\'s own Panels offer, which find_items shows on the items that have one: it makes the item In progress at that stage, keeping when it first started. A name that is not one of its stages is refused with the ones it has, and a name that two of its Panels\' different stage lists both use is refused naming those Panels. status in_progress alone keeps the stage the item has, to_do takes it out of every stage, and stage cannot go with to_do or done.',
       'wait is how many days to wait for a reply (Wait for reply…, or Wait again… on one already waiting): the item is due that many days from today and its status is left as it is, except that a finished item is reopened first. stop_waiting ends the wait and makes the item due the number of days from today the user chose in Settings › Follow-ups (1 unless changed), keeping its status and stage.',
@@ -176,6 +179,11 @@ export function updateItemTool(catalogue: readonly ReadableWorkspace[] = []): To
           type: ['string', 'null'],
           maxLength: CATEGORY_LENGTH,
           description: `The category, one line of at most ${CATEGORY_LENGTH} characters. Empty or null clears it.`,
+        },
+        colour: {
+          type: ['string', 'null'],
+          enum: [...SWATCHES, null],
+          description: `One of ${SWATCHES.join(', ')}, drawn as a stripe down the item's left edge. Empty or null clears it.`,
         },
         due_date: {
           type: ['string', 'null'],
@@ -240,6 +248,8 @@ export interface UpdateFields {
   priority?: Priority | null;
   /** The category, trimmed, or `null` to clear it. */
   category?: string | null;
+  /** The colour, one of the eight swatch names, or `null` to clear it. */
+  colour?: Swatch | null;
   dueDate?: string | null;
   status?: { to: 'to_do' | 'in_progress' | 'done' };
   /** The name of a stage of the Item's own Panels, not yet found among them: which needs the Panels, and the Worker reads them. */
@@ -262,7 +272,7 @@ export interface FilesAsked {
 export type ReadUpdate = { ok: true; itemId: string; fields: UpdateFields } | { ok: false; refusal: string };
 
 const CAN_CHANGE =
-  'Give at least one field to change: title, next_action, description, priority, category, due_date, status, stage, wait, stop_waiting, add_panels, remove_panels, move_to_panel, add_files or remove_files.';
+  'Give at least one field to change: title, next_action, description, priority, category, colour, due_date, status, stage, wait, stop_waiting, add_panels, remove_panels, move_to_panel, add_files or remove_files.';
 
 /** What an app that still sends the argument `days`, or status waiting, is told: waiting is not a status any more ("Dashboards: a Panel can't show which step each Item is at", issue 1891). */
 export const WAIT_INSTEAD = 'wait, the number of days to wait for a reply';
@@ -404,6 +414,18 @@ export function readFieldArgs(
         };
       }
       fields.category = category.data;
+    }
+  }
+
+  if (given(arg.colour)) {
+    if (arg.colour === null || (typeof arg.colour === 'string' && arg.colour.trim() === '')) {
+      fields.colour = null;
+    } else {
+      const colour = swatchSchema.safeParse(typeof arg.colour === 'string' ? arg.colour.trim().toLowerCase() : arg.colour);
+      if (!colour.success) {
+        return { ok: false, refusal: `colour must be one of ${SWATCHES.join(', ')}, or null to clear it.` };
+      }
+      fields.colour = colour.data;
     }
   }
 
@@ -725,6 +747,11 @@ export function planUpdate(
     else write('category', { name: 'set_item_category', payload: { ...envelope(), itemId: item.id, category: fields.category } });
   }
 
+  if (fields.colour !== undefined) {
+    if (item.colour === fields.colour) same('colour');
+    else write('colour', { name: 'set_item_colour', payload: { ...envelope(), itemId: item.id, colour: fields.colour } });
+  }
+
   // The row's own steps, one after the other, each from where the one before left the Item: a wait ended, the status or
   // stage, then a wait begun - so a wait never lands on a status it did not mean.
   let waitDue: string | null = null;
@@ -824,6 +851,8 @@ function said(field: UpdateField, fields: UpdateFields, plan: UpdatePlan): strin
       return `priority ${fields.priority ?? 'none'}`;
     case 'category':
       return `category ${fields.category ?? 'none'}`;
+    case 'colour':
+      return `colour ${fields.colour ?? 'none'}`;
     case 'dueDate':
       return `due date ${fields.dueDate ?? 'none'}`;
     case 'status':

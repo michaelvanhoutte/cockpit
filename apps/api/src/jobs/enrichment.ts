@@ -1715,9 +1715,11 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
     sources.leftInAll > sources.left.length ||
     sources.left.some((word) => word.trim().length > STORY_CHILD_TEXT_READ) ||
     // What it says now ends with what the person added while merging, which no original holds: a cut would lose it.
-    // Where it ends with an original's own words there is no note, so a long Merge of long notes still reads.
+    // Where it ends with an original's own words there is no note, so a long Merge of long notes still reads. Not for a
+    // Merge into an Item: its description now always ends with the merged words ("Merge into an Item: the merged words
+    // show only on the Details tab…", issue 2159), and what comes before them is the person's own, which a cut would lose.
     ((sources.description?.trim().length ?? 0) > STORY_PARENT_TEXT_READ &&
-      !sources.left.some((word) => asRead(sources.description ?? '').endsWith(asRead(word))))
+      (job.asked !== undefined || !sources.left.some((word) => asRead(sources.description ?? '').endsWith(asRead(word)))))
   ) {
     return say(job.itemId, 'no merged text was written: there is more than one call can read, so the stitched text stays');
   }

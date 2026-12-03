@@ -236,6 +236,8 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return withItem(snapshot, change.payload.itemId, { dueDate: change.payload.dueDate });
     case 'set_item_category':
       return withItem(snapshot, change.payload.itemId, { category: change.payload.category });
+    case 'set_item_colour':
+      return withItem(snapshot, change.payload.itemId, { colour: change.payload.colour });
     case 'write_recurring_item':
     case 'delete_recurring_item':
       return recurringItemDrawn(snapshot, change);
@@ -857,6 +859,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_priority',
   'set_due_date',
   'set_item_category',
+  'set_item_colour',
   'write_recurring_item',
   'delete_recurring_item',
   'set_title',

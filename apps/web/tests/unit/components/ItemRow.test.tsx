@@ -79,6 +79,7 @@ function anItem(overrides: Partial<Item> = {}): Item {
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -1201,6 +1202,7 @@ describe('Item editing', () => {
         'Send to Claude…',
         '---',
         expect.stringMatching(/^Status/),
+        expect.stringMatching(/^Colour/),
         '---',
         'Dismiss',
       ]);
@@ -1260,7 +1262,7 @@ describe('Item editing', () => {
 
       const menu = await menuTopToBottom();
 
-      expect(menu).toEqual(['Open', '---', expect.stringMatching(/^Place/), '---', expect.stringMatching(/^Status/), '---', 'Dismiss']);
+      expect(menu).toEqual(['Open', '---', expect.stringMatching(/^Place/), '---', expect.stringMatching(/^Status/), expect.stringMatching(/^Colour/), '---', 'Dismiss']);
     });
     it('starts no menu and doubles no divider on a row with nothing to open or file', async () => {
       const user = userEvent.setup();
@@ -1308,7 +1310,7 @@ describe('Item editing', () => {
       const menu = await menuTopToBottom();
       const at = menu.indexOf('Not a duplicate');
 
-      expect(menu.slice(at - 2, at + 5)).toEqual([expect.stringMatching(/^Status/), '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
+      expect(menu.slice(at - 3, at + 5)).toEqual([expect.stringMatching(/^Status/), expect.stringMatching(/^Colour/), '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
     });
 
     it('calls Add to… “Also show on…”, and opens the same picker', async () => {
@@ -1868,7 +1870,7 @@ describe('Triage', () => {
   });
 
   /** "Endings: closing an Item records nothing about how it ended" (issue 1956). */
-  describe('marking an Item done asks how it ended where its Panels offer endings', () => {
+  describe('marking an Item done asks how it ended only where its Panels offer a choice of endings', () => {
     const REJECTED = '018f0000-0000-7000-8000-0000000000e1';
     const WITHDREW = '018f0000-0000-7000-8000-0000000000e2';
     const OFFERED = {
@@ -1878,16 +1880,30 @@ describe('Triage', () => {
     const INTERVIEW_STAGE = { choices: [], named: 'Interviewing' };
     const interviewing = anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: '018f0000-0000-7000-8000-0000000000a2' });
 
-    it('the ✓ asks, listing the endings and Just done, and sends nothing until one is chosen', async () => {
+    const ONE_ENDING = { choices: [{ panel: null, stages: [{ id: REJECTED, name: 'Rejected' }] }], named: null };
+
+    // "Item status: let endings replace Done in Status and the close question" (issue 2138).
+    it('the ✓ asks only where there are several endings, listing them and no Just done, and sends nothing until one is chosen', async () => {
       const user = userEvent.setup();
       const { mutate } = aRow({ item: interviewing, extra: { endings: OFFERED, stages: INTERVIEW_STAGE } });
 
       await user.click(screen.getByRole('button', { name: 'Mark done' }));
 
       const question = await screen.findByRole('dialog', { name: 'How did it end?' });
-      expect(within(question).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rejected', 'Withdrew', 'Just done']);
+      expect(within(question).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rejected', 'Withdrew']);
       expect(question).toHaveTextContent('Make appointment with Novy · from Interviewing');
       expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('the ✓ closes with the one ending there is, asking nothing', async () => {
+      const user = userEvent.setup();
+      const { mutate } = aRow({ extra: { endings: ONE_ENDING } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+
+      expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { itemId: 'item-1', done: true, endingId: REJECTED } });
     });
 
     it('choosing an ending closes it with that ending', async () => {
@@ -1902,33 +1918,21 @@ describe('Triage', () => {
       expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
     });
 
-    it('Just done, and Escape, close it with no ending', async () => {
+    it.each([
+      { situation: 'Escape', leave: async (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}') },
+      { situation: 'a press outside it', leave: async (user: ReturnType<typeof userEvent.setup>) => user.click(document.body) },
+    ])('$situation closes the question, sends nothing and leaves the Item open', async ({ leave }) => {
       const user = userEvent.setup();
-      const { mutate } = aRow({ extra: { endings: OFFERED } });
-
-      await user.click(screen.getByRole('button', { name: 'Mark done' }));
-      await user.click(await screen.findByRole('button', { name: 'Just done' }));
-      expect(mutate.mock.calls[0]![0].payload).not.toHaveProperty('endingId');
-
-      mutate.mockClear();
-      await user.click(screen.getByRole('button', { name: 'Mark done' }));
-      await screen.findByRole('dialog', { name: 'How did it end?' });
-      await user.keyboard('{Escape}');
-      expect(mutate).toHaveBeenCalledTimes(1);
-      expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { done: true } });
-      expect(mutate.mock.calls[0]![0].payload).not.toHaveProperty('endingId');
-    });
-
-    it('pressing outside leaves the Item as it was', async () => {
-      const user = userEvent.setup();
-      const { mutate } = aRow({ extra: { endings: OFFERED } });
+      const { mutate, send } = aRow({ extra: { endings: OFFERED } });
 
       await user.click(screen.getByRole('button', { name: 'Mark done' }));
       await screen.findByRole('dialog', { name: 'How did it end?' });
-      await user.click(document.body);
+      await leave(user);
 
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull());
       expect(mutate).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Mark done' })).toBeInTheDocument();
     });
 
     it('a row on Panels without endings is Done at once, as before', async () => {
@@ -1941,7 +1945,7 @@ describe('Triage', () => {
       expect(mutate).toHaveBeenCalledTimes(1);
     });
 
-    it('Status › Done asks, and Status lists the endings under Done so that choosing one asks nothing', async () => {
+    it('Status lists the endings in place of Done, and choosing one asks nothing', async () => {
       const user = userEvent.setup();
       const { mutate } = aRow({ extra: { endings: OFFERED } });
 
@@ -1951,7 +1955,6 @@ describe('Triage', () => {
       expect((await screen.findAllByRole('menuitemradio')).map((entry) => entry.textContent?.replace('✓', ''))).toEqual([
         'To do',
         'In progress',
-        'Done',
         'Rejected',
         'Withdrew',
       ]);
@@ -1959,19 +1962,6 @@ describe('Triage', () => {
 
       expect(screen.queryByRole('dialog', { name: 'How did it end?' })).toBeNull();
       expect(mutate.mock.calls[0]![0]).toMatchObject({ name: 'set_done', payload: { done: true, endingId: WITHDREW } });
-    });
-
-    it('Status › Done asks the same question', async () => {
-      const user = userEvent.setup();
-      const { mutate } = aRow({ extra: { endings: OFFERED } });
-
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
-      await user.keyboard('{ArrowRight}');
-      await user.click(await screen.findByRole('menuitemradio', { name: 'Done' }));
-
-      expect(await screen.findByRole('dialog', { name: 'How did it end?' })).toBeInTheDocument();
-      expect(mutate).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -2027,7 +2017,7 @@ describe('Triage', () => {
       (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
       await user.keyboard('{ArrowRight}');
       expect(await screen.findByRole('menuitemradio', { name: 'Rejected' })).toBeChecked();
-      expect(screen.getByRole('menuitemradio', { name: 'Done' })).not.toBeChecked();
+      expect(screen.queryByRole('menuitemradio', { name: 'Done' })).toBeNull();
       await user.click(screen.getByRole('menuitemradio', { name: 'Withdrew' }));
 
       // Sent, not reopened first: the server changes only the ending of a finished Item.
@@ -2036,22 +2026,25 @@ describe('Triage', () => {
       expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: WITHDREW }) }));
     });
 
-    it('plain Done on a closed Item that holds an ending takes the ending off, sending it alone and not asking again', async () => {
+    it('an Item closed plain on a list with endings reads Done, ticks none of them, and choosing one gives it that ending with the finish kept', async () => {
       const user = userEvent.setup();
       const { mutate, send } = aRow({
-        item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
-        extra: { endings: { ...OFFERED, named: 'Rejected' } },
+        item: anItem({ completedAt: '2026-11-21T10:00:00.000Z', endingId: null }),
+        extra: { endings: OFFERED, statusName: 'Done' },
       });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent('Done');
       (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
       await user.keyboard('{ArrowRight}');
-      await user.click(await screen.findByRole('menuitemradio', { name: 'Done' }));
+      const ticked = (await screen.findAllByRole('menuitemradio')).filter((entry) => entry.getAttribute('aria-checked') === 'true');
+      expect(ticked).toEqual([]);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Rejected' }));
 
-      expect(screen.queryByText('How did it end?')).toBeNull();
+      // Sent, not reopened first: the server changes only the ending of a finished Item, so its finish time stays.
       expect(mutate).not.toHaveBeenCalled();
       expect(send).toHaveBeenCalledTimes(1);
-      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: null }) }));
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: true, endingId: REJECTED }) }));
     });
   });
 
@@ -4334,6 +4327,127 @@ describe('Item editing', () => {
 
       if (label) expect(screen.getByTitle('Category: Natuur')).toHaveTextContent('Natuur');
       else expect(screen.queryByTitle(/^Category:/)).toBeNull();
+    });
+  });
+});
+
+/**
+ * F1: "Item colour: an Item can't carry a mark of your own" (issue 2152). What a row draws from the Item it is given, and
+ * what its menu sends; that it is drawn before the server answers is tests/unit/drawnAhead.test.ts.
+ */
+describe('Item editing', () => {
+  describe('a colour is drawn as a stripe down the row’s left edge, and nothing else about the row changes', () => {
+    const stripe = () => screen.getByRole('listitem').querySelector('[data-item-colour]');
+
+    it.each([
+      { situation: 'a green row at a desk', width: A_DESK, extra: {} },
+      { situation: 'a green row on a phone', width: A_PHONE, extra: {} },
+      { situation: 'a green board card', width: A_DESK, extra: { card: true } },
+    ])('$situation: a green stripe, no tint and no dot', ({ width, extra }) => {
+      onAScreen(width);
+      aRow({ item: anItem({ colour: 'green' }), extra });
+
+      expect(stripe()).toHaveStyle({ background: 'var(--color-cat-green)' });
+      expect(stripe()).toHaveClass('w-[3px]', 'left-0.5');
+      // Not tinted, and no dot: the only coloured thing is the stripe.
+      expect(screen.getByRole('listitem').outerHTML.match(/--color-cat-green/g)).toHaveLength(1);
+      expect(screen.getByRole('listitem').className).not.toMatch(/tint|cat-green/);
+    });
+
+    it('draws no stripe for a row with none, and keeps the title where it was', () => {
+      aRow({ item: anItem({ colour: null }) });
+
+      expect(stripe()).toBeNull();
+      expect(screen.getByText('Make appointment with Novy')).toBeVisible();
+    });
+
+    it('draws the stripe over a picked row’s fill', () => {
+      aRow({
+        item: anItem({ colour: 'green' }),
+        selecting: { picked: true, revealed: true, held: true, onPickAlone: () => {}, onPick: () => {}, onEndSelection: () => {} },
+      });
+
+      expect(screen.getByRole('listitem')).toHaveClass('row-picked');
+      expect(stripe()).not.toBeNull();
+    });
+  });
+
+  describe('Colour ▸ in the row’s menu sets it, after Status', () => {
+    const openColour = async (user: ReturnType<typeof userEvent.setup>, menuIsOpen = false) => {
+      if (!menuIsOpen) await user.click(screen.getByLabelText('Item actions'));
+      (await screen.findByRole('menuitem', { name: /^Colour/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await screen.findByRole('menuitemradio', { name: 'Green' });
+    };
+
+    it('reads None on an uncoloured row, and offers the eight swatches and None, with None ticked', async () => {
+      const user = userEvent.setup();
+      aRow();
+
+      await user.click(screen.getByLabelText('Item actions'));
+      expect(await screen.findByRole('menuitem', { name: /^Colour/ })).toHaveTextContent('None');
+      await openColour(user, true);
+
+      const swatches = ['Slate', 'Teal', 'Green', 'Amber', 'Rose', 'Violet', 'Sky', 'Grey'];
+      expect(screen.getAllByRole('menuitemradio').map((one) => one.getAttribute('aria-label') ?? one.textContent)).toEqual([...swatches, 'None✓']);
+      expect(screen.getByRole('menuitemradio', { name: /^None/ })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('shows a dot of the colour on the line of a coloured row, and marks that colour', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ colour: 'green' }) });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      const line = await screen.findByRole('menuitem', { name: /^Colour/ });
+      expect(line).not.toHaveTextContent('None');
+      expect(line.querySelector('span[style*="--color-cat-green"]')).not.toBeNull();
+      await openColour(user, true);
+      expect(screen.getByRole('menuitemradio', { name: 'Green' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('menuitemradio', { name: 'Rose' })).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('is the line right after Status', async () => {
+      const user = userEvent.setup();
+      aRow();
+
+      await user.click(screen.getByLabelText('Item actions'));
+      const lines = (await screen.findAllByRole('menuitem')).map((one) => /^(Status|Colour)/.exec(one.textContent ?? '')?.[1]).filter(Boolean);
+
+      expect(lines).toEqual(['Status', 'Colour']);
+    });
+
+    it('sends one change when a swatch is chosen, and none on the undo bar', async () => {
+      const user = userEvent.setup();
+      const { send, mutate } = aRow();
+
+      await openColour(user);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Green' }));
+
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ name: 'set_item_colour', payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', colour: 'green' }) });
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
+    it('sends null for None', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ item: anItem({ colour: 'rose' }) });
+
+      await openColour(user);
+      await user.click(screen.getByRole('menuitemradio', { name: /^None/ }));
+
+      expect(send).toHaveBeenCalledWith({ name: 'set_item_colour', payload: expect.objectContaining({ colour: null }) });
+    });
+
+    it('says why in the undo bar where the server refuses it', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow();
+      send.mockRejectedValueOnce(new Error('That item is locked.'));
+
+      await openColour(user);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Green' }));
+
+      expect(await screen.findByText(/kept its colour/)).toBeVisible();
     });
   });
 });

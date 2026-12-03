@@ -38,6 +38,7 @@ import type {
   Source,
   StoredPanelKind,
 } from '@cockpit/shared';
+import type { Swatch } from '@cockpit/shared/board';
 import type { CheckReason } from '../domain/connection-history.js';
 
 /**
@@ -1126,6 +1127,15 @@ export const items = sqliteTable(
      * so the command's contract (`itemCategorySchema`) is the lock.
      */
     category: text('category'),
+    /**
+     * One of the eight swatch names the Item is marked with, and NULL for none
+     * ("Item colour: an Item can't carry a mark of your own", issue 2152).
+     * Written by `set_item_colour` alone. **No index**, since no store query
+     * filters or sorts by it. **No CHECK**, since the swatch list is the
+     * product's to tune: the command's contract (`swatchSchema`) is the lock,
+     * and a read treats a name it does not know as none.
+     */
+    colour: text('colour').$type<Swatch>(),
     /**
      * The one image attachment of this Item that stands for it ("Item form:
      * there is no way to mark which image stands for an Item", issue 1863),

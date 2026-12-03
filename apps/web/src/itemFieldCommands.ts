@@ -11,6 +11,7 @@ import {
   type StatusState,
   type StatusStep,
 } from '@cockpit/shared';
+import type { Swatch } from '@cockpit/shared/board';
 import type { CommandArgs } from './api/queries';
 
 /** A wait for a reply asked for in the form and not yet written: how many days, and the due date that gives. */
@@ -37,10 +38,12 @@ export interface Draft extends StatusState {
   wait: Wait | null;
   /** The category chosen in its picker, already trimmed and within the limit, or `null` for none ("Item categories", issue 1997). */
   category: string | null;
+  /** The colour chosen in its chip, or `null` for none ("Item colour", issue 2152). */
+  colour: Swatch | null;
 }
 
 /** The fields the item's form edits, in the order they are sent: a wait before the due date, so a date typed after choosing one lands over it. */
-export const FIELDS = ['title', 'nextAction', 'description', 'priority', 'wait', 'dueDate', 'status', 'category'] as const;
+export const FIELDS = ['title', 'nextAction', 'description', 'priority', 'wait', 'dueDate', 'status', 'category', 'colour'] as const;
 export type Field = (typeof FIELDS)[number];
 
 /** What each field is called where a person is told it changed. */
@@ -53,6 +56,7 @@ export const FIELD_NAMES: Record<Field, string> = {
   dueDate: 'due date',
   status: 'status',
   category: 'category',
+  colour: 'colour',
 };
 
 /** Where a wait goes back to when it is undone: the status and due date it replaced. */
@@ -169,6 +173,8 @@ export function fieldWrites(
       return one((e) => ({ name: 'set_due_date', payload: { ...e, dueDate: value as string | null } }));
     case 'category':
       return one((e) => ({ name: 'set_item_category', payload: { ...e, category: value as string | null } }));
+    case 'colour':
+      return one((e) => ({ name: 'set_item_colour', payload: { ...e, colour: value as Swatch | null } }));
     case 'status':
       return stepped(pickSteps(from, value as StatusPick));
     case 'wait': {

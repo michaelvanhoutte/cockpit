@@ -253,24 +253,38 @@ describe('Triage', () => {
 
     const undo = (hedge: string, gutter: string) => postChange('unmerge_items', { ...envelope(), itemId: hedge, originalIds: [gutter] });
 
-    it('queues no rewrite with the tickbox off, and leaves the description as it was', async () => {
+    it('queues no rewrite with the tickbox off, and leaves the merged words at the end of the description', async () => {
       const { hedge } = await merged(false);
       await settled();
 
       expect(rewrites()).toEqual([]);
-      expect(await descriptionOf(hedge)).toBe('Beech, along the back fence');
+      expect(await descriptionOf(hedge)).toBe('Beech, along the back fence\n\nFix gutter before winter');
     });
 
     it('queues one rewrite for the Item merged into with the tickbox on, which replaces even a description you wrote', async () => {
       const { hedge, gutter } = await merged(true);
       await vi.waitFor(() => expect(rewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
-      expect(rewrites()[0]).toMatchObject({ itemId: hedge, asked: { replacing: 'Beech, along the back fence', mergedIds: [gutter] } });
+      // Asked about the description as the merge left it, the merged words at its end.
+      expect(rewrites()[0]).toMatchObject({ itemId: hedge, asked: { replacing: 'Beech, along the back fence\n\nFix gutter before winter', mergedIds: [gutter] } });
 
       await delivered();
 
       expect(merging.asked).toHaveLength(1);
       expect(merging.asked[0]!.item).toContain('Fix gutter before winter');
       expect(await descriptionOf(hedge)).toBe('A joined description.');
+    });
+
+    it('spends no call and keeps the whole description, its words at the end, where your own part is more than one call reads', async () => {
+      const [hedge, gutter] = [await aNote('Plant hedge'), await aNote('Fix gutter before winter')];
+      const long = 'Beech along the back fence, planted forty to the metre. '.repeat(45).trim();
+      expect((await postChange('set_description', { ...envelope(), itemId: hedge, description: long })).status).toBe(200);
+      expect((await postChange('merge_items', { ...envelope(), itemId: hedge, into: hedge, originalIds: [hedge, gutter], rewrite: true })).status).toBe(200);
+      await vi.waitFor(() => expect(rewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+
+      await delivered();
+
+      expect(merging.asked).toHaveLength(0);
+      expect(await descriptionOf(hedge)).toBe(`${long}\n\nFix gutter before winter`);
     });
 
     it('puts the description from before the merge back when the merge is undone after the rewrite landed', async () => {
