@@ -21,7 +21,7 @@
       "hosts": [],
       "suite": [
         "apps/api/tests/contract/one-call.test.ts",
-        "apps/api/tests/contract/suggest-a-filing.v1.test.ts",
+        "apps/api/tests/contract/suggest-a-filing.v2.test.ts",
         "apps/api/tests/contract/clean-up-a-note.v23.test.ts",
         "apps/api/tests/contract/merge-items.v1.test.ts",
         "apps/api/tests/contract/tidy-a-description.v1.test.ts",

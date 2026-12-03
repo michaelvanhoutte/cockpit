@@ -1,19 +1,21 @@
-import { FILING_SUGGESTIONS_MOST, FILING_SUGGESTIONS_MOST_OF_A_KIND, filingSuggestionSchema, filingSurenessSchema, itemCategorySchema, type FilingSuggestion } from '@cockpit/shared';
+import { filingSuggestionSchema, filingSurenessSchema, itemCategorySchema, type FilingSuggestion } from '@cockpit/shared';
 import { z } from 'zod';
+import { WAYS_KEPT } from '../domain/filing-suggestions.js';
 
 /**
- * Either the ranked list a waiting note carries - empty where Claude found
- * nowhere to file it, which replaces whatever list it had - or why nothing
- * usable came back, which leaves the previous list standing ("Inbox filing
- * suggestions: a waiting note only ever gets one Panel proposed", issue 2037).
+ * Either Claude's answer as suggestions - its Panels first, best first, then
+ * the open Items it named, before the job applies its rules
+ * (`settleFilings`) - or why nothing usable came back, which the job treats as
+ * a failed call ("Inbox filing suggestions: the suggestion ignores where
+ * similar notes sit…", issue 2128).
  */
 export type FilingsRead = { suggestions: FilingSuggestion[] } | { discarded: string };
 
-/** What `suggest-a-filing` was offered: the ids an answer may name, by what they are. */
+/** What `suggest-a-filing` was offered: each key the answer may name, to the id it stands for, and each Panel's headings. */
 export interface FilingsOffered {
-  panelIds: ReadonlySet<string>;
-  itemIds: ReadonlySet<string>;
-  /** The headings each Panel was listed with; where given, a category not among them is read as none. */
+  panels: ReadonlyMap<string, string>;
+  items: ReadonlyMap<string, string>;
+  /** The headings each Panel was listed with, by id; where given, a category not among them is read as none. */
   headings?: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -24,28 +26,18 @@ function offeredHeading(offered: FilingsOffered, panelId: string, named: string)
   return offered.headings.get(panelId)?.find((heading) => heading.trim().toLowerCase() === wanted) ?? null;
 }
 
-const answerSchema = z.object({ suggestions: z.array(z.unknown()) });
+const answerSchema = z.object({ panels: z.array(z.unknown()), items: z.array(z.unknown()) });
 
-/** One entry as the model words it, before the kind decides what its target is. */
-const entrySchema = z.object({
-  kind: z.enum(['panel', 'parent', 'merge']),
-  target: z.string(),
-  category: z.string().optional(),
-  reason: z.string(),
-  sureness: filingSurenessSchema,
-});
+const panelSchema = z.object({ target: z.string(), category: z.string().optional(), reason: z.string(), sureness: filingSurenessSchema });
+const itemSchema = z.object({ kind: z.enum(['parent', 'merge']), target: z.string(), reason: z.string(), sureness: filingSurenessSchema });
 
 /**
  * Reads an answer, and refuses it rather than repairing it.
  *
- * **An answer that is not the schema is discarded**, not read as "nowhere
- * fits": reading it as an empty list would wipe a standing list on the
- * strength of a reply that said nothing. **An entry that does not fit is
- * dropped on its own**, as a reading is (`readProposal`): an unknown kind or
- * sureness, a target the call did not offer or of the wrong kind, a reason
- * left empty. The rest keep their order, which is the ranking, and the list is
- * cut to nine with at most three of a kind. The same target twice as the same
- * kind is kept once; the same Item as a parent and as a merge is kept twice.
+ * **An answer that is not the schema is discarded**. **An entry that does not
+ * fit is dropped on its own**: a key the call did not offer, an unknown kind or
+ * sureness, a reason left empty. The rest keep their order, at most
+ * `WAYS_KEPT` Panels and as many Items, each once.
  */
 export function readFilingSuggestions(raw: unknown, offered: FilingsOffered): FilingsRead {
   if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
@@ -57,29 +49,36 @@ export function readFilingSuggestions(raw: unknown, offered: FilingsOffered): Fi
     return { discarded: 'the answer was not JSON' };
   }
   const answer = answerSchema.safeParse(parsed);
-  if (!answer.success) return { discarded: 'the answer was not a list of suggestions' };
+  if (!answer.success) return { discarded: 'the answer was not a list of panels and items' };
 
-  const kept: FilingSuggestion[] = [];
-  const perKind = { panel: 0, parent: 0, merge: 0 };
-  const seen = new Set<string>();
-  for (const candidate of answer.data.suggestions) {
-    if (kept.length >= FILING_SUGGESTIONS_MOST) break;
-    const entry = entrySchema.safeParse(candidate);
+  const panels: FilingSuggestion[] = [];
+  for (const candidate of answer.data.panels) {
+    if (panels.length >= WAYS_KEPT) break;
+    const entry = panelSchema.safeParse(candidate);
     if (!entry.success) continue;
-    const { kind, reason, sureness } = entry.data;
-    const target = entry.data.target.trim();
-    if (perKind[kind] >= FILING_SUGGESTIONS_MOST_OF_A_KIND || seen.has(`${kind}:${target}`)) continue;
+    const panelId = offered.panels.get(entry.data.target.trim());
+    if (panelId === undefined || panels.some((one) => one.kind === 'panel' && one.panelId === panelId)) continue;
     const category = itemCategorySchema.safeParse(entry.data.category ?? '');
-    const suggestion = filingSuggestionSchema.safeParse(
-      kind === 'panel'
-        ? { kind, panelId: target, category: category.success ? offeredHeading(offered, target, category.data) : null, reason, sureness }
-        : { kind, itemId: target, reason, sureness },
-    );
-    if (!suggestion.success) continue;
-    if (!(kind === 'panel' ? offered.panelIds : offered.itemIds).has(target)) continue;
-    seen.add(`${kind}:${target}`);
-    perKind[kind] += 1;
-    kept.push(suggestion.data);
+    const suggestion = filingSuggestionSchema.safeParse({
+      kind: 'panel',
+      panelId,
+      category: category.success ? offeredHeading(offered, panelId, category.data) : null,
+      reason: entry.data.reason,
+      sureness: entry.data.sureness,
+    });
+    if (suggestion.success) panels.push(suggestion.data);
   }
-  return { suggestions: kept };
+
+  const items: FilingSuggestion[] = [];
+  for (const candidate of answer.data.items) {
+    if (items.length >= WAYS_KEPT) break;
+    const entry = itemSchema.safeParse(candidate);
+    if (!entry.success) continue;
+    const itemId = offered.items.get(entry.data.target.trim());
+    const kind = entry.data.kind;
+    if (itemId === undefined || items.some((one) => one.kind !== 'panel' && one.kind === kind && one.itemId === itemId)) continue;
+    const suggestion = filingSuggestionSchema.safeParse({ kind: entry.data.kind, itemId, reason: entry.data.reason, sureness: entry.data.sureness });
+    if (suggestion.success) items.push(suggestion.data);
+  }
+  return { suggestions: [...panels, ...items] };
 }

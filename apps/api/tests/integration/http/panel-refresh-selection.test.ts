@@ -52,7 +52,12 @@ function stubTheModel(): void {
     if (url.hostname !== 'api.anthropic.com') throw new Error(`the suite tried to reach ${url.origin}`);
     const sent = JSON.parse(
       input instanceof Request ? await input.clone().text() : String(init?.body ?? '{}'),
-    ) as { model: string; system: { text: string; cache_control?: unknown }[]; messages: { content: string }[] };
+    ) as {
+      model: string;
+      system: { text: string; cache_control?: unknown }[];
+      messages: { content: string }[];
+      output_config?: { format: { schema: { properties: Record<string, unknown> } } };
+    };
     sentBlocks.push({ model: sent.model, blocks: sent.system });
     asked.push(JSON.parse(/^Captured note: (.*)$/m.exec(sent.messages[0]!.content)![1]!) as string);
     // A 400 rather than a 5xx, so the client's own retry does not ask twice.
@@ -62,7 +67,8 @@ function stubTheModel(): void {
       type: 'message',
       role: 'assistant',
       model: 'claude-haiku-4-5',
-      content: [{ type: 'text', text: JSON.stringify(PROPOSES_NOTHING) }],
+      // A suggestion call (`suggest-a-filing.v2`) answers its own shape, naming nothing.
+      content: [{ type: 'text', text: JSON.stringify(sent.output_config && 'panels' in sent.output_config.format.schema.properties ? { panels: [], items: [] } : PROPOSES_NOTHING) }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 1, output_tokens: 1 },
     });
@@ -304,7 +310,7 @@ describe('Triage', () => {
       expect([timesAskedAbout(CLOSE_NOTE), timesAskedAbout(FAR_NOTE)]).toEqual([2, 1]);
     });
 
-    it('asks Haiku 4.5, with what it learns from sent stable-first, cached after the instructions and after the history, and the open items last', async () => {
+    it('asks Sonnet 5.5, with what it learns from sent stable-first, cached after the instructions and after the Panels, and the similar notes and open items last', async () => {
       await waitingInTheInbox(CLOSE_NOTE, TOWARDS.filed);
       await fileANote('an earlier filing', TOWARDS.other);
 
@@ -312,9 +318,10 @@ describe('Triage', () => {
 
       expect(sentBlocks).toHaveLength(1);
       const { model, blocks } = sentBlocks[0]!;
-      expect(model).toBe('claude-haiku-4-5');
+      expect(model).toBe('claude-sonnet-5-5');
       expect(blocks.map((block) => block.cache_control)).toEqual([{ type: 'ephemeral' }, { type: 'ephemeral' }, undefined]);
-      expect(blocks[1]!.text).toContain('Decision history');
+      expect(blocks[1]!.text).toContain('Panels:');
+      expect(blocks[2]!.text).toContain('Similar earlier notes');
       expect(blocks[2]!.text).toContain('Open items nearest the note');
     });
 

@@ -63,7 +63,7 @@ One table, per account, two kinds of row:
 
 **What stood is derived, not stored.** An Item whose texts Cockpit proposed and nobody has changed already *is* that fact, and storing a row for each would mean a row per Item ever captured. The count and the sample are read from `items` directly. That needs one new column — when the texts were proposed — so a proposal can be told from the mechanical title capture writes when enrichment never ran, which is otherwise indistinguishable and would put notes Cockpit never read into the denominator.
 
-**Nothing carries an embedding**, and there is no retrieval step, for the reasons already settled under "What the model reads: bounded, no retrieval" in `routing-learning.md`.
+**Nothing here carries an embedding**, and there is no retrieval step: every correction of the last 30 days is short enough to send whole. Filing is the one place that finds notes by similarity, since where an account files grows with every note ever placed (`routing-learning.md`, "What the model reads: where similar notes sit, bounded").
 
 ## What goes into the prompt
 

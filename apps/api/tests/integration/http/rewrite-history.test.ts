@@ -68,7 +68,7 @@ function stubTheModel(): void {
       output_config?: { format?: { schema?: { properties?: Record<string, unknown> } } };
     };
     // The call that asks where a note could be filed answers with a list, from the Panel a case says the model names.
-    const asksWhereToFile = 'suggestions' in (sent.output_config?.format?.schema?.properties ?? {});
+    const asksWhereToFile = 'panels' in (sent.output_config?.format?.schema?.properties ?? {});
     if (gate) await gate;
     if (answering === 'fails') throw new Error('the model could not be reached');
     return Response.json({

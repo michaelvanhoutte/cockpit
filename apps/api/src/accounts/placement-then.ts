@@ -7,7 +7,9 @@ import type { AccountDb } from './client.js';
  * suggestions: the scoring command reads where notes sit today, flattering old
  * replays", issue 2127), rebuilt from the command log. Item id to the Panels it
  * sat on, each with the order it landed there in (higher is later), so the
- * latest place of an Item that sat on several is the highest.
+ * latest place of an Item that sat on several is the highest, and the time of
+ * the command that put it there, which the filing suggestion's lookup weighs
+ * by.
  *
  * **Only the scoring command's replay reads this** (`filingContextFor` with
  * `asOf`): the live suggestion reads the rows. Nothing is written, and the log
@@ -49,11 +51,11 @@ import type { AccountDb } from './client.js';
  * which holds Panel names as they were then: two Panels may share one. The row is
  * what says the command filed, since a note already filed is left alone.
  */
-export type PlacementThen = Map<string, Map<string, number>>;
+export type PlacementThen = Map<string, Map<string, { order: number; at: string }>>;
 
 /** The Panels an Item sat on, the one it landed on last first. */
 export function panelsItSat(then: PlacementThen, itemId: string): string[] {
-  return [...(then.get(itemId) ?? [])].sort((a, b) => b[1] - a[1]).map(([panelId]) => panelId);
+  return [...(then.get(itemId) ?? [])].sort((a, b) => b[1].order - a[1].order).map(([panelId]) => panelId);
 }
 
 const REPLAYED: CommandName[] = [
@@ -116,9 +118,10 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
   const sat: PlacementThen = new Map();
   const made = new Set<string>();
   let order = 0;
-  const on = (itemId: string): Map<string, number> => sat.get(itemId) ?? sat.set(itemId, new Map()).get(itemId)!;
+  let at = '';
+  const on = (itemId: string): Map<string, { order: number; at: string }> => sat.get(itemId) ?? sat.set(itemId, new Map()).get(itemId)!;
   const putOn = (itemId: string, panelId: string) => {
-    on(itemId).set(panelId, (order += 1));
+    on(itemId).set(panelId, { order: (order += 1), at });
   };
   const heldBy = (itemIds: readonly string[]): string[] => [...new Set(itemIds.flatMap((id) => [...(sat.get(id)?.keys() ?? [])]))];
   const taking = (itemId: string): PanelFacts[] => [...on(itemId).keys()].flatMap((id) => (panels.get(id) ? [panels.get(id)!] : []));
@@ -127,6 +130,7 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
   };
 
   for (const entry of log) {
+    at = entry.issued_at;
     const payload = JSON.parse(entry.payload) as Record<string, unknown>;
     // Each command as the log holds it, which is as it was sent.
     switch (entry.name) {

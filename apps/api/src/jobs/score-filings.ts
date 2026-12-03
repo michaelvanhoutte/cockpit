@@ -5,6 +5,7 @@ import type { NoteToReplay } from '../accounts/repo.js';
 import { aiFor } from '../ai/index.js';
 import { EMBEDDING_MODEL } from '../embeddings/index.js';
 import { environmentOf, noClaudeKeyBecause } from '../gateway/environment.js';
+import { workOutFilings } from './filing-step.js';
 
 /**
  * Replaying the filing suggestion on notes that were filed, to score it
@@ -62,6 +63,10 @@ export type NoteReplayed =
       /** How the first filing was made, or null where it was not said. */
       how: FiledHow | null;
       suggestions: SuggestionScored[];
+      /** What Claude answered before the job's rules made it the list above. */
+      claudeSaid: SuggestionScored[];
+      /** The lookup's ranking, each Panel with its share of the vote. */
+      lookup: { targetId: string; targetName: string; share: number }[];
       sitsNow: {
         panels: { id: string; name: string }[];
         inside: { id: string; title: string }[];
@@ -83,9 +88,11 @@ export async function notesToScore(env: Env, accountName: string, count: number)
 
 /**
  * Replays the suggestion for each note, as of the moment it was first filed,
- * and says where each sits now. **A call that fails, or answers outside the
- * schema, marks that note "not scored"** and never a miss, so a flaky key does
- * not read as a worse suggestion.
+ * through the live job's own step (`workOutFilings`), and says where each sits
+ * now. **A call that fails, or answers outside the schema, marks that note "not
+ * scored"** and never a miss, so a flaky key does not read as a worse
+ * suggestion: the live job would retry it, and show Claude's answer once one
+ * comes.
  */
 export async function replayNotes(env: Env, accountName: string, itemIds: readonly string[]): Promise<NoteReplayed[]> {
   onlyOnALocalWorker(env);
@@ -101,42 +108,28 @@ export async function replayNotes(env: Env, accountName: string, itemIds: readon
       continue;
     }
     const context = await account.filingContext(note.id, note.workspaceId, EMBEDDING_MODEL, note.decidedAt);
+    const names = new Map<string, string>([
+      ...context.panels.map((panel): [string, string] => [panel.id, panel.name]),
+      ...context.items.map((item): [string, string] => [item.id, item.title]),
+    ]);
+    const named = (list: readonly FilingSuggestion[]): SuggestionScored[] =>
+      list.map((one) => {
+        const targetId = one.kind === 'panel' ? one.panelId : one.itemId;
+        return { kind: one.kind, targetId, targetName: names.get(targetId) ?? targetId, reason: one.reason, sureness: one.sureness };
+      });
+    const lookup = context.lookup.map((vote) => ({ targetId: vote.panelId, targetName: names.get(vote.panelId) ?? vote.panelId, share: vote.share }));
     // Nothing to file it on or under: the live job stores an empty list without a call, and so does the replay.
     if (context.panels.length === 0 && context.items.length === 0) {
-      replayed.push(replayedAs(note, []));
+      replayed.push(replayedAs(note, [], [], lookup));
       continue;
     }
-    try {
-      const read = await ai.suggestFilings(note, context.panels, context.history, context.items, {
-        accountName,
-        itemId: note.id,
-        triggeredBy: 'filing-scored',
-      });
-      if ('discarded' in read) {
-        replayed.push({ itemId, status: 'not-scored', why: `the answer was not usable: ${read.discarded}` });
-        continue;
-      }
-      const names = new Map<string, string>([
-        ...context.panels.map((panel): [string, string] => [panel.id, panel.name]),
-        ...context.items.map((item): [string, string] => [item.id, item.title]),
-      ]);
-      replayed.push(
-        replayedAs(
-          note,
-          read.suggestions.map((one) => {
-            const targetId = one.kind === 'panel' ? one.panelId : one.itemId;
-            return { kind: one.kind, targetId, targetName: names.get(targetId) ?? targetId, reason: one.reason, sureness: one.sureness };
-          }),
-        ),
-      );
-    } catch (error) {
-      replayed.push({ itemId, status: 'not-scored', why: `the call failed: ${error instanceof Error ? error.message : String(error)}` });
-    }
+    const worked = await workOutFilings(context, () => ai.suggestFilings(note, context, { accountName, itemId: note.id, triggeredBy: 'filing-scored' }));
+    replayed.push(worked.answered ? replayedAs(note, named(worked.suggestions), named(worked.claudeSaid), lookup) : { itemId, status: 'not-scored', why: worked.why });
   }
   return replayed;
 }
 
-function replayedAs(note: NoteToReplay, suggestions: SuggestionScored[]): NoteReplayed {
+function replayedAs(note: NoteToReplay, suggestions: SuggestionScored[], claudeSaid: SuggestionScored[], lookup: Extract<NoteReplayed, { status: 'scored' }>['lookup']): NoteReplayed {
   return {
     itemId: note.id,
     status: 'scored',
@@ -146,6 +139,8 @@ function replayedAs(note: NoteToReplay, suggestions: SuggestionScored[]): NoteRe
     decidedAt: note.decidedAt,
     how: note.how,
     suggestions,
+    claudeSaid,
+    lookup,
     sitsNow: note.sitsNow,
   };
 }

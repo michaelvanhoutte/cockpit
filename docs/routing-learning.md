@@ -21,7 +21,7 @@ Model calls at personal volume cost cents per day, so the goal is not to minimis
 
 | When it fires | What it does | Who is looking at the screen |
 |---|---|---|
-| A note syncs in | proposes a routing, reading the bounded decision history | nobody |
+| A note syncs in | proposes a routing, reading where similar notes sit | nobody |
 | The inbox is opened *(not built - a settle fires the equivalent instead, "The decision moments")* | refreshes proposals for everything not yet settled | me, but it runs behind the instant paint |
 | ~~Nightly~~ *(removed — the summary it rewrote was read back by nothing, "Drop the nightly filing summary, keep the sentence you wrote", issue 392)* | rewrote the plain-English summary of my filing patterns | nobody |
 | I press "re-suggest" on one item | reclassifies that item on demand | me, by explicit request, spinner accepted |
@@ -36,9 +36,9 @@ The last row is the one deliberate exception, and it exists so a stale proposal 
 
 **Proposed vs settled.** *Proposed*: the system put it there and I have not looked. *Settled*: I decided it, by accepting the proposal or choosing something else. This distinction carries the whole design.
 
-**How sure a proposal is.** The Inbox row's chip now reads the ranked filing suggestions, each *Sure*, *Likely* or *Guess* ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040); the older single-Panel proposal below is no longer read. *Clear* where the note plainly belongs on the Panel, *closest* where it only fits there better than anywhere else. The system proposes the closest Panel whenever one plausibly fits and none only for a note that fits nothing, because a near miss costs one correction and "none" costs a search. A proposal that says neither reads as *clear*. Capture says which today; a re-proposal does not yet ("Re-propose the closest Panel too, with how sure it is", issue 1108).
+**How sure a proposal is.** The Inbox row's chip now reads the ranked filing suggestions, each *Sure*, *Likely* or *Guess* ("Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel", issue 2040); Sure is earned by the rules in "What the model reads: where similar notes sit, bounded". The older single-Panel proposal below is no longer read. *Clear* where the note plainly belongs on the Panel, *closest* where it only fits there better than anywhere else. The system proposes the closest Panel whenever one plausibly fits and none only for a note that fits nothing, because a near miss costs one correction and "none" costs a search. A proposal that says neither reads as *clear*. Capture says which today; a re-proposal does not yet ("Re-propose the closest Panel too, with how sure it is", issue 1108).
 
-**Decision history.** An append-only record of every first filing out of the Inbox, of all three ways (on a Panel, child of an Item, merged into an Item): the note text, what was suggested first, and what I chose (`filing_decisions`; a merge names the Item the note went into). It grows by one entry every time I settle something, and it is the only place learning lives: no training step, no separate feedback action. The prompt reads the last 50, topped up from the older Panel-only record (`decision_history`, no longer written) while fewer than 50 exist. Each entry also says how the filing was made (`how`): the suggestion taken, a place chosen by hand, or named in the note at capture. Filings from a client that does not say (MCP, a tab from before) and every filing made before it was kept read as unknown.
+**Decision history.** An append-only record of every first filing out of the Inbox, of all three ways (on a Panel, child of an Item, merged into an Item): the note text, what was suggested first, and what I chose (`filing_decisions`; a merge names the Item the note went into). It grows by one entry every time I settle something, and the scoring command replays the suggestion on it. The suggestion itself learns from where notes sit now, not from this record ("What the model reads: where similar notes sit, bounded"): no training step, no separate feedback action. The older Panel-only record (`decision_history`) is no longer written. Each entry also says how the filing was made (`how`): the suggestion taken, a place chosen by hand, or named in the note at capture. Filings from a client that does not say (MCP, a tab from before) and every filing made before it was kept read as unknown.
 
 ## 5. The rule
 
@@ -63,11 +63,11 @@ Consequences:
 
 **Moment 1** stores the note locally and nothing else, because there may be no connectivity and the note must be safe within the capture budget. This is the existing capture outbox, unchanged.
 
-**Moment 2** is the first classification: once the clean-up has landed, the model reads the note, the panel definitions (already plain-English sentences), the decision history and the nearest open Items, and ranks up to nine ways to file it, through the existing queue-based enrichment path (`suggest-a-filing`).
+**Moment 2** is the first classification: once the clean-up has landed, the model reads what was captured, each Panel with what it holds, the notes most like this one with where they sit, and the nearest open Items, and the job stores up to three ways to file it, through the existing queue-based enrichment path (`suggest-a-filing`, "What the model reads: where similar notes sit, bounded").
 
 **Moment 3** is what makes learning land. Between triage sessions lie hours or days, so proposals from moment 2 may predate corrections made since; on inbox open, everything unsettled is re-proposed against the current history. **Shipped instead: the same re-proposal fired by moment 4 itself** ("Re-propose the rest of the inbox the moment you file one", issue 300) — a settle already carries the history moment 3 would open the inbox to re-read, so it fires the refresh directly rather than waiting for the next open. Debounced: the refresh runs once settles have paused for a short window, so a burst of filings costs one refresh rather than one each ("Debounce the settle-triggered repropose fan-out across a real time window", issue 582). The refresh reads again only the unfiled items a filing could have changed - those whose meaning is close to a note filed since the Workspace's previous refresh, at most the 20 most recently captured - and an item it skips keeps the proposal it has until a later filing selects it ("Cut what cleaning up a captured note costs", issue 887). The inbox-open trigger this row describes is not built.
 
-**Moment 4** is the only binding moment and the only source of learning. Accepting and overriding both settle the routing and both append to the history, and an override is the stronger signal because it records the rejected answer alongside the correct one.
+**Moment 4** is the only binding moment. Accepting and overriding both settle the routing and append to the history; what the next suggestion learns is where the note now sits, and a later move teaches it as much.
 
 **A note that names its panels is filed by moment 2 as moment 4** ("File a capture on the panels you name, read from the spoken path", issue 1116). "Renew the car insurance, Day to day, Admin and money" is my own decision, said instead of clicked, so the clean-up job files it where it points as my filing: one history entry naming the first panel it lands on and no proposal, any proposal withdrawn, and the workspace's refresh queued as after a first filing. Only a note nobody has filed, dismissed or finished is filed this way. A misheard filing I correct with Move to… is not a first filing, so the history keeps the wrong entry.
 
@@ -84,17 +84,31 @@ Consequences:
 
 The inbox never waits for the refresh and the refresh never waits for the inbox: they start together, and since I read at seconds per card the refresh wins the race unnoticed. Worst case the first card or two show the moment-2 proposal, produced by the same model reading a slightly older history.
 
-## 8. What the model reads: bounded, no retrieval
+## 8. What the model reads: where similar notes sit, bounded
 
-**Decision: there is no search or retrieval step.** Recorded because the alternative looks more sophisticated and is worse:
+**The suggestion learns from where notes sit now, found by similarity** ("Inbox filing suggestions: the suggestion ignores where similar notes sit and what Panels hold", issue 2128), so moving a note onto a new or reorganised Panel teaches it at once, and a note first filed by accident counts where it ended up. How often it is right is the scoring command's to say (`pnpm filings:score`).
 
-- Retrieval exists to cope with corpora too large to show a model. It is a lossy compromise, never an improvement: it can only discard information before the model sees it.
-- A history entry is a short note plus a destination, roughly 25 tokens — small enough that a flat cap costs nothing worth optimising around.
-- Reading everything relevant is strictly better at the hard cases: notes sharing meaning but no words ("Part 11 audit trail" versus "validation protocol, who signs off"), panels defined by something other than topic ("urgent", "do at home"), and Dutch or mixed notes. Every similarity measure struggles with at least one; a model reading the panel definitions and the history handles all three.
+What the account store reads beside a waiting note (`filingContextFor`):
 
-**Bounded two ways, not by a date window.** The model reads the most recent 50 filing choices for the workspace whose chosen panel still exists ("Cap the routing prompt to the last 50 decisions on panels that still exist, and drop the correction override", issue 450): a flat volume cap as a backstop, and relevance tied to whether the panel itself still exists rather than to how long ago the decision was made. This is what resolves open decision 4 below — a project you have stopped working on stops being suggested once you delete its panel, without a clock and without the empty-window edge case a date cutoff would have had. A panel set to **Never propose** is left out the same way, read when the proposal is made, so clearing it puts its decisions back ("Keep a Panel out of proposals with Never propose", issue 848); a proposal naming it is not recorded with a filing, since its chip was not drawn. There is no per-workspace correction sentence: nothing asks for one, and its table is gone ("Drop the workspace_routing_summary table", issue 401).
+| Input | Bound |
+|---|---|
+| The notes most like this one, by reading, with the Panels each sits on | the 25 nearest among the 500 notes placed most recently on the Workspace's Panels, finished ones included |
+| The lookup's ranking: each of the 20 nearest votes for its Panels by similarity to the 8th power, halved for every 14 days since it was placed there | from the same 500 |
+| Each Panel with its Dashboard, category headings and the 6 notes placed on it most recently | the Workspace's Panels that take Items and are not set to Never propose |
+| The open Items nearest the note in meaning | 40 |
 
-The scaling ladder, if 50 stops being enough: **raise the constant** (a retune, not a migration, since it names no schema) → **add retrieval**, not reached yet.
+Sonnet reads those and what was captured (the person's words, a link's site, the clean-up's title), since a title can lose the words that say what kind of note it is (`suggest-a-filing.v2`). It ranks three Panels and names any open Item the note plainly belongs inside or with.
+
+**The job applies rules before storing** (`settleFilings`):
+
+- A Panel comes first. An Item comes second or third only where Claude is Sure of it.
+- Then the other Panel of the first one's name, where the Workspace has one, then the lookup's first Panel, then Claude's other Panels, to three.
+- **Sure only where Claude says Sure, the lookup's first is the same Panel, no other Panel of the Workspace has its name, and Claude is not also sure of an Item.** Sure is meant to be right 9 times in 10 on the scoring command; each condition took out notes it was most often wrong on.
+- A call that fails or answers outside the schema stores the lookup's ranking as Guesses, and the job is retried. A note with no reading has no ranking, so nothing is stored.
+
+A Panel set to **Never propose** is neither offered nor counted ("Keep a Panel out of proposals with Never propose", issue 848). The scoring command runs the same step, reading where every note sat at the moment of the filing, rebuilt from the command log.
+
+To raise the bounds: the constants in `domain/filing-suggestions.ts` are a retune, not a migration. The read parses up to 500 readings per suggestion, about 20 ms on the production copy.
 
 ## 9. Part 2 (optional, measurement-gated): in-session carry-over
 
@@ -108,7 +122,7 @@ One non-obvious rule: when the filing was an *override*, the features behind the
 
 **Why this stays separate from Part 1:** it rests on an assumption Part 1 does not — that textual resemblance predicts co-destination — which is measurable rather than arguable; it structurally cannot learn non-topical panels, which Part 1's model can via the panel definitions; and its failure is asymmetric and tunable, too cautious costing nothing and too eager costing wrong items on a fast confirm, mitigated by a conservative threshold, group undo and a toast naming what came along.
 
-**Embeddings exist only for this.** Part 1 uses none. Computing and storing them from day one is cheap insurance: it enables the offline measurement below without a backfill, and nothing consumes them until Part 2 exists.
+**Part 1 reads the embeddings too**: the suggestion finds the notes most like a waiting one by them ("What the model reads: where similar notes sit, bounded").
 
 ## 10. Measurements gating Part 2
 
@@ -133,4 +147,4 @@ One non-obvious rule: when the filing was an *override*, the features behind the
 1. ~~Scope of the history: per workspace or global?~~ **Decided: per workspace** ("Learn where notes belong from where you actually file them", issue 299), on this recommendation — it is the privacy boundary and the routing vocabulary genuinely differs between Work and Personal. Cost, accepted: cross-workspace patterns are not learned.
 2. **Does the capture UI show proposals at all?** Fire-and-forget versus chips fading in a second after save. *Recommendation: fire-and-forget in v1*, being simpler and identical offline and online; revisit once proposals are demonstrably good.
 3. **When does suggest-and-confirm flip to auto-apply?** The design makes the flip a default filter change. *Proposed trigger: a sustained acceptance rate above a chosen threshold*, visible in the instrumentation, rather than a gut call.
-4. ~~Weighting of history entries: overrides should outweigh passive accepts, and old decisions should decay.~~ **Decided: decay is tied to whether the decision's panel still exists, not to how long ago it was decided** ("Cap the routing prompt to the last 50 decisions on panels that still exist, and drop the correction override", issue 450, "What the model reads: bounded, no retrieval") — simpler than a date window, with no empty-window edge case, and matching how staleness already works everywhere else: delete what you are done with. Overrides outweighing accepts is unchanged: an override still records the rejected answer alongside the correct one, in the prompt's own text ("What the model reads: bounded, no retrieval").
+4. ~~Weighting of history entries: overrides should outweigh passive accepts, and old decisions should decay.~~ **Decided: a note counts where it sits now, weighed by how recently it was placed there** (14-day half-life, "What the model reads: where similar notes sit, bounded"). A correction needs no weight of its own: moving a note is what changes where it sits, and a deleted Panel holds nothing.

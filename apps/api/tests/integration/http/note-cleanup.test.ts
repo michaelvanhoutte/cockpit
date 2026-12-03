@@ -258,12 +258,13 @@ describe('Capture', () => {
      * dashed" (issue 1107): how sure the proposal is, kept with it and read
      * back the way the Inbox reads it.
      */
+    // Clear only where the notes like it sit there too, which a note with no reading has none of (issue 2128; `filing-suggestions.test.ts`).
     it.each([
-      { situation: 'the closest match', fit: 'closest' },
-      { situation: 'clear', fit: 'clear' },
-    ])('keeps a proposal said to be $situation as that', async ({ fit }) => {
+      { situation: 'the closest match', said: 'closest', fit: 'closest' },
+      { situation: 'clear, with nothing like it placed', said: 'clear', fit: 'closest' },
+    ])('keeps a proposal said to be $situation as $fit', async ({ said, fit }) => {
       const compliance = await aPanel('Compliance questions');
-      theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit } } });
+      theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: said } } });
 
       const itemId = await captureANote();
 
@@ -476,192 +477,13 @@ describe('Capture', () => {
     });
   });
 
-  describe('filings onto a panel flagged Never propose are not learned from', () => {
-    it('leaves its decisions out of what a proposal reads, keeps the ordinary ones, and puts them back once cleared', async () => {
-      const compliance = await aPanel('Compliance questions');
-      const nextUp = await aPanel('Next up');
-      const filedThere = await captureANote({ message: 'idea for the undo bar' });
-      await untilTheNoteHasBeenRead(filedThere);
-      await moveOnto(filedThere, nextUp);
-      // Filed on an ordinary panel, and also shown on the flagged one.
-      const filedBoth = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenRead(filedBoth);
-      await moveOnto(filedBoth, compliance);
-      const alsoShown = await postChange('add_item_to_panel', {
-        commandId: nextId(),
-        issuedAt: '2026-09-09T10:00:01.000Z',
-        workspaceId: WORKSPACE_ID,
-        itemId: filedBoth,
-        panelId: nextUp,
-        order: [filedBoth, filedThere],
-      });
-      expect(alsoShown.status).toBe(200);
-      await neverPropose(nextUp, true);
-
-      await suggestAgain();
-      expect(asked[0]!.system).not.toContain('idea for the undo bar');
-      expect(asked[0]!.system).toContain('part 11 audit trail question');
-
-      await neverPropose(nextUp, false);
-      await suggestAgain();
-      expect(asked[0]!.system).toContain('idea for the undo bar');
-    });
-
-    /** Its chip was not drawn, so filing elsewhere overrode nothing anybody saw. */
-    it('records no proposal for a filing made while the panel it proposed was flagged', async () => {
-      const compliance = await aPanel('Compliance questions');
-      const nextUp = await aPanel('Next up');
-      theModelIs({ says: { ...A_READING, panel: { panelId: nextUp, reason: 'next in line', fit: 'clear' } } });
-      const first = await captureANote({ message: 'sign-off needed, who owns it' });
-      await untilTheNoteHasBeenRead(first);
-      // The Panel is written after the texts, so it is waited for rather than read at once.
-      await vi.waitFor(async () => expect((await routingOf(first))?.proposed_panel_id).toBe(nextUp), {
-        timeout: 15_000,
-        interval: 20,
-      });
-      await neverPropose(nextUp, true);
-      await moveOnto(first, compliance);
-      await neverPropose(nextUp, false);
-      theModelIs({ says: A_READING });
-
-      await suggestAgain();
-      expect(asked[0]!.system).toContain('sign-off needed, who owns it');
-      expect(asked[0]!.system).not.toContain('you suggested Next up');
-    });
-  });
-
   /**
-   * "Learn where notes belong from where you actually file them" (issue 299):
-   * the same model call reads the account's decision history and what else
-   * has been captured lately - both rendered into the system prompt, which is
-   * as far as an integration test can reach into a call whose actual routing
-   * is a live model's judgment call (tests/contract/clean-up-a-note.v23.test.ts
-   * proves the judgment itself).
+   * The suggestion call reads the open Items nearest the note, rendered into
+   * the system prompt, which is as far as an integration test can reach into a
+   * call whose ranking is a live model's judgment call. What it reads of where
+   * other notes sit is `filing-suggestions.test.ts`'s.
    */
-  describe('a proposal is asked with the account’s decision history and the open items nearest the note', () => {
-    it('says nothing was filed yet for the first note of an account', async () => {
-      await aPanel('Compliance questions');
-      theModelIs({ says: A_READING });
-
-      const itemId = await captureANote();
-      await untilTheNoteHasBeenReadAndSuggested(itemId);
-
-      expect(theSuggestion().system).toContain('(nothing filed yet)');
-      expect(theSuggestion().system).toContain('Open items nearest the note');
-    });
-
-    it('names an earlier note and where it was filed, once one has been', async () => {
-      const compliance = await aPanel('Compliance questions');
-      theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
-      const first = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenReadAndSuggested(first);
-      await moveOnto(first, compliance);
-      asked.length = 0;
-      theModelIs({ says: A_READING });
-
-      const second = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenReadAndSuggested(second);
-
-      expect(theSuggestion().system).toContain('part 11 audit trail question');
-      expect(theSuggestion().system).toContain('Compliance questions');
-      expect(theSuggestion().system).toContain('accepted the suggestion');
-    });
-
-    it('names both the wrong and the right panel, once a proposal has been overridden', async () => {
-      const compliance = await aPanel('Compliance questions');
-      const laurens = await aPanel('Laurens');
-      theModelIs({ says: { ...A_READING, panel: { panelId: compliance, reason: 'a compliance question', fit: 'clear' } } });
-      const first = await captureANote({ message: 'sign-off needed, who owns it' });
-      await untilTheNoteHasBeenReadAndSuggested(first);
-      await moveOnto(first, laurens);
-      asked.length = 0;
-      theModelIs({ says: A_READING });
-
-      const second = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenReadAndSuggested(second);
-
-      // The filing's own refresh can ask about where an item belongs first.
-      const cleanUp = theSuggestion();
-      expect(cleanUp.system).toContain('Compliance questions');
-      expect(cleanUp.system).toContain('Laurens');
-      expect(cleanUp.system).toContain('but it was filed on Laurens instead');
-    });
-
-    /**
-     * A Panel's name is unique only within its own Dashboard, never across a
-     * whole Workspace, so two Panels can genuinely share a name. Comparing
-     * by name rather than by id would read this override as an accept the
-     * moment that happens - checked here rather than assumed.
-     */
-    it('still reads an override as an override when the proposed and chosen panels share a name', async () => {
-      const firstDashboard = await aDashboard();
-      const secondDashboard = await aDashboard();
-      const proposed = await aPanelOn(firstDashboard, 'Notes');
-      const chosen = await aPanelOn(secondDashboard, 'Notes');
-      theModelIs({ says: { ...A_READING, panel: { panelId: proposed, reason: 'looked like notes', fit: 'clear' } } });
-      const first = await captureANote({ message: 'sign-off needed, who owns it' });
-      await untilTheNoteHasBeenReadAndSuggested(first);
-      await moveOnto(first, chosen);
-      asked.length = 0;
-      theModelIs({ says: A_READING });
-
-      const second = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenReadAndSuggested(second);
-
-      const cleanUp = theSuggestion();
-      expect(cleanUp.system).toContain('you suggested Notes, but it was filed on Notes instead');
-      expect(cleanUp.system).not.toContain('accepted the suggestion');
-    });
-
-    it('never carries a decision made in another workspace', async () => {
-      await alsoWorkspaces();
-      const compliance = await aPanel('Compliance questions');
-      const first = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenReadAndSuggested(first);
-      await moveOnto(first, compliance);
-      asked.length = 0;
-
-      const elsewhere = await captureANote({ workspaceId: 'ws-personal', message: 'buy milk' });
-      await vi.waitFor(
-        async () => {
-          expect((await textsOf(elsewhere, ACCOUNT_NAME))?.title).toBe(A_READING.title);
-        },
-        { timeout: 15_000, interval: 50 },
-      );
-      await untilTheNoteHasBeenSuggested(elsewhere);
-
-      expect(theSuggestion().system).toContain('(nothing filed yet)');
-      expect(theSuggestion().system).not.toContain('part 11 audit trail question');
-    });
-
-    /**
-     * `decisionHistoryForWorkspace` joins the Item back in to read its
-     * captured text, and a dismissed Item is not deleted (architecture,
-     * "Tombstones, not deletes") - so without excluding it explicitly, the
-     * note somebody dismissed would go on being handed to every future
-     * classification call anyway.
-     */
-    it('never carries a decision about a note that has since been dismissed', async () => {
-      const compliance = await aPanel('Compliance questions');
-      const dismissed = await captureANote({ message: 'part 11 audit trail question' });
-      await untilTheNoteHasBeenReadAndSuggested(dismissed);
-      await moveOnto(dismissed, compliance);
-      await postChange('set_dismissed', {
-        commandId: nextId(),
-        issuedAt: '2026-09-09T10:00:02.000Z',
-        workspaceId: WORKSPACE_ID,
-        itemId: dismissed,
-        dismissed: true,
-      });
-      asked.length = 0;
-
-      const itemId = await captureANote({ message: 'a second, unrelated note' });
-      await untilTheNoteHasBeenReadAndSuggested(itemId);
-
-      expect(theSuggestion().system).toContain('(nothing filed yet)');
-      expect(theSuggestion().system).not.toContain('part 11 audit trail question');
-    });
-
+  describe('a proposal is asked with the open items nearest the note', () => {
     it('names another open item, with where it is', async () => {
       theModelIs({ says: SOMETHING_ELSE });
       const waiting = await captureANote({ message: 'still sitting in the inbox' });
@@ -699,7 +521,7 @@ describe('Capture', () => {
       expect(theSuggestion().system).toContain(SOMETHING_ELSE.title);
     });
 
-    it('leaves out a note once it has been filed', async () => {
+    it('names a filed note among the open items as what it is now, filed on a panel', async () => {
       const compliance = await aPanel('Compliance questions');
       const filed = await captureANote({ message: 'part 11 audit trail question' });
       await untilTheNoteHasBeenReadAndSuggested(filed);
@@ -709,190 +531,7 @@ describe('Capture', () => {
       const itemId = await captureANote({ message: 'a second, unrelated note' });
       await untilTheNoteHasBeenReadAndSuggested(itemId);
 
-      // Named once, in the decision history - and in the open items only as what it is now, filed on a panel.
-      expect(theSuggestion().system.match(/part 11 audit trail question/g)).toHaveLength(1);
       expect(theSuggestion().system).toContain('on Compliance questions');
-    });
-  });
-
-  /**
-   * "Cap the routing prompt to the last 50 decisions on panels that still
-   * exist, and drop the correction override" (issue 450): the volume cap, the
-   * Panel-existence filter and the Dashboard-existence filter it implies, all
-   * read through `decisionHistoryForWorkspace` (`repo.ts`), which is what an
-   * integration test can reach - the render itself is `note-cleanup.test.ts`'s
-   * sibling describe above.
-   *
-   * Written by row rather than through `move_item_to_panel`, for the same
-   * reason `alsoWorkspaces` (`seed.ts`) writes its fixtures directly: a real
-   * filing would enqueue a read for every one of many decisions and race the
-   * fake model against the one capture each case is actually about. What is
-   * under test is the query's cap and its filters, not the write path, which
-   * `filing-decisions.test.ts` covers.
-   */
-  describe('the decision history a proposal reads is bounded by volume and by the panel still existing', () => {
-    async function aSettledDecision(panelId: string, decidedAt: string, title: string): Promise<void> {
-      const itemId = nextId();
-      await inStoreAsItIs(ACCOUNT_NAME, (sql) => {
-        sql.exec(
-          `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at)
-           VALUES (?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?)`,
-          itemId,
-          ACCOUNT_NAME,
-          WORKSPACE_ID,
-          title,
-          decidedAt,
-          decidedAt,
-        );
-        sql.exec(
-          `INSERT INTO decision_history (id, tenant_id, workspace_id, item_id, chosen_panel_id, decided_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          nextId(),
-          ACCOUNT_NAME,
-          WORKSPACE_ID,
-          itemId,
-          panelId,
-          decidedAt,
-        );
-      });
-    }
-
-    /** Strictly increasing across the range every case below uses (n <= 59). */
-    function decidedAt(n: number): string {
-      return `2026-09-01T00:00:${String(n).padStart(2, '0')}.000Z`;
-    }
-
-    function label(n: number): string {
-      return `decision-${String(n).padStart(2, '0')}`;
-    }
-
-    /**
-     * One round trip for the whole batch, the same convention `alsoWorkspaces`
-     * (`seed.ts`) already uses for a multi-row fixture - `aSettledDecision`
-     * above is for the ad-hoc one-or-two-row cases below, where a round trip
-     * each costs nothing worth batching for.
-     */
-    async function settledDecisions(panelId: string, count: number, from = 1): Promise<void> {
-      await inStoreAsItIs(ACCOUNT_NAME, (sql) => {
-        for (let n = from; n < from + count; n += 1) {
-          const itemId = nextId();
-          const at = decidedAt(n);
-          sql.exec(
-            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at)
-             VALUES (?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?)`,
-            itemId,
-            ACCOUNT_NAME,
-            WORKSPACE_ID,
-            label(n),
-            at,
-            at,
-          );
-          sql.exec(
-            `INSERT INTO decision_history (id, tenant_id, workspace_id, item_id, chosen_panel_id, decided_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            nextId(),
-            ACCOUNT_NAME,
-            WORKSPACE_ID,
-            itemId,
-            panelId,
-            at,
-          );
-        }
-      });
-    }
-
-    it.each([
-      { situation: 'fewer than fifty qualifying decisions exist', count: 3, droppedThrough: 0 },
-      { situation: 'exactly fifty qualifying decisions exist', count: 50, droppedThrough: 0 },
-      { situation: 'more than fifty qualifying decisions exist', count: 55, droppedThrough: 5 },
-    ])('keeps the most recent fifty and drops the rest, when $situation', async ({ count, droppedThrough }) => {
-      const panel = await aPanel('Compliance questions');
-      await settledDecisions(panel, count);
-      theModelIs({ says: A_READING });
-
-      const itemId = await captureANote();
-      await untilTheNoteHasBeenReadAndSuggested(itemId);
-
-      for (let n = 1; n <= droppedThrough; n += 1) {
-        expect(theSuggestion().system).not.toContain(`"${label(n)}"`);
-      }
-      for (let n = droppedThrough + 1; n <= count; n += 1) {
-        expect(theSuggestion().system).toContain(`"${label(n)}"`);
-      }
-    });
-
-    /**
-     * Two decisions can share a `decidedAt` to the millisecond - a client
-     * clock's own resolution, or a replayed/near-simultaneous command - and
-     * only matters once a cap makes inclusion, not merely display order,
-     * depend on breaking the tie. Asserted here as deterministic, not as
-     * correctly recency-ordered: `id` is the writing command's own uuidv7
-     * (`ids.ts`), whose bytes
-     * past the millisecond timestamp are random, so which of two
-     * same-millisecond decisions this keeps is stable for a given stored
-     * dataset rather than a genuine answer to which was written first.
-     */
-    it('breaks a tie in decidedAt the same way every time, rather than arbitrarily', async () => {
-      const panel = await aPanel('Compliance questions');
-      await aSettledDecision(panel, decidedAt(1), 'tied-dropped');
-      await aSettledDecision(panel, decidedAt(1), 'tied-kept');
-      await settledDecisions(panel, 49, 2); // decidedAt(2..50): all strictly newer, guaranteed to survive
-      theModelIs({ says: A_READING });
-
-      const itemId = await captureANote();
-      await untilTheNoteHasBeenReadAndSuggested(itemId);
-
-      expect(theSuggestion().system).toContain('"tied-kept"');
-      expect(theSuggestion().system).not.toContain('"tied-dropped"');
-    });
-
-    it('excludes a decision outright once its panel has been deleted, however recent', async () => {
-      const live = await aPanel('Laurens');
-      const gone = await aPanel('Compliance questions');
-      await aSettledDecision(live, decidedAt(1), 'still-live-panel');
-      await aSettledDecision(gone, decidedAt(2), 'now-deleted-panel');
-      const deleted = await postChange('delete_panel', {
-        commandId: nextId(),
-        issuedAt: '2026-09-09T10:00:03.000Z',
-        workspaceId: WORKSPACE_ID,
-        panelId: gone,
-      });
-      expect(deleted.status).toBe(200);
-      theModelIs({ says: A_READING });
-
-      const itemId = await captureANote();
-      await untilTheNoteHasBeenReadAndSuggested(itemId);
-
-      expect(inTheHistory()).toContain('"still-live-panel"');
-      expect(inTheHistory()).not.toContain('"now-deleted-panel"');
-    });
-
-    /**
-     * `delete_dashboard` tombstones the Dashboard alone and leaves its
-     * Panels' own `deletedAt` untouched (`command-service.ts`) - so a Panel
-     * whose Dashboard is gone is exactly as unreachable as a deleted Panel,
-     * and the query has to check both (`repo.ts`'s own join on `dashboards`).
-     */
-    it('excludes a decision outright once its panel’s dashboard has been deleted, however recent', async () => {
-      const secondDashboard = await aDashboard();
-      const gone = await aPanelOn(secondDashboard, 'Compliance questions');
-      const live = await aPanel('Laurens');
-      await aSettledDecision(live, decidedAt(1), 'still-live-dashboard');
-      await aSettledDecision(gone, decidedAt(2), 'now-deleted-dashboard');
-      const deleted = await postChange('delete_dashboard', {
-        commandId: nextId(),
-        issuedAt: '2026-09-09T10:00:04.000Z',
-        workspaceId: WORKSPACE_ID,
-        dashboardId: secondDashboard,
-      });
-      expect(deleted.status).toBe(200);
-      theModelIs({ says: A_READING });
-
-      const itemId = await captureANote();
-      await untilTheNoteHasBeenReadAndSuggested(itemId);
-
-      expect(inTheHistory()).toContain('"still-live-dashboard"');
-      expect(inTheHistory()).not.toContain('"now-deleted-dashboard"');
     });
   });
 

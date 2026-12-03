@@ -4,65 +4,66 @@ import { readFilingSuggestions } from '../../../src/ai/filing-suggestions.js';
 /**
  * L1: reading Claude's answer to "where could this waiting note be filed" is a
  * pure decision over a string, so every way an answer can be unusable is
- * provable here with no model in the room. What the store then drops as
- * undoable is `apps/api/tests/integration/http/filing-suggestions.test.ts`.
+ * provable here with no model in the room. The rules that then make it the
+ * note's list are `tests/unit/domain/filing-suggestions.test.ts`; what the store
+ * drops as undoable is `apps/api/tests/integration/http/filing-suggestions.test.ts`.
  */
 
 const panelIds = Array.from({ length: 6 }, (_, at) => `018f0000-0000-7000-8000-0000000000${String(10 + at)}`);
-const itemIds = Array.from({ length: 12 }, (_, at) => `018f0000-0000-7000-8000-0000000001${String(10 + at)}`);
-const offered = { panelIds: new Set(panelIds), itemIds: new Set(itemIds) };
+const itemIds = Array.from({ length: 6 }, (_, at) => `018f0000-0000-7000-8000-0000000001${String(10 + at)}`);
+const offered = {
+  panels: new Map(panelIds.map((id, at) => [`P${at + 1}`, id])),
+  items: new Map(itemIds.map((id, at) => [`I${at + 1}`, id])),
+};
 
-const aPanel = (at: number, sureness = 'likely') => ({ kind: 'panel', target: panelIds[at]!, category: '', reason: `panel ${at}`, sureness });
-const anItem = (kind: 'parent' | 'merge', at: number, sureness = 'likely') => ({ kind, target: itemIds[at]!, category: '', reason: `${kind} ${at}`, sureness });
-const answer = (suggestions: unknown[]) => JSON.stringify({ suggestions });
-const read = (suggestions: unknown[]) => {
-  const result = readFilingSuggestions(answer(suggestions), offered);
+const aPanel = (at: number, sureness = 'likely') => ({ target: `P${at + 1}`, category: '', reason: `panel ${at}`, sureness });
+const anItem = (kind: 'parent' | 'merge', at: number, sureness = 'likely') => ({ kind, target: `I${at + 1}`, reason: `${kind} ${at}`, sureness });
+const answer = (panels: unknown[], items: unknown[] = []) => JSON.stringify({ panels, items });
+const read = (panels: unknown[], items: unknown[] = []) => {
+  const result = readFilingSuggestions(answer(panels, items), offered);
   if (!('suggestions' in result)) throw new Error(result.discarded);
   return result.suggestions;
 };
 
 describe('Triage', () => {
-  describe('a waiting note carries a ranked list of at most nine ways to file it, at most three of a kind, each saying how sure', () => {
-    it('keeps the answer in the order it was ranked, whichever way each files the note', () => {
-      const list = read([anItem('parent', 0, 'sure'), aPanel(0, 'likely'), anItem('merge', 1, 'maybe')]);
+  describe("Claude's answer is read as its Panels, best first, then the open Items it named, each saying how sure", () => {
+    it('keeps the Panels in the order ranked, by the ids their keys stand for, then the Items', () => {
+      const list = read([aPanel(1, 'sure'), aPanel(0, 'maybe')], [anItem('parent', 2, 'sure')]);
 
-      expect(list.map((one) => one.kind)).toEqual(['parent', 'panel', 'merge']);
-      expect(list.map((one) => one.sureness)).toEqual(['sure', 'likely', 'maybe']);
+      expect(list).toEqual([
+        { kind: 'panel', panelId: panelIds[1], category: null, reason: 'panel 1', sureness: 'sure' },
+        { kind: 'panel', panelId: panelIds[0], category: null, reason: 'panel 0', sureness: 'maybe' },
+        { kind: 'parent', itemId: itemIds[2], reason: 'parent 2', sureness: 'sure' },
+      ]);
     });
 
-    it('cuts twelve suggestions, five of them Panels, to nine in order with only the first three Panels', () => {
-      const twelve = [aPanel(0), aPanel(1), aPanel(2), aPanel(3), aPanel(4), ...Array.from({ length: 7 }, (_, at) => anItem(at % 2 === 0 ? 'parent' : 'merge', at))];
-      const list = read(twelve);
+    it('keeps at most three Panels and three Items', () => {
+      const list = read([0, 1, 2, 3, 4].map((at) => aPanel(at)), [0, 1, 2, 3].map((at) => anItem('merge', at)));
 
-      expect(list).toHaveLength(9);
-      expect(list.filter((one) => one.kind === 'panel').map((one) => one.kind === 'panel' && one.panelId)).toEqual(panelIds.slice(0, 3));
-      expect(list.filter((one) => one.kind === 'parent')).toHaveLength(3);
+      expect(list.filter((one) => one.kind === 'panel')).toHaveLength(3);
       expect(list.filter((one) => one.kind === 'merge')).toHaveLength(3);
     });
 
     it.each([
-      { situation: 'a kind it does not have', bad: { kind: 'file-away', target: panelIds[0], category: '', reason: 'x', sureness: 'sure' } },
       { situation: 'a sureness it does not have', bad: { ...aPanel(1), sureness: 'certain' } },
-      { situation: 'a target it was never offered', bad: { ...aPanel(1), target: '018f0000-0000-7000-8000-00000000ffff' } },
-      { situation: 'a Panel named as if it were an Item', bad: { kind: 'merge', target: panelIds[1], category: '', reason: 'x', sureness: 'sure' } },
+      { situation: 'a key it was never offered', bad: { ...aPanel(1), target: 'P99' } },
+      { situation: 'an Item named as if it were a Panel', bad: { ...aPanel(1), target: 'I1' } },
       { situation: 'no reason', bad: { ...aPanel(1), reason: ' ' } },
       { situation: 'something that is not an entry', bad: 'a panel' },
-    ])('drops the suggestion with $situation and keeps the rest', ({ bad }) => {
-      const list = read([aPanel(0), bad, anItem('parent', 0)]);
-
-      expect(list.map((one) => one.kind)).toEqual(['panel', 'parent']);
+    ])('drops the Panel with $situation and keeps the rest', ({ bad }) => {
+      expect(read([aPanel(0), bad, aPanel(2)]).map((one) => one.kind === 'panel' && one.panelId)).toEqual([panelIds[0], panelIds[2]]);
     });
 
-    it('keeps the same Item as a parent and as a merge, and the same target of one kind only once', () => {
-      const list = read([anItem('parent', 0), anItem('merge', 0), anItem('parent', 0)]);
+    it('drops an Item named by a Panel key or with a kind it does not have', () => {
+      const list = read([], [{ ...anItem('parent', 0), target: 'P1' }, { ...anItem('parent', 1), kind: 'file-away' }, anItem('merge', 2)]);
 
-      expect(list.map((one) => one.kind)).toEqual(['parent', 'merge']);
+      expect(list).toEqual([{ kind: 'merge', itemId: itemIds[2], reason: 'merge 2', sureness: 'likely' }]);
     });
 
-    it('keeps a category a Panel is given and reads none as none', () => {
-      const list = read([{ ...aPanel(0), category: 'Invoices' }, aPanel(1)]);
+    it('keeps the same Item as a parent and as a merge, and the same Panel or Item of one kind only once', () => {
+      const list = read([aPanel(0), aPanel(0)], [anItem('parent', 0), anItem('merge', 0), anItem('parent', 0)]);
 
-      expect(list.map((one) => one.kind === 'panel' && one.category)).toEqual(['Invoices', null]);
+      expect(list.map((one) => one.kind)).toEqual(['panel', 'parent', 'merge']);
     });
 
     it('reads a category the Panel was not listed with as none, and one it was listed with in the heading spelling', () => {
@@ -72,16 +73,17 @@ describe('Triage', () => {
       expect(list).toMatchObject({ suggestions: [{ category: 'Invoices' }, { category: null }] });
     });
 
-    it('reads an empty answer as an empty list, which replaces the one the note had', () => {
+    it('reads an empty answer as an empty list', () => {
       expect(readFilingSuggestions(answer([]), offered)).toEqual({ suggestions: [] });
     });
 
     it.each([
       { situation: 'no text at all', raw: undefined },
       { situation: 'prose', raw: 'Put it on the Errands panel.' },
-      { situation: 'JSON that is not a list of suggestions', raw: '{"panel":"Errands"}' },
-      { situation: 'suggestions that are not a list', raw: '{"suggestions":"none"}' },
-    ])('discards $situation rather than reading it as nowhere to file, so the previous list stays', ({ raw }) => {
+      { situation: 'JSON without the two lists', raw: '{"panel":"Errands"}' },
+      { situation: 'v1\'s single list', raw: '{"suggestions":[]}' },
+      { situation: 'panels that are not a list', raw: '{"panels":"none","items":[]}' },
+    ])('discards $situation, which the job treats as a failed call', ({ raw }) => {
       expect(readFilingSuggestions(raw, offered)).toHaveProperty('discarded');
     });
   });

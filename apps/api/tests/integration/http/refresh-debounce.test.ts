@@ -62,7 +62,7 @@ function stubTheModel(): void {
     const content = sent.messages[0]!.content;
     // A refresh asks where the note could be filed, told apart by the answer it asks for, and sends the note quoted
     // beside the item's title and description ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed", issue 2037).
-    const panelOnly = 'suggestions' in sent.output_config.format.schema.properties;
+    const panelOnly = 'panels' in sent.output_config.format.schema.properties;
     const note = panelOnly ? (JSON.parse(/^Captured note: (.*)$/m.exec(content)![1]!) as string) : content;
     // A capture's call goes as blocks, the fixed half first and cached ("Enable prompt caching on the note-cleanup
     // prompt", issue 584); a refresh's as one string. Read here as the one text the model sees.
@@ -74,7 +74,7 @@ function stubTheModel(): void {
       type: 'message',
       role: 'assistant',
       model: 'claude-opus-5',
-      content: [{ type: 'text', text: JSON.stringify(panelOnly ? { suggestions: [] } : PROPOSES_NOTHING) }],
+      content: [{ type: 'text', text: JSON.stringify(panelOnly ? { panels: [], items: [] } : PROPOSES_NOTHING) }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 1, output_tokens: 1 },
     });

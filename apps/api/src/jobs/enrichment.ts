@@ -11,6 +11,7 @@ import {
 } from '../accounts/index.js';
 import { aiFor } from '../ai/index.js';
 import { noteAsRead } from '../ai/note-texts.js';
+import { workOutFilings } from './filing-step.js';
 import type { Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey, noClaudeKeyBecause } from '../gateway/environment.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
@@ -1161,11 +1162,10 @@ async function aLaterAskTookItsPlace(account: Account, refresh: string, ask: Ref
  *
  * **Only where it could be filed is re-read.** The two texts were settled on
  * the way in and nothing here calls `propose_item_texts` - `suggestFilings`
- * ranks the ways to file the note and nothing else, on a cheaper model than
- * the one that writes texts ("Use a cheaper model for panel-only
- * re-proposal", issue 583; "Inbox filing suggestions: a waiting note only ever
- * gets one Panel proposed", issue 2037); a second opinion on wording nobody
- * asked for would be the app editing notes at random.
+ * ranks the ways to file the note and nothing else ("Inbox filing
+ * suggestions: a waiting note only ever gets one Panel proposed", issue 2037);
+ * a second opinion on wording nobody asked for would be the app editing notes
+ * at random.
  *
  * **One Item's failure does not cost the rest.** A refresh that fails costs
  * nothing - the Item keeps the proposal it had - so a rate limit or a
@@ -1270,7 +1270,7 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
         }),
       );
 
-      // Panels, history and open Items are each read fresh, and against the
+      // Panels, similar notes and open Items are each read fresh, and against the
       // candidate's own Workspace rather than the one this refresh was
       // triggered from - an Item still undecided between Workspaces is read
       // exactly as `cleanUpACapturedNote` reads it, not as if it already
@@ -1360,13 +1360,13 @@ export async function enqueueSuggestFilings(
 
 /**
  * Works out the ranked ways one waiting note could be filed and stores them on
- * it, replacing the list it had (`suggest-a-filing.v1`).
+ * it, replacing the list it had (`suggest-a-filing.v2`).
  *
  * **A decision is a return and a failure is a throw**, as `cleanUpACapturedNote`
  * splits them: no key, an Item gone, finished with, dismissed or already on a
- * Panel, the guest's day spent and an answer that is not the schema all end
- * quietly with the Item keeping the list it had; only the call itself is left
- * to throw and be retried.
+ * Panel and the guest's day spent all end quietly with the Item keeping the
+ * list it had; a call that fails or answers outside the schema leaves the
+ * lookup's Guesses and throws, to be retried.
  */
 export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<void> {
   const ai = aiFor(env);
@@ -1438,24 +1438,30 @@ export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<
 }
 
 /**
- * Asks `suggestFilings` for one note and stores the answer, shared by the job
- * a capture queues and a settled filing's refresh of the rest of an Inbox.
+ * Works out one note's ways to be filed and stores them, shared by the job a
+ * capture queues and a settled filing's refresh of the rest of an Inbox
+ * ("Inbox filing suggestions: the suggestion ignores where similar notes sit
+ * and what Panels hold", issue 2128).
  *
- * Read fresh, against the Workspace the note is in: its Panels with their
- * category headings, the last 50 filings, the 40 open Items nearest it in
- * meaning (`filingContext`). **With nothing to file it on or under, no call is
- * made** and an empty list is stored, so a list left standing for what has
- * since gone is withdrawn. A call the guest's day cannot pay for, or an answer
- * that is not the schema, stores nothing and leaves the list the note had.
- * `landed` says whether the store was written to; what the store then drops as
- * undoable is its own to decide (`suggestionsThatCouldBeDone`).
+ * Read fresh, against the Workspace the note is in (`filingContext`): its
+ * Panels with their Dashboards and what they hold, the notes most like it with
+ * where they sit and the lookup's ranking, the 40 open Items nearest it. Then
+ * the shared step (`workOutFilings`). **With nothing to file it on or under, no
+ * call is made** and an empty list is stored, so a list left standing for what
+ * has since gone is withdrawn. A call the guest's day cannot pay for stores
+ * nothing and leaves the list the note had. **A call that fails, or answers
+ * outside the schema, stores the lookup's ranking as Guesses and throws**, so
+ * the job is retried and a later answer replaces them; with no ranking (the
+ * note has no reading yet) it stores nothing. `landed` says whether the store
+ * was written to; what the store then drops as undoable is its own to decide
+ * (`suggestionsThatCouldBeDone`).
  */
 async function suggestFilingsFor(
   account: Account,
   ai: NonNullable<ReturnType<typeof aiFor>>,
   mayCall: () => Promise<Admission>,
   note: { id: string; workspaceId: string; capturedMessage: string; title: string; description: string | null },
-  callFor: Parameters<typeof ai.suggestFilings>[4],
+  callFor: Parameters<typeof ai.suggestFilings>[2],
 ): Promise<{ landed: boolean; message: string }> {
   const context = await account.filingContext(note.id, note.workspaceId, EMBEDDING_MODEL);
   const store = async (suggestions: FilingSuggestion[]) => {
@@ -1484,9 +1490,12 @@ async function suggestFilingsFor(
 
   const admission = await mayCall();
   if (!admission.admitted) return { landed: false, message: `nothing was suggested: ${admission.why}` };
-  const read = await admission.run(() => ai.suggestFilings(note, context.panels, context.history, context.items, callFor));
-  if ('discarded' in read) return { landed: false, message: `nothing was suggested: ${read.discarded}` };
-  return report(await store(read.suggestions));
+  const worked = await workOutFilings(context, () => admission.run(() => ai.suggestFilings(note, context, callFor)));
+  if (!worked.answered) {
+    if (worked.guess.length > 0) await store(worked.guess);
+    throw worked.error;
+  }
+  return report(await store(worked.suggestions));
 }
 
 /**

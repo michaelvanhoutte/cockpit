@@ -1056,7 +1056,8 @@ export const items = sqliteTable(
      * The ranked ways this waiting note could be filed, as one JSON list
      * replaced whole ("Inbox filing suggestions: a waiting note only ever gets
      * one Panel proposed", issue 2037): up to nine, each a Panel, a parent or a
-     * merge target with a reason and how sure. Written by
+     * merge target with a reason and how sure; the suggestion job writes three
+     * at most, a Panel first (issue 2128). Written by
      * `propose_filing_suggestions` alone, which checks every entry as it lands,
      * and read back with the Item; never filtered or sorted on, so **no index**.
      * NULL until worked out. No CHECK, for the reason `claude_proposals` has none.
@@ -1261,9 +1262,8 @@ export const items = sqliteTable(
  * placement; tombstones are for items and for the boxes they live in. A
  * tombstoned link would also collide with its own dead row on the primary key
  * the moment an item was moved off a panel and back onto it. The append-only
- * history of where things were filed, which the router reads (routing that
- * learns from past decisions, "What the model reads: bounded, no retrieval"),
- * is the command log - which carries no foreign keys precisely so it outlives
+ * history of where things were filed, which the filing suggestion's replay
+ * rebuilds placement from (`placementAsOf`), is the command log - which carries no foreign keys precisely so it outlives
  * what it refers to.
  */
 export const panelItems = sqliteTable(
@@ -1699,10 +1699,9 @@ export const associations = sqliteTable(
 
 /**
  * One entry per Item, written the first time it ever lands on a real Panel -
- * the append-only decision history a routing proposal reads from, bounded
- * rather than whole ("Learn where notes belong from where you actually file
- * them", issue 299; `docs/routing-learning.md`, "What the model reads:
- * bounded, no retrieval"). The table itself keeps every row regardless -
+ * the append-only decision history ("Learn where notes belong from where you
+ * actually file them", issue 299), no longer written and read only by the
+ * routing context and the scoring command. The table keeps every row -
  * only `decisionHistoryForWorkspace`'s (`repo.ts`) own read is capped.
  *
  * **Written by whichever of `move_item_to_panel` or `add_item_to_panel` gets
@@ -1790,10 +1789,10 @@ export const decisionHistory = sqliteTable(
  * One row per first filing out of the Inbox, of any of the three kinds ("Inbox
  * filing suggestions: Cockpit learns only from Panel filings", issue 2038):
  * a task put on a Panel (`panel`), a note put inside an Item (`parent`), or a
- * note merged into one (`merge`). What the suggest prompt learns from
- * (`filingChoicesForWorkspace`, `repo.ts`) and what the refresh after a filing
- * weighs the waiting notes against; it replaces `decision_history`, which is
- * no longer written and is read only to fill the prompt up to fifty.
+ * note merged into one (`merge`). What the refresh after a filing weighs the
+ * waiting notes against, and what the scoring command replays; the
+ * suggestion itself learns from where notes sit now (issue 2128). It replaces
+ * `decision_history`, which is no longer written.
  *
  * **Append-only.** Nothing is updated or deleted: an Undo of a filing removes
  * no row, as an Undo never removed one from `decision_history`.

@@ -100,72 +100,55 @@ describe('Triage', () => {
       await fileOn(note, panel, FILED);
     });
 
-    /** A filing straight into the older Panel-only record, with a note of its own made at the same time. */
-    async function olderFiling(clock: string, message: string): Promise<void> {
-      const itemId = await aNoteCapturedAt(clock, message);
-      await inTheStore((sql) =>
-        sql.exec(
-          `INSERT INTO decision_history (id, tenant_id, workspace_id, item_id, chosen_panel_id, decided_at) VALUES (?, ?, ?, ?, ?, ?)`,
-          nextId(),
-          ACCOUNT_NAME,
-          WORKSPACE_ID,
-          itemId,
-          panel,
-          at(clock),
-        ),
-      );
-    }
-
-    const history = async () => (await offeredFor(note, at(FILED))).history.map((choice) => choice.note);
-
-    it('leaves out a filing decided after the note, and the note’s own', async () => {
-      const later = await aNoteCapturedAt('10:30:00', 'filed after');
-      await fileOn(later, panel, '11:00:00');
-      const earlier = await aNoteCapturedAt('08:00:00', 'filed before');
-      await fileOn(earlier, panel, '08:30:00');
-
-      expect(await history()).toEqual(['filed before']);
-      // Asked for now, nothing is cut: the live read is unchanged.
-      expect((await offeredFor(note, undefined)).history.map((choice) => choice.note)).toEqual(['filed before', 'the note replayed', 'filed after']);
-    });
-
-    it('offers a Panel-only filing from the older record made before the note, and not one made after', async () => {
-      await olderFiling('08:45:00', 'older, before');
-      await olderFiling('10:45:00', 'older, after');
-
-      expect(await history()).toEqual(['older, before']);
-    });
-
-    it('offers the 50 newest filings before the note, not the 50 newest overall', async () => {
-      await inTheStore((sql) => {
-        for (let n = 0; n < 60; n += 1) {
-          const itemId = nextId();
-          const clock = (n < 55 ? `07:${String(n).padStart(2, '0')}:00` : `11:${String(n - 55).padStart(2, '0')}:00`);
+    /** The same reading for every note named, so each is as alike to the replayed note as any other. */
+    const readAlike = (...itemIds: string[]) =>
+      inTheStore((sql) => {
+        for (const itemId of itemIds) {
           sql.exec(
-            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at) VALUES (?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?)`,
+            'INSERT INTO item_meanings (item_id, tenant_id, model, reading, read_at) VALUES (?, ?, ?, ?, ?)',
             itemId,
             ACCOUNT_NAME,
-            WORKSPACE_ID,
-            `choice-${n}`,
+            EMBEDDING_MODEL,
+            JSON.stringify([1, 0, 0]),
             at('06:00:00'),
-            at('06:00:00'),
-          );
-          sql.exec(
-            `INSERT INTO filing_decisions (id, tenant_id, workspace_id, item_id, kind, chosen_panel_id, decided_at) VALUES (?, ?, ?, ?, 'panel', ?, ?)`,
-            nextId(),
-            ACCOUNT_NAME,
-            WORKSPACE_ID,
-            itemId,
-            panel,
-            at(clock),
           );
         }
       });
 
-      const offered = (await offeredFor(note, at(FILED))).history;
+    it('is compared only with notes placed before it, and sees a Panel holding only those', async () => {
+      const later = await aNoteCapturedAt('10:30:00', 'filed after');
+      await fileOn(later, panel, '11:00:00');
+      const earlier = await aNoteCapturedAt('08:00:00', 'filed before');
+      await fileOn(earlier, panel, '08:30:00');
+      await readAlike(note, earlier, later);
 
-      // 55 were made before the note, 5 after it; the 50 newest of the 55 are choices 5 to 54.
-      expect(offered.map((choice) => choice.note)).toEqual(Array.from({ length: 50 }, (_, n) => `choice-${n + 5}`));
+      const then = await offeredFor(note, at(FILED));
+
+      expect(then.similar.map((one) => one.title)).toEqual(['filed before']);
+      expect(then.panels.find((one) => one.id === panel)?.holds).toEqual(['filed before']);
+      expect(then.lookup.map((vote) => vote.panelId)).toEqual([panel]);
+      // Asked for now, the later one is there too.
+      expect((await offeredFor(note, undefined)).panels.find((one) => one.id === panel)?.holds).toEqual(['filed after', 'filed before']);
+    });
+
+    it('counts a note where it sat then, not on the Panel it was moved to since', async () => {
+      const elsewhere = await aPanel('Elsewhere');
+      const moved = await aNoteCapturedAt('08:00:00', 'moved since');
+      await fileOn(moved, panel, '08:30:00');
+      await postChange('move_item_to_panel', { commandId: nextId(), issuedAt: at('11:00:00'), workspaceId: WORKSPACE_ID, itemId: moved, panelId: elsewhere, order: [moved] });
+      await readAlike(note, moved);
+
+      expect((await offeredFor(note, at(FILED))).similar).toEqual([{ title: 'moved since', panelIds: [panel] }]);
+      expect((await offeredFor(note, undefined)).similar).toEqual([{ title: 'moved since', panelIds: [elsewhere] }]);
+    });
+
+    it('is offered only the Panels made by the moment it was filed', async () => {
+      const madeLater = nextId();
+      const added = await postChange('add_panel', { commandId: nextId(), issuedAt: at('11:00:00'), workspaceId: WORKSPACE_ID, dashboardId: `${WORKSPACE_ID}-dashboard-1`, panelId: madeLater, name: 'Made later', kind: 'items' });
+      expect(added.status).toBe(200);
+
+      expect((await offeredFor(note, at(FILED))).panels.map((one) => one.id)).not.toContain(madeLater);
+      expect((await offeredFor(note, undefined)).panels.map((one) => one.id)).toContain(madeLater);
     });
 
     describe('the open Items it is offered', () => {
@@ -627,8 +610,8 @@ describe('Triage', () => {
 
         const sent = await sentForTheReplay();
 
-        expect(sent).toContain(`${beta}: Beta (category headings: "${CATEGORY}")`);
-        expect(sent).toContain(`${alpha}: Alpha\n`);
+        expect(sent).toMatch(new RegExp(`P\\d+\\. Beta \\(dashboard: [^)]*\\) \\(category headings: "${CATEGORY}"\\)`));
+        expect(sent).toMatch(/P\d+\. Alpha \(dashboard: [^)]*\)\n/);
       });
 
       it('offers a nearest open Item with the Panel it was on then, not the one it was moved to after', async () => {
@@ -638,7 +621,7 @@ describe('Triage', () => {
 
         const sent = await sentForTheReplay();
 
-        expect(sent).toMatch(new RegExp(`- ${other}: .*\\(on Beta\\)`));
+        expect(sent).toMatch(/- I\d+: "another note".*\(on Beta\)/);
       });
     });
   });
@@ -841,7 +824,8 @@ describe('Triage', () => {
       const fine = await aNoteCapturedAt('09:00:00', 'FINE a note the model reads');
       const fails = await aNoteCapturedAt('09:10:00', 'FAILS a note whose call fails');
       const nonsense = await aNoteCapturedAt('09:20:00', 'NONSENSE a note answered out of schema');
-      for (const [one, clock] of [[fine, '09:30:00'], [fails, '09:31:00'], [nonsense, '09:32:00']] as const) await fileOn(one, panel, clock);
+      // Filed after the Panel was made (`aPanel` makes it at ten), since a replay offers only the Panels made by then.
+      for (const [one, clock] of [[fine, '10:30:00'], [fails, '10:31:00'], [nonsense, '10:32:00']] as const) await fileOn(one, panel, clock);
       env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
       const theNoteBeingAsked = () => asked.at(-1)!.note;
       theModelIs({

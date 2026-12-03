@@ -172,6 +172,16 @@ describe('misses are grouped by kind, and hit rates split by sureness, Workspace
     assert.match(report, /Unknown how it was made: 4,/);
   });
 
+  it('says how the lookup alone would have done, and nothing of it where the replay carried no ranking', () => {
+    const vote = (targetId, share) => ({ targetId, targetName: `Panel ${targetId}`, share });
+    const report = reportOf([
+      { ...replayed({ id: 'a', suggestions: [suggestion('panel', 'a')], panels: ['a'] }), lookup: [vote('x', 0.6), vote('a', 0.4)] },
+      { ...replayed({ id: 'b', suggestions: [suggestion('panel', 'b')], panels: ['b'] }), lookup: [vote('b', 1)] },
+    ]);
+    assert.match(report, /The lookup alone \(where the most similar notes sat\): top-1 1\/2 \(50%\), top-3 2\/2 \(100%\)/);
+    assert.doesNotMatch(reportOf([replayed({ suggestions: [suggestion('panel', 'a')], panels: ['a'] })]), /The lookup alone/);
+  });
+
   it('says it cannot tell yet, and gives no share, where every filing is unknown', () => {
     const report = reportOf([replayed({ id: 'a', suggestions: [suggestion('panel', 'a')], panels: ['a'] }), replayed({ id: 'b', how: undefined, panels: ['a'] })]);
     assert.match(report, /How the filings were made: cannot tell yet/);

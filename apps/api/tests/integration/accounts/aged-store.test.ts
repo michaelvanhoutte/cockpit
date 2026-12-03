@@ -3969,15 +3969,14 @@ describe('Triage', () => {
   /**
    * "Inbox filing suggestions: Cockpit learns only from Panel filings" (issue
    * 2038): an account from before it gains an empty record of filing choices,
-   * keeps every filing it already made in the old record, and the suggest prompt
-   * still reads those until fifty new choices exist.
+   * and keeps every filing it already made in the old record.
    */
-  describe('every filing an account already made is still learned from once choices of every kind are recorded', () => {
+  describe('every filing an account already made is kept once choices of every kind are recorded', () => {
     const FILING_DECISIONS = '0133-filing-decisions';
     const oldFilingsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM decision_history ORDER BY id').toArray());
     const newChoicesIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM filing_decisions').toArray());
 
-    it('adds the empty record, leaves the old one as it was, and reads the old filings for the prompt', async () => {
+    it('adds the empty record and leaves the old one as it was', async () => {
       const name = 'aged-store-before-filing-decisions';
       await agedTo(name, justBefore(FILING_DECISIONS));
       await fillWithWhatIsAlreadyThere(name);
@@ -3988,9 +3987,6 @@ describe('Triage', () => {
 
       expect(await newChoicesIn(name)).toEqual([]);
       expect(await oldFilingsIn(name)).toEqual(before);
-      const context = await storeNamed(name).filingContext(name, 'a-note', 'ws-before', 'any-model');
-      const read = context.status === 'ok' ? context.value.history : [];
-      expect(read).toEqual(before.map((row) => expect.objectContaining({ kind: 'panel', chosenId: row.chosen_panel_id, suggested: null, decidedAt: row.decided_at })));
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();

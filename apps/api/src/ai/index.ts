@@ -4,7 +4,7 @@ import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, t
 import { hasClaudeKey } from '../gateway/environment.js';
 import { recorderFor } from '../gateway/send.js';
 import { buildCleanUpANote } from './prompts/clean-up-a-note.v23.js';
-import { buildSuggestAFiling, type ItemOffered, type NoteToFile, type PanelOffered } from './prompts/suggest-a-filing.v1.js';
+import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompts/suggest-a-filing.v2.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
@@ -26,13 +26,12 @@ import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
 import type { PastSend } from '../domain/claude-send-records.js';
-import type { FilingChoice } from '../domain/filing-decisions.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
 
 export type { NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
 export type { FilingsRead } from './filing-suggestions.js';
 export type { PageRead, PageSummary } from './page-summary.js';
-export type { ItemOffered, NoteToFile, PanelOffered } from './prompts/suggest-a-filing.v1.js';
+export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v2.js';
 export type { ItemToPropose } from './prompts/propose-for-claude.v4.js';
 export type { EditToRemember } from './prompts/remember-a-sentence.v1.js';
 export type { SentenceOfferRead } from './sentence-offers.js';
@@ -51,7 +50,7 @@ export type { ClaudeProposalsRead } from './claude-proposals.js';
  * changed with the import above them when a prompt gets a new version.
  */
 const CLEAN_UP_A_NOTE = 'clean-up-a-note.v23';
-const SUGGEST_A_FILING = 'suggest-a-filing.v1';
+const SUGGEST_A_FILING = 'suggest-a-filing.v2';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
 const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
@@ -150,21 +149,15 @@ export interface AiService {
   summarisePage(link: string, wordsBeside: string, callFor: CallFor): Promise<PageRead>;
 
   /**
-   * The ranked ways a waiting note could be filed - a task on one of `panels`,
-   * a sub-task of one of `items`, or extra information for one - up to nine,
-   * best first ("Inbox filing suggestions: a waiting note only ever gets one
-   * Panel proposed", issue 2037; `suggest-a-filing.v1`). `history` is what
-   * `filingChoicesForWorkspace` reads, the last 50 filing choices. An answer that
-   * is not the schema is discarded, and the caller keeps the list it had.
-   * Refuses and throws on the same terms as `cleanUpNote`.
+   * Claude's answer to where a waiting note could be filed: up to three of
+   * `offer`'s Panels, best first, then any open Items it plainly belongs inside
+   * or with ("Inbox filing suggestions: the suggestion ignores where similar
+   * notes sit and what Panels hold", issue 2128; `suggest-a-filing.v2`). The
+   * caller applies the rules that make it the note's list (`settleFilings`).
+   * An answer that is not the schema is discarded. Refuses and throws on the
+   * same terms as `cleanUpNote`.
    */
-  suggestFilings(
-    note: NoteToFile,
-    panels: readonly PanelOffered[],
-    history: readonly FilingChoice[],
-    items: readonly ItemOffered[],
-    callFor: CallFor,
-  ): Promise<FilingsRead>;
+  suggestFilings(note: NoteToFile, offer: FilingOffer, callFor: CallFor): Promise<FilingsRead>;
 
   /**
    * What to do with an Item - Cowork, Claude Code, or nothing - with a folder
@@ -341,21 +334,15 @@ export class ClaudeAiService implements AiService {
     return 'refused' in answer ? { discarded: answer.refused } : readProposal(answer.text);
   }
 
-  async suggestFilings(
-    note: NoteToFile,
-    panels: readonly PanelOffered[],
-    history: readonly FilingChoice[],
-    items: readonly ItemOffered[],
-    callFor: CallFor,
-  ): Promise<FilingsRead> {
-    const prompt = buildSuggestAFiling(note, panels, history, items);
+  async suggestFilings(note: NoteToFile, offer: FilingOffer, callFor: CallFor): Promise<FilingsRead> {
+    const prompt = buildSuggestAFiling(note, offer);
     const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'suggest-a-filing', promptVersion: SUGGEST_A_FILING });
     return 'refused' in answer
       ? { discarded: answer.refused }
       : readFilingSuggestions(answer.text, {
-          panelIds: new Set(panels.map((panel) => panel.id)),
-          itemIds: new Set(items.map((item) => item.id)),
-          headings: new Map(panels.map((panel) => [panel.id, panel.categories])),
+          panels: prompt.keys.panels,
+          items: prompt.keys.items,
+          headings: new Map(offer.panels.map((panel) => [panel.id, panel.categories])),
         });
   }
 
@@ -459,7 +446,7 @@ export class ClaudeAiService implements AiService {
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */
   async #ask(
-    // `effort` is null for a model that refuses the field (`suggest-a-filing.v1`).
+    // `effort` is null where a prompt leaves it to the model's default, or for a model that refuses the field.
     prompt: {
       model: string;
       effort: 'low' | null;
@@ -540,9 +527,7 @@ export class ClaudeAiService implements AiService {
        * the schema no breakpoint of its own.
        *
        * Neither prompt can send an empty block, which the API refuses: each
-       * is left out where it has nothing to say. `suggest-a-filing` runs on
-       * Haiku 4.5, which caches nothing shorter than 4,096 tokens, so its
-       * breakpoints take effect only for an account with a long history.
+       * is left out where it has nothing to say.
        */
       system: [
         { type: 'text', text: prompt.system.instructions, cache_control: { type: 'ephemeral' } },

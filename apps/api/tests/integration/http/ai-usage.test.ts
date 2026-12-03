@@ -295,10 +295,10 @@ describe('AI usage', () => {
       for (const record of found) {
         expect(record).toMatchObject({
           operation: 'suggest-a-filing',
-          prompt_version: 'suggest-a-filing.v1',
+          prompt_version: 'suggest-a-filing.v2',
           triggered_by: 'panel-settled',
           user_id: USER_ID,
-          model: 'claude-haiku-4-5',
+          model: 'claude-sonnet-5-5',
           outcome: 'ok',
           tokens_out: 78,
         });
