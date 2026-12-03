@@ -1096,11 +1096,14 @@ export const items = sqliteTable(
     /**
      * The stage it is at inside In progress, an id from one of its Workspace's
      * `stage_lists`, and NULL for none ("Board view: an Item's step in a
-     * process can't be recorded", issue 1895). Kept by Done, cleared by To do
-     * and plain In progress. Read with the Item and grouped on the device,
-     * never filtered on, so no index; **no REFERENCES**, since a stage is an
-     * entry in a list's JSON, and `set_started` is the one writer, naming
-     * only a live stage of the Item's Workspace.
+     * process can't be recorded", issue 1895). Cleared by Done, To do and plain
+     * In progress, so a closed Item holds none; a row closed before Done cleared
+     * it may still store one, which nothing reads ("Item status: a closed Item
+     * keeps the stage it left from…", issue 2136). Read with the Item and grouped
+     * on the device, never filtered on, so no index; **no REFERENCES**, since a
+     * stage is an entry in a list's JSON, and `set_started` and a reopen
+     * (`set_done` with done false) are the writers, naming or landing only a
+     * live stage of the Item's Workspace.
      */
     stageId: text('stage_id'),
     /**

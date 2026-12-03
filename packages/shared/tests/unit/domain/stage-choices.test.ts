@@ -214,11 +214,10 @@ describe('Triage', () => {
     });
   });
 
-  describe('the pill names the ending, the stage it left from and the day it closed', () => {
+  describe('the pill names the ending and the day it closed, and no stage', () => {
     it.each([
-      { situation: 'ending and stage', closed: { ending: 'Rejected', from: 'Interviewing', day: '21 Nov' }, says: 'Rejected · from Interviewing · 21 Nov' },
-      { situation: 'ending, no stage', closed: { ending: 'Rejected', from: null, day: '21 Nov' }, says: 'Rejected · 21 Nov' },
-      { situation: 'no ending', closed: { ending: null, from: 'Interviewing', day: '21 Nov' }, says: 'Done' },
+      { situation: 'an ending', closed: { ending: 'Rejected', day: '21 Nov' }, says: 'Rejected · 21 Nov' },
+      { situation: 'no ending', closed: { ending: null, day: '21 Nov' }, says: 'Done' },
     ])('$situation', ({ closed, says }) => {
       expect(closedPillText(closed)).toBe(says);
     });

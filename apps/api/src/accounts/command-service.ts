@@ -7,7 +7,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
-import { refuseASecondList, refuseUnlessStageFollowsOneFlow, secondListReason, settleOneFlow } from './one-flow.js';
+import { refuseASecondList, refuseUnlessStageFollowsOneFlow, reopenedAt, secondListReason, settleOneFlow } from './one-flow.js';
 import { isStageCommand, listStageLists, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
@@ -5135,7 +5135,7 @@ export function runCommand<N extends CommandName>(
       // one of them has to be told, not the one the envelope happens to name.
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
 
-      const updated =
+      const settled =
         name === 'set_done'
           ? applySetDone(existing, cmd as CommandPayload<'set_done'>)
           : name === 'set_dismissed'
@@ -5149,6 +5149,17 @@ export function runCommand<N extends CommandName>(
                   : name === 'set_priority'
                     ? applySetPriority(existing, cmd as CommandPayload<'set_priority'>)
                     : applySetDueDate(existing, cmd as CommandPayload<'set_due_date'>, fromTheSource);
+      // A closed Item reopened lands where the store decides ("Item status: a closed Item keeps the stage it left from…", issue 2136): the
+      // step named, else its list's first live step, whoever sends it. Closing already cleared the stage; one stored by a row closed
+      // before that is not read.
+      const landing =
+        settled !== null && name === 'set_done' && !(cmd as CommandPayload<'set_done'>).done && existing.completedAt !== null
+          ? reopenedAt(db, tenantId, existing, (cmd as CommandPayload<'set_done'>).stageId)
+          : null;
+      const updated =
+        settled !== null && landing !== null
+          ? { ...settled, stageId: landing.stageId, startedAt: landing.started ? (settled.startedAt ?? cmd.issuedAt) : settled.startedAt }
+          : settled;
 
       // An ending only of a Panel the Item is filed on, live ("Endings: closing an Item records nothing about how it ended", issue 1956); a stale command changes nothing, so is logged rather than refused.
       if (updated !== null && name === 'set_done') {

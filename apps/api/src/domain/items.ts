@@ -209,6 +209,9 @@ export function decideWorkspace(item: Item, workspaceId: string, issuedAt: strin
  * `set_done` that names one on an Item already done, or takes it off by naming
  * null. Which endings are
  * acceptable is the command service's to refuse, as for a stage.
+ *
+ * **Closing clears the stage**, so a closed Item holds an ending or nothing and never a stage
+ * ("Item status: a closed Item keeps the stage it left from…", issue 2136).
  */
 export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
@@ -219,6 +222,9 @@ export function applySetDone(item: Item, cmd: SetDoneCommand): Item | null {
     completedAt: !cmd.done ? null : onlyTheEnding ? item.completedAt : cmd.issuedAt,
     // Reopening clears it; a plain Done on a finished Item (a source's, say) leaves the one a person chose.
     endingId: !cmd.done ? null : cmd.endingId !== undefined ? cmd.endingId : item.completedAt !== null ? item.endingId : null,
+    // A closed Item keeps no stage, and Undo carries it back ("Item status: a closed Item keeps the stage it left from…", issue 2136).
+    // A reopen's landing is the command service's to decide, which reads the Item's Panels; an open Item reopened keeps its stage.
+    stageId: cmd.done ? null : item.completedAt === null ? item.stageId : null,
     updatedAt: cmd.issuedAt,
   };
 }

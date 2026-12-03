@@ -12,7 +12,9 @@ import {
   itemSchema,
   textsFromCapture,
   nextColor,
+  offeredListIdsOf,
   panelTakesItems,
+  reopenLanding,
   stillOpen,
   themeOf,
   type AgentRun,
@@ -161,12 +163,29 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return withItem(snapshot, change.payload.itemId, { thumbnailAttachmentId: change.payload.attachmentId });
     case 'set_done': {
       // As the server writes it: an ending named on a finished Item changes only the ending, reopening clears it, and a plain Done leaves the one a person chose (issue 1956).
-      const { done, endingId, issuedAt } = change.payload;
+      const { done, endingId, issuedAt, stageId } = change.payload;
       const held = snapshot.items.find((item) => item.id === change.payload.itemId);
       const wasFinished = !!held?.completedAt;
+      // A close clears the stage and a reopen lands where the store decides, the step named or the list's first live step (issue 2136); an open Item reopened keeps its own.
+      const landing =
+        !done && held && wasFinished
+          ? reopenLanding({
+              started: held.startedAt !== null,
+              named: stageId,
+              lists: snapshot.stageLists ?? [],
+              offeredListIds: offeredListIdsOf(
+                snapshot.filings
+                  .filter((filing) => filing.itemId === held.id)
+                  .flatMap((filing) => snapshot.panels.filter((panel) => panel.id === filing.panelId))
+                  .map((panel) => ({ kind: panel.kind, stageListId: panel.stageListId ?? null })),
+              ),
+              inside: (snapshot.children ?? []).some((row) => row.childId === held.id),
+            })
+          : null;
       const finished = withItem(snapshot, change.payload.itemId, {
         completedAt: !done ? null : endingId !== undefined && wasFinished ? held!.completedAt : issuedAt,
         endingId: !done ? null : (endingId ?? (wasFinished ? (held?.endingId ?? null) : null)),
+        ...(done ? { stageId: null } : landing ? { stageId: landing.stageId, startedAt: landing.started ? (held!.startedAt ?? issuedAt) : held!.startedAt } : {}),
       });
       const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
       return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);

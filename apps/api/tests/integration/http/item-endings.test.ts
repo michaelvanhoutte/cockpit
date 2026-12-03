@@ -85,18 +85,18 @@ afterEach(() => {
 
 describe('Panels', () => {
   describe('a done Item has the ending it was closed with, or none, and only while it is done', () => {
-    it('Done with Rejected is done with that ending, and keeps the stage it left from', async () => {
+    it('Done with Rejected is done with that ending, and holds no stage', async () => {
       const { panelId, stageIds, endingIds } = await aPanelWithEndings(['Applied', 'Interviewing'], ['Rejected', 'Withdrew']);
       const itemId = await anItemOn([panelId]);
       expect((await send('set_started', { itemId, started: true, stageId: stageIds[1] })).status).toBe(200);
 
       expect((await send('set_done', { itemId, done: true, endingId: endingIds[0] })).status).toBe(200);
 
-      expect(await stored(itemId)).toMatchObject({ ending_id: endingIds[0], stage_id: stageIds[1] });
+      expect(await stored(itemId)).toMatchObject({ ending_id: endingIds[0], stage_id: null });
       expect((await stored(itemId)).completed_at).not.toBeNull();
       // Read back through the Workspace's read, which carries an Item finished in the last day.
       const item = (await read()).items.find((one) => one.id === itemId);
-      expect({ endingId: item?.endingId, stageId: item?.stageId }).toEqual({ endingId: endingIds[0], stageId: stageIds[1] });
+      expect({ endingId: item?.endingId, stageId: item?.stageId }).toEqual({ endingId: endingIds[0], stageId: null });
     });
 
     it('Done with no ending is done with none', async () => {
@@ -109,7 +109,7 @@ describe('Panels', () => {
       expect((await stored(itemId)).completed_at).not.toBeNull();
     });
 
-    it('reopened is open with no ending, and back at the stage it left from', async () => {
+    it('reopened with no step named is open with no ending, at its list’s first step', async () => {
       const { panelId, stageIds, endingIds } = await aPanelWithEndings(['Applied', 'Interviewing'], ['Rejected']);
       const itemId = await anItemOn([panelId]);
       await send('set_started', { itemId, started: true, stageId: stageIds[1] });
@@ -117,7 +117,7 @@ describe('Panels', () => {
 
       expect((await send('set_done', { itemId, done: false })).status).toBe(200);
 
-      expect(await stored(itemId)).toEqual({ completed_at: null, ending_id: null, stage_id: stageIds[1], started_at: expect.any(String) });
+      expect(await stored(itemId)).toEqual({ completed_at: null, ending_id: null, stage_id: stageIds[0], started_at: expect.any(String) });
     });
 
     it('a done Item given another ending changes the ending alone, and when it finished stays', async () => {

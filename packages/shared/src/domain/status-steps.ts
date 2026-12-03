@@ -20,17 +20,20 @@ export interface StatusState {
   ending?: string | null;
 }
 
-/** The commands a row sends, as the steps a status change is made of. `stage` on a start is the stage chosen, null for plain In progress, and absent to keep the one it has. `ending` on a Done is the ending chosen, absent for plain Done, and null to take one off a finished Item. */
+/** The commands a row sends, as the steps a status change is made of. `stage` on a start is the stage chosen, null for plain In progress, and absent to keep the one it has. `ending` on a Done is the ending chosen, absent for plain Done, and null to take one off a finished Item. `stage` on a reopen is the step it lands at, so one command reopens and starts it there; absent, the store lands it at its list's first live step. */
 export type StatusStep =
-  | { name: 'set_done'; done: boolean; ending?: string | null }
+  | { name: 'set_done'; done: boolean; ending?: string | null; stage?: string }
   | { name: 'set_started'; started: boolean; stage?: string | null }
   | { name: 'wait_for_reply'; days: number }
   | { name: 'stop_waiting'; replyDays?: number };
 
 /**
- * What a step leaves the Item as. `set_done` never touches the start time,
- * the stage or the wait, and undoing Done reads whichever the Item carries
- * ("Mark an item In progress, and see since when", issue 568); `set_started`
+ * What a step leaves the Item as. `set_done` never touches the start time or
+ * the wait, and undoing Done reads whichever the Item carries
+ * ("Mark an item In progress, and see since when", issue 568); it clears the
+ * stage on a close, and a reopen puts the one it names, or none, which the store
+ * settles to the list's first live step ("Item status: a closed Item keeps the
+ * stage it left from…", issue 2136); `set_started`
  * sets the status and the stage and leaves the wait alone, a wait leaves the
  * start alone, and only `stop_waiting` ends a wait ("Board view: setting an
  * Item waiting takes it out of In progress", issue 1893). To do clears the stage.
@@ -38,8 +41,10 @@ export type StatusStep =
 export function afterStep(state: StatusState, step: StatusStep): StatusState {
   if (step.name === 'set_done') {
     // A Done kept by a Done: an ending is changed only by naming one.
-    if (step.done) return { ...state, status: 'done', ending: step.ending !== undefined ? step.ending : state.status === 'done' ? (state.ending ?? null) : null };
-    return { ...state, status: state.started ? 'in_progress' : 'to_do', ending: null };
+    if (step.done) return { ...state, status: 'done', stage: null, ending: step.ending !== undefined ? step.ending : state.status === 'done' ? (state.ending ?? null) : null };
+    // A step named is where it lands, started; none named is In progress where it had started, at the step the store picks, which this cannot know.
+    if (step.stage !== undefined) return { ...state, status: 'in_progress', started: true, stage: step.stage, ending: null };
+    return { ...state, status: state.started ? 'in_progress' : 'to_do', stage: null, ending: null };
   }
   if (step.name === 'wait_for_reply') return { ...state, waiting: true };
   if (step.name === 'stop_waiting') return { ...state, waiting: false };
@@ -61,12 +66,19 @@ export function afterStep(state: StatusState, step: StatusStep): StatusState {
  * **A stage is a way of being In progress** ("Board view: an Item's step in a
  * process can't be recorded", issue 1895): `stage` names one, null is plain In
  * progress, which clears it, and absent leaves whichever stage it has alone.
+ * **On a finished Item a stage named rides on the reopen**, one command that
+ * lands it there, so no other tab draws it at the list's first step on the way;
+ * plain In progress is a reopen naming none, which the store lands at the first
+ * live step ("Item status: a closed Item keeps the stage it left from…", issue 2136).
  */
 export function statusSteps(from: StatusState, to: ItemStatus, stage?: string | null): StatusStep[] {
   const isAt = (state: StatusState) =>
     state.status === to && (to !== 'in_progress' || stage === undefined || (state.stage ?? null) === stage);
   if (isAt(from)) return [];
-  const reopen: StatusStep[] = from.status === 'done' ? [{ name: 'set_done', done: false }] : [];
+  const reopen: StatusStep[] =
+    from.status === 'done'
+      ? [{ name: 'set_done', done: false, ...(to === 'in_progress' && typeof stage === 'string' && { stage }) }]
+      : [];
   const reopened = reopen.reduce(afterStep, from);
   if (to === 'done') return [{ name: 'set_done', done: true }];
   if (isAt(reopened)) return reopen;
