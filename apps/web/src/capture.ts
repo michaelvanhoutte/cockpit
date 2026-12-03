@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { uuidv7, type Priority } from '@cockpit/shared';
+import { uuidv7, type CapturedFile, type Priority } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import { useDockedItem } from './itemForm';
 import { useCommand } from './api/queries';
@@ -25,8 +25,10 @@ import type { FollowedEmail } from './captureOutbox';
 
 /** What is being captured, once the surface has read it off the screen. */
 export interface WhatToCapture {
-  /** The note, already trimmed and known not to be empty. */
+  /** The note, already trimmed; empty only where `files` names the files that follow (issue 2148). */
   message: string;
+  /** The files that follow the note, uploaded under these ids once it has landed. */
+  files?: CapturedFile[];
   /** The workspace it is captured against - where it belongs, or came from. */
   workspaceId: string;
   /**
@@ -117,6 +119,7 @@ export function useCapture(): {
           workspaceId: what.workspaceId,
           itemId,
           message: what.message,
+          ...(what.files && what.files.length > 0 ? { files: what.files } : {}),
           // Sent only when it is false, so every front door that captures
           // into a named workspace reads exactly as it did before this
           // landed.
