@@ -13,7 +13,7 @@ import { EMBEDDING_MODEL } from '../../../src/embeddings/index.js';
  * `decision_history`).
  *
  * What the suggest prompt reads *back* is the AI layer's concern, proved in
- * `note-cleanup.test.ts` and `suggest-a-filing.v2.test.ts`; this file is about
+ * `note-cleanup.test.ts` and `suggest-a-filing.v3.test.ts`; this file is about
  * what gets written, when, and what the store hands the prompt.
  */
 

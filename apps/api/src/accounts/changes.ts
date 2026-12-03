@@ -248,6 +248,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_CHILDREN_MERGED_FROM,
     FILING_DECISIONS_HOW,
     ITEM_COLOUR,
+    ITEM_ADDRESSES,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3343,6 +3344,33 @@ const FILING_DECISIONS_HOW: Change = {
 const ITEM_COLOUR: Change = {
   name: '0139-item-colour',
   statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `colour` text' }],
+};
+
+/**
+ * The addresses of the others on an Item's conversation ("Inbox filing
+ * suggestions: a Gmail email's addresses are dropped when it is brought in…",
+ * issue 2168): `items.addresses`; `schema.ts` says what it carries. Expand only,
+ * with nothing to contract, and no index: it is read by Item id beside columns
+ * already read.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row. Every
+ *   Item reads as having no address known, which is what each had; none is
+ *   backfilled.
+ * - **Rows the new rule rejects:** none; the column carries no CHECK, and only
+ *   new writes are checked, by `addressesToCarry` where a check's report becomes
+ *   a change (`pulled.ts`).
+ * - **If it stops halfway, or runs twice:** the statement and the record that it
+ *   ran commit in one transaction, so a failure leaves neither and the change is
+ *   retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns and
+ *   never reads this one; what is held stays, unread, for when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_ADDRESSES: Change = {
+  name: '0140-item-addresses',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `addresses` text' }],
 };
 
 /** What Combine put before the first Item's title until "Faithful text" (issue 2042) stopped writing it. */

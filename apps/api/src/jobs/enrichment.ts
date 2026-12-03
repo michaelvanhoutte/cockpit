@@ -1476,7 +1476,7 @@ export async function enqueueSuggestFilings(
 
 /**
  * Works out the ranked ways one waiting note could be filed and stores them on
- * it, replacing the list it had (`suggest-a-filing.v2`).
+ * it, replacing the list it had (`suggest-a-filing.v3`).
  *
  * **A decision is a return and a failure is a throw**, as `cleanUpACapturedNote`
  * splits them: no key, an Item gone, finished with, dismissed or already on a

@@ -87,6 +87,7 @@ export function linkedInConversationOf(answer: unknown): GmailConversationRead |
     latest: latest.turn,
     messageCount: same.length,
     startedAt: same[0]!.notification.turn.at,
+    // No `addresses`: the only one on a notification is LinkedIn's sender, which says nothing about whom it is with (issue 2168).
     withWhom: latest.turn.from,
   };
 }

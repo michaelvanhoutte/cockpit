@@ -63,7 +63,7 @@ Consequences:
 
 **Moment 1** stores the note locally and nothing else, because there may be no connectivity and the note must be safe within the capture budget. This is the existing capture outbox, unchanged.
 
-**Moment 2** is the first classification: once the clean-up has landed, the model reads what was captured, each Panel with what it holds, the notes most like this one with where they sit, and the nearest open Items, and the job stores up to three ways to file it, through the existing queue-based enrichment path (`suggest-a-filing`, "What the model reads: where similar notes sit, bounded").
+**Moment 2** is the first classification: once the clean-up has landed, the model reads what was captured, each Panel with what it holds, the notes most like this one with where they sit, the nearest open Items and, for an email, where notes sharing its addresses sit, and the job stores up to three ways to file it, through the existing queue-based enrichment path (`suggest-a-filing`, "What the model reads: where similar notes sit, bounded").
 
 **Moment 3** is what makes learning land. Between triage sessions lie hours or days, so proposals from moment 2 may predate corrections made since; on inbox open, everything unsettled is re-proposed against the current history. **Shipped instead: the same re-proposal fired by moment 4 itself** ("Re-propose the rest of the inbox the moment you file one", issue 300) — a settle already carries the history moment 3 would open the inbox to re-read, so it fires the refresh directly rather than waiting for the next open. Debounced: the refresh runs once settles have paused for a short window, so a burst of filings costs one refresh rather than one each ("Debounce the settle-triggered repropose fan-out across a real time window", issue 582). The refresh reads again only the unfiled items a filing could have changed - those whose meaning is close to a note filed since the Workspace's previous refresh, at most the 20 most recently captured - and an item it skips keeps the proposal it has until a later filing selects it ("Cut what cleaning up a captured note costs", issue 887). The inbox-open trigger this row describes is not built.
 
@@ -96,8 +96,9 @@ What the account store reads beside a waiting note (`filingContextFor`):
 | The lookup's ranking: each of the 20 nearest votes for its Panels by similarity to the 8th power, halved for every 14 days since it was placed there | from the same 500 |
 | Each Panel with its Dashboard, category headings and the 6 notes placed on it most recently | the Workspace's Panels that take Items and are not set to Never propose |
 | The open Items nearest the note in meaning | 40 |
+| For an email, each of its addresses with its company part (the domain; none for a public mail domain), and the Panels where notes holding that address, or any address at that company part, sit; a note inside an Item counts for the Panels the Item sits on | 10 addresses, 3 Panels each, among the same 500 and the notes inside them, at most 1,000 |
 
-Sonnet reads those and what was captured (the person's words, a link's site, the clean-up's title), since a title can lose the words that say what kind of note it is (`suggest-a-filing.v2`). It ranks three Panels and names any open Item the note plainly belongs inside or with.
+Sonnet reads those and what was captured (the person's words, a link's site, the clean-up's title), since a title can lose the words that say what kind of note it is (`suggest-a-filing.v3`). It is told a company part matching a Panel's name is a hint, so mail from @cubigo.com points at a Panel called Cubigo before anything from Cubigo was filed ("Inbox filing suggestions: a Gmail email's addresses are dropped when it is brought in…", issue 2168). The addresses are evidence for Claude only: the lookup's ranking and the rule for Sure below do not read them. It ranks three Panels and names any open Item the note plainly belongs inside or with.
 
 **The job applies rules before storing** (`settleFilings`):
 
@@ -106,9 +107,9 @@ Sonnet reads those and what was captured (the person's words, a link's site, the
 - **Sure only where Claude says Sure, the lookup's first is the same Panel, no other Panel of the Workspace has its name, and Claude is not also sure of an Item.** Sure is meant to be right 9 times in 10 on the scoring command; each condition took out notes it was most often wrong on.
 - A call that fails or answers outside the schema stores the lookup's ranking as Guesses, and the job is retried. A note with no reading has no ranking, so nothing is stored.
 
-A Panel set to **Never propose** is neither offered nor counted ("Keep a Panel out of proposals with Never propose", issue 848). The scoring command runs the same step, reading where every note sat at the moment of the filing, rebuilt from the command log.
+A Panel set to **Never propose** is neither offered nor counted ("Keep a Panel out of proposals with Never propose", issue 848). The scoring command runs the same step, reading where every note sat at the moment of the filing, rebuilt from the command log; an Item's addresses and what it holds inside are read as they are now.
 
-To raise the bounds: the constants in `domain/filing-suggestions.ts` are a retune, not a migration. The read parses up to 500 readings per suggestion, about 20 ms on the production copy.
+To raise the bounds: the constants in `domain/filing-suggestions.ts`, and for addresses those in `domain/addresses.ts`, are a retune, not a migration. The read parses up to 500 readings per suggestion, about 20 ms on the production copy.
 
 ## 9. Part 2 (optional, measurement-gated): in-session carry-over
 

@@ -146,7 +146,7 @@ const REPORTS_RATHER_THAN_INSTRUCTS =
  *
  * `corrections` and `stood` default to no evidence at all - nothing below is
  * about any of them unless a case names them. Where a note could be filed is
- * `suggest-a-filing.v2.test.ts`'s, since this prompt no longer chooses a Panel.
+ * `suggest-a-filing.v3.test.ts`'s, since this prompt no longer chooses a Panel.
  */
 async function read(
   note: string,
