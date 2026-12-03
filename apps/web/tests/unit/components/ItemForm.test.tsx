@@ -1382,7 +1382,7 @@ describe('Item editing', () => {
     });
 
     /** "Endings: closing an Item records nothing about how it ended" (issue 1956). */
-    describe('Done asks how it ended where the Panels the Item is filed on offer endings', () => {
+    describe('endings stand in place of Done where the Panels the Item is filed on offer them', () => {
       const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
       const REJECTED = '018f0000-0000-7000-8000-0000000000e1';
       const WITHDREW = '018f0000-0000-7000-8000-0000000000e2';
@@ -1398,7 +1398,7 @@ describe('Item editing', () => {
         ];
       };
 
-      it('lists the endings under Done in Status', async () => {
+      it('lists the endings in place of Done in Status', async () => {
         filedOnInterviews();
         const user = await theForm();
 
@@ -1407,38 +1407,24 @@ describe('Item editing', () => {
         expect((await screen.findAllByRole('menuitemradio')).map((option) => option.textContent?.replace('✓', ''))).toEqual([
           'To do',
           'Interviewing',
-          'Done',
           'Rejected',
           'Withdrew',
         ]);
       });
 
-      it('choosing Done asks, and the ending chosen is written with the finish on Save', async () => {
+      it('an Item closed plain ticks none of the endings, and choosing one keeps it closed with that ending', async () => {
         filedOnInterviews();
-        const user = await theForm();
+        const user = await theForm(anItem({ completedAt: '2026-11-04T08:00:00.000Z' }));
 
-        await pickStatus(user, 'Done');
-        const question = await screen.findByRole('dialog', { name: 'How did it end?' });
-        expect(sent()).toEqual([]);
-        await user.click(within(question).getByRole('button', { name: 'Rejected' }));
+        await user.click(statusChip());
+        const options = await screen.findAllByRole('menuitemradio');
+        expect(options.filter((option) => option.getAttribute('aria-checked') === 'true')).toEqual([]);
+        await user.click(screen.getByRole('menuitemradio', { name: 'Rejected' }));
         await user.click(screen.getByRole('button', { name: 'Save' }));
 
         await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
         expect(sent().map((change) => change.name)).toEqual(['set_done']);
         expect(sent()[0]).toMatchObject({ payload: { done: true, endingId: REJECTED } });
-      });
-
-      it('Escape is Just done, and choosing an ending under Done asks nothing', async () => {
-        filedOnInterviews();
-        const user = await theForm();
-
-        await pickStatus(user, 'Done');
-        await screen.findByRole('dialog', { name: 'How did it end?' });
-        await user.keyboard('{Escape}');
-        await user.click(screen.getByRole('button', { name: 'Save' }));
-        await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
-        expect(sent()[0]).toMatchObject({ payload: { done: true } });
-        expect(sent()[0]).not.toMatchObject({ payload: { endingId: expect.anything() } });
       });
 
       it('picking an ending in Status skips the question', async () => {
