@@ -3358,7 +3358,8 @@ const ITEM_COLOUR: Change = {
  *   Item reads as having no address known, which is what each had; none is
  *   backfilled.
  * - **Rows the new rule rejects:** none; the column carries no CHECK, and only
- *   new writes are checked, by the commands' schema.
+ *   new writes are checked, by `addressesToCarry` where a check's report becomes
+ *   a change (`pulled.ts`).
  * - **If it stops halfway, or runs twice:** the statement and the record that it
  *   ran commit in one transaction, so a failure leaves neither and the change is
  *   retried whole; once recorded it never runs again.

@@ -3034,7 +3034,8 @@ export function filingContextFor(
  * counts for the Panels the placed note it is inside sits on. **Bounded**: the
  * notes inside are read through `item_children_tenant_parent` up to
  * `NOTES_INSIDE_READ`, and the read stops there. The note itself, the Items
- * inside it, a dismissed note and a removed link never count. Child links and
+ * inside it, a dismissed note, what is inside a dismissed note (back in the
+ * Inbox) and a removed link never count. Child links and
  * addresses are read as they are now, also in a replay. Nothing is read for a
  * note with no address known.
  */
@@ -3066,7 +3067,8 @@ function whereAddressesSitAmong(
               WHERE tenant_id = ${tenantId} AND deleted_at IS NULL AND parent_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
              UNION
              SELECT c.child_id, down.top_id FROM item_children c JOIN down ON c.parent_id = down.child_id
-              WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL)
+               JOIN items p ON p.tenant_id = c.tenant_id AND p.id = c.parent_id
+              WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL AND p.deleted_at IS NULL)
            SELECT child_id, top_id FROM down LIMIT ${NOTES_INSIDE_READ - read}`,
     );
     read += rows.length;

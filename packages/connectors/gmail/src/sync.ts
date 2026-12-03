@@ -257,6 +257,8 @@ class Reading {
       if (this.state.historyId === null || this.state.listing) await this.#list(markId);
       if ((await this.#readHistory(markId)) === 'caught up') {
         if (this.choice === 'star') await this.#checkDrafts();
+        // A send-as address a turn there taught is kept for the next run.
+        await this.keep();
         return;
       }
       // The position lapsed: the complete listing, from a fresh position.
@@ -380,9 +382,11 @@ class Reading {
    */
   #sendsFrom(read: readonly unknown[]): string[] {
     const held = this.state.sendsFrom ?? [];
-    const learned = sentFromIn(read).filter((address) => !held.includes(address));
-    if (learned.length > 0) {
-      this.state.sendsFrom = [...held, ...learned].slice(-SENDS_FROM_KEPT);
+    const seen = sentFromIn(read);
+    // Each seen now moves to the end, so the latest seen are the ones kept.
+    const now = [...held.filter((address) => !seen.includes(address)), ...seen].slice(-SENDS_FROM_KEPT);
+    if (now.length !== held.length || now.some((address, at) => address !== held[at])) {
+      this.state.sendsFrom = now;
       this.#unsaved = true;
     }
     return this.state.sendsFrom ?? [];

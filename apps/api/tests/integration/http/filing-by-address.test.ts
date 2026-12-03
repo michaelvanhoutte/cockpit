@@ -92,6 +92,21 @@ describe('Triage', () => {
       expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([cubigo]);
     });
 
+    it('shows nothing for an earlier email inside an Item that was dismissed, which puts it back in the Inbox', async () => {
+      const parent = await captureANote({ message: 'Cubigo contract' });
+      await moveOnto(parent, cubigo);
+      const middle = await captureANote({ message: 'Cubigo pricing' });
+      await change('put_inside', { parentId: parent, childIds: [middle], order: [middle], leaves: [] });
+      const inside = await captureANote({ message: 'an earlier email' });
+      await holding(inside, ['bart@cubigo.com']);
+      await change('put_inside', { parentId: middle, childIds: [inside], order: [inside], leaves: [] });
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([cubigo]);
+
+      await change('set_dismissed', { itemId: middle, dismissed: true });
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([]);
+    });
+
     it('shows only the Panel an earlier email was moved to', async () => {
       const dayToDay = await aPanel('Day to day');
       const earlier = await anEmailOn(cubigo, ['bart@cubigo.com']);
