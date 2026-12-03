@@ -54,7 +54,7 @@ const DESKTOP_SESSION_ID = /^local_[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
 /**
  * The address that opens a session in Claude's desktop app, built from its
- * desktop session id ("Send to Claude…", issue 2109, decision 9): not
+ * desktop session id ("Send to Claude…", issue 2109): not
  * documented, found in the app's own code. Null for anything that is not
  * `local_` and an id, so no other address is ever stored as a session's.
  */

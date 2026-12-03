@@ -211,6 +211,7 @@ describe('Agents', () => {
       it.each([
         { situation: 'On it, with no report for 3 days and a minute', run: { lastReportAt: since(3 * DAY + 60_000) }, says: true },
         { situation: 'On it, with a report 2 days ago', run: { lastReportAt: since(2 * DAY) }, says: false },
+        { situation: 'On it, reported before reports were dated, sent 5 days ago', run: { lastReportAt: null, startedAt: since(5 * DAY) }, says: false },
         { situation: 'On it, with a report today', run: { lastReportAt: since(1000) }, says: false },
         { situation: 'Sent, never reported, for 5 days', run: { stage: 'sent', lastReportAt: null, startedAt: since(5 * DAY) }, says: true },
         { situation: 'Sent a minute ago, never reported', run: { stage: 'sent', lastReportAt: null, startedAt: since(60_000) }, says: false },

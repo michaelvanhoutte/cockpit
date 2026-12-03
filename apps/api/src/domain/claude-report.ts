@@ -21,10 +21,19 @@ import { applySetDone, applySetStarted } from './items.js';
 /** The part of a report the Item follows. */
 type ReportOf = Pick<ReportClaudeRunCommand, 'commandId' | 'issuedAt' | 'workspaceId' | 'stage' | 'outcome'>;
 
+/**
+ * When a report counts as made: its own time, or the Item's last change where a
+ * device clock ahead of the Worker's put that later, which would otherwise make
+ * the report stale and end the Run without moving the Item.
+ */
+export function reportedAt(item: Pick<Item, 'updatedAt'>, issuedAt: string): string {
+  return issuedAt < item.updatedAt ? item.updatedAt : issuedAt;
+}
+
 /** The Item as the report leaves it, or null where it is to stay as it is. */
 export function itemFollowingReport(item: Item, report: ReportOf, endingId: string | null): Item | null {
   if (item.deletedAt !== null) return null;
-  const envelope = { commandId: report.commandId, issuedAt: report.issuedAt, workspaceId: report.workspaceId, itemId: item.id };
+  const envelope = { commandId: report.commandId, issuedAt: reportedAt(item, report.issuedAt), workspaceId: report.workspaceId, itemId: item.id };
   const finish = (): Item | null =>
     item.completedAt !== null ? null : applySetDone(item, { ...envelope, done: true, ...(endingId ? { endingId } : {}) } satisfies SetDoneCommand);
   switch (report.stage) {

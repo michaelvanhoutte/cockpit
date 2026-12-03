@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
-import { itemStatus, type AgentRun, type ServerEvent, type WorkspaceSnapshot } from '@cockpit/shared';
+import { ACCOUNT_WIDE, itemStatus, type AgentRun, type ServerEvent, type WorkspaceSnapshot } from '@cockpit/shared';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { openRunOfConversationQuery } from '../../../src/accounts/repo.js';
 import { ACCOUNT_NAME, OTHER_USER_ID, USER_ID, WORKSPACE_ID, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
@@ -325,6 +325,23 @@ describe('Agents', () => {
       const heard = await storeNamed(ACCOUNT_NAME).changesSince(ACCOUNT_NAME, before.status === 'ok' ? (before.value ?? '') : '');
       if (heard.status !== 'ok') throw new Error(JSON.stringify(heard));
       expect(heard.value.events.filter((event: ServerEvent) => event.type === 'snapshot_invalidated' && event.workspaceId === WORKSPACE_ID)).toHaveLength(1);
+    });
+  });
+
+  describe('an Item filed in another Workspace since it was sent', () => {
+    it('logs the report against the account, so a tab on either Workspace reads it', async () => {
+      const { token } = await connected();
+      const sent = await aSentRun();
+      await onIt(token, sent);
+      await inTheStore((sql) => sql.exec("UPDATE items SET workspace_id = 'ws-personal', workspace_decided = 1 WHERE id = ?", sent.itemId));
+
+      await report(token, { stage: 'done', session: sent.conversationId });
+
+      const logged = await inTheStore((sql) =>
+        sql.exec<{ workspace_id: string }>("SELECT workspace_id FROM commands WHERE name = 'report_claude_run' ORDER BY received_at DESC LIMIT 1").one(),
+      );
+      expect(logged.workspace_id).toBe(ACCOUNT_WIDE);
+      expect(await statusOf(sent.itemId)).toBe('done');
     });
   });
 

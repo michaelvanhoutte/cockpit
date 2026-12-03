@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { SERVER_INSTRUCTIONS } from '../../../src/mcp/create-item.js';
 import { readReport, reportRunTool } from '../../../src/mcp/report-run.js';
 
 /**
  * L1: how a report on a sent Run is read, and what the tool tells the app
  * ("Follow on the row what Claude reports back", issue 1160; "Send to Claude: a
  * finished or dropped task never reaches the Item", issue 2142). Whose Run it
- * may touch, and what it writes, is tests/integration/http/connected-apps.test.ts's.
+ * may touch, and what it writes, is tests/integration/http/report-by-conversation.test.ts's.
  */
 
 const RUN = '018f0000-0000-7000-9000-000000000001';
@@ -117,6 +118,13 @@ describe('Agents', () => {
       expect(description).toContain('Every later call needs only session');
       expect(description).toContain('"done"');
       expect(description).toContain('"dropped"');
+    });
+  });
+
+  describe('the server’s instructions carry the rule to report as well', () => {
+    it('says to report first with the run id and the conversation id, and again as the task stands', () => {
+      expect(SERVER_INSTRUCTIONS).toContain('call report_run as your first step with that run id and your conversation id');
+      expect(SERVER_INSTRUCTIONS).toContain('needs_you, ready, done or dropped');
     });
   });
 

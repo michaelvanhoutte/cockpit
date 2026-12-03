@@ -7,7 +7,7 @@ import { captureItem } from '../../../src/domain/items.js';
  * L1: what a report from Claude does to the Item it was sent on ("Send to
  * Claude: a finished or dropped task never reaches the Item", issue 2142). That
  * the store writes it in the same transaction as the Run is
- * tests/integration/http/connected-apps.test.ts's.
+ * tests/integration/http/report-by-conversation.test.ts's.
  */
 
 const MADE = '2026-12-03T10:00:00.000Z';
@@ -69,6 +69,13 @@ describe('Agents', () => {
 
       expect(reported(atAStep, 'done')).toMatchObject({ completedAt: REPORTED, stageId: null });
       expect(reported(atAStep, 'dropped', 'not_doing')).toMatchObject({ completedAt: REPORTED, stageId: null });
+    });
+
+    it('still moves an Item a device with a fast clock changed after the report’s own time', () => {
+      const edited = anItem({ startedAt: MADE, updatedAt: '2026-12-03T11:00:05.000Z' });
+
+      expect(reported(edited, 'done')).toMatchObject({ completedAt: edited.updatedAt });
+      expect(reported(edited, 'dropped')).toMatchObject({ startedAt: null, completedAt: null });
     });
 
     it('puts a dropped task back to To do with no stage left over', () => {

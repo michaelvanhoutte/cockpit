@@ -73,7 +73,7 @@ function hostOf(link: string): string {
  * keeping what each agent knew", issue 1165); anything else is not drawn.
  */
 function openable(link: string | null | undefined): string | null {
-  // The desktop app's own address for a session opens as it is ("Send to Claude…", issue 2109, decision 9).
+  // The desktop app's own address for a session opens as it is ("Send to Claude…", issue 2109).
   if (link && isClaudeDesktopSessionLink(link)) return link;
   return link?.startsWith('https://') ? whereALinkOpens(link) : null;
 }
@@ -102,7 +102,8 @@ export function runChipFor(run: AgentRun, now: number): RunChip {
     // Claude should be working, and has said nothing for days ("Send to Claude: a finished or dropped task never reaches the
     // Item", issue 2142): the chip says since when, and still opens the session. *Needs you* and *Ready* wait on the person.
     const silentSince = run.lastReportAt ?? run.startedAt;
-    const working = run.stage === undefined || run.stage === null || run.stage === 'sent' || run.stage === 'on_it';
+    // A run that reported On it before reports were dated holds no day to count from, so it is left alone until it speaks again.
+    const working = run.stage === undefined || run.stage === null || run.stage === 'sent' || (run.stage === 'on_it' && run.lastReportAt != null);
     if (working && now - Date.parse(silentSince) > NO_WORD_FROM_CLAUDE_AFTER_DAYS * A_DAY_MS) {
       return {
         ...base,

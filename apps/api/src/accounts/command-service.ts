@@ -5023,9 +5023,9 @@ export function runCommand<N extends CommandName>(
       // The rule sits on the command, so no caller can store a Needs you that
       // does not say what it needs (issue 1770).
       if (!reportSaysWhatItNeeds(cmd)) throw new AgentRunRefusedError(NEEDS_YOU_WITHOUT_A_QUESTION);
-      // The Run the report names, or the newest open one of the conversation it
-      // names, found through its index and never through anything held beside
-      // the table (issue 2142). Only a Run sent to Claude, still open: unknown,
+      // The Run the report names, or the open one of the conversation it
+      // names that it reported on last, found through its index and never through
+      // anything held beside the table ("Send to Claude: a finished or dropped task never reaches the Item", issue 2142). Only a Run sent to Claude, still open: unknown,
       // ended, another account's (this store cannot see it) and an Agent's run
       // are refused alike, so the answer tells nobody which it was.
       const runId = cmd.runId ?? openAgentRunOfConversation(db, tenantId, cmd.conversationId!);
@@ -5039,7 +5039,8 @@ export function runCommand<N extends CommandName>(
       // belongs to none, which is drawn in every Inbox.
       commandRow.workspaceId = run.workspaceId;
       const item = getItem(db, tenantId, run.itemId);
-      if (item && !item.workspaceDecided) everyWorkspaceSees(commandRow);
+      // An Item filed in another Workspace since it was sent changes there too, so both are told.
+      if (item && (!item.workspaceDecided || item.workspaceId !== run.workspaceId)) everyWorkspaceSees(commandRow);
       // The same report again is the Run as it stands: nothing is changed and
       // nothing is announced, but Claude has spoken, so the day it last did moves.
       if (
@@ -5072,7 +5073,7 @@ export function runCommand<N extends CommandName>(
         tx.update(agentRuns)
           .set(
             reportEndsTheRun(cmd.stage)
-              ? { endedAt: cmd.issuedAt, lastReportAt: cmd.issuedAt, conversationId }
+              ? { endedAt: moved?.updatedAt ?? cmd.issuedAt, lastReportAt: cmd.issuedAt, conversationId }
               : { stage: cmd.stage, sessionUrl: sessionUrl ?? null, resultUrl, note, conversationId, lastReportAt: cmd.issuedAt },
           )
           .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, run.id)))

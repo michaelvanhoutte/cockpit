@@ -828,8 +828,9 @@ export function reportSaysWhatItNeeds(report: { stage: string; note?: string | u
  * report_claude_run — Cowork or Claude Code saying how a Run it was sent
  * stands ("Follow on the row what Claude reports back", issue 1160). Sent by
  * the MCP tool alone, never posted as JSON: the Run's own Workspace is found
- * from the Run, so `workspaceId` here is not read. Only the stage, the two
- * links and the note change, and a link that is not safe to open is refused
+ * from the Run, so `workspaceId` here is not read. It changes the Run (its
+ * stage, the two links, the note and the conversation) and the Item's status as
+ * below, and a link that is not safe to open is refused
  * (`claudeSessionLink`, `claudeResultLink`).
  *
  * **A report names its Run by `runId`, by `conversationId`, or both** ("Send to

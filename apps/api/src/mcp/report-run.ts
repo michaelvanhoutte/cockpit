@@ -23,7 +23,7 @@ import type { ToolDefinition } from './create-item.js';
  *
  * **The rule to report is in the description** as well as in the server's
  * instructions, since a session on the claude.ai connector was seen with the
- * tool's description and without the server's instructions (issue 2109).
+ * tool's description and without the server's instructions ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2109).
  */
 
 export const REPORT_RUN = 'report_run';
@@ -36,7 +36,7 @@ export function reportRunTool(): ToolDefinition {
       'First call, as your first step: stage "on_it" with run (the run id the prompt names), session (your conversation id, the value of the environment variable CLAUDE_CODE_SESSION_ID) and desktop (the value of CLAUDE_CODE_HOST_SESSION_ID, if it is set).',
       'Every later call needs only session, read again from the environment, so you never need to remember the run id:',
       '"needs_you" when you need an answer (the note is the question, and it is refused without one), "ready" when a result waits on the user (a draft to send, a pull request to review), "done" once the whole task is finished (for code: the pull request merged), which marks the item Done, and "dropped" when the user cancels or abandons the task: give outcome "not_doing" only if the user said explicitly that it should not be done at all (the item becomes Done, and if its Panels offer endings, such as Cancelled, Cockpit names them and you send again with ending set to the one nearest what the user said), otherwise leave outcome out and the item goes back to To do.',
-      'Nothing else about the item can be changed this way.',
+      'Nothing else about the item can be changed this way: no title, text, priority or due date.',
     ].join(' '),
     inputSchema: {
       type: 'object',
