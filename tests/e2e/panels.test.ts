@@ -240,6 +240,13 @@ async function dragRowOnto(page: Page, title: string, onto: string, side: 'left'
   });
 }
 
+/** Opens the form of the Item `title` from its row, at a desk, and answers its description box on the Item tab. */
+async function openTheDescriptionOf(page: Page, title: string, isMobile: boolean): Promise<Locator> {
+  await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+  await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+  return page.getByRole('dialog').getByRole('textbox', { name: 'Description' });
+}
+
 /**
  * A row dragged onto the middle of another and held there until that row says it will take it: a drop inside a row
  * waits for the pointer to rest on it for half a second ("Drag to nest: nothing shows that a drop between rows files
@@ -666,13 +673,15 @@ test.describe('Panels', () => {
    * "Drag to nest: dropping a row on an Item always makes it a child, with no way to merge it instead" (issue 2113): the
    * drag exists only in a browser. Which entries the menu offers, what each sends and what Escape does are
    * apps/web/tests/unit/rowDropMenu.test.ts's and components/ItemList.test.tsx's; what is only true here is that a real
-   * drop asks, and that a row merged this way leaves the Panel and its words show under the other Item, with Undo.
+   * drop asks, and that a row merged this way leaves the Panel and its words show at the end of the other Item's
+   * description on its Item tab, which Undo takes out ("Merge into an Item: the merged words show only on the Details
+   * tab…", issue 2159).
    * Desktop only: a phone has no row drag.
    */
   test.describe('a row dropped on the middle of another asks Child of or Merge into', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
 
-    test('Merge into takes the row off the Panel and shows its words under the other Item, and Undo brings it back', async ({
+    test('Merge into takes the row off the Panel and writes its words at the end of the other Item’s description, and Undo takes them out', async ({
       page,
       isMobile,
     }) => {
@@ -680,6 +689,9 @@ test.describe('Panels', () => {
       const [gutter, house] = [uniqueTitle('Fix gutter'), uniqueTitle('House repairs')];
       await ownDashboard(page, isMobile, [panel], async (board) => {
         await giveToAPanel(page, board.panels[0]!, [gutter, house]);
+        const [gutterId, houseId] = board.panels[0]!.itemIds;
+        await arrange(page, 'set_description', { itemId: houseId, description: 'The roof first, then the windows.' });
+        await arrange(page, 'set_description', { itemId: gutterId, description: 'The left downpipe leaks onto the terrace.' });
       });
       await expect(itemRow(page, gutter)).toBeVisible();
 
@@ -689,20 +701,18 @@ test.describe('Panels', () => {
       await expect(itemRow(page, gutter)).toHaveCount(0);
       await expect.poll(() => itemsOn(page, panel)).toEqual([house]);
 
-      // Its words are under the other Item's description once the read lands.
-      await press(itemRow(page, house).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      const form = page.getByRole('dialog');
-      await press(form.getByRole('tab', { name: 'Details' }), isMobile);
-      await expect(form.getByRole('tabpanel').getByText(`Added from ${gutter}`)).toBeVisible();
+      // Its words are at the end of the other Item's description, on the Item tab, once the read lands.
+      const description = await openTheDescriptionOf(page, house, isMobile);
+      await expect(description).toHaveText(new RegExp(`^The roof first, then the windows\\.\\s*${gutter}\\s*The left downpipe leaks onto the terrace\\.$`));
       await page.keyboard.press('Escape');
-      await expect(form).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
 
       const unmerged = answerTo(page, 'unmerge_items');
       await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
       expect((await unmerged).status()).toBe(200);
       await expect(itemRow(page, gutter)).toBeVisible();
       await expect.poll(async () => (await itemsOn(page, panel)).sort()).toEqual([gutter, house].sort());
+      await expect(await openTheDescriptionOf(page, house, isMobile)).toHaveText('The roof first, then the windows.');
     });
 
     test('a card dropped on a card in board view asks too, Child of shows it inside that card, and Undo puts it back as a card', async ({

@@ -92,6 +92,34 @@ const COMBINED = '018f0000-0000-7000-8000-ffffffffffff';
 
 const undo = (into: string, merged: readonly string[]) => send('unmerge_items', { itemId: into, originalIds: merged });
 
+/** Exactly `length` characters of sentences about `theme`, as a real note runs, ending on a full stop. */
+function wordsOf(length: number, theme: string): string {
+  const sentence = `${theme} needs a call before Friday, with the numbers from the last meeting and a date for the next one. `;
+  return `${sentence.repeat(Math.ceil(length / sentence.length)).slice(0, length - 1).trimEnd().padEnd(length - 1, 'x')}.`;
+}
+
+/** Notes of the sizes that went missing (issue 2155): a 2,700-character note merged into a 3,300-character description. */
+const PARTNERSHIP = wordsOf(3_300, 'The tower lease');
+const STORY = wordsOf(2_700, 'The underdog angle');
+const STORY_BLOCK = `## How to tell my story\n\n${STORY}`;
+const LEASE = wordsOf(400, 'The rent review');
+
+async function aNoteWith(title: string, description: string): Promise<string> {
+  const itemId = await aNote(title);
+  await ok('set_description', { itemId, description });
+  return itemId;
+}
+
+/** Skyscrapers partnership with its description, and How to tell my story with its own. */
+async function theTwo(): Promise<{ partnership: string; story: string }> {
+  return { partnership: await aNoteWith('Skyscrapers partnership', PARTNERSHIP), story: await aNoteWith('How to tell my story', STORY) };
+}
+
+/** The description the Workspace's read gives an Item. */
+async function descriptionOf(itemId: string): Promise<string | null> {
+  return (await snapshot()).items.find((item) => item.id === itemId)?.description ?? null;
+}
+
 /** Everything the store holds of an Item and what hangs off it, to compare before and after. */
 async function everythingOf(itemId: string) {
   const [item] = await rows<Record<string, unknown>>('SELECT * FROM items WHERE id = ?', itemId);
@@ -149,15 +177,18 @@ async function aFullItem(): Promise<{ hedge: string; board: string }> {
 }
 
 describe('Triage', () => {
-  describe('merging into an Item leaves that Item itself in place: nothing of it is replaced or copied', () => {
-    it('keeps its title, description, category, priority, due date, status, stage, Panels, parent, card, link, email and run', async () => {
+  describe('merging into an Item leaves that Item itself in place: nothing of it is replaced or copied, and its description only gains the merged words at its end', () => {
+    it('keeps its title, category, priority, due date, status, stage, Panels, parent, card, link, email and run', async () => {
       const { hedge } = await aFullItem();
       const gutter = await aNote('Fix gutter');
       const before = await everythingOf(hedge);
 
       await ok('merge_items', { itemId: hedge, into: hedge, originalIds: [hedge, gutter] });
 
-      expect(await everythingOf(hedge)).toEqual(before);
+      const after = await everythingOf(hedge);
+      const { description: _was, updated_at: _changed, ...kept } = before.item;
+      expect({ ...after, item: { ...after.item, description: undefined, updated_at: undefined } }).toEqual({ ...before, item: { ...kept, description: undefined, updated_at: undefined } });
+      expect(after.item.description).toBe('Beech, along the back fence\n\nFix gutter');
       expect(before.item).toMatchObject({ title: 'Plant hedge', category: 'Natuur', priority: 'high', due_date: '2026-11-27', stage_id: 'stage-beslist' });
       expect(before.item.started_at).not.toBeNull();
       expect(before.cards).toHaveLength(1);
@@ -350,6 +381,211 @@ describe('Triage', () => {
 
       expect(again.applied).toBe(false);
       expect((await snapshot()).items.map((item) => item.title).sort()).toEqual(['Fix gutter', 'Plant hedge']);
+    });
+  });
+
+  describe("a merge into an Item writes each merged Item's words at the end of its description, and changes nothing above them", () => {
+    it('writes How to tell my story whole after the whole description of Skyscrapers partnership, a blank line between', async () => {
+      const { partnership, story } = await theTwo();
+
+      const answer = await ok('merge_items', { itemId: partnership, into: partnership, originalIds: [partnership, story] });
+
+      const description = await descriptionOf(partnership);
+      expect(description).toBe(`${PARTNERSHIP}\n\n${STORY_BLOCK}`);
+      expect([PARTNERSHIP.length, STORY.length, description!.length]).toEqual([3_300, 2_700, 3_300 + 2 + STORY_BLOCK.length]);
+      expect(answer).not.toHaveProperty('descriptionFull');
+    });
+
+    it("no longer counts the description as what Claude proposed, so editing it afterwards is not learned as correcting Claude's words", async () => {
+      const { partnership, story } = await theTwo();
+      await inTheStore((sql) => {
+        sql.exec("UPDATE items SET texts_proposed_at = '2026-11-19T09:00:00.000Z' WHERE id = ?", partnership);
+      });
+
+      await mergeInto(partnership, [story]);
+
+      expect(await rows('SELECT texts_proposed_at FROM items WHERE id = ?', partnership)).toEqual([{ texts_proposed_at: null }]);
+    });
+
+    it('writes the words alone into an Item with no description', async () => {
+      const [partnership, story] = [await aNote('Skyscrapers partnership'), await aNoteWith('How to tell my story', STORY)];
+
+      await mergeInto(partnership, [story]);
+
+      expect(await descriptionOf(partnership)).toBe(STORY_BLOCK);
+    });
+
+    it('writes three merged at once in the order they were merged', async () => {
+      const { partnership, story } = await theTwo();
+      const [lease, gutter] = [await aNoteWith('Lease terms', LEASE), await aNote('Fix gutter')];
+
+      await mergeInto(partnership, [story, lease, gutter]);
+
+      expect(await descriptionOf(partnership)).toBe(`${PARTNERSHIP}\n\n${STORY_BLOCK}\n\n## Lease terms\n\n${LEASE}\n\nFix gutter`);
+    });
+
+    it('keeps each merged Item on the Details tab as Added from it, as before', async () => {
+      const { partnership, story } = await theTwo();
+
+      await mergeInto(partnership, [story]);
+
+      const added = ((await snapshot()).additions ?? []).filter((addition) => addition.itemId === partnership);
+      expect(added.map(({ message, fromTitle }) => ({ message, fromTitle }))).toEqual([
+        { message: 'How to tell my story', fromTitle: 'How to tell my story' },
+        { message: STORY, fromTitle: 'How to tell my story' },
+      ]);
+    });
+
+    it('leaves out a note added to the merged Item later, which reaches the Details tab only', async () => {
+      const { partnership, story } = await theTwo();
+      await ok('append_to_item', { itemId: story, additionId: nextId(), message: 'Ask Dana for the photos' });
+
+      await mergeInto(partnership, [story]);
+
+      expect(await descriptionOf(partnership)).toBe(`${PARTNERSHIP}\n\n${STORY_BLOCK}`);
+      expect(((await snapshot()).additions ?? []).map((addition) => addition.message)).toContain('Ask Dana for the photos');
+    });
+
+    it('writes the words for a merge sent by a tab on the release before', async () => {
+      const { partnership, story } = await theTwo();
+
+      await ok('merge_items', { itemId: nextId(), into: partnership, originalIds: [partnership, story], title: 'Skyscrapers partnership', description: 'Merged words' });
+
+      expect(await descriptionOf(partnership)).toBe(`${PARTNERSHIP}\n\n${STORY_BLOCK}`);
+    });
+
+    it('goes through with the words on the Details tab only, and says the description is full, where they would take it past 60,000 characters', async () => {
+      const nearlyFull = wordsOf(59_950, 'The tower lease');
+      const [partnership, story] = [await aNoteWith('Skyscrapers partnership', nearlyFull), await aNoteWith('How to tell my story', wordsOf(100, 'The underdog angle'))];
+
+      const answer = await ok('merge_items', { itemId: partnership, into: partnership, originalIds: [partnership, story] });
+
+      expect(answer).toMatchObject({ applied: true, descriptionFull: true });
+      expect(await descriptionOf(partnership)).toBe(nearlyFull);
+      expect((await snapshot()).items.map((item) => item.id)).toEqual([partnership]);
+      expect(((await snapshot()).additions ?? []).filter((addition) => addition.fromItemId === story)).toHaveLength(2);
+    });
+  });
+
+  describe("Undo takes each merged Item's words back out of the description where they still stand word for word, and leaves everything else", () => {
+    it('puts back the description from before the merge, to the last character, when nothing was touched since', async () => {
+      const { partnership, story } = await theTwo();
+      await mergeInto(partnership, [story]);
+      expect(await descriptionOf(partnership)).toBe(`${PARTNERSHIP}\n\n${STORY_BLOCK}`);
+
+      expect((await undo(partnership, [story])).status).toBe(200);
+
+      expect(await descriptionOf(partnership)).toBe(PARTNERSHIP);
+    });
+
+    it('leaves no description where there was none before', async () => {
+      const [partnership, story] = [await aNote('Skyscrapers partnership'), await aNoteWith('How to tell my story', STORY)];
+      await mergeInto(partnership, [story]);
+
+      await undo(partnership, [story]);
+
+      expect(await descriptionOf(partnership)).toBeNull();
+    });
+
+    it('keeps an edit made elsewhere in the description since, and takes the words out', async () => {
+      const { partnership, story } = await theTwo();
+      await mergeInto(partnership, [story]);
+      await ok('set_description', { itemId: partnership, description: `Signed on Monday.\n\n${PARTNERSHIP}\n\n${STORY_BLOCK}` });
+
+      await undo(partnership, [story]);
+
+      expect(await descriptionOf(partnership)).toBe(`Signed on Monday.\n\n${PARTNERSHIP}`);
+    });
+
+    it('leaves the words as edited, one character changed inside them, and brings the merged Item back', async () => {
+      const { partnership, story } = await theTwo();
+      await mergeInto(partnership, [story]);
+      const edited = `${PARTNERSHIP}\n\n${STORY_BLOCK.slice(0, -1)}!`;
+      await ok('set_description', { itemId: partnership, description: edited });
+
+      await undo(partnership, [story]);
+
+      expect(await descriptionOf(partnership)).toBe(edited);
+      expect((await snapshot()).items.map((item) => item.id).sort()).toEqual([partnership, story].sort());
+    });
+
+    it('takes the words out where they now stand, moved up by hand unchanged', async () => {
+      const { partnership, story } = await theTwo();
+      await mergeInto(partnership, [story]);
+      await ok('set_description', { itemId: partnership, description: `${STORY_BLOCK}\n\n${PARTNERSHIP}` });
+
+      await undo(partnership, [story]);
+
+      expect(await descriptionOf(partnership)).toBe(PARTNERSHIP);
+    });
+
+    it('takes out only the first merge’s words when the first of two merges is undone', async () => {
+      const { partnership, story } = await theTwo();
+      const lease = await aNoteWith('Lease terms', LEASE);
+      await mergeInto(partnership, [story]);
+      await mergeInto(partnership, [lease]);
+
+      await undo(partnership, [story]);
+
+      expect(await descriptionOf(partnership)).toBe(`${PARTNERSHIP}\n\n## Lease terms\n\n${LEASE}`);
+    });
+
+    it('takes out the words of all three merged at once', async () => {
+      const { partnership, story } = await theTwo();
+      const [lease, gutter] = [await aNoteWith('Lease terms', LEASE), await aNote('Fix gutter')];
+      await mergeInto(partnership, [story, lease, gutter]);
+
+      await undo(partnership, [story, lease, gutter]);
+
+      expect(await descriptionOf(partnership)).toBe(PARTNERSHIP);
+    });
+
+    it('changes nothing the second time it is sent', async () => {
+      const { partnership, story } = await theTwo();
+      await mergeInto(partnership, [story]);
+      await undo(partnership, [story]);
+      await ok('set_description', { itemId: partnership, description: `${PARTNERSHIP}\n\n${STORY_BLOCK}` });
+
+      const again = await ok('unmerge_items', { itemId: partnership, originalIds: [story] });
+
+      expect(again.applied).toBe(false);
+      expect(await descriptionOf(partnership)).toBe(`${PARTNERSHIP}\n\n${STORY_BLOCK}`);
+    });
+  });
+
+  describe('two tabs never lose words to each other over a merge', () => {
+    it("writes the words after tab B's edit of the description, which landed just before tab A's merge", async () => {
+      const { partnership, story } = await theTwo();
+      const mergedAt = later();
+      await ok('set_description', { itemId: partnership, description: `Signed on Monday.\n\n${PARTNERSHIP}` });
+
+      await ok('merge_items', { issuedAt: mergedAt, itemId: partnership, into: partnership, originalIds: [partnership, story] });
+
+      expect(await descriptionOf(partnership)).toBe(`Signed on Monday.\n\n${PARTNERSHIP}\n\n${STORY_BLOCK}`);
+    });
+
+    it('answers as stale an edit tab B made to the description it held from before the merge, and keeps the words', async () => {
+      const { partnership, story } = await theTwo();
+      const editedAt = later();
+      await mergeInto(partnership, [story]);
+
+      const edit = await ok('set_description', { issuedAt: editedAt, itemId: partnership, description: `Signed on Monday.\n\n${PARTNERSHIP}` });
+
+      expect(edit.applied).toBe(false);
+      expect(await descriptionOf(partnership)).toBe(`${PARTNERSHIP}\n\n${STORY_BLOCK}`);
+    });
+
+    it("refuses another Workspace's Item named as the one merged into, and changes nothing", async () => {
+      await alsoWorkspaces();
+      const story = await aNoteWith('How to tell my story', STORY);
+      const elsewhere = nextId();
+      await ok('capture_item', { itemId: elsewhere, message: 'Skyscrapers partnership', workspaceId: 'ws-personal' });
+
+      const res = await mergeInto(elsewhere, [story]);
+
+      expect(res.status).toBe(404);
+      expect(await rows('SELECT description FROM items WHERE id = ?', elsewhere)).toEqual([{ description: null }]);
+      expect(await rows('SELECT id FROM items WHERE deleted_at IS NOT NULL')).toEqual([]);
     });
   });
 

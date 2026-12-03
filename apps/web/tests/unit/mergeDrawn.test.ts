@@ -26,8 +26,8 @@ function garden(): WorkspaceSnapshot {
   return {
     workspace: { id: WS, tenantId: 't' },
     items: [
-      anItem(HEDGE, 'Plant hedge', { category: 'Natuur', priority: 'high', childrenCount: 1 }),
-      anItem(GUTTER, 'Fix gutter', { childrenCount: 1 }),
+      anItem(HEDGE, 'Plant hedge', { category: 'Natuur', priority: 'high', childrenCount: 1, description: 'Beech, along the back fence' }),
+      anItem(GUTTER, 'Fix gutter', { childrenCount: 1, description: 'The left downpipe leaks.' }),
       anItem(LADDER, 'Borrow a ladder'),
       anItem(OWN, 'Buy hedge plants'),
       anItem(PARENT, 'House', { childrenCount: 1 }),
@@ -64,7 +64,9 @@ function readAfterTheMerge(): WorkspaceSnapshot {
   const before = garden();
   return {
     ...before,
-    items: before.items.filter((item) => item.id !== GUTTER).map((item) => (item.id === HEDGE ? { ...item, childrenCount: 2 } : item.id === PARENT ? { ...item, childrenCount: 0 } : item)),
+    items: before.items
+      .filter((item) => item.id !== GUTTER)
+      .map((item) => (item.id === HEDGE ? { ...item, childrenCount: 2, description: 'Beech, along the back fence\n\n## Fix gutter\n\nThe left downpipe leaks.' } : item.id === PARENT ? { ...item, childrenCount: 0 } : item)),
     filings: before.filings.filter((filing) => filing.itemId !== GUTTER),
     children: [
       { parentId: HEDGE, childId: OWN, position: 0 },
@@ -77,7 +79,7 @@ function readAfterTheMerge(): WorkspaceSnapshot {
 }
 
 /** Merges Fix gutter into Plant hedge as the window does, keeping what was sent and the Undo offered. */
-function merged(held: WorkspaceSnapshot) {
+function merged(held: WorkspaceSnapshot, answer: Record<string, unknown> = { ok: true, applied: true }) {
   const sent: CommandArgs[] = [];
   const offered: Undoable[] = [];
   mergeInto(
@@ -85,7 +87,7 @@ function merged(held: WorkspaceSnapshot) {
       workspaceId: WS,
       send: (change) => {
         sent.push(change);
-        return Promise.resolve({ ok: true, applied: true });
+        return Promise.resolve(answer);
       },
       latest: () => Promise.resolve(held),
       offerToUndo: (change) => offered.push(change),
@@ -95,7 +97,7 @@ function merged(held: WorkspaceSnapshot) {
     held.items.find((item) => item.id === HEDGE)!,
     [held.items.find((item) => item.id === GUTTER)!],
   );
-  return { sent, undo: () => offered[0]!.undo!() };
+  return { sent, offered, undo: () => offered[0]!.undo!() };
 }
 
 const ids = (copy: WorkspaceSnapshot) => copy.items.map((item) => item.id);
@@ -105,14 +107,19 @@ const cardsOf = (copy: WorkspaceSnapshot) => (copy.whiteboards?.cards ?? []).map
 
 describe('Triage', () => {
   describe('a merge and its Undo show at once, before the server answers', () => {
-    it('takes Fix gutter off the screen and leaves Plant hedge where it is, holding its child and file', () => {
+    it('takes Fix gutter off the screen and leaves Plant hedge where it is, holding its child and file, and its words at the end of the description', () => {
       const held = garden();
       const { sent } = merged(held);
 
       const drawn = drawnOver(held, sent);
 
       expect(ids(drawn)).not.toContain(GUTTER);
-      expect(drawn.items.find((item) => item.id === HEDGE)).toMatchObject({ category: 'Natuur', priority: 'high', childrenCount: 2 });
+      expect(drawn.items.find((item) => item.id === HEDGE)).toMatchObject({
+        category: 'Natuur',
+        priority: 'high',
+        childrenCount: 2,
+        description: 'Beech, along the back fence\n\n## Fix gutter\n\nThe left downpipe leaks.',
+      });
       expect(drawn.filings.filter((filing) => filing.itemId === HEDGE)).toEqual([{ panelId: 'p-garden', itemId: HEDGE, position: 0 }]);
       expect(cardsOf(drawn)).toEqual(['card-hedge']);
       expect(childrenOf(drawn, HEDGE)).toEqual([OWN, LADDER]);
@@ -121,7 +128,7 @@ describe('Triage', () => {
       expect(drawn.items.find((item) => item.id === PARENT)?.childrenCount).toBe(0);
     });
 
-    it('draws Fix gutter back with its Panel, parent, child, file and card once Undo is pressed, the read after the merge already in', async () => {
+    it('draws Fix gutter back with its Panel, parent, child, file and card, and its words out of the description, once Undo is pressed, the read after the merge already in', async () => {
       const held = garden();
       const { sent, undo } = merged(held);
       await undo();
@@ -136,7 +143,7 @@ describe('Triage', () => {
       expect(childrenOf(drawn, HEDGE)).toEqual([OWN]);
       expect(drawn.attachments.map((file) => file.itemId)).toEqual([GUTTER]);
       expect(cardsOf(drawn).sort()).toEqual(['card-gutter', 'card-hedge']);
-      expect(drawn.items.find((item) => item.id === HEDGE)?.childrenCount).toBe(1);
+      expect(drawn.items.find((item) => item.id === HEDGE)).toMatchObject({ childrenCount: 1, description: 'Beech, along the back fence' });
       expect(drawn.items.find((item) => item.id === PARENT)?.childrenCount).toBe(1);
     });
 
@@ -147,6 +154,18 @@ describe('Triage', () => {
       const replayed: CommandArgs = { name: 'unmerge_items', payload: { commandId: 'never-kept', issuedAt: '2026-11-01T09:00:00.000Z', workspaceId: WS, itemId: HEDGE, originalIds: [GUTTER] } };
 
       expect(drawnOver(readAfter, [replayed])).toBe(readAfter);
+    });
+  });
+
+  describe('a merge whose words do not fit in the description says so in the bar ("Merge into an Item: the merged words show only on the Details tab…", issue 2159)', () => {
+    it.each([
+      { situation: 'the description full', answer: { ok: true, applied: true, descriptionFull: true }, said: { what: 'Merged into “Plant hedge”: its description is full, so what did not fit is on the Details tab only' } },
+      { situation: 'room in the description', answer: { ok: true, applied: true }, said: undefined },
+    ])('with $situation', async ({ answer, said }) => {
+      const { offered } = merged(garden(), answer);
+
+      expect(offered[0]!.what).toBe('Merged into “Plant hedge”');
+      expect(await offered[0]!.saidAfter).toEqual(said);
     });
   });
 });
