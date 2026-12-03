@@ -743,6 +743,24 @@ describe('Panels', () => {
       held.children = [];
     });
 
+    it('offers a child filed on a Panel with endings plain Done and no ending ("Item status: let endings replace Done in Status and the close question", issue 2138)', async () => {
+      const child = anItem('child', 'Sub task');
+      const parent = anItem('northwind', 'Northwind', { childrenCount: 1, childrenDone: 0 });
+      held.children = [{ parentId: 'northwind', childId: 'child', position: 0 } as ChildRow];
+      held.endings = [{ id: 'rejected', name: 'Rejected', deleted: false }, { id: 'withdrew', name: 'Withdrew', deleted: false }];
+      await showBoard({ rows: [parent, child], items: [parent, child] });
+      await userEvent.click(await screen.findByRole('button', { name: 'Unfold Northwind' }));
+
+      const row = within(cardOf('Northwind')).getByText('Sub task').closest('[data-item-row]') as HTMLElement;
+      await userEvent.click(within(row).getByRole('button', { name: 'Item actions' }));
+      const status = await screen.findByRole('menuitem', { name: /^Status/ });
+      status.focus();
+      await userEvent.keyboard('{ArrowRight}');
+      expect((await screen.findAllByRole('menuitemradio')).map((one) => one.textContent)).toEqual(['To do✓', 'In progress', 'Done']);
+      held.children = [];
+      held.endings = [];
+    });
+
     it('reopens a finished card chosen another status, which set_started would refuse', async () => {
       await showBoard({ rows: [], finished: [anItem('litware', 'Litware', { completedAt: '2026-11-22T08:00:00.000Z' })] });
 
