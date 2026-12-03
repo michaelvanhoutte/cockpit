@@ -204,7 +204,7 @@ beforeEach(() => {
 
 describe('Selection', () => {
   describe('Edit names the value every picked Item shares, or Mixed, and ticks the shared one', () => {
-    it('offers Priority, Due and Status, then End Claude run, and no Combine…, no Add as child of… and no Type, though the workspace has one', async () => {
+    it('offers Priority, Due, Status and Colour, then End Claude run, and no Combine…, no Add as child of… and no Type, though the workspace has one', async () => {
       const user = show(TWO_PANELS);
       await tick(user, BART.title);
       await tick(user, RENEW.title);
@@ -212,7 +212,7 @@ describe('Selection', () => {
       await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
 
       const fields = (await screen.findAllByRole('menuitem')).map((item) => item.textContent?.split(' ')[0]);
-      expect(fields).toEqual(['Priority', 'Due', 'Status', 'End']);
+      expect(fields).toEqual(['Priority', 'Due', 'Status', 'Colour', 'End']);
     });
 
     it('reads High and ticks it when the picked Items are all High', async () => {
@@ -265,6 +265,7 @@ describe('Selection', () => {
         'Priority',
         'Due',
         'Status',
+        'Colour',
         'Stop',
         'End',
       ]);
@@ -279,6 +280,68 @@ describe('Selection', () => {
 
       expect(await screen.findByRole('menuitem', { name: /^Status/ })).toBeVisible();
       expect(screen.queryByRole('menuitem', { name: 'Stop waiting' })).toBeNull();
+    });
+  });
+
+  /** "Item colour: an Item can't carry a mark of your own" (issue 2152). */
+  describe('Colour names the colour every picked Item shares, or Mixed, and sets it on each', () => {
+    const green = (item: Item) => ({ ...item, colour: 'green' as const });
+    const openColour = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole('button', { name: 'Edit ▾' }));
+      (await screen.findByRole('menuitem', { name: /^Colour/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await screen.findByRole('menuitemradio', { name: 'Green' });
+    };
+
+    it('reads Green and marks it when the picked Items are all green', async () => {
+      const user = show({ ...TWO_PANELS, items: [green(BART), green(RENEW), CHASE] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await openColour(user);
+
+      expect(screen.getByRole('menuitem', { name: /^Colour/ })).toHaveTextContent('Green');
+      expect(screen.getByRole('menuitemradio', { name: 'Green' })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('reads None and marks it when none of them has one', async () => {
+      const user = show(TWO_PANELS);
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await openColour(user);
+
+      expect(screen.getByRole('menuitem', { name: /^Colour/ })).toHaveTextContent('None');
+      expect(screen.getByRole('menuitemradio', { name: /^None/ })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('reads Mixed and marks nothing when they have two colours', async () => {
+      const user = show({ ...TWO_PANELS, items: [green(BART), { ...RENEW, colour: 'rose' as const }, CHASE] });
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+
+      await openColour(user);
+
+      expect(screen.getByRole('menuitem', { name: /^Colour/ })).toHaveTextContent('Mixed');
+      for (const option of screen.getAllByRole('menuitemradio')) expect(option).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('sends one change for each picked Item, in the order drawn, and keeps the selection', async () => {
+      const user = show(TWO_PANELS);
+      await tick(user, BART.title);
+      await tick(user, RENEW.title);
+      await tick(user, CHASE.title);
+
+      await openColour(user);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Violet' }));
+
+      await waitFor(() => expect(sent).toHaveLength(3));
+      expect(sent.map((c) => [c.name, (c.payload as { itemId: string }).itemId, (c.payload as { colour: string }).colour])).toEqual([
+        ['set_item_colour', BART.id, 'violet'],
+        ['set_item_colour', RENEW.id, 'violet'],
+        ['set_item_colour', CHASE.id, 'violet'],
+      ]);
+      expect(await screen.findByText('3 selected')).toBeVisible();
     });
   });
 

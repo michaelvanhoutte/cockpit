@@ -98,7 +98,7 @@ describe('Panels', () => {
       expect(read.panels.find((panel) => panel.id === panelId)?.colour).toBeNull();
     });
 
-    it('refuses an Item, which has no colour, and writes no colour anywhere', async () => {
+    it('refuses an Item’s id, since an Item’s colour is its own command, and writes no Panel colour anywhere', async () => {
       const itemId = nextId();
       expect((await send('capture_item', { itemId, message: 'Call the plumber' })).status).toBe(200);
       const own = await aPanel('Falcon');
@@ -108,13 +108,10 @@ describe('Panels', () => {
       expect(refused.status).toBe(404);
       const stored = await inTheStore((sql) => ({
         coloured: sql.exec('SELECT id FROM panels WHERE colour IS NOT NULL').toArray(),
-        itemColumns: sql.exec<{ name: string }>('SELECT name FROM pragma_table_info(\'items\')').toArray().map((row) => row.name),
+        itemColour: sql.exec<{ colour: string | null }>('SELECT colour FROM items WHERE id = ?', itemId).one().colour,
       }));
       expect(stored.coloured).toEqual([]);
-      expect(stored.itemColumns).not.toContain('colour');
-      // What the screen reads has no colour on an Item either.
-      const read = (await (await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`)).json()) as WorkspaceSnapshot;
-      expect(read.items.find((item) => item.id === itemId)).not.toHaveProperty('colour');
+      expect(stored.itemColour).toBeNull();
       expect(await colourOf(own)).toBeNull();
     });
   });

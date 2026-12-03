@@ -8,6 +8,8 @@ import type { WaitChoice } from './WaitForReply';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON, categoryChipClass } from './StripChoices';
 import type { CategoryChoice } from './CategoryPicker';
+import { ColourChip } from './ItemColour';
+import type { Swatch } from '@cockpit/shared/board';
 
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */
 const WaitChip = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitChip })));
@@ -53,9 +55,12 @@ export function ItemFormLine({
   email,
   split,
   category,
+  colour,
 }: {
   /** The Category chip right after Status, and what its picker reports ("Item categories", issue 1997); absent where the form has no Item to suggest from. */
   category?: CategoryChoice | undefined;
+  /** The Colour chip right after Category, and what it reports ("Item colour", issue 2152). */
+  colour?: { colour: Swatch | null; onColour: (colour: Swatch | null) => void } | undefined;
   /** The status picked, a stage's id where it is In progress at one. */
   status: StatusPick;
   /** The stages of the Panels the Item is filed on (`stageChoicesOf`), and the name of the one it is at, offered and said as the row's Status does ("Board view: an Item's step in a process can't be recorded", issue 1895). */
@@ -145,6 +150,7 @@ export function ItemFormLine({
             </Suspense>
           </WhateverTheQuestionDoes>
         ))}
+      {colour && <ColourChip disabled={disabled} {...colour} />}
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />
       <DueChips due={dueDate} onDue={onDueDate} disabled={disabled} />
       {wait?.waitingSince && onStopWaiting ? (

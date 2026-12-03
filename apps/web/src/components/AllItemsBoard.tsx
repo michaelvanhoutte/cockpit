@@ -16,6 +16,7 @@ import { useOpenItem } from '../itemForm';
 import { browserStore } from '../lastVisited';
 import { useIsOffline } from '../offline';
 import { PRIORITY_LABELS } from '../priority';
+import { swatchInk } from '../panelColour';
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { LoadFailure } from './LoadFailure';
 import { endingFilterChoices, isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, itemStatusLabel, whereItSits } from '@cockpit/shared';
@@ -130,7 +131,11 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                       row.status === 'done' ? 'text-ink-faint' : ''
                     }`}
                   >
-                    <td className="max-w-[18rem] truncate px-2 py-1.5">
+                    <td className="relative max-w-[18rem] truncate px-2 py-1.5">
+                      {/* The Item's colour, a stripe down the row's left edge ("Item colour", issue 2152). */}
+                      {row.item.colour && (
+                        <span aria-hidden="true" data-item-colour={row.item.colour} className="pointer-events-none absolute inset-y-1 left-0.5 w-[3px] rounded-full" style={{ background: swatchInk(row.item.colour) }} />
+                      )}
                       {/* The row's press reaches a mouse; this is the way in for a keyboard. */}
                       <button
                         type="button"

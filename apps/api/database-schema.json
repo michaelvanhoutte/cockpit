@@ -4716,6 +4716,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "filingSuggestions"
+            },
+            {
+              "name": "colour",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "colour"
             }
           ],
           "indexes": [

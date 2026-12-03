@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { plainWords } from './plain-words.js';
+import { swatchSchema } from './swatches.js';
 import { claudeProposalsSchema } from './claude-proposal.js';
 
 /**
@@ -272,6 +273,14 @@ export const itemSchema = z.object({
    * from before it still draws, every Item with no category.
    */
   category: z.string().nullable().default(null),
+  /**
+   * The mark the person gave it, one of the eight swatch names, and null for none ("Item colour: an Item can't carry a
+   * mark of your own", issue 2152). Read tolerantly: a name this release does not know, or no field at all (a saved
+   * read from before it), is none, so one bad row never fails a Workspace read. Checked on the way in
+   * (`swatchSchema`, by `set_item_colour`).
+   */
+  // The API's own document has no description of a catch, and otherwise cannot be built at all.
+  colour: swatchSchema.nullable().catch(null).meta({ type: ['string', 'null'] }).default(null),
   priority: prioritySchema.nullable(),
   /** When the person first set or cleared `priority` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a priority you say when you capture", issue 1076). */
   prioritySetAt: z.iso.datetime().nullable(),

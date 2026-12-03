@@ -16,8 +16,8 @@ import { KeptOnTheWhiteboard, cardsTakenOffBy, putCardsBack } from './whiteboard
  * another - no new command, nothing on the server.
  */
 
-/** The three fields the bar edits; the form's title and description are text. */
-export type BulkField = 'priority' | 'dueDate' | 'status';
+/** The fields the bar edits; the form's title and description are text. */
+export type BulkField = 'priority' | 'dueDate' | 'status' | 'colour';
 /** A status is picked as a status or a stage's id (`StatusPick`). */
 export type BulkValue = Priority | StatusPick | string | null;
 
@@ -28,6 +28,8 @@ export function valueOf(item: Item, field: BulkField): BulkValue {
       return item.priority ?? null;
     case 'dueDate':
       return item.dueDate ?? null;
+    case 'colour':
+      return item.colour ?? null;
     case 'status':
       return pickOf(stateOf(item));
   }
@@ -217,6 +219,7 @@ export const BULK_FIELD_NAMES: Record<BulkField, string> = {
   priority: 'Priority',
   dueDate: 'Due date',
   status: 'Status',
+  colour: 'Colour',
 };
 
 /** What the offer to undo says happened: what was done, to how many. */

@@ -69,6 +69,9 @@ import { useUndo } from '../undo';
 import { waitedSince } from '../waited';
 import { selectionBeingExtended } from '../inboxKeys';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
+import { swatchInk } from '../panelColour';
+import type { Swatch } from '@cockpit/shared/board';
+import { ColourDot, ColourSwatches } from './ItemColour';
 import {
   ContextMenuContent,
   MenuContent,
@@ -514,6 +517,14 @@ export function ItemRow({
   const stopWaiting = () => {
     send({ name: 'stop_waiting', payload: { ...envelope(), replyDays: replyDaysHeld(queryClient, workspaceId), timeZone: deviceTimeZone() ?? 'UTC' } }).catch(
       (failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” still waits for a reply. ${whyNotDone(failure)}` }),
+    );
+  };
+  /**
+   * *Colour ▸*: drawn at once, with no undo bar, as a priority is; a refusal draws the stripe back and the bar says why.
+   */
+  const setColour = (colour: Swatch | null) => {
+    send({ name: 'set_item_colour', payload: { ...envelope(), colour } }).catch((failure: unknown) =>
+      offerToUndo({ what: `“${itemLabel(item)}” kept its colour. ${whyNotDone(failure)}` }),
     );
   };
   /**
@@ -1271,6 +1282,25 @@ export function ItemRow({
             </M.SubContent>
           </M.Portal>
         </M.Sub>,
+        // Colour ▸, after Status: the eight swatches, then None ("Item colour", issue 2152).
+        <M.Sub key="colour">
+          <M.SubTrigger className={subTriggerClass}>
+            <span>Colour</span>{' '}
+            <span className="flex items-center gap-1 text-xs text-ink-faint">
+              {item.colour ? <ColourDot colour={item.colour} /> : 'None'}
+              <span aria-hidden="true"> ▸</span>
+            </span>
+          </M.SubTrigger>
+          <M.Portal>
+            <M.SubContent
+              sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX}
+              style={{ width: SUBMENU_WIDTH_PX }}
+              className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+            >
+              <ColourSwatches M={M} current={item.colour} onPick={setColour} />
+            </M.SubContent>
+          </M.Portal>
+        </M.Sub>,
       ],
       // Suggestions - what Cockpit changed is on the item's own form, not here.
       [
@@ -1594,6 +1624,10 @@ export function ItemRow({
         <span className="pointer-events-none absolute right-2 top-0.5 z-10 rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-white shadow">
           Child or merge
         </span>
+      )}
+      {/* The Item's colour, a stripe down the row's left edge and nothing else: the row is never tinted ("Item colour", issue 2152). */}
+      {item.colour && (
+        <span aria-hidden="true" data-item-colour={item.colour} className="pointer-events-none absolute inset-y-1 left-0.5 w-[3px] rounded-full" style={{ background: swatchInk(item.colour) }} />
       )}
       <WhatLettingGoWouldDo across={gone} fileWord={asksToFile} />
       {/* The row itself, which is what moves: the band above has to stay where

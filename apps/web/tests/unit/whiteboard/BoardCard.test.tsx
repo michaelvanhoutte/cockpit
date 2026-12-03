@@ -212,3 +212,23 @@ describe('Whiteboard', () => {
     });
   });
 });
+
+/** "Item colour: an Item can't carry a mark of your own" (issue 2152): a card wears the stripe its row does. */
+describe('Whiteboard', () => {
+  describe('a card shows its Item’s colour as a stripe down its left edge', () => {
+    it('draws a green stripe on a green card, and no tint', () => {
+      render(<BoardCard item={anItem({ colour: 'green' })} sourceNames={{}} now={NOW} />);
+
+      const stripe = card().querySelector('[data-item-colour]');
+      expect(stripe).toHaveStyle({ background: 'var(--color-cat-green)' });
+      expect(stripe).toHaveClass('w-[3px]', 'left-0.5');
+      expect(card().className).not.toMatch(/cat-green|tint/);
+    });
+
+    it('draws none for a card with no colour', () => {
+      render(<BoardCard item={anItem({ colour: null })} sourceNames={{}} now={NOW} />);
+
+      expect(card().querySelector('[data-item-colour]')).toBeNull();
+    });
+  });
+});

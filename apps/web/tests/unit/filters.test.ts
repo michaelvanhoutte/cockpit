@@ -72,6 +72,7 @@ function anItem(
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: holding.completedAt ?? null,

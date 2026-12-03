@@ -22,6 +22,7 @@ import {
   type SetNextActionCommand,
   type SetPriorityCommand,
   type SetItemCategoryCommand,
+  type SetItemColourCommand,
   type SetStartedCommand,
   type SetTitleCommand,
   type Source,
@@ -149,6 +150,7 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     priority: cmd.priority ?? null,
     // A capture that carried a priority is the person's own choice, which the
     // note's reading never replaces ("Read a priority you say when you
@@ -371,6 +373,16 @@ export function applySetPriority(item: Item, cmd: SetPriorityCommand): Item | nu
 export function applySetItemCategory(item: Item, cmd: SetItemCategoryCommand): Item | null {
   if (isStale(item, cmd.issuedAt)) return null;
   return { ...item, category: cmd.category, updatedAt: cmd.issuedAt };
+}
+
+/**
+ * An Item's colour, set or cleared ("Item colour: an Item can't carry a mark of
+ * your own", issue 2152): the later of two writes wins, as for a priority. The
+ * command's contract has already refused a name that is not one of the eight.
+ */
+export function applySetItemColour(item: Item, cmd: SetItemColourCommand): Item | null {
+  if (isStale(item, cmd.issuedAt)) return null;
+  return { ...item, colour: cmd.colour, updatedAt: cmd.issuedAt };
 }
 
 /** Whether a reading of the note may still set the priority: the person has not set or cleared it, and it holds none. */

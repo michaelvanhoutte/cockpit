@@ -283,6 +283,7 @@ describe('MCP connections', () => {
       waitingSince: null,
       priority: 'high',
       category: null,
+      colour: null,
       dueDate: '2026-10-24',
       sender: 'Claude',
       changedAt: '2026-10-19T08:00:07.123Z',
@@ -304,6 +305,11 @@ describe('MCP connections', () => {
       expect(said).toContain('Sender: Claude');
       expect(said).toContain('Last changed: 2026-10-19T08:00:07.123Z');
       expect(said).toContain('https://cockpit.test/w/ws-work?item=0192f1c5-aaaa-7bbb-8ccc-0123456789ab');
+    });
+
+    it('says the colour of an item, and none for one without', () => {
+      expect(told([found({ colour: 'green' })])).toContain('Colour: green\n');
+      expect(told([found()])).toContain('Colour: none\n');
     });
 
     it('says the status as its stage, and the stage and the wait apart: an item in Interview, waiting since a day', () => {
