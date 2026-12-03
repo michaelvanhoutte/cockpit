@@ -4,6 +4,8 @@ import { panelFilterAsStored, panelFilterFrom, type FilterCondition } from '../.
 import {
   captureItemSchema,
   endClaudeRunSchema,
+  followConversationSchema,
+  recordConversationTurnSchema,
   reportClaudeRunSchema,
   moveItemToPanelSchema,
   proposeFilingSuggestionsSchema,
@@ -20,6 +22,7 @@ import {
   setReplyDaysSchema,
 } from '../../src/commands.js';
 import { mergeItemsSchema } from '../../src/commands-combine.js';
+import { addressesToCarry } from '../../src/domain/conversation.js';
 
 describe('Capture', () => {
   describe('a capture missing what the app needs to track it, or carrying a type, is refused', () => {
@@ -689,6 +692,62 @@ describe('Triage', () => {
       { situation: 'an Item that is not one of the originals', into: other, ok: false },
     ])('takes or refuses $situation', ({ into, ok }) => {
       expect(mergeItemsSchema.safeParse({ ...base, ...(into === undefined ? {} : { into }) }).success).toBe(ok);
+    });
+  });
+
+  /**
+   * "Inbox filing suggestions: a Gmail email's addresses are dropped when it is brought in…" (issue 2168): a conversation
+   * change carries at most 50 lower-case addresses. The store does not check a change it sends itself, so the schema is
+   * the one place such a change is refused; that the store keeps what it is given is
+   * apps/api/tests/integration/http/item-addresses.test.ts.
+   */
+  describe('a conversation change carrying more than 50 addresses, or a text that is no address, is refused', () => {
+    const followed = {
+      commandId: uuidv7(),
+      issuedAt: '2026-12-03T10:00:00.000Z',
+      workspaceId: 'ws-work',
+      itemId: uuidv7(),
+      connectorId: 'gmail',
+      externalAccountKey: 'anna@example.com',
+      conversationId: 't-1',
+      link: 'https://mail.google.com/mail/#all/t-1',
+      latest: { by: 'them', from: 'Bart', at: '2026-12-03T09:00:00.000Z', excerpt: 'Hi' },
+      messageCount: 1,
+      startedAt: '2026-12-03T09:00:00.000Z',
+      withWhom: 'Bart',
+      connectionDays: null,
+    };
+    const turn = {
+      commandId: uuidv7(),
+      issuedAt: '2026-12-03T10:00:00.000Z',
+      workspaceId: 'ws-work',
+      itemId: uuidv7(),
+      connectorId: 'gmail',
+      externalAccountKey: 'anna@example.com',
+      conversationId: 't-1',
+      by: 'them',
+      from: 'Bart',
+      at: '2026-12-03T09:00:00.000Z',
+      excerpt: 'Hi',
+      connectionDays: null,
+    };
+    const many = (count: number) => Array.from({ length: count }, (_, at) => `person${at}@cubigo.com`);
+
+    it.each([
+      { situation: 'none', addresses: undefined, ok: true },
+      { situation: '50 addresses', addresses: many(50), ok: true },
+      { situation: '51 addresses', addresses: many(51), ok: false },
+      { situation: 'a text that is no address', addresses: ['Bart Peeters'], ok: false },
+      { situation: 'an address in capitals', addresses: ['Bart@Cubigo.com'], ok: false },
+    ])('follow and turn alike, with $situation: taken $ok', ({ addresses, ok }) => {
+      const carrying = addresses === undefined ? {} : { addresses };
+      expect(followConversationSchema.safeParse({ ...followed, ...carrying }).success).toBe(ok);
+      expect(recordConversationTurnSchema.safeParse({ ...turn, ...carrying }).success).toBe(ok);
+    });
+
+    it('is never sent by the host, which keeps the first 50 of an address’s shape, lower-case, each once', () => {
+      expect(addressesToCarry([' Bart@Cubigo.com ', 'bart@cubigo.com', 'Bart Peeters', ...many(60)])).toEqual(['bart@cubigo.com', ...many(49)]);
+      expect(addressesToCarry(undefined)).toEqual([]);
     });
   });
 });

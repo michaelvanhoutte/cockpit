@@ -67,7 +67,7 @@ function stubTheModel(): void {
       type: 'message',
       role: 'assistant',
       model: 'claude-haiku-4-5',
-      // A suggestion call (`suggest-a-filing.v2`) answers its own shape, naming nothing.
+      // A suggestion call (`suggest-a-filing.v3`) answers its own shape, naming nothing.
       content: [{ type: 'text', text: JSON.stringify(sent.output_config && 'panels' in sent.output_config.format.schema.properties ? { panels: [], items: [] } : PROPOSES_NOTHING) }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 1, output_tokens: 1 },

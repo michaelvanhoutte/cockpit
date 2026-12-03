@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, isNull, like, lte, min, not, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { CONVERSATION_EXCERPT_LENGTH, DRAFT_STARTING_PREFIX, TITLE_LENGTH, cutTo } from '@cockpit/shared';
+import { CONVERSATION_EXCERPT_LENGTH, DRAFT_STARTING_PREFIX, TITLE_LENGTH, addressesToCarry, cutTo } from '@cockpit/shared';
 import type {
   CompleteListing,
   ConversationTurn,
@@ -603,6 +603,7 @@ function followTheConversation(
 ): void {
   const read = item.conversation;
   if (!read || !commandId) return;
+  const addresses = addressesToCarry(read.addresses);
   runCommand(
     db,
     accountName,
@@ -628,6 +629,8 @@ function followTheConversation(
       connectionDays: holds.dueInDays,
       // Whether anyone but you is on it, where the connector says (issue 1760).
       ...(read.othersOnIt !== undefined ? { othersOnIt: read.othersOnIt } : {}),
+      // The others on it, kept on the Item for its filing suggestion (issue 2168): those of an address's shape, at most 50.
+      ...(addresses.length > 0 ? { addresses } : {}),
     },
     { fromTheSource: true },
   );
@@ -689,6 +692,7 @@ export function recordPulledTurn(
   const followed = followedBy(db, accountName, holds, turn.conversationId, true).get();
   if (!followed) return 'not followed';
   const subject = subjectOf(turn);
+  const addresses = addressesToCarry(turn.addresses);
   runCommand(
     db,
     accountName,
@@ -715,6 +719,8 @@ export function recordPulledTurn(
       ...(turn.othersOnIt !== undefined ? { othersOnIt: turn.othersOnIt } : {}),
       // Its subject, which titles a child made for the draft this message sends (issue 1926).
       ...(subject ? { subject } : {}),
+      // Whoever this message adds, kept on the Item as the follow keeps them (issue 2168).
+      ...(addresses.length > 0 ? { addresses } : {}),
     },
     { fromTheSource: true },
   );

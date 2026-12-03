@@ -719,6 +719,39 @@ describe('Capture', () => {
       );
     });
   });
+
+  /**
+   * "Inbox filing suggestions: a Gmail email's addresses are dropped when it is brought in…" (issue 2168): the addresses a
+   * check reports reach the Item, and stay on the server. Which addresses Gmail's headers give is the connector's
+   * (reading-gmail.test.ts); how the Item gains them is apps/api/tests/integration/http/item-addresses.test.ts.
+   */
+  describe('an email Item keeps the addresses a check reports, and the Workspace read never carries them', () => {
+    const addressesOf = (itemId: string) =>
+      inTheStore((sql) => sql.exec<{ addresses: string | null }>('SELECT addresses FROM items WHERE id = ?', itemId).one().addresses);
+
+    it('keeps the sender of a starred email, and gains the new person a later message adds', async () => {
+      mailbox = await aFollowedConversation();
+      const item = await theItem('t-1');
+      expect(JSON.parse((await addressesOf(item.id))!)).toEqual(['pieter@example.com']);
+
+      mailbox.replies('t-1');
+      await nextCheckRuns();
+
+      expect(JSON.parse((await addressesOf(item.id))!)).toEqual(['pieter@example.com', 'steven@example.com']);
+    });
+
+    it('sends the Item to the browser without them', async () => {
+      mailbox = await aFollowedConversation();
+      mailbox.replies('t-1');
+      await nextCheckRuns();
+
+      const read = await opened();
+      const item = read.items.find((one) => one.sourceId === 't-1')!;
+      expect(item).not.toHaveProperty('addresses');
+      expect(JSON.stringify(read)).not.toContain('pieter@example.com');
+      expect(JSON.stringify(read)).not.toContain('steven@example.com');
+    });
+  });
 });
 
 /** The id of this Workspace's Gmail connection. */
