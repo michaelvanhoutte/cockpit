@@ -104,18 +104,19 @@ export function topPanelSuggestion(note: Item, world: SuggestionWorld): string |
 }
 
 /**
- * What an Inbox chip calls a Panel ("Inbox filing suggestions: a chip naming a Panel two Dashboards share is
- * ambiguous", issue 2129): the Panel's name, led by its Dashboard as a group header leads it (`Hiring ▸ Tasks`) where
- * another Panel of the Workspace has the same name, compared folded as names are everywhere else. A unique name
- * stays bare.
+ * What an Inbox chip calls a Panel ("Inbox filing suggestions: a chip reading "On Tasks" does not say which of two
+ * Tasks Panels", issue 2129): the Panel's name, led by its Dashboard as a group header leads it (`Hiring ▸ Tasks`)
+ * where another Panel of the Workspace, on a Dashboard still held, has the same name, compared folded as names are
+ * everywhere else. A unique name stays bare.
  */
 export function chipPanelName(
   panel: { id: string; name: string; dashboardId: string },
-  panels: readonly { id: string; name: string }[],
+  panels: readonly { id: string; name: string; dashboardId: string }[],
   dashboards: readonly { id: string; name: string }[],
 ): string {
   const folded = panel.name.trim().toLowerCase();
-  const shared = panels.some((other) => other.id !== panel.id && other.name.trim().toLowerCase() === folded);
+  const held = new Set(dashboards.map((one) => one.id));
+  const shared = panels.some((other) => other.id !== panel.id && held.has(other.dashboardId) && other.name.trim().toLowerCase() === folded);
   const dashboard = dashboards.find((one) => one.id === panel.dashboardId);
   return shared && dashboard ? `${dashboard.name} ▸ ${panel.name}` : panel.name;
 }
