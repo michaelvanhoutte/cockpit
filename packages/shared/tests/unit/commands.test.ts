@@ -4,7 +4,6 @@ import { panelFilterAsStored, panelFilterFrom, type FilterCondition } from '../.
 import {
   captureItemSchema,
   endClaudeRunSchema,
-  reportClaudeRunSchema,
   moveItemToPanelSchema,
   proposeFilingSuggestionsSchema,
   proposeItemPanelSchema,
@@ -19,6 +18,7 @@ import {
   setReplyDaysSchema,
 } from '../../src/commands.js';
 import { mergeItemsSchema } from '../../src/commands-combine.js';
+import { reportClaudeRunSchema } from '../../src/commands-report.js';
 
 describe('Capture', () => {
   describe('a capture missing what the app needs to track it, or carrying a type, is refused', () => {

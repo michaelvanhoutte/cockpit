@@ -186,6 +186,7 @@ import { connectors, getConnector, messageLinks, phoneLinks, pulledConnectorIds,
 import { handlePush } from '../connectors/push-host.js';
 import { DraftNotMadeError, checkableOf, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
 import { combineCommandSchemas } from '@cockpit/shared/combine-commands';
+import { reportCommandSchemas } from '@cockpit/shared/report-commands';
 import { splitCommandSchemas } from '@cockpit/shared/split-commands';
 import { stageCommandSchemas } from '@cockpit/shared/stages-commands';
 import { stageListSchema } from '@cockpit/shared/stages';
@@ -1318,7 +1319,7 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
+        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...reportCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
       },
     },
     responses: {
