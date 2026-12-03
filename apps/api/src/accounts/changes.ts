@@ -247,6 +247,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     BOARD_LINK_ENDS,
     ITEM_CHILDREN_MERGED_FROM,
     FILING_DECISIONS_HOW,
+    ITEM_COLOUR,
     AGENT_RUNS_CONVERSATION,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -3324,6 +3325,28 @@ const FILING_DECISIONS_HOW: Change = {
 };
 
 /**
+ * An Item's colour ("Item colour: an Item can't carry a mark of your own",
+ * issue 2152): `items.colour`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as having no colour, which is what each had. Nothing is
+ *   backfilled.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again; a failed
+ *   attempt leaves no column and runs again on the next open.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a colour set is not drawn there, and is kept for when the release
+ *   comes back.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_COLOUR: Change = {
+  name: '0139-item-colour',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `colour` text' }],
+};
+
+/**
  * What lets a report find its Run by Claude's conversation id ("Send to Claude:
  * a finished or dropped task never reaches the Item", issue 2142, a child of
  * issue 2109): `agent_runs.conversation_id` and `last_report_at`, and the index
@@ -3345,7 +3368,7 @@ const FILING_DECISIONS_HOW: Change = {
  *   changes, so this one applies the next time the account is opened.
  */
 const AGENT_RUNS_CONVERSATION: Change = {
-  name: '0139-agent-runs-conversation',
+  name: '0140-agent-runs-conversation',
   statements: [
     { sql: 'ALTER TABLE `agent_runs` ADD COLUMN `conversation_id` text' },
     {

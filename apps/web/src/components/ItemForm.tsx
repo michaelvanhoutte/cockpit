@@ -22,10 +22,8 @@ import {
   dayOf,
   daysOnFrom,
   conversationOf,
-  closeQuestion,
   endingChoicesOf,
   endingOfPick,
-  endingPick,
   itemHasOpenReadings,
   itemLabel,
   itemStatus,
@@ -33,7 +31,6 @@ import {
   pickOf,
   recurringOriginOf,
   stageChoicesOf,
-  stageNamed,
   statusLabel,
   uuidv7,
   type Attachment,
@@ -45,6 +42,7 @@ import {
   type StatusState,
   filingsThatFile,
 } from '@cockpit/shared';
+import type { Swatch } from '@cockpit/shared/board';
 import { CommandRefused, attachmentUrl, uploadAttachment, uploadThumbnail } from '../api/client';
 import { changes } from '../api/changes';
 import { readAfterOwnChange } from '../api/snapshotReads';
@@ -120,8 +118,6 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
-/** *How did it end?*, asked by the form's Status ("Endings: closing an Item records nothing about how it ended", issue 1956). */
-const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 /** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
 const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
 /** *Split…* with its window (issue 1828), on the fields line or the chips, or under the description of a read-only phone page: fetched with the form, not in the initial bundle. */
@@ -162,6 +158,7 @@ const draftOf = (from: Item): Draft => ({
   ending: from.endingId ?? null,
   wait: null,
   category: from.category ?? null,
+  colour: from.colour ?? null,
 });
 
 /**
@@ -240,6 +237,7 @@ export function whatChanged(
   status?: StatusPick;
   wait?: number;
   category?: string | null;
+  colour?: Swatch | null;
 } {
   const changed: {
     title?: string;
@@ -250,6 +248,7 @@ export function whatChanged(
     status?: StatusPick;
     wait?: number;
     category?: string | null;
+    colour?: Swatch | null;
   } = {};
   const title = now.title.trim();
   const description = now.description.trim();
@@ -271,6 +270,7 @@ export function whatChanged(
   if (pickOf(now) !== pickOf(was)) changed.status = pickOf(now);
   // Already trimmed by its picker, so compared as it is.
   if (now.category !== was.category) changed.category = now.category;
+  if (now.colour !== was.colour) changed.colour = now.colour;
   return changed;
 }
 
@@ -1629,6 +1629,20 @@ function TheForm({
         }
       : undefined;
   /**
+   * The Colour chip after Category ("Item colour", issue 2152): a choice is
+   * drawn in the chip and written by the form's usual rule, at once docked and
+   * on Save otherwise, as Category is.
+   */
+  const colourChoice = draft
+    ? {
+        colour: draft.colour,
+        onColour: (colour: Swatch | null) => {
+          setDraft({ ...draft, colour });
+          if (docked) void commitFields(['colour']);
+        },
+      }
+    : undefined;
+  /**
    * The wait asked again from the pill on a phone's read-only page, where nothing
    * is held for Save: written at once, as a row's is (issue 1953).
    */
@@ -1704,23 +1718,16 @@ function TheForm({
           : { status: 'in_progress' as const, stage: pick, ending: null }),
     });
   };
+  // An Item inside another has its own status and no stage ("One flow per Item", issue 1993), and is offered no ending (issue 2138).
+  const insideAnother = (data?.children ?? []).some((row) => row.childId === itemId);
   /** The endings closing it offers, from the Panels it is filed on (issue 1956). */
-  const endingChoices = endingChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
-  /** *How did it end?* while it is asked, and whether the answer is written at once (docked). */
-  const [askingEnding, setAskingEnding] = useState<{ commit: boolean } | null>(null);
-  const fieldsAnchor = useRef<HTMLDivElement>(null);
-  /** A status picked in the Status control: Done asks how it ended where its Panels offer endings, anything else is chosen. */
+  const endingChoices = insideAnother ? [] : endingChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
+  /** A status picked in the Status control. Where its Panels offer endings they stand in place of Done, so a close here is an ending already chosen and asks nothing ("Item status: let endings replace Done in Status and the close question", issue 2138). */
   const pickStatus = (pick: StatusPick, commit: boolean) => {
-    if (closeQuestion(pick, endingChoices) && draft?.status !== 'done') {
-      setAskingEnding({ commit });
-      return;
-    }
     chooseStatus(pick);
     if (commit) void commitFields(['status']);
   };
   /** The stages its Status offers, from the Panels it is filed on, and the name of the one it is at (issue 1895). */
-  // An Item inside another has its own status and no stage ("One flow per Item", issue 1993).
-  const insideAnother = (data?.children ?? []).some((row) => row.childId === itemId);
   const stageChoices = insideAnother ? [] : stageChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
   const statusName = draft ? statusLabel({ ...draft, stage: insideAnother ? null : draft.stage }, data?.stageLists) : '';
   /** The attachments as chips, on the Attachments tab, above its + Add. */
@@ -2417,26 +2424,7 @@ function TheForm({
                           : 'grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(10rem,1fr)_auto] gap-4'
                       }
                     >
-                      <div ref={fieldsAnchor} className="flex flex-col gap-3">
-                      {askingEnding && item && (
-                        // A chunk that never arrives closes the question and leaves the status as it was.
-                        <WhateverTheQuestionDoes onFailure={() => setAskingEnding(null)}>
-                          <Suspense fallback={null}>
-                            <EndingQuestion
-                              anchor={fieldsAnchor}
-                              subtitle={stageNamed(draft.stage, data?.stageLists) && draft.started ? `${itemLabel(item)} · from ${stageNamed(draft.stage, data?.stageLists)}` : itemLabel(item)}
-                              groups={endingChoices}
-                              onCancel={() => setAskingEnding(null)}
-                              onChoose={(endingId) => {
-                                const { commit } = askingEnding;
-                                setAskingEnding(null);
-                                chooseStatus(endingId ? endingPick(endingId) : 'done');
-                                if (commit) void commitFields(['status']);
-                              }}
-                            />
-                          </Suspense>
-                        </WhateverTheQuestionDoes>
-                      )}
+                      <div className="flex flex-col gap-3">
                       {!onAPage && (
                         // One line at a desk, docked and modal: a choice is written at once docked, held until Save otherwise (issue 1102).
                         <ItemFormLine
@@ -2449,6 +2437,7 @@ function TheForm({
                           endings={endingChoices}
                           onStatus={(status) => pickStatus(status, docked)}
                           category={categoryChoice}
+                          colour={colourChoice}
                           onPriority={(priority) => {
                             setDraft({ ...draft, priority });
                             if (docked) void commitFields(['priority']);
@@ -2531,6 +2520,7 @@ function TheForm({
                             endings={endingChoices}
                             onStatus={(status) => pickStatus(status, false)}
                             category={categoryChoice && { ...categoryChoice, onCategory: (category: string | null) => setDraft({ ...draft, category }) }}
+                            colour={colourChoice && { ...colourChoice, onColour: (colour: Swatch | null) => setDraft({ ...draft, colour }) }}
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}

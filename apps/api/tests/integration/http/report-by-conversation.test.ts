@@ -301,6 +301,21 @@ describe('Agents', () => {
         expect(await heldOf(sent.runId)).toMatchObject({ ended_at: expect.any(String) });
       });
 
+      it('closes an Item inside another as plain Done, which is how the form closes it, whatever its Panels offer', async () => {
+        const { token } = await connected();
+        const sent = await aSentRun([await aPanelWithEndings(['Cancelled', 'Rejected'])]);
+        const parentId = crypto.randomUUID();
+        await send('capture_item', { itemId: parentId, message: 'The tenancy' });
+        await send('add_children', { parentId, childIds: [sent.itemId] });
+        await onIt(token, sent);
+
+        const said = await report(token, { stage: 'dropped', session: sent.conversationId, outcome: 'not_doing' });
+
+        expect(said.isError).toBeFalsy();
+        expect(await itemOf(sent.itemId)).toMatchObject({ completed_at: expect.any(String), ending_id: null });
+        expect(await heldOf(sent.runId)).toMatchObject({ ended_at: expect.any(String) });
+      });
+
       it('closes as plain Done where its Panels have no kinds of Done', async () => {
         const { token } = await connected();
         const sent = await aSentRun();

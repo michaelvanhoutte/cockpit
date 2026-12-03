@@ -2,8 +2,9 @@ import { stillOpen, type Attachment, type ChildRow, type CommandPayload, type Fi
 
 /**
  * A Merge into an Item and its Undo drawn ahead ("Merge: an Item merged into another…", issue 2090). The Items merged
- * leave the screen at once and the Item merged into stays where it is, holding their children and files; the words they
- * add show once the read lands. Undo draws them back from what this tab held of them when it merged them
+ * leave the screen at once and the Item merged into stays where it is, holding their children and files, their words at
+ * the end of its description ("Merge into an Item: the merged words show only on the Details tab…", issue 2159); what
+ * they add on the Details tab shows once the read lands. Undo draws them back from what this tab held of them when it merged them
  * (`rememberWhatWasMerged`), and after a reload, with nothing kept, waits for the read. A Combine's Merge, which makes
  * a new Item, is drawn by its read alone, as before.
  */
@@ -19,6 +20,8 @@ export interface KeptMerge {
   gaveChildren: ChildRow[];
   attachments: Attachment[];
   cards: Card[];
+  /** Takes their words back out of the description of the Item merged into, where they still stand as written. */
+  wordsOut?: (description: string | null) => string | null;
 }
 
 /** A card on a whiteboard, as the held copy carries it. */
@@ -49,6 +52,17 @@ const keptByTab = new Map<string, KeptMerge>();
 export function rememberWhatWasMerged(unmergeCommandId: string, kept: KeptMerge): void {
   keptByTab.set(unmergeCommandId, kept);
   for (const old of [...keptByTab.keys()].slice(0, Math.max(0, keptByTab.size - 20))) keptByTab.delete(old);
+}
+
+/**
+ * How each Merge sent from this tab writes its words into the description, by the id of the Merge: handed in by the
+ * code that sends it (`topFiling.ts`), which holds the rule, so the rule stays out of what every page first loads.
+ * After a reload nothing is held, and the read draws them.
+ */
+const wordsAhead = new Map<string, (description: string | null) => string | null>();
+export function drawWordsAhead(mergeCommandId: string, wordsIn: (description: string | null) => string | null): void {
+  wordsAhead.set(mergeCommandId, wordsIn);
+  for (const old of [...wordsAhead.keys()].slice(0, Math.max(0, wordsAhead.size - 20))) wordsAhead.delete(old);
 }
 
 /**
@@ -96,6 +110,9 @@ export function mergedAhead(snapshot: WorkspaceSnapshot, merge: CommandPayload<'
   // Each parent of a merged Item counts it out, as a dismissal does.
   for (const row of rows) if (ids.has(row.childId) && !ids.has(row.parentId)) items = counted(items, row.parentId, -1, finished(row.childId) ? -1 : 0);
   items = counted(items, into, given.length, given.filter((row) => finished(row.childId)).length);
+  // Their words at the end of its description, by the rule the Worker writes them with, so a form opened at once shows them.
+  const wordsIn = wordsAhead.get(merge.commandId);
+  if (wordsIn) items = items.map((item) => (item.id === into ? { ...item, description: wordsIn(item.description) } : item));
   const boards = snapshot.whiteboards;
   return {
     ...snapshot,
@@ -109,7 +126,8 @@ export function mergedAhead(snapshot: WorkspaceSnapshot, merge: CommandPayload<'
 
 /**
  * The Items a Merge took drawn back from the copy kept when it was made, and the Item merged into without what it gave:
- * the children it drew there, their files, and the words they added. Nothing where no copy was kept, as after a reload.
+ * the children it drew there, their files, and the words they added, in its description too. Nothing where no copy was
+ * kept, as after a reload.
  */
 export function unmergedAhead(snapshot: WorkspaceSnapshot, unmerge: CommandPayload<'unmerge_items'>): WorkspaceSnapshot {
   const kept = keptByTab.get(unmerge.commandId);
@@ -127,6 +145,9 @@ export function unmergedAhead(snapshot: WorkspaceSnapshot, unmerge: CommandPaylo
   let items = [...snapshot.items, ...absent];
   items = counted(items, kept.into, -given.length, -given.filter((row) => finished(row.childId)).length);
   for (const row of back) if (ids.has(row.childId) && !ids.has(row.parentId)) items = counted(items, row.parentId, 1, finished(row.childId) ? 1 : 0);
+  // Their words out of its description where they still stand as written, as the Worker takes them out.
+  const wordsOut = kept.wordsOut;
+  if (wordsOut) items = items.map((item) => (item.id === kept.into ? { ...item, description: wordsOut(item.description) } : item));
   const files = new Map(kept.attachments.filter((file) => ids.has(file.itemId)).map((file) => [file.id, file]));
   const boards = snapshot.whiteboards;
   return {

@@ -32,7 +32,7 @@ import {
  * the run id has been summarised away. **The Item follows the Run in the same
  * write**: *On it* starts a To do Item, *Done* finishes it, and *Dropped* puts
  * it back to To do, or, with `outcome` `not_doing`, closes it as the kind of
- * Done `ending` names (by name), or plain Done where its Panels have none.
+ * Done `ending` names (by name), or plain Done where its Panels have none or the Item is inside another.
  * *Done* and *Dropped* end the Run.
  */
 export const reportClaudeRunSchema = commandEnvelopeSchema

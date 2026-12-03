@@ -541,3 +541,17 @@ describe('Dashboards', () => {
     });
   });
 });
+
+/** "Item colour: an Item can't carry a mark of your own" (issue 2152): a row of the table wears the stripe a list row does. */
+describe('Inbox', () => {
+  describe('a row shows its Item’s colour as a stripe down its left edge', () => {
+    it('draws a green stripe on the green row and none on the other', async () => {
+      theTable([anItem('coloured', { colour: 'green' }), anItem('plain', { colour: null })]);
+
+      const rows = (await screen.findAllByRole('row')).slice(1);
+      const stripeOf = (id: string) => rows.find((row) => row.getAttribute('data-item-id') === id)!.querySelector('[data-item-colour]');
+      expect(stripeOf('coloured')).toHaveStyle({ background: 'var(--color-cat-green)' });
+      expect(stripeOf('plain')).toBeNull();
+    });
+  });
+});

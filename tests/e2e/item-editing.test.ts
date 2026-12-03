@@ -73,7 +73,7 @@ const priorityGroup = (page: Page) => form(page).getByRole('group', { name: 'Pri
 const priorityFlag = (page: Page, level: string) =>
   form(page).getByRole('button', { name: `${level} priority` });
 const dueDateBox = (page: Page) => form(page).getByLabel('Due date', { exact: true });
-/** On a phone's page the short fields are one row of chips: Status, Category, Priority, Due, + Attach. */
+/** On a phone's page the short fields are one row of chips: Status, Category, Colour, Priority, Due, + Attach. */
 const chips = (page: Page) => form(page).getByRole('group', { name: 'Fields' }).getByRole('button');
 
 /** A level toggled, as the device draws it: the flag at a desk, the Priority chip and its picker on a phone. */
@@ -82,19 +82,19 @@ async function togglePriority(page: Page, level: string, isMobile: boolean): Pro
     await priorityFlag(page, level).click();
     return;
   }
-  await press(chips(page).nth(2), isMobile);
+  await press(chips(page).nth(3), isMobile);
   await press(page.getByRole('menuitemradio', { name: level, exact: true }), isMobile);
 }
 
 /** Priority set to none, as the device draws it: the lit flag pressed again at a desk, *No priority* in the chip's picker on a phone. */
 async function clearPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
   if (!isMobile) return togglePriority(page, level, isMobile);
-  await press(chips(page).nth(2), isMobile);
+  await press(chips(page).nth(3), isMobile);
   await press(page.getByRole('menuitemradio', { name: 'No priority', exact: true }), isMobile);
 }
 
 async function expectPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
-  if (isMobile) await expect(chips(page).nth(2)).toHaveAccessibleName(`${level} priority`);
+  if (isMobile) await expect(chips(page).nth(3)).toHaveAccessibleName(`${level} priority`);
   else await expect(priorityFlag(page, level)).toHaveAttribute('aria-pressed', 'true');
 }
 
@@ -379,11 +379,11 @@ test.describe('Item editing', () => {
       await expect(itemRow(page, marked).getByText('Due Sep 30, 2099')).toBeVisible();
 
       await openItem(page, marked, isMobile);
-      if (isMobile) await expect(chips(page).nth(3)).toHaveText('Due Sep 30, 2099');
+      if (isMobile) await expect(chips(page).nth(4)).toHaveText('Due Sep 30, 2099');
       else await expect(dueDateBox(page)).toHaveValue('2099-09-30');
       await clearPriority(page, 'High', isMobile);
       if (isMobile) {
-        await press(chips(page).nth(3), isMobile);
+        await press(chips(page).nth(4), isMobile);
         await press(page.getByRole('button', { name: 'Clear' }), isMobile);
       } else {
         await form(page).getByRole('button', { name: 'Clear the due date' }).click();
@@ -410,6 +410,38 @@ test.describe('Item editing', () => {
       await saveTheItem(page, isMobile);
       await expect(form(page)).toHaveCount(0);
       await expect(itemRow(page, marked)).toHaveCount(0);
+    });
+  });
+
+  /**
+   * F3, because a colour has to survive every layer ("Item colour: an Item can't
+   * carry a mark of your own", issue 2152): chosen from the row's menu, written by
+   * the command, kept in the account's store and drawn again by a read after a
+   * reload. What the menu sends is apps/web/tests/unit/components/ItemRow.test.tsx
+   * and what the store keeps apps/api/tests/integration/http/item-colours.test.ts.
+   */
+  test.describe('a colour chosen from the row’s menu is drawn as a stripe, and is still there after a reload', () => {
+    test('Colour ▸ Green draws a green stripe on the row, which a reload draws again', async ({ page, isMobile }) => {
+      const thought = uniqueTitle('Skyscrapers partnership');
+      await openInboxHolding(page, isMobile, [thought]);
+      await expect(itemRow(page, thought).locator('[data-item-colour]')).toHaveCount(0);
+
+      await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Colour/ }), isMobile);
+      const green = page.getByRole('menuitemradio', { name: 'Green' });
+      await expect(green).toBeVisible();
+      if (!isMobile) {
+        const box = (await green.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+      }
+      const kept = page.waitForResponse((response) => response.url().includes('/v1/commands/set_item_colour') && response.ok());
+      await press(green, isMobile);
+      await kept;
+
+      await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
+      await page.reload();
+      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
     });
   });
 

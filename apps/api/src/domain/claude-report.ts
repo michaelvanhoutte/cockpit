@@ -12,7 +12,7 @@ import { applySetDone, applySetStarted } from './items.js';
  * | *On it* | In progress, from To do only: one already In progress or Done stays as it is |
  * | *Needs you*, *Ready* | unchanged |
  * | *Done* | Done, unless it already is |
- * | *Dropped* | back to To do from In progress; with `not_doing`, closed with the ending named, or plain Done where its Panels have none |
+ * | *Dropped* | back to To do from In progress; with `not_doing`, closed with the ending named, or plain Done where its Panels have none or the Item is inside another |
  *
  * **Never a move the person's own change has passed.** A Done set by hand stays
  * Done whatever Claude says next, and a dismissed Item is not touched.
