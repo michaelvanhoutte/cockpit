@@ -101,7 +101,7 @@ Sonnet reads those and what was captured (the person's words, a link's site, the
 
 **The job applies rules before storing** (`settleFilings`):
 
-- A Panel comes first. An Item comes second or third only where Claude is Sure of it.
+- A Panel comes first, and with no Panel from Claude or the lookup nothing is stored. An Item comes second or third only where Claude is Sure of it.
 - Then the other Panel of the first one's name, where the Workspace has one, then the lookup's first Panel, then Claude's other Panels, to three.
 - **Sure only where Claude says Sure, the lookup's first is the same Panel, no other Panel of the Workspace has its name, and Claude is not also sure of an Item.** Sure is meant to be right 9 times in 10 on the scoring command; each condition took out notes it was most often wrong on.
 - A call that fails or answers outside the schema stores the lookup's ranking as Guesses, and the job is retried. A note with no reading has no ranking, so nothing is stored.

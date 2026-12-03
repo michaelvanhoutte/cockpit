@@ -105,6 +105,7 @@ describe('Triage', () => {
       { situation: 'Claude puts a Child of first, Sure, a Panel second', answer: [parent('X', 'sure'), panel('A')], votes: lookup('A', 'B'), expected: ['panel:A:likely', 'parent:X:sure', 'panel:B:maybe'] },
       { situation: 'Claude puts a Merge into first, Likely', answer: [merge('X', 'likely'), panel('A'), panel('B')], votes: lookup('A', 'B'), expected: ['panel:A:likely', 'panel:B:likely'] },
       { situation: 'Claude names no Panel', answer: [parent('X', 'likely')], votes: lookup('C', 'D'), expected: ['panel:C:maybe', 'panel:D:maybe'] },
+      { situation: 'Claude names no Panel, only a Sure Child of, and the lookup has none', answer: [parent('X', 'sure')], votes: [], expected: [] },
       { situation: 'more than three ways', answer: [panel('A'), parent('X', 'sure'), merge('Y', 'sure'), panel('B')], votes: lookup('A'), expected: ['panel:A:likely', 'parent:X:sure', 'merge:Y:sure'] },
       { situation: 'Claude names fewer than three Panels', answer: [panel('A')], votes: lookup('A', 'B', 'C', 'D'), expected: ['panel:A:likely', 'panel:B:maybe', 'panel:C:maybe'] },
       { situation: "Claude leaves out the lookup's first", answer: [panel('A'), panel('B'), panel('C')], votes: lookup('D', 'A'), expected: ['panel:A:likely', 'panel:D:maybe', 'panel:B:likely'] },

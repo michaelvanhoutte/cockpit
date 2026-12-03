@@ -392,6 +392,40 @@ describe('Triage', () => {
       expect(offered.lookup.map((vote) => vote.panelId).sort()).toEqual([errands, paperwork].sort());
     });
 
+    it('weighs a note by when it was placed, which a later filing onto the same Panel leaves as it was', async () => {
+      const paperwork = await aPanel('Paperwork');
+      const old = '2026-08-01T09:00:00.000Z';
+      // Two notes placed the same day, alike to the waiting one, filed by a source: no person's filing time on the row.
+      const placed: string[] = [];
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => {
+        for (const panelId of [errands, paperwork]) {
+          const itemId = nextId();
+          placed.push(itemId);
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at) VALUES (?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?)`,
+            itemId,
+            ACCOUNT_NAME,
+            WORKSPACE_ID,
+            `placed on ${panelId}`,
+            old,
+            old,
+          );
+          sql.exec('INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at, filed_at) VALUES (?, ?, ?, 0, ?, NULL)', ACCOUNT_NAME, panelId, itemId, old);
+        }
+      });
+      await readAlike([note, NOTE_READING], [placed[0]!, [0.9, 0.1, 0]], [placed[1]!, [0.9, 0.1, 0]]);
+      const shares = async () => Object.fromEntries((await offeredFor(note)).lookup.map((vote) => [vote.panelId, vote.share]));
+      const before = await shares();
+
+      // A later note filed onto Errands, which rewrites every row of that Panel.
+      const later = await captureANote({ message: 'filed later, with no reading' });
+      const moved = await postChange('move_item_to_panel', { commandId: nextId(), issuedAt: '2026-09-09T10:00:06.000Z', workspaceId: WORKSPACE_ID, itemId: later, panelId: errands, order: [placed[0]!, later] });
+      expect(moved.status, await moved.clone().text()).toBe(200);
+
+      expect(before[errands]).toBeCloseTo(0.5);
+      expect(await shares()).toEqual(before);
+    });
+
     it('leaves out the note whose placement is the 501st newest', async () => {
       await readAlike([note, NOTE_READING]);
       // Written straight into the store, since 501 filings through the Worker would be 501 round trips.
@@ -424,6 +458,33 @@ describe('Triage', () => {
 
       expect(offered).toHaveLength(SIMILAR_NOTES_SHOWN);
       expect(offered).not.toContain('the oldest placement, read the same as the note');
+    });
+
+    it('reads a Workspace with more Panels than one query may name', async () => {
+      // Written straight into the store: 120 Panels through the Worker would be 120 round trips.
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => {
+        for (let n = 0; n < 120; n += 1) {
+          sql.exec(
+            'INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            `many-${n}`,
+            ACCOUNT_NAME,
+            `${WORKSPACE_ID}-dashboard-1`,
+            `Many ${n}`,
+            `many ${n}`,
+            '2026-09-09T09:00:00.000Z',
+          );
+        }
+      });
+      const onTheLast = await aNoteOn(null, 'on the last of many');
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec('INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at, filed_at) VALUES (?, ?, ?, 0, ?, ?)', ACCOUNT_NAME, 'many-119', onTheLast, '2026-09-09T10:00:01.000Z', '2026-09-09T10:00:01.000Z'),
+      );
+      await readAlike([note, NOTE_READING], [onTheLast, [0.9, 0.1, 0]]);
+
+      const offered = await offeredFor(note);
+
+      expect(offered.panels.length).toBeGreaterThan(120);
+      expect(offered.similar).toEqual([{ title: 'on the last of many', panelIds: ['many-119'] }]);
     });
 
     it('compares nothing and ranks nothing for a note with no reading yet, and still lists the Panels', async () => {
@@ -607,6 +668,26 @@ describe('Triage', () => {
         { kind: 'panel', panelId: other, category: null, reason: 'a form to post', sureness: 'likely' },
         aGuess(errands),
       ]);
+    });
+
+    it('leaves the list a note has where a refresh after a filing fails, which nothing asks again, and gives Guesses to a note with none', async () => {
+      const errands = await aPanel('Errands');
+      const paperwork = await aPanel('Paperwork');
+      const listed = await aNoteLikeOneOn(errands);
+      theModelIs({ says: { suggestions: [{ kind: 'panel', target: paperwork, category: '', reason: 'a form to post', sureness: 'likely' }] } });
+      await suggestNow(listed);
+      const before = (await carried(listed)).list;
+      env.ANTHROPIC_API_KEY = '';
+      const unlisted = await captureANote({ message: 'post the tax form' });
+      await readAlike([unlisted, [0.95, 0.05, 0]]);
+      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
+      theModelIs('fails');
+
+      await handleQueue(batchOf({ kind: 're-propose-panels', accountName: ACCOUNT_NAME, workspaceId: WORKSPACE_ID }), env);
+
+      expect(before?.[0]).toMatchObject({ panelId: paperwork });
+      expect((await carried(listed)).list).toEqual(before);
+      expect((await carried(unlisted)).list).toEqual([aGuess(errands)]);
     });
 
     it('keeps the previous list, stores nothing, and asks again, where Claude fails and the note has no reading', async () => {

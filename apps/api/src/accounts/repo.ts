@@ -2756,9 +2756,11 @@ export function unfiledItemsInWorkspace(
  * `panels` is empty where the Workspace has gone, as `panelsThatTakeItems`
  * answers `missing` for it and its caller reads as none.
  *
- * **When a note was placed** is when a person's filing put it there, or where
- * none did (a source's filing, a row older than the column) when its row was
- * last written, which a reorder of the Panel resets.
+ * **When a note was placed** is when a person's filing put it there
+ * (`filed_at`), or where the row has none (a source's filing, a row older than
+ * the column) the first filing record naming that Panel, else when the Item
+ * was made: never the row's own `created_at`, which every filing onto the
+ * Panel rewrites.
  *
  * **Where `asOf` names a moment, where every Item sat is rebuilt from the
  * command log up to it** (`placementAsOf`), with the time each landed, for
@@ -2900,15 +2902,26 @@ export function filingContextFor(
   const placements: { itemId: string; panelId: string; since: string }[] = [];
   if (then !== null) {
     for (const [itemId, sitting] of then) for (const [panelId, landed] of sitting) if (offered.has(panelId)) placements.push({ itemId, panelId, since: landed.at });
-  } else if (offered.size > 0) {
-    placements.push(
-      ...db
-        .all<{ item_id: string; panel_id: string; since: string }>(
-          sql`SELECT f.item_id AS item_id, f.panel_id AS panel_id, coalesce(f.filed_at, f.created_at) AS since FROM panel_items f
-               WHERE f.tenant_id = ${tenantId} AND f.panel_id IN (${sql.join([...offered].map((id) => sql`${id}`), sql`, `)})`,
-        )
-        .map((row) => ({ itemId: row.item_id, panelId: row.panel_id, since: row.since })),
-    );
+  } else {
+    // When it landed there, by a time no rewrite of the Panel's order resets: a person's filing's own time, else
+    // the first filing record naming that Panel, else when the Item was made (a source's or recurring item's own filing).
+    for (const ids of inGroups([...offered])) {
+      placements.push(
+        ...db
+          .all<{ item_id: string; panel_id: string; since: string }>(
+            sql`SELECT f.item_id AS item_id, f.panel_id AS panel_id,
+                       coalesce(f.filed_at,
+                                (SELECT min(r.decided_at) FROM (
+                                   SELECT decided_at FROM filing_decisions d WHERE d.tenant_id = f.tenant_id AND d.item_id = f.item_id AND d.chosen_panel_id = f.panel_id
+                                   UNION ALL
+                                   SELECT decided_at FROM decision_history h WHERE h.tenant_id = f.tenant_id AND h.item_id = f.item_id AND h.chosen_panel_id = f.panel_id) r),
+                                i.created_at) AS since
+                  FROM panel_items f JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
+                 WHERE f.tenant_id = ${tenantId} AND f.panel_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`,
+          )
+          .map((row) => ({ itemId: row.item_id, panelId: row.panel_id, since: row.since })),
+      );
+    }
   }
   const titles = new Map<string, string>();
   for (const ids of inGroups([...new Set(placements.map((one) => one.itemId))].filter((id) => id !== note.id && !inside.has(id)))) {

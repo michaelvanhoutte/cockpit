@@ -1275,11 +1275,15 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
       // triggered from - an Item still undecided between Workspaces is read
       // exactly as `cleanUpACapturedNote` reads it, not as if it already
       // belonged where the settle that triggered this happened to be.
-      const suggested = await suggestFilingsFor(account, ai, async () => NOT_COUNTED, candidate, {
-        accountName: job.accountName,
-        itemId: candidate.id,
-        triggeredBy: 'panel-settled',
-      });
+      // Nothing retries a refresh, so a failed call leaves the list a note has, and gives Guesses only to one with none yet.
+      const suggested = await suggestFilingsFor(
+        account,
+        ai,
+        async () => NOT_COUNTED,
+        candidate,
+        { accountName: job.accountName, itemId: candidate.id, triggeredBy: 'panel-settled' },
+        candidate.filingSuggestions === null,
+      );
       // The Panel the item carries now where the list landed, and the one it started with where it did not: never one it was refused.
       const carried = await account.item(candidate.id);
       const was = topPanelSuggested(candidate)?.panelId ?? null;
@@ -1411,6 +1415,8 @@ export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<
       () => admitCall(env, job.accountName, account),
       { ...item, capturedMessage: item.capturedMessage },
       { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
+      // The queue retries this job, and a later answer replaces the Guesses.
+      true,
     );
     const carried = suggested.landed ? await account.item(item.id) : null;
     const before = topPanelSuggested(item)?.panelId ?? null;
@@ -1450,9 +1456,11 @@ export async function suggestFilings(env: Env, job: SuggestFilingsJob): Promise<
  * call is made** and an empty list is stored, so a list left standing for what
  * has since gone is withdrawn. A call the guest's day cannot pay for stores
  * nothing and leaves the list the note had. **A call that fails, or answers
- * outside the schema, stores the lookup's ranking as Guesses and throws**, so
- * the job is retried and a later answer replaces them; with no ranking (the
- * note has no reading yet) it stores nothing. `landed` says whether the store
+ * outside the schema, throws**, and where `guessOnFailure` says so first
+ * stores the lookup's ranking as Guesses: the capture's job, which the queue
+ * retries so a later answer replaces them, and a refresh only for a note with
+ * no list yet, since nothing retries a refresh. With no ranking (the note has
+ * no reading yet) nothing is stored. `landed` says whether the store
  * was written to; what the store then drops as undoable is its own to decide
  * (`suggestionsThatCouldBeDone`).
  */
@@ -1462,6 +1470,7 @@ async function suggestFilingsFor(
   mayCall: () => Promise<Admission>,
   note: { id: string; workspaceId: string; capturedMessage: string; title: string; description: string | null },
   callFor: Parameters<typeof ai.suggestFilings>[2],
+  guessOnFailure: boolean,
 ): Promise<{ landed: boolean; message: string }> {
   const context = await account.filingContext(note.id, note.workspaceId, EMBEDDING_MODEL);
   const store = async (suggestions: FilingSuggestion[]) => {
@@ -1492,7 +1501,7 @@ async function suggestFilingsFor(
   if (!admission.admitted) return { landed: false, message: `nothing was suggested: ${admission.why}` };
   const worked = await workOutFilings(context, () => admission.run(() => ai.suggestFilings(note, context, callFor)));
   if (!worked.answered) {
-    if (worked.guess.length > 0) await store(worked.guess);
+    if (guessOnFailure && worked.guess.length > 0) await store(worked.guess);
     throw worked.error;
   }
   return report(await store(worked.suggestions));

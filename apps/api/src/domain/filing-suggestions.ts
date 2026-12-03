@@ -89,9 +89,9 @@ export function lookupRanking(alike: readonly { note: PlacedNote; alike: number 
     .map(([panelId, weight]) => ({ panelId, share: weight / total }));
 }
 
-/** The lookup's own ranking as ways to file the note, each a Guess: what is stored where Claude could not answer. */
-export function guessFromLookup(lookup: readonly LookupVote[]): FilingSuggestion[] {
-  return lookup.slice(0, WAYS_KEPT).map((vote) => ({ kind: 'panel', panelId: vote.panelId, category: null, reason: LOOKUP_REASON, sureness: 'maybe' }));
+/** The lookup's own ranking as ways to file the note, each a Guess, the first `most`: what is stored where Claude could not answer. */
+export function guessFromLookup(lookup: readonly LookupVote[], most: number = WAYS_KEPT): FilingSuggestion[] {
+  return lookup.slice(0, most).map((vote) => ({ kind: 'panel', panelId: vote.panelId, category: null, reason: LOOKUP_REASON, sureness: 'maybe' }));
 }
 
 /**
@@ -99,7 +99,8 @@ export function guessFromLookup(lookup: readonly LookupVote[]): FilingSuggestion
  * suggestion ignores where similar notes sit…", issue 2128):
  *
  * - **A Panel first**: Claude's first Panel, or where it named none the
- *   lookup's first, as a Guess.
+ *   lookup's first, as a Guess. With neither, nothing is listed, not even an
+ *   Item Claude was sure of.
  * - **Then, to three**: an Item only where Claude is Sure of it (the rest are
  *   dropped); the other Panel of the first one's name, where the Workspace has
  *   one, since two Panels of one name are the likeliest mix-up; the lookup's
@@ -128,8 +129,11 @@ export function settleFilings(
       : { ...one, sureness: 'likely' };
 
   const claudePanels = answer.filter((one) => one.kind === 'panel').map(earned);
-  const guesses = guessFromLookup(lookup.slice(0, WAYS_KEPT + 1));
+  // The whole ranking, so the fill-up can reach past Panels already listed.
+  const guesses = guessFromLookup(lookup, lookup.length);
   const [first, ...otherPanels] = claudePanels.length > 0 ? claudePanels : guesses;
+  // No Panel from Claude or the lookup: nothing leads, so nothing is listed, an Item never first.
+  if (first === undefined) return [];
   const kept: FilingSuggestion[] = [];
   const has = (one: FilingSuggestion) =>
     kept.some((other) => other.kind === one.kind && (other.kind === 'panel' ? other.panelId === (one as { panelId: string }).panelId : other.itemId === (one as { itemId: string }).itemId));
@@ -138,7 +142,7 @@ export function settleFilings(
   };
   add(first);
   for (const one of answer) if (one.kind !== 'panel' && one.sureness === 'sure') add(one);
-  if (first?.kind === 'panel') {
+  if (first.kind === 'panel') {
     const twins = twinsOf(first.panelId);
     const ranked = [...claudePanels, ...guesses].find((one) => one.kind === 'panel' && twins.includes(one.panelId));
     const twin = ranked ?? (twins[0] === undefined ? undefined : { kind: 'panel' as const, panelId: twins[0], category: null, reason: TWIN_REASON, sureness: 'maybe' as const });
