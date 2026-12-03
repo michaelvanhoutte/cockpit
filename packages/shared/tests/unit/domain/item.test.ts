@@ -384,6 +384,18 @@ describe('Capture', () => {
       expect(title).toBe('x'.repeat(TITLE_LENGTH - 1));
     });
 
+    it('is Untitled where the name is only blanks', () => {
+      expect(textsOfNewCapture({ message: '', files: [{ name: ' \t\n ' }] }).title).toBe('Untitled');
+    });
+
+    it('leaves an empty message with a title and no files as it was made, an empty description and no change to its words', () => {
+      expect(textsOfNewCapture({ message: '', title: 'From a connector' })).toEqual({
+        title: 'From a connector',
+        description: '',
+        capturedMessage: '',
+      });
+    });
+
     it('takes the first of several files, and leaves a capture with words named by them', () => {
       expect(textsOfNewCapture({ message: '', files: [{ name: 'contract.pdf' }, { name: 'photo.png' }] }).title).toBe('contract.pdf');
       expect(textsOfNewCapture({ message: 'Ring the plumber', files: [{ name: 'photo.png' }] })).toEqual({

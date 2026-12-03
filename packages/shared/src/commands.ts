@@ -413,12 +413,13 @@ export const capturedWordsSchema = z.string().trim().min(1).max(CAPTURED_WORDS_L
 /**
  * A file that follows a capture, named on the command ("Capture: a capture holding only files is refused while the note
  * box is empty", issue 2148). The id is the attachment id it uploads under, so a reader of the capture can find it later.
- * The name is the device's own, not held to the upload's rules: a capture is never refused for how a file is named.
+ * The name is the device's own, not held to the upload's rules: a capture is never refused for how a file is named, so a
+ * name or type over 255 characters is cut rather than refused.
  */
 export const capturedFileSchema = z.object({
   id: z.uuid(),
-  name: z.string().max(255),
-  type: z.string().max(255),
+  name: z.string().transform((name) => name.slice(0, 255)),
+  type: z.string().transform((type) => type.slice(0, 255)),
 });
 export type CapturedFile = z.infer<typeof capturedFileSchema>;
 

@@ -814,7 +814,8 @@ export function CaptureNote({
     const trimmed = noteNow.current.trim();
     // Nothing written is nothing to say anything about, unless an email was picked to follow, an email is to be written, or a
     // file is queued (a capture holding only files is titled with the first one's name, issue 2148).
-    if (!trimmed && !followsNow.current && !write && queued.length === 0) return;
+    // Adding to the last Item is words, so files alone start nothing there.
+    if (!trimmed && !followsNow.current && !write && (queued.length === 0 || (adding && last))) return;
 
     /**
      * **A capture this page cannot make is said out loud, never swallowed** -

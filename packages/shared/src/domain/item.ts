@@ -330,7 +330,9 @@ export function textsFromCapture(message: string): { title: string; description:
  * name such as *Screenshot_20261203-142210.png* is not Markdown.
  */
 export function titleFromFileName(name: string): string {
-  return cutTo(name.replace(/\s+/gu, ' ').trim(), TITLE_LENGTH);
+  // A name of only whitespace gives *Untitled*, as an Item with no title reads everywhere.
+  // Cut to the 255 the command keeps of a name first, so the device and the server collapse the same text.
+  return cutTo(name.slice(0, 255).replace(/\s+/gu, ' ').trim(), TITLE_LENGTH) || UNTITLED;
 }
 
 /**
@@ -343,7 +345,8 @@ export function textsOfNewCapture(note: { message: string; title?: string | unde
   description: string | null;
   capturedMessage: string | null;
 } {
-  if (note.message === '') {
+  // Only a capture that names files: an empty message with a title and no files (a connector's) is made as it always was.
+  if (note.message === '' && (note.files?.length ?? 0) > 0) {
     return { title: note.title ?? titleFromFileName(note.files?.[0]?.name ?? ''), description: null, capturedMessage: null };
   }
   const texts = note.title ? { title: note.title, description: note.message } : textsFromCapture(note.message);
