@@ -20,6 +20,7 @@ type Use = PanelStages['use'];
 
 const TODO_TITLE = 'Every board starts with To do';
 const DONE_TITLE = 'Every board ends with Done';
+const IN_PROGRESS_TITLE = 'The one column between To do and Done while this panel has no stages';
 
 /** The transfer type a row's handle carries, one per column, so a drop moves a row only when one of its own column is in the air. */
 const STAGE_BEING_DRAGGED = 'application/x-cockpit-stage';
@@ -207,7 +208,7 @@ export function PanelStagesSection({
         {state.use === 'none' && (
           <div className="ml-6 flex flex-col gap-1.5 pb-1">
             <LockedRow name="To do" title={TODO_TITLE} />
-            <LockedRow name="In progress" title="The one column between To do and Done while this panel has no stages" />
+            <LockedRow name="In progress" title={IN_PROGRESS_TITLE} />
             <LockedRow name="Done" title={DONE_TITLE} />
           </div>
         )}
@@ -311,7 +312,7 @@ interface RowsKind {
 const STEPS: RowsKind = {
   heading: 'Steps',
   section: 'In progress',
-  lockedTitle: 'The one column between To do and Done while this panel has no stages',
+  lockedTitle: IN_PROGRESS_TITLE,
   rowLabel: 'Stage',
   noun: 'stage',
   add: '+ Add step',

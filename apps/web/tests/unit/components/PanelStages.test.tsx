@@ -603,7 +603,7 @@ describe('Panels', () => {
       expect(oneColumn(screen.getByRole('region', { name: 'Stages' })).slice(0, 3)).toEqual(['🔒 To do', '🔒 In progress', '+ Add step']);
     });
 
-    it('a step dropped on the Done heading is not accepted and stays among the steps', () => {
+    it('a step dropped on an ending under Done is not accepted and stays among the steps', () => {
       const own = aPanel('jobs', 'Job search', { stageListId: 'list-jobs' });
       const withEndings: StageList = { ...JOBS_LIST, endings: [{ id: 'en-rejected', name: 'Rejected', deleted: false }] };
       const { stageNames, stagesSection } = ask(own, [own], [withEndings]);
@@ -611,14 +611,15 @@ describe('Panels', () => {
       const dataTransfer = { effectAllowed: '', setData: (type: string, value: string) => held.set(type, value), get types() { return [...held.keys()]; } };
       const handle = screen.getByRole('button', { name: 'Move Interview' });
       fireEvent(handle, Object.assign(createEvent.dragStart(handle), { dataTransfer }));
-      const heading = within(stagesSection()).getByRole('group', { name: 'Endings' }).querySelector('[data-section-label]')!;
+      const endings = within(stagesSection()).getByRole('list', { name: 'Endings in order' });
+      const ending = within(endings).getByRole('listitem');
 
-      const accepted = !fireEvent.dragOver(heading, { dataTransfer });
-      fireEvent.drop(heading, { dataTransfer });
+      const accepted = !fireEvent.dragOver(ending, { dataTransfer });
+      fireEvent.drop(ending, { dataTransfer });
 
       expect(accepted).toBe(false);
       expect(stageNames()).toEqual(['Applied', 'Screening', 'Interview']);
-      expect(within(within(stagesSection()).getByRole('list', { name: 'Endings in order' })).getAllByRole('textbox')).toHaveLength(1);
+      expect(within(endings).getAllByRole('textbox').map((box) => (box as HTMLInputElement).value)).toEqual(['Rejected']);
     });
 
     it('at the most stages the add is gone, and Done is still drawn after the last step, outside the steps’ list', () => {
