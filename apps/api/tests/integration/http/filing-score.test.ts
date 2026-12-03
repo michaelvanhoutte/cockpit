@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SELF, env } from 'cloudflare:test';
+import { ACCOUNT_WIDE } from '@cockpit/shared';
 import { ACCOUNT_NAME, WORKSPACE_ID, inTheStore, storeNamed } from '../seed.js';
 import { EMBEDDING_MODEL } from '../../../src/embeddings/index.js';
 import {
@@ -56,9 +57,9 @@ function scoring(path: string, body?: unknown, secret: string = SECRET) {
 const at = (clock: string) => `2026-09-09T${clock}.000Z`;
 
 /** A note captured at a time, with no key to read it and so no job to write under the case. */
-async function aNoteCapturedAt(clock: string, message: string): Promise<string> {
+async function aNoteCapturedAt(clock: string, message: string, extra: Partial<Parameters<typeof captureANote>[0]> = {}): Promise<string> {
   env.ANTHROPIC_API_KEY = '';
-  return captureANote({ issuedAt: at(clock), message });
+  return captureANote({ issuedAt: at(clock), message, ...extra });
 }
 
 /** What each Panel holds, in order: a move names the whole order, and one that does not match what the Panel holds is refused as stale. */
@@ -202,17 +203,6 @@ describe('Triage', () => {
         expect((await offeredFor(note, undefined)).items.find((one) => one.id === other)?.panelName).toBe('Falcon');
       });
 
-      it.each([
-        { situation: 'before the note was filed', createdAt: '08:30:00', panelName: 'Falcon' },
-        { situation: 'after the note was filed', createdAt: '11:00:00', panelName: null },
-      ])('reads an Item with no filing time recorded from when its row was made: $situation', async ({ createdAt, panelName }) => {
-        const other = await item('08:00:00', 'another item');
-        await fileOn(other, panel, '11:00:00');
-        await inTheStore((sql) => sql.exec('UPDATE panel_items SET filed_at = NULL, created_at = ? WHERE item_id = ?', at(createdAt), other));
-
-        expect((await offeredFor(note, at(FILED))).items.find((one) => one.id === other)?.panelName ?? null).toBe(panelName);
-      });
-
       it('leaves the note’s own category and those of notes filed after it out of the Panel’s headings', async () => {
         const later = await item('10:30:00', 'filed after');
         await fileOn(later, panel, '11:00:00');
@@ -227,6 +217,374 @@ describe('Triage', () => {
         expect(offered?.categories ?? []).toEqual([]);
         // Asked for now, the later note's heading is there.
         expect((await offeredFor(note, undefined)).panels.find((one) => one.id === panel)?.categories).toEqual(['Roof']);
+      });
+    });
+  });
+
+  describe('a replayed note is offered the other notes where they sat when it was filed', () => {
+    const MOMENT = '10:00:00';
+    const BEFORE = '09:10:00';
+    const LATER_BEFORE = '09:30:00';
+    const AFTER = '10:30:00';
+    const CATEGORY = 'Boiler';
+
+    let alpha: string;
+    let beta: string;
+    let gamma: string;
+    let note: string;
+
+    /** What a Panel holds, top to bottom: a placement names the Panel's whole order. */
+    const heldOn = async (panelId: string): Promise<string[]> =>
+      (await inTheStore((sql) => sql.exec<{ item_id: string }>('SELECT item_id FROM panel_items WHERE panel_id = ? ORDER BY position', panelId).toArray())).map((row) => row.item_id);
+
+    const orderWith = async (itemId: string, panelId: string) => [...(await heldOn(panelId)).filter((id) => id !== itemId), itemId];
+
+    async function moveTo(itemId: string, panelId: string | null, clock: string, from?: string[]): Promise<void> {
+      const response = await postChange('move_item_to_panel', {
+        commandId: nextId(),
+        issuedAt: at(clock),
+        workspaceId: WORKSPACE_ID,
+        itemId,
+        panelId,
+        order: panelId === null ? [] : await orderWith(itemId, panelId),
+        ...(from === undefined ? {} : { fromPanelIds: from }),
+      });
+      expect(response.status, await response.clone().text()).toBe(200);
+    }
+
+    async function addTo(itemId: string, panelId: string, clock: string): Promise<void> {
+      const response = await postChange('add_item_to_panel', { commandId: nextId(), issuedAt: at(clock), workspaceId: WORKSPACE_ID, itemId, panelId, order: await orderWith(itemId, panelId) });
+      expect(response.status, await response.clone().text()).toBe(200);
+    }
+
+    async function takeOff(itemId: string, panelId: string, clock: string): Promise<void> {
+      const response = await postChange('remove_item_from_panel', { commandId: nextId(), issuedAt: at(clock), workspaceId: WORKSPACE_ID, itemId, panelId });
+      expect(response.status, await response.clone().text()).toBe(200);
+    }
+
+    /** The clean-up's filing: the command the job sends, and the record it writes that it filed the note on a Panel. */
+    async function cleanedUpOnto(itemId: string, panelId: string, panelName: string, clock: string): Promise<void> {
+      const answer = await storeNamed(ACCOUNT_NAME).applyChange(ACCOUNT_NAME, 'propose_item_fields', {
+        commandId: nextId(),
+        issuedAt: at(clock),
+        workspaceId: WORKSPACE_ID,
+        itemId,
+        fileOnPanelIds: [panelId],
+      });
+      expect(answer.status).toBe('ok');
+      await inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO rewrite_history (id, tenant_id, workspace_id, item_id, title_before, status, attempted_at, panels_filed_on) VALUES (?, ?, ?, ?, 'a note', 'rewritten', ?, ?)`,
+          nextId(),
+          ACCOUNT_NAME,
+          WORKSPACE_ID,
+          itemId,
+          at(clock),
+          JSON.stringify([panelName]),
+        ),
+      );
+    }
+
+    beforeEach(async () => {
+      [alpha, beta, gamma] = [await aPanel('Alpha'), await aPanel('Beta'), await aPanel('Gamma')];
+      await inTheStore((sql) => sql.exec('UPDATE panels SET show_categories = 1 WHERE id IN (?, ?, ?)', alpha, beta, gamma));
+      note = await aNoteCapturedAt('09:00:00', 'the note replayed');
+      await moveTo(note, alpha, MOMENT);
+    });
+
+    /** Another note, given a heading of its own so a Panel's headings say whether it sits there. */
+    async function another(made: Promise<string>): Promise<string> {
+      const itemId = await made;
+      await inTheStore((sql) => sql.exec('UPDATE items SET category = ? WHERE id = ?', CATEGORY, itemId));
+      return itemId;
+    }
+
+    /** The Panels whose headings carry that note, and the one shown beside it, as a replay of the note is offered them. */
+    async function offeredFrom(itemId: string, asOf: string | undefined) {
+      const offered = await offeredFor(note, asOf);
+      return {
+        headed: offered.panels.filter((panel) => panel.categories.includes(CATEGORY)).map((panel) => panel.name).sort(),
+        shown: offered.items.find((one) => one.id === itemId)?.panelName ?? null,
+      };
+    }
+
+    it.each([
+      {
+        situation: 'moved from Alpha to Beta after the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, alpha, BEFORE);
+          await moveTo(other, beta, AFTER, [alpha]);
+          return other;
+        },
+        sat: { headed: ['Alpha'], shown: 'Alpha' },
+        // Asked for now, it is where it is now.
+        now: { headed: ['Beta'], shown: 'Beta' },
+      },
+      {
+        situation: 'moved from Alpha to Beta before the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, alpha, BEFORE);
+          await moveTo(other, beta, LATER_BEFORE);
+          return other;
+        },
+        sat: { headed: ['Beta'], shown: 'Beta' },
+      },
+      {
+        situation: 'added to a second Panel before the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, alpha, BEFORE);
+          await addTo(other, beta, LATER_BEFORE);
+          return other;
+        },
+        sat: { headed: ['Alpha', 'Beta'], shown: 'Beta' },
+      },
+      {
+        situation: 'removed from a Panel before the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, alpha, BEFORE);
+          await takeOff(other, alpha, LATER_BEFORE);
+          return other;
+        },
+        sat: { headed: [], shown: null },
+        now: { headed: [], shown: null },
+      },
+      {
+        situation: 'moved to the Inbox before the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, alpha, BEFORE);
+          await moveTo(other, null, LATER_BEFORE);
+          return other;
+        },
+        sat: { headed: [], shown: null },
+      },
+      {
+        situation: 'captured on Alpha, which it named, and moved to Beta after the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('09:10:00', 'another note', { panelIds: [alpha] }));
+          await moveTo(other, beta, AFTER, [alpha]);
+          return other;
+        },
+        sat: { headed: ['Alpha'], shown: 'Alpha' },
+      },
+      {
+        situation: 'filed on Alpha by the clean-up, because the note named it, and moved to Beta after the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await cleanedUpOnto(other, alpha, 'Alpha', BEFORE);
+          await moveTo(other, beta, AFTER, [alpha]);
+          return other;
+        },
+        sat: { headed: ['Alpha'], shown: 'Alpha' },
+      },
+      {
+        situation: 'on a Panel that was deleted before the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, gamma, BEFORE);
+          const response = await postChange('delete_panel', { commandId: nextId(), issuedAt: at(LATER_BEFORE), workspaceId: WORKSPACE_ID, panelId: gamma });
+          expect(response.status).toBe(200);
+          return other;
+        },
+        sat: { headed: [], shown: null },
+      },
+      {
+        situation: 'moved off one of its two Panels, naming the one it leaves, before the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, alpha, BEFORE);
+          await addTo(other, beta, BEFORE);
+          await moveTo(other, gamma, LATER_BEFORE, [alpha]);
+          return other;
+        },
+        // Still on Beta, and now on Gamma.
+        sat: { headed: ['Beta', 'Gamma'], shown: 'Gamma' },
+      },
+    ])('another note $situation: where it sat', async ({ arrange, sat, now }) => {
+      const other = await arrange();
+
+      expect(await offeredFrom(other, at(MOMENT))).toEqual(sat);
+      if (now) expect(await offeredFrom(other, undefined)).toEqual(now);
+    });
+
+    it('puts each note, worked out up to now, where it sits now, whatever moved it there', async () => {
+      const notes: Record<string, string> = {};
+      const made = async (label: string, category: string, clock = '08:00:00', extra: Partial<Parameters<typeof captureANote>[0]> = {}) => {
+        const itemId = await aNoteCapturedAt(clock, `note ${label}`, extra);
+        await inTheStore((sql) => sql.exec('UPDATE items SET category = ? WHERE id = ?', category, itemId));
+        notes[label] = itemId;
+        return itemId;
+      };
+      const delta = await aPanel('Delta');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET show_categories = 1 WHERE id = ?', delta));
+
+      // Moved, added, removed, named at capture, and filed on a Panel that is then deleted.
+      const moved = await made('moved', 'a');
+      await moveTo(moved, alpha, '08:10:00');
+      await moveTo(moved, beta, '08:20:00', [alpha]);
+      const reshuffled = await made('reshuffled', 'b');
+      await moveTo(reshuffled, alpha, '08:10:00');
+      await addTo(reshuffled, beta, '08:20:00');
+      await takeOff(reshuffled, alpha, '08:30:00');
+      await made('captured', 'c', '08:10:00', { panelIds: [beta] });
+      const doomed = await made('doomed', 'd');
+      await moveTo(doomed, gamma, '08:10:00');
+      expect((await postChange('delete_panel', { commandId: nextId(), issuedAt: at('08:40:00'), workspaceId: WORKSPACE_ID, panelId: gamma })).status).toBe(200);
+
+      // A Merge, which files the new Item where its originals were.
+      const [first, second] = [await made('first', 'e'), await made('second', 'f')];
+      await moveTo(first, alpha, '08:50:00');
+      await addTo(second, alpha, '08:50:00');
+      const merged = nextId();
+      expect(
+        (await postChange('merge_items', { commandId: nextId(), issuedAt: at('09:00:00'), workspaceId: WORKSPACE_ID, itemId: merged, originalIds: [first, second], title: 'Merged', description: 'Merged words' })).status,
+      ).toBe(200);
+      await inTheStore((sql) => sql.exec('UPDATE items SET category = ? WHERE id = ?', 'g', merged));
+
+      // A Split beside, which files each new Item where the original is.
+      const paragraphs = 'Pay the rent before friday.\n\nBook the ferry to texel for the 7:45 boat.\n\nAsk Sam whether the quote is final.';
+      const cut = await aNoteCapturedAt('08:00:00', paragraphs);
+      await inTheStore((sql) => sql.exec('UPDATE items SET category = ? WHERE id = ?', 'h', cut));
+      await moveTo(cut, beta, '09:10:00');
+      const [rent, ferry] = [nextId(), nextId()];
+      expect(
+        (
+          await postChange('split_item', {
+            commandId: nextId(),
+            issuedAt: at('09:20:00'),
+            workspaceId: WORKSPACE_ID,
+            itemId: cut,
+            was: paragraphs,
+            children: [
+              { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+              { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
+            ],
+            originalBlockIds: ['b2'],
+            placement: 'beside',
+          })
+        ).status,
+      ).toBe(200);
+      await inTheStore((sql) => {
+        sql.exec('UPDATE items SET category = ? WHERE id = ?', 'i', rent);
+        sql.exec('UPDATE items SET category = ? WHERE id = ?', 'j', ferry);
+      });
+
+      // A Combine, whose children leave the Panel they were on, and a new parent that takes it.
+      const [x, y] = [await made('x', 'k'), await made('y', 'l')];
+      await moveTo(x, alpha, '09:30:00');
+      await addTo(y, alpha, '09:30:00');
+      const parent = nextId();
+      expect(
+        (
+          await postChange('combine_under_new_parent', {
+            commandId: nextId(),
+            issuedAt: at('09:40:00'),
+            workspaceId: WORKSPACE_ID,
+            parentId: parent,
+            title: 'Combined',
+            description: null,
+            childIds: [x, y],
+            panelId: alpha,
+            dashboardId: null,
+            leaves: [
+              { itemId: x, panelId: alpha },
+              { itemId: y, panelId: alpha },
+            ],
+          })
+        ).status,
+      ).toBe(200);
+      await inTheStore((sql) => sql.exec('UPDATE items SET category = ? WHERE id = ?', 'm', parent));
+
+      // Put inside an Item, leaving its Panel.
+      const [inside, holder] = [await made('inside', 'n'), await made('holder', 'o')];
+      await moveTo(inside, beta, '09:50:00');
+      expect(
+        (await postChange('put_inside', { commandId: nextId(), issuedAt: at('09:55:00'), workspaceId: WORKSPACE_ID, parentId: holder, childIds: [inside], order: [inside], leaves: [{ itemId: inside, panelId: beta }] })).status,
+      ).toBe(200);
+
+      // Filed by the clean-up, on a Panel the note named.
+      const cleaned = await made('cleaned', 'p');
+      await cleanedUpOnto(cleaned, delta, 'Delta', '09:58:00');
+
+      // A repeating Item's copy, filed on the Panel its series names.
+      const series = nextId();
+      expect(
+        (
+          await postChange('create_recurring_item', {
+            commandId: nextId(),
+            issuedAt: at('08:00:00'),
+            workspaceId: WORKSPACE_ID,
+            seriesId: series,
+            title: 'Weekly review',
+            description: '',
+            priority: 'high',
+            panelIds: [alpha],
+            repeat: { frequency: 'weekly', nextOn: '2026-09-10', dueAfterDays: null, timeZone: 'Europe/Brussels' },
+          })
+        ).status,
+      ).toBe(200);
+      const copy = nextId();
+      const brought = await storeNamed(ACCOUNT_NAME).applyChange(ACCOUNT_NAME, 'bring_back_occurrence', {
+        commandId: nextId(),
+        issuedAt: '2026-09-10T08:00:00.000Z',
+        workspaceId: ACCOUNT_WIDE,
+        seriesId: series,
+        day: '2026-09-10',
+        itemId: copy,
+      });
+      expect(brought.status).toBe('ok');
+      await inTheStore((sql) => sql.exec('UPDATE items SET category = ? WHERE id = ?', 'q', copy));
+
+      const now = '2026-09-11T00:00:00.000Z';
+      const live = await offeredFor(note, undefined);
+      const rebuilt = await offeredFor(note, now);
+      const headings = (offered: typeof live) => Object.fromEntries(offered.panels.filter((panel) => ['Alpha', 'Beta', 'Delta'].includes(panel.name)).map((panel) => [panel.name, panel.categories]));
+
+      // Written out, so an account where nothing was placed could not agree by being empty.
+      expect(headings(live)).toEqual({ Alpha: ['g', 'm', 'q'], Beta: ['a', 'b', 'c', 'h', 'i', 'j'], Delta: ['p'] });
+      expect(headings(rebuilt)).toEqual(headings(live));
+      // Not the Getting started guide's Items, which the account's setup files and no change did: only what this case made.
+      const placed = (offered: typeof live) => Object.fromEntries(offered.items.filter((one) => one.id.startsWith('018f0000-')).map((one) => [one.id, one.panelName]));
+      expect(placed(rebuilt)).toEqual(placed(live));
+      expect(placed(live)).toMatchObject({ [moved]: 'Beta', [merged]: 'Alpha', [doomed]: null, [cleaned]: 'Delta', [copy]: 'Alpha', [parent]: 'Alpha', [x]: null, [inside]: null });
+    });
+
+    describe('the replay of today’s step', () => {
+      /** The words Claude is sent about the replayed note. */
+      async function sentForTheReplay(): Promise<string> {
+        aLocalWorker();
+        env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
+        theModelIs({ says: { suggestions: [] } });
+        asked.length = 0;
+        const answered = await scoring('replay', { noteIds: [note] });
+        expect(answered.status).toBe(200);
+        const call = asked.at(-1)!;
+        return `${call.system}\n${call.note}`;
+      }
+
+      it('leaves a heading out of a Panel where only notes moved onto it after the moment carry it', async () => {
+        const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+        await moveTo(other, beta, BEFORE);
+        await moveTo(other, alpha, AFTER, [beta]);
+
+        const sent = await sentForTheReplay();
+
+        expect(sent).toContain(`${beta}: Beta (category headings: "${CATEGORY}")`);
+        expect(sent).toContain(`${alpha}: Alpha\n`);
+      });
+
+      it('offers a nearest open Item with the Panel it was on then, not the one it was moved to after', async () => {
+        const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+        await moveTo(other, beta, BEFORE);
+        await moveTo(other, alpha, AFTER, [beta]);
+
+        const sent = await sentForTheReplay();
+
+        expect(sent).toMatch(new RegExp(`- ${other}: .*\\(on Beta\\)`));
       });
     });
   });
