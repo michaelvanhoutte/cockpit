@@ -497,6 +497,56 @@ describe('Connector management', () => {
   });
 });
 
+describe('Triage', () => {
+  describe('the end of a rewrite under way is read from its announcement, one read for each open history showing one', () => {
+    const pending = (attemptedAt: string) => ({ entries: [{ id: 'attempt-1', status: 'pending', looksAt: 'rewrite', attemptedAt }] });
+    const watch = (itemId: string, read: ReturnType<typeof vi.fn>) => {
+      const observer = new QueryObserver(client, { queryKey: ['rewriteHistory', 'item', itemId], queryFn: read as never, staleTime: Infinity });
+      return observer.subscribe(() => {});
+    };
+
+    it.each([
+      { situation: 'a rewrite under way', data: pending(new Date().toISOString()), reads: true },
+      { situation: 'a rewrite pending for longer than it is read as under way', data: pending('2020-01-01T00:00:00.000Z'), reads: false },
+      { situation: 'nothing pending', data: { entries: [] }, reads: false },
+    ])('reads the history again for an announcement where it shows $situation: $reads', async ({ data, reads }) => {
+      open();
+      const read = vi.fn(async () => data);
+      const stop = watch('item-1', read);
+      await vi.advanceTimersByTimeAsync(0);
+      read.mockClear();
+      const stream = FakeStream.made.at(-1)!;
+      stream.comesUp();
+
+      stream.announces({ type: 'snapshot_invalidated', workspaceId: 'ws-work', at: '2026-09-08T10:00:04.000Z' });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(read).toHaveBeenCalledTimes(reads ? 1 : 0);
+      stop();
+    });
+
+    it('reads again a history being read, since that read began before the rewrite ended', async () => {
+      open();
+      let release: () => void = () => {};
+      const read = vi.fn(() => new Promise((resolve) => (release = () => resolve({ entries: [] }))));
+      // A history already held, read again when its form opens: the read on its way began before the rewrite ended.
+      client.setQueryData(['rewriteHistory', 'item', 'item-1'], { entries: [] });
+      const stop = new QueryObserver(client, { queryKey: ['rewriteHistory', 'item', 'item-1'], queryFn: read as never, staleTime: 0 }).subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      const stream = FakeStream.made.at(-1)!;
+      stream.comesUp();
+
+      stream.announces({ type: 'snapshot_invalidated', workspaceId: 'ws-work', at: '2026-09-08T10:00:04.000Z' });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(read).toHaveBeenCalledTimes(2);
+      release();
+      stop();
+    });
+  });
+});
+
 describe('Agents', () => {
   describe('a sentence change re-reads the list of sentences and no Workspace', () => {
     it('marks the list of sentences out of date and leaves every Workspace and the tabs alone', async () => {

@@ -2068,6 +2068,27 @@ export async function tidyADescription(env: Env, job: TidyDescriptionJob): Promi
 }
 
 /**
+ * Settles a rewrite that wrote nothing, as a logged change, so the stream announces it: the Item is the same, so nothing else would
+ * tell a tab reading *Rewriting…* ("Item form: a description can't be rewritten once words were added at its end…", issue 2160).
+ * Never over a row that says the words were rewritten. An Item that cannot be found settles the row without the announcement.
+ */
+async function settleARewrite(account: Account, itemId: string, attemptId: string, status: 'left-as-is' | 'failed', message: string): Promise<void> {
+  await recordHistory(async () => {
+    const held = await account.item(itemId);
+    if (!held) return account.recordRewriteOutcome(attemptId, { status, message, unlessRewritten: true });
+    return account.applyChange('settle_a_rewrite', {
+      commandId: crypto.randomUUID(),
+      issuedAt: new Date().toISOString(),
+      workspaceId: held.workspaceId,
+      itemId,
+      attemptId,
+      status,
+      message: message.slice(0, 1000),
+    });
+  });
+}
+
+/**
  * Queues the job that rewrites one Item's description, for a row of what Cockpit changed already opened for it ("Item form: a
  * description can't be rewritten once words were added at its end…", issue 2160). Where there is no key the row says so and
  * nothing is queued; a queue that will not take the message settles the row as failed, and costs the description nothing.
@@ -2084,14 +2105,14 @@ export async function enqueueDescriptionRewrite(env: Env, accountName: string, i
   }
   try {
     if (!hasClaudeKey(env) && env.REWRITE_STAND_IN !== 'true') {
-      await recordHistory(() => account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: `not rewritten: ${noClaudeKeyBecause(env)}` }));
+      await settleARewrite(account, itemId, attemptId, 'left-as-is', `not rewritten: ${noClaudeKeyBecause(env)}`);
       return;
     }
     const job: EnrichmentJob = { kind: 'rewrite-a-description', accountName, itemId, attemptId, triggeredBy };
     try {
       await env.ENRICHMENT.send(job);
     } catch (error) {
-      await recordHistory(() => account.recordRewriteOutcome(attemptId, { status: 'failed', message: `not rewritten: ${error instanceof Error ? error.message : String(error)}` }));
+      await settleARewrite(account, itemId, attemptId, 'failed', `not rewritten: ${error instanceof Error ? error.message : String(error)}`);
       console.error(JSON.stringify({ level: 'error', message: `the description of item ${itemId} was not queued to be rewritten: ${error instanceof Error ? error.message : String(error)}` }));
     }
   } catch (error) {
@@ -2114,8 +2135,7 @@ export async function rewriteADescription(env: Env, job: RewriteDescriptionJob):
     throw error;
   }
   /** Settles the row, never over one that already says the words were rewritten. */
-  const settle = (status: 'left-as-is' | 'failed', message: string) =>
-    recordHistory(() => account.recordRewriteOutcome(job.attemptId, { status, message, unlessRewritten: true }));
+  const settle = (status: 'left-as-is' | 'failed', message: string) => settleARewrite(account, job.itemId, job.attemptId, status, message);
   const leave = async (why: string) => {
     await settle('left-as-is', `not rewritten: ${why}`);
     say(job.itemId, `the description was not rewritten: ${why}`);
@@ -2131,8 +2151,10 @@ export async function rewriteADescription(env: Env, job: RewriteDescriptionJob):
   if (was === null || was.trim() === '') return leave('there was no description');
   const item = await account.item(job.itemId);
   if (!item || item.deletedAt !== null) return leave('the Item is gone');
+  if (item.completedAt) return leave('the Item was finished');
   if ((item.description ?? null) !== was) return leave('you changed the description since it was asked for');
-  if (was.length > REWRITE_TEXT_READ) return leave('the description is more than Claude can rewrite in one go');
+  // Measured as the ask measures it (`whyNotRewritten`), so words the ask let through are never turned away here.
+  if (was.trim().length > REWRITE_TEXT_READ) return leave('the description is more than Claude can rewrite in one go');
 
   const admission = await admitCall(env, job.accountName, account);
   if (!admission.admitted) return leave(admission.why);

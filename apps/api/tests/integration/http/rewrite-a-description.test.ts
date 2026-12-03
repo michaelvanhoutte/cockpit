@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
 import { REWRITE_TEXT_READ, type CommandResult } from '@cockpit/shared';
-import { WORKSPACE_ID, inTheStore } from '../seed.js';
+import { KNOWS_REWRITE_ROWS_HEADER } from '@cockpit/shared';
+import { WORKSPACE_ID, asUser, inTheStore } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { aModelThatReads, batchOf, nextId, postChange, rewriting } from './note-cleanup.support.js';
@@ -130,6 +131,39 @@ describe('Triage', () => {
       expect(await shown(itemId)).toBe('Typed after the ask.');
       expect(await recorded(itemId)).toEqual([expect.objectContaining({ status: 'left-as-is', description_after: null, message: expect.stringContaining('changed the description since it was asked for') })]);
       expect(rewriting.asked).toEqual([]);
+    });
+
+    it('logs the end of a rewrite that wrote nothing as a change, so the stream announces it to a tab reading Rewriting…', async () => {
+      const itemId = await anItem();
+      await ask(itemId);
+      await waitForJobs(1);
+      expect((await postChange('set_description', { ...envelope(), issuedAt: '2026-11-19T10:10:00.000Z', itemId, description: 'Typed after the ask.' })).status).toBe(200);
+      const loggedBefore = await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM commands WHERE name = ?', 'settle_a_rewrite').toArray());
+
+      await deliveredAll();
+
+      const logged = await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM commands WHERE name = ?', 'settle_a_rewrite').toArray());
+      expect(logged[0]!.n - loggedBefore[0]!.n).toBe(1);
+    });
+
+    it('serves a rewrite as a description row to a tab that did not say it knows rewrites, which would fail to read the history otherwise', async () => {
+      const itemId = await anItem();
+      const attemptId = nextId();
+      await ask(itemId, attemptId);
+      const read = async (headers: Record<string, string>) =>
+        ((await (await asUser(`http://cockpit.test/v1/items/${itemId}/rewrite-history`, { headers })).json()) as { entries: { id: string; looksAt: string }[] }).entries.find((row) => row.id === attemptId)?.looksAt;
+
+      expect(await read({})).toBe('description');
+      expect(await read({ [KNOWS_REWRITE_ROWS_HEADER]: '1' })).toBe('rewrite');
+    });
+
+    it('leaves a rewrite out of the Workspace-wide history, so it does not crowd out what the Inbox’s notes were proposed', async () => {
+      const itemId = await anItem();
+      await ask(itemId);
+
+      const entries = ((await (await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/rewrite-history`, { headers: { [KNOWS_REWRITE_ROWS_HEADER]: '1' } })).json()) as { entries: { itemId: string; looksAt: string | null }[] }).entries;
+
+      expect(entries.filter((row) => row.itemId === itemId && row.looksAt === 'rewrite')).toEqual([]);
     });
 
     it('writes nothing when the description is edited while Claude is reading it', async () => {

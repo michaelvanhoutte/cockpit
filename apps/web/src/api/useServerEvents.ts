@@ -6,7 +6,7 @@ import { isOffline, useStanding } from '../offline';
 import { RECONNECTED } from '../updating';
 import { announceCheckEnded } from '../checkEnds';
 import { diagnoseConnection } from './loadFailure';
-import { readForAnnouncement, readWhereBehind } from './snapshotReads';
+import { readForAnnouncement, readRewritesUnderWay, readWhereBehind } from './snapshotReads';
 
 /**
  * Liveness via SSE (architecture, "The read model: persisted snapshot,
@@ -88,6 +88,7 @@ export function useServerEvents() {
           void queryClient.invalidateQueries({ queryKey: ['snapshot'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['finishedItems'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['closedItems'], refetchType: 'none' });
+          readRewritesUnderWay(queryClient);
         }
         wasUp = true;
       });
@@ -138,6 +139,7 @@ export function useServerEvents() {
         // bar - reachable without anyone making a change here at all, since a
         // snapshot refetched on window focus is enough to satisfy the guard.
         readForAnnouncement(queryClient, parsed.data);
+        readRewritesUnderWay(queryClient);
         // The list too, because creating a workspace is announced on the new
         // workspace and nothing else would ever refetch it - so another tab
         // would keep showing the tabs it had when it loaded. The event says

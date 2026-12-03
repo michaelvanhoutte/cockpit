@@ -3674,6 +3674,15 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
+    case 'settle_a_rewrite': {
+      const cmd = payload as CommandPayload<'settle_a_rewrite'>;
+      // Logged with the row it settles, so the stream announces the end of a rewrite that wrote nothing: no change to the Item says so.
+      db.transaction((tx) => {
+        recordRewriteOutcome(tx, tenantId, cmd.attemptId, { status: cmd.status, message: cmd.message, unlessRewritten: true });
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
     case 'ask_for_a_rewrite': {
       const cmd = payload as CommandPayload<'ask_for_a_rewrite'>;
       const holder = getItem(db, tenantId, cmd.itemId);

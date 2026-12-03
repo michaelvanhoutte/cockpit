@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { rewriteIsUnderWay, type Item } from '@cockpit/shared';
+import type { Item } from '@cockpit/shared';
 import { rewriteHistoryForItemQuery } from './api/queries';
 import { changesOn, latestTextChange, noteFor, rememberSeenChange, seenChangeIn } from './cockpitChanges';
 import { browserStore } from './lastVisited';
 import { useIsOffline } from './offline';
 import { savedReadUnusable } from './persistence';
-
-/** How often a rewrite under way is looked at again. */
-const REWRITE_READ_EVERY_MS = 3_000;
 
 /**
  * What Cockpit changed on one item, for its form: the times it did, the note
@@ -22,12 +19,7 @@ const REWRITE_READ_EVERY_MS = 3_000;
  * with a retry; the note is simply absent.
  */
 export function useCockpitChanges(itemId: string, item: Item | undefined) {
-  const history = useQuery({
-    ...rewriteHistoryForItemQuery(itemId),
-    // A rewrite under way settles with no change to the Item where it leaves the words as they were ("Item form: a description
-    // can't be rewritten once words were added at its end…", issue 2160), so it is read again every few seconds until it has.
-    refetchInterval: (query) => (query.state.data?.entries.some((entry) => rewriteIsUnderWay(entry, Date.now())) ? REWRITE_READ_EVERY_MS : false),
-  });
+  const history = useQuery(rewriteHistoryForItemQuery(itemId));
   const { refetch } = history;
   const offline = useIsOffline();
   // Offline with nothing held: the read is paused, not failed, so it is said

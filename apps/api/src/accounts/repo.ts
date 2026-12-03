@@ -2457,6 +2457,8 @@ export function rewriteHistoryForWorkspace(
         or(eq(items.workspaceId, workspaceId), eq(items.workspaceDecided, false)),
         isNull(items.deletedAt),
         isNull(items.completedAt),
+        // A rewrite asked for on an Item's form is that Item's own to read, and would crowd out what the Inbox's notes were proposed (issue 2160).
+        or(isNull(rewriteHistory.looksAt), ne(rewriteHistory.looksAt, 'rewrite')),
       ),
     )
     .orderBy(desc(rewriteHistory.attemptedAt))

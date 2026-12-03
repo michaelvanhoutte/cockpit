@@ -29,3 +29,10 @@ export function whyNotRewritten(item: Pick<Item, 'description' | 'completedAt'>)
 export function rewriteIsUnderWay(row: { status: string; looksAt: string | null; attemptedAt: string }, now: number): boolean {
   return row.status === 'pending' && row.looksAt === 'rewrite' && now - Date.parse(row.attemptedAt) < REWRITE_OPEN_FOR_MS;
 }
+
+/**
+ * Sent by a tab that reads a history row looking at `rewrite` (`refinementScopeSchema`). A tab from before that value was added
+ * cannot read it and would fail the whole history, so the Worker serves it `description` where this is not sent: the same words, as
+ * the old tab understands them.
+ */
+export const KNOWS_REWRITE_ROWS_HEADER = 'x-cockpit-knows-rewrite-rows';

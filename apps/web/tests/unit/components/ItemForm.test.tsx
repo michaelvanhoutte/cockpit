@@ -5981,6 +5981,37 @@ describe('Item editing', () => {
       expect(descriptionBox()).toHaveValue(`${WORDS} And this.`);
     });
 
+    it('puts the old description back on Undo without taking what was typed after it landed out of the box', async () => {
+      asking();
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+      await user.click(await rewriteButton());
+      const [ask] = sentAsks();
+      held.history = [aRewriteRow({ id: ask!.payload.attemptId, status: 'rewritten', descriptionAfter: REWRITTEN })];
+      await theHistoryIsReadAgain();
+      await screen.findByText('The description was rewritten');
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+      await user.type(descriptionBox(), ' And this.');
+      held.send.mockClear();
+
+      fireEvent.click(screen.getByText('Undo'));
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_description', payload: expect.objectContaining({ itemId: 'item-1', description: WORDS }) })));
+      expect(descriptionBox()).toHaveValue(`${REWRITTEN} And this.`);
+    });
+
+    it('reads Rewrite again in the tab that asked where its row is still pending once its time is up', async () => {
+      asking();
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+      await user.click(await rewriteButton());
+      const [ask] = sentAsks();
+      await screen.findByRole('button', { name: 'Rewriting…' });
+
+      held.history = [aRewriteRow({ id: ask!.payload.attemptId, attemptedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString() })];
+      await theHistoryIsReadAgain();
+
+      expect(await screen.findByRole('button', { name: 'Rewrite' })).toBeEnabled();
+    });
+
     it('draws no bar where it lands in a form that was closed and opened again, and the note under the tabs says Cockpit changed the description', async () => {
       held.history = [aRewriteRow({ status: 'rewritten', descriptionAfter: REWRITTEN })];
 

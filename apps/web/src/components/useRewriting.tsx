@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { rewriteIsUnderWay, uuidv7, whyNotRewritten, type Item, type RewriteHistoryEntry } from '@cockpit/shared';
+import { REWRITE_OPEN_FOR_MS, rewriteIsUnderWay, uuidv7, whyNotRewritten, type Item, type RewriteHistoryEntry } from '@cockpit/shared';
 import { rewriteHistoryForItemQuery, useSendCommand, whyNotDone } from '../api/queries';
 import { useUndo } from '../undo';
 
@@ -43,6 +43,8 @@ export function useRewriting({
   const queryClient = useQueryClient();
   /** The row this tab asked for, from the press until it is settled. */
   const [asked, setAsked] = useState<string | null>(null);
+  /** Bumped when the time a rewrite is read as under way runs out, so a job lost for good is not read as under way for ever. */
+  const [timeUp, setTimeUp] = useState(0);
   /** The rows seen under way here, so one that lands while the form is open is shown even though this tab did not ask. */
   const seenUnderWay = useRef(new Set<string>());
   // Read at each effect: the newest hands, never the render the effect was made in.
@@ -58,6 +60,8 @@ export function useRewriting({
         seenUnderWay.current.add(row.id);
         continue;
       }
+      // Pending for longer than a rewrite is read as under way: lost, and the button is offered again.
+      if (own && row.status === 'pending') setAsked(null);
       if (row.status === 'pending' || !(own || seenUnderWay.current.has(row.id))) continue;
       seenUnderWay.current.delete(row.id);
       if (row.status === 'rewritten' && row.descriptionAfter !== null) {
@@ -72,9 +76,19 @@ export function useRewriting({
       }
       if (own) setAsked(null);
     }
-  }, [entries, asked]);
+  }, [entries, asked, timeUp]);
 
-  const underWay = asked !== null || (entries?.some((row) => rewriteIsUnderWay(row, Date.now())) ?? false);
+  // The announcement of a rewrite's end is what reads the row again; this is only for the end of its time.
+  useEffect(() => {
+    const ends = (entries ?? []).filter((row) => rewriteIsUnderWay(row, Date.now())).map((row) => Date.parse(row.attemptedAt) + REWRITE_OPEN_FOR_MS);
+    if (ends.length === 0) return;
+    const timer = setTimeout(() => setTimeUp((was) => was + 1), Math.max(Math.min(...ends) - Date.now(), 0) + 50);
+    return () => clearTimeout(timer);
+  }, [entries, timeUp]);
+
+  const own = entries?.find((row) => row.id === asked);
+  // Asked here and not yet read back, or read back and still under way; any row under way, asked in another tab or before the form opened.
+  const underWay = (asked !== null && (own === undefined || rewriteIsUnderWay(own, Date.now()))) || (entries?.some((row) => rewriteIsUnderWay(row, Date.now())) ?? false);
 
   const ask = () => {
     if (!item) return;

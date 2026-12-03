@@ -1764,6 +1764,8 @@ export type SelfSentCommandName =
   | 'propose_story'
   // Claude's tidy of the words of an Item a Split made ("Split: the new Items keep their fragments exactly as cut…", issue 2120).
   | 'tidy_description'
+  // A rewrite *Rewrite* asked for that left the description as it was, settled so the stream announces it (issue 2160).
+  | 'settle_a_rewrite'
   // Sent by the callback Microsoft returns to, which is a navigation rather
   // than a request a page makes - and which carries a sealed credential no
   // browser may ever hand over (see `connectSourceAccountSchema` above).

@@ -9,6 +9,7 @@ import {
   finishedItemsSchema,
   usageSchema,
   rewriteHistoryResponseSchema,
+  KNOWS_REWRITE_ROWS_HEADER,
   type AccountHoldings,
   type CheckedNow,
   type ClosedItems,
@@ -193,18 +194,14 @@ export async function fetchClosedItems(
  * proposed for the Inbox's items", issue 444).
  */
 export async function fetchRewriteHistoryForWorkspace(workspaceId: string): Promise<RewriteHistoryResponse> {
-  const res = await api.v1.workspaces[':workspaceId']['rewrite-history'].$get({
-    param: { workspaceId },
-  });
+  const res = await api.v1.workspaces[':workspaceId']['rewrite-history'].$get({ param: { workspaceId } }, { headers: { [KNOWS_REWRITE_ROWS_HEADER]: '1' } });
   if (!res.ok) throw refusal('rewrite history', res.status);
   return rewriteHistoryResponseSchema.parse(await res.json());
 }
 
 /** Every rewrite attempt for one item, most recent first - what its form's What Cockpit changed tab reads (issue 690). */
 export async function fetchRewriteHistoryForItem(itemId: string): Promise<RewriteHistoryResponse> {
-  const res = await api.v1.items[':itemId']['rewrite-history'].$get({
-    param: { itemId },
-  });
+  const res = await api.v1.items[':itemId']['rewrite-history'].$get({ param: { itemId } }, { headers: { [KNOWS_REWRITE_ROWS_HEADER]: '1' } });
   if (!res.ok) throw refusal('rewrite history', res.status);
   return rewriteHistoryResponseSchema.parse(await res.json());
 }

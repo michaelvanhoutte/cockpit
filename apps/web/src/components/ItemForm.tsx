@@ -1322,8 +1322,14 @@ function TheForm({
       setReadingPicked((was) => was + 1);
     },
     putBack: async (words) => {
+      // Words typed and not saved are the person's: the old description goes back to the store and the box keeps what was typed.
+      const typed = editingRef.current!.now.description !== editingRef.current!.was.description;
       const { failure } = await writeField('description', asStored({ ...editingRef.current!.now, description: words }, 'description'), editingRef.current!.was);
       if (failure !== null) throw new Error(failure);
+      if (typed) {
+        changeEditing((now) => (now ? { ...now, was: { ...now.was, description: words } } : now));
+        return;
+      }
       settleOn({ description: words });
       setReadingPicked((was) => was + 1);
     },
