@@ -8,6 +8,9 @@ import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_LABELS } from '../priority';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { menuItemSplitClass } from './Menu';
+import { ColourSwatches } from './ItemColour';
+import { swatchLabel } from '../panelColour';
+import type { Swatch } from '@cockpit/shared/board';
 
 /** A submenu's width, which on a phone it also steps back from the menu's edge by. */
 const SUBMENU_WIDTH_PX = 176;
@@ -219,6 +222,38 @@ export function EditSeveralMenu({
               </DropdownMenu.Sub>
             );
           })}
+          {/* Colour ▸ ("Item colour", issue 2152): the eight swatches and None, naming the colour the picked Items share or Mixed. */}
+          {(() => {
+            const shared = sharedValue(picked, 'colour');
+            return (
+              <DropdownMenu.Sub>
+                <DropdownMenu.SubTrigger className={`${menuItemSplitClass} data-[state=open]:bg-accent-tint`}>
+                  <span>Colour</span>{' '}
+                  <span className="text-xs text-ink-faint">
+                    {shared.mixed ? 'Mixed' : shared.value === null ? 'None' : swatchLabel(shared.value as Swatch)}
+                    <span aria-hidden="true"> ▸</span>
+                  </span>
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.SubContent
+                    sideOffset={roomBesideTheMenu ? 0 : -SUBMENU_WIDTH_PX}
+                    align="end"
+                    alignOffset={-4}
+                    collisionPadding={8}
+                    style={{ width: SUBMENU_WIDTH_PX }}
+                    className="z-floating rounded-md border border-shade/10 bg-surface p-1 shadow-lg"
+                  >
+                    <ColourSwatches
+                      M={DropdownMenu}
+                      current={shared.mixed ? null : (shared.value as Swatch | null)}
+                      mixed={shared.mixed}
+                      onPick={(colour) => onSet('colour', colour, colour === null ? 'None' : swatchLabel(colour))}
+                    />
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Sub>
+            );
+          })()}
           {/* The wait is no status: its own entry beside Status, while a picked Item waits. */}
           {picked.some(isWaiting) && (
             <DropdownMenu.Item className={menuItemSplitClass} onSelect={onStopWaiting}>

@@ -202,6 +202,7 @@ export function occurrenceOf(
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     priority: master.priority,
     prioritySetAt: asked.at,
     dueDate,

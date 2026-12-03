@@ -18,6 +18,7 @@ import {
   setPanelSettingsSchema,
   setPanelSortSchema,
   setItemCategorySchema,
+  setItemColourSchema,
   setReplyDaysSchema,
 } from '../../src/commands.js';
 import { mergeItemsSchema } from '../../src/commands-combine.js';
@@ -650,6 +651,28 @@ describe('Item editing', () => {
       expect(parsed.success).toBe(false);
       expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([says]);
     });
+  });
+});
+
+/**
+ * L1: which names an Item's colour takes is the contract's schema alone ("Item colour: an Item can't carry a mark of your
+ * own", issue 2152). That one set is what the next read says is the store's: apps/api/tests/integration/http/item-colours.test.ts.
+ */
+describe('Item editing', () => {
+  describe('an Item’s colour is one of the eight swatch names, or none', () => {
+    const base = { commandId: uuidv7(), issuedAt: '2026-12-03T10:00:00.000Z', workspaceId: 'ws-work', itemId: uuidv7() };
+
+    it.each(['slate', 'teal', 'green', 'amber', 'rose', 'violet', 'sky', 'grey', null])('takes %s', (given) => {
+      const parsed = setItemColourSchema.safeParse({ ...base, colour: given });
+      expect(parsed.success && parsed.data.colour).toBe(given);
+    });
+
+    it.each([{ situation: 'a name that is no swatch', given: 'orange' }, { situation: 'a capital', given: 'Green' }, { situation: 'an empty string', given: '' }, { situation: 'no colour at all', given: undefined }])(
+      'refuses $situation',
+      ({ given }) => {
+        expect(setItemColourSchema.safeParse({ ...base, colour: given }).success).toBe(false);
+      },
+    );
   });
 });
 

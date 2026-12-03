@@ -17,6 +17,7 @@ import {
   type StatusStep,
   type Workspace,
 } from '@cockpit/shared';
+import { SWATCHES, type Swatch } from '@cockpit/shared/board';
 import type { CommandToRun } from '../accounts/answer.js';
 import { namedTheSame } from '../domain/names.js';
 import { ADD_FILES_SCHEMA, readAddFiles, type FileToAdd } from './files.js';
@@ -86,7 +87,7 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
     description: [
       "Capture a note into the user's Cockpit, the way they would type it into its capture box.",
       'Cockpit proposes a title and a fuller description from the message itself; give title and it is kept as given, and the message becomes the description. Title the content, not the act of saving it: no "vastleggen" or "save" in it.',
-      `Every field the capture box sets can be given: title, next_action, priority (low, normal or high), category (one line of at most ${CATEGORY_LENGTH} characters, which a Panel can sort and group by), due_date (YYYY-MM-DD), status (to_do, in_progress or done), wait (how many days to wait for a reply: waiting is a flag beside the status, not a status), panels and add_files (files to attach, as base64, at most 10 MB together).`,
+      `Every field the capture box sets can be given: title, next_action, priority (low, normal or high), category (one line of at most ${CATEGORY_LENGTH} characters, which a Panel can sort and group by), colour (one of ${SWATCHES.join(', ')}, a mark of the user's own that shows as a stripe down the item's left edge), due_date (YYYY-MM-DD), status (to_do, in_progress or done), wait (how many days to wait for a reply: waiting is a flag beside the status, not a status), panels and add_files (files to attach, as base64, at most 10 MB together).`,
       `Workspaces: ${named(workspaceNames)}. Leave workspace out when it is unclear, and the item waits in every Inbox for the user to decide; with panels it is filed on them, on top, in the Panels' workspace.`,
       `Panels that take items: ${describePanels(catalogue)}. A Panel is named as above, in any case, within the workspace; where several share a name, write Dashboard ▸ Panel.`,
     ].join(' '),
@@ -116,6 +117,7 @@ export function createItemTool(catalogue: readonly ReadableWorkspace[]): ToolDef
         },
         priority: { type: 'string', enum: [...prioritySchema.options], description: 'low, normal or high.' },
         category: { type: 'string', maxLength: CATEGORY_LENGTH, description: `The category, one line of at most ${CATEGORY_LENGTH} characters.` },
+        colour: { type: 'string', enum: [...SWATCHES], description: `One of ${SWATCHES.join(', ')}, drawn as a stripe down the item's left edge.` },
         due_date: { type: 'string', description: 'The due date as YYYY-MM-DD.' },
         status: {
           type: 'string',
@@ -157,6 +159,7 @@ export type ReadCapture =
       nextAction?: string;
       priority?: Priority;
       category?: string;
+      colour?: Swatch;
       dueDate?: string;
       /** A status other than to do, which the capture is followed by the steps to. */
       status?: NonNullable<UpdateFields['status']>;
@@ -176,6 +179,7 @@ const ARGUMENTS = [
   'next_action',
   'priority',
   'category',
+  'colour',
   'due_date',
   'status',
   'wait',
@@ -243,7 +247,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
 
   const form = readFieldArgs(given);
   if (!form.ok) return form;
-  const { title, nextAction, priority, category, dueDate, status, wait } = form.fields;
+  const { title, nextAction, priority, category, colour, dueDate, status, wait } = form.fields;
 
   const files = readAddFiles(given.add_files);
   if (!files.ok) return files;
@@ -288,6 +292,7 @@ export function readCapture(args: unknown, catalogue: readonly ReadableWorkspace
     ...(nextAction ? { nextAction } : {}),
     ...(priority ? { priority } : {}),
     ...(category ? { category } : {}),
+    ...(colour ? { colour } : {}),
     ...(dueDate ? { dueDate } : {}),
     ...(status && status.to !== 'to_do' ? { status } : {}),
     ...(wait !== undefined ? { wait } : {}),
@@ -308,7 +313,7 @@ export function stepsAfterCapture(
   issuedAt: string,
   timeZone: string,
 ): CommandToRun[] {
-  if (!read.status && read.wait === undefined && !read.category) return [];
+  if (!read.status && read.wait === undefined && !read.category && !read.colour) return [];
   const fresh = { status: 'to_do' as const, started: false, waiting: false };
   const first = read.status ? statusSteps(fresh, read.status.to) : [];
   const steps: StatusStep[] = [...first, ...(read.wait === undefined ? [] : waitSteps(first.reduce(afterStep, fresh), read.wait))];
@@ -318,6 +323,7 @@ export function stepsAfterCapture(
     commands.push({ name: 'set_due_date', payload: { ...e(), dueDate: read.dueDate } });
   }
   if (read.category) commands.push({ name: 'set_item_category', payload: { ...e(), category: read.category } });
+  if (read.colour) commands.push({ name: 'set_item_colour', payload: { ...e(), colour: read.colour } });
   return commands;
 }
 

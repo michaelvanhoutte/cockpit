@@ -42,6 +42,7 @@ import {
   type StatusState,
   filingsThatFile,
 } from '@cockpit/shared';
+import type { Swatch } from '@cockpit/shared/board';
 import { CommandRefused, attachmentUrl, uploadAttachment, uploadThumbnail } from '../api/client';
 import { changes } from '../api/changes';
 import { readAfterOwnChange } from '../api/snapshotReads';
@@ -157,6 +158,7 @@ const draftOf = (from: Item): Draft => ({
   ending: from.endingId ?? null,
   wait: null,
   category: from.category ?? null,
+  colour: from.colour ?? null,
 });
 
 /**
@@ -235,6 +237,7 @@ export function whatChanged(
   status?: StatusPick;
   wait?: number;
   category?: string | null;
+  colour?: Swatch | null;
 } {
   const changed: {
     title?: string;
@@ -245,6 +248,7 @@ export function whatChanged(
     status?: StatusPick;
     wait?: number;
     category?: string | null;
+    colour?: Swatch | null;
   } = {};
   const title = now.title.trim();
   const description = now.description.trim();
@@ -266,6 +270,7 @@ export function whatChanged(
   if (pickOf(now) !== pickOf(was)) changed.status = pickOf(now);
   // Already trimmed by its picker, so compared as it is.
   if (now.category !== was.category) changed.category = now.category;
+  if (now.colour !== was.colour) changed.colour = now.colour;
   return changed;
 }
 
@@ -1624,6 +1629,20 @@ function TheForm({
         }
       : undefined;
   /**
+   * The Colour chip after Category ("Item colour", issue 2152): a choice is
+   * drawn in the chip and written by the form's usual rule, at once docked and
+   * on Save otherwise, as Category is.
+   */
+  const colourChoice = draft
+    ? {
+        colour: draft.colour,
+        onColour: (colour: Swatch | null) => {
+          setDraft({ ...draft, colour });
+          if (docked) void commitFields(['colour']);
+        },
+      }
+    : undefined;
+  /**
    * The wait asked again from the pill on a phone's read-only page, where nothing
    * is held for Save: written at once, as a row's is (issue 1953).
    */
@@ -2418,6 +2437,7 @@ function TheForm({
                           endings={endingChoices}
                           onStatus={(status) => pickStatus(status, docked)}
                           category={categoryChoice}
+                          colour={colourChoice}
                           onPriority={(priority) => {
                             setDraft({ ...draft, priority });
                             if (docked) void commitFields(['priority']);
@@ -2500,6 +2520,7 @@ function TheForm({
                             endings={endingChoices}
                             onStatus={(status) => pickStatus(status, false)}
                             category={categoryChoice && { ...categoryChoice, onCategory: (category: string | null) => setDraft({ ...draft, category }) }}
+                            colour={colourChoice && { ...colourChoice, onColour: (colour: Swatch | null) => setDraft({ ...draft, colour }) }}
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}

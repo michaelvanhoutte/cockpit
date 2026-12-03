@@ -31,6 +31,9 @@ export * from './domain/recording.js';
 export * from './domain/recurring-item.js';
 export * from './domain/series.js';
 export * from './domain/share.js';
+// The eight swatches, here as well as in `@cockpit/shared/board`: an Item's row draws them ("Item colour", issue 2152),
+// and the board's entry point would bring the whole whiteboard contract into the first load with them.
+export * from './domain/swatches.js';
 export * from './domain/panel.js';
 export * from './domain/panel-board.js';
 export * from './domain/panel-contents.js';

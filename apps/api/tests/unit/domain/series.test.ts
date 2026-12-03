@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { firstDayAfter, type RepeatFrequency } from '@cockpit/shared';
-import { countedFrom, dayStartsAt, decideRepeat, type SeriesRow } from '../../../src/domain/series.js';
+import { countedFrom, dayStartsAt, decideRepeat, occurrenceOf, type SeriesRow } from '../../../src/domain/series.js';
 
 /**
  * L1: when a recurring item's day starts ("Bring a repeating Item back on its
@@ -122,6 +122,21 @@ describe('Item editing', () => {
       );
 
       expect(decided.kind).toBe(kind);
+    });
+  });
+});
+
+describe('Item editing', () => {
+  // "Item colour: an Item can't carry a mark of your own" (issue 2152): a copy is a fresh Item, whatever its series' earlier copies were marked with.
+  describe('a recurring item’s copy has no colour', () => {
+    it('is made with none', () => {
+      const copy = occurrenceOf(
+        { id: 'series-1', tenantId: 'tenant-default', workspaceId: 'ws-work', title: 'Water the plants', dueAfterDays: null, description: null, priority: null },
+        { createdAt: '2026-12-01T10:00:00.000Z' },
+        { itemId: '018f0000-0000-7000-8000-000000000009', at: '2026-12-03T10:00:00.000Z', today: '2026-12-03' },
+      );
+
+      expect(copy.colour).toBeNull();
     });
   });
 });

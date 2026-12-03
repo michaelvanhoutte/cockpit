@@ -810,6 +810,7 @@ const itemColumns = {
   stageId: items.stageId,
   endingId: items.endingId,
   category: items.category,
+  colour: items.colour,
   priority: items.priority,
   prioritySetAt: items.prioritySetAt,
   dueDate: items.dueDate,

@@ -9,6 +9,7 @@ import {
   applySetDismissed,
   applySetDone,
   applySetDueDate,
+  applySetItemColour,
   applySetNextAction,
   applySetPriority,
   applySetStarted,
@@ -75,6 +76,11 @@ describe('Capture', () => {
       expect(item.completedAt).toBeNull();
       expect(item.createdAt).toBe(MADE);
       expect(item.updatedAt).toBe(MADE);
+    });
+
+    // "Item colour: an Item can't carry a mark of your own" (issue 2152): a new Item has none, however the capture was made.
+    it('has no colour', () => {
+      expect(anItem().colour).toBeNull();
     });
 
     // Which of the two texts a message becomes is decided in
@@ -1039,6 +1045,23 @@ describe('Capture', () => {
 
         expect(after!.nextAction).toBe(expected);
       });
+    });
+  });
+});
+
+describe('Item editing', () => {
+  describe('an Item’s colour is what was last set, or none', () => {
+    const coloured = (item: Item, at: string, colour: Item['colour']) => applySetItemColour(item, { ...request, issuedAt: at, itemId: item.id, colour });
+
+    it('is set, then replaced, then cleared, each write later than the one before', () => {
+      const green = coloured(anItem(), LATER, 'green')!;
+      expect(green).toMatchObject({ colour: 'green', updatedAt: LATER });
+      expect(coloured(green, LATEST, 'rose')!.colour).toBe('rose');
+      expect(coloured(green, LATEST, null)!.colour).toBeNull();
+    });
+
+    it('is not written by a write older than the Item’s last change', () => {
+      expect(coloured(anItem({ updatedAt: LATEST }), LATER, 'green')).toBeNull();
     });
   });
 });
