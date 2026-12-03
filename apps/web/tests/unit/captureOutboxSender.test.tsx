@@ -49,7 +49,7 @@ function aServer() {
     /** The note the server refuses, by what it says, and why. */
     refuseCapture: null as { message: string; because: Error } | null,
     refuseFile: null as string | null,
-    items: new Map<string, { itemId: string; message: string; issuedAt: string; timeZone?: string | undefined }>(),
+    items: new Map<string, { itemId: string; message: string; issuedAt: string; timeZone?: string | undefined; named?: string[] }>(),
     /** Notes added to Items, by command id, as the server holds them. */
     additions: new Map<string, { itemId: string; message: string }>(),
     /** What the server answers an addition with, where it does not take it. */
@@ -91,6 +91,7 @@ function aServer() {
             message: payload.message,
             issuedAt: payload.issuedAt,
             timeZone: payload.timeZone,
+            ...(payload.files ? { named: payload.files.map((file) => file.name) } : {}),
           });
           server.captureOrder.push(payload.message);
           server.arrivals.push(payload.message);
@@ -587,6 +588,29 @@ describe('Offline', () => {
       ]);
       const [item] = [...server.items.values()];
       expect(attached.every((one) => one.itemId === item?.itemId)).toBe(true);
+    });
+
+    it('sends a capture holding only a file once online, naming the file with no words, and attaches the file', async () => {
+      const server = aServer();
+      server.reachable = false;
+      await aTab(server).add(capture('', [photo('Screenshot_20261203-142210.png', 'pixels')]));
+      await settled();
+
+      const reopened = aTab(server);
+      await settled();
+      expect(reopened.getShown()).toHaveLength(1);
+      expect(server.items.size).toBe(0);
+
+      server.reachable = true;
+      await reopened.send();
+      await settled();
+
+      const [item] = [...server.items.values()];
+      expect(server.items.size).toBe(1);
+      expect(item?.message).toBe('');
+      expect(item?.named).toEqual(['Screenshot_20261203-142210.png']);
+      expect([...server.attachments.values()].map(({ name, text }) => [name, text])).toEqual([['Screenshot_20261203-142210.png', 'pixels']]);
+      expect(reopened.getShown()).toEqual([]);
     });
 
     it('keeps a file waiting when its upload fails on the network, without making the note again', async () => {

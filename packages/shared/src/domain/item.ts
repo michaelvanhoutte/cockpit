@@ -325,6 +325,35 @@ export function textsFromCapture(message: string): { title: string; description:
 }
 
 /**
+ * The title a capture holding only files is given: the first file's name on one line, cut to `TITLE_LENGTH` ("Capture: a
+ * capture holding only files is refused while the note box is empty", issue 2148). Not run through `plainWords`: a file
+ * name such as *Screenshot_20261203-142210.png* is not Markdown.
+ */
+export function titleFromFileName(name: string): string {
+  // A name of only whitespace gives *Untitled*, as an Item with no title reads everywhere.
+  // Cut to the 255 the command keeps of a name first, so the device and the server collapse the same text.
+  return cutTo(name.slice(0, 255).replace(/\s+/gu, ' ').trim(), TITLE_LENGTH) || UNTITLED;
+}
+
+/**
+ * What a new capture is made with: its two texts and the words it keeps as said. A capture with words is named by them as
+ * always (`textsFromCapture`), or by a title its caller gave; one with no words is named by its first file and keeps no
+ * captured words, which is what its reading is told by.
+ */
+export function textsOfNewCapture(note: { message: string; title?: string | undefined; files?: readonly { name: string }[] | undefined }): {
+  title: string;
+  description: string | null;
+  capturedMessage: string | null;
+} {
+  // Only a capture that names files: an empty message with a title and no files (a connector's) is made as it always was.
+  if (note.message === '' && (note.files?.length ?? 0) > 0) {
+    return { title: note.title ?? titleFromFileName(note.files?.[0]?.name ?? ''), description: null, capturedMessage: null };
+  }
+  const texts = note.title ? { title: note.title, description: note.message } : textsFromCapture(note.message);
+  return { ...texts, capturedMessage: note.message };
+}
+
+/**
  * The first `limit` characters, without splitting one in half. A character
  * outside the BMP is two code units and the cap counts code units, so a cut at
  * the limit can land between the two and leave a lone surrogate - half an emoji
