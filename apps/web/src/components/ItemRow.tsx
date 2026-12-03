@@ -258,7 +258,7 @@ export function ItemRow({
    *
    * Absent once this row is not in the Inbox, and where nothing the list names can still be done.
    */
-  routingProposal?: { kind: FilingSuggestion['kind']; target: string; place: string; reason: string; sureness: FilingSureness } | undefined;
+  routingProposal?: { kind: FilingSuggestion['kind']; target: string; chipTarget?: string; place: string; reason: string; sureness: FilingSureness } | undefined;
   /**
    * Taking the proposal above - the same filing the picker's own "Move to"
    * makes, by being the same call (`ItemList`'s `move`), so accepting a chip
@@ -1910,7 +1910,7 @@ export function ItemRow({
                   <>
                     {/* The kind's words stay whole; it is the Item's or Panel's name that is cut. */}
                     <span className="shrink-0">{VERB[routingProposal.kind]}&nbsp;</span>
-                    <span className="truncate">{routingProposal.target}</span>
+                    <span className="truncate">{routingProposal.chipTarget ?? routingProposal.target}</span>
                   </>
                 )}
               </button>

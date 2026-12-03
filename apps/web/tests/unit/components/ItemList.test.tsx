@@ -4208,6 +4208,47 @@ describe('Triage', () => {
     });
   });
 
+  // "Inbox filing suggestions: a chip naming a Panel two Dashboards share is ambiguous" (issue 2129).
+  describe('a chip names the Dashboard too where two Panels of the Workspace share the Panel’s name', () => {
+    const TASKS_HELD = [aPanel('p-tasks-today', TODAY.id, 'Tasks'), aPanel('p-tasks-research', RESEARCH.id, 'Tasks')];
+
+    it.each([
+      { situation: 'two Panels named Tasks, on Today and Research', panels: TASKS_HELD, on: 'p-tasks-research', chip: 'On Research ▸ Tasks' },
+      { situation: 'the other Tasks is the one proposed', panels: TASKS_HELD, on: 'p-tasks-today', chip: 'On Today ▸ Tasks' },
+      { situation: 'one Panel named Tasks in the Workspace', panels: [TASKS_HELD[0]!], on: 'p-tasks-today', chip: 'On Tasks' },
+      { situation: 'the other Tasks Panel was deleted', panels: [TASKS_HELD[1]!], on: 'p-tasks-research', chip: 'On Tasks' },
+      {
+        situation: 'names differing only in case',
+        panels: [TASKS_HELD[0]!, aPanel('p-tasks-research', RESEARCH.id, 'tasks')],
+        on: 'p-tasks-research',
+        chip: 'On Research ▸ tasks',
+      },
+    ])('$situation reads $chip', async ({ panels, on, chip }) => {
+      held.panels = panels;
+      await showInbox([proposedFor('Aaa', on)]);
+
+      expect(screen.getByRole('button', { name: /^On Tasks/i })).toHaveTextContent(new RegExp(`^${chip}$`));
+    });
+
+    it('leaves a Child of chip as the Item’s title, whatever the Panels are called', async () => {
+      held.panels = TASKS_HELD;
+      const target = anItem('55555555-5555-7555-8555-000000000001', 'Tasks');
+      held.items = [target];
+      const note = { ...proposedFor('Aaa', null), filingSuggestions: [subTaskOf(target.id)] };
+      held.items = [note, target];
+      await showInbox([note]);
+
+      expect(screen.getByRole('button', { name: /^Child of Tasks/ })).toHaveTextContent(/^Child of Tasks$/);
+    });
+
+    it('leaves a chip inside a group reading File', async () => {
+      held.panels = TASKS_HELD;
+      await showInbox([proposedFor('Aaa', 'p-tasks-research'), proposedFor('Bbb', 'p-tasks-research')]);
+
+      for (const chip of screen.getAllByRole('button', { name: /^On Tasks/ })) expect(chip).toHaveTextContent(/^File$/);
+    });
+  });
+
   /**
    * "Inbox filing suggestions: the row's chip, groups, Enter and File all only know a Panel" (issue 2040): the chip, the
    * groups and the quick ways read the top of a note's list, whichever of the three ways it names.

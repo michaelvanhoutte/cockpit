@@ -96,7 +96,7 @@ import { SelectionBar } from './SelectionBar';
 import { useEditingSeveral } from './useEditingSeveral';
 import { useFilingSeveral } from './useFilingSeveral';
 import { splitUnavailableFor, useSplitting } from './useSplitting';
-import { suggestedTargetId, suggestionGroupKey, suggestionWorld, topSuggestion } from '../shownSuggestions';
+import { chipPanelName, suggestedTargetId, suggestionGroupKey, suggestionWorld, topSuggestion } from '../shownSuggestions';
 import { VERB } from '../filingWords';
 import { useNestingDrop } from './useNestingDrop';
 import { useOpenCaptureOn } from '../captureOpener';
@@ -804,6 +804,8 @@ export function ItemList({
         key: string;
         kind: FilingSuggestion['kind'];
         target: string;
+        /** What the chip reads: the target, led by its Dashboard where another Panel of the Workspace shares the name. */
+        chipTarget: string;
         place: string;
         reason: string;
         sureness: FilingSuggestion['sureness'];
@@ -817,9 +819,11 @@ export function ItemList({
     if (top.kind === 'panel') {
       const panel = filingWorld.panels.get(top.panelId)!;
       const dashboard = data?.dashboards.find((d) => d.id === panel.dashboardId);
-      return { ...base, target: panel.name, place: dashboard ? `${dashboard.name} ▸ ${panel.name}` : '', dashboardName: dashboard?.name ?? null };
+      const chipTarget = chipPanelName(panel, data?.panels ?? [], data?.dashboards ?? []);
+      return { ...base, target: panel.name, chipTarget, place: dashboard ? `${dashboard.name} ▸ ${panel.name}` : '', dashboardName: dashboard?.name ?? null };
     }
-    return { ...base, target: itemLabel(filingWorld.open.get(top.itemId)!), place: '', dashboardName: null };
+    const target = itemLabel(filingWorld.open.get(top.itemId)!);
+    return { ...base, target, chipTarget: target, place: '', dashboardName: null };
   };
 
   /** Files `item` as a task on `panelId`, under `category` where one was named: the picker's own move, and so a chip's and Enter's. */
