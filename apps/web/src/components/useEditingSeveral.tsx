@@ -61,14 +61,16 @@ export function useEditingSeveral({
     const inside = new Set((data?.children ?? []).map((row) => row.childId));
     return sharedStageChoices(picked.map((item) => stageChoicesOf(item.id, filings, data?.panels ?? [], lists, inside)));
   }, [picked, data?.filings, data?.panels, data?.stageLists, data?.children]);
-  /** The endings every picked Item shares, which Done asks about; none where any two differ, so Done is plain (issue 1956). */
+  /** The endings every picked Item shares, offered in place of Done; none where any two differ, so Done is offered and closes plain (issues 1956 and 2138). */
   const sharedEndings = useMemo(() => {
     const lists = data?.stageLists ?? [];
     if (lists.length === 0) return [];
     const ids = new Set(picked.map((item) => item.id));
     const filings = (data?.filings ?? []).filter((filing) => ids.has(filing.itemId));
-    return sharedStageChoices(picked.map((item) => endingChoicesOf(item.id, filings, data?.panels ?? [], lists)));
-  }, [picked, data?.filings, data?.panels, data?.stageLists]);
+    // An Item inside another is offered no ending, so a selection holding one closes plain (issue 2138).
+    const inside = new Set((data?.children ?? []).map((row) => row.childId));
+    return sharedStageChoices(picked.map((item) => endingChoicesOf(item.id, filings, data?.panels ?? [], lists, inside)));
+  }, [picked, data?.filings, data?.panels, data?.stageLists, data?.children]);
   const send = useSendCommand();
   const offerToUndo = useUndo();
 

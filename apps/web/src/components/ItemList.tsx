@@ -1635,9 +1635,9 @@ export function ItemList({
               named: stageNamed(item.stageId, data?.stageLists),
             }
       }
-      // The endings closing it asks about, from the same Panels (issue 1956).
+      // The endings closing it asks about, from the same Panels (issue 1956); none for an Item inside another, which closes plain (issue 2138).
       endings={{
-        choices: endingChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
+        choices: heldBy || insideAParent.has(item.id) ? [] : endingChoicesOf(item.id, filingsByItem.get(item.id) ?? [], data?.panels ?? [], data?.stageLists ?? []),
         named: endingNamed(item.endingId, data?.stageLists),
       }}
       statusName={itemStatusLabel(heldBy || insideAParent.has(item.id) ? { ...item, stageId: null } : item, data?.stageLists)}
