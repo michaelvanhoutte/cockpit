@@ -42,7 +42,7 @@ export function chatAppNamed(name: unknown): ChatApp {
  * the list, since the web app's first load asks it and would otherwise carry the whole list.
  */
 export function isChatSource(source: string): boolean {
-  return source === 'chat' || source.startsWith('chat-');
+  return /^chat(-|$)/.test(source);
 }
 
 /** What each chat source is called on screen, by its id: what the snapshot's source names carry for them. */
