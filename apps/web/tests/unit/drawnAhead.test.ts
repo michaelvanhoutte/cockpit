@@ -370,10 +370,49 @@ describe('Item editing', () => {
       const plain = closeWith(closed, undefined, LATER);
       const reopened = drawnAhead(closed, { name: 'set_done', payload: { ...envelope(BART), done: false } } as CommandArgs);
 
-      expect(read(closed, BART)).toMatchObject({ completedAt: AT, endingId: REJECTED, stageId: INTERVIEW });
+      expect(read(closed, BART)).toMatchObject({ completedAt: AT, endingId: REJECTED, stageId: null });
       expect(read(changed, BART)).toMatchObject({ completedAt: AT, endingId: WITHDREW });
       expect(read(plain, BART)).toMatchObject({ endingId: REJECTED });
-      expect(read(reopened, BART)).toMatchObject({ completedAt: null, endingId: null, stageId: INTERVIEW });
+      expect(read(reopened, BART)).toMatchObject({ completedAt: null, endingId: null, stageId: null });
+    });
+
+    /** "Item status: a closed Item keeps the stage it left from…" (issue 2136): a close clears the stage, an Undo carries it back, and a reopen naming none lands where the store does. */
+    describe('a closed Item holds no stage, and a reopen is drawn where the store lands it', () => {
+      const OFFER = '11111111-1111-7111-8111-0000000000a3';
+      const LIST = { id: 'list-1', stages: [{ id: SCREENING, name: 'Screening', deleted: false }, { id: INTERVIEW, name: 'Interview', deleted: false }, { id: OFFER, name: 'Offer', deleted: false }], endings: [] };
+      const staged = (over: Partial<Item>, panel: Record<string, unknown> = {}, lists: unknown[] = [LIST]) =>
+        ({
+          ...workspace([anItem(BART, over)]),
+          stageLists: lists,
+          panels: [{ id: 'p1', kind: 'items', stageListId: 'list-1', ...panel }],
+          filings: [{ itemId: BART, panelId: 'p1', position: 0 }],
+        }) as unknown as WorkspaceSnapshot;
+      const reopen = (copy: WorkspaceSnapshot, stageId?: string) =>
+        drawnAhead(copy, { name: 'set_done', payload: { ...envelope(BART), done: false, ...(stageId && { stageId }) } } as CommandArgs);
+      const closed = { startedAt: AT, completedAt: '2026-10-19T09:00:00.000Z' };
+
+      it('closing draws it with no stage', () => {
+        const done = drawnAhead(staged({ startedAt: AT, stageId: INTERVIEW }), { name: 'set_done', payload: { ...envelope(BART), done: true } } as CommandArgs);
+
+        expect(read(done, BART)).toMatchObject({ completedAt: AT, stageId: null });
+      });
+
+      it('an Undo carrying the stage draws it back there before the server answers', () => {
+        expect(read(reopen(staged(closed), INTERVIEW), BART)).toMatchObject({ completedAt: null, stageId: INTERVIEW });
+      });
+
+      it.each([
+        { situation: 'its list’s first live step, where it had been started', copy: staged(closed), stageId: SCREENING },
+        { situation: 'plain In progress, where its Panel follows no list', copy: staged(closed, { stageListId: null }), stageId: null },
+        { situation: 'plain In progress, where every step is deleted', copy: staged(closed, {}, [{ ...LIST, stages: LIST.stages.map((stage) => ({ ...stage, deleted: true })) }]), stageId: null },
+        { situation: 'its list’s first live step, for a row closed before closing cleared a stage', copy: staged({ ...closed, stageId: OFFER }), stageId: SCREENING },
+        { situation: 'To do, where it was never started', copy: staged({ completedAt: closed.completedAt }), stageId: null },
+      ])('a reopen naming no step is drawn at $situation', ({ copy, stageId }) => {
+        const drawn = read(reopen(copy), BART);
+
+        expect(drawn).toMatchObject({ completedAt: null, stageId });
+        expect(drawn!.startedAt === null).toBe(copy.items[0]!.startedAt === null);
+      });
     });
 
     it('moves the done count of the Item holding it as it is finished and reopened', () => {

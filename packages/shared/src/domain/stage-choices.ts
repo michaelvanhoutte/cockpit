@@ -99,13 +99,14 @@ export function endingNamed(endingId: string | null | undefined, lists: readonly
 }
 
 /**
- * What a closed Item's pill says: *Rejected · from Interviewing · 21 Nov*, the
- * stage left out where it had none, and plain *Done* where it has no ending.
- * `day` is the day it closed, as the row words dates.
+ * What a closed Item's pill says: *Rejected · 21 Nov*, and plain *Done* where it
+ * has no ending. It names no stage: a closed Item holds none, and a row closed
+ * before that rule that still stores one says nothing of it. `day` is the day it
+ * closed, as the row words dates.
  */
-export function closedPillText(closed: { ending: string | null; from: string | null; day: string }): string {
+export function closedPillText(closed: { ending: string | null; day: string }): string {
   if (closed.ending === null) return 'Done';
-  return [closed.ending, ...(closed.from ? [`from ${closed.from}`] : []), closed.day].join(' · ');
+  return `${closed.ending} · ${closed.day}`;
 }
 
 /**

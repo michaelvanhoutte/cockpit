@@ -50,6 +50,39 @@ export function offeredListIdsOf(filedOn: readonly { kind: StoredPanelKind; stag
   return [...new Set(filedOn.flatMap((panel) => (panelTakesItems(panel) && panel.stageListId ? [panel.stageListId] : [])))];
 }
 
+/**
+ * Where a reopened Item lands ("Item status: a closed Item keeps the stage it left from…", issue 2136): the stage it
+ * is In progress at, or null for plain In progress or To do, which `started` tells apart. One answer the account store
+ * writes and the app draws ahead.
+ *
+ * - **A step named** that is live and offered by a Panel the Item is filed on: that step, and started.
+ * - **Otherwise a started Item** lands at the first live step of the list its Panels offer, or at plain In progress
+ *   where it follows no list, is inside another Item, or every step of its list is deleted.
+ * - **Otherwise an Item never started** is To do.
+ *
+ * A step named that has since been deleted is no step named, so it lands at the first live one.
+ */
+export function reopenLanding(facts: {
+  /** Whether the Item had been started before it closed. */
+  started: boolean;
+  /** The step the reopen names, if any. */
+  named: string | null | undefined;
+  /** The Workspace's stage lists. */
+  lists: readonly StageList[];
+  /** The lists its Panels offer (`offeredListIdsOf`). */
+  offeredListIds: readonly string[];
+  /** Whether it is inside another Item, which has no stage. */
+  inside: boolean;
+}): { started: boolean; stageId: string | null } {
+  const offered = facts.inside ? [] : facts.lists.filter((list) => facts.offeredListIds.includes(list.id));
+  if (facts.named && offered.some((list) => list.stages.some((stage) => stage.id === facts.named && !stage.deleted))) {
+    return { started: true, stageId: facts.named };
+  }
+  if (!facts.started) return { started: false, stageId: null };
+  const first = offered.flatMap((list) => list.stages.filter((stage) => !stage.deleted))[0];
+  return { started: true, stageId: first?.id ?? null };
+}
+
 /** What the rule needs to know about a Panel an Item is, or is to be, filed on. */
 export interface FlowPanel {
   id: string;
@@ -239,8 +272,8 @@ export interface StageLossInput {
 
 /**
  * The open Items among `itemIds` that lose the stage they hold to this change,
- * in the order given. A finished Item is not asked about: its stage is only the
- * step an ending says it left from.
+ * in the order given. A finished Item is not asked about: it holds no stage, and
+ * one stored by a row closed before closing cleared it is never read.
  */
 export function stageLosses(input: StageLossInput): StageLoss[] {
   const { change } = input;

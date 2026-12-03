@@ -2565,7 +2565,7 @@ test.describe('Panels', () => {
    * done, so there it closes from the row's Status, which asks the same.
    */
   test.describe('an Item closed from a Filter panel is asked how it ended, and its card says how, from which step and when', () => {
-    test('asks beside the row, closes it as Rejected, and the Done card reads Rejected · from Interviewing', async ({ page, isMobile }) => {
+    test('asks beside the row, closes it as Rejected, and the Done card reads Rejected · date', async ({ page, isMobile }) => {
       const [gathering, interviews, title] = [uniqueTitle('Due soon'), uniqueTitle('Interviews'), uniqueTitle('Northwind Labs')];
       const name = await ownDashboard(page, isMobile, [{ name: gathering, kind: 'filter' }, interviews], async (board) => {
         const [filter, panel] = [board.panels[0]!, board.panels[1]!];
@@ -2613,7 +2613,7 @@ test.describe('Panels', () => {
       expect((await closed).status()).toBe(200);
       await expect(question).toHaveCount(0);
 
-      // The board's Closed column keeps it under its ending: its card wears the ending, the step it left from and the day.
+      // The board's Closed column keeps it under its ending: its card wears the ending and the day, and no step.
       // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
       const done = page.getByRole('region', { name: interviews }).locator('[data-item-row]', { hasText: title });
       const toDone = async () => {
@@ -2622,12 +2622,13 @@ test.describe('Panels', () => {
         if ((await rejected.getAttribute('aria-expanded')) !== 'true') await press(rejected, isMobile);
       };
       await toDone();
-      await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
+      await expect(done.getByText(/^Rejected · \S/)).toBeVisible();
+      await expect(done.getByText(/from Interviewing/)).toHaveCount(0);
 
       await page.reload();
       await openDashboard(page, name, isMobile);
       await toDone();
-      await expect(done.getByText(/^Rejected · from Interviewing · /)).toBeVisible();
+      await expect(done.getByText(/^Rejected · \S/)).toBeVisible();
     });
   });
 
@@ -2701,7 +2702,8 @@ test.describe('Panels', () => {
         await button(/^Rejected/).click();
         const cards = ending(rejected).locator('[data-card]');
         await expect(cards.first()).toContainText(brightwave);
-        await expect(cards.first()).toContainText(/Rejected · from Interviewing · /);
+        await expect(cards.first()).toContainText(/Rejected · \S/);
+        await expect(cards.first()).not.toContainText('from Interviewing');
         await expect(cards).toHaveCount(25);
         await ending(rejected).getByRole('button', { name: '+ 3 more' }).click();
         await expect(cards).toHaveCount(28);
@@ -2713,6 +2715,26 @@ test.describe('Panels', () => {
         expect((await reopened).status()).toBe(200);
         await expect(cardOf(region.getByRole('region', { name: 'Applied', exact: true }))).toBeVisible();
         await expect(button(/^Rejected 27/)).toBeVisible();
+      });
+
+      /** "Item status: a closed Item keeps the stage it left from…" (issue 2136): the Undo and the draw are F1 (StageBoard.test.tsx, drawnAhead.test.ts); this is one drag and its Undo in a browser. */
+      test('a card dragged from a step onto Done is closed, and Undo puts it back at that step', async ({ page, isMobile }) => {
+        await page.setViewportSize({ width: 1600, height: 1200 });
+        const { interviews, brightwave } = await aBoardWithClosings(page, isMobile, 0);
+        const region = page.getByRole('region', { name: interviews });
+        const step = (name: string) => region.getByRole('region', { name, exact: true });
+        const cardIn = (inside: Locator) => inside.locator('[data-item-row]', { hasText: brightwave });
+        await expect(cardIn(step('Interviewing'))).toBeVisible();
+
+        const closing = answerTo(page, 'set_done');
+        await cardIn(step('Interviewing')).dragTo(region.getByRole('region', { name: 'Closed', exact: true }).locator('[data-column="done"]'));
+        expect((await closing).status()).toBe(200);
+        await expect(cardIn(step('Interviewing'))).toHaveCount(0);
+
+        const reopening = answerTo(page, 'set_done');
+        await page.getByRole('button', { name: 'Undo' }).click();
+        expect((await reopening).status()).toBe(200);
+        await expect(cardIn(step('Interviewing'))).toBeVisible();
       });
     });
 

@@ -28,9 +28,12 @@ export type StatusStep =
   | { name: 'stop_waiting'; replyDays?: number };
 
 /**
- * What a step leaves the Item as. `set_done` never touches the start time,
- * the stage or the wait, and undoing Done reads whichever the Item carries
- * ("Mark an item In progress, and see since when", issue 568); `set_started`
+ * What a step leaves the Item as. `set_done` never touches the start time or
+ * the wait, and undoing Done reads whichever the Item carries
+ * ("Mark an item In progress, and see since when", issue 568); it clears the
+ * stage on a close, and a reopen puts the one it names, or none, which the store
+ * settles to the list's first live step ("Item status: a closed Item keeps the
+ * stage it left from…", issue 2136); `set_started`
  * sets the status and the stage and leaves the wait alone, a wait leaves the
  * start alone, and only `stop_waiting` ends a wait ("Board view: setting an
  * Item waiting takes it out of In progress", issue 1893). To do clears the stage.
@@ -38,8 +41,9 @@ export type StatusStep =
 export function afterStep(state: StatusState, step: StatusStep): StatusState {
   if (step.name === 'set_done') {
     // A Done kept by a Done: an ending is changed only by naming one.
-    if (step.done) return { ...state, status: 'done', ending: step.ending !== undefined ? step.ending : state.status === 'done' ? (state.ending ?? null) : null };
-    return { ...state, status: state.started ? 'in_progress' : 'to_do', ending: null };
+    if (step.done) return { ...state, status: 'done', stage: null, ending: step.ending !== undefined ? step.ending : state.status === 'done' ? (state.ending ?? null) : null };
+    // In progress where it had started, at the step the store picks, which this cannot know: a step is chosen by a start after it.
+    return { ...state, status: state.started ? 'in_progress' : 'to_do', stage: null, ending: null };
   }
   if (step.name === 'wait_for_reply') return { ...state, waiting: true };
   if (step.name === 'stop_waiting') return { ...state, waiting: false };

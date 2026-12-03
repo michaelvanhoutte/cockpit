@@ -579,6 +579,8 @@ export function ItemRow({
             workspaceId,
             itemId: item.id,
             done: false,
+            // The stage it left from, which closing cleared: one reopen puts it back there (issue 2136).
+            ...(item.stageId && { stageId: item.stageId }),
             ...(endedRunId && { reopensRunId: endedRunId }),
           },
         }),
@@ -1768,12 +1770,11 @@ export function ItemRow({
                   : 'In progress'}
               </span>
             )}
-            {/* How a closed Item ended, the step it left from and the day: *Rejected · from Interviewing · 21 Nov* (issue 1956). */}
+            {/* How a closed Item ended and the day: *Rejected · 21 Nov* (issue 1956). A closed Item names no stage. */}
             {finished && item.endingId && endings.named && item.completedAt && (
               <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">
                 {closedPillText({
                   ending: endings.named,
-                  from: item.stageId ? stages.named : null,
                   day: momentDayMonthLabel(item.completedAt, new Date()),
                 })}
               </span>

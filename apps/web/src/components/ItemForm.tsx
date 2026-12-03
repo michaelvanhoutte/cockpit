@@ -1696,11 +1696,11 @@ function TheForm({
     const ending = endingOfPick(pick);
     setDraft({
       ...draft!,
-      // Done keeps the stage it left from, and holds the ending chosen with it (issue 1956); every other status has none.
+      // Done holds the ending chosen with it (issue 1956) and no stage, which closing clears (issue 2136); every other status has none but a stage picked.
       ...(ending !== null
-        ? { status: 'done' as const, ending }
+        ? { status: 'done' as const, stage: null, ending }
         : isStatus(pick)
-          ? { status: pick, stage: pick === 'in_progress' || pick === 'to_do' ? null : (draft!.stage ?? null), ending: null }
+          ? { status: pick, stage: null, ending: null }
           : { status: 'in_progress' as const, stage: pick, ending: null }),
     });
   };

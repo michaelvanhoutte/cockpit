@@ -1965,13 +1965,40 @@ describe('Triage', () => {
       expect(mutate).not.toHaveBeenCalled();
     });
 
-    it('a closed Item’s pill names the ending, the step it left from and the day', () => {
+    it.each([
+      { situation: 'closed with no stage', stageId: null },
+      { situation: 'closed before closing cleared the stage, one still stored', stageId: 'stage-1' },
+    ])('a closed Item’s pill names the ending and the day, and no stage: $situation', ({ stageId }) => {
       aRow({
-        item: anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: 'stage-1', completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
+        item: anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId, completedAt: '2026-11-21T10:00:00.000Z', endingId: REJECTED }),
         extra: { endings: { ...OFFERED, named: 'Rejected' }, stages: INTERVIEW_STAGE },
       });
 
-      expect(screen.getByText(/^Rejected · from Interviewing · \S+ \S+( \S+)?$/)).toBeInTheDocument();
+      expect(screen.getByText(/^Rejected · \S+ \S+( \S+)?$/)).toBeInTheDocument();
+      expect(screen.queryByText(/from Interviewing/)).toBeNull();
+    });
+
+    it('Undo straight after closing from a stage sends one reopen carrying that stage', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ item: interviewing, extra: { stages: INTERVIEW_STAGE } });
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ itemId: 'item-1', done: false, stageId: '018f0000-0000-7000-8000-0000000000a2' }) }),
+      );
+    });
+
+    it('Undo of a close from no stage carries none', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow();
+
+      await user.click(screen.getByRole('button', { name: 'Mark done' }));
+      await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_done', payload: expect.not.objectContaining({ stageId: expect.anything() }) }));
     });
 
     it('a closed Item with no ending wears no pill', () => {

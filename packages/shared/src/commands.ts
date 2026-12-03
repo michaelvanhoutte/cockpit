@@ -693,7 +693,13 @@ export const setDoneSchema = commandEnvelopeSchema.extend({
    * How it ended: an ending of a Panel the Item is filed on ("Endings: closing an Item records nothing about how it ended", issue 1956). Absent closes it plain; on a finished Item it changes only the ending; reopening clears it, so it is refused on `done: false`. Null, on a finished Item, takes the ending off and keeps when it finished.
    */
   endingId: z.uuid().nullable().optional(),
-}).refine((cmd) => cmd.done || cmd.endingId === undefined, { message: 'A reopened Item has no ending', path: ['endingId'] });
+  /**
+   * The step a reopen puts it at: the stage an Undo of a close carries back, or a Status pick on a closed Item. Absent, the store lands it at its list's first live step where it had been started ("Item status: a closed Item keeps the stage it left from…", issue 2136). A closed Item keeps no stage, so this is refused on `done: true`.
+   */
+  stageId: z.uuid().optional(),
+})
+  .refine((cmd) => cmd.done || cmd.endingId === undefined, { message: 'A reopened Item has no ending', path: ['endingId'] })
+  .refine((cmd) => !cmd.done || cmd.stageId === undefined, { message: 'A closed Item has no stage', path: ['stageId'] });
 export type SetDoneCommand = z.infer<typeof setDoneSchema>;
 
 export const setDismissedSchema = commandEnvelopeSchema.extend({
