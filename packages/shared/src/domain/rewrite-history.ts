@@ -87,3 +87,10 @@ export type RewriteHistoryResponse = z.infer<typeof rewriteHistoryResponseSchema
  * whatever the account holds.
  */
 export const REWRITE_HISTORY_LIMIT = 20;
+
+/**
+ * Sent by a tab that reads a history row looking at `rewrite` (`refinementScopeSchema`). A tab from before that value was added
+ * cannot read it and would fail the whole history, so the Worker serves it `description` where this is not sent: the same words, as
+ * the old tab understands them.
+ */
+export const KNOWS_REWRITE_ROWS_HEADER = 'x-cockpit-knows-rewrite-rows';

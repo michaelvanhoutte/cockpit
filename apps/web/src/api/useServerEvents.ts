@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { serverEventSchema, streamOpenedSchema } from '@cockpit/shared';
 import { cameOnline, foundOffline } from '../opening';
 import { isOffline, useStanding } from '../offline';
 import { RECONNECTED } from '../updating';
 import { announceCheckEnded } from '../checkEnds';
 import { diagnoseConnection } from './loadFailure';
-import { readForAnnouncement, readRewritesUnderWay, readWhereBehind } from './snapshotReads';
+import { readForAnnouncement, readWhereBehind } from './snapshotReads';
 
 /**
  * Liveness via SSE (architecture, "The read model: persisted snapshot,
@@ -35,6 +35,9 @@ import { readForAnnouncement, readRewritesUnderWay, readWhereBehind } from './sn
 /** Matches what EventSource itself uses for its own retries. */
 const FIRST_WAIT_MS = 3_000;
 const LONGEST_WAIT_MS = 60_000;
+
+/** Loaded when an announcement or a reconnect comes, so the initial bundle holds none of it (issue 2160). */
+const readRewritesUnderWay = (client: QueryClient) => void import('./rewriteReads').then((module) => module.readRewritesUnderWay(client));
 
 export function useServerEvents() {
   const queryClient = useQueryClient();
