@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addGreyedReason, filingsOffTheListOf, listHoldingStage, panelsAddWouldRefuse, panelsOfOtherLists, takesOffQuestion, offeredListIdsOf, oneFlowClears, panelsAnAutomaticFilingKeeps, secondListRefusal, stageLosses, stageRefusal, type FlowPanel, type OneFlowFacts, type StageChange } from '../../../src/domain/one-flow.js';
+import { addGreyedReason, filingsOffTheListOf, listHoldingStage, panelsAddWouldRefuse, panelsOfOtherLists, takesOffQuestion, offeredListIdsOf, oneFlowClears, panelsAnAutomaticFilingKeeps, reopenLanding, secondListRefusal, stageLosses, stageRefusal, type FlowPanel, type OneFlowFacts, type StageChange } from '../../../src/domain/one-flow.js';
 
 const facts = (over: Partial<OneFlowFacts>): OneFlowFacts => ({ stageId: 'beslist', stageListId: 'quiz-list', parents: [], offeredListIds: ['quiz-list'], ...over });
 
@@ -134,7 +134,7 @@ describe('Panels', () => {
       expect(losing({ kind: 'inside', parent: 'Natuur' }, {}, ['free'])).toEqual([]);
     });
 
-    it('asks nothing of a finished Item, whose stage is only where it left from', () => {
+    it('asks nothing of a finished Item, whose stored stage, if a row closed before closing cleared it has one, is never read', () => {
       expect(losing({ kind: 'inside', parent: 'Natuur' }, { items: [{ ...staged, completedAt: '2026-11-23T10:00:00Z' }] })).toEqual([]);
     });
 
@@ -202,6 +202,31 @@ describe('Panels', () => {
       expect(takesOffQuestion([off('a', 'Offsite', 'Psycholoog')])).toBe("Offsite here also follows Psycholoog's stages. Take it off Psycholoog?");
       expect(takesOffQuestion(['a', 'b', 'c', 'd'].map((id) => off(id, id, 'Psycholoog')))).toBe("4 Items here also follow Psycholoog's stages. Take them off Psycholoog?");
       expect(takesOffQuestion([off('a', 'A', 'Psycholoog'), off('b', 'B', 'Quiz')])).toBe('2 Items here also follow the stages of Psycholoog and Quiz. Take them off Psycholoog and Quiz?');
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a reopened Item lands at the step it names, else its list’s first live step where it had been started', () => {
+    const live = (id: string) => ({ id, name: id, deleted: false });
+    const gone = (id: string) => ({ id, name: id, deleted: true });
+    const list = (...stages: ReturnType<typeof live>[]) => ({ id: 'quiz-list', stages, endings: [] });
+    const reopened = (over: Partial<Parameters<typeof reopenLanding>[0]>) =>
+      reopenLanding({ started: true, named: undefined, lists: [list(live('screen'), live('interview'), live('offer'))], offeredListIds: ['quiz-list'], inside: false, ...over });
+
+    it.each([
+      { situation: 'started before, its list has live steps', given: {}, lands: { started: true, stageId: 'screen' } },
+      { situation: 'started before, its first step deleted', given: { lists: [list(gone('screen'), live('interview'))] }, lands: { started: true, stageId: 'interview' } },
+      { situation: 'started before, every step deleted', given: { lists: [list(gone('screen'), gone('interview'))] }, lands: { started: true, stageId: null } },
+      { situation: 'started before, on no Panel with stages', given: { offeredListIds: [] }, lands: { started: true, stageId: null } },
+      { situation: 'started before, inside another Item', given: { inside: true }, lands: { started: true, stageId: null } },
+      { situation: 'never started', given: { started: false }, lands: { started: false, stageId: null } },
+      { situation: 'a live step named that its Panels offer', given: { named: 'offer' }, lands: { started: true, stageId: 'offer' } },
+      { situation: 'a live step named, never started', given: { started: false, named: 'offer' }, lands: { started: true, stageId: 'offer' } },
+      { situation: 'a step named that was deleted since', given: { lists: [list(live('screen'), gone('offer'))], named: 'offer' }, lands: { started: true, stageId: 'screen' } },
+      { situation: 'a step named that no Panel of the Item offers', given: { lists: [list(live('screen')), { id: 'other', stages: [live('offer')], endings: [] }], named: 'offer' }, lands: { started: true, stageId: 'screen' } },
+    ])('$situation', ({ given, lands }) => {
+      expect(reopened(given)).toEqual(lands);
     });
   });
 });

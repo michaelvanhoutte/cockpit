@@ -321,6 +321,8 @@ export default function StageBoard({
               workspaceId,
               itemId: item.id,
               done: false,
+              // The stage it left from, which closing cleared: one reopen puts it back there (issue 2136).
+              ...(item.stageId && { stageId: item.stageId }),
               ...(endedRunId && { reopensRunId: endedRunId }),
             },
           }),

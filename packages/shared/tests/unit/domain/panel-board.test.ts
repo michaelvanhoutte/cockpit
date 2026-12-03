@@ -207,7 +207,7 @@ describe('Panels', () => {
       { situation: 'onto an ending, it is finished with that ending', drop: { kind: 'ending', endingId: 'rejected' }, from: inInterview, sends: [{ name: 'set_done', done: true, ending: 'rejected' }] },
       { situation: 'onto another ending, only the ending changes', drop: { kind: 'ending', endingId: 'withdrew' }, from: { status: 'done', started: true, waiting: false, stage: 'interview', ending: 'rejected' }, sends: [{ name: 'set_done', done: true, ending: 'withdrew' }] },
       { situation: 'onto the Closed column itself, it is finished plain', drop: { kind: 'closed' }, from: inInterview, sends: [{ name: 'set_done', done: true }] },
-      { situation: 'a closed card onto a stage reopens it there, which clears the ending', drop: column('stage', 'interview'), from: { status: 'done', started: true, waiting: false, stage: 'applied', ending: 'rejected' }, sends: [{ name: 'set_done', done: false }, { name: 'set_started', started: true, stage: 'interview' }] },
+      { situation: 'a closed card onto a stage reopens it there, which clears the ending', drop: column('stage', 'interview'), from: { status: 'done', started: true, waiting: false, stage: 'applied', ending: 'rejected' }, sends: [{ name: 'set_done', done: false, stage: 'interview' }] },
     ] as const)('$situation', ({ drop, from, sends }) => {
       expect(pickSteps(from, pickForColumn(drop)!)).toEqual(sends);
     });

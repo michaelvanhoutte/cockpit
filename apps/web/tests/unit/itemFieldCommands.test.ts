@@ -68,6 +68,24 @@ describe('Triage', () => {
     });
   });
 
+  describe('a step picked on a closed Item is one reopen that names it', () => {
+    const envelope = () => ({ commandId: 'c', issuedAt: '2026-10-23T10:00:00.000Z', workspaceId: 'ws', itemId: 'i' });
+    const closed: StatusState = { status: 'done', started: true, waiting: false, stage: null, ending: 'rejected' };
+
+    it('sends set_done false with the stage, and holds the Item at it', () => {
+      const writes = fieldWrites('status', envelope, 'stage-interview', closed);
+
+      expect(writes.map(({ command }) => command)).toEqual([{ name: 'set_done', payload: { ...envelope(), done: false, stageId: 'stage-interview' } }]);
+      expect(writes[0]?.held).toMatchObject({ status: 'in_progress', stage: 'stage-interview', ending: null });
+    });
+
+    it('sends plain In progress as a reopen naming none, which the store lands at the first step', () => {
+      const writes = fieldWrites('status', envelope, 'in_progress', closed);
+
+      expect(writes.map(({ command }) => command)).toEqual([{ name: 'set_done', payload: { ...envelope(), done: false } }]);
+    });
+  });
+
   describe('Stop waiting sends the one change and nothing else', () => {
     const envelope = () => ({ commandId: 'c', issuedAt: '2026-10-23T10:00:00.000Z', workspaceId: 'ws', itemId: 'i' });
 

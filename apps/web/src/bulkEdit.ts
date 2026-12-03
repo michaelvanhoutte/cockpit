@@ -102,11 +102,6 @@ export function needingTheChange(items: readonly Item[], field: BulkField, value
   return items.filter((item) => valueOf(item, field) !== value);
 }
 
-/** The value one Item is sent: plain In progress keeps a started Item's stage, so a finished one reopens in it. */
-function valueFor(item: Item, field: BulkField, value: BulkValue): BulkValue {
-  return field === 'status' && value === 'in_progress' && item.startedAt && item.stageId ? item.stageId : value;
-}
-
 /**
  * Sets a field on every Item that does not already hold the value, in the order picked.
  *
@@ -137,7 +132,7 @@ export function editSeveral(
 ): Promise<{ changed: Changed[]; refused: Refused[] }> {
   const { field, value } = options;
   const runs = needingTheChange(options.items, field, value).map((item) => {
-    const writes = fieldWrites(field, sending.envelope(item.id), valueFor(item, field, value), stateOf(item));
+    const writes = fieldWrites(field, sending.envelope(item.id), value, stateOf(item));
     const sends = writes.map((write) => sending.send(write.command));
     const endedRunId = field === 'status' && (value === 'done' || endingOfPick(String(value)) !== null) ? options.runOf(item.id) : undefined;
     const changing: Changed = {

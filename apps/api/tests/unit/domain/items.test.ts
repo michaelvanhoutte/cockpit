@@ -412,7 +412,7 @@ describe('Triage', () => {
    * a stage rides on a start, and the parent's State and consistency table says
    * what each change does to it.
    */
-  describe('choosing a stage starts the Item and records the stage; To do and plain In progress clear it; Done keeps it', () => {
+  describe('choosing a stage starts the Item and records the stage; To do, plain In progress and Done clear it', () => {
     const SCREENING = '018f0000-0000-7000-8000-0000000000a1';
     const INTERVIEW = '018f0000-0000-7000-8000-0000000000a2';
     const staged = (item: Item, at: string, stageId: string | null | undefined, isStarted = true) =>
@@ -453,10 +453,16 @@ describe('Triage', () => {
         stage: null,
       },
       {
-        situation: 'Done, then undo',
+        situation: 'Done, then undo (where it lands is the command service’s to decide, from the Item’s Panels)',
         act: (i: Item) => done(done(staged(i, LATER, INTERVIEW), LATEST, true)!, AFTER, false)!,
         started: LATER,
-        stage: INTERVIEW,
+        stage: null,
+      },
+      {
+        situation: 'Done',
+        act: (i: Item) => done(staged(i, LATER, INTERVIEW), LATEST, true)!,
+        started: LATER,
+        stage: null,
       },
     ])('$situation', ({ act, started: since, stage }) => {
       const after = act(anItem());

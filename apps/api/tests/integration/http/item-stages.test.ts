@@ -72,21 +72,21 @@ beforeEach(async () => {
 });
 
 describe('Triage', () => {
-  describe('choosing a stage starts the Item and records the stage; To do clears it; Done keeps it', () => {
+  describe('choosing a stage starts the Item and records the stage; To do clears it, and a reopen lands at the first step (Done clearing it is item-closed-stage.test.ts)', () => {
     it.each([
-      { situation: 'a stage on a To do Item', then: [] as { command: string; body: Record<string, unknown> }[], started: true, inStage: true },
-      { situation: 'Done, then undo', then: [{ command: 'set_done', body: { done: true } }, { command: 'set_done', body: { done: false } }], started: true, inStage: true },
-      { situation: 'To do', then: [{ command: 'set_started', body: { started: false } }], started: false, inStage: false },
+      { situation: 'a stage on a To do Item', then: [] as { command: string; body: Record<string, unknown> }[], started: true, inStage: 'chosen' as 'chosen' | 'first' | null },
+      { situation: 'Done, then a reopen naming no step', then: [{ command: 'set_done', body: { done: true } }, { command: 'set_done', body: { done: false } }], started: true, inStage: 'first' },
+      { situation: 'To do', then: [{ command: 'set_started', body: { started: false } }], started: false, inStage: null },
     ])('$situation', async ({ then, started, inStage }) => {
       const { panelId, stageIds } = await aPanelWithStages(['Screening', 'Interview']);
-      const interview = stageIds[1]!;
+      const [screening, interview] = [stageIds[0]!, stageIds[1]!];
       const itemId = await anItem([panelId]);
 
       expect((await send('set_started', { itemId, started: true, stageId: interview })).status).toBe(200);
       for (const { command, body } of then) expect((await send(command, { itemId, ...body })).status).toBe(200);
 
       const item = (await read()).items.find((one) => one.id === itemId)!;
-      expect({ started: item.startedAt !== null, stageId: item.stageId }).toEqual({ started, stageId: inStage ? interview : null });
+      expect({ started: item.startedAt !== null, stageId: item.stageId }).toEqual({ started, stageId: inStage === 'chosen' ? interview : inStage === 'first' ? screening : null });
     });
   });
 

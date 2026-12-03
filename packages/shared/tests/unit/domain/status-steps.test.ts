@@ -104,7 +104,12 @@ describe('Triage', () => {
     const INTERVIEW = 'stage-interview';
     const OFFER = 'stage-offer';
     const at = (stage: string | null, status: ItemStatus = 'in_progress'): StatusState => ({ status, started: true, waiting: false, stage });
-    const sent = (step: StatusStep) => (step.name === 'set_started' && step.started ? `start at ${step.stage ?? 'no stage'}` : said(step));
+    const sent = (step: StatusStep) =>
+      step.name === 'set_started' && step.started
+        ? `start at ${step.stage ?? 'no stage'}`
+        : step.name === 'set_done' && !step.done && step.stage !== undefined
+          ? `reopen at ${step.stage}`
+          : said(step);
 
     it.each([
       { situation: 'a stage on a To do Item', from: unstarted('to_do'), pick: INTERVIEW, sends: [`start at ${INTERVIEW}`] },
@@ -114,8 +119,11 @@ describe('Triage', () => {
       { situation: 'plain In progress on one in none', from: at(null), pick: 'in_progress', sends: [] },
       { situation: 'To do on an Item in a stage', from: at(INTERVIEW), pick: 'to_do', sends: ['back to To do'] },
       { situation: 'Done on an Item in a stage', from: at(INTERVIEW), pick: 'done', sends: ['finish'] },
-      { situation: 'the stage it was finished in', from: at(INTERVIEW, 'done'), pick: INTERVIEW, sends: ['reopen'] },
-      { situation: 'another stage than the one it was finished in', from: at(INTERVIEW, 'done'), pick: OFFER, sends: ['reopen', `start at ${OFFER}`] },
+      { situation: 'a stage on a closed Item, which keeps none, is one reopen carrying it', from: at(null, 'done'), pick: INTERVIEW, sends: [`reopen at ${INTERVIEW}`] },
+      { situation: 'a stage on a row closed before closing cleared it', from: at(INTERVIEW, 'done'), pick: OFFER, sends: [`reopen at ${OFFER}`] },
+      { situation: 'a stage on a closed Item never started, still one reopen', from: { ...at(null, 'done'), started: false }, pick: INTERVIEW, sends: [`reopen at ${INTERVIEW}`] },
+      { situation: 'plain In progress on a closed Item that had started is one reopen naming none', from: at(null, 'done'), pick: 'in_progress', sends: ['reopen'] },
+      { situation: 'a stage on a closed waiting Item', from: { ...at(null, 'done'), waiting: true }, pick: INTERVIEW, sends: [`reopen at ${INTERVIEW}`] },
       { situation: 'a stage on a waiting Item', from: waiting(), pick: INTERVIEW, sends: [`start at ${INTERVIEW}`] },
     ] as const)('$situation', ({ from, pick, sends }) => {
       const steps = pickSteps(from, pick);

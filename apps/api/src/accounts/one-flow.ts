@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { flowListOf, itemLabel, listHoldingStage, offeredListIdsOf, oneFlowClears, secondListRefusal, stageRefusal, type FlowPanel, type OneFlowFacts, type StoredPanelKind } from '@cockpit/shared';
+import { flowListOf, itemLabel, listHoldingStage, offeredListIdsOf, oneFlowClears, reopenLanding, secondListRefusal, stageRefusal, type FlowPanel, type Item, type OneFlowFacts, type StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { StagesRefusedError, listStageLists } from './stages.js';
 
@@ -14,15 +14,19 @@ type Db = AccountDb | InATransaction;
  * offer, the list holding its stage - from the account's own tables.
  */
 
-/** The facts of one Item and one stage, as the account holds them now. */
-function factsOf(db: Db, tenantId: string, workspaceId: string, itemId: string, stageId: string): OneFlowFacts {
-  const parents = db
+/** The labels of the Items an Item is inside, the one it was put inside first coming first. */
+function parentsOf(db: Db, tenantId: string, itemId: string): string[] {
+  return db
     .all<{ title: string }>(
       sql`SELECT p.title FROM item_children c JOIN items p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id
            WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId} AND c.deleted_at IS NULL
            ORDER BY c.created_at, c.parent_id`,
     )
     .map((row) => itemLabel(row));
+}
+
+/** The stage lists the live Panels an Item is filed on offer. */
+function offeredListIdsFor(db: Db, tenantId: string, itemId: string): string[] {
   const filedOn = db.all<{ kind: StoredPanelKind; stage_list_id: string | null }>(
     sql`SELECT p.kind, p.stage_list_id FROM panel_items f
           JOIN panels p ON p.id = f.panel_id AND p.tenant_id = f.tenant_id
@@ -30,12 +34,34 @@ function factsOf(db: Db, tenantId: string, workspaceId: string, itemId: string, 
          WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
            AND p.deleted_at IS NULL AND d.deleted_at IS NULL`,
   );
+  return offeredListIdsOf(filedOn.map((panel) => ({ kind: panel.kind, stageListId: panel.stage_list_id })));
+}
+
+/** The facts of one Item and one stage, as the account holds them now. */
+function factsOf(db: Db, tenantId: string, workspaceId: string, itemId: string, stageId: string): OneFlowFacts {
   return {
     stageId,
     stageListId: listHoldingStage(stageId, listStageLists(db, tenantId, workspaceId)),
-    parents,
-    offeredListIds: offeredListIdsOf(filedOn.map((panel) => ({ kind: panel.kind, stageListId: panel.stage_list_id }))),
+    parents: parentsOf(db, tenantId, itemId),
+    offeredListIds: offeredListIdsFor(db, tenantId, itemId),
   };
+}
+
+/**
+ * Where a closed Item is reopened ("Item status: a closed Item keeps the stage it left from…", issue 2136): the step it
+ * names where that is live and one of its Panels offers it, else the first live step of the list they offer where it had been
+ * started, else plain In progress or To do (`reopenLanding`). Reads the Item's own filings and its Workspace's lists, bounded
+ * by the Panels it is on. A stage stored on a row closed before closing cleared it is never read: `item` is judged by its
+ * start time alone.
+ */
+export function reopenedAt(db: Db, tenantId: string, item: Pick<Item, 'id' | 'workspaceId' | 'startedAt'>, named: string | undefined) {
+  return reopenLanding({
+    started: item.startedAt !== null,
+    named,
+    lists: listStageLists(db, tenantId, item.workspaceId),
+    offeredListIds: offeredListIdsFor(db, tenantId, item.id),
+    inside: parentsOf(db, tenantId, item.id).length > 0,
+  });
 }
 
 /**

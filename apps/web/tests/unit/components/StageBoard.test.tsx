@@ -395,6 +395,15 @@ describe('Panels', () => {
       expect(sent().at(-1)).toMatchObject({ name: 'set_done', payload: { itemId: 'acme', done: false, reopensRunId: 'run-1' } });
     });
 
+    it('carries the stage the card left from in the Undo of a close, as one reopen', async () => {
+      await showBoard();
+
+      await drag('Acme', 'Done');
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+      expect(sent().at(-1)).toMatchObject({ name: 'set_done', payload: { itemId: 'acme', done: false, stageId: 'applied' } });
+    });
+
     it('keeps a wait when the card moves, because the commands it sends never end one', async () => {
       await showBoard();
 
@@ -1995,7 +2004,8 @@ describe('Panels', () => {
 
       await drag('Brightwave', 'Applied');
 
-      expect(sentWith()).toEqual([{ name: 'set_done', done: false }, { name: 'set_started', started: true, stageId: 'applied' }]);
+      // One reopen naming the step, so no other tab draws it at the first step on the way.
+      expect(sentWith()).toEqual([{ name: 'set_done', done: false, stageId: 'applied' }]);
     });
 
     it('changes only the ending of a closed card dropped on another ending', async () => {
@@ -2014,7 +2024,9 @@ describe('Panels', () => {
 
       const titles = [...row('ending:rejected').querySelectorAll('[data-card]')].map((card) => card.textContent);
       expect(titles[0]).toMatch(/Brightwave/);
-      expect(titles[0]).toMatch(/Rejected · from Interview · (22 Nov|Nov 22)/);
+      // Closed with a stage still stored, which the card never says.
+      expect(titles[0]).toMatch(/Rejected · (22 Nov|Nov 22)/);
+      expect(titles[0]).not.toMatch(/from Interview/);
       expect(titles[1]).toMatch(/Older/);
     });
 
