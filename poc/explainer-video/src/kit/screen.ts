@@ -4,8 +4,9 @@
 import '../snapshot/app.css';
 import project from '../snapshot/snapshot.json';
 import states from '../snapshot/states.json';
+import follow from '../snapshot/follow.json';
 
-export { states };
+export { follow, states };
 export type Snap = typeof project;
 /** Halcyon Health's Platform migration dashboard as seeded: the Inbox, the whiteboard, the board and the Panels. */
 export const SNAPS = { project } satisfies Record<string, Snap>;
@@ -51,6 +52,24 @@ export function stateHtml(name: StateName, edit: (main: string) => string = (m) 
   return `<div class="flex flex-col" style="${project.rootStyle};width:${SCREEN_W}px;height:${SCREEN_H}px;overflow:hidden;position:relative">${project.header}${screen.tabs}${edit(screen.main)}${over}</div>`;
 }
 
+/**
+ * A screen of the followed-email capture (capture-follow.mjs), whole, with its own top bar: it ran
+ * as a signed-in account, since the guest connects no mailbox.
+ */
+export type FollowScreen = keyof typeof follow.screens;
+export function followHtml(name: FollowScreen, edit: (main: string) => string = (m) => m, over = ''): string {
+  const screen = follow.screens[name];
+  return `<div class="flex flex-col" style="${project.rootStyle};width:${SCREEN_W}px;height:${SCREEN_H}px;overflow:hidden;position:relative">${screen.header}${screen.tabs}${edit(screen.main)}${over}</div>`;
+}
+export const followRowBox = (name: FollowScreen, id: string): Box => (follow.screens[name].rows as Record<string, Box>)[id];
+
+/** Follow an email… as the app drew it open over the screen; `ring` rings the email picked. */
+export function pickerOver(shown: number, ring = 0): string {
+  const f = follow.picker;
+  const pick = { x: f.x + f.pick.x, y: f.y + f.pick.y, w: f.pick.w, h: f.pick.h };
+  return windowOver(f, shown) + (shown > 0 ? ringOver(pick, ring) : '');
+}
+
 /** A row's own markup on a saved screen. */
 export function rowIn(name: StateName, id: string): string {
   const main = states.screens[name].main;
@@ -72,10 +91,24 @@ export function ringOver(box: Box, shown: number): string {
   return `<div style="position:absolute;left:${box.x - pad}px;top:${box.y - pad}px;width:${box.w + pad * 2}px;height:${box.h + pad * 2}px;border-radius:8px;box-shadow:0 0 0 ${(2.5 * shown).toFixed(2)}px var(--color-accent), 0 0 0 ${(10 * shown).toFixed(2)}px color-mix(in srgb, var(--color-accent) 18%, transparent);pointer-events:none"></div>`;
 }
 
+/** A window the app drew open over the screen, saved with its place and size. */
+export type SavedWindow = { html: string; x: number; y: number; w: number; h: number };
+
 /** The Item's form as the app drew it open over the screen, dimming what is behind it by `shown`. */
 export function formOver(shown: number): string {
+  return windowOver(states.form, shown);
+}
+
+/** The File… window as the app drew it open over the screen, Claude's suggestions first; `ring` rings the top one. */
+export function fileOver(shown: number, ring = 0): string {
+  const f = states.fileWindow;
+  const top = { x: f.x + f.top.x, y: f.y + f.top.y, w: f.top.w, h: f.top.h };
+  return windowOver(f, shown) + (shown > 0 ? ringOver(top, ring) : '');
+}
+
+/** A saved window laid over the screen where the app had it, dimming what is behind it by `shown`. */
+export function windowOver(f: SavedWindow, shown: number): string {
   if (shown <= 0) return '';
-  const f = states.form;
   // Placed where the app had it: its centring (`translate`) and size (variables the page sets) undone.
   const dialog = f.html.replace(
     'class="',

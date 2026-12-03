@@ -56,14 +56,16 @@ async function signIn(page) {
 }
 const items = (page) => page.evaluate(async (ws) => (await (await fetch(`/v1/workspaces/${ws}/snapshot`)).json()).items, WS);
 /** Waits for the note with these words to have been read by Claude, and returns it. */
-async function readNote(page, words, { timeout = 120_000, until = (i) => i.textsProposedAt || i.textsSettledAt } = {}) {
+async function readNote(page, words, { timeout = 300_000, until = (i) => i.textsProposedAt || i.textsSettledAt } = {}) {
   const end = Date.now() + timeout;
+  let note;
   while (Date.now() < end) {
-    const note = (await items(page)).find((i) => i.capturedMessage === words);
+    note = (await items(page)).find((i) => i.capturedMessage === words);
     if (note && until(note)) return note;
     await page.waitForTimeout(1500);
   }
-  throw new Error(`The note "${words}" was not read within ${timeout / 1000}s: is the model key in apps/api/.dev.vars?`);
+  const seen = note && { textsProposedAt: note.textsProposedAt, textsSettledAt: note.textsSettledAt, filingSuggestions: note.filingSuggestions?.length };
+  throw new Error(`The note "${words}" was not read within ${timeout / 1000}s (${JSON.stringify(seen)}): is the model key in apps/api/.dev.vars?`);
 }
 
 // ---------------------------------------------------------------- the phone: speak each note
@@ -94,6 +96,14 @@ async function saveScreen(name) {
   await d.mouse.move(2, 998);
   await d.getByText('Undo', { exact: true }).waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
   await d.waitForTimeout(1200);
+  // Until the rows stop moving: the Inbox regroups, animated, as a note's suggestions arrive.
+  const where = () => d.evaluate(() => JSON.stringify([...document.querySelectorAll('li[data-item-id]')].map((li) => [li.dataset.itemId, Math.round(li.getBoundingClientRect().y)])));
+  for (let last = await where(), i = 0; i < 20; i++) {
+    await d.waitForTimeout(700);
+    const now = await where();
+    if (now === last) break;
+    last = now;
+  }
   screens[name] = await d.evaluate(() => {
     const root = document.querySelector('div.flex.h-dvh');
     const box = (el) => {
@@ -129,7 +139,7 @@ for (const [n, words] of SAID.entries()) {
   if (n === 0) car.captured = await html(p);
   await p.screenshot({ path: join(shots, `car-${n}-captured.png`) });
   // 1 and 2: each note as it lands in the Inbox, read; the second flagged against the first.
-  const note = await readNote(p, words, { until: (i) => (i.textsProposedAt || i.textsSettledAt) && i.proposedPanelId });
+  const note = await readNote(p, words, { until: (i) => (i.textsProposedAt || i.textsSettledAt) && i.filingSuggestions?.length });
   await rowOf(note.id).waitFor();
   // The row shows the words as said until the reading reaches the screen.
   await d.waitForFunction(
@@ -169,12 +179,31 @@ await rowOf(second.id).waitFor({ state: 'detached' });
 if (await dialog.count()) await d.keyboard.press('Escape');
 await saveScreen('kept');
 
-// 4: the kept note filed through its proposal, then the dashboard it went to.
+// 4: File… on the kept note, Claude's ranked suggestions first; the top one taken with Enter,
+// then the dashboard it went to.
 const kept = rowOf(first.id);
-const proposalButton = kept.locator('button').filter({ hasText: /^(→|File)/ }).first();
-const proposalText = (await proposalButton.textContent()).trim();
-const fileButton = await proposalButton.boundingBox();
-await proposalButton.click();
+const menuButton = kept.getByRole('button', { name: 'Item actions' });
+await kept.hover();
+const fileButton = await menuButton.boundingBox();
+await menuButton.click();
+await d.getByRole('menuitem', { name: 'File…' }).click();
+const filing = d.getByRole('dialog');
+await filing.getByText('Suggested', { exact: true }).waitFor();
+await d.mouse.move(2, 998);
+await d.waitForTimeout(1000);
+const fileWindow = await filing.evaluate((box) => {
+  const r = box.getBoundingClientRect();
+  const label = [...box.querySelectorAll('*')].find((el) => el.childElementCount === 0 && el.textContent.trim() === 'Suggested');
+  // The top suggestion: the first thing after the Suggested label that names where it goes.
+  const top = [...box.querySelectorAll('*')].find(
+    (el) => label.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && el.childElementCount > 0 && /^(On |Sub-task|Child of|Extra info|Merge into)/.test(el.textContent.trim()) && el.getBoundingClientRect().width > r.width * 0.6,
+  );
+  const t = (top ?? label).getBoundingClientRect();
+  return { html: box.outerHTML, x: r.x, y: r.y, w: r.width, h: r.height, top: { x: t.x - r.x, y: t.y - r.y, w: t.width, h: t.height }, topText: top?.textContent.trim() ?? null };
+});
+await d.screenshot({ path: join(shots, 'file-window.png') });
+const proposalText = fileWindow.topText;
+await d.keyboard.press('Enter');
 await kept.waitFor({ state: 'detached' });
 await saveScreen('filedInbox');
 const dashboards = await d.locator('a[href*="/d/"]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')))]);
@@ -242,6 +271,7 @@ writeFileSync(
       form,
       panel,
       fileButton,
+      fileWindow,
       first: { id: first.id, title: first.title },
       second: { id: second.id, title: second.title },
       board: { name: BOARD, moved: { id: movedId, title: MOVED } },
