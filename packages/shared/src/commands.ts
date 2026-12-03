@@ -405,14 +405,42 @@ const followedEmailShape = {
   excerpt: z.string().max(CONVERSATION_EXCERPT_LENGTH),
 };
 
+export const CAPTURED_WORDS_LIMIT = 60_000;
+
+/** The words a capture carries where it carries any: trimmed, 1 to 60,000 characters. What a note over MCP is held to. */
+export const capturedWordsSchema = z.string().trim().min(1).max(CAPTURED_WORDS_LIMIT);
+
+/**
+ * A file that follows a capture, named on the command ("Capture: a capture holding only files is refused while the note
+ * box is empty", issue 2148). The id is the attachment id it uploads under, so a reader of the capture can find it later.
+ * The name is the device's own, not held to the upload's rules: a capture is never refused for how a file is named, so a
+ * name or type over 255 characters is cut rather than refused.
+ */
+export const capturedFileSchema = z.object({
+  id: z.uuid(),
+  name: z.string().transform((name) => name.slice(0, 255)),
+  type: z.string().transform((type) => type.slice(0, 255)),
+});
+export type CapturedFile = z.infer<typeof capturedFileSchema>;
+
 /**
  * capture_item — the one command with many front doors (architecture.md,
  * "Multi-channel capture and the task-creator merge"; §4.4 for the payload).
+ * It holds words, files or both: one with neither is refused.
  */
-export const captureItemSchema = commandEnvelopeSchema.extend({
+const captureItemShape = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
-  /** Capped where a description is capped, on the way in only (architecture.md §4.4). */
-  message: z.string().trim().min(1).max(60_000),
+  /**
+   * Capped where a description is capped, on the way in only (architecture.md §4.4). **Empty for a capture holding only
+   * files** (issue 2148): then the Item is titled with the first file's name and stores no captured words.
+   */
+  message: z.string().trim().max(CAPTURED_WORDS_LIMIT),
+  /**
+   * The files that follow this capture, in the order they are uploaded: each file's id, name and type. Absent where none
+   * follows. What lets the server title a wordless capture from its first file and refuse one with neither words nor
+   * files; the reading of a captured image takes its image ids from the same list.
+   */
+  files: z.array(capturedFileSchema).max(1_000).optional(),
   nextAction: nextActionSchema.optional(),
   /**
    * Whether the envelope's Workspace is where this Item belongs, or merely
@@ -508,6 +536,10 @@ export const captureItemSchema = commandEnvelopeSchema.extend({
    * refused - an unknown key is dropped, which would accept it in silence.
    */
   typeId: refusedField('a capture is not given a type', 'string'),
+});
+export const captureItemSchema = captureItemShape.refine((cmd) => cmd.message !== '' || (cmd.files?.length ?? 0) > 0, {
+  message: 'a capture holds words or files',
+  path: ['message'],
 });
 export type CaptureItemCommand = z.infer<typeof captureItemSchema>;
 

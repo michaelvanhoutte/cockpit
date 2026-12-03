@@ -2,6 +2,7 @@ import {
   asNextAction,
   daysOnFrom,
   textsFromCapture,
+  textsOfNewCapture,
   type Addition,
   type AppendToItemCommand,
   type AssociateCommand,
@@ -85,7 +86,8 @@ export function asStored(item: Item): StoredItem {
 export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
   // A title the front door already has names the Item, and the message is its
   // description whole - a mail's subject and text (issue 725).
-  const texts = cmd.title ? { title: cmd.title, description: cmd.message } : textsFromCapture(cmd.message);
+  // With no words, the first file names it (issue 2148); the command was refused with neither.
+  const texts = textsOfNewCapture(cmd);
   return {
     id: cmd.itemId,
     tenantId,
@@ -111,7 +113,7 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     // What was said names the Item, and is kept beside it exactly as it was
     // said. Which of the two texts it becomes is `textsFromCapture`, and why an
     // Item has both is on the field in packages/shared/src/domain/item.ts.
-    capturedMessage: cmd.message,
+    capturedMessage: texts.capturedMessage,
     // The calendar a due date the note states is read on, beside `createdAt`,
     // the instant it was captured ("Read a due date you say when you capture,
     // on your own calendar", issue 1077).

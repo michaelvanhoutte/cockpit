@@ -1268,6 +1268,40 @@ test.describe('Item editing', () => {
    * apps/web/tests/unit/components/ItemForm.test.tsx; what a drag on the
    * native handle actually leaves the box at is only provable here.
    */
+  /**
+   * F3, because a real click on editable text and a real new tab exist only in
+   * a browser. A phone has no Ctrl and no middle button, and its read view
+   * opens a link on a tap, so this is the desk's walk.
+   */
+  test.describe('a link in a description opens in a new tab from the form, which stays open', () => {
+    test('opens on Ctrl+click and on a middle-click', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone has no Ctrl and no middle button');
+      // Answered here, so the tab that opens asks nothing of the internet.
+      await page.context().route('https://example.com/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>The runbook</title>' }),
+      );
+      await anItemToWriteOn(page, 'Link to follow', isMobile);
+      await show(page, 'Source', isMobile);
+      await descriptionBox(page).fill('See [the runbook](https://example.com/runbook) first');
+      await show(page, 'Formatted', isMobile);
+      const link = descriptionBox(page).getByRole('link', { name: 'the runbook' });
+
+      for (const open of [
+        () => link.click({ modifiers: ['ControlOrMeta'] }),
+        () => link.click({ button: 'middle' }),
+      ]) {
+        const opened = page.context().waitForEvent('page');
+        await open();
+        const tab = await opened;
+        await tab.waitForURL('https://example.com/runbook');
+        // One tab, and not a second from the browser's own handling of the click.
+        expect(page.context().pages()).toHaveLength(2);
+        await tab.close();
+        await expect(form(page)).toBeVisible();
+      }
+    });
+  });
+
   test.describe('the dialog can be resized, and a size dragged to sticks', () => {
     /**
      * The default used to double as its own ceiling - a drag could shrink the

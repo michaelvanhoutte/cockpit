@@ -123,7 +123,7 @@
     {
       "key": "Capture",
       "label": "Capture",
-      "browserWalks": 26,
+      "browserWalks": 27,
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -372,6 +372,7 @@
         "apps/web/src/description/images.ts",
         "apps/web/src/description/syntax.ts",
         "apps/web/src/description/safeHref.ts",
+        "apps/web/src/description/openLinks.ts",
         "apps/web/src/description/textClass.ts",
         "apps/web/src/description/lazyEditor.tsx",
         "apps/web/src/itemForm.tsx",

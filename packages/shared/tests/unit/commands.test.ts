@@ -97,6 +97,31 @@ describe('Capture', () => {
     });
   });
 
+  describe('a capture holds words or files, and one with neither is refused', () => {
+    const AFILE = { id: uuidv7(), name: 'Screenshot_20261203-142210.png', type: 'image/png' };
+    it.each([
+      { situation: 'words and no files', message: 'Ring the plumber', files: undefined, accepted: true },
+      { situation: 'a file and no words', message: '', files: [AFILE], accepted: true },
+      { situation: 'a file and blanks', message: '   ', files: [AFILE], accepted: true },
+      { situation: 'words and a file', message: 'Ring the plumber', files: [AFILE], accepted: true },
+      // A capture is never refused for how a file is named: the name is cut instead.
+      { situation: 'a file name over 255 characters', message: 'Ring the plumber', files: [{ ...AFILE, name: 'n'.repeat(400) }], accepted: true },
+      { situation: 'no words and no files', message: '', files: undefined, accepted: false },
+      { situation: 'no words and an empty list of files', message: '', files: [], accepted: false },
+      { situation: 'a file with an id that is no id', message: '', files: [{ ...AFILE, id: 'photo' }], accepted: false },
+    ])('$situation', ({ message, files, accepted }) => {
+      const parsed = captureItemSchema.safeParse({
+        commandId: uuidv7(),
+        issuedAt: '2026-12-03T14:22:10.000Z',
+        workspaceId: 'ws-work',
+        itemId: uuidv7(),
+        message,
+        ...(files ? { files } : {}),
+      });
+      expect(parsed.success).toBe(accepted);
+    });
+  });
+
   describe('a complete capture is accepted', () => {
     it('takes the note as given', () => {
       const parsed = captureItemSchema.safeParse({

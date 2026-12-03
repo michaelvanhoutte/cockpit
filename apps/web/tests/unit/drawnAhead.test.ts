@@ -1807,3 +1807,33 @@ describe('Panels', () => {
     });
   });
 });
+
+describe('Capture', () => {
+  describe('a capture holding only files shows in the Inbox the moment it is kept, titled by its first file', () => {
+    const SCREENSHOT = { id: '11111111-1111-7111-8111-0000000000e1', name: 'Screenshot_20261203-142210.png', type: 'image/png' };
+    const wordless = (over: Record<string, unknown> = {}): CommandArgs =>
+      ({ name: 'capture_item', payload: { ...envelope(BART), commandId: 'c-capture', message: '', files: [SCREENSHOT], ...over } }) as CommandArgs;
+    const empty = () => ({ workspace: { id: 'ws-work', tenantId: 'tenant' }, items: [], filings: [], panels: [] }) as unknown as WorkspaceSnapshot;
+
+    it('is an Inbox row named by the file, with no description and no captured message', () => {
+      const drawn = drawnAhead(empty(), wordless());
+
+      expect(itemsInTheInbox(drawn.items, [], drawn.children ?? []).map((item) => item.id)).toEqual([BART]);
+      expect(read(drawn, BART)).toMatchObject({ title: SCREENSHOT.name, description: null, capturedMessage: null });
+    });
+
+    it('is named by the first of several files, cut to the title cap', () => {
+      const long = { ...SCREENSHOT, name: `${'x'.repeat(240)}.png` };
+
+      const drawn = drawnAhead(empty(), wordless({ files: [long, SCREENSHOT] }));
+
+      expect(read(drawn, BART)!.title).toBe('x'.repeat(200));
+    });
+
+    it('is named by its words where it has them, files or not', () => {
+      const drawn = drawnAhead(empty(), wordless({ message: 'check the hinges' }));
+
+      expect(read(drawn, BART)).toMatchObject({ title: 'check the hinges', capturedMessage: 'check the hinges' });
+    });
+  });
+});

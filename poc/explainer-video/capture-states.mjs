@@ -4,7 +4,7 @@
 //   - the Inbox once Claude has read a spoken note; a second note on the same thing flagged
 //     Duplicate?, its form's keep-which question, the first kept, and it filed;
 //   - the project's board before and after a card moves from Building to In review;
-//   - the waiting row before and after its wait ends.
+//   - the Inbox sorted into groups by where Claude would file each note, and one group filed with File all.
 // Only the microphone, the screen lock and the transcriber are stood in for, since a headless
 // browser has no voice: the transcriber answers with the words the clip says. Each part starts
 // from the demo as seeded and the run ends by putting it back (`pnpm guest:reset --env local`,
@@ -56,14 +56,16 @@ async function signIn(page) {
 }
 const items = (page) => page.evaluate(async (ws) => (await (await fetch(`/v1/workspaces/${ws}/snapshot`)).json()).items, WS);
 /** Waits for the note with these words to have been read by Claude, and returns it. */
-async function readNote(page, words, { timeout = 120_000, until = (i) => i.textsProposedAt || i.textsSettledAt } = {}) {
+async function readNote(page, words, { timeout = 300_000, until = (i) => i.textsProposedAt || i.textsSettledAt } = {}) {
   const end = Date.now() + timeout;
+  let note;
   while (Date.now() < end) {
-    const note = (await items(page)).find((i) => i.capturedMessage === words);
+    note = (await items(page)).find((i) => i.capturedMessage === words);
     if (note && until(note)) return note;
     await page.waitForTimeout(1500);
   }
-  throw new Error(`The note "${words}" was not read within ${timeout / 1000}s: is the model key in apps/api/.dev.vars?`);
+  const seen = note && { textsProposedAt: note.textsProposedAt, textsSettledAt: note.textsSettledAt, filingSuggestions: note.filingSuggestions?.length };
+  throw new Error(`The note "${words}" was not read within ${timeout / 1000}s (${JSON.stringify(seen)}): is the model key in apps/api/.dev.vars?`);
 }
 
 // ---------------------------------------------------------------- the phone: speak each note
@@ -94,6 +96,14 @@ async function saveScreen(name) {
   await d.mouse.move(2, 998);
   await d.getByText('Undo', { exact: true }).waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
   await d.waitForTimeout(1200);
+  // Until the rows stop moving: the Inbox regroups, animated, as a note's suggestions arrive.
+  const where = () => d.evaluate(() => JSON.stringify([...document.querySelectorAll('li[data-item-id]')].map((li) => [li.dataset.itemId, Math.round(li.getBoundingClientRect().y)])));
+  for (let last = await where(), i = 0; i < 20; i++) {
+    await d.waitForTimeout(700);
+    const now = await where();
+    if (now === last) break;
+    last = now;
+  }
   screens[name] = await d.evaluate(() => {
     const root = document.querySelector('div.flex.h-dvh');
     const box = (el) => {
@@ -129,7 +139,7 @@ for (const [n, words] of SAID.entries()) {
   if (n === 0) car.captured = await html(p);
   await p.screenshot({ path: join(shots, `car-${n}-captured.png`) });
   // 1 and 2: each note as it lands in the Inbox, read; the second flagged against the first.
-  const note = await readNote(p, words, { until: (i) => (i.textsProposedAt || i.textsSettledAt) && i.proposedPanelId });
+  const note = await readNote(p, words, { until: (i) => (i.textsProposedAt || i.textsSettledAt) && i.filingSuggestions?.length });
   await rowOf(note.id).waitFor();
   // The row shows the words as said until the reading reaches the screen.
   await d.waitForFunction(
@@ -169,12 +179,31 @@ await rowOf(second.id).waitFor({ state: 'detached' });
 if (await dialog.count()) await d.keyboard.press('Escape');
 await saveScreen('kept');
 
-// 4: the kept note filed through its proposal, then the dashboard it went to.
+// 4: File… on the kept note, Claude's ranked suggestions first; the top one taken with Enter,
+// then the dashboard it went to.
 const kept = rowOf(first.id);
-const proposalButton = kept.locator('button').filter({ hasText: /^(→|File)/ }).first();
-const proposalText = (await proposalButton.textContent()).trim();
-const fileButton = await proposalButton.boundingBox();
-await proposalButton.click();
+const menuButton = kept.getByRole('button', { name: 'Item actions' });
+await kept.hover();
+const fileButton = await menuButton.boundingBox();
+await menuButton.click();
+await d.getByRole('menuitem', { name: 'File…' }).click();
+const filing = d.getByRole('dialog');
+await filing.getByText('Suggested', { exact: true }).waitFor();
+await d.mouse.move(2, 998);
+await d.waitForTimeout(1000);
+const fileWindow = await filing.evaluate((box) => {
+  const r = box.getBoundingClientRect();
+  const label = [...box.querySelectorAll('*')].find((el) => el.childElementCount === 0 && el.textContent.trim() === 'Suggested');
+  // The top suggestion: the first thing after the Suggested label that names where it goes.
+  const top = [...box.querySelectorAll('*')].find(
+    (el) => label.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && el.childElementCount > 0 && /^(On |Sub-task|Child of|Extra info|Merge into)/.test(el.textContent.trim()) && el.getBoundingClientRect().width > r.width * 0.6,
+  );
+  const t = (top ?? label).getBoundingClientRect();
+  return { html: box.outerHTML, x: r.x, y: r.y, w: r.width, h: r.height, top: { x: t.x - r.x, y: t.y - r.y, w: t.width, h: t.height }, topText: top?.textContent.trim() ?? null };
+});
+await d.screenshot({ path: join(shots, 'file-window.png') });
+const proposalText = fileWindow.topText;
+await d.keyboard.press('Enter');
 await kept.waitFor({ state: 'detached' });
 await saveScreen('filedInbox');
 const dashboards = await d.locator('a[href*="/d/"]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')))]);
@@ -218,20 +247,56 @@ await d.mouse.up();
 await boardSection.locator(`section[aria-label="In review"] li[data-item-id="${movedId}"]`).waitFor();
 await saveScreen('boardMoved');
 
-// ---------------------------------------------------------------- the wait: it ends
+// ---------------------------------------------------------------- the Inbox: sorted by where each note goes, a group filed
 
-const WAITING = 'Sign-off from the data protection officer on the mapping';
+// Two more notes Claude puts on Data migration, so the Inbox holds two groups: these two, and the
+// seeded Sara and Els messages Claude puts on Rollout & communications.
+const SORTED = ['ask Tom why the bulk export skips the archived patients', 'check the row count script against the archive table before the dry run'];
+const GROUP = 'Data migration';
 reset();
 await d.goto(`${origin}${PROJECT}`);
+// The Inbox dragged wider, as anyone can, so each group's header shows the whole place it names.
+await d.evaluate(() => localStorage.setItem('cockpit.inbox-width', '440'));
+await d.reload();
 await d.waitForSelector('aside.well-inbox [data-item-id]');
-await saveScreen('waiting');
-const waitingRow = d.locator('main section li[data-item-id]').filter({ hasText: 'Sign-off' }).first();
-const waitingId = await waitingRow.getAttribute('data-item-id');
-await waitingRow.getByRole('button', { name: /^Waiting since/ }).click();
-await d.getByRole('menuitem', { name: 'Stop waiting' }).click();
-await waitingRow.getByRole('button', { name: /^Waiting since/ }).waitFor({ state: 'detached' });
-await saveScreen('waitEnded');
-
+for (const message of SORTED) {
+  await d.evaluate(
+    async ([ws, message]) =>
+      fetch('/v1/commands/capture_item', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: new Date().toISOString(), workspaceId: ws, itemId: crypto.randomUUID(), message }),
+      }),
+    [WS, message],
+  );
+}
+const sortedNotes = [];
+for (const words of SORTED) sortedNotes.push(await readNote(d, words, { until: (i) => (i.textsProposedAt || i.textsSettledAt) && i.filingSuggestions?.length }));
+const panelNames = Object.fromEntries((await d.evaluate(async (ws) => (await (await fetch(`/v1/workspaces/${ws}/snapshot`)).json()).panels, WS)).map((p) => [p.id, p.name]));
+for (const note of sortedNotes) {
+  const top = note.filingSuggestions[0];
+  if (top.kind !== 'panel' || panelNames[top.panelId] !== GROUP) throw new Error(`"${note.title}" was suggested for ${panelNames[top.panelId] ?? top.kind}, not ${GROUP}: run it again`);
+}
+await d.reload();
+const groupButton = d.locator(`aside.well-inbox button[title="File all 2 as On ${GROUP}"]`);
+await groupButton.waitFor();
+await saveScreen('sorted');
+// Where each group's header and File all sit, by the place it names.
+const groups = await d.evaluate(() => {
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+  };
+  return Object.fromEntries(
+    [...document.querySelectorAll('aside.well-inbox button[title^="File all"]')].map((b) => [b.title.replace(/^File all \d+ as On /, ''), { header: box(b.closest('[role="heading"], h2, h3, h4, div')), fileAll: box(b) }]),
+  );
+});
+await groupButton.click();
+for (const note of sortedNotes) await rowOf(note.id).waitFor({ state: 'detached' });
+// The app scrolls the Dashboard toward where they went; the saved screen is drawn unscrolled, so put it back.
+await d.evaluate(() => document.querySelectorAll('main, main *').forEach((el) => el.scrollTop > 0 && (el.scrollTop = 0)));
+await saveScreen('groupFiled');
+const inboxFiling = { group: GROUP, notes: sortedNotes.map((n) => ({ id: n.id, title: n.title })), groups };
 writeFileSync(
   join(out, 'states.json'),
   JSON.stringify(
@@ -242,10 +307,11 @@ writeFileSync(
       form,
       panel,
       fileButton,
+      fileWindow,
       first: { id: first.id, title: first.title },
       second: { id: second.id, title: second.title },
       board: { name: BOARD, moved: { id: movedId, title: MOVED } },
-      wait: { id: waitingId, title: WAITING },
+      filing: inboxFiling,
     },
     null,
     1,

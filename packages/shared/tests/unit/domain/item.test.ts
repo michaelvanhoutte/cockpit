@@ -15,6 +15,8 @@ import {
   itemTitleSchema,
   nextActionSchema,
   textsFromCapture,
+  textsOfNewCapture,
+  titleFromFileName,
   workspaceNameSchema,
   type Item,
 } from '../../../src/domain/item.js';
@@ -360,6 +362,47 @@ describe('Capture', () => {
       expect(title.startsWith('word a b c')).toBe(true);
       expect(description).toBe(typed);
       expect(performance.now() - started).toBeLessThan(1000);
+    });
+  });
+
+  describe('a capture holding only files is titled with its first file’s name', () => {
+    it.each([
+      { situation: 'a screenshot', name: 'Screenshot_20261203-142210.png', titled: 'Screenshot_20261203-142210.png' },
+      { situation: 'a name over the title cap', name: `${'x'.repeat(TITLE_LENGTH + 40)}.png`, titled: 'x'.repeat(TITLE_LENGTH) },
+      // Underscores are file-name characters, not emphasis: the words of a note are Markdown, a file name is not.
+      { situation: 'a name with underscores and asterisks', name: '_draft_*final*_.pdf', titled: '_draft_*final*_.pdf' },
+      { situation: 'a name with a line break in it', name: 'one\ntwo.png', titled: 'one two.png' },
+    ])('$situation', ({ name, titled }) => {
+      expect(textsOfNewCapture({ message: '', files: [{ name }] })).toEqual({ title: titled, description: null, capturedMessage: null });
+    });
+
+    it('is cut without leaving half of a character at the end', () => {
+      const name = `${'x'.repeat(TITLE_LENGTH - 1)}😀.png`;
+
+      const title = titleFromFileName(name);
+
+      expect(title).toBe('x'.repeat(TITLE_LENGTH - 1));
+    });
+
+    it('is Untitled where the name is only blanks', () => {
+      expect(textsOfNewCapture({ message: '', files: [{ name: ' \t\n ' }] }).title).toBe('Untitled');
+    });
+
+    it('leaves an empty message with a title and no files as it was made, an empty description and no change to its words', () => {
+      expect(textsOfNewCapture({ message: '', title: 'From a connector' })).toEqual({
+        title: 'From a connector',
+        description: '',
+        capturedMessage: '',
+      });
+    });
+
+    it('takes the first of several files, and leaves a capture with words named by them', () => {
+      expect(textsOfNewCapture({ message: '', files: [{ name: 'contract.pdf' }, { name: 'photo.png' }] }).title).toBe('contract.pdf');
+      expect(textsOfNewCapture({ message: 'Ring the plumber', files: [{ name: 'photo.png' }] })).toEqual({
+        title: 'Ring the plumber',
+        description: null,
+        capturedMessage: 'Ring the plumber',
+      });
     });
   });
 

@@ -2130,7 +2130,13 @@ const routes = app
       // said", issue 407) - so a note is compared against the Inbox as soon as
       // it lands, whether or not this environment can also clean it up. Where
       // it can, the cleanup's own rewrite queues a second read of its own.
-      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, captured.itemId, 'captured-in-app'));
+      // **Not for a capture holding only files** (issue 2148): its title is the
+      // first file's name, which would pair it with every other screenshot. The
+      // read is queued by the rewrite that proposes its texts; until a reading
+      // proposes them for a wordless capture, none is, and none is wanted.
+      if (captured.message !== '') {
+        c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, captured.itemId, 'captured-in-app'));
+      }
       // And what to do with it, debounced so the cleanup's rewrite takes this ask's place (issue 1161).
       c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, captured.itemId, 'captured-in-app'));
     }
