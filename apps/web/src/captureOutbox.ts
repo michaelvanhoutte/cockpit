@@ -77,9 +77,15 @@ export interface OutboxEntry {
    * its empty message, and `ADDITION_ENTRY_VERSION` for a note added to an
    * Item, which an older build leaves alone rather than capturing it as an
    * Item of its own, and `EMAIL_ENTRY_VERSION` for a note that follows an email, which an older build leaves alone rather
-   * than sending it without the email (issue 2075). An entry with any other is left alone, never deleted.
+   * than sending it without the email (issue 2075), and `FILES_ONLY_ENTRY_VERSION` for a capture holding only files, which an
+   * older build leaves alone rather than sending it with no words and none of the files named (issue 2148). An entry with any other is left alone, never deleted.
    */
-  v: typeof ENTRY_VERSION | typeof RECORDED_ENTRY_VERSION | typeof ADDITION_ENTRY_VERSION | typeof EMAIL_ENTRY_VERSION;
+  v:
+    | typeof ENTRY_VERSION
+    | typeof RECORDED_ENTRY_VERSION
+    | typeof ADDITION_ENTRY_VERSION
+    | typeof EMAIL_ENTRY_VERSION
+    | typeof FILES_ONLY_ENTRY_VERSION;
   /** The Item's id, which is also the entry's - or, for an addition, the addition's. */
   id: string;
   /**
@@ -132,17 +138,27 @@ export const ENTRY_VERSION = 1;
 export const RECORDED_ENTRY_VERSION = 2;
 export const ADDITION_ENTRY_VERSION = 3;
 export const EMAIL_ENTRY_VERSION = 4;
+export const FILES_ONLY_ENTRY_VERSION = 5;
 
 /** The entry, if this build can read it, or null for one it must leave alone. */
 export function readEntry(raw: unknown): OutboxEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Partial<OutboxEntry>;
-  if (entry.v !== ENTRY_VERSION && entry.v !== RECORDED_ENTRY_VERSION && entry.v !== ADDITION_ENTRY_VERSION && entry.v !== EMAIL_ENTRY_VERSION) return null;
+  if (
+    entry.v !== ENTRY_VERSION &&
+    entry.v !== RECORDED_ENTRY_VERSION &&
+    entry.v !== ADDITION_ENTRY_VERSION &&
+    entry.v !== EMAIL_ENTRY_VERSION &&
+    entry.v !== FILES_ONLY_ENTRY_VERSION
+  ) {
+    return null;
+  }
   if (typeof entry.id !== 'string' || typeof entry.owner !== 'string') return null;
   if (typeof entry.capturedAt !== 'string' || !Array.isArray(entry.files)) return null;
   if (entry.v === RECORDED_ENTRY_VERSION && !readRecording(entry.recording)) return null;
   if (entry.v === ADDITION_ENTRY_VERSION && typeof entry.appendTo !== 'string') return null;
   if (entry.v === EMAIL_ENTRY_VERSION && !readFollowed(entry.follows)) return null;
+  if (entry.v === FILES_ONLY_ENTRY_VERSION && entry.files.length === 0) return null;
   return entry as OutboxEntry;
 }
 
@@ -233,7 +249,15 @@ export function toSend(entries: readonly OutboxEntry[], owner: string | null): O
  * Inbox row once it lands - both arrive with the next read.
  */
 export function showsInTheInbox(entry: OutboxEntry): boolean {
-  return entry.refused === null && entry.message !== '' && !entry.panelIds?.length && !isAddition(entry);
+  return entry.refused === null && hasSomethingToShow(entry) && !entry.panelIds?.length && !isAddition(entry);
+}
+
+/**
+ * Whether an entry is named yet: it holds words, or it holds only files and is titled by the first one ("Capture: a
+ * capture holding only files is refused while the note box is empty", issue 2148). A spoken note with no words yet is not.
+ */
+function hasSomethingToShow(entry: OutboxEntry): boolean {
+  return entry.message !== '' || (entry.recording === undefined && entry.files.length > 0);
 }
 
 /**
@@ -243,7 +267,7 @@ export function showsInTheInbox(entry: OutboxEntry): boolean {
  * neither is not, as before.
  */
 export function drawnBeforeItLands(entry: OutboxEntry): boolean {
-  if (entry.refused !== null || entry.message === '' || isAddition(entry)) return false;
+  if (entry.refused !== null || !hasSomethingToShow(entry) || isAddition(entry)) return false;
   return showsInTheInbox(entry) || Boolean(entry.parentId) || (Boolean(entry.category) && Boolean(entry.panelIds?.length));
 }
 
@@ -358,6 +382,8 @@ export function capturePayload(entry: OutboxEntry): CommandPayload<'capture_item
     workspaceId: entry.workspaceId,
     itemId: entry.id,
     message: entry.message,
+    // The files that follow it, named so the server can title a capture with no words and refuse one with neither (issue 2148).
+    ...(entry.files.length > 0 ? { files: entry.files.map(({ id, name, type }) => ({ id, name, type })) } : {}),
     // An older build's Type is sent on, to be refused (`OutboxEntry.typeId`):
     // the contract no longer has the field, hence the cast.
     ...(entry.typeId ? { typeId: entry.typeId } : {}),

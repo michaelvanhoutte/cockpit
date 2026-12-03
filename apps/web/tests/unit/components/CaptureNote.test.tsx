@@ -15,6 +15,7 @@ import {
   STILL_LISTED,
   pasteKeyFor,
 } from '../../../src/components/CaptureNote';
+import { keptPayload } from '../../../src/captureOutbox';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import type { CaptureOpening } from '../../../src/captureOpener';
 import { foldEveryParent, unfoldedNow } from '../../../src/unfoldedParents';
@@ -2291,6 +2292,95 @@ describe('Capture', () => {
           }),
         ),
       );
+    });
+  });
+
+  describe('a capture holding only files is kept and sent, and Undo puts the files back in an empty box', () => {
+    const dismissals = () => vi.mocked(sendCommand).mock.calls.filter(([name]) => name === 'set_dismissed');
+
+    it('sends no words, names the file, and uploads it to the Item', async () => {
+      const user = await thePage();
+      fireEvent.drop(box(), carrying(aPhoto()));
+      await screen.findByText('photo.png');
+
+      await user.click(chip('Capture'));
+
+      const { payload } = await captured();
+      expect(payload).toMatchObject({ message: '', files: [{ name: 'photo.png', type: 'image/png' }] });
+      await waitFor(() => expect(uploadAttachment).toHaveBeenCalledWith(expect.objectContaining({ itemId: payload.itemId, file: aPhotoFile })));
+      expect((payload.files as { id: string }[])[0]!.id).toBe(vi.mocked(uploadAttachment).mock.calls[0]![0].attachmentId);
+    });
+
+    it('says what was captured by the file’s name, and empties the box and the chip', async () => {
+      const user = await thePage();
+      fireEvent.drop(box(), carrying(aPhoto()));
+      await screen.findByText('photo.png');
+
+      await user.click(chip('Capture'));
+
+      await waitFor(() => expect(captureLine()).toHaveTextContent('Captured “photo.png” → Inbox'));
+      expect(screen.queryByText('photo.png')).toBeNull();
+      expect(box()).toHaveValue('');
+    });
+
+    it('does nothing with no words and no files', async () => {
+      const user = await thePage();
+
+      await user.click(chip('Capture'));
+      await settled();
+
+      expect(everythingAsked()).toEqual([]);
+      expect(screen.queryByText(/^Captured “/)).toBeNull();
+    });
+
+    it('does nothing with only blanks and no files', async () => {
+      const user = await thePage();
+      await user.type(box(), '   ');
+
+      await user.click(chip('Capture'));
+      await settled();
+
+      expect(everythingAsked()).toEqual([]);
+    });
+
+    it('puts the file back in an empty box on Undo, and dismisses the Item', async () => {
+      const user = await thePage();
+      fireEvent.drop(box(), carrying(aPhoto()));
+      await screen.findByText('photo.png');
+      await user.click(chip('Capture'));
+      await waitFor(() => expect(captureLine()).toBeVisible());
+      await waitFor(() => expect(uploadAttachment).toHaveBeenCalled());
+      const { payload } = await captured();
+
+      await user.click(undoButton());
+
+      await waitFor(() => expect(screen.getByText('photo.png')).toBeVisible());
+      expect(box()).toHaveValue('');
+      expect(dismissals().map(([, sent]) => (sent as { itemId: string }).itemId)).toEqual([payload.itemId]);
+    });
+
+    it('keeps it on the device with no connection, drawn by the file’s name, and sends nothing', async () => {
+      const user = await thePage({ online: false });
+      fireEvent.drop(box(), carrying(aPhoto()));
+      await screen.findByText('photo.png');
+
+      await user.click(chip('Capture'));
+
+      expect(await screen.findByText('1 waiting to send')).toBeVisible();
+      expect(user.outbox.getShown().map(keptPayload)).toMatchObject([{ message: '', files: [{ name: 'photo.png' }] }]);
+      expect(sendCommand).not.toHaveBeenCalled();
+    });
+
+    it('keeps words and files together as it always did, naming the files too', async () => {
+      const user = await thePage();
+      fireEvent.drop(box(), carrying(aPhoto()));
+      await screen.findByText('photo.png');
+      await user.type(box(), 'Ask Ada about the backup window');
+
+      await user.click(chip('Capture'));
+
+      const { payload } = await captured();
+      expect(payload).toMatchObject({ message: 'Ask Ada about the backup window', files: [{ name: 'photo.png' }] });
     });
   });
 
