@@ -33,8 +33,10 @@ export function openLinks(options: {
     const link = target.closest('a[href]');
     return link ? safeHref(link.getAttribute('href') ?? '') : null;
   };
+  // The platform's own key and no other: Ctrl+click on a Mac asks for the
+  // context menu, and the tooltip names one key.
   const asksToOpen = (event: MouseEvent) =>
-    event.button === 0 && (event.ctrlKey || event.metaKey);
+    event.button === 0 && (options.modifier() === 'Cmd' ? event.metaKey : event.ctrlKey);
 
   return new Plugin({
     key: new PluginKey('cockpit-description-open-links'),
@@ -68,8 +70,15 @@ export function openLinks(options: {
           event.preventDefault();
           return true;
         },
-        click: (_view, event) => {
-          if (options.reading() || !asksToOpen(event)) return false;
+        click: (view, event) => {
+          if (options.reading()) return false;
+          if (!asksToOpen(event)) {
+            // Text closed to typing is an ordinary page to the browser, which
+            // would follow a plain click on a link and load it over Cockpit.
+            const onALink = event.target instanceof Element && event.target.closest('a[href]');
+            if (!view.editable && onALink) event.preventDefault();
+            return false;
+          }
           const href = openable(event);
           if (!href) return false;
           event.preventDefault();

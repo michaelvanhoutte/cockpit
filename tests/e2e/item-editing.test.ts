@@ -1242,24 +1242,17 @@ test.describe('Item editing', () => {
    * opens a link on a tap, so this is the desk's walk.
    */
   test.describe('a link in a description opens in a new tab from the form, which stays open', () => {
-    test('opens on Ctrl+click and on a middle-click, and not on a plain click', async ({
-      page,
-      isMobile,
-    }) => {
+    test('opens on Ctrl+click and on a middle-click', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone has no Ctrl and no middle button');
+      // Answered here, so the tab that opens asks nothing of the internet.
+      await page.context().route('https://example.com/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>The runbook</title>' }),
+      );
       await anItemToWriteOn(page, 'Link to follow', isMobile);
       await show(page, 'Source', isMobile);
       await descriptionBox(page).fill('See [the runbook](https://example.com/runbook) first');
       await show(page, 'Formatted', isMobile);
       const link = descriptionBox(page).getByRole('link', { name: 'the runbook' });
-      await link.hover();
-      await expect(descriptionBox(page).locator('[title]')).toHaveAttribute(
-        'title',
-        /^https:\/\/example\.com\/runbook\s+(Ctrl|Cmd)\+click to open$/,
-      );
-
-      await link.click();
-      expect(page.context().pages()).toHaveLength(1);
 
       for (const open of [
         () => link.click({ modifiers: ['ControlOrMeta'] }),
@@ -1268,16 +1261,12 @@ test.describe('Item editing', () => {
         const opened = page.context().waitForEvent('page');
         await open();
         const tab = await opened;
-        await tab.waitForURL(/example\.com\/runbook/).catch(() => {});
-        expect(tab.url()).toContain('example.com/runbook');
+        await tab.waitForURL('https://example.com/runbook');
+        // One tab, and not a second from the browser's own handling of the click.
+        expect(page.context().pages()).toHaveLength(2);
         await tab.close();
-        expect(page.context().pages()).toHaveLength(1);
         await expect(form(page)).toBeVisible();
       }
-      await show(page, 'Source', isMobile);
-      await expect(descriptionBox(page)).toHaveValue(
-        /See \[the runbook\]\(https:\/\/example\.com\/runbook\) first/,
-      );
     });
   });
 

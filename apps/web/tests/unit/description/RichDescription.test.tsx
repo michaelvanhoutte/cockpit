@@ -330,10 +330,14 @@ describe('Item editing', () => {
     };
     afterEach(() => vi.restoreAllMocks());
 
+    const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0';
+    const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Chrome/126.0';
+
     it.each([
-      ['Ctrl+click', { ctrlKey: true }],
-      ['Cmd+click', { metaKey: true }],
-    ])('opens its address with no handle back on %s', async (_name, modifier) => {
+      ['Ctrl+click on Windows or Linux', WINDOWS, { ctrlKey: true }],
+      ['Cmd+click on a Mac', MAC, { metaKey: true }],
+    ])('opens its address with no handle back on %s', async (_name, userAgent, modifier) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
       const open = opened();
       const { link, changes } = await withLink();
 
@@ -341,6 +345,19 @@ describe('Item editing', () => {
 
       expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/runbook', '_blank', 'noopener');
       expect(changes).toEqual([]);
+    });
+
+    it.each([
+      ['Ctrl+click on a Mac, which asks for the menu there', MAC, { ctrlKey: true }],
+      ['the Windows key and a click', WINDOWS, { metaKey: true }],
+    ])('opens nothing on %s', async (_name, userAgent, modifier) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+      const open = opened();
+      const { link } = await withLink();
+
+      fireEvent.click(link, modifier);
+
+      expect(open).not.toHaveBeenCalled();
     });
 
     it('opens its address on a middle-click, and keeps the browser from opening it as well', async () => {
@@ -376,6 +393,17 @@ describe('Item editing', () => {
       expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/runbook', '_blank', 'noopener');
     });
 
+    it('keeps a plain click while the form is saving from loading the link over Cockpit', async () => {
+      const open = opened();
+      const { link } = await withLink(false);
+      await waitFor(() => expect(screen.getByLabelText('Description')).toHaveAttribute('contenteditable', 'false'));
+
+      const leftToTheBrowser = fireEvent.click(link);
+
+      expect(leftToTheBrowser).toBe(false);
+      expect(open).not.toHaveBeenCalled();
+    });
+
     it('opens an email address', async () => {
       const open = opened();
       const { link } = await withLink(true, 'Ask [Ana](mailto:ana@example.com)', 'Ana');
@@ -389,9 +417,14 @@ describe('Item editing', () => {
   describe('a link whose address is not a web or email address opens nothing', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    it('ignores Ctrl+click and a middle-click on a stored javascript: link', async () => {
+    // `tel:` is the case that holds Cockpit's own check: the editor draws that
+    // address as written, where it blanks a `javascript:` one itself.
+    it.each([
+      ['a script', '[bad](javascript:alert(1))'],
+      ['a phone number', '[bad](tel:0201234567)'],
+    ])('ignores Ctrl+click and a middle-click on a stored link to %s', async (_name, stored) => {
       const open = vi.spyOn(window, 'open').mockReturnValue(null);
-      render(<RichDescription initial="[bad](javascript:alert(1))" onChange={() => {}} editable />);
+      render(<RichDescription initial={stored} onChange={() => {}} editable />);
       const link = await screen.findByText('bad');
 
       fireEvent.click(link, { ctrlKey: true });
