@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SELF, env } from 'cloudflare:test';
+import { SELF, env, runInDurableObject } from 'cloudflare:test';
 import { ACCOUNT_WIDE } from '@cockpit/shared';
 import { ACCOUNT_NAME, WORKSPACE_ID, inTheStore, storeNamed } from '../seed.js';
 import { EMBEDDING_MODEL } from '../../../src/embeddings/index.js';
+import { createAccountDb } from '../../../src/accounts/client.js';
+import { placementAsOf } from '../../../src/accounts/placement-then.js';
 import {
   aModelThatReads,
   aPanel,
@@ -382,6 +384,16 @@ describe('Triage', () => {
         sat: { headed: ['Alpha'], shown: 'Alpha' },
       },
       {
+        situation: 'on Alpha, and dismissed after the moment',
+        arrange: async () => {
+          const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
+          await moveTo(other, alpha, BEFORE);
+          expect((await postChange('set_dismissed', { commandId: nextId(), issuedAt: at(AFTER), workspaceId: WORKSPACE_ID, itemId: other, dismissed: true })).status).toBe(200);
+          return other;
+        },
+        sat: { headed: ['Alpha'], shown: 'Alpha' },
+      },
+      {
         situation: 'on a Panel that was deleted before the moment',
         arrange: async () => {
           const other = await another(aNoteCapturedAt('08:00:00', 'another note'));
@@ -551,6 +563,48 @@ describe('Triage', () => {
       const placed = (offered: typeof live) => Object.fromEntries(offered.items.filter((one) => one.id.startsWith('018f0000-')).map((one) => [one.id, one.panelName]));
       expect(placed(rebuilt)).toEqual(placed(live));
       expect(placed(live)).toMatchObject({ [moved]: 'Beta', [merged]: 'Alpha', [doomed]: null, [cleaned]: 'Delta', [copy]: 'Alpha', [parent]: 'Alpha', [x]: null, [inside]: null });
+    });
+
+    describe('the Panels it sat on, as the rebuild holds them', () => {
+      /** Where each Item sat at the moment, as the rebuild holds it: the Panels, whatever the Panel still shows. */
+      const satAt = (itemId: string, asOf: string) =>
+        inTheStore(() => undefined).then(() =>
+          runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => [...(placementAsOf(createAccountDb(state.storage), ACCOUNT_NAME, asOf).get(itemId)?.keys() ?? [])].sort()),
+        );
+
+      it('has nothing on a Panel once it is deleted, though the store keeps its rows', async () => {
+        const other = await aNoteCapturedAt('08:00:00', 'another note');
+        await moveTo(other, gamma, BEFORE);
+        expect(await satAt(other, at(LATER_BEFORE))).toEqual([gamma]);
+
+        expect((await postChange('delete_panel', { commandId: nextId(), issuedAt: at(LATER_BEFORE), workspaceId: WORKSPACE_ID, panelId: gamma })).status).toBe(200);
+
+        expect(await satAt(other, at(MOMENT))).toEqual([]);
+      });
+
+      it('has an Item off the Panel a save of another Panel’s Stages took it off', async () => {
+        const [quizId, listA, listB] = [await aPanel('Quiz'), nextId(), nextId()];
+        const staged = (panelId: string, listId: string, clock: string, takesOff?: { itemId: string; panelId: string }[]) =>
+          postChange('set_panel_stages', {
+            commandId: nextId(),
+            issuedAt: at(clock),
+            workspaceId: WORKSPACE_ID,
+            panelId,
+            stages: { use: 'own', listId, stages: [{ id: nextId(), name: 'Nieuw' }] },
+            ...(takesOff ? { takesOff } : {}),
+          });
+        const other = await aNoteCapturedAt('08:00:00', 'another note');
+        expect((await staged(quizId, listA, '08:30:00')).status).toBe(200);
+        await moveTo(other, quizId, '08:40:00');
+        // Beta follows no list yet, so the Item may be added there; giving Beta one takes it off Quiz.
+        await addTo(other, beta, '08:50:00');
+        expect(await satAt(other, at(BEFORE))).toEqual([beta, quizId].sort());
+
+        const saved = await staged(beta, listB, LATER_BEFORE, [{ itemId: other, panelId: quizId }]);
+        expect(saved.status, await saved.clone().text()).toBe(200);
+
+        expect(await satAt(other, at(MOMENT))).toEqual([beta]);
+      });
     });
 
     describe('the replay of today’s step', () => {

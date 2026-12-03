@@ -41,8 +41,9 @@ import type { AccountDb } from './client.js';
  * `0130-one-flow-per-item`, a one-time clean-up of filings on a second stage list.
  *
  * **Two things are read as they are now, because the log does not hold them**:
- * each Panel's kind and stage list, and the Panels a recurring item files its
- * copies on.
+ * each Panel's kind, and the Panels a recurring item files its copies on. A
+ * Panel's stage list is replayed from `set_panel_stages`, since a list changed
+ * since would otherwise skip a filing that was made.
  *
  * The clean-up's filing is read from the command, not from `rewrite_history.panels_filed_on`,
  * which holds Panel names as they were then: two Panels may share one. The row is
@@ -76,12 +77,12 @@ interface PanelFacts {
   stageListId: string | null;
 }
 
-/** Every Panel the log can name, deleted ones too: a past moment may hold an Item on one. */
+/** Every Panel the log can name, deleted ones too: a past moment may hold an Item on one. Its stage list is none until a save in the log says one. */
 function panelFacts(db: AccountDb, tenantId: string): Map<string, PanelFacts> {
   return new Map(
     db
-      .all<{ id: string; kind: StoredPanelKind; stage_list_id: string | null }>(sql`SELECT id, kind, stage_list_id FROM panels WHERE tenant_id = ${tenantId}`)
-      .map((row) => [row.id, { id: row.id, kind: row.kind, stageListId: row.stage_list_id }]),
+      .all<{ id: string; kind: StoredPanelKind }>(sql`SELECT id, kind FROM panels WHERE tenant_id = ${tenantId}`)
+      .map((row) => [row.id, { id: row.id, kind: row.kind, stageListId: null }]),
   );
 }
 
@@ -210,7 +211,10 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
         break;
       }
       case 'set_panel_stages': {
-        for (const filing of (payload as CommandPayload<'set_panel_stages'>).takesOff ?? []) sat.get(filing.itemId)?.delete(filing.panelId);
+        const cmd = payload as CommandPayload<'set_panel_stages'>;
+        const panel = panels.get(cmd.panelId);
+        if (panel) panel.stageListId = cmd.stages.use === 'own' ? cmd.stages.listId : cmd.stages.use === 'same' ? (panels.get(cmd.stages.panelId)?.stageListId ?? null) : null;
+        for (const filing of cmd.takesOff ?? []) sat.get(filing.itemId)?.delete(filing.panelId);
         break;
       }
       case 'delete_panel': {

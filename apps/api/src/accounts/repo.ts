@@ -2887,7 +2887,8 @@ export function filingContextFor(
     const categoryOf = new Map(
       db
         .all<{ id: string; category: string }>(
-          sql`SELECT id, category FROM items WHERE tenant_id = ${tenantId} AND deleted_at IS NULL AND category IS NOT NULL AND id <> ${note.id}`,
+          // Dismissed only before the moment is gone from it: one dismissed after still sat there.
+          sql`SELECT id, category FROM items WHERE tenant_id = ${tenantId} AND (deleted_at IS NULL OR deleted_at > ${asOf!}) AND category IS NOT NULL AND id <> ${note.id}`,
         )
         .map((row) => [row.id, row.category]),
     );
