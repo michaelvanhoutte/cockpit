@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { RegisteredUser } from '@cockpit/shared';
 import { changes as theTabsChanges } from '../../../src/api/changes';
-import ManageUsers, { isInactive, lastSignedInLabel } from '../../../src/components/ManageUsers';
+import ManageUsers, { lastSignedInLabel, signInBadge } from '../../../src/components/ManageUsers';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { deviceIsIn, deviceSpeaks } from '../support/timeZone';
 
@@ -285,34 +285,43 @@ describe('User management', () => {
     });
   });
 
-  describe('a user inactive three months or more stands out from one who isn’t', () => {
-    /** Relative to now, so the cases hold whenever they run. */
-    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  describe('the badge beside a person’s name says why they stand out, and never claims a duration that is not true', () => {
+    /** Only the date is faked, so the page's own "now" is this one and the timers stay real. */
+    const NOW = '2026-12-03T12:00:00.000Z';
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(NOW));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
     it.each([
-      { situation: 'signed in four months ago', lastSignedInAt: daysAgo(120), flagged: true },
-      { situation: 'signed in within three months', lastSignedInAt: daysAgo(7), flagged: false },
-      { situation: 'never signed in', lastSignedInAt: null, flagged: true },
-    ])('$situation: flagged is $flagged', async ({ lastSignedInAt, flagged }) => {
+      { situation: 'never signed in', lastSignedInAt: null, badge: 'Never signed in' },
+      { situation: 'a last sign-in that is not a moment', lastSignedInAt: 'last tuesday', badge: 'Never signed in' },
+      { situation: 'signed in four months ago', lastSignedInAt: '2026-08-03T12:00:00.000Z', badge: 'Inactive 3 months+' },
+      { situation: 'signed in within three months', lastSignedInAt: '2026-09-10T12:00:00.000Z', badge: 'no badge' },
+    ])('$situation: badged $badge', async ({ lastSignedInAt, badge }) => {
       const person = { ...PEOPLE[1]!, lastSignedInAt };
       reads.mockResolvedValue({ users: [PEOPLE[0]!, person] });
       drawn();
 
       const row = (await screen.findByText(person.name)).closest('li')!;
-      const flag = within(row).queryByText(/inactive/i);
-      if (flagged) expect(flag).toBeVisible();
-      else expect(flag).toBeNull();
+      for (const word of ['Never signed in', 'Inactive 3 months+']) {
+        if (word === badge) expect(within(row).getByText(word)).toBeVisible();
+        else expect(within(row).queryByText(word)).toBeNull();
+      }
     });
   });
 
   describe('the three-month line falls on the calendar, even at a month end', () => {
     it.each([
-      { situation: 'on the day three months back', at: '2026-02-28T00:00:00.000Z', inactive: true },
-      { situation: 'a day after it, though May 31 has no "Feb 31"', at: '2026-03-01T00:00:00.000Z', inactive: false },
-    ])('May 31: $situation', ({ at, inactive }) => {
+      { situation: 'on the day three months back', at: '2026-02-28T00:00:00.000Z', badge: 'Inactive 3 months+' },
+      { situation: 'a day after it, though May 31 has no "Feb 31"', at: '2026-03-01T00:00:00.000Z', badge: null },
+    ])('May 31: $situation', ({ at, badge }) => {
       deviceIsIn('UTC');
 
-      expect(isInactive(at, new Date('2026-05-31T12:00:00.000Z'))).toBe(inactive);
+      expect(signInBadge(at, new Date('2026-05-31T12:00:00.000Z'))).toBe(badge);
     });
   });
 
@@ -321,26 +330,26 @@ describe('User management', () => {
       {
         situation: 'it is already 1 Dec in Brussels, so three months back is 1 Sep',
         now: '2026-11-30T23:30:00.000Z',
-        inactive: true,
+        badge: 'Inactive 3 months+',
       },
       {
         situation: 'it is still 30 Nov in Brussels, so three months back is 30 Aug',
         now: '2026-11-30T22:30:00.000Z',
-        inactive: false,
+        badge: null,
       },
-    ])('a sign-in on 31 Aug at 12:00 UTC: $situation', ({ now, inactive }) => {
+    ])('a sign-in on 31 Aug at 12:00 UTC: $situation', ({ now, badge }) => {
       deviceIsIn('Europe/Brussels');
 
-      expect(isInactive('2026-08-31T12:00:00.000Z', new Date(now))).toBe(inactive);
+      expect(signInBadge('2026-08-31T12:00:00.000Z', new Date(now))).toBe(badge);
     });
 
     it.each([
       { situation: 'never signed in', at: null },
       { situation: 'a value that is not a moment', at: 'last tuesday' },
-    ])('is inactive, and reads “not yet”, for $situation', ({ at }) => {
+    ])('is badged “Never signed in”, and reads “not yet”, for $situation', ({ at }) => {
       deviceIsIn('Europe/Brussels');
 
-      expect([isInactive(at), lastSignedInLabel(at)]).toEqual([true, 'not yet']);
+      expect([signInBadge(at), lastSignedInLabel(at)]).toEqual(['Never signed in', 'not yet']);
     });
   });
 

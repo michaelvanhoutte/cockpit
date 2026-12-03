@@ -408,18 +408,13 @@ export function lastSignedInLabel(lastSignedInAt: string | null): string {
 }
 
 /**
- * Whether nobody has signed in as this person for three months or more, or
- * ever ("Flag the users nobody has signed in as for months, on the admin page",
- * issue 344). Never having signed in counts: an admin clearing out the
- * register wants those as much as the lapsed ones.
+ * Whether a usable last sign-in is three calendar months old or more.
  *
  * **Calendar months on the device's calendar**, matching the date the row
  * shows: three months back from 1 Dec 00:30 in Brussels is 1 Sep, though it is
- * still 30 Nov in UTC. An unusable value reads as "never", the same as the label.
+ * still 30 Nov in UTC.
  */
-export function isInactive(lastSignedInAt: string | null, now: Date = new Date()): boolean {
-  const at = usableInstant(lastSignedInAt);
-  if (at === null) return true;
+function threeCalendarMonthsOld(at: string, now: Date): boolean {
   // Both as the device's calendar reads them (`deviceCalendar`), whose UTC
   // fields are the device's. Day 1 first, then the day put back clamped: May 31
   // minus three months is "Feb 31", which `setUTCMonth` alone rolls into March.
@@ -430,6 +425,24 @@ export function isInactive(lastSignedInAt: string | null, now: Date = new Date()
   const daysThen = new Date(Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth() + 1, 0)).getUTCDate();
   cutoff.setUTCDate(Math.min(day, daysThen));
   return deviceCalendar(new Date(at)).getTime() <= cutoff.getTime();
+}
+
+/**
+ * The badge beside a person's name, or `null` for none. Only the words are
+ * decided here; the row draws them.
+ *
+ * - `'Never signed in'` for somebody who has never signed in, and for a last
+ *   sign-in that is not a usable moment, which the row reads "not yet" for.
+ * - `'Inactive 3 months+'` for a last sign-in three calendar months old or more.
+ * - `null` for anybody who signed in more recently.
+ *
+ * The two words are not interchangeable: a person added a minute ago has not
+ * been inactive for any duration, so a badge that says so would be false.
+ */
+export function signInBadge(lastSignedInAt: string | null, now: Date = new Date()): string | null {
+  const at = usableInstant(lastSignedInAt);
+  if (at === null) return 'Never signed in';
+  return threeCalendarMonthsOld(at, now) ? 'Inactive 3 months+' : null;
 }
 
 /**
@@ -682,6 +695,7 @@ function Row({
   /** Why this person cannot be deleted, when they cannot. */
   deleteStuck: string | null;
 }) {
+  const badge = signInBadge(user.lastSignedInAt);
   return (
     <li
       className="border-b border-shade/5 px-4 py-2 last:border-b-0"
@@ -705,9 +719,9 @@ function Row({
             {/* Said in words beside the name, since colour alone says nothing
                 to a screen reader. The row stays where it is: this only marks
                 it, and deleting is the row's own menu. */}
-            {isInactive(user.lastSignedInAt) && (
+            {badge !== null && (
               <span className="ml-2 rounded bg-due-soft px-1.5 py-0.5 text-xs text-due-ink">
-                Inactive 3 months+
+                {badge}
               </span>
             )}
           </p>
