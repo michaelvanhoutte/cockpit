@@ -507,8 +507,8 @@ Budgets are gates, not aspirations; exceeding one makes restoring it priority wo
 | Cold open → glanceable dashboard (installed PWA, warm cache), counting the server's read | **< 1s** |
 | Capture: entry point → note persisted (excluding typing) | **< 2s** |
 | Panel interactions (filter, drag, reorder, switch dashboard) | **< 100ms** |
-| Initial JS bundle (compressed) | **< 260KB**, hard CI gate |
-| Any one file fetched separately (compressed) | **< 260KB**, same gate, charged on its own |
+| Initial JS bundle (compressed) | **< 265KB**, hard CI gate |
+| Any one file fetched separately (compressed) | **< 265KB**, same gate, charged on its own |
 | The server's answer on opening (the Workspace list) | held at most **3s**, then the saved reads are drawn and a later answer replaces them; nothing shows for the first 300ms |
 | Cold open's check for a new version (a waiting service worker, or the browser asked for one) | holds the app **at most 1.5s**; an answer after that shows the message over the open app |
 
@@ -542,7 +542,7 @@ Budgets are gates, not aspirations; exceeding one makes restoring it priority wo
 
 **Moved from 250KB to 255KB at once, by the engineer's decision**, when "Capture link summaries: a note with several links summarises only the first: summarise up to 3, each under its page title" (issue 1856) left the entry at 250.6KB once merged with a `main` that had moved on beside it; with several features building at once, the rest is headroom.
 
-**Moved from 255KB to 260KB at once, by the engineer's decision**, for dragging a child out of its parent ("Drag to nest in Panels and the Inbox: a child can only leave its parent through a menu — let a drag out to a Panel's or the Inbox's rows take it out", issue 1859): the drag-out's decision and its Undo are a chunk of their own, and what stays in the entry is the move's new field and its payload, its drawing ahead and the drop's hand-off, about 0.4KB, which left it a few bytes over a gate `main` sat 0.3KB under; the rest is headroom for "Take out of a parent would leave a moved child nowhere" (issue 1877) and the work beside it.
+**Moved from 260KB to 265KB, by the engineer's decision**, for an Item's colour ("Item colour: an Item can't be given a mark of your own that shows at a glance…", issue 2152): the form's chip is in the form's chunk and the swatch list comes from the main entry point rather than the board's, and what stays in the entry is the row menu's *Colour ▸* and its swatches, the stripe, the command and its drawing ahead, about 1.5KB, against a gate `main` sat 0.1KB under; the rest is headroom. **Moved from 255KB to 260KB before that, the same way**, for dragging a child out of its parent ("Drag to nest in Panels and the Inbox: a child can only leave its parent through a menu — let a drag out to a Panel's or the Inbox's rows take it out", issue 1859): the drag-out's decision and its Undo are a chunk of their own, and what stays in the entry is the move's new field and its payload, its drawing ahead and the drop's hand-off, about 0.4KB, which left it a few bytes over a gate `main` sat 0.3KB under; the rest is headroom for "Take out of a parent would leave a moved child nowhere" (issue 1877) and the work beside it.
 
 One standing rule follows: **heavy dependencies are lazy-loaded or rejected**, which the bundle gate makes mechanical.
 
