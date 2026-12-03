@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FilingSuggestion } from '@cockpit/shared';
-import { asRead, wordsBesideTheLinks, type ReadPastedLinkCommand } from '@cockpit/shared';
+import { asRead, isChatSource, wordsBesideTheLinks, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { GuestArrivalSource } from './guest-arrival.js';
 import type { Account } from '../accounts/index.js';
@@ -10,13 +10,16 @@ import {
   NotFoundInAccountError,
 } from '../accounts/index.js';
 import { aiFor } from '../ai/index.js';
+import { CLEAN_UP_STAND_IN } from '../ai/chat-stand-in.js';
 import { noteAsRead } from '../ai/note-texts.js';
+import { NOTE_MARKER_LINE } from '../ai/prompts/clean-up-a-note.v25.js';
+import { imagesStored, nextWait, readImages } from './capture-images.js';
 import { workOutFilings } from './filing-step.js';
 import type { Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey, noClaudeKeyBecause } from '../gateway/environment.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
 import { admitCall, NEVER_GIVEN_BACK, NOT_COUNTED, type Admission } from './guest-model-calls.js';
-import type { NoteTexts } from '../ai/index.js';
+import type { ChatRead, ImageToRead, NoteTexts } from '../ai/index.js';
 import { aStatedFieldIsOpen, type FieldsSet } from '../domain/items.js';
 import { captureDay, type CaptureDay } from '../domain/capture-day.js';
 import { resolveSpokenPath, type PlaceResolved, type PlaceTreeWorkspace } from '../domain/spoken-path.js';
@@ -214,6 +217,14 @@ export interface CleanUpJob {
    * reason `attemptId` is: a message from before it existed records none.
    */
   triggeredBy?: Trigger | undefined;
+  /**
+   * The ids of the images the capture announced, in order, at most three ("Capture: a captured chat screenshot is never seen
+   * by the reading", issue 2149): the clean-up reads them with the note, and waits for one not uploaded yet. Absent for a
+   * capture with no image, an app's capture with a title of its own, and a job queued before this existed.
+   */
+  images?: string[] | undefined;
+  /** How many times this reading has waited for an image and been queued again; absent before the first wait. */
+  waited?: number | undefined;
 }
 
 /**
@@ -311,6 +322,8 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     itemId: z.uuid(),
     attemptId: z.uuid().optional(),
     triggeredBy: triggerSchema.optional(),
+    images: z.array(z.uuid()).max(3).optional(),
+    waited: z.number().int().min(0).max(6).optional(),
   }),
   z.object({
     kind: z.literal('suggest-filings'),
@@ -423,6 +436,8 @@ export async function enqueueCleanUp(
   accountName: string,
   itemId: string,
   triggeredBy: Trigger,
+  /** The ids of the images the capture announced, which the reading reads and waits for (`imagesToRead`). */
+  images: readonly string[] = [],
 ): Promise<void> {
   /**
    * **Read before anything here awaits, not after.** An async function's own
@@ -506,7 +521,9 @@ export async function enqueueCleanUp(
    * Pending would sit there for ever, unlike the true race `cleanUpACapturedNote`
    * itself still checks for (a key removed between here and there).
    */
-  if (!hasKey && !readsALink) {
+  // The browser tier's stand-in reads a capture of images alone where there is no key (issue 2149); no other capture.
+  const standIn = env.CLEAN_UP_STAND_IN === 'true' && images.length > 0 && !item.capturedMessage;
+  if (!hasKey && !readsALink && !standIn) {
     await recordHistory(() =>
       account.recordRewriteOutcome(attemptId, {
         status: 'left-as-is',
@@ -515,7 +532,7 @@ export async function enqueueCleanUp(
     );
     return;
   }
-  const job: EnrichmentJob = { kind: 'clean-up-a-note', accountName, itemId, attemptId, triggeredBy };
+  const job: EnrichmentJob = { kind: 'clean-up-a-note', accountName, itemId, attemptId, triggeredBy, ...(images.length > 0 ? { images: [...images] } : {}) };
   try {
     await env.ENRICHMENT.send(job);
   } catch (error) {
@@ -626,7 +643,8 @@ export async function cleanUpACapturedNote(
     }
   };
 
-  const ai = aiFor(env);
+  // The stand-in only for a job holding images and no words, so any other capture is read, or left, as it is with no key.
+  const ai = env.CLEAN_UP_STAND_IN === 'true' && (job.images?.length ?? 0) > 0 && !found?.capturedMessage ? CLEAN_UP_STAND_IN : aiFor(env);
   if (!ai) {
     // The race `enqueueCleanUp`'s own guard cannot close: a key can go away
     // between there and here, and the job is entered from a queue rather than
@@ -647,6 +665,27 @@ export async function cleanUpACapturedNote(
   // recorded either, for the same reason the register check above records
   // nothing: there is no item left to describe a before/after against.
   if (!item) return say(job.itemId, 'nothing was enriched: no such item in this account');
+  // The images the capture announced, which are read with its words ("Capture: a captured chat screenshot is never seen by the
+  // reading", issue 2149): only for an Own note a capture made, never one a Teams link already made another source's. One not
+  // uploaded yet is waited for by sending this job to the queue again with a delay, not by failing it, so its retries stay
+  // for a call that fails.
+  let images: ImageToRead[] = [];
+  if ((job.images?.length ?? 0) > 0 && !fromLink && isAnOwnNote(item)) {
+    // Dismissed while it waited: nothing is read and nothing is written, as an Item that has gone.
+    if (item.deletedAt !== null) {
+      await recordHistory(() =>
+        account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: 'nothing was enriched: the item was dismissed' }),
+      );
+      return say(job.itemId, 'nothing was enriched: the item was dismissed');
+    }
+    const stored = await imagesStored(account, item.id, job.images ?? []);
+    const wait = stored.notYet > 0 ? nextWait(job.waited ?? 0) : null;
+    if (wait !== null) {
+      await env.ENRICHMENT.send({ ...job, waited: (job.waited ?? 0) + 1 }, { delaySeconds: wait });
+      return say(job.itemId, `waiting for ${stored.notYet} image(s) to be uploaded`);
+    }
+    images = await readImages(env, stored.rows);
+  }
   // Where the Teams step read nothing, the first 3 web pages or PDFs the note links.
   const links = fromLink ? [] : webLinksIn(env, item);
   /** Whether the person typed words beside the links, which the clean-up titles from (a bare link is titled in the Worker). */
@@ -657,14 +696,11 @@ export async function cleanUpACapturedNote(
   }
   // Nothing to read. Only capture writes this column, and it writes what was
   // typed, so this is an Item that arrived by some other door.
-  if (!item.capturedMessage) {
-    await recordHistory(() =>
-      account.recordRewriteOutcome(attemptId, {
-        status: 'left-as-is',
-        message: 'nothing was enriched: the item has no captured note',
-      }),
-    );
-    return say(job.itemId, 'nothing was enriched: the item has no captured note');
+  // A capture of images alone has none, and is read from them where any could be read.
+  if (!item.capturedMessage && images.length === 0) {
+    const why = (job.images?.length ?? 0) > 0 ? 'the capture has no words and no image could be read' : 'the item has no captured note';
+    await recordHistory(() => account.recordRewriteOutcome(attemptId, { status: 'left-as-is', message: `nothing was enriched: ${why}` }));
+    return say(job.itemId, `nothing was enriched: ${why}`);
   }
   // A redelivery after a proposal landed for an email: the first proposal was written from the subject
   // and the text together, and reading the body alone now would replace it ("Mail Items: an email whose
@@ -679,6 +715,15 @@ export async function cleanUpACapturedNote(
       }),
     );
     return say(job.itemId, 'nothing was proposed: the texts were already proposed from the page and the note');
+  }
+  if (item.textsProposedAt !== null && item.textsSettledAt === null && isChatSource(item.source)) {
+    await recordHistory(() =>
+      account.recordRewriteOutcome(attemptId, {
+        status: 'left-as-is',
+        message: 'nothing was proposed: the texts were already proposed from the images and the note',
+      }),
+    );
+    return say(job.itemId, 'nothing was proposed: the texts were already proposed from the images and the note');
   }
   if (item.textsProposedAt !== null && item.textsSettledAt === null && sourcesTitledBySubject(env).has(item.source)) {
     await recordHistory(() =>
@@ -703,7 +748,8 @@ export async function cleanUpACapturedNote(
   // A date still the one its connection gave is open to the reading, so it is
   // asked only where the texts are settled and that would decide (issue 1409).
   const connectionGave = item.textsSettledAt === null ? null : await account.givenDueDateOf(item.id);
-  if (item.textsSettledAt !== null && !aStatedFieldIsOpen(item, day !== null, connectionGave)) {
+  // With images to read, a chat's source is still open to it, so the texts being settled is no reason to stop.
+  if (item.textsSettledAt !== null && images.length === 0 && !aStatedFieldIsOpen(item, day !== null, connectionGave)) {
     await readAlone();
     await recordHistory(() =>
       account.recordRewriteOutcome(attemptId, {
@@ -740,7 +786,7 @@ export async function cleanUpACapturedNote(
   }
 
   // Built before the call, where `item` is known to hold a note.
-  const noteRead = noteAsRead(item, item.capturedMessage, sourcesTitledBySubject(env));
+  const noteRead = noteAsRead(item, item.capturedMessage ?? '', sourcesTitledBySubject(env));
   let read;
   try {
     read = await admission.run(() => ai.cleanUpNote(
@@ -750,6 +796,7 @@ export async function cleanUpACapturedNote(
       day,
       { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
       linkNames,
+      images,
     ));
   } catch (error) {
     // The read is kept rather than paid for again: the retry finds the Item
@@ -812,7 +859,16 @@ export async function cleanUpACapturedNote(
     // one change, so the device hears of it once ("Read pasted Teams links",
     // issue 1755); the texts land only where nobody has made them their own,
     // as any reading's do, which the store says as it writes.
-    const sourceRead = fromLink ?? (web ? { capturedFrom: web.capturedFrom, capturedMessage: web.capturedMessage } : null);
+    // A chat screenshot makes the Item a chat's only where no link made it another source's, and only where it showed a sender.
+    const chat = read.proposal.chat;
+    const chatRead =
+      !fromLink && !web && chat !== null && chat.sender !== null && isAnOwnNote(item)
+        ? {
+            capturedFrom: { source: chat.app.id, sourceId: item.id, sender: chat.sender },
+            capturedMessage: capturedMessageOfChat(chat, item.capturedMessage ?? '', texts.description),
+          }
+        : null;
+    const sourceRead = fromLink ?? (web ? { capturedFrom: web.capturedFrom, capturedMessage: web.capturedMessage } : null) ?? chatRead;
     written = sourceRead
       ? await account
           .applyChange('read_pasted_link', { ...envelope, capturedFrom: sourceRead.capturedFrom, capturedMessage: sourceRead.capturedMessage, texts })
@@ -946,6 +1002,27 @@ export async function cleanUpACapturedNote(
   // other than where it sat has moved it to ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed").
   await enqueueSuggestFilings(env, job.accountName, job.itemId, job.triggeredBy, attemptId);
   await proposeAgain();
+}
+
+/**
+ * Whether an Item is still an Own note, which a read may make another source's: typed in Cockpit, shared from the Android app
+ * or captured over MCP, and holding no link of its own - `applyPastedLinkRead`'s own test.
+ */
+function isAnOwnNote(item: { source: string; sourceId: string | null; sourceLink: string | null }): boolean {
+  return ((item.source === 'internal' && item.sourceId === null) || item.source === 'mcp') && item.sourceLink === null;
+}
+
+/**
+ * What a chat screenshot's read keeps as the Item's captured message, as a Teams read keeps its message: the sender's
+ * messages as the screenshot showed them, then the person's own words under the marker the prompt reads them by. Where the
+ * model gave no messages the description it wrote stands in. Held to what a captured message may be.
+ */
+function capturedMessageOfChat(chat: ChatRead, words: string, description: string): string {
+  const said = (chat.messages !== '' ? chat.messages : description).slice(0, 30_000);
+  return (words === '' ? said : `${said}
+
+${NOTE_MARKER_LINE}
+${words}`).slice(0, 60_000);
 }
 
 /**
@@ -1853,9 +1930,11 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
     sources.leftInAll > sources.left.length ||
     sources.left.some((word) => word.trim().length > STORY_CHILD_TEXT_READ) ||
     // What it says now ends with what the person added while merging, which no original holds: a cut would lose it.
-    // Where it ends with an original's own words there is no note, so a long Merge of long notes still reads.
+    // Where it ends with an original's own words there is no note, so a long Merge of long notes still reads. Not for a
+    // Merge into an Item: its description now always ends with the merged words ("Merge into an Item: the merged words
+    // show only on the Details tab…", issue 2159), and what comes before them is the person's own, which a cut would lose.
     ((sources.description?.trim().length ?? 0) > STORY_PARENT_TEXT_READ &&
-      !sources.left.some((word) => asRead(sources.description ?? '').endsWith(asRead(word))))
+      (job.asked !== undefined || !sources.left.some((word) => asRead(sources.description ?? '').endsWith(asRead(word)))))
   ) {
     return say(job.itemId, 'no merged text was written: there is more than one call can read, so the stitched text stays');
   }

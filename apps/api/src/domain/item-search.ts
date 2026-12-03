@@ -12,6 +12,7 @@ import {
   type ItemStatus,
   type PriorityChoice,
 } from '@cockpit/shared';
+import { swatchSchema } from '@cockpit/shared/board';
 
 /**
  * Which Items a connected app's `find_items` answers with, and which page of
@@ -85,6 +86,8 @@ export interface FoundItem {
   priority: Item['priority'];
   /** The word or phrase it is grouped under, or null for none ("Item categories", issue 1997). */
   category: string | null;
+  /** The swatch name it is marked with, or null for none ("Item colour", issue 2152). */
+  colour: Item['colour'];
   dueDate: string | null;
   sender: string | null;
   changedAt: string;
@@ -174,6 +177,8 @@ export function foundItem(item: Item, places: string[], attachments: FoundAttach
     waitingSince: isWaiting(item) ? item.waitingSince : null,
     priority: item.priority,
     category: item.category,
+    // A name this release does not know reads as none, as the Workspace read does.
+    colour: swatchSchema.safeParse(item.colour).success ? item.colour : null,
     dueDate: item.dueDate,
     sender: item.sender,
     changedAt: item.updatedAt,

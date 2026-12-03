@@ -64,7 +64,7 @@ import {
 import { panelsItSat, placementAsOf } from './placement-then.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
 import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
-import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
+import { REMEMBERED_SENTENCES_KEPT, isChatSource, type RememberedSentenceView } from '@cockpit/shared';
 import { sentencesThatFit, ITEMS_PROPOSED_AGAIN, type RememberedSentence } from '../domain/remembered-sentences.js';
 import { SENDS_COMPARED, closestSends, type ClaudeSendRecord, type PastSend } from '../domain/claude-send-records.js';
 import type { JudgeableItem, TextCorrectionEntry } from '../domain/text-corrections.js';
@@ -809,6 +809,7 @@ const itemColumns = {
   stageId: items.stageId,
   endingId: items.endingId,
   category: items.category,
+  colour: items.colour,
   priority: items.priority,
   prioritySetAt: items.prioritySetAt,
   dueDate: items.dueDate,
@@ -3009,7 +3010,7 @@ export function filingContextFor(
       title: one.title,
       description: one.description === null ? null : one.description.slice(0, 200),
       panelName: places.get(one.id) ?? null,
-      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web',
+      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web' && !isChatSource(one.source),
     })),
   };
 }

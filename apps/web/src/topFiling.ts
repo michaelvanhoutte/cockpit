@@ -2,8 +2,12 @@ import {
   CHILDREN_ADDED_AT_ONCE,
   childIdsOf,
   itemLabel,
+  mergedBlock,
   uuidv7,
+  withBlockTakenOut,
+  withBlocksAdded,
   workspaceIsDecided,
+  type CommandResult,
   type FiledHow,
   type FilingSuggestion,
   type Item,
@@ -11,7 +15,7 @@ import {
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
 import { addAsChildren } from './components/addAsChildren';
-import { keptBeforeMerging, rememberWhatWasMerged } from './mergeDrawn';
+import { drawWordsAhead, keptBeforeMerging, rememberWhatWasMerged } from './mergeDrawn';
 import { afterAsking } from './stageQuestion';
 import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
 import { suggestedTargetId, suggestionGroupKey } from './shownSuggestions';
@@ -38,12 +42,18 @@ interface Filing {
  * Merges `notes` into `target`, which stays itself and is named as `into` so the choice is recorded against it, with
  * one Undo (*Merge into an Item*, issue 2039; "Merge: an Item merged into another…", issue 2090). Both are drawn at once:
  * the notes leave the screen, and Undo draws them back from what the held copy had of them now. `rewrite` is the File…
- * window's tickbox, the one way to ask Claude to rewrite the target's description; every other merge adds below.
+ * window's tickbox, the one way to ask Claude to rewrite the target's description; every merge writes the notes' words
+ * at its end, drawn at once ("Merge into an Item: the merged words show only on the Details tab…", issue 2159).
  */
 export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rewrite = false, how }: { rewrite?: boolean; how?: FiledHow } = {}): void {
   const noteIds = notes.map((note) => note.id);
   const originalIds = [target.id, ...noteIds];
-  const kept = keptBeforeMerging(d.data, target.id, noteIds);
+  // Their words, drawn at the end of its description at once and taken out again by Undo, by the Worker's own rule.
+  const blocks = notes.map(mergedBlock);
+  const kept = {
+    ...keptBeforeMerging(d.data, target.id, noteIds),
+    wordsOut: (description: string | null) => blocks.reduce<string | null>((left, block) => withBlockTakenOut(left, block), description),
+  };
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
   // An Item in no Workspace yet is drawn in every Inbox, so the others' reads are stale once it is merged.
   const everyInbox = <T,>(answer: Promise<T>): Promise<T> => {
@@ -52,15 +62,18 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
     }
     return answer;
   };
-  const answer = everyInbox(
-    d.send({
-      name: 'merge_items',
-      payload: { ...envelope(), itemId: target.id, originalIds, into: target.id, ...(rewrite ? { rewrite: true } : {}), ...(how ? { how } : {}) },
-    }),
-  );
+  const merge = { ...envelope(), itemId: target.id, originalIds, into: target.id, ...(rewrite ? { rewrite: true } : {}), ...(how ? { how } : {}) };
+  drawWordsAhead(merge.commandId, (description) => withBlocksAdded(description, blocks).description);
+  const answer = everyInbox(d.send({ name: 'merge_items', payload: merge }));
+  const what = notes.length === 1 ? `Merged into “${itemLabel(target)}”` : `${notes.length} notes merged into “${itemLabel(target)}”`;
   d.offerToUndo({
-    what: notes.length === 1 ? `Merged into “${itemLabel(target)}”` : `${notes.length} notes merged into “${itemLabel(target)}”`,
+    what,
     unlessRefused: answer,
+    // Words that would take the description past what it holds reach the Details tab only, and the bar says so.
+    saidAfter: answer.then(
+      (said) => ((said as CommandResult | undefined)?.descriptionFull ? { what: `${what}: its description is full, so what did not fit is on the Details tab only` } : undefined),
+      () => undefined,
+    ),
     undo: () => {
       const unmerge = { ...envelope(), itemId: target.id, originalIds: noteIds };
       // Drawn back at once from what this tab held of them, ahead of the answer.

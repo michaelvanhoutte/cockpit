@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
-import { GUIDANCE_FAITHFUL_TEXT } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, LINK_NAMES, LINK_NAMES_MARKER, NO_ID_IN_TITLE, renderLinkNames } from '../../../../src/ai/prompts/clean-up-a-note.v24.js';
+import { CHAT_APP_NAMES, GUIDANCE_FAITHFUL_TEXT } from '@cockpit/shared';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, IMAGES_OF_A_CHAT, LINK_NAMES, LINK_NAMES_MARKER, NO_ID_IN_TITLE, NO_WORDS_MARKER, renderLinkNames } from '../../../../src/ai/prompts/clean-up-a-note.v25.js';
 import type { TextCorrectionEntry, WhatStood } from '../../../../src/domain/text-corrections.js';
 
 /**
@@ -393,10 +393,10 @@ describe('Capture', () => {
 
 describe('Capture', () => {
   describe('the clean-up is the next prompt version, and carries the one rule for words a person wrote', () => {
-    it('is v24 and tells the model to keep the meaning and leave an unclear phrase as typed', () => {
+    it('is v25 and tells the model to keep the meaning and leave an unclear phrase as typed', () => {
       const prompt = buildCleanUpANote([], null, null);
 
-      expect(prompt.version).toBe('v24');
+      expect(prompt.version).toBe('v25');
       expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
       expect(GUIDANCE_FAITHFUL_TEXT).toContain('leave a phrase whose meaning is unclear exactly as it was typed');
     });
@@ -457,6 +457,46 @@ describe('Capture', () => {
       expect(LINK_NAMES).toContain('only to fill in what the words point at');
       expect(LINK_NAMES).toContain('never replaces a verb or a target the person wrote');
       expect(LINK_NAMES).toContain('Never read a priority, a due date, a place or a next action from a name');
+    });
+  });
+});
+
+describe('Capture', () => {
+  describe('the images of a capture are asked about only where a call carries them', () => {
+    const properties = (withImages: boolean) => {
+      const { schema } = buildCleanUpANote([], null, null, [], withImages);
+      return { names: Object.keys(schema.properties as Record<string, unknown>), required: schema.required as string[], schema };
+    };
+
+    it('asks a call with no image exactly what it asked before: no chat in the answer', () => {
+      const { names, required } = properties(false);
+
+      expect(names).not.toContain('chat');
+      expect(required).toEqual(['language', 'title', 'message', 'readings']);
+    });
+
+    it('asks a call with images whether they are a chat, right after the language and before the texts', () => {
+      const { names, required } = properties(true);
+
+      expect(names.slice(0, 3)).toEqual(['language', 'chat', 'title']);
+      expect(required).toEqual(['language', 'chat', 'title', 'message', 'readings']);
+    });
+
+    it('holds the app to the closed list, with an empty answer for images that are not a chat', () => {
+      const chat = (properties(true).schema.properties as { chat: { properties: { app: { enum: string[] } } } }).chat;
+
+      expect(chat.properties.app.enum).toEqual([...CHAT_APP_NAMES, '']);
+      expect(CHAT_APP_NAMES).toContain('Chat');
+    });
+
+    it('tells the model how to read a chat and what to do with an image that is not one, whichever the call', () => {
+      const { system } = buildCleanUpANote([], null, null);
+
+      expect(system.instructions).toContain(IMAGES_OF_A_CHAT);
+      expect(IMAGES_OF_A_CHAT).toContain('after the person\'s own last reply');
+      expect(IMAGES_OF_A_CHAT).toContain('the name shown over the message that asks');
+      expect(IMAGES_OF_A_CHAT).toContain('the words win over the messages');
+      expect(IMAGES_OF_A_CHAT).toContain(NO_WORDS_MARKER);
     });
   });
 });

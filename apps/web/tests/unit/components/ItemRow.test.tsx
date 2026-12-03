@@ -80,6 +80,7 @@ function anItem(overrides: Partial<Item> = {}): Item {
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
@@ -1202,6 +1203,7 @@ describe('Item editing', () => {
         'Send to Claude…',
         '---',
         expect.stringMatching(/^Status/),
+        expect.stringMatching(/^Colour/),
         '---',
         'Dismiss',
       ]);
@@ -1261,7 +1263,7 @@ describe('Item editing', () => {
 
       const menu = await menuTopToBottom();
 
-      expect(menu).toEqual(['Open', '---', expect.stringMatching(/^Place/), '---', expect.stringMatching(/^Status/), '---', 'Dismiss']);
+      expect(menu).toEqual(['Open', '---', expect.stringMatching(/^Place/), '---', expect.stringMatching(/^Status/), expect.stringMatching(/^Colour/), '---', 'Dismiss']);
     });
     it('starts no menu and doubles no divider on a row with nothing to open or file', async () => {
       const user = userEvent.setup();
@@ -1309,7 +1311,7 @@ describe('Item editing', () => {
       const menu = await menuTopToBottom();
       const at = menu.indexOf('Not a duplicate');
 
-      expect(menu.slice(at - 2, at + 5)).toEqual([expect.stringMatching(/^Status/), '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
+      expect(menu.slice(at - 3, at + 5)).toEqual([expect.stringMatching(/^Status/), expect.stringMatching(/^Colour/), '---', 'Not a duplicate', 'Dismiss as duplicate', '---', 'Dismiss']);
     });
 
     it('calls Add to… “Also show on…”, and opens the same picker', async () => {
@@ -4364,6 +4366,127 @@ describe('Item editing', () => {
 
       if (label) expect(screen.getByTitle('Category: Natuur')).toHaveTextContent('Natuur');
       else expect(screen.queryByTitle(/^Category:/)).toBeNull();
+    });
+  });
+});
+
+/**
+ * F1: "Item colour: an Item can't carry a mark of your own" (issue 2152). What a row draws from the Item it is given, and
+ * what its menu sends; that it is drawn before the server answers is tests/unit/drawnAhead.test.ts.
+ */
+describe('Item editing', () => {
+  describe('a colour is drawn as a stripe down the row’s left edge, and nothing else about the row changes', () => {
+    const stripe = () => screen.getByRole('listitem').querySelector('[data-item-colour]');
+
+    it.each([
+      { situation: 'a green row at a desk', width: A_DESK, extra: {} },
+      { situation: 'a green row on a phone', width: A_PHONE, extra: {} },
+      { situation: 'a green board card', width: A_DESK, extra: { card: true } },
+    ])('$situation: a green stripe, no tint and no dot', ({ width, extra }) => {
+      onAScreen(width);
+      aRow({ item: anItem({ colour: 'green' }), extra });
+
+      expect(stripe()).toHaveStyle({ background: 'var(--color-cat-green)' });
+      expect(stripe()).toHaveClass('w-[3px]', 'left-0.5');
+      // Not tinted, and no dot: the only coloured thing is the stripe.
+      expect(screen.getByRole('listitem').outerHTML.match(/--color-cat-green/g)).toHaveLength(1);
+      expect(screen.getByRole('listitem').className).not.toMatch(/tint|cat-green/);
+    });
+
+    it('draws no stripe for a row with none, and keeps the title where it was', () => {
+      aRow({ item: anItem({ colour: null }) });
+
+      expect(stripe()).toBeNull();
+      expect(screen.getByText('Make appointment with Novy')).toBeVisible();
+    });
+
+    it('draws the stripe over a picked row’s fill', () => {
+      aRow({
+        item: anItem({ colour: 'green' }),
+        selecting: { picked: true, revealed: true, held: true, onPickAlone: () => {}, onPick: () => {}, onEndSelection: () => {} },
+      });
+
+      expect(screen.getByRole('listitem')).toHaveClass('row-picked');
+      expect(stripe()).not.toBeNull();
+    });
+  });
+
+  describe('Colour ▸ in the row’s menu sets it, after Status', () => {
+    const openColour = async (user: ReturnType<typeof userEvent.setup>, menuIsOpen = false) => {
+      if (!menuIsOpen) await user.click(screen.getByLabelText('Item actions'));
+      (await screen.findByRole('menuitem', { name: /^Colour/ })).focus();
+      await user.keyboard('{ArrowRight}');
+      await screen.findByRole('menuitemradio', { name: 'Green' });
+    };
+
+    it('reads None on an uncoloured row, and offers the eight swatches and None, with None ticked', async () => {
+      const user = userEvent.setup();
+      aRow();
+
+      await user.click(screen.getByLabelText('Item actions'));
+      expect(await screen.findByRole('menuitem', { name: /^Colour/ })).toHaveTextContent('None');
+      await openColour(user, true);
+
+      const swatches = ['Slate', 'Teal', 'Green', 'Amber', 'Rose', 'Violet', 'Sky', 'Grey'];
+      expect(screen.getAllByRole('menuitemradio').map((one) => one.getAttribute('aria-label') ?? one.textContent)).toEqual([...swatches, 'None✓']);
+      expect(screen.getByRole('menuitemradio', { name: /^None/ })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('shows a dot of the colour on the line of a coloured row, and marks that colour', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ colour: 'green' }) });
+
+      await user.click(screen.getByLabelText('Item actions'));
+      const line = await screen.findByRole('menuitem', { name: /^Colour/ });
+      expect(line).not.toHaveTextContent('None');
+      expect(line.querySelector('span[style*="--color-cat-green"]')).not.toBeNull();
+      await openColour(user, true);
+      expect(screen.getByRole('menuitemradio', { name: 'Green' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('menuitemradio', { name: 'Rose' })).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('is the line right after Status', async () => {
+      const user = userEvent.setup();
+      aRow();
+
+      await user.click(screen.getByLabelText('Item actions'));
+      const lines = (await screen.findAllByRole('menuitem')).map((one) => /^(Status|Colour)/.exec(one.textContent ?? '')?.[1]).filter(Boolean);
+
+      expect(lines).toEqual(['Status', 'Colour']);
+    });
+
+    it('sends one change when a swatch is chosen, and none on the undo bar', async () => {
+      const user = userEvent.setup();
+      const { send, mutate } = aRow();
+
+      await openColour(user);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Green' }));
+
+      expect(mutate).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ name: 'set_item_colour', payload: expect.objectContaining({ itemId: 'item-1', workspaceId: 'ws-work', colour: 'green' }) });
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
+    it('sends null for None', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow({ item: anItem({ colour: 'rose' }) });
+
+      await openColour(user);
+      await user.click(screen.getByRole('menuitemradio', { name: /^None/ }));
+
+      expect(send).toHaveBeenCalledWith({ name: 'set_item_colour', payload: expect.objectContaining({ colour: null }) });
+    });
+
+    it('says why in the undo bar where the server refuses it', async () => {
+      const user = userEvent.setup();
+      const { send } = aRow();
+      send.mockRejectedValueOnce(new Error('That item is locked.'));
+
+      await openColour(user);
+      await user.click(screen.getByRole('menuitemradio', { name: 'Green' }));
+
+      expect(await screen.findByText(/kept its colour/)).toBeVisible();
     });
   });
 });

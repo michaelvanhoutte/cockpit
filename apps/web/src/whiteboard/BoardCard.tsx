@@ -3,6 +3,7 @@ import { asNextAction, doneOfHeld, holdsItems, itemLabel, itemStatus, thumbnailA
 import { DEADLINE_PILLS, deadlineOf } from '../dueDate';
 import { capturingApp, sourceOnARow, type SourceNames } from '../itemSource';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
+import { swatchInk } from '../panelColour';
 import { CARD_W, THUMB, THUMB_GAP } from './layout';
 
 const STATUS_WORDS = { to_do: null, in_progress: 'In progress', waiting: 'Waiting', done: 'Done' } as const;
@@ -84,8 +85,20 @@ export function BoardCard({
       data-card={label}
       data-done={done ? '' : undefined}
       data-picked={picked ? '' : undefined}
+      data-item-colour={item.colour ?? undefined}
       className={`group/card flex flex-col rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
-      style={{ width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0) }}
+      style={{
+        width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0),
+        // The Item's colour, a stripe down the card's left edge ("Item colour", issue 2152): painted in the card's own
+        // background, where a row's is an element of its own, because a card that is positioned is drawn over the dots
+        // a line is dragged from, which come before it in its node.
+        ...(item.colour && {
+          backgroundImage: `linear-gradient(${swatchInk(item.colour)}, ${swatchInk(item.colour)})`,
+          backgroundRepeat: 'no-repeat',
+          backgroundSize: '3px calc(100% - 8px)',
+          backgroundPosition: '2px 4px',
+        }),
+      }}
     >
       <div className="flex min-w-0 items-start" style={{ gap: THUMB_GAP }}>
         {picture && (

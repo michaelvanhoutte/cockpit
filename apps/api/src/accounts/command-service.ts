@@ -101,6 +101,7 @@ import {
 import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
 import { applyProposedStory } from '../domain/story.js';
+import { mergedBlock, withBlockTakenOut, withBlocksAdded } from '@cockpit/shared';
 import { captureDay } from '../domain/capture-day.js';
 import {
   applyConversationTurn,
@@ -193,6 +194,7 @@ import {
   applySetNextAction,
   applySetPriority,
   applySetItemCategory,
+  applySetItemColour,
   applySetTitle,
   appendToItem,
   asStored,
@@ -1570,9 +1572,10 @@ function mergedWords(db: AccountDb, tenantId: string, originals: readonly Item[]
     // issue 2090), so Additions from elsewhere say nothing of how it was made.
     const isAMerge = madeByAMerge(db, tenantId, original);
     const captured = isAMerge ? undefined : original.capturedMessage;
-    const description = original.description?.trim();
-    const ownDescription =
-      description && description !== original.capturedMessage?.trim() && (!isAMerge || original.textsSettledAt !== null) ? original.description : null;
+    // Without the words a Merge into it wrote there ("Merge into an Item: the merged words show only on the Details tab…", issue 2159), which its Additions already hold.
+    const own = withoutWhatWasMergedIn(db, tenantId, original);
+    const description = own?.trim();
+    const ownDescription = description && description !== original.capturedMessage?.trim() && (!isAMerge || original.textsSettledAt !== null) ? own : null;
     // As it is when it was typed with a title or you gave it one: the rewrite could never say it otherwise.
     const said = asRead([original.capturedMessage, ownDescription, ...additions.map((addition) => addition.message)].filter(Boolean).join(' '));
     const titleIsLost =
@@ -1585,6 +1588,39 @@ function mergedWords(db: AccountDb, tenantId: string, originals: readonly Item[]
       ...additions.map((addition) => ({ message: addition.message, createdAt: atMs(addition.createdAt), from: original.id })),
     ];
   });
+}
+
+/**
+ * Whether a Merge into an Item holds this Item's texts as they are ("Merge into an Item: the merged words show only on
+ * the Details tab…", issue 2159): it is dismissed as merged into another, whose Undo builds its words again from them,
+ * or another is dismissed as merged into it, whose words stand at the end of its description. A reading of its first
+ * capture landing late would otherwise change the one, or write over the other.
+ */
+function heldByAMerge(db: AccountDb, tenantId: string, itemId: string): boolean {
+  const row = db.select({ into: items.mergedIntoId, deletedAt: items.deletedAt }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, itemId))).get();
+  if (row?.into != null && row.deletedAt !== null) return true;
+  return (
+    db
+      .select({ id: items.id })
+      .from(items)
+      .where(and(eq(items.tenantId, tenantId), eq(items.mergedIntoId, itemId), isNotNull(items.deletedAt)))
+      .get() !== undefined
+  );
+}
+
+/**
+ * An Item's description without the block each Item merged into it wrote at its end ("Merge into an Item: the merged
+ * words show only on the Details tab…", issue 2159), where it still stands: what the Item said itself, when its own
+ * words are copied as it is merged in turn.
+ */
+function withoutWhatWasMergedIn(db: AccountDb, tenantId: string, item: Item): string | null {
+  if (!item.description) return item.description;
+  const mergedIn = db
+    .select({ title: items.title, description: items.description, capturedMessage: items.capturedMessage })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), eq(items.mergedIntoId, item.id), isNotNull(items.deletedAt)))
+    .all();
+  return mergedIn.reduce<string | null>((left, one) => withBlockTakenOut(left, mergedBlock(one)), item.description);
 }
 
 /**
@@ -1627,7 +1663,8 @@ function madeByTheMerge(db: AccountDb, tenantId: string, merged: Item, originalI
 /**
  * Undo of a Merge into an Item ("Merge: an Item merged into another…", issue 2090): the originals the trail names come
  * back with their files, words, children and cards, and the Item keeps all it had but the Additions, files and child
- * links marked as theirs, and a description Claude rewrote for the Merge, while it is still that rewrite. Sent twice,
+ * links marked as theirs, a description Claude rewrote for the Merge, while it is still that rewrite, and each block of
+ * their words the Merge wrote into its description, where it still stands word for word ("Merge into an Item: the merged words show only on the Details tab…", issue 2159). Sent twice,
  * the second finds nothing merged into it and changes nothing. Answers whether anything came back.
  */
 function unmergeFromTheItem(
@@ -1638,7 +1675,15 @@ function unmergeFromTheItem(
   commandRow: typeof commands.$inferInsert,
 ): boolean {
   const back = db
-    .select({ id: items.id, workspaceDecided: items.workspaceDecided, deletedAt: items.deletedAt, updatedAt: items.updatedAt })
+    .select({
+      id: items.id,
+      workspaceDecided: items.workspaceDecided,
+      deletedAt: items.deletedAt,
+      updatedAt: items.updatedAt,
+      title: items.title,
+      description: items.description,
+      capturedMessage: items.capturedMessage,
+    })
     .from(items)
     .where(and(eq(items.tenantId, tenantId), inArray(items.id, cmd.originalIds), eq(items.mergedIntoId, into.id)))
     .all();
@@ -1646,7 +1691,7 @@ function unmergeFromTheItem(
   // Read before anything is written: what each was merged out of, for files that came in by an earlier Merge.
   const earlier = new Map(back.map((original) => [original.id, mergedAwayInto(db, tenantId, original.id)]));
   const reopened = back.flatMap((original) => runEndedWith(db, tenantId, original.id, original.deletedAt));
-  const description = back.length > 0 ? descriptionBeforeTheRewrite(db, tenantId, into, back) : undefined;
+  const description = back.length > 0 ? descriptionWithoutTheMerge(into, back, descriptionBeforeTheRewrite(db, tenantId, into, back)) : undefined;
   db.transaction((tx) => {
     for (const original of back) {
       tx.update(attachments)
@@ -1692,6 +1737,22 @@ function unmergeFromTheItem(
     tx.insert(commands).values(commandRow).run();
   });
   return back.length > 0;
+}
+
+/**
+ * The description an Item merged into has once a Merge is undone, or undefined where it stays as it is: the one from
+ * before Claude's rewrite for the Merge where that still stands, then without each merged Item's block where it still
+ * stands word for word ("Merge into an Item: the merged words show only on the Details tab…", issue 2159). The block is
+ * built again from the merged Item, which nothing changes while it is dismissed, so nothing from before is stored.
+ */
+function descriptionWithoutTheMerge(
+  into: Item,
+  back: readonly Pick<Item, 'title' | 'description' | 'capturedMessage'>[],
+  beforeTheRewrite: string | null | undefined,
+): string | null | undefined {
+  let description = beforeTheRewrite === undefined ? into.description : beforeTheRewrite;
+  for (const original of back) description = withBlockTakenOut(description, mergedBlock(original));
+  return description === into.description ? undefined : description;
 }
 
 /**
@@ -1892,6 +1953,8 @@ export function runCommand<N extends CommandName>(
   const mergeRewriteInto: NonNullable<CommandResult['mergeRewriteInto']> = [];
   // Set only by `unmerge_items`, where it took a Merge into an Item back and that Item stays.
   let unmergedFrom: string | null = null;
+  // Set only by `merge_items` into an Item, where a merged Item's words would take its description past what it holds.
+  let descriptionFull = false;
   // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
   let splitTexts: { itemId: string; description: string | null }[] | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
@@ -2835,6 +2898,11 @@ export function runCommand<N extends CommandName>(
           childIds: itemChildrenHeldBy(db, tenantId, [one.id]).filter((id) => !mergedIds.includes(id) && !aboveIt.has(id)),
         }));
         const words = mergedWords(db, tenantId, [target, ...merged]).filter((word) => word.from !== target.id);
+        // Their words at the end of its description too, one block each ("Merge into an Item: the merged words show only
+        // on the Details tab…", issue 2159), past what a description holds reaching Details only.
+        const written = withBlocksAdded(target.description, merged.map(mergedBlock));
+        const described = written.description !== target.description;
+        descriptionFull = written.full;
         // A note merged into an Item out of the Inbox is a first filing, unless a source made it.
         const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, merged);
         const inTheInboxNow = [...mergedIds, ...itemChildrenHeldBy(db, tenantId, mergedIds)];
@@ -2844,6 +2912,15 @@ export function runCommand<N extends CommandName>(
           for (const word of words) {
             tx.insert(itemAdditions)
               .values({ id: uuidv7(), tenantId, itemId: target.id, message: word.message, fromItemId: word.from, createdAt: word.createdAt })
+              .run();
+          }
+          // Changed by the merge, so an edit of the description it held before is answered as stale. No longer what
+          // Claude proposed either, as after a rewrite it was asked for (`applyAskedRewrite`): an edit of it now teaches
+          // nothing about how you correct a proposal.
+          if (described) {
+            tx.update(items)
+              .set({ description: written.description, updatedAt: neverBackwards(target.updatedAt, cmd.issuedAt), textsProposedAt: null, readings: null })
+              .where(and(eq(items.tenantId, tenantId), eq(items.id, target.id)))
               .run();
           }
           for (const one of merged) {
@@ -2866,8 +2943,8 @@ export function runCommand<N extends CommandName>(
           tx.insert(commands).values(commandRow).run();
         });
         if (notes.length > 0) settledRouting = true;
-        // Only where the window's tickbox asked, against the description it has now, which nothing above changed.
-        if (cmd.rewrite === true) mergeRewriteInto.push({ itemId: target.id, replacing: target.description, mergedIds });
+        // Only where the window's tickbox asked, against the description it has now, the merged words at its end.
+        if (cmd.rewrite === true) mergeRewriteInto.push({ itemId: target.id, replacing: written.description, mergedIds });
         break;
       }
       // A resend whose command id was lost finds the Item made already, and merges nothing twice. Asked first: by then the originals are dismissed.
@@ -3424,9 +3501,10 @@ export function runCommand<N extends CommandName>(
       // hear about, not only the one the envelope names.
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
 
-      const updated = applyProposedTexts(existing, cmd);
+      // Never onto an Item a Merge into an Item holds as it is (`heldByAMerge`).
+      const updated = heldByAMerge(db, tenantId, existing.id) ? null : applyProposedTexts(existing, cmd);
       if (updated === null) {
-        // The texts are somebody's own now, so there is nothing to write. The
+        // The texts are somebody's own now, or a merge holds them, so there is nothing to write. The
         // command is still logged, which is what makes a redelivery of this
         // same job a replay rather than a second decision.
         //
@@ -3458,7 +3536,8 @@ export function runCommand<N extends CommandName>(
       // - read already by a delivery before this one - is left as it is, and
       // the command logged so a redelivery is a replay ("Read pasted Teams
       // links", issue 1755).
-      const read = applyPastedLinkRead(existing, cmd);
+      // Never onto an Item a Merge into an Item holds as it is (`heldByAMerge`).
+      const read = heldByAMerge(db, tenantId, existing.id) ? null : applyPastedLinkRead(existing, cmd);
       if (read === null) {
         db.insert(commands).values(commandRow).run();
         applied = false;
@@ -4218,6 +4297,21 @@ export function runCommand<N extends CommandName>(
       if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       const updated = applySetItemCategory(existing, cmd);
+      db.transaction((tx) => {
+        // Stale by last-write-wins: logged, and nothing changed.
+        if (updated) storeItem(tx, tenantId, updated);
+        tx.insert(commands).values(commandRow).run();
+      });
+      if (!updated) applied = false;
+      break;
+    }
+    case 'set_item_colour': {
+      const cmd = payload as CommandPayload<'set_item_colour'>;
+      // Refused for an Item of another Workspace, as the category's is.
+      const existing = getItem(db, tenantId, cmd.itemId);
+      if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+      const updated = applySetItemColour(existing, cmd);
       db.transaction((tx) => {
         // Stale by last-write-wins: logged, and nothing changed.
         if (updated) storeItem(tx, tenantId, updated);
@@ -5281,6 +5375,7 @@ export function runCommand<N extends CommandName>(
     ...(settledRouting ? { settledRouting } : {}),
     ...(applied ? asksForClaude() : {}),
     ...(unmergedFrom ? { unmergedFrom } : {}),
+    ...(descriptionFull ? { descriptionFull: true as const } : {}),
     ...(splitTexts && applied ? { splitTexts } : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),

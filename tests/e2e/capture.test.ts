@@ -45,12 +45,18 @@ const A_PNG_BASE64 =
  * fake, which would prove the walk and nothing about the feature. What holds it
  * instead: apps/api/tests/integration/http/note-cleanup.test.ts drives a real
  * capture through the real queue to the real consumer, and
- * apps/api/tests/contract/clean-up-a-note.v24.test.ts asks the real model
+ * apps/api/tests/contract/clean-up-a-note.v25.test.ts asks the real model
  * whenever the prompt changes. A note filed where it says it goes ("File a
  * capture on the panels you name, read from the spoken path", issue 1116) has
  * no walk for the same reason: this stack has no model stand-in ("No model
  * stand-in in the browser suite, so no clean-up walk can be written", issue
  * 1118), and apps/api/tests/integration/http/note-cleanup-path.test.ts holds it.
+ * **One reading has a walk, on a recorded answer** ("Capture: a captured chat
+ * screenshot is never seen by the reading", issue 2149): a capture of a screenshot
+ * alone, which the stack's `CLEAN_UP_STAND_IN` answers as a WhatsApp chat from Els
+ * Maes, so the walk proves the row's words and the wait for the upload, never what
+ * the model makes of a real screenshot. A note with words is still read by no one
+ * here.
  *
  * **The row's mark and the form's picker for the other readings have no walk
  * here either, and for a sharper reason** ("Offer the other readings when a
@@ -181,11 +187,14 @@ test.describe('Capture', () => {
       await expect(itemRow(page, thought)).toHaveCount(1);
     });
 
-    test('captures a lone screenshot with an empty box, titled by its file, and Undo puts it back in the box', async ({
+    test('captures a lone screenshot with an empty box, titled by its file, read as a chat, and Undo puts it back in the box', async ({
       page,
       isMobile,
     }) => {
       await openInbox(page, isMobile);
+      // What the stack's recorded answer makes of a chat screenshot (`CLEAN_UP_STAND_IN`); rows of earlier walks stay, so the count is what moves.
+      const asked = itemRow(page, 'Send Els the March invoice');
+      const readBefore = await asked.count();
       await openCapture(page, isMobile);
       const file = `${uniqueTitle('Screenshot')}.png`;
       await page.getByLabel('Files to attach').setInputFiles({
@@ -215,10 +224,20 @@ test.describe('Capture', () => {
       await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
       await expect(capturedLine(page, file)).toBeVisible();
       await closeCapture(page, isMobile);
-      await expect(itemRow(page, file)).toHaveCount(1);
-      await press(itemRow(page, file).getByRole('button', { name: 'Item actions' }), isMobile);
+
+      // The reading waits for the upload, reads who sent the screenshot and what she asks, and retitles the row: the one Item,
+      // not the undone one, which was dismissed and is never written to. A later capture's row sits below an earlier one's.
+      await expect(asked).toHaveCount(readBefore + 1, { timeout: 30_000 });
+      await expect(itemRow(page, file)).toHaveCount(0);
+      await expect(asked.filter({ hasText: 'WhatsApp · Els Maes' })).toHaveCount(readBefore + 1);
+      await expect(asked.last()).toContainText('Send the March invoice to Els');
+      await expect(asked.last().getByRole('link', { name: /^Open in / })).toHaveCount(0);
+      await press(asked.last().getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await expect(page.getByRole('dialog').getByRole('img', { name: file })).toBeVisible({ timeout: 15_000 });
+      const form = page.getByRole('dialog');
+      await expect(form.getByRole('img', { name: file })).toBeVisible({ timeout: 15_000 });
+      await expect(form.getByText(/From WhatsApp.*Els Maes/)).toBeVisible();
+      await expect(form.getByRole('link', { name: /^Open in / })).toHaveCount(0);
     });
 
     test('adds the next note to the Item just captured with Add to this, listed under it on Details', async ({

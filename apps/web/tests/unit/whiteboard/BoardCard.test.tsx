@@ -212,3 +212,35 @@ describe('Whiteboard', () => {
     });
   });
 });
+
+/** "Item colour: an Item can't carry a mark of your own" (issue 2152): a card wears the stripe its row does. */
+describe('Whiteboard', () => {
+  describe('a card shows its Item’s colour as a stripe down its left edge', () => {
+    it('draws a green stripe on a green card, and no tint', () => {
+      render(<BoardCard item={anItem({ colour: 'green' })} sourceNames={{}} now={NOW} />);
+
+      // Painted in the card's own background, 3px wide and 2px in from its left edge, over the fill the card keeps.
+      expect(card()).toHaveAttribute('data-item-colour', 'green');
+      expect(card().style.backgroundImage).toBe('linear-gradient(var(--color-cat-green), var(--color-cat-green))');
+      // Its size (3px wide, 4px short of the card top and bottom) is a `calc()`, which this DOM does not keep.
+      expect(card().style.backgroundPosition).toBe('2px 4px');
+      expect(card().style.backgroundRepeat).toBe('no-repeat');
+      expect(card()).toHaveClass('bg-field');
+      expect(card().className).not.toMatch(/cat-green|tint/);
+    });
+
+    it('is not positioned, so the dots a line is dragged from stay drawn over it', () => {
+      render(<BoardCard item={anItem({ colour: 'green' })} sourceNames={{}} now={NOW} />);
+
+      expect(card()).not.toHaveClass('relative');
+      expect(card().querySelector('.absolute')).toBeNull();
+    });
+
+    it('draws none for a card with no colour', () => {
+      render(<BoardCard item={anItem({ colour: null })} sourceNames={{}} now={NOW} />);
+
+      expect(card()).not.toHaveAttribute('data-item-colour');
+      expect(card().style.backgroundImage).toBe('');
+    });
+  });
+});

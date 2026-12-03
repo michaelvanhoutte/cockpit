@@ -133,6 +133,7 @@ describe('MCP connections', () => {
       { situation: 'a next action with a line break in it', args: { next_action: 'a\nb' }, says: ['next_action', 'one line'] },
       { situation: 'a description over 60,000 characters', args: { description: 'x'.repeat(60_001) }, says: ['description', '60,000 characters'] },
       { situation: 'a priority that is not offered', args: { priority: 'urgent' }, says: ['priority', 'low, normal or high'] },
+      { situation: 'a colour that is not one of the eight', args: { colour: 'orange' }, says: ['colour', 'slate, teal, green, amber, rose, violet, sky, grey'] },
       { situation: 'a due date that is not a calendar date', args: { due_date: '2026-02-30' }, says: ['due_date', 'YYYY-MM-DD'] },
       { situation: 'a due date written another way', args: { due_date: '19/10/2026' }, says: ['due_date', 'YYYY-MM-DD'] },
       { situation: 'a wait of 0 days', args: { wait: 0 }, says: ['wait', '1 to 365'] },
@@ -181,6 +182,8 @@ describe('MCP connections', () => {
       { situation: 'description, empty', args: { description: '' }, fields: { description: null } },
       { situation: 'priority', args: { priority: null }, fields: { priority: null } },
       { situation: 'priority, empty', args: { priority: '' }, fields: { priority: null } },
+      { situation: 'colour', args: { colour: null }, fields: { colour: null } },
+      { situation: 'colour, empty', args: { colour: '' }, fields: { colour: null } },
       { situation: 'due date', args: { due_date: null }, fields: { dueDate: null } },
       { situation: 'due date, empty', args: { due_date: '' }, fields: { dueDate: null } },
     ])('reads a $situation given as nothing as clearing it', ({ args, fields }) => {
@@ -199,6 +202,10 @@ describe('MCP connections', () => {
       });
     });
 
+    it('reads a colour trimmed and in any case', () => {
+      expect(fieldsOf({ colour: ' Green ' })).toEqual({ colour: 'green' });
+    });
+
     it('reads a null wait, stage or stop_waiting as none given', () => {
       expect(fieldsOf({ status: 'done', wait: null, stage: null, stop_waiting: null })).toEqual({ status: { to: 'done' } });
     });
@@ -214,6 +221,13 @@ describe('MCP connections', () => {
   });
 
   describe('only the fields given are written, each as the form writes it', () => {
+    it('writes a colour as the form’s own command, and none as null', () => {
+      const set = planUpdate(anItem(), fieldsOf({ colour: 'rose' }), NOON_UTC, 'UTC');
+      expect(set.steps.map(({ change }) => [change.name, (change.payload as { colour?: string | null }).colour])).toEqual([['set_item_colour', 'rose']]);
+      const cleared = planUpdate(anItem({ colour: 'rose' }), fieldsOf({ colour: '' }), NOON_UTC, 'UTC');
+      expect(cleared.steps.map(({ change }) => [change.name, (change.payload as { colour?: string | null }).colour])).toEqual([['set_item_colour', null]]);
+    });
+
     it('writes the title and the priority, and nothing for the rest', () => {
       expect(writes(anItem(), { title: 'Send the revised quote', priority: 'high' })).toEqual([
         'set_title {"title":"Send the revised quote"}',
@@ -271,6 +285,8 @@ describe('MCP connections', () => {
       { situation: 'a next action that is none', item: {}, args: { next_action: '' }, so: ['nextAction'] },
       { situation: 'a description that is none', item: {}, args: { description: null }, so: ['description'] },
       { situation: 'a priority', item: { priority: 'high' as const }, args: { priority: 'high' }, so: ['priority'] },
+      { situation: 'a colour', item: { colour: 'green' as const }, args: { colour: 'green' }, so: ['colour'] },
+      { situation: 'a colour that is none', item: {}, args: { colour: null }, so: ['colour'] },
       { situation: 'a due date', item: { dueDate: '2026-11-06' }, args: { due_date: '2026-11-06' }, so: ['dueDate'] },
       { situation: 'a status', item: { startedAt: '2026-10-10T09:00:00.000Z' }, args: { status: 'in_progress' }, so: ['status'] },
       {
@@ -634,7 +650,7 @@ describe('MCP connections', () => {
       expect(tool.name).toBe('update_item');
       expect(tool.inputSchema.required).toEqual(['id']);
       expect(Object.keys(tool.inputSchema.properties)).toEqual([
-        'id', 'title', 'next_action', 'description', 'priority', 'category', 'due_date', 'status', 'stage', 'wait', 'stop_waiting',
+        'id', 'title', 'next_action', 'description', 'priority', 'category', 'colour', 'due_date', 'status', 'stage', 'wait', 'stop_waiting',
         'add_panels', 'remove_panels', 'move_to_panel', 'add_files', 'remove_files',
       ]);
       expect(tool.inputSchema.additionalProperties).toBe(false);
