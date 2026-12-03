@@ -1,4 +1,4 @@
-import { firstMessageLink, webLinks, wordsBesideTheLinks, type Item, type ReadPastedLinkCommand } from '@cockpit/shared';
+import { firstMessageLink, TITLE_LENGTH, webLinks, wordsBesideTheLinks, type Item, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { AiService, CallFor, PageSummary } from '../ai/index.js';
 import type { Env } from '../env.js';
 import { messageLinks } from '../connectors/registry.js';
@@ -69,8 +69,6 @@ export interface WebRead extends Pick<ReadPastedLinkCommand, 'capturedFrom' | 'c
   wordsBeside: string;
   /** What the person typed beside every link the note held, empty for bare links. */
   words: string;
-  /** How many web links the note held that were asked about, read or not. */
-  linksAsked: number;
 }
 
 /**
@@ -112,7 +110,6 @@ export async function readTheWebPages(
       pages.map((one) => one.link),
     ),
     words,
-    linksAsked: links.length,
   };
 }
 
@@ -185,23 +182,49 @@ export function summariesText(pages: readonly PageOfTheNote[], words = ''): stri
 }
 
 /**
+ * The names of the links that were read, for the clean-up's prompt: a page's own
+ * title or a media link's, in the order the links appear. They only fill in what
+ * the person's words point at ("Capture link summaries: a title keeps the intent
+ * in your own words…", issue 2125).
+ */
+export function namesOfTheLinks(read: Pick<WebRead, 'pages'> | null): string[] {
+  return (read?.pages ?? []).map(titleOfThe);
+}
+
+/**
+ * The word a bare link's title starts with, in English whatever the page's
+ * language, so every bare link starts alike: a page or PDF is read, a video
+ * watched and a track listened to.
+ */
+const prefixOfThe = (read: PageOfTheNote): 'Read' | 'Watch' | 'Listen' =>
+  'page' in read ? 'Read' : mediaSiteOf(read.link)?.kind === 'Audio' ? 'Listen' : 'Watch';
+
+/** A bare link's title: its prefix and its name, the name cut where the whole would be longer than a title may be. */
+function titleOfABareLink(read: PageOfTheNote): string {
+  const prefix = `${prefixOfThe(read)}: `;
+  return `${prefix}${titleOfThe(read).slice(0, TITLE_LENGTH - prefix.length).trimEnd()}`;
+}
+
+/**
  * The texts the read pages make: the title, and a description of the person's
- * cleaned-up words, then the summaries. **The title is the first page's, unless
- * the note held several links, read or not, and has words**: then it is the clean-up's,
- * written from them. A note of links alone has no words to put first, so its
+ * cleaned-up words, then the summaries. **A note with words keeps the title the
+ * clean-up wrote from them, or `keptTitle`, the one capture wrote, where no
+ * clean-up ran; a note of links alone is titled by its first read link**
+ * (`Read: …`, `Watch: …`, `Listen: …`), made here and never by the model. A note
+ * of links alone has no words to put first, so its
  * description is the summaries alone, whatever the clean-up made of it; one
  * with a link not read keeps what the clean-up made, that link in it.
  */
 export function textsOfThePage(
-  read: Pick<WebRead, 'pages' | 'wordsBeside' | 'words' | 'linksAsked'>,
+  read: Pick<WebRead, 'pages' | 'wordsBeside' | 'words'>,
   cleaned: { title?: string; description: string; readings: ReadPastedLinkTexts['readings']; nextAction?: string },
+  keptTitle: string,
 ): ReadPastedLinkTexts {
   const words = read.wordsBeside === '' ? '' : cleaned.description.trim();
   // The clean-up often keeps the link in your words; a media link then adds only its line, so the link shows once.
   const summaries = summariesText(read.pages, words);
-  const ownTitle = read.linksAsked > 1 && read.words !== '' && (cleaned.title ?? '').trim() !== '';
   return {
-    title: ownTitle ? (cleaned.title ?? '').trim() : titleOfThe(read.pages[0]!),
+    title: read.words === '' ? titleOfABareLink(read.pages[0]!) : (cleaned.title ?? '').trim() || keptTitle,
     description: words === '' ? summaries : `${words}\n\n${summaries}`,
     readings: cleaned.readings,
     ...(cleaned.nextAction === undefined ? {} : { nextAction: cleaned.nextAction }),

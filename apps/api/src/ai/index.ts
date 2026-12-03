@@ -3,7 +3,7 @@ import type { Env } from '../env.js';
 import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, type RetryPolicy, type Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey } from '../gateway/environment.js';
 import { recorderFor } from '../gateway/send.js';
-import { buildCleanUpANote } from './prompts/clean-up-a-note.v23.js';
+import { buildCleanUpANote } from './prompts/clean-up-a-note.v24.js';
 import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompts/suggest-a-filing.v2.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
@@ -49,7 +49,7 @@ export type { ClaudeProposalsRead } from './claude-proposals.js';
  * The prompt file each call is built from, as a record names it -
  * changed with the import above them when a prompt gets a new version.
  */
-const CLEAN_UP_A_NOTE = 'clean-up-a-note.v23';
+const CLEAN_UP_A_NOTE = 'clean-up-a-note.v24';
 const SUGGEST_A_FILING = 'suggest-a-filing.v2';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
@@ -129,6 +129,7 @@ export interface AiService {
     stood: WhatStood | null,
     day: CaptureDay | null,
     callFor: CallFor,
+    linkNames?: readonly string[],
   ): Promise<ProposalRead>;
 
   /**
@@ -328,8 +329,9 @@ export class ClaudeAiService implements AiService {
     stood: WhatStood | null,
     day: CaptureDay | null,
     callFor: CallFor,
+    linkNames: readonly string[] = [],
   ): Promise<ProposalRead> {
-    const prompt = buildCleanUpANote(corrections, stood, day);
+    const prompt = buildCleanUpANote(corrections, stood, day, linkNames);
     const answer = await this.#ask(prompt, capturedMessage, { ...callFor, operation: 'clean-up-a-note', promptVersion: CLEAN_UP_A_NOTE });
     return 'refused' in answer ? { discarded: answer.refused } : readProposal(answer.text);
   }

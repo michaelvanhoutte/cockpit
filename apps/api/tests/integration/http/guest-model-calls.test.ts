@@ -266,24 +266,50 @@ describe('Capture', () => {
 
       expect(oEmbedAsked).toHaveLength(1);
       expect(pageCalls).toEqual([]);
-      expect((await itemOf(itemId)).title).toBe(youtube.title);
+      expect((await itemOf(itemId)).title).toBe(`Watch: ${youtube.title}`);
       expect(await spentToday()).toBe(1);
     });
 
     it('names a video link by its own title once the day’s calls are spent, and leaves the rest as typed', async () => {
       await spend(GUEST_MODEL_CALLS_PER_DAY);
       const itemId = await capture(`Watch before Friday ${VIDEO}`);
+      const typed = (await itemOf(itemId)).title;
 
       await deliver(await theCleanUpOf(itemId));
 
       const item = await itemOf(itemId);
-      expect(item.title).toBe(youtube.title);
+      expect(item.title).toBe(typed);
+      expect(item.title).not.toBe(youtube.title);
       expect(item.description).toBe(`Watch before Friday
 
 ${VIDEO}
 
 Video by My First Million on YouTube`);
       expect(asked.filter(isACleanUp)).toHaveLength(0);
+      expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
+    });
+
+    it('names a bare video link Watch: and its title once the day’s calls are spent', async () => {
+      await spend(GUEST_MODEL_CALLS_PER_DAY);
+      const itemId = await capture(VIDEO);
+
+      await deliver(await theCleanUpOf(itemId));
+
+      expect((await itemOf(itemId)).title).toBe(`Watch: ${youtube.title}`);
+    });
+
+    it('with one call left, a note with words and a page link spends it on the page, and keeps the title it was typed with', async () => {
+      await spend(GUEST_MODEL_CALLS_PER_DAY - 1);
+      const itemId = await capture(`Compare this with last year: ${LINKS[0]}`);
+      const typed = (await itemOf(itemId)).title;
+
+      await deliver(await theCleanUpOf(itemId));
+
+      const item = await itemOf(itemId);
+      expect(pageCalls).toEqual([LINKS[0]]);
+      expect(asked.filter(isACleanUp)).toHaveLength(0);
+      expect(item.title).toBe(typed);
+      expect(item.description).toContain(PAGE.gist);
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
 
