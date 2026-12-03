@@ -26,6 +26,7 @@ import { insertNewSection, type NewSectionPlace } from './newSection';
 import { currentSection, outlineOf, type OutlineEntry } from './outline';
 import { SHOWN, imagesFromTheDevice, putImages, type UploadImage } from './images';
 import { safeHref } from './safeHref';
+import { openLinks } from './openLinks';
 import { descriptionSyntax } from './syntax';
 import { DESCRIPTION_TEXT_CLASS } from './textClass';
 import './description.css';
@@ -185,6 +186,8 @@ export default function RichDescription({
    * The current handlers, reached from an editor that is built once. Rebuilding
    * it to pick up a new render's closures would throw away the document in it.
    */
+  const readingNow = useRef(reading);
+  readingNow.current = reading;
   const changed = useRef(onChange);
   changed.current = onChange;
   const askForAnAddress = useRef(() => {});
@@ -270,6 +273,8 @@ export default function RichDescription({
         ),
       )
       .use($prose(() => imagesFromTheDevice))
+      // Ctrl+click and middle-click open a link in a new tab; see openLinks.
+      .use($prose(() => openLinks({ modifier: modifierName, reading: () => readingNow.current })))
       // A file pasted or dropped into the text, where this editor takes images
       // at all. A clipboard holding the file beside the HTML a browser copied
       // with it gets the file and not the HTML: the HTML's `<img>` points at

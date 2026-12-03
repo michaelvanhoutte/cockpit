@@ -363,7 +363,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 28,
+      "browserWalks": 29,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",
@@ -372,6 +372,7 @@
         "apps/web/src/description/images.ts",
         "apps/web/src/description/syntax.ts",
         "apps/web/src/description/safeHref.ts",
+        "apps/web/src/description/openLinks.ts",
         "apps/web/src/description/textClass.ts",
         "apps/web/src/description/lazyEditor.tsx",
         "apps/web/src/itemForm.tsx",
