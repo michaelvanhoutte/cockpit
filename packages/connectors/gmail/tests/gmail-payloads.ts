@@ -100,6 +100,8 @@ interface MessageOptions {
   readonly from?: string;
   /** Whom it was sent to, as the To header says it; this mailbox unless said. */
   readonly to?: string;
+  /** Whom it was copied to, as the Cc header says it; no Cc header unless said. */
+  readonly cc?: string;
   readonly labelled?: boolean;
   /** Starred, as Outlook's flag for follow-up stars it (issue 822). */
   readonly starred?: boolean;
@@ -121,6 +123,7 @@ export function message(threadId: string, options: MessageOptions) {
     header('Date', new Date(options.sentAt).toUTCString()),
     header('From', options.from ?? 'Pieter Claes <pieter@example.com>'),
     header('To', options.to ?? 'anna@example.com'),
+    ...(options.cc === undefined ? [] : [header('Cc', options.cc)]),
     ...(options.subject === undefined ? [] : [header('Subject', options.subject)]),
     header('Message-ID', `<${options.id}@mail.example.com>`),
   ];

@@ -109,7 +109,8 @@ export async function startStubIssuer({ port, seedPath }) {
    * task when its label comes off", issue 727). `POST
    * /gmail-stub/star?email=&subject=&text=` stars a new conversation, as
    * flagging it in Outlook does ("Connect Gmail by star, and bring in
-   * conversations starred from then on", issue 822);
+   * conversations starred from then on", issue 822), from Anna unless `from=`
+   * names its sender;
    * `/gmail-stub/unstar?email=&thread=` takes the star off one, and
    * `/gmail-stub/star?email=&thread=` puts it back ("Keep a starred Gmail task
    * in step with its star, both ways", issue 823). A star belongs to one
@@ -239,7 +240,8 @@ export async function startStubIssuer({ port, seedPath }) {
         id,
         ['INBOX', mark],
         url.searchParams.get('subject') ?? (action === 'star' ? 'Starred just now' : 'Labelled just now'),
-        'Anna Peeters <anna@example.com>',
+        // `from=` names who sent it, so a walk can bring in mail from somebody at a company (issue 2168).
+        url.searchParams.get('from') ?? 'Anna Peeters <anna@example.com>',
         url.searchParams.get('text') ?? (action === 'star' ? 'Starred a moment ago.' : 'Labelled Cockpit a moment ago.'),
       );
       mailbox.threads.push({ id, historyId: at, messages: [message] });

@@ -156,6 +156,7 @@ describe('Capture', () => {
         messageCount: 2,
         startedAt: '2026-10-01T08:30:00.000Z',
         withWhom: 'Pieter Claes',
+        addresses: ['pieter@example.com'],
       });
     });
 
@@ -249,9 +250,24 @@ describe('Capture', () => {
           excerpt: 'Thursday is tricky, how about Friday?',
           // Open then shows this message, the newest (issue 1720).
           link: `${LINK}${reply}`,
+          addresses: ['steven@example.com'],
         },
       ]);
       expect(world.emailReads()).toEqual([reply]);
+    });
+
+    it('gives each turn the addresses of the people on that message but you', async () => {
+      const { world, host } = await followed();
+      const fromSomebodyNew = world.replies('t-1', [], { from: 'Bart Peeters <Bart@Cubigo.com>' });
+      const yours = world.replies('t-1', [], { sent: true });
+      world.forget();
+
+      const next = await checked(world, host);
+
+      const by = (id: string) => next.turns.find((turn) => turn.messageId === id)!;
+      expect(by(fromSomebodyNew).addresses).toEqual(['bart@cubigo.com']);
+      // Sent from this mailbox to this mailbox: nobody else is on it.
+      expect(by(yours).addresses).toEqual([]);
     });
 
     it.each([

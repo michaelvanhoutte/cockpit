@@ -651,6 +651,64 @@ export interface GmailConversationRead {
   readonly messageCount: number;
   readonly startedAt: string;
   readonly withWhom: string | null;
+  /** Everyone on it but you, by address (`othersOn`); absent for a LinkedIn conversation, which says none. */
+  readonly addresses?: readonly string[];
+}
+
+/**
+ * The headers that name who is on a message. Bcc is left out: Gmail shows it
+ * only on a message you sent, where it names people the others never saw.
+ */
+const PEOPLE_HEADERS = ['From', 'To', 'Cc'] as const;
+
+/** An email address's shape: something, one `@`, and a domain with a dot in it, with no space, bracket, quote or separator. */
+const ADDRESS = /^[^\s@<>()[\]",;:\\]+@[^\s@<>()[\]",;:\\]+\.[^\s@<>()[\]",;:\\.][^\s@<>()[\]",;:\\]*$/;
+
+/**
+ * The addresses one From, To or Cc header names, lower-case, each once:
+ * `Anna Peeters <anna@example.com>` is anna@example.com, a bare address is
+ * itself, and a group (`Team: a@x.com, b@x.com;`) is its members. A quoted
+ * display name or a comment is never read as an address, even one that looks
+ * like it, and a part that is not an address's shape (`undisclosed-recipients:;`)
+ * names nobody.
+ */
+export function addressesIn(header: string | null): string[] {
+  if (!header) return [];
+  const bare = header.replace(/"(?:[^"\\]|\\.)*"/g, ' ').replace(/\([^()]*\)/g, ' ');
+  const found: string[] = [];
+  for (const piece of bare.split(/[,;]/)) {
+    const bracketed = /<([^<>]*)>/.exec(piece);
+    // A group's name ends at its colon: what follows is its first member.
+    const candidate = (bracketed ? bracketed[1]! : piece.slice(piece.lastIndexOf(':') + 1)).trim().toLowerCase();
+    if (ADDRESS.test(candidate) && !found.includes(candidate)) found.push(candidate);
+  }
+  return found;
+}
+
+/**
+ * Everyone on these messages but you, by address, in the order first named,
+ * each once ("Inbox filing suggestions: a Gmail email's addresses are dropped
+ * when it is brought in…", issue 2168): who wrote each, and whom it went to.
+ * **Yours** is the mailbox's own address and the From of every message sent
+ * from this mailbox (Gmail's Sent label), so a send-as alias is left out too.
+ */
+export function othersOn(read: readonly unknown[], mailboxAddress: string): string[] {
+  const messages = read as readonly (GmailMessage | null | undefined)[];
+  const yours = new Set([mailboxAddress.trim().toLowerCase()]);
+  for (const message of messages) {
+    if (Array.isArray(message?.labelIds) && message.labelIds.includes(SENT)) {
+      for (const address of addressesIn(headerOf(message.payload, 'From'))) yours.add(address);
+    }
+  }
+  const others: string[] = [];
+  for (const message of messages) {
+    for (const name of PEOPLE_HEADERS) {
+      for (const address of addressesIn(headerOf(message?.payload, name))) {
+        if (!yours.has(address) && !others.includes(address)) others.push(address);
+      }
+    }
+  }
+  return others;
 }
 
 /**
@@ -679,6 +737,10 @@ export function conversationReadOf(answer: unknown, mailboxAddress: string): Gma
     messageCount: turns.length,
     startedAt: turns[0]!.turn.at,
     withWhom: theirs ? theirs.turn.from : senderIn(firstRecipientIn(headerOf(turns[0]!.message.payload, 'To'))),
+    addresses: othersOn(
+      turns.map((one) => one.message),
+      mailboxAddress,
+    ),
   };
 }
 

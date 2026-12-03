@@ -27,6 +27,7 @@ import {
   historyPage,
   labelChange,
   namesOf,
+  othersOn,
   stillMarked,
   turnFrom,
   userLabelsIn,
@@ -472,9 +473,19 @@ class Reading {
    * turn - unless it is gone by now, a draft, or in the bin or spam.
    */
   async #reportTurn(messageId: string, conversationId: string): Promise<void> {
-    const turn = turnFrom(await this.mailbox.get(`messages/${encodeURIComponent(messageId)}?format=full`));
-    // The conversation's link moves to the newest message, which Open then shows (issue 1720).
-    if (turn) await this.host.reportTurn({ conversationId, messageId, ...turn, link: conversationLink(messageId, await this.#address()) });
+    const message = await this.mailbox.get(`messages/${encodeURIComponent(messageId)}?format=full`);
+    const turn = turnFrom(message);
+    if (!turn) return;
+    const address = await this.#address();
+    await this.host.reportTurn({
+      conversationId,
+      messageId,
+      ...turn,
+      // The conversation's link moves to the newest message, which Open then shows (issue 1720).
+      link: conversationLink(messageId, address),
+      // Whoever this message adds to the conversation, which the Item gains (issue 2168).
+      addresses: othersOn([message], address),
+    });
   }
 
   /**

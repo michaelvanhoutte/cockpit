@@ -189,7 +189,7 @@
         "apps/api/src/domain/filing-decisions.ts",
         "apps/api/src/domain/decision-history.ts",
         "apps/api/src/domain/panel-refresh.ts",
-        "apps/api/src/ai/prompts/suggest-a-filing.v2.ts",
+        "apps/api/src/ai/prompts/suggest-a-filing.v3.ts",
         "apps/api/src/ai/filing-suggestions.ts",
         "apps/api/src/domain/filing-suggestions.ts",
         "apps/api/src/domain/text-corrections.ts",

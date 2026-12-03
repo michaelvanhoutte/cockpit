@@ -92,6 +92,7 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
     ending_id: _endingId,
     category: _category,
     filing_suggestions: _filingSuggestions,
+    addresses: _addresses,
     ...rest
   } = row;
   return rest;
@@ -3853,7 +3854,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.stage_id)).toEqual(before.map(() => null));
-      expect(after.map(({ stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, ...row }) => row)).toEqual(before);
+      expect(after.map(({ stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, addresses: _addresses, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3886,7 +3887,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.ending_id)).toEqual(before.map(() => null));
-      expect(after.map(({ ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, ...row }) => row)).toEqual(before);
+      expect(after.map(({ ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, addresses: _addresses, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3919,7 +3920,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.category)).toEqual(before.map(() => null));
-      expect(after.map(({ category: _category, filing_suggestions: _filingSuggestions, ...row }) => row)).toEqual(before);
+      expect(after.map(({ category: _category, filing_suggestions: _filingSuggestions, addresses: _addresses, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3953,7 +3954,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.filing_suggestions)).toEqual(before.map(() => null));
-      expect(after.map(({ filing_suggestions: _filingSuggestions, ...row }) => row)).toEqual(before);
+      expect(after.map(({ filing_suggestions: _filingSuggestions, addresses: _addresses, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -4152,7 +4153,7 @@ const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => (
  * empty tables, nor the Panels' null colours `0116-panel-colours` adds, nor
  * `0119-stage-lists`' empty table and the Panels' null lists, nor the Items'
  * null stages `0120-item-stage` adds, nor the Panels' null views `0121-panel-view` adds, nor their null places for a new section `0126-panel-new-sections-at` adds, nor the Items' null endings `0128-item-ending` adds, nor their null categories `0129-item-category` adds, nor their null filing suggestions `0132-item-filing-suggestions` adds,
- * nor the kind `0122-panels-without-kind-rules` stores a Filter as, nor `0136-board-link-ends`' empty table.
+ * nor their null addresses `0139-item-addresses` adds, nor the kind `0122-panels-without-kind-rules` stores a Filter as, nor `0136-board-link-ends`' empty table.
  */
 const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T => {
   const rows = (table: string) => (kept[table] ?? []) as Record<string, unknown>[];
@@ -4173,7 +4174,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     ...rest,
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
-      .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, ...row }) => row),
+      .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, addresses: _addresses, ...row }) => row),
     panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, show_categories: _showCategories, ...row }) => kindAsBefore(row)),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
@@ -5564,6 +5565,61 @@ describe('Panels', () => {
           .sort((a, b) => a.position - b.position)
           .map((filing) => filing.itemId),
       ).toEqual(Array.from({ length: BIG }, (_, n) => `it-big-${String(BIG - 1 - n).padStart(3, '0')}`));
+    });
+  });
+});
+
+describe('Triage', () => {
+  /**
+   * "Inbox filing suggestions: a Gmail email's addresses are dropped when it is
+   * brought in…" (issue 2168): an account from before it gains a nullable column
+   * on its Items, every Item reads as having no address known, and nothing else
+   * about any Item moves.
+   */
+  describe('a store from before Items kept addresses gains the column and loses nothing', () => {
+    const ITEM_ADDRESSES = '0139-item-addresses';
+    const itemsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items ORDER BY id').toArray());
+
+    it('reads every Item as none known, as it was, does nothing the second time, and keeps what a check reports after', async () => {
+      const name = 'aged-store-before-item-addresses';
+      await agedTo(name, justBefore(ITEM_ADDRESSES));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await itemsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await itemsIn(name);
+      expect(after.map((row) => row.addresses)).toEqual(before.map(() => null));
+      expect(after.map(({ addresses: _addresses, ...row }) => row)).toEqual(before);
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await itemsIn(name)).toEqual(after);
+
+      // A check reporting addresses right after: they are kept.
+      const open = after.find((row) => row.deleted_at === null)!;
+      const at = '2026-12-03T09:00:00.000Z';
+      const followed = await storeNamed(name).applyChange(name, 'follow_conversation', {
+        commandId: crypto.randomUUID(),
+        issuedAt: at,
+        workspaceId: String(open.workspace_id),
+        itemId: String(open.id),
+        connectorId: 'gmail',
+        externalAccountKey: 'google-anna',
+        conversationId: 't-1',
+        link: 'https://mail.google.com/mail/#all/t-1',
+        latest: { by: 'them', from: 'Bart', at, excerpt: 'Hello' },
+        messageCount: 1,
+        startedAt: at,
+        withWhom: 'Bart',
+        connectionDays: null,
+        addresses: ['bart@cubigo.com'],
+      });
+      expect(followed).toMatchObject({ status: 'ok' });
+      const kept = await inStoreAsItIs(name, (sql) => sql.exec<{ addresses: string | null }>('SELECT addresses FROM items WHERE id = ?', open.id).one().addresses);
+      expect(JSON.parse(kept!)).toEqual(['bart@cubigo.com']);
     });
   });
 });

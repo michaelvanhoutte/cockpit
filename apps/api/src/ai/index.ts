@@ -4,7 +4,7 @@ import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, t
 import { hasClaudeKey } from '../gateway/environment.js';
 import { recorderFor } from '../gateway/send.js';
 import { buildCleanUpANote } from './prompts/clean-up-a-note.v24.js';
-import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompts/suggest-a-filing.v2.js';
+import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompts/suggest-a-filing.v3.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
@@ -31,7 +31,7 @@ import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.
 export type { NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
 export type { FilingsRead } from './filing-suggestions.js';
 export type { PageRead, PageSummary } from './page-summary.js';
-export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v2.js';
+export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v3.js';
 export type { ItemToPropose } from './prompts/propose-for-claude.v4.js';
 export type { EditToRemember } from './prompts/remember-a-sentence.v1.js';
 export type { SentenceOfferRead } from './sentence-offers.js';
@@ -50,7 +50,7 @@ export type { ClaudeProposalsRead } from './claude-proposals.js';
  * changed with the import above them when a prompt gets a new version.
  */
 const CLEAN_UP_A_NOTE = 'clean-up-a-note.v24';
-const SUGGEST_A_FILING = 'suggest-a-filing.v2';
+const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
 const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
@@ -153,7 +153,7 @@ export interface AiService {
    * Claude's answer to where a waiting note could be filed: up to three of
    * `offer`'s Panels, best first, then any open Items it plainly belongs inside
    * or with ("Inbox filing suggestions: the suggestion ignores where similar
-   * notes sit and what Panels hold", issue 2128; `suggest-a-filing.v2`). The
+   * notes sit and what Panels hold", issue 2128; `suggest-a-filing.v3`). The
    * caller applies the rules that make it the note's list (`settleFilings`).
    * An answer that is not the schema is discarded. Refuses and throws on the
    * same terms as `cleanUpNote`.

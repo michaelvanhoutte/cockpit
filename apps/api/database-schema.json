@@ -4716,6 +4716,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "filingSuggestions"
+            },
+            {
+              "name": "addresses",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "addresses"
             }
           ],
           "indexes": [

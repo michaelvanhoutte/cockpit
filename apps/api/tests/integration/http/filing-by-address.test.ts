@@ -1,0 +1,242 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:test';
+import { ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, inStoreAsItIs, storeNamed } from '../seed.js';
+import { EMBEDDING_MODEL } from '../../../src/embeddings/index.js';
+import { NOTES_COMPARED } from '../../../src/domain/filing-suggestions.js';
+import { ADDRESSES_SHOWN, NOTES_INSIDE_READ } from '../../../src/domain/addresses.js';
+import { aModelThatReads, aPanel, captureANote, moveOnto, neverPropose, nextId, postChange } from './note-cleanup.support.js';
+
+/**
+ * Integration level, because where notes sharing an email's addresses sit is
+ * the store's own queries ("Inbox filing suggestions: a Gmail email's addresses
+ * are dropped when it is brought in…", issue 2168): the read the suggestion job
+ * makes (`filingContext`), against a real store. How Claude is shown it is
+ * `tests/unit/ai/prompts/suggest-a-filing.v3.test.ts`; what the company part of
+ * an address is, `tests/unit/domain/addresses.test.ts`.
+ *
+ * Addresses are written straight into the store: the read is what is asked
+ * about here, and keeping them is item-addresses.test.ts's.
+ */
+
+aModelThatReads();
+
+/** An Item holding these addresses, as a check would leave it. */
+async function holding(itemId: string, addresses: string[]): Promise<void> {
+  await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('UPDATE items SET addresses = ? WHERE id = ? AND tenant_id = ?', JSON.stringify(addresses), itemId, ACCOUNT_NAME));
+}
+
+/** A note holding `addresses`, placed on `panelId`. */
+async function anEmailOn(panelId: string, addresses: string[]): Promise<string> {
+  const itemId = await captureANote({ message: `an earlier email from ${addresses.join(', ')}` });
+  await holding(itemId, addresses);
+  await moveOnto(itemId, panelId);
+  return itemId;
+}
+
+/** What the suggestion job reads beside the note: where notes sharing its addresses sit. */
+async function seenFor(noteId: string) {
+  const answer = await storeNamed(ACCOUNT_NAME).filingContext(ACCOUNT_NAME, noteId, WORKSPACE_ID, EMBEDDING_MODEL);
+  if (answer.status !== 'ok') throw new Error(`the store did not answer: ${answer.status}`);
+  return { addresses: answer.value.addresses, companies: answer.value.companies };
+}
+
+const change = async (name: Parameters<typeof postChange>[0], payload: Record<string, unknown>) => {
+  const response = await postChange(name, { commandId: nextId(), issuedAt: '2026-09-09T10:00:05.000Z', workspaceId: WORKSPACE_ID, ...payload } as never);
+  expect(response.status, await response.clone().text()).toBe(200);
+};
+
+describe('Triage', () => {
+  describe('a suggestion is shown the Panels where notes sharing an address or company part with the email sit now', () => {
+    let cubigo: string;
+    let note: string;
+
+    beforeEach(async () => {
+      env.ANTHROPIC_API_KEY = '';
+      cubigo = await aPanel('Cubigo');
+      note = await captureANote({ message: 'the waiting email' });
+      await holding(note, ['bart@cubigo.com']);
+    });
+
+    it('shows the Panel an earlier email with the same address sits on, for that address and its company part', async () => {
+      await anEmailOn(cubigo, ['bart@cubigo.com']);
+
+      expect(await seenFor(note)).toEqual({
+        addresses: [{ address: 'bart@cubigo.com', company: 'cubigo.com', panelIds: [cubigo] }],
+        companies: [{ company: 'cubigo.com', panelIds: [cubigo] }],
+      });
+    });
+
+    it('shows the Panel an earlier email from a colleague at the same domain sits on, for the company part and not the address', async () => {
+      await anEmailOn(cubigo, ['lien@cubigo.com']);
+
+      expect(await seenFor(note)).toEqual({
+        addresses: [{ address: 'bart@cubigo.com', company: 'cubigo.com', panelIds: [] }],
+        companies: [{ company: 'cubigo.com', panelIds: [cubigo] }],
+      });
+    });
+
+    it('shows nothing where the only shared part is a public mail domain', async () => {
+      await holding(note, ['bart@gmail.com']);
+      await anEmailOn(cubigo, ['somebody@gmail.com']);
+
+      expect(await seenFor(note)).toEqual({ addresses: [{ address: 'bart@gmail.com', company: null, panelIds: [] }], companies: [] });
+    });
+
+    it('shows the Panel an Item sits on that an earlier email is inside', async () => {
+      const parent = await captureANote({ message: 'Cubigo contract' });
+      await moveOnto(parent, cubigo);
+      const inside = await captureANote({ message: 'an earlier email' });
+      await holding(inside, ['bart@cubigo.com']);
+      await change('put_inside', { parentId: parent, childIds: [inside], order: [inside], leaves: [] });
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([cubigo]);
+    });
+
+    it('shows only the Panel an earlier email was moved to', async () => {
+      const dayToDay = await aPanel('Day to day');
+      const earlier = await anEmailOn(cubigo, ['bart@cubigo.com']);
+      await moveOnto(earlier, dayToDay);
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([dayToDay]);
+    });
+
+    it('shows both Panels an earlier email sits on', async () => {
+      const dayToDay = await aPanel('Day to day');
+      const earlier = await anEmailOn(cubigo, ['bart@cubigo.com']);
+      await change('add_item_to_panel', { itemId: earlier, panelId: dayToDay, order: [earlier] });
+
+      expect((await seenFor(note)).addresses[0]!.panelIds.sort()).toEqual([cubigo, dayToDay].sort());
+    });
+
+    it.each([
+      {
+        situation: 'dismissed',
+        arrange: (earlier: string) => change('set_dismissed', { itemId: earlier, dismissed: true }),
+        counted: false,
+      },
+      {
+        // Inferred, as similar notes count finished ones.
+        situation: 'finished',
+        arrange: (earlier: string) => change('set_done', { itemId: earlier, done: true }),
+        counted: true,
+      },
+    ])('counts an earlier email that was $situation: $counted', async ({ arrange, counted }) => {
+      const earlier = await anEmailOn(cubigo, ['bart@cubigo.com']);
+      await arrange(earlier);
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual(counted ? [cubigo] : []);
+    });
+
+    it('shows nothing for an email on a Panel set to Never propose', async () => {
+      await anEmailOn(cubigo, ['bart@cubigo.com']);
+      await neverPropose(cubigo, true);
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([]);
+    });
+
+    it('shows nothing for an email on a Panel of another Workspace', async () => {
+      await alsoWorkspaces();
+      const elsewhere = await captureANote({ message: 'on a personal panel', workspaceId: 'ws-personal' });
+      await holding(elsewhere, ['bart@cubigo.com']);
+      // Filed straight into the store: the read is what is asked about, not how the filing got there.
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec(
+          'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at, filed_at) VALUES (?, ?, ?, 0, ?, ?)',
+          ACCOUNT_NAME,
+          'ws-personal-panel-1',
+          elsewhere,
+          '2026-09-09T10:00:01.000Z',
+          '2026-09-09T10:00:01.000Z',
+        ),
+      );
+
+      expect(await seenFor(note)).toEqual({
+        addresses: [{ address: 'bart@cubigo.com', company: 'cubigo.com', panelIds: [] }],
+        companies: [{ company: 'cubigo.com', panelIds: [] }],
+      });
+    });
+
+    it('never counts the note itself, nor an Item inside it', async () => {
+      await moveOnto(note, cubigo);
+      const inside = await captureANote({ message: 'inside the waiting email' });
+      await holding(inside, ['bart@cubigo.com']);
+      await change('put_inside', { parentId: note, childIds: [inside], order: [inside], leaves: [] });
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([]);
+    });
+
+    it('shows no address lines for a note with no addresses', async () => {
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('UPDATE items SET addresses = NULL WHERE id = ?', note));
+      await anEmailOn(cubigo, ['bart@cubigo.com']);
+
+      expect(await seenFor(note)).toEqual({ addresses: [], companies: [] });
+    });
+
+    it("shows the note's addresses and company parts alone where nothing placed shares one", async () => {
+      await anEmailOn(cubigo, ['someone@elsewhere.example']);
+
+      expect(await seenFor(note)).toEqual({
+        addresses: [{ address: 'bart@cubigo.com', company: 'cubigo.com', panelIds: [] }],
+        companies: [{ company: 'cubigo.com', panelIds: [] }],
+      });
+    });
+
+    it(`shows ${ADDRESSES_SHOWN} of a note carrying more`, async () => {
+      const twelve = Array.from({ length: 12 }, (_, at) => `person${at}@cubigo.com`);
+      await holding(note, twelve);
+
+      const seen = await seenFor(note);
+
+      expect(seen.addresses.map((one) => one.address)).toEqual(twelve.slice(0, ADDRESSES_SHOWN));
+      expect(seen.companies).toHaveLength(1);
+    });
+
+    it(`does not count an email whose placement is older than the ${NOTES_COMPARED} most recent`, async () => {
+      // Written straight into the store, since 501 filings through the Worker would be 501 round trips.
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => {
+        for (let n = 0; n <= NOTES_COMPARED; n += 1) {
+          const itemId = nextId();
+          const placedAt = new Date(Date.UTC(2026, 8, 1, 0, 0, n)).toISOString();
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at, addresses) VALUES (?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?, ?)`,
+            itemId,
+            ACCOUNT_NAME,
+            WORKSPACE_ID,
+            `placed ${n}`,
+            placedAt,
+            placedAt,
+            n === 0 ? JSON.stringify(['bart@cubigo.com']) : null,
+          );
+          sql.exec('INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at, filed_at) VALUES (?, ?, ?, ?, ?, ?)', ACCOUNT_NAME, cubigo, itemId, n, placedAt, placedAt);
+        }
+      });
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([]);
+    });
+
+    it(`stops reading the notes inside at ${NOTES_INSIDE_READ}, and still answers`, async () => {
+      const parent = await captureANote({ message: 'Cubigo, everything' });
+      await moveOnto(parent, cubigo);
+      // Written straight into the store: a thousand children through the Worker would be a thousand round trips.
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => {
+        for (let n = 0; n <= NOTES_INSIDE_READ; n += 1) {
+          const childId = nextId();
+          const at = '2026-09-09T10:00:00.000Z';
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at, addresses) VALUES (?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?, ?)`,
+            childId,
+            ACCOUNT_NAME,
+            WORKSPACE_ID,
+            `inside ${n}`,
+            at,
+            at,
+            JSON.stringify(['bart@cubigo.com']),
+          );
+          sql.exec('INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at) VALUES (?, ?, ?, ?, ?)', ACCOUNT_NAME, parent, childId, n, at);
+        }
+      });
+
+      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([cubigo]);
+    });
+  });
+});

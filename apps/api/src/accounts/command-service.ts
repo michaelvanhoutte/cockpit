@@ -115,6 +115,7 @@ import {
   turnDueDate,
   type ReplacedFollow,
 } from '../domain/conversations.js';
+import { addressesGained } from '../domain/addresses.js';
 import { recordOfSend } from '../domain/claude-send-records.js';
 import { couldStillBeActedOn, pairOf } from '../domain/duplicates.js';
 import {
@@ -1402,6 +1403,21 @@ function writeFollowRow(
       set: standing,
     })
     .run();
+}
+
+/**
+ * Adds the addresses a conversation change reported to the Item, in the caller's transaction ("Inbox filing suggestions: a
+ * Gmail email's addresses are dropped when it is brought in…", issue 2168): each it does not hold yet, up to
+ * `ITEM_ADDRESSES_MOST`, and none taken away (`addressesGained`). Nothing is written where nothing is new. The Item's
+ * `updated_at` stays, since nothing the person sees changed, and no tab reads the column.
+ */
+function gainAddresses(tx: InATransaction, tenantId: string, itemId: string, reported: readonly string[] | undefined): void {
+  if (!reported || reported.length === 0) return;
+  const where = and(eq(items.tenantId, tenantId), eq(items.id, itemId));
+  const held = tx.select({ addresses: items.addresses }).from(items).where(where).get();
+  if (!held) return;
+  const gained = addressesGained(held.addresses, reported);
+  if (gained !== null) tx.update(items).set({ addresses: gained }).where(where).run();
 }
 
 /** An email an Item follows, as `follow_email` says it and a capture carrying one does ("Mail follow-up: an email picked in Capture makes a second Item", issue 2075). */
@@ -4421,6 +4437,7 @@ export function runCommand<N extends CommandName>(
               })
               .run();
           }
+          gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
           tx.insert(commands).values(commandRow).run();
         });
         break;
@@ -4439,9 +4456,13 @@ export function runCommand<N extends CommandName>(
         )
         .get();
       // Nothing new where the row already holds this latest message or a newer
-      // one: logged, and nothing else, so open tabs read nothing again.
+      // one: logged, and nothing else, so open tabs read nothing again. Any
+      // address not held yet is still kept, which no tab reads (issue 2168).
       if (held && held.stoppedAt === null && held.lastAt >= cmd.latest.at) {
-        db.insert(commands).values(commandRow).run();
+        db.transaction((tx) => {
+          gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
+          tx.insert(commands).values(commandRow).run();
+        });
         applied = false;
         break;
       }
@@ -4450,6 +4471,7 @@ export function runCommand<N extends CommandName>(
       db.transaction((tx) => {
         writeFollowRow(tx, tenantId, cmd, standing);
         if (updated) writeTurnStatus(tx, tenantId, updated, cmd.latest.by, cmd.issuedAt);
+        gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -4543,7 +4565,13 @@ export function runCommand<N extends CommandName>(
           : null;
       const updated = turned !== null && retitled !== null ? { ...turned, title: retitled } : turned;
       if (!followed || updated === null) {
-        db.insert(commands).values(commandRow).run();
+        // A message the open Item follows that changes nothing else - read before, or older than its latest - still adds
+        // the people on it (issue 2168); a finished or dismissed Item is changed in nothing.
+        const open = existing.completedAt === null && existing.deletedAt === null;
+        db.transaction((tx) => {
+          if (followed && open) gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
+          tx.insert(commands).values(commandRow).run();
+        });
         applied = false;
         break;
       }
@@ -4575,6 +4603,7 @@ export function runCommand<N extends CommandName>(
             .run();
         }
         writeTurnStatus(tx, tenantId, updated, cmd.by, cmd.issuedAt);
+        gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
         tx.insert(commands).values(commandRow).run();
       });
       break;

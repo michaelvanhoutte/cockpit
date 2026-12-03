@@ -96,8 +96,9 @@ What the account store reads beside a waiting note (`filingContextFor`):
 | The lookup's ranking: each of the 20 nearest votes for its Panels by similarity to the 8th power, halved for every 14 days since it was placed there | from the same 500 |
 | Each Panel with its Dashboard, category headings and the 6 notes placed on it most recently | the Workspace's Panels that take Items and are not set to Never propose |
 | The open Items nearest the note in meaning | 40 |
+| For an email, each of its addresses with its company part (the domain; none for a public mail domain), and the Panels where notes holding that address, or any address at that company part, sit; a note inside an Item counts for the Panels the Item sits on | 10 addresses, 3 Panels each, among the same 500 and the notes inside them, at most 1,000 |
 
-Sonnet reads those and what was captured (the person's words, a link's site, the clean-up's title), since a title can lose the words that say what kind of note it is (`suggest-a-filing.v2`). It ranks three Panels and names any open Item the note plainly belongs inside or with.
+Sonnet reads those and what was captured (the person's words, a link's site, the clean-up's title), since a title can lose the words that say what kind of note it is (`suggest-a-filing.v3`). It is told a company part matching a Panel's name is a hint, so mail from @cubigo.com points at a Panel called Cubigo before anything from Cubigo was filed ("Inbox filing suggestions: a Gmail email's addresses are dropped when it is brought in…", issue 2168). The addresses are evidence for Claude only: the lookup's ranking and the rule for Sure below do not read them. It ranks three Panels and names any open Item the note plainly belongs inside or with.
 
 **The job applies rules before storing** (`settleFilings`):
 
@@ -106,7 +107,7 @@ Sonnet reads those and what was captured (the person's words, a link's site, the
 - **Sure only where Claude says Sure, the lookup's first is the same Panel, no other Panel of the Workspace has its name, and Claude is not also sure of an Item.** Sure is meant to be right 9 times in 10 on the scoring command; each condition took out notes it was most often wrong on.
 - A call that fails or answers outside the schema stores the lookup's ranking as Guesses, and the job is retried. A note with no reading has no ranking, so nothing is stored.
 
-A Panel set to **Never propose** is neither offered nor counted ("Keep a Panel out of proposals with Never propose", issue 848). The scoring command runs the same step, reading where every note sat at the moment of the filing, rebuilt from the command log.
+A Panel set to **Never propose** is neither offered nor counted ("Keep a Panel out of proposals with Never propose", issue 848). The scoring command runs the same step, reading where every note sat at the moment of the filing, rebuilt from the command log; an Item's addresses and what it holds inside are read as they are now.
 
 To raise the bounds: the constants in `domain/filing-suggestions.ts` are a retune, not a migration. The read parses up to 500 readings per suggestion, about 20 ms on the production copy.
 

@@ -16,6 +16,40 @@ export type ConversationTurnBy = z.infer<typeof conversationTurnBySchema>;
 /** How much of the latest message a conversation keeps, for the row's hover. */
 export const CONVERSATION_EXCERPT_LENGTH = 280;
 
+/**
+ * The most addresses an Item keeps of the people on its conversation ("Inbox
+ * filing suggestions: a Gmail email's addresses are dropped when it is brought
+ * in…", issue 2168): the first ones reported, later ones dropped.
+ */
+export const ITEM_ADDRESSES_MOST = 50;
+
+/**
+ * One address of somebody on a conversation, as an Item keeps it: an email
+ * address's shape, lower-case. Text its sender controls, so nothing else is kept.
+ */
+export const conversationAddressSchema = z
+  .email()
+  .max(254)
+  .refine((address) => address === address.toLowerCase(), 'an address is kept lower-case');
+
+/** The addresses a conversation change carries: the others on it, never yours, each once. */
+export const conversationAddressesSchema = z.array(conversationAddressSchema).max(ITEM_ADDRESSES_MOST);
+
+/**
+ * The addresses a source reported, as a conversation change may carry them:
+ * trimmed, lower-case, each once in the order first met, without any that is
+ * not an address's shape, and the first `ITEM_ADDRESSES_MOST` only.
+ */
+export function addressesToCarry(reported: readonly string[] | undefined): string[] {
+  const kept: string[] = [];
+  for (const one of reported ?? []) {
+    if (kept.length >= ITEM_ADDRESSES_MOST) break;
+    const address = typeof one === 'string' ? one.trim().toLowerCase() : '';
+    if (!kept.includes(address) && conversationAddressSchema.safeParse(address).success) kept.push(address);
+  }
+  return kept;
+}
+
 export const conversationSchema = z.object({
   itemId: z.uuid(),
   /** The connector the conversation is at, by id (`gmail`); the row names it by `sourceNames`. */
