@@ -4,7 +4,7 @@
 //   - the Inbox once Claude has read a spoken note; a second note on the same thing flagged
 //     Duplicate?, its form's keep-which question, the first kept, and it filed;
 //   - the project's board before and after a card moves from Building to In review;
-//   - the waiting row before and after its wait ends.
+//   - the Inbox sorted into groups by where Claude would file each note, and one group filed with File all.
 // Only the microphone, the screen lock and the transcriber are stood in for, since a headless
 // browser has no voice: the transcriber answers with the words the clip says. Each part starts
 // from the demo as seeded and the run ends by putting it back (`pnpm guest:reset --env local`,
@@ -247,20 +247,56 @@ await d.mouse.up();
 await boardSection.locator(`section[aria-label="In review"] li[data-item-id="${movedId}"]`).waitFor();
 await saveScreen('boardMoved');
 
-// ---------------------------------------------------------------- the wait: it ends
+// ---------------------------------------------------------------- the Inbox: sorted by where each note goes, a group filed
 
-const WAITING = 'Sign-off from the data protection officer on the mapping';
+// Two more notes Claude puts on Data migration, so the Inbox holds two groups: these two, and the
+// seeded Sara and Els messages Claude puts on Rollout & communications.
+const SORTED = ['ask Tom why the bulk export skips the archived patients', 'check the row count script against the archive table before the dry run'];
+const GROUP = 'Data migration';
 reset();
 await d.goto(`${origin}${PROJECT}`);
+// The Inbox dragged wider, as anyone can, so each group's header shows the whole place it names.
+await d.evaluate(() => localStorage.setItem('cockpit.inbox-width', '440'));
+await d.reload();
 await d.waitForSelector('aside.well-inbox [data-item-id]');
-await saveScreen('waiting');
-const waitingRow = d.locator('main section li[data-item-id]').filter({ hasText: 'Sign-off' }).first();
-const waitingId = await waitingRow.getAttribute('data-item-id');
-await waitingRow.getByRole('button', { name: /^Waiting since/ }).click();
-await d.getByRole('menuitem', { name: 'Stop waiting' }).click();
-await waitingRow.getByRole('button', { name: /^Waiting since/ }).waitFor({ state: 'detached' });
-await saveScreen('waitEnded');
-
+for (const message of SORTED) {
+  await d.evaluate(
+    async ([ws, message]) =>
+      fetch('/v1/commands/capture_item', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), issuedAt: new Date().toISOString(), workspaceId: ws, itemId: crypto.randomUUID(), message }),
+      }),
+    [WS, message],
+  );
+}
+const sortedNotes = [];
+for (const words of SORTED) sortedNotes.push(await readNote(d, words, { until: (i) => (i.textsProposedAt || i.textsSettledAt) && i.filingSuggestions?.length }));
+const panelNames = Object.fromEntries((await d.evaluate(async (ws) => (await (await fetch(`/v1/workspaces/${ws}/snapshot`)).json()).panels, WS)).map((p) => [p.id, p.name]));
+for (const note of sortedNotes) {
+  const top = note.filingSuggestions[0];
+  if (top.kind !== 'panel' || panelNames[top.panelId] !== GROUP) throw new Error(`"${note.title}" was suggested for ${panelNames[top.panelId] ?? top.kind}, not ${GROUP}: run it again`);
+}
+await d.reload();
+const groupButton = d.locator(`aside.well-inbox button[title="File all 2 as On ${GROUP}"]`);
+await groupButton.waitFor();
+await saveScreen('sorted');
+// Where each group's header and File all sit, by the place it names.
+const groups = await d.evaluate(() => {
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+  };
+  return Object.fromEntries(
+    [...document.querySelectorAll('aside.well-inbox button[title^="File all"]')].map((b) => [b.title.replace(/^File all \d+ as On /, ''), { header: box(b.closest('[role="heading"], h2, h3, h4, div')), fileAll: box(b) }]),
+  );
+});
+await groupButton.click();
+for (const note of sortedNotes) await rowOf(note.id).waitFor({ state: 'detached' });
+// The app scrolls the Dashboard toward where they went; the saved screen is drawn unscrolled, so put it back.
+await d.evaluate(() => document.querySelectorAll('main, main *').forEach((el) => el.scrollTop > 0 && (el.scrollTop = 0)));
+await saveScreen('groupFiled');
+const inboxFiling = { group: GROUP, notes: sortedNotes.map((n) => ({ id: n.id, title: n.title })), groups };
 writeFileSync(
   join(out, 'states.json'),
   JSON.stringify(
@@ -275,7 +311,7 @@ writeFileSync(
       first: { id: first.id, title: first.title },
       second: { id: second.id, title: second.title },
       board: { name: BOARD, moved: { id: movedId, title: MOVED } },
-      wait: { id: waitingId, title: WAITING },
+      filing: inboxFiling,
     },
     null,
     1,

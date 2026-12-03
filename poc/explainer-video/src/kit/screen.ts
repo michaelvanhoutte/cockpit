@@ -99,13 +99,6 @@ export function formOver(shown: number): string {
   return windowOver(states.form, shown);
 }
 
-/** The File… window as the app drew it open over the screen, Claude's suggestions first; `ring` rings the top one. */
-export function fileOver(shown: number, ring = 0): string {
-  const f = states.fileWindow;
-  const top = { x: f.x + f.top.x, y: f.y + f.top.y, w: f.top.w, h: f.top.h };
-  return windowOver(f, shown) + (shown > 0 ? ringOver(top, ring) : '');
-}
-
 /** A saved window laid over the screen where the app had it, dimming what is behind it by `shown`. */
 export function windowOver(f: SavedWindow, shown: number): string {
   if (shown <= 0) return '';
