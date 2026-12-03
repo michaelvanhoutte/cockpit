@@ -3755,7 +3755,7 @@ export function getAgentRun(
  * The open Run a conversation reports on ("Send to Claude: a finished or
  * dropped task never reaches the Item", issue 2142), through
  * `agent_runs_tenant_conversation`, so it reads the one row and not the
- * account's runs. The newest where a conversation holds more than one; none
+ * account's runs. The one it reported on last where a conversation holds more than one (a first report for another Item names a second Run), the later sent breaking a tie; none
  * where every Run it had has ended.
  */
 export function openAgentRunOfConversation(db: AccountDb, tenantId: string, conversationId: string): string | undefined {
@@ -3768,7 +3768,7 @@ export function openRunOfConversationQuery(db: AccountDb, tenantId: string, conv
     .select({ id: agentRuns.id })
     .from(agentRuns)
     .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.conversationId, conversationId), isNull(agentRuns.endedAt)))
-    .orderBy(desc(agentRuns.startedAt))
+    .orderBy(desc(sql`coalesce(${agentRuns.lastReportAt}, ${agentRuns.startedAt})`), desc(agentRuns.startedAt))
     .limit(1);
 }
 

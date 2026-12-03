@@ -64,6 +64,13 @@ describe('Agents', () => {
       expect(change).toMatchObject({ completedAt: REPORTED, endingId: '018f0000-0000-7000-8000-0000000000e1' });
     });
 
+    it('holds no stage on an Item it closes, as one closed by hand does not', () => {
+      const atAStep = anItem({ startedAt: MADE, stageId: '018f0000-0000-7000-8000-0000000000f1' });
+
+      expect(reported(atAStep, 'done')).toMatchObject({ completedAt: REPORTED, stageId: null });
+      expect(reported(atAStep, 'dropped', 'not_doing')).toMatchObject({ completedAt: REPORTED, stageId: null });
+    });
+
     it('puts a dropped task back to To do with no stage left over', () => {
       const change = reported(anItem({ startedAt: MADE, stageId: '018f0000-0000-7000-8000-0000000000f1' }), 'dropped');
 

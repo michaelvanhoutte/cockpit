@@ -125,6 +125,23 @@ describe('Agents', () => {
       expect(await heldOf(sent.runId)).toMatchObject({ conversation_id: sent.conversationId, ended_at: null });
     });
 
+    it('lands a report naming the conversation alone on the Run it reported on last, where it holds two', async () => {
+      const { token } = await connected();
+      const earlier = await aSentRun();
+      const later = await aSentRun();
+      const conversationId = crypto.randomUUID();
+      // The conversation reports On it for the Item sent later, then for the one sent earlier.
+      await onIt(token, { runId: later.runId, conversationId });
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+      await onIt(token, { runId: earlier.runId, conversationId });
+
+      const said = await report(token, { stage: 'needs_you', session: conversationId, note: 'Which one?' });
+
+      expect(said.isError).toBeFalsy();
+      expect(await heldOf(earlier.runId)).toMatchObject({ stage: 'needs_you' });
+      expect(await heldOf(later.runId)).toMatchObject({ stage: 'on_it' });
+    });
+
     it('refuses a conversation no Run has, saying Cockpit knows no run for it, and writes nothing', async () => {
       const { token } = await connected();
       const before = await reportsLogged();
