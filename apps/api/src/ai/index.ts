@@ -3,7 +3,7 @@ import type { Env } from '../env.js';
 import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, type RetryPolicy, type Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey } from '../gateway/environment.js';
 import { recorderFor } from '../gateway/send.js';
-import { buildCleanUpANote } from './prompts/clean-up-a-note.v24.js';
+import { buildCleanUpANote, NO_WORDS_MARKER } from './prompts/clean-up-a-note.v25.js';
 import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompts/suggest-a-filing.v2.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
@@ -28,7 +28,7 @@ import type { CaptureDay } from '../domain/capture-day.js';
 import type { PastSend } from '../domain/claude-send-records.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
 
-export type { NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
+export type { ChatRead, NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
 export type { FilingsRead } from './filing-suggestions.js';
 export type { PageRead, PageSummary } from './page-summary.js';
 export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v2.js';
@@ -49,7 +49,7 @@ export type { ClaudeProposalsRead } from './claude-proposals.js';
  * The prompt file each call is built from, as a record names it -
  * changed with the import above them when a prompt gets a new version.
  */
-const CLEAN_UP_A_NOTE = 'clean-up-a-note.v24';
+const CLEAN_UP_A_NOTE = 'clean-up-a-note.v25';
 const SUGGEST_A_FILING = 'suggest-a-filing.v2';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
@@ -59,6 +59,12 @@ const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
 const TIDY_A_DESCRIPTION = 'tidy-a-description.v1';
 const PROPOSE_A_SPLIT = 'propose-a-split.v3';
+
+/** One image of a capture, as the clean-up is sent it: its type and its bytes in base64 ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). */
+export interface ImageToRead {
+  mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+  base64: string;
+}
 
 /** Whom and what a call is for, as its record names it ("Record every Claude call Cockpit makes", issue 917). */
 export interface CallFor {
@@ -130,6 +136,11 @@ export interface AiService {
     day: CaptureDay | null,
     callFor: CallFor,
     linkNames?: readonly string[],
+    /**
+     * The capture's images, in order, at most three: read as a chat where they are one, which sets who sent it and what they ask
+     * ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). A capture with none is asked as it was.
+     */
+    images?: readonly ImageToRead[],
   ): Promise<ProposalRead>;
 
   /**
@@ -330,10 +341,20 @@ export class ClaudeAiService implements AiService {
     day: CaptureDay | null,
     callFor: CallFor,
     linkNames: readonly string[] = [],
+    images: readonly ImageToRead[] = [],
   ): Promise<ProposalRead> {
-    const prompt = buildCleanUpANote(corrections, stood, day, linkNames);
-    const answer = await this.#ask(prompt, capturedMessage, { ...callFor, operation: 'clean-up-a-note', promptVersion: CLEAN_UP_A_NOTE });
-    return 'refused' in answer ? { discarded: answer.refused } : readProposal(answer.text);
+    const prompt = buildCleanUpANote(corrections, stood, day, linkNames, images.length > 0);
+    // The images come before the words, which an image alone has none of (the API takes no empty text).
+    const content: string | Anthropic.ContentBlockParam[] =
+      images.length === 0
+        ? capturedMessage
+        : [
+            ...images.map((image) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: image.mediaType, data: image.base64 } })),
+            { type: 'text' as const, text: capturedMessage.trim() === '' ? NO_WORDS_MARKER : capturedMessage },
+          ];
+    const answer = await this.#ask(prompt, content, { ...callFor, operation: 'clean-up-a-note', promptVersion: CLEAN_UP_A_NOTE });
+    if ('refused' in answer) return { discarded: answer.refused };
+    return readProposal(answer.text, images.length > 0 ? { wordless: capturedMessage.trim() === '' } : undefined);
   }
 
   async suggestFilings(note: NoteToFile, offer: FilingOffer, callFor: CallFor): Promise<FilingsRead> {
@@ -455,7 +476,7 @@ export class ClaudeAiService implements AiService {
       system: { instructions: string; stable: string; recent: string };
       schema: Record<string, unknown>;
     },
-    content: string,
+    content: string | Anthropic.ContentBlockParam[],
     callFor: CallFor & { operation: string; promptVersion: string },
     // A call someone waits on: room for this many tokens out, cut off after this long, and made once.
     limits?: { maxTokens: number; cutoffMs: number },
@@ -495,7 +516,7 @@ export class ClaudeAiService implements AiService {
       system: { instructions: string; stable: string; recent: string };
       schema: Record<string, unknown>;
     },
-    content: string,
+    content: string | Anthropic.ContentBlockParam[],
     limits?: { maxTokens: number; cutoffMs: number },
   ): Promise<Anthropic.Message> {
     // A call someone waits on is cut off at its own limit, which the SDK ends with a timeout the gateway records as `timed-out`.

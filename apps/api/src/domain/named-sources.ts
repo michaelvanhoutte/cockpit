@@ -1,3 +1,5 @@
+import { CHAT_SOURCE_NAMES } from '@cockpit/shared';
+
 /**
  * The sources the core still names, here and nowhere else in the API ("Take
  * source names out of the shared contract", issue 927): every other source is
@@ -30,4 +32,7 @@ export const WEB = 'web';
 export const NAMED_SOURCES: Readonly<Record<string, string>> = {
   [CLAUDE_CODE]: CLAUDE_CODE_NAME,
   [WEB]: 'Web',
+  // A chat screenshot read as a chat app: no connection behind it and nothing to open at the app ("Capture: a captured chat
+  // screenshot is never seen by the reading", issue 2149). The closed list is `CHAT_APPS`, in the shared contract.
+  ...CHAT_SOURCE_NAMES,
 };
