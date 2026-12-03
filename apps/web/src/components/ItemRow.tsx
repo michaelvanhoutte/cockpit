@@ -69,7 +69,7 @@ import { useUndo } from '../undo';
 import { waitedSince } from '../waited';
 import { selectionBeingExtended } from '../inboxKeys';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
-import { swatchInk } from '../panelColour';
+import { swatchInk, swatchLabel } from '../panelColour';
 import type { Swatch } from '@cockpit/shared/board';
 import { ColourDot, ColourSwatches } from './ItemColour';
 import {
@@ -1287,7 +1287,15 @@ export function ItemRow({
           <M.SubTrigger className={subTriggerClass}>
             <span>Colour</span>{' '}
             <span className="flex items-center gap-1 text-xs text-ink-faint">
-              {item.colour ? <ColourDot colour={item.colour} /> : 'None'}
+              {item.colour ? (
+                <>
+                  <ColourDot colour={item.colour} />
+                  {/* The dot is a picture: its name is said to a screen reader, as None is. */}
+                  <span className="sr-only">{swatchLabel(item.colour)}</span>
+                </>
+              ) : (
+                'None'
+              )}
               <span aria-hidden="true"> ▸</span>
             </span>
           </M.SubTrigger>
