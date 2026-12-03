@@ -23,8 +23,24 @@ export function mergedBlock(item: Pick<Item, 'title' | 'description' | 'captured
   const text = (shown ?? '').replace(/\r\n?/gu, '\n').replace(/^(?:[ \t]*\n)+/u, '').trimEnd();
   const title = item.title.trim();
   if (text === '') return title;
-  if (asRead(text).includes(asRead(title))) return text;
+  if (says(text, title)) return text;
   return `## ${title}${BETWEEN}${text}`;
+}
+
+/**
+ * Whether `text` says `title`: whatever the newlines, Markdown marks or case, and as whole words, so "Tax" is not said
+ * by "Taxi to the airport", as `opensWithItsTitle` reads a title.
+ */
+function says(text: string, title: string): boolean {
+  const read = asRead(text);
+  const named = asRead(title);
+  if (named === '') return true;
+  const word = /[\p{L}\p{N}]/u;
+  for (let at = read.indexOf(named); at !== -1; at = read.indexOf(named, at + 1)) {
+    const end = at + named.length;
+    if ((at === 0 || !word.test(read[at - 1]!)) && (end === read.length || !word.test(read[end]!))) return true;
+  }
+  return false;
 }
 
 /**
@@ -50,28 +66,58 @@ function appended(description: string, block: string): string {
 }
 
 /**
- * The description without `block`, where it still stands word for word as whole lines: the last place it does, with
- * the blank line that set it apart. Unchanged where it is not found, as after an edit inside it. Null once nothing is
- * left, as before a merge into an Item that had no description.
+ * The description without `block`, where it still stands word for word as paragraphs of its own, a blank line or the
+ * start before it and a blank line or the end after it, as a merge writes it: the last place it does, with the blank
+ * line that set it apart. A line inside one of your paragraphs that reads like it is never taken. Its lines may end
+ * either way. Unchanged where it is not found, as after an edit inside it. Null once nothing is left, as before a merge
+ * into an Item that had no description.
  */
 export function withBlockTakenOut(description: string | null, block: string): string | null {
   if (description === null || block === '') return description;
-  const at = lastWholeLines(description, block);
-  if (at === -1) return description;
-  const before = description.slice(0, at).replace(/[\r\n]+$/u, '');
-  const after = description.slice(at + block.length);
-  const rest = after.replace(/^[\r\n]+/u, '');
+  const found = lastAsParagraphs(description, block);
+  if (found === null) return description;
+  const before = description.slice(0, found.at).trimEnd();
+  const rest = description.slice(found.end).replace(/^(?:[ \t]*\r?\n)+/u, '');
   const left = before === '' ? rest : rest.trim() === '' ? before : `${before}${BETWEEN}${rest}`;
   return left.trim() === '' ? null : left;
 }
 
-/** Where `block` last stands in `text` as whole lines, or -1. */
-function lastWholeLines(text: string, block: string): number {
-  let at = text.lastIndexOf(block);
-  while (at !== -1) {
-    const end = at + block.length;
-    if ((at === 0 || text[at - 1] === '\n') && (end === text.length || text[end] === '\n' || text[end] === '\r')) return at;
-    at = at === 0 ? -1 : text.lastIndexOf(block, at - 1);
+/** Where `block` last stands in `text` as paragraphs of its own, its lines ending either way, or null. */
+function lastAsParagraphs(text: string, block: string): { at: number; end: number } | null {
+  const pattern = new RegExp(block.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\n/gu, '\\r?\\n'), 'g');
+  // Read around each place without copying the text, so a short block found often in a long description stays cheap.
+  const first = text.search(/\S/u);
+  const last = text.trimEnd().length - 1;
+  let found: { at: number; end: number } | null = null;
+  for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+    const end = match.index + match[0].length;
+    const opens = match.index <= first || blankLineBefore(text, match.index);
+    const closes = end > last || blankLineAfter(text, end);
+    if (opens && closes) found = { at: match.index, end };
+    // Overlapping places too, as a block of repeated lines can stand in two.
+    pattern.lastIndex = match.index + 1;
   }
-  return -1;
+  return found;
+}
+
+/** Whether a blank line ends just before `at`: a line break, a line of spaces at most, and the break before `at`. */
+function blankLineBefore(text: string, at: number): boolean {
+  let i = at - 1;
+  if (text[i] !== '\n') return false;
+  i -= 1;
+  if (text[i] === '\r') i -= 1;
+  while (text[i] === ' ' || text[i] === '\t') i -= 1;
+  return text[i] === '\n';
+}
+
+/** Whether a blank line starts just after `end`: the rest of its line empty, then a line of spaces at most. */
+function blankLineAfter(text: string, end: number): boolean {
+  let i = end;
+  for (let breaks = 0; breaks < 2; breaks += 1) {
+    while (text[i] === ' ' || text[i] === '\t') i += 1;
+    if (text[i] === '\r') i += 1;
+    if (text[i] !== '\n') return false;
+    i += 1;
+  }
+  return true;
 }

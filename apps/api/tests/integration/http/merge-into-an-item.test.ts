@@ -98,7 +98,7 @@ function wordsOf(length: number, theme: string): string {
   return `${sentence.repeat(Math.ceil(length / sentence.length)).slice(0, length - 1).trimEnd().padEnd(length - 1, 'x')}.`;
 }
 
-/** Notes of the sizes that went missing (issue 2155): a 2,700-character note merged into a 3,300-character description. */
+/** Notes of the sizes that went missing ("Merge into an Item: the merged words show only on the Details tab…", issue 2155): a 2,700-character note merged into a 3,300-character description. */
 const PARTNERSHIP = wordsOf(3_300, 'The tower lease');
 const STORY = wordsOf(2_700, 'The underdog angle');
 const STORY_BLOCK = `## How to tell my story\n\n${STORY}`;

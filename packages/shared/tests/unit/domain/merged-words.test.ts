@@ -32,6 +32,11 @@ describe('Triage', () => {
         item: { title: 'Fix gutter', description: 'Before winter, **fix gutter** at the back.', capturedMessage: null },
         block: 'Before winter, **fix gutter** at the back.',
       },
+      {
+        situation: "the title's letters inside a longer word of the text, which does not say it",
+        item: { title: 'Tax', description: 'Taxi to the airport at six.', capturedMessage: null },
+        block: '## Tax\n\nTaxi to the airport at six.',
+      },
       { situation: 'a title and no words at all', item: { title: 'Fix gutter', description: null, capturedMessage: null }, block: 'Fix gutter' },
       { situation: 'a description of blank lines only, and no captured text', item: { title: 'Fix gutter', description: '\n\n', capturedMessage: null }, block: 'Fix gutter' },
       { situation: 'a description holding Markdown headings and lists', item: { title: 'Plan', description: LISTS, capturedMessage: null }, block: `## Plan\n\n${LISTS}` },
@@ -52,6 +57,24 @@ describe('Triage', () => {
       { situation: 'the words moved between two paragraphs', description: 'Roof\r\n\r\nFix gutter\r\n\r\nWindows', left: 'Roof\n\nWindows' },
     ])('$situation', ({ description, left }) => {
       expect(withBlockTakenOut(description, 'Fix gutter')).toBe(left);
+    });
+
+    it('finds words of several lines whose lines were saved the Windows way since', () => {
+      expect(withBlockTakenOut('Roof\r\n\r\n## Story\r\n\r\nThe underdog angle.', '## Story\n\nThe underdog angle.')).toBe('Roof');
+    });
+  });
+
+  describe('Undo takes the merged words out only where they stand as paragraphs of their own, never a line of yours that reads the same', () => {
+    it.each([
+      {
+        situation: 'a line inside a paragraph of yours, below the merged words',
+        description: 'Roof\n\nCall Dana\n\nTo do:\nCall Dana\nCall Bart',
+        left: 'Roof\n\nTo do:\nCall Dana\nCall Bart',
+      },
+      { situation: 'the merged words with a line of yours typed straight under them', description: 'Roof\n\nCall Dana\nabout the gutter', left: 'Roof\n\nCall Dana\nabout the gutter' },
+      { situation: 'the merged words straight under a line of yours', description: 'Roof\nCall Dana', left: 'Roof\nCall Dana' },
+    ])('$situation', ({ description, left }) => {
+      expect(withBlockTakenOut(description, 'Call Dana')).toBe(left);
     });
   });
 });
