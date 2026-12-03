@@ -10,6 +10,8 @@ import { MenuContent, menuItemSplitClass } from './Menu';
 import { WaitChip, WaitPopover, type WaitChoice } from './WaitForReply';
 import { WaitingPill } from './WaitingPill';
 import { CategoryChip, type CategoryChoice } from './CategoryPicker';
+import { ColourChip } from './ItemColourChip';
+import type { Swatch } from '@cockpit/shared/board';
 
 /**
  * The Item's fields on a phone's page, as a wrapping row of chips ("Edit an
@@ -61,6 +63,8 @@ export interface ItemFormChipsProps {
   split?: ((className: string) => ReactNode) | undefined;
   /** The Category chip after Status, as on the desk's line ("Item categories", issue 1997). */
   category?: CategoryChoice | undefined;
+  /** The Colour chip right after Category ("Item colour", issue 2152). */
+  colour?: { colour: Swatch | null; onColour: (colour: Swatch | null) => void } | undefined;
 }
 
 function Ticked({ on }: { on: boolean }) {
@@ -118,6 +122,15 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
           arrow={false}
           className={(set) => `${CHIP} ${set ? `${SET} bg-accent-tint text-accent-deep` : UNSET}`}
           {...props.category}
+        />
+      )}
+
+      {props.colour && (
+        <ColourChip
+          disabled={disabled}
+          arrow={false}
+          className={(set) => `${CHIP} ${set ? `${SET} bg-accent-tint text-accent-deep` : UNSET}`}
+          {...props.colour}
         />
       )}
 

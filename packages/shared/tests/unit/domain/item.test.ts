@@ -467,7 +467,22 @@ describe('Capture', () => {
     it('reads back an item saved before it could have a category, with no category', () => {
       const parsed = itemSchema.parse(anItem());
       expect(parsed.category).toBeNull();
-      expect(parsed).toEqual({ ...anItem(), waitingSince: null, stageId: null, endingId: null, category: null, seriesId: null });
+      expect(parsed).toEqual({ ...anItem(), waitingSince: null, stageId: null, endingId: null, category: null, colour: null, seriesId: null });
+    });
+
+    // "Item colour: an Item can't carry a mark of your own" (issue 2152): a read is tolerant, so one bad row never fails a Workspace read.
+    it('reads back an item whose stored colour is not one of the eight, with no colour', () => {
+      const parsed = itemSchema.safeParse({ ...anItem(), colour: 'orange' });
+      expect(parsed.success && parsed.data.colour).toBeNull();
+    });
+
+    it('reads back an item saved before it could have a colour, with no colour', () => {
+      expect(itemSchema.parse(anItem()).colour).toBeNull();
+    });
+
+    it.each(['slate', 'teal', 'green', 'amber', 'rose', 'violet', 'sky', 'grey'])('reads back an item coloured %s as it is', (colour) => {
+      const parsed = itemSchema.safeParse({ ...anItem(), colour });
+      expect(parsed.success && parsed.data.colour).toBe(colour);
     });
   });
 });

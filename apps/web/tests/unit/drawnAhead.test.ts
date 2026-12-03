@@ -180,6 +180,21 @@ describe('Item editing', () => {
         shown: (item: Item) => item.category,
         expected: null,
       },
+      // "Item colour: an Item can't carry a mark of your own" (issue 2152).
+      {
+        situation: 'a colour',
+        change: { name: 'set_item_colour', payload: { ...envelope(BART), colour: 'green' } } as CommandArgs,
+        from: {},
+        shown: (item: Item) => item.colour,
+        expected: 'green',
+      },
+      {
+        situation: 'no colour',
+        change: { name: 'set_item_colour', payload: { ...envelope(BART), colour: null } } as CommandArgs,
+        from: { colour: 'green' as const },
+        shown: (item: Item) => item.colour,
+        expected: null,
+      },
       {
         situation: 'a due date',
         change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-21' } } as CommandArgs,

@@ -341,6 +341,7 @@ function anItem(over: Partial<Item> = {}): Item {
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     sourceResolvedAt: null,
     title: 'Part 11',
     description: null,
@@ -670,7 +671,7 @@ describe('Item editing', () => {
       },
     ])('$situation', ({ stored, draft, asks }) => {
       // Nothing waits unless the case says so.
-      const nothingWaits = { waiting: false, wait: null, nextAction: '', category: null };
+      const nothingWaits = { waiting: false, wait: null, nextAction: '', category: null, colour: null };
       expect(
         whatChanged(
           { ...nothingWaits, ...(stored ?? { title: 'Part 11', description: '', priority: null, dueDate: null, status: 'to_do' as const, started: false }) },
@@ -5011,6 +5012,99 @@ describe('Item editing', () => {
 
         await screen.findByRole('button', { name: 'Edit' });
         expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_category', payload: expect.objectContaining({ category: 'Natuur' }) })]);
+      });
+    });
+  });
+
+  /**
+   * "Item colour: an Item can't carry a mark of your own" (issue 2152): the chip right after Category, opening the
+   * eight swatches. What the swatches are is tests/unit/components/ItemRow.test.tsx's; what is asked here is what the
+   * chip says, where it sits, and when its choice is sent.
+   */
+  describe('the Colour chip after Category says the colour and sends what is picked, at once docked and on Save otherwise', () => {
+    const colourChip = (name: string) => screen.findByRole('button', { name });
+    const categoryChipButton = () => screen.findByRole('button', { name: 'Category' });
+    const swatch = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+      await user.click(await screen.findByRole('menuitemradio', { name }));
+    };
+
+    it('uncoloured it reads Colour ▾ in grey, right after Category', async () => {
+      await theForm(anItem({ colour: null }));
+
+      const chip = await colourChip('Colour');
+      expect(chip).toHaveTextContent('Colour▾');
+      expect(chip).toHaveClass('text-ink-faint');
+      const line = within(screen.getByRole('group', { name: 'Fields' })).getAllByRole('button');
+      expect(line.indexOf(chip)).toBe(line.indexOf(await categoryChipButton()) + 1);
+    });
+
+    it('coloured it shows a dot of the colour and ▾', async () => {
+      await theForm(anItem({ colour: 'green' }));
+
+      const chip = await colourChip('Colour: Green');
+      expect(chip).toHaveTextContent('▾');
+      expect(chip.querySelector('span[style*="--color-cat-green"]')).not.toBeNull();
+    });
+
+    it('in the modal, holds the colour until Save', async () => {
+      const user = await theForm(anItem());
+
+      await user.click(await colourChip('Colour'));
+      await swatch(user, 'Rose');
+      expect(await colourChip('Colour: Rose')).toBeVisible();
+      expect(held.send).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+      expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_colour', payload: expect.objectContaining({ itemId: 'item-1', colour: 'rose' }) })]);
+    });
+
+    it('in the modal, Cancel after a pick writes nothing', async () => {
+      const user = await theForm(anItem());
+
+      await user.click(await colourChip('Colour'));
+      await swatch(user, 'Rose');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalled());
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('docked, sends the colour at once', async () => {
+      held.itemFormPresentation = 'docked';
+      const user = await theForm(anItem());
+
+      await user.click(await colourChip('Colour'));
+      await swatch(user, 'Sky');
+
+      await waitFor(() => expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_colour', payload: expect.objectContaining({ colour: 'sky' }) })]));
+    });
+
+    it('None sends none', async () => {
+      const user = await theForm(anItem({ colour: 'green' }));
+
+      await user.click(await colourChip('Colour: Green'));
+      await swatch(user, 'None');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+      expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_colour', payload: expect.objectContaining({ colour: null }) })]);
+    });
+
+    it('on a phone, sits among the chips, right after Category, and is sent on Save', async () => {
+      await atWidth(390, async () => {
+        const user = await theEditingPhonePage(anItem());
+
+        const chip = await colourChip('Colour');
+        const chips = within(screen.getByRole('group', { name: 'Fields' })).getAllByRole('button');
+        expect(chips.indexOf(chip)).toBe(2);
+        await user.click(chip);
+        await swatch(user, 'Teal');
+        expect(held.send).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+
+        await screen.findByRole('button', { name: 'Edit' });
+        expect(sent()).toEqual([expect.objectContaining({ name: 'set_item_colour', payload: expect.objectContaining({ colour: 'teal' }) })]);
       });
     });
   });

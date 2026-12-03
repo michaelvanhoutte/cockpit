@@ -948,6 +948,18 @@ export const setItemCategorySchema = commandEnvelopeSchema.extend({
 });
 export type SetItemCategoryCommand = z.infer<typeof setItemCategorySchema>;
 
+/**
+ * set_item_colour ("Item colour: an Item can't carry a mark of your own",
+ * issue 2152) - one of the eight swatch names an Item is marked with, or `null`
+ * for *None*. The later of two writes wins, as for a priority; refused for an
+ * Item of another Workspace.
+ */
+export const setItemColourSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  colour: swatchSchema.nullable(),
+});
+export type SetItemColourCommand = z.infer<typeof setItemColourSchema>;
+
 export const setDueDateSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   dueDate: z.iso.date().nullable(),
@@ -1694,6 +1706,7 @@ export const commandSchemas = {
   set_next_action: setNextActionSchema,
   set_priority: setPrioritySchema,
   set_item_category: setItemCategorySchema,
+  set_item_colour: setItemColourSchema,
   set_due_date: setDueDateSchema,
   set_repeat: setRepeatSchema,
   create_recurring_item: createRecurringItemSchema,

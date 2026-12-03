@@ -72,6 +72,7 @@ function anItem(id: string, title: string, more: Partial<Item> = {}): Item {
     stageId: null,
     endingId: null,
     category: null,
+    colour: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,
