@@ -23,7 +23,7 @@ import {
   TITLE_LENGTH,
   workspaceNameSchema,
 } from './domain/item.js';
-import { CONVERSATION_EXCERPT_LENGTH, conversationTurnBySchema } from './domain/conversation.js';
+import { CONVERSATION_EXCERPT_LENGTH, conversationAddressesSchema, conversationTurnBySchema } from './domain/conversation.js';
 import { recurringItemContentSchema } from './domain/recurring-item.js';
 import { repeatRuleSchema } from './domain/series.js';
 import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
@@ -1055,6 +1055,12 @@ export const followConversationSchema = commandEnvelopeSchema.extend({
   /** As `record_conversation_turn`'s: whether anyone but you is on the conversation, where the source says. */
   othersOnIt: z.boolean().optional(),
   /**
+   * The addresses of everyone on the conversation but you, where the source says ("Inbox filing suggestions: a Gmail
+   * email's addresses are dropped when it is brought in…", issue 2168): the Item gains each it does not hold yet, up to
+   * `ITEM_ADDRESSES_MOST`, and loses none. Kept on the server only, for the filing suggestion. Absent: none known.
+   */
+  addresses: conversationAddressesSchema.optional(),
+  /**
    * The draft *Email…* or *Reply…* made in it ("Email… makes a Gmail draft the
    * Item then follows", issue 1708), recorded under the click that asked for it
    * (`startedBy`, the id `start_draft` was logged under). With it, no turn is
@@ -1202,6 +1208,8 @@ export const recordConversationTurnSchema = commandEnvelopeSchema.extend({
    * the title stays. A store from before this ignores the field.
    */
   subject: z.string().max(TITLE_LENGTH).optional(),
+  /** As `follow_conversation`'s: the addresses on this message but yours, which the Item gains (issue 2168). */
+  addresses: conversationAddressesSchema.optional(),
 });
 export type RecordConversationTurnCommand = z.infer<typeof recordConversationTurnSchema>;
 

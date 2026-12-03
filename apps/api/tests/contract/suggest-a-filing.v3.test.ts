@@ -2,13 +2,16 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FilingSuggestion } from '@cockpit/shared';
 import type { ItemOffered, NoteToFile, PanelOffered, SimilarNote } from '../../src/ai/index.js';
-import { buildSuggestAFiling } from '../../src/ai/prompts/suggest-a-filing.v2.js';
+import { buildSuggestAFiling } from '../../src/ai/prompts/suggest-a-filing.v3.js';
+import { companyPartOf } from '../../src/domain/addresses.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 
 /**
  * The contract tier for where a waiting note could be filed ("Inbox filing
  * suggestions: the suggestion ignores where similar notes sit and what Panels
- * hold", issue 2128): the real Claude API, the real prompt, no fake anywhere,
+ * hold", issue 2128; an email's addresses since "Inbox filing suggestions: a
+ * Gmail email's addresses are dropped when it is brought in…", issue 2168):
+ * the real Claude API, the real prompt, no fake anywhere,
  * run by hand and only when named - `clean-up-a-note.v25.test.ts`'s class
  * comment says why.
  *
@@ -27,7 +30,7 @@ const suggesting = claude((_model, usage: Anthropic.Usage) => {
   spent.output += usage.output_tokens;
   lastInput = usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
 });
-afterAll(() => console.log(`suggest-a-filing.v2: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`suggest-a-filing.v3: ${JSON.stringify(spent)}`));
 
 function aNote(capturedMessage: string, title = capturedMessage): NoteToFile {
   return { capturedMessage, title, description: null };
@@ -48,13 +51,22 @@ const anItem = (id: number, title: string, panelName: string | null = null): Ite
   fromSource: false,
 });
 
-async function suggest(note: NoteToFile, panels: readonly PanelOffered[], similar: readonly SimilarNote[] = [], items: readonly ItemOffered[] = []): Promise<FilingSuggestion[]> {
+async function suggest(
+  note: NoteToFile,
+  panels: readonly PanelOffered[],
+  similar: readonly SimilarNote[] = [],
+  items: readonly ItemOffered[] = [],
+  addresses: readonly string[] = [],
+): Promise<FilingSuggestion[]> {
   // The weighed list is the similar notes counted once each, as the lookup counts them with no time between.
   const votes = new Map<string, number>();
   for (const one of similar) for (const id of one.panelIds) votes.set(id, (votes.get(id) ?? 0) + 1);
   const total = [...votes.values()].reduce((sum, count) => sum + count, 0);
   const lookup = [...votes].sort((a, b) => b[1] - a[1]).map(([panelId, count]) => ({ panelId, share: count / total }));
-  const answer = await suggesting.suggestFilings(note, { panels, similar, lookup, items }, A_CONTRACT_RUN);
+  // The note's addresses with nothing filed from them yet: the store's read for an email from somebody new.
+  const seen = addresses.map((address) => ({ address, company: companyPartOf(address), panelIds: [] }));
+  const companies = [...new Set(seen.flatMap((one) => (one.company ? [one.company] : [])))].map((company) => ({ company, panelIds: [] }));
+  const answer = await suggesting.suggestFilings(note, { panels, similar, lookup, addresses: seen, companies, items }, A_CONTRACT_RUN);
   if (!('suggestions' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
   return answer.suggestions;
 }
@@ -64,7 +76,29 @@ const firstPanel = (list: readonly FilingSuggestion[]) => list.find((one) => one
 describe('Triage', () => {
   it('has a key to ask with and a token to record its calls under', () => {
     expectAKeyAndARecord();
-    expect(buildSuggestAFiling(aNote('a note'), { panels: [], similar: [], lookup: [], items: [] })).toMatchObject({ version: 'v2', model: 'claude-sonnet-5-5' });
+    expect(buildSuggestAFiling(aNote('a note'), { panels: [], similar: [], lookup: [], addresses: [], companies: [], items: [] })).toMatchObject({
+      version: 'v3',
+      model: 'claude-sonnet-5-5',
+    });
+  });
+
+  describe('an email from a company is offered the Panel named after it, before anything from it was filed', () => {
+    it('names Cubigo among the Panels for an email from @cubigo.com whose words name no customer', async () => {
+      const cubigo = panel(41, 'Cubigo', 'Customers', ['Kick-off for the resident app']);
+      // Six Panels, so naming three is a choice: Cubigo has to be picked, not merely left in.
+      const panels = [
+        panel(42, 'Day to day', 'Work', ['Expense report for October', 'Call the accountant back']),
+        panel(43, 'Acme', 'Customers', ['Renewal of the Acme licence']),
+        cubigo,
+        panel(44, 'Hiring', 'Work', ['Book interviews for the backend role']),
+        panel(45, 'Reading', 'Learning', ['Shape Up']),
+        panel(46, 'Weekend ideas', 'Home', ['Cycle to Bruges']),
+      ];
+
+      const list = await suggest(aNote('Can we move our Thursday call to Friday at 10?', 'Move the Thursday call to Friday'), panels, [], [], ['bart@cubigo.com']);
+
+      expect(list.filter((one) => one.kind === 'panel').map((one) => (one.kind === 'panel' ? one.panelId : null)), JSON.stringify(list)).toContain(cubigo.id);
+    });
   });
 
   describe('a waiting note is offered the Panel it belongs on, with three ranked and none made up', () => {

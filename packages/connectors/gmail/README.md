@@ -46,6 +46,16 @@ out of the core", issue 944).
   The turn also carries the message's Subject header, on one line and cut as a
   title is (absent where there is none), from the message already read: no extra
   call.
+  **A conversation and a turn carry the others' addresses** ("Inbox filing
+  suggestions: a Gmail email's addresses are dropped when it is brought in…",
+  issue 2168): every
+  address in the From, To and Cc of its messages, lower-case and each once,
+  except yours, which is the mailbox's address and the From of any message
+  labelled `SENT`, so a send-as alias is left out. The state keeps the latest 20
+  such From addresses seen (`sendsFrom`), so a turn, which reads one message, also
+  leaves out an alias the mailbox sent from earlier. An alias never seen sending
+  is not recognised and counts as somebody else's.
+  Bcc is not read. A LinkedIn conversation carries none.
   A draft (`DRAFT`), and a message in the bin or spam, is no turn. Turns
   are read before the star's changes on the same page, and the page's turns
   already reported are kept in the state by message id (`history.turns`), so a

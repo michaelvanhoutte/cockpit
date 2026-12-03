@@ -418,7 +418,7 @@ export const isASuggestion = (call: { system: string }) => call.system.includes(
 export const isAPanelChoice = isASuggestion;
 
 /**
- * What a suggestion call answers with (`suggest-a-filing.v2`: its Panels, then
+ * What a suggestion call answers with (`suggest-a-filing.v3`: its Panels, then
  * the open Items), from what a case says the model does. A case says it as a
  * reading with a `panel` beside it - the Panel the model would name - or as `{
  * suggestions }`, one ranked list of every way, where it is about the list

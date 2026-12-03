@@ -34,7 +34,7 @@ import {
  * ignores where similar notes sit and what Panels hold", issue 2128): a real store, a real queue and a capture through the real
  * Worker, with the model faked at the network boundary - "Inbox filing
  * suggestions: a waiting note only ever gets one Panel proposed" (issue 2037).
- * What the real model ranks is `tests/contract/suggest-a-filing.v2.test.ts`'s.
+ * What the real model ranks is `tests/contract/suggest-a-filing.v3.test.ts`'s.
  *
  * Every case that arranges a list by hand turns the key off first, so the
  * capture's own jobs queue nothing that could replace the list under it.

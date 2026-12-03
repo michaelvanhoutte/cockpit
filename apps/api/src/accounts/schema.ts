@@ -1066,6 +1066,18 @@ export const items = sqliteTable(
      */
     filingSuggestions: text('filing_suggestions', { mode: 'json' }).$type<FilingSuggestion[]>(),
     /**
+     * The addresses of everyone on the conversation this Item follows but you, as
+     * one JSON list of at most `ITEM_ADDRESSES_MOST` lower-case addresses, the
+     * first reported first ("Inbox filing suggestions: a Gmail email's addresses
+     * are dropped when it is brought in…", issue 2168). NULL where none is known:
+     * every Item from before, a note you typed, another source. Written by
+     * `follow_conversation` and `record_conversation_turn`, which only add to it;
+     * read by Item id for the filing suggestion, never filtered or sorted on, so
+     * **no index**, and **never sent to the browser**: `itemColumns` (repo.ts)
+     * leaves it out. No CHECK, for the reason `claude_proposals` has none.
+     */
+    addresses: text('addresses', { mode: 'json' }).$type<string[]>(),
+    /**
      * What kind of thing it is ("Capture a thought or an action, and see which
      * it is", issue 155). Nullable, which is what let it be added at all:
      * SQLite accepts a new column with a REFERENCES clause only when its
