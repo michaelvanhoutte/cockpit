@@ -8,7 +8,9 @@ import { dashboardBar, expect, inbox, itemRow, openFirstWorkspace, press, startE
  * apps/api/tests/integration/http/merge-into-an-item.test.ts; what the tickbox sends and what is drawn ahead in
  * apps/web/tests/unit/components/FilingWindow.test.tsx and apps/web/tests/unit/mergeDrawn.test.ts. **What is only true
  * in a browser** is that the window, the drawing ahead and the read after tie together: the note leaves the screen
- * before the server has answered, Undo brings it back the same way, and the Item merged into then shows its words.
+ * before the server has answered, Undo brings it back the same way, and the Item merged into then shows its words at
+ * the end of its description on the Item tab ("Merge into an Item: the merged words show only on the Details tab…",
+ * issue 2159).
  *
  * The whiteboard's *Merge into <card>* is not walked here: the drop that asks it comes with "Panels: where an Item goes
  * is asked in four windows…" (issue 2087).
@@ -42,11 +44,13 @@ async function mergeThroughTheWindow(page: Page, note: string, into: string, isM
 
 test.describe('Triage', () => {
   test.describe('a merge through the window works end to end', () => {
-    test('Fix gutter leaves at once, Undo brings it back at once, and merged again Plant hedge shows Added from Fix gutter', async ({ page, isMobile }) => {
+    test('Fix gutter leaves at once, Undo brings it back at once, and merged again Plant hedge shows its words at the end of the description', async ({ page, isMobile }) => {
       const [hedge, gutter] = [uniqueTitle('Plant hedge'), uniqueTitle('Fix gutter')];
       await openFirstWorkspace(page, isMobile);
-      const [hedgeId] = await giveToTheInbox(page, [hedge, gutter]);
+      const [hedgeId, gutterId] = await giveToTheInbox(page, [hedge, gutter]);
       await arrange(page, 'set_item_category', { itemId: hedgeId, category: 'Natuur' });
+      await arrange(page, 'set_description', { itemId: hedgeId, description: 'Beech, along the back fence.' });
+      await arrange(page, 'set_description', { itemId: gutterId, description: 'The left downpipe leaks onto the terrace.' });
       await page.reload();
       if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
       await expect(itemRow(page, gutter)).toBeVisible();
@@ -68,7 +72,8 @@ test.describe('Triage', () => {
       await unmerge.release();
       expect((await undone).status()).toBe(200);
 
-      // Merged again and left merged: Plant hedge keeps its category and shows the words it gained.
+      // Merged again and left merged: Plant hedge keeps its category, and shows the words it gained at the end of its
+      // description on the Item tab, where you read it, as well as on Details.
       await mergeThroughTheWindow(page, gutter, hedge, isMobile);
       await expect(inbox(page).getByText(gutter, { exact: true })).toHaveCount(0);
       await press(itemRow(page, hedge).getByRole('button', { name: 'Item actions' }), isMobile);
@@ -76,8 +81,12 @@ test.describe('Triage', () => {
       await startEditingTheItem(page, isMobile);
       const form = page.getByRole('dialog');
       await expect(form.getByText('Natuur').first()).toBeVisible();
+      await expect(form.getByRole('textbox', { name: 'Description' })).toHaveText(
+        new RegExp(`^Beech, along the back fence\\.\\s*${gutter}\\s*The left downpipe leaks onto the terrace\\.$`),
+      );
       await press(form.getByRole('tab', { name: 'Details' }), isMobile);
-      await expect(form.getByRole('tabpanel').getByText(`Added from ${gutter}`)).toBeVisible();
+      // Twice: what Fix gutter captured, and the description it had of its own.
+      await expect(form.getByRole('tabpanel').getByText(`Added from ${gutter}`)).toHaveCount(2);
     });
   });
 });
