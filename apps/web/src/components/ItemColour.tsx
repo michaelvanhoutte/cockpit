@@ -1,8 +1,8 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { SWATCHES, type Swatch } from '@cockpit/shared/board';
+import type * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+// From the main entry point, not `@cockpit/shared/board`: a row's menu is in the first load, and the board's contract is not.
+import { SWATCHES, type Swatch } from '@cockpit/shared';
 import { swatchInk, swatchLabel } from '../panelColour';
-import { MenuContent, menuItemSplitClass } from './Menu';
-import { LIT_BUTTON, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
+import { menuItemSplitClass } from './Menu';
 
 /**
  * An Item's colour ("Item colour: an Item can't carry a mark of your own",
@@ -58,42 +58,5 @@ export function ColourSwatches({
         {!mixed && current === null && <span aria-hidden="true">✓</span>}
       </M.Item>
     </>
-  );
-}
-
-/**
- * The form's Colour chip, right after Category: a dot in the colour with ▾, or
- * *Colour ▾* in grey with none. A choice is reported, never written here.
- */
-export function ColourChip({
-  colour,
-  onColour,
-  disabled,
-  className,
-  arrow = true,
-}: {
-  colour: Swatch | null;
-  onColour: (colour: Swatch | null) => void;
-  disabled: boolean;
-  /** How the chip is drawn where the line is not the desk's (a phone's chips). */
-  className?: ((set: boolean) => string) | undefined;
-  arrow?: boolean;
-}) {
-  const set = colour !== null;
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        disabled={disabled}
-        title="Colour"
-        aria-label={colour ? `Colour: ${swatchLabel(colour)}` : 'Colour'}
-        className={className ? className(set) : `${STRIP_BUTTON} gap-1 ${set ? LIT_BUTTON : QUIET_BUTTON}`}
-      >
-        {colour ? <ColourDot colour={colour} /> : <span>Colour</span>}
-        {arrow && <span aria-hidden="true">▾</span>}
-      </DropdownMenu.Trigger>
-      <MenuContent align="start">
-        <ColourSwatches M={DropdownMenu} current={colour} onPick={onColour} />
-      </MenuContent>
-    </DropdownMenu.Root>
   );
 }

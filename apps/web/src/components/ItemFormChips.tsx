@@ -10,7 +10,7 @@ import { MenuContent, menuItemSplitClass } from './Menu';
 import { WaitChip, WaitPopover, type WaitChoice } from './WaitForReply';
 import { WaitingPill } from './WaitingPill';
 import { CategoryChip, type CategoryChoice } from './CategoryPicker';
-import { ColourChip } from './ItemColour';
+import { ColourChip } from './ItemColourChip';
 import type { Swatch } from '@cockpit/shared/board';
 
 /**

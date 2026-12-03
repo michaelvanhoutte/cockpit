@@ -8,7 +8,7 @@ import type { WaitChoice } from './WaitForReply';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON, categoryChipClass } from './StripChoices';
 import type { CategoryChoice } from './CategoryPicker';
-import { ColourChip } from './ItemColour';
+import { ColourChip } from './ItemColourChip';
 import type { Swatch } from '@cockpit/shared/board';
 
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */

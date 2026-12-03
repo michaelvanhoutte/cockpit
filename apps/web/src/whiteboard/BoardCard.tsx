@@ -85,13 +85,21 @@ export function BoardCard({
       data-card={label}
       data-done={done ? '' : undefined}
       data-picked={picked ? '' : undefined}
-      className={`group/card relative flex flex-col rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
-      style={{ width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0) }}
+      data-item-colour={item.colour ?? undefined}
+      className={`group/card flex flex-col rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
+      style={{
+        width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0),
+        // The Item's colour, a stripe down the card's left edge ("Item colour", issue 2152): painted in the card's own
+        // background, where a row's is an element of its own, because a card that is positioned is drawn over the dots
+        // a line is dragged from, which come before it in its node.
+        ...(item.colour && {
+          backgroundImage: `linear-gradient(${swatchInk(item.colour)}, ${swatchInk(item.colour)})`,
+          backgroundRepeat: 'no-repeat',
+          backgroundSize: '3px calc(100% - 8px)',
+          backgroundPosition: '2px 4px',
+        }),
+      }}
     >
-      {/* The Item's colour, a stripe down the card's left edge ("Item colour", issue 2152). */}
-      {item.colour && (
-        <span aria-hidden="true" data-item-colour={item.colour} className="pointer-events-none absolute inset-y-1 left-0.5 w-[3px] rounded-full" style={{ background: swatchInk(item.colour) }} />
-      )}
       <div className="flex min-w-0 items-start" style={{ gap: THUMB_GAP }}>
         {picture && (
           <img
