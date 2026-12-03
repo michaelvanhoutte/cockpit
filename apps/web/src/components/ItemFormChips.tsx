@@ -40,7 +40,7 @@ export interface ItemFormChipsProps {
   stages?: readonly StageGroup[];
   /** What the Status chip says: the Item's status as every screen names it (`statusLabel`, issue 2135). */
   statusName: string;
-  /** The endings Done offers beneath it, listed under it in Status (`endingChoicesOf`, issue 1956). */
+  /** The endings Status offers in place of Done (`endingChoicesOf`, issues 1956 and 2138). */
   endings?: readonly StageGroup[];
   priority: Priority | null;
   dueDate: string | null;
