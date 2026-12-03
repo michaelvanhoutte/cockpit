@@ -919,6 +919,17 @@ export async function putAttachment(
 }
 
 /**
+ * An attachment's bytes, or null where R2 no longer holds them or they are over `mostBytes`, which the object's own size says
+ * before any byte is read ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). What the reading
+ * of an image goes through, so the jobs never reach the bucket themselves.
+ */
+export async function readAttachmentBytes(env: Env, attachment: Pick<AttachmentForDownload, 'r2Key'>, mostBytes: number): Promise<Uint8Array | null> {
+  const object = await env.ATTACHMENTS.get(attachment.r2Key);
+  if (object === null || object.size > mostBytes) return null;
+  return new Uint8Array(await object.arrayBuffer());
+}
+
+/**
  * An attachment's bytes as a response, or null where R2 no longer holds them
  * - what the signed-in download and an agent's link both answer with.
  */

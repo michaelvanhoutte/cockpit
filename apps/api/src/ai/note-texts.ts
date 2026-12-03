@@ -1,6 +1,6 @@
-import { asNextAction, itemDescriptionSchema, itemTitleSchema, nextActionSchema, prioritySchema, type Priority } from '@cockpit/shared';
+import { asNextAction, chatAppNamed, cutTo, itemDescriptionSchema, itemTitleSchema, nextActionSchema, prioritySchema, TITLE_LENGTH, type ChatApp, type Priority } from '@cockpit/shared';
 import { z } from 'zod';
-import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v24.js';
+import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v25.js';
 import type { PlaceNamed } from '../domain/spoken-path.js';
 
 /**
@@ -49,6 +49,17 @@ export interface ReadingCandidate {
   meaning: string;
 }
 
+/**
+ * What the images of a capture turned out to be, where they are a chat ("Capture: a captured chat screenshot is never seen by
+ * the reading", issue 2149): the app, from the closed list or *Chat*, the sender the screenshot showed (null where it showed
+ * none) and the sender's messages as written.
+ */
+export interface ChatRead {
+  app: ChatApp;
+  sender: string | null;
+  messages: string;
+}
+
 /** What comes back, once it is known to be usable. */
 export interface NoteTexts {
   /** The language the model named for itself before writing either text. */
@@ -65,6 +76,8 @@ export interface NoteTexts {
   place: string | null;
   /** The next step the note states, or null where it states none or the answer cannot be used ("Item Next action: a captured note's next step stays buried in its text", issue 1791). */
   nextAction: string | null;
+  /** What the images were, or null where none were sent or they are not a chat. */
+  chat: ChatRead | null;
 }
 
 /**
@@ -145,7 +158,7 @@ export type ProposalRead = { proposal: NoteTexts } | { discarded: string };
  * survives the same trip its title does", issue 297).
  *
  */
-export function readProposal(raw: unknown): ProposalRead {
+export function readProposal(raw: unknown, images?: { wordless: boolean }): ProposalRead {
   if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
 
   let parsed: unknown;
@@ -199,7 +212,28 @@ export function readProposal(raw: unknown): ProposalRead {
       ? asNextAction(nextActionSchema.safeParse((parsed as Record<string, unknown>).nextAction).data)
       : null;
 
-  return { proposal: { ...read.data, readings, priority, dueDate, place, nextAction } };
+  // What the images were, read on its own as the rest are: only where images were sent, and a chat only where it says so.
+  const chat = images === undefined ? null : readChat(typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>).chat : undefined);
+  // A capture of images alone has nothing to be titled from where they are not a chat: its file name stays (issue 2149).
+  if (images?.wordless && chat === null) return { discarded: 'the images are not a chat and the capture has no words' };
+
+  return { proposal: { ...read.data, readings, priority, dueDate, place, nextAction, chat } };
+}
+
+/**
+ * The chat the answer names, or null where it says the images are not one or does not say. An app outside the closed list, or
+ * one not given, is *Chat*; a sender that is blank is none, and one over a title's length is cut, as a name is anywhere.
+ */
+function readChat(answered: unknown): ChatRead | null {
+  if (typeof answered !== 'object' || answered === null) return null;
+  const chat = answered as Record<string, unknown>;
+  if (chat.isChat !== true) return null;
+  const sender = typeof chat.sender === 'string' ? cutTo(chat.sender.trim(), TITLE_LENGTH) : '';
+  return {
+    app: chatAppNamed(chat.app),
+    sender: sender === '' ? null : sender,
+    messages: typeof chat.messages === 'string' ? chat.messages.trim() : '',
+  };
 }
 
 /** The names a note's place words mean, or why nothing usable came back. */

@@ -64,6 +64,7 @@ import {
 import { panelsItSat, placementAsOf } from './placement-then.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
 import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
+import { isChatSource } from '@cockpit/shared';
 import type { JudgeableItem, TextCorrectionEntry } from '../domain/text-corrections.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import {
@@ -3004,7 +3005,7 @@ export function filingContextFor(
       title: one.title,
       description: one.description === null ? null : one.description.slice(0, 200),
       panelName: places.get(one.id) ?? null,
-      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web',
+      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web' && !isChatSource(one.source),
     })),
   };
 }

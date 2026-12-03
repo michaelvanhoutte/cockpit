@@ -1335,10 +1335,13 @@ export type ProposeItemTextsCommand = z.infer<typeof proposeItemTextsSchema>;
  * made from the new captured message as a capture makes them. Changes nothing
  * on an Item that is no longer an Own note, and the texts nothing where a
  * person has made them their own.
+ *
+ * **The link is absent for a chat screenshot's read** ("Capture: a captured chat screenshot is never seen by the
+ * reading", issue 2149): its source is a chat app and has no address, so the Item has no Open at source.
  */
 export const readPastedLinkSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
-  capturedFrom: capturedFromSchema.extend({ sourceLink: z.url().max(2_000) }),
+  capturedFrom: capturedFromSchema.extend({ sourceLink: z.url().max(2_000).optional() }),
   capturedMessage: z.string().trim().min(1).max(60_000),
   texts: proposeItemTextsSchema.pick({ title: true, description: true, readings: true, nextAction: true }).optional(),
 });

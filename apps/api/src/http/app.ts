@@ -119,6 +119,7 @@ import {
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
+import { imagesToRead } from '../jobs/capture-images.js';
 import { readUsage } from '../accounts/usage.js';
 import { USAGE_RECORDS_PATH, receiveRecord } from '../gateway/receive.js';
 import { readClaudeCalls, readTokenAccepted } from '../gateway/feed.js';
@@ -2037,7 +2038,8 @@ const routes = app
     if (result.applied) {
       await countForGuest(c.env, c.get('sessionId'), 'itemsCaptured');
       const accountName = c.get('visitor').accountName;
-      c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, captured.itemId, 'captured-in-app'));
+      // The images it announced go with it, which the reading reads once they are uploaded (issue 2149).
+      c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, captured.itemId, 'captured-in-app', imagesToRead(captured.files)));
       // The two texts this capture just wrote are what a duplicate is looked
       // for against ("Flag a captured note that says what another one already
       // said", issue 407) - so a note is compared against the Inbox as soon as
