@@ -164,19 +164,21 @@ export class GmailWorld {
 
   /**
    * A reply in a conversation, carrying the labels given by name and not the
-   * mark - from Pieter unless said, or `sent` from this mailbox, which Gmail
-   * labels Sent and not Inbox. Answers the reply's id.
+   * mark - from Pieter unless said, or `sent` from this mailbox (from its own
+   * address unless said), which Gmail labels Sent and not Inbox, and to this
+   * mailbox unless said. Answers the reply's id.
    */
   replies(
     threadId: string,
     labels: readonly string[] = [],
     {
       from,
+      to,
       sent = false,
       text = 'A reply.',
       sentAt = '2026-10-02T08:30:00Z',
       subject,
-    }: { from?: string; sent?: boolean; text?: string; sentAt?: string; subject?: string } = {},
+    }: { from?: string; to?: string; sent?: boolean; text?: string; sentAt?: string; subject?: string } = {},
   ): string {
     const thread = this.#thread(threadId);
     const reply = message(threadId, {
@@ -185,7 +187,8 @@ export class GmailWorld {
       plain: text,
       labelled: false,
       ...(subject !== undefined ? { subject } : {}),
-      ...(sent ? { from: `Anna Peeters <${ADDRESS}>` } : from ? { from } : {}),
+      ...(to !== undefined ? { to } : {}),
+      ...(from ? { from } : sent ? { from: `Anna Peeters <${ADDRESS}>` } : {}),
     });
     reply.labelIds = [
       ...(sent ? ['SENT'] : reply.labelIds),

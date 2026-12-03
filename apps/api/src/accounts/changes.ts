@@ -248,6 +248,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_CHILDREN_MERGED_FROM,
     FILING_DECISIONS_HOW,
     ITEM_COLOUR,
+    ITEM_ADDRESSES,
     AGENT_RUNS_CONVERSATION,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
@@ -3347,6 +3348,33 @@ const ITEM_COLOUR: Change = {
 };
 
 /**
+ * The addresses of the others on an Item's conversation ("Inbox filing
+ * suggestions: a Gmail email's addresses are dropped when it is brought in…",
+ * issue 2168): `items.addresses`; `schema.ts` says what it carries. Expand only,
+ * with nothing to contract, and no index: it is read by Item id beside columns
+ * already read.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row. Every
+ *   Item reads as having no address known, which is what each had; none is
+ *   backfilled.
+ * - **Rows the new rule rejects:** none; the column carries no CHECK, and only
+ *   new writes are checked, by `addressesToCarry` where a check's report becomes
+ *   a change (`pulled.ts`).
+ * - **If it stops halfway, or runs twice:** the statement and the record that it
+ *   ran commit in one transaction, so a failure leaves neither and the change is
+ *   retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns and
+ *   never reads this one; what is held stays, unread, for when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_ADDRESSES: Change = {
+  name: '0140-item-addresses',
+  statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `addresses` text' }],
+};
+
+/**
  * What lets a report find its Run by Claude's conversation id ("Send to Claude:
  * a finished or dropped task never reaches the Item", issue 2142, a child of
  * issue 2109): `agent_runs.conversation_id` and `last_report_at`, and the index
@@ -3368,7 +3396,7 @@ const ITEM_COLOUR: Change = {
  *   changes, so this one applies the next time the account is opened.
  */
 const AGENT_RUNS_CONVERSATION: Change = {
-  name: '0140-agent-runs-conversation',
+  name: '0141-agent-runs-conversation',
   statements: [
     { sql: 'ALTER TABLE `agent_runs` ADD COLUMN `conversation_id` text' },
     {

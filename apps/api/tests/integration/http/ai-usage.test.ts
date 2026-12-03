@@ -246,7 +246,7 @@ describe('AI usage', () => {
 
       expect(record).toMatchObject({
         operation: 'clean-up-a-note',
-        prompt_version: 'clean-up-a-note.v24',
+        prompt_version: 'clean-up-a-note.v25',
         triggered_by: 'captured-in-app',
         account_name: ACCOUNT_NAME,
         user_id: USER_ID,
@@ -295,7 +295,7 @@ describe('AI usage', () => {
       for (const record of found) {
         expect(record).toMatchObject({
           operation: 'suggest-a-filing',
-          prompt_version: 'suggest-a-filing.v2',
+          prompt_version: 'suggest-a-filing.v3',
           triggered_by: 'panel-settled',
           user_id: USER_ID,
           model: 'claude-sonnet-5-5',

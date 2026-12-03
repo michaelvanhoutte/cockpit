@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Conversation, Item, Source } from '@cockpit/shared';
-import { openableAtSource, whereALinkOpens } from '../../src/itemSource';
+import { CHAT_SOURCE_NAMES, type Conversation, type Item, type Source } from '@cockpit/shared';
+import { openableAtSource, sourceOnARow, whereALinkOpens } from '../../src/itemSource';
 
 /**
  * F1, and pure: where *Open ↗* goes for an Item ("Seed Gmail and Teams in the
@@ -288,6 +288,28 @@ describe('Connector management', () => {
     it('a demo Gmail address on a phone', () => {
       const item = gmailItem('18f3c0', { sourceLink: 'https://demo.cockpit.invalid/gmail' });
       expect(openableAtSource(item, NAMES, undefined, { links: PHONE, conversation: followed('18f3c0') })).toEqual({ name: 'Gmail', link: '/demo/gmail' });
+    });
+  });
+});
+
+describe('Capture', () => {
+  /**
+   * "Capture: a captured chat screenshot is never seen by the reading" (issue 2149): a read screenshot's row names the chat app
+   * as the Workspace's snapshot spells it and the sender beside it, and has nothing to open, since a chat has no link.
+   */
+  describe('a chat screenshot’s row names its app, and has no Open at source', () => {
+    const chat = (source: Source): Item => ({ source, sourceLink: null, sender: 'Els Maes', description: 'Els Maes asked on WhatsApp.', capturedMessage: 'Can you send me the March invoice?' }) as Item;
+
+    it.each([
+      { situation: 'an app of the list', source: 'chat-whatsapp', row: 'WhatsApp' },
+      { situation: 'Microsoft Teams, which is not the connector', source: 'chat-teams', row: 'Microsoft Teams' },
+      { situation: 'an app that could not be told', source: 'chat', row: 'Chat' },
+    ])('reads $situation as $row on its row', ({ source, row }) => {
+      expect(sourceOnARow(chat(source), CHAT_SOURCE_NAMES)).toBe(row);
+    });
+
+    it.each(['chat-whatsapp', 'chat'])('opens %s nowhere, whatever words it holds', (source) => {
+      expect(openableAtSource(chat(source), CHAT_SOURCE_NAMES, LINKS)).toBeNull();
     });
   });
 });

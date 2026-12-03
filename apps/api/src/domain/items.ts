@@ -611,7 +611,7 @@ export function applyPastedLinkRead(item: Item, cmd: ReadPastedLinkCommand): Ite
     ...item,
     source: cmd.capturedFrom.source,
     sourceId: cmd.capturedFrom.sourceId,
-    sourceLink: cmd.capturedFrom.sourceLink,
+    sourceLink: cmd.capturedFrom.sourceLink ?? null,
     sender: cmd.capturedFrom.sender ?? null,
     sourceTimestamp: cmd.capturedFrom.sourceTimestamp ?? null,
     capturedMessage: cmd.capturedMessage,

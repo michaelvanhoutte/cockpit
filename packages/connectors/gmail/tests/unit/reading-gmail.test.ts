@@ -10,9 +10,12 @@ import {
   historyPage,
   labelChange,
   labelChangeRefusal,
+  othersOn,
   stillMarked,
 } from '../../src/messages.js';
+import { linkedInConversationOf } from '../../src/linkedin.js';
 import { COCKPIT_LABEL_ID, historyAnswer, historyRecord, labelsAnswer, message, threadAnswer } from '../gmail-payloads.js';
+import { linkedInNotification } from '../linkedin-notifications.js';
 
 /**
  * L1: what Gmail's answers are read to mean - the conversation an Item is made
@@ -385,6 +388,95 @@ describe('Capture', () => {
       { situation: '400', status: 400, answer: { error: { code: 400, message: 'Invalid label' } }, refusal: 'never' },
     ] as const)('$situation: $refusal', ({ status, answer, refusal }) => {
       expect(labelChangeRefusal(status, answer)).toBe(refusal);
+    });
+  });
+
+  describe("a Gmail conversation's addresses are everyone's on it except yours", () => {
+    const YOU = 'anna@example.com';
+    const sent = (one: ReturnType<typeof message>) => ((one.labelIds = ['SENT']), one);
+    const others = (...messages: ReturnType<typeof message>[]) => conversationReadOf(threadAnswer('t', messages), YOU)?.addresses;
+
+    it.each([
+      {
+        situation: 'a received email, From Bart, To you',
+        messages: [message('t', { id: 'm1', sentAt: '2026-10-01T08:00:00Z', plain: 'x', from: 'Bart Peeters <bart@cubigo.com>', to: YOU })],
+        addresses: ['bart@cubigo.com'],
+      },
+      {
+        situation: 'an email you sent, To Bart, Cc Anna',
+        messages: [
+          sent(message('t', { id: 'm1', sentAt: '2026-10-01T08:00:00Z', plain: 'x', from: `Anna Peeters <${YOU}>`, to: 'Bart <bart@cubigo.com>', cc: 'Anna Claes <anna.claes@cubigo.com>' })),
+        ],
+        addresses: ['bart@cubigo.com', 'anna.claes@cubigo.com'],
+      },
+      {
+        situation: 'several messages naming the same person',
+        messages: [
+          message('t', { id: 'm1', sentAt: '2026-10-01T08:00:00Z', plain: 'x', from: 'Bart <bart@cubigo.com>' }),
+          message('t', { id: 'm2', sentAt: '2026-10-02T08:00:00Z', plain: 'y', from: 'Bart <bart@cubigo.com>' }),
+        ],
+        addresses: ['bart@cubigo.com'],
+      },
+      {
+        situation: 'the same address in another case',
+        messages: [
+          message('t', { id: 'm1', sentAt: '2026-10-01T08:00:00Z', plain: 'x', from: 'Bart <Bart@Cubigo.COM>' }),
+          message('t', { id: 'm2', sentAt: '2026-10-02T08:00:00Z', plain: 'y', from: 'bart@cubigo.com' }),
+        ],
+        addresses: ['bart@cubigo.com'],
+      },
+      {
+        situation: 'a name with an address, a bare address and a group in To',
+        messages: [
+          message('t', {
+            id: 'm1',
+            sentAt: '2026-10-01T08:00:00Z',
+            plain: 'x',
+            from: '"Peeters, Bart" <bart@cubigo.com>',
+            to: `${YOU}, lien@cubigo.com, Project team: jan@cubigo.com, els@cubigo.com;`,
+          }),
+        ],
+        addresses: ['bart@cubigo.com', 'lien@cubigo.com', 'jan@cubigo.com', 'els@cubigo.com'],
+      },
+      {
+        // Inferred: a send-as alias is yours, as Gmail's Sent label says the message is.
+        situation: 'a message sent from the mailbox under another From',
+        messages: [
+          message('t', { id: 'm1', sentAt: '2026-10-01T08:00:00Z', plain: 'x', from: 'Bart <bart@cubigo.com>', to: 'Anna <anna@work.example>' }),
+          sent(message('t', { id: 'm2', sentAt: '2026-10-02T08:00:00Z', plain: 'y', from: 'Anna <anna@work.example>', to: 'Bart <bart@cubigo.com>' })),
+        ],
+        addresses: ['bart@cubigo.com'],
+      },
+      {
+        situation: 'a header holding something that is not an address',
+        messages: [
+          message('t', {
+            id: 'm1',
+            sentAt: '2026-10-01T08:00:00Z',
+            plain: 'x',
+            from: '"bart@cubigo.com" <bart@mail.cubigo.com>',
+            to: 'undisclosed-recipients:;',
+            cc: 'Not an address, (comment@example.com) nobody@nowhere',
+          }),
+        ],
+        addresses: ['bart@mail.cubigo.com'],
+      },
+    ])('$situation', ({ messages, addresses }) => {
+      expect(others(...messages)).toEqual(addresses);
+    });
+
+    it('reads none from a LinkedIn notification conversation, whose only address is the notification sender', () => {
+      const notification = linkedInNotification('g-1', { id: 'n1', sentAt: '2026-10-01T08:00:00Z' });
+      const read = linkedInConversationOf(threadAnswer('g-1', [notification as ReturnType<typeof message>]));
+
+      expect(read).not.toBeNull();
+      expect(read?.addresses ?? []).toEqual([]);
+    });
+
+    it('reads one message alone, as a turn is reported, for the people on that message but you', () => {
+      const reply = message('t', { id: 'm3', sentAt: '2026-10-03T08:00:00Z', plain: 'z', from: 'Lien <lien@cubigo.com>', to: YOU, cc: 'Bart <bart@cubigo.com>' });
+
+      expect(othersOn([reply], YOU)).toEqual(['lien@cubigo.com', 'bart@cubigo.com']);
     });
   });
 });

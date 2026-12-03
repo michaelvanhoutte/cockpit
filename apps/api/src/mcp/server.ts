@@ -10,6 +10,7 @@ import { ACCOUNT_WIDE, UNTITLED, stageChoicesOf, textsFromCapture, uuidv7, type 
 import { ConflictInAccountError, NotFoundInAccountError, RefusedByAccountError, openAccount, putAttachment, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
 import { enqueueCleanUp, enqueueProposalForClaude, enqueueReadingItsMeaning, enqueueRepropose, enqueueMergeRewrite } from '../jobs/enrichment.js';
+import { imagesToRead } from '../jobs/capture-images.js';
 import { REPORT_RUN, readReport, reportRunTool } from './report-run.js';
 import { FIND_ITEMS, describeFound, findItemsTool, readFind, refusePanel } from './find-items.js';
 import {
@@ -247,7 +248,8 @@ async function capture(
           : applied.stopped.what,
     };
   }
-  ctx.waitUntil(enqueueCleanUp(env, accountName, itemId, 'mcp'));
+  // The screenshots it attached are read with its words, unless the app gave a title, which is kept as it was (issue 2149).
+  ctx.waitUntil(enqueueCleanUp(env, accountName, itemId, 'mcp', read.title ? [] : imagesToRead(stored.map((file) => ({ id: file.attachmentId, type: file.contentType })))));
   ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, 'mcp'));
   ctx.waitUntil(enqueueProposalForClaude(env, accountName, itemId, 'mcp'));
   // What the Connected apps list says this app last did (issue 600).

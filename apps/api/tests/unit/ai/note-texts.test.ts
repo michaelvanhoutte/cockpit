@@ -67,6 +67,7 @@ describe('Capture', () => {
           dueDate: null,
           place: null,
           nextAction: null,
+          chat: null,
         },
       });
     });
@@ -124,6 +125,7 @@ describe('Capture', () => {
           dueDate: null,
           place: null,
           nextAction: null,
+          chat: null,
         },
       });
     });
@@ -188,6 +190,7 @@ describe('Capture', () => {
           dueDate: null,
           place: null,
           nextAction: null,
+          chat: null,
         },
       });
     });
@@ -281,6 +284,73 @@ describe('Capture', () => {
       { situation: 'no text at all', raw: undefined, expected: { discarded: 'the answer carried no text' } },
     ])('reads $situation', ({ raw, expected }) => {
       expect(readPlace(raw)).toEqual(expected);
+    });
+  });
+});
+
+describe('Capture', () => {
+  /**
+   * "Capture: a captured chat screenshot is never seen by the reading" (issue 2149): what the answer says about the images
+   * of a capture decides the row's source, so every way it can say less, or something else, is read here. The texts beside
+   * it are never discarded for it, except where an image alone is not a chat and so has nothing to be titled from.
+   */
+  describe('a chat screenshot is read from the answer, and a row names an app only from the closed list', () => {
+    const texts = { language: 'English', title: 'Send Els the March invoice', message: 'Els Maes asked on WhatsApp.', readings: [] };
+    const answered = (chat: unknown) => readProposal(JSON.stringify({ ...texts, chat }), { wordless: true });
+    const chatOf = (read: ReturnType<typeof readProposal>) => ('proposal' in read ? read.proposal.chat : 'discarded');
+
+    it.each([
+      {
+        situation: 'a chat in an app of the list, from a named sender',
+        chat: { isChat: true, app: 'WhatsApp', sender: 'Els Maes', messages: 'Can you send me the March invoice before Friday?' },
+        expected: { app: { id: 'chat-whatsapp', name: 'WhatsApp' }, sender: 'Els Maes', messages: 'Can you send me the March invoice before Friday?' },
+      },
+      {
+        situation: 'a chat whose app could not be told',
+        chat: { isChat: true, app: 'Chat', sender: 'Els Maes', messages: 'Hi' },
+        expected: { app: { id: 'chat', name: 'Chat' }, sender: 'Els Maes', messages: 'Hi' },
+      },
+      {
+        situation: 'a chat in an app outside the list',
+        chat: { isChat: true, app: 'Viber', sender: 'Els Maes', messages: 'Hi' },
+        expected: { app: { id: 'chat', name: 'Chat' }, sender: 'Els Maes', messages: 'Hi' },
+      },
+      {
+        situation: 'an app written in other capitals',
+        chat: { isChat: true, app: 'whatsapp', sender: 'Els Maes', messages: 'Hi' },
+        expected: { app: { id: 'chat-whatsapp', name: 'WhatsApp' }, sender: 'Els Maes', messages: 'Hi' },
+      },
+      {
+        situation: 'a chat with no readable sender',
+        chat: { isChat: true, app: 'Signal', sender: '   ', messages: 'Hi' },
+        expected: { app: { id: 'chat-signal', name: 'Signal' }, sender: null, messages: 'Hi' },
+      },
+      {
+        situation: 'a sender longer than a title may be',
+        chat: { isChat: true, app: 'Slack', sender: 'x'.repeat(250), messages: 'Hi' },
+        expected: { app: { id: 'chat-slack', name: 'Slack' }, sender: 'x'.repeat(200), messages: 'Hi' },
+      },
+    ])('reads $situation', ({ chat, expected }) => {
+      expect(chatOf(answered(chat))).toEqual(expected);
+    });
+
+    it.each([
+      { situation: 'the images are not a chat', chat: { isChat: false, app: '', sender: '', messages: '' } },
+      { situation: 'the answer says nothing of them', chat: undefined },
+      { situation: 'the answer about them is not an object', chat: 'a chat' },
+    ])('is not a chat where $situation, and an image alone then has nothing to be titled from', ({ chat }) => {
+      expect(answered(chat)).toEqual({ discarded: 'the images are not a chat and the capture has no words' });
+    });
+
+    it('keeps the texts written from words where the images are not a chat', () => {
+      const read = readProposal(JSON.stringify({ ...texts, chat: { isChat: false, app: '', sender: '', messages: '' } }), { wordless: false });
+
+      expect(read).toHaveProperty('proposal.title', 'Send Els the March invoice');
+      expect(chatOf(read)).toBeNull();
+    });
+
+    it('reads no chat where no image was sent, whatever the answer holds', () => {
+      expect(chatOf(readProposal(JSON.stringify({ ...texts, chat: { isChat: true, app: 'WhatsApp', sender: 'Els Maes', messages: 'Hi' } })))).toBeNull();
     });
   });
 });

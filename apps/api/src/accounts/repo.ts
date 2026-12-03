@@ -62,9 +62,10 @@ import {
   type LookupVote,
 } from '../domain/filing-suggestions.js';
 import { panelsItSat, placementAsOf } from './placement-then.js';
+import { NOTES_INSIDE_READ, whereAddressesSit, type AddressSeen, type CompanySeen, type NoteCounted } from '../domain/addresses.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
 import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
-import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
+import { REMEMBERED_SENTENCES_KEPT, isChatSource, type RememberedSentenceView } from '@cockpit/shared';
 import { sentencesThatFit, ITEMS_PROPOSED_AGAIN, type RememberedSentence } from '../domain/remembered-sentences.js';
 import { SENDS_COMPARED, closestSends, type ClaudeSendRecord, type PastSend } from '../domain/claude-send-records.js';
 import type { JudgeableItem, TextCorrectionEntry } from '../domain/text-corrections.js';
@@ -2744,6 +2745,9 @@ export function unfiledItemsInWorkspace(
  *   `NOTES_COMPARED` placed most recently on those Panels, finished ones
  *   included, each with the Panels it sits on, and the lookup's ranking worked
  *   out from them (`lookupRanking`);
+ * - for the note's addresses and their company parts, the Panels where notes
+ *   sharing them sit, among those same placed notes and the notes inside them
+ *   (`whereAddressesSitAmong`, issue 2168);
  * - the `OPEN_ITEMS_READ` open Items of the Workspace nearest the note in
  *   meaning, nearest first.
  *
@@ -2779,6 +2783,8 @@ export function filingContextFor(
   panels: { id: string; name: string; dashboard: string; categories: string[]; holds: string[] }[];
   similar: { title: string; panelIds: string[] }[];
   lookup: LookupVote[];
+  addresses: AddressSeen[];
+  companies: CompanySeen[];
   items: { id: string; title: string; description: string | null; panelName: string | null; fromSource: boolean }[];
 } {
   const madeBy =
@@ -2961,13 +2967,16 @@ export function filingContextFor(
     );
   }
 
+  // The notes placed most recently: what the note's words are compared with, and whose addresses it is compared with.
+  const compared = [...placed.values()]
+    .map((one) => ({ ...one, since: one.latest }))
+    .sort(newestFirst)
+    .slice(0, NOTES_COMPARED);
+  const byAddress = whereAddressesSitAmong(db, tenantId, note.id, inside, compared);
+
   let similar: { title: string; panelIds: string[] }[] = [];
   let lookup: LookupVote[] = [];
   if (noteReading && noteReading.length > 0) {
-    const compared = [...placed.values()]
-      .map((one) => ({ ...one, since: one.latest }))
-      .sort(newestFirst)
-      .slice(0, NOTES_COMPARED);
     const readings = new Map<string, number[]>();
     for (const ids of inGroups(compared.map((one) => one.id))) {
       for (const row of db
@@ -3005,14 +3014,82 @@ export function filingContextFor(
     })),
     similar,
     lookup,
+    addresses: byAddress.addresses,
+    companies: byAddress.companies,
     items: nearest.slice(0, OPEN_ITEMS_READ).map((one) => ({
       id: one.id,
       title: one.title,
       description: one.description === null ? null : one.description.slice(0, 200),
       panelName: places.get(one.id) ?? null,
-      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web',
+      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web' && !isChatSource(one.source),
     })),
   };
+}
+
+/**
+ * Where notes sharing the waiting note's addresses or their company parts sit,
+ * for `filingContextFor` ("Inbox filing suggestions: a Gmail email's addresses
+ * are dropped when it is brought in…", issue 2168): among `placed`, the notes
+ * placed most recently, and the notes inside them at any depth, each of which
+ * counts for the Panels the placed note it is inside sits on. **Bounded**: the
+ * notes inside are read through `item_children_tenant_parent` up to
+ * `NOTES_INSIDE_READ`, and the read stops there. The note itself, the Items
+ * inside it, a dismissed note, what is inside a dismissed note (back in the
+ * Inbox) and a removed link never count. Child links and
+ * addresses are read as they are now, also in a replay. Nothing is read for a
+ * note with no address known.
+ */
+function whereAddressesSitAmong(
+  db: AccountDb,
+  tenantId: string,
+  noteId: string,
+  inside: ReadonlySet<string>,
+  placed: readonly { id: string; sitsOn: { panelId: string }[]; since: string }[],
+): { addresses: AddressSeen[]; companies: CompanySeen[] } {
+  const own = db.select({ addresses: items.addresses }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, noteId))).get()?.addresses ?? [];
+  if (own.length === 0 || placed.length === 0) return whereAddressesSit(own, []);
+  const countsFor = new Map<string, { panelIds: Set<string>; since: string }>();
+  const count = (itemId: string, panelIds: readonly string[], since: string) => {
+    if (itemId === noteId || inside.has(itemId)) return;
+    const held = countsFor.get(itemId) ?? countsFor.set(itemId, { panelIds: new Set(), since }).get(itemId)!;
+    for (const panelId of panelIds) held.panelIds.add(panelId);
+    if (since > held.since) held.since = since;
+  };
+  const placedById = new Map(placed.map((one) => [one.id, one]));
+  for (const one of placed) count(one.id, one.sitsOn.map((sitting) => sitting.panelId), one.since);
+
+  let read = 0;
+  for (const ids of inGroups([...placedById.keys()])) {
+    if (read >= NOTES_INSIDE_READ) break;
+    const rows = db.all<{ child_id: string; top_id: string }>(
+      sql`WITH RECURSIVE down(child_id, top_id) AS (
+             SELECT child_id, parent_id FROM item_children
+              WHERE tenant_id = ${tenantId} AND deleted_at IS NULL AND parent_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+             UNION
+             SELECT c.child_id, down.top_id FROM item_children c JOIN down ON c.parent_id = down.child_id
+               JOIN items p ON p.tenant_id = c.tenant_id AND p.id = c.parent_id
+              WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL AND p.deleted_at IS NULL)
+           SELECT child_id, top_id FROM down LIMIT ${NOTES_INSIDE_READ - read}`,
+    );
+    read += rows.length;
+    for (const row of rows) {
+      const top = placedById.get(row.top_id);
+      if (top) count(row.child_id, top.sitsOn.map((sitting) => sitting.panelId), top.since);
+    }
+  }
+
+  const counted: NoteCounted[] = [];
+  for (const ids of inGroups([...countsFor.keys()])) {
+    for (const row of db
+      .select({ id: items.id, addresses: items.addresses })
+      .from(items)
+      .where(and(eq(items.tenantId, tenantId), inArray(items.id, ids), isNull(items.deletedAt), isNotNull(items.addresses)))
+      .all()) {
+      const held = countsFor.get(row.id)!;
+      if (row.addresses && row.addresses.length > 0) counted.push({ addresses: row.addresses, panelIds: [...held.panelIds], since: held.since });
+    }
+  }
+  return whereAddressesSit(own, counted);
 }
 
 /** What `filingContextFor` answers. */
@@ -3139,7 +3216,7 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
 
 /**
  * One Item a settled filing's refresh reads again: the note and the two texts
- * it carries now are what the suggestions are read from (`suggest-a-filing.v2`).
+ * it carries now are what the suggestions are read from (`suggest-a-filing.v3`).
  */
 export interface UnfiledCandidate {
   id: string;

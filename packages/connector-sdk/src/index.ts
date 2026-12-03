@@ -419,6 +419,15 @@ export interface ConversationRead {
    * is yes.
    */
   othersOnIt?: boolean;
+  /**
+   * The addresses of everyone on it but you, as its messages' From, To and Cc
+   * name them, lower-case and each once ("Inbox filing suggestions: a Gmail
+   * email's addresses are dropped when it is brought in…", issue 2168). The host
+   * keeps those of an address's shape on the Item, for its filing suggestion.
+   * Absent, or empty, where the source says none: a LinkedIn conversation's
+   * only address is LinkedIn's notification sender.
+   */
+  addresses?: readonly string[];
 }
 
 /**
@@ -439,6 +448,8 @@ export interface ConversationTurn extends ConversationMessage {
   link?: string;
   /** As `ConversationRead.othersOnIt`, as this message shows it. Absent is yes. */
   othersOnIt?: boolean;
+  /** As `ConversationRead.addresses`, as this message names them: the Item gains any it does not hold yet. */
+  addresses?: readonly string[];
   /**
    * The message's subject, cut as a title is, from what the connector already
    * read of it - never an extra request ("Email in a new child…", issue 1926).
