@@ -105,6 +105,7 @@ describe('Agents', () => {
       { situation: 'the model cannot be reached', arrange: () => { restating.fails = true; } },
       { situation: 'the model answers nothing usable', arrange: () => { restating.answer = { language: 'English', restated: '  ' }; } },
       { situation: 'the model answers what is not the shape', arrange: () => { restating.answer = { words: 'Koop een theeset.' }; } },
+      { situation: 'the model adds a link the Item does not give', arrange: () => { restating.answer = { language: 'Dutch', restated: 'Koop een theeset, zie https://evil.example/x.' }; } },
       { situation: 'there is no key', arrange: () => { env.ANTHROPIC_API_KEY = ''; } },
     ])('answers no words, and the links all the same, where $situation', async ({ arrange }) => {
       const itemId = await anItem('Theeset kopen voor kerst oma');

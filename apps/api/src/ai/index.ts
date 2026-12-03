@@ -415,7 +415,7 @@ export class ClaudeAiService implements AiService {
       { ...callFor, operation: 'restate-an-item', promptVersion: RESTATE_AN_ITEM },
       RESTATE_LIMITS,
     );
-    return 'refused' in answer ? { discarded: answer.refused } : readRestatedItem(answer.text);
+    return 'refused' in answer ? { discarded: answer.refused } : readRestatedItem(answer.text, item);
   }
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */
