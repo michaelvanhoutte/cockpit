@@ -36,6 +36,7 @@ export * from './domain/panel-board.js';
 export * from './domain/panel-contents.js';
 export * from './domain/panel-read.js';
 export * from './domain/rewrite-history.js';
+export * from './domain/rewrite-description.js';
 export * from './domain/sorting.js';
 export * from './domain/connection-history.js';
 export * from './domain/source-account.js';

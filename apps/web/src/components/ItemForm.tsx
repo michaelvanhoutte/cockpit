@@ -100,6 +100,7 @@ import { useScreenWidth } from '../panels/useScreenWidth';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { useCockpitChanges } from '../useCockpitChanges';
+import { useRewriting } from './useRewriting';
 
 /** The tab's list and its before-and-after, loaded the first time the tab is opened; only the note's check is in the form's own code (issue 690). */
 const WhatCockpitChangedList = lazy(() => import('./WhatCockpitChangedList'));
@@ -428,6 +429,13 @@ function TheForm({
         <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={className} disabled={saving} onTheLine />
       </Suspense>
     ) : null;
+  /** *Rewrite* beside *Split…*, through the slot that draws it on the fields line at a desk and among the chips of a phone ("Item form: a description can't be rewritten once words were added at its end…", issue 2160). */
+  const splitAndRewrite = (className: string) => (
+    <>
+      {splitButton(className)}
+      {rewrite.button(className)}
+    </>
+  );
   /** What Cockpit changed on this item: read behind the paint, so the form is drawn without it. */
   const cockpit = useCockpitChanges(itemId, item);
   /** Read at the moment a save lands rather than when its function was made, which may be a render ago. */
@@ -1300,6 +1308,26 @@ function TheForm({
     return { reaches: writes.at(-1)?.held ?? null, settled };
   };
   const writeField = (...args: Parameters<typeof startField>) => startField(...args).settled;
+
+  /** *Rewrite* on the form: asked of the Worker, which writes the description in the background; what it wrote is shown here once read back. */
+  const rewrite = useRewriting({
+    workspaceId,
+    item,
+    entries: cockpit.entries,
+    unwritten: Object.keys(changing).length > 0,
+    disabled: saving,
+    // Shown where nothing was typed over the words it replaced; what was typed stays, and is written over the rewrite when saved.
+    onWords: (words) => {
+      changeEditing((now) => (now && now.now.description === now.was.description ? { was: { ...now.was, description: words }, now: { ...now.now, description: words } } : now));
+      setReadingPicked((was) => was + 1);
+    },
+    putBack: async (words) => {
+      const { failure } = await writeField('description', asStored({ ...editingRef.current!.now, description: words }, 'description'), editingRef.current!.was);
+      if (failure !== null) throw new Error(failure);
+      settleOn({ description: words });
+      setReadingPicked((was) => was + 1);
+    },
+  });
 
   const save = async () => {
     if (!item || !editing || tooLong) return;
@@ -2430,7 +2458,7 @@ function TheForm({
                           onStopWaiting={stopWaiting}
                           onAttach={() => attachmentInputRef.current?.click()}
                           email={emailButton}
-                          split={splitButton}
+                          split={splitAndRewrite}
                         />
                       )}
                       {readView && (
@@ -2507,7 +2535,7 @@ function TheForm({
                             onAttach={() => attachmentInputRef.current?.click()}
                             onPhoto={() => photoInputRef.current?.click()}
                             email={emailButton}
-                            split={splitButton}
+                            split={splitAndRewrite}
                           />
                         </Suspense>
                         </WhateverTheQuestionDoes>

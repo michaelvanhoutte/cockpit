@@ -121,6 +121,7 @@ import {
   enqueueRepropose,
   enqueueMergeRewrite,
   enqueueDescriptionTidies,
+  enqueueDescriptionRewrite,
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
@@ -2227,6 +2228,16 @@ const routes = app
       if (payload.tidy === true) {
         c.executionCtx.waitUntil(enqueueDescriptionTidies(c.env, accountName, splitTexts ?? [], 'split-in-app'));
       }
+    }
+    return c.json(result, 200);
+  })
+  .openapi(commandRoute('ask_for_a_rewrite'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'ask_for_a_rewrite', payload);
+    // Only where a row was opened, so a resend, a second ask while one is under way and a refusal queue nothing: the job needs
+    // nothing but that row ("Item form: a description can't be rewritten once words were added at its end…", issue 2160).
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueDescriptionRewrite(c.env, c.get('visitor').accountName, payload.itemId, payload.attemptId, 'item-changed'));
     }
     return c.json(result, 200);
   })

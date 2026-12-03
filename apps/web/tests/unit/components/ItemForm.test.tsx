@@ -381,6 +381,7 @@ async function theForm(
 ) {
   held.items = [item, ...alsoInTheInbox];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  theClient = client;
   const tree = (
     <QueryClientProvider client={client}>
       <ItemForm />
@@ -5793,6 +5794,250 @@ describe('Item editing', () => {
           expect(screen.queryByRole('group', { name: 'Fields' })).toBeNull();
         });
       });
+    });
+  });
+
+  /**
+   * "Item form: a description can't be rewritten once words were added at its end…" (issue 2160): *Rewrite* beside *Split…*, asked
+   * of the Worker, which writes the description in the background. What it asks, how the button reads and what the tab that asked
+   * is told are the form's; what the Worker writes is apps/api/tests/integration/http/rewrite-a-description.test.ts.
+   */
+  describe('Rewrite sits beside Split…, reads Rewriting… while a rewrite is under way, and says how it ended in the tab that asked', () => {
+    const WORDS = 'Skyscrapers partnership.\n\n## How to tell my story\n\nOpen with the 1962 shipyard photo.';
+    const REWRITTEN = 'Skyscrapers partnership: open with the 1962 shipyard photo.';
+    const sentAsks = () => (held.send.mock.calls as unknown as [{ name: string; payload: { attemptId: string } }][]).map(([change]) => change).filter((change) => change.name === 'ask_for_a_rewrite');
+    const aRewriteRow = (over: Partial<RewriteHistoryEntry>): RewriteHistoryEntry => ({
+      id: 'attempt-1',
+      itemId: 'item-1',
+      titleBefore: 'Skyscrapers partnership',
+      titleAfter: null,
+      descriptionBefore: WORDS,
+      descriptionAfter: null,
+      proposedPanelName: null,
+      status: 'pending',
+      message: null,
+      attemptedAt: new Date().toISOString(),
+      looksAt: 'rewrite',
+      suggestedPanelBefore: null,
+      suggestedPanelAfter: null,
+      prioritySet: null,
+      dueDateSet: null,
+      workspaceSet: null,
+      panelsFiledOn: [],
+      ...over,
+    });
+    const rewriteButton = () => screen.findByRole('button', { name: /^Rewrit(e|ing…)$/ });
+    /** The ask is answered as the Worker answers it. */
+    const asking = (answer: Record<string, unknown> = { ok: true as const, applied: true }) => held.send.mockImplementation((async () => answer) as never);
+    /** The history read again, as the form does on the answer to the ask and while a rewrite is under way. */
+    const theHistoryIsReadAgain = () =>
+      act(async () => {
+        await theClient.invalidateQueries({ queryKey: ['rewriteHistory', 'item', 'item-1'] });
+      });
+    const setWidth = (width: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+    afterEach(() => setWidth(1024));
+
+    it('is on the fields line at a desk, after Split…', async () => {
+      held.itemFormPresentation = 'centered';
+      await theForm(anItem({ description: WORDS }));
+
+      const fields = within(await screen.findByRole('group', { name: 'Fields' }));
+      await fields.findByRole('button', { name: 'Rewrite' });
+
+      const names = fields.getAllByRole('button').map((button) => button.textContent);
+      expect(names.slice(names.indexOf('Split…'))).toEqual(['Split…', 'Rewrite']);
+      expect(screen.getByRole('button', { name: 'Rewrite' })).toHaveClass(...screen.getByRole('button', { name: 'Split…' }).className.split(' ').filter(Boolean));
+    });
+
+    it('is among the chips of a phone’s page while editing, after Split…', async () => {
+      setWidth(390);
+      await theEditingPhonePage(anItem({ description: WORDS }));
+
+      const chips = within(await screen.findByRole('group', { name: 'Fields' }));
+      await chips.findByRole('button', { name: 'Rewrite' });
+
+      const names = chips.getAllByRole('button').map((button) => button.textContent);
+      expect(names.slice(names.indexOf('Split…'))).toEqual(['Split…', 'Rewrite']);
+    });
+
+    it('is not on the form of a finished Item, as Split… is not', async () => {
+      await theForm(anItem({ description: WORDS, completedAt: '2026-11-01T10:00:00.000Z' }));
+      await Promise.all([import('../../../src/components/ItemFormSplit'), import('../../../src/components/ItemFormEmail')]);
+
+      expect(screen.queryByRole('button', { name: /^Rewrit/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Split…' })).toBeNull();
+    });
+
+    it('is on, with what it does for its tip, where the description can be rewritten', async () => {
+      await theForm(anItem({ description: WORDS }));
+
+      const button = await rewriteButton();
+
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute('title', 'Let Claude rewrite the description, keeping everything it says');
+    });
+
+    it('is off, saying Save your changes first, while what is typed is not written', async () => {
+      const user = await theForm(anItem({ description: WORDS }));
+      await rewriteButton();
+
+      await user.type(screen.getByLabelText('Title'), ' and more');
+
+      expect(screen.getByRole('button', { name: 'Rewrite' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Rewrite' })).toHaveAttribute('title', 'Save your changes first');
+    });
+
+    it.each([
+      { situation: 'no description', description: null, title: 'There is no description to rewrite' },
+      { situation: 'a description of spaces', description: '  \n ', title: 'There is no description to rewrite' },
+      { situation: 'a description over 20,000 characters', description: 'a'.repeat(20_001), title: 'The description is over 20,000 characters, more than Claude can rewrite in one go' },
+    ])('is off, with the reason, for $situation', async ({ description, title }) => {
+      await theForm(anItem({ description }));
+
+      const button = await rewriteButton();
+
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('title', title);
+    });
+
+    it('is on for exactly 20,000 characters', async () => {
+      await theForm(anItem({ description: 'a'.repeat(20_000) }));
+
+      expect(await rewriteButton()).toBeEnabled();
+    });
+
+    it('asks the Worker for the Item’s rewrite at the press and reads Rewriting…, off, from then', async () => {
+      asking();
+      const user = await theForm(anItem({ description: WORDS }));
+
+      await user.click(await rewriteButton());
+
+      const [ask] = sentAsks();
+      expect(ask).toMatchObject({ name: 'ask_for_a_rewrite', payload: { itemId: 'item-1', workspaceId: 'ws-work', attemptId: expect.any(String) } });
+      const reading = await screen.findByRole('button', { name: 'Rewriting…' });
+      expect(reading).toBeDisabled();
+      expect(sentAsks()).toHaveLength(1);
+    });
+
+    it('reads Rewriting…, off, in a form opened after the ask, from the row the ask left', async () => {
+      held.history = [aRewriteRow({})];
+
+      await theForm(anItem({ description: WORDS }));
+
+      expect(await screen.findByRole('button', { name: 'Rewriting…' })).toBeDisabled();
+    });
+
+    it('does not read a row that has gone unsettled for ever as a rewrite under way', async () => {
+      held.history = [aRewriteRow({ attemptedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString() })];
+
+      await theForm(anItem({ description: WORDS }));
+
+      expect(await rewriteButton()).toHaveTextContent('Rewrite');
+      expect(screen.getByRole('button', { name: 'Rewrite' })).toBeEnabled();
+    });
+
+    it('shows the new text in the editor and offers Undo in the tab that asked, when it lands', async () => {
+      asking();
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+      await user.click(await rewriteButton());
+      const [ask] = sentAsks();
+      await screen.findByRole('button', { name: 'Rewriting…' });
+
+      held.history = [aRewriteRow({ id: ask!.payload.attemptId, status: 'rewritten', descriptionAfter: REWRITTEN })];
+      await theHistoryIsReadAgain();
+
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+      expect(await screen.findByText('The description was rewritten')).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Rewrite' })).toBeEnabled();
+    });
+
+    it('puts the old description back, as an ordinary edit, on Undo', async () => {
+      asking();
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+      await user.click(await rewriteButton());
+      const [ask] = sentAsks();
+      held.history = [aRewriteRow({ id: ask!.payload.attemptId, status: 'rewritten', descriptionAfter: REWRITTEN })];
+      await theHistoryIsReadAgain();
+      await screen.findByText('The description was rewritten');
+      held.send.mockClear();
+
+      fireEvent.click(screen.getByText('Undo'));
+
+      await waitFor(() => expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'set_description', payload: expect.objectContaining({ itemId: 'item-1', description: WORDS }) })));
+      await waitFor(() => expect(descriptionBox()).toHaveValue(WORDS));
+    });
+
+    it('leaves what was typed since in the box, and offers the Undo all the same, where it lands', async () => {
+      asking();
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+      await user.click(await rewriteButton());
+      const [ask] = sentAsks();
+      await user.type(descriptionBox(), ' And this.');
+
+      held.history = [aRewriteRow({ id: ask!.payload.attemptId, status: 'rewritten', descriptionAfter: REWRITTEN })];
+      await theHistoryIsReadAgain();
+
+      expect(await screen.findByText('The description was rewritten')).toBeVisible();
+      expect(descriptionBox()).toHaveValue(`${WORDS} And this.`);
+    });
+
+    it('draws no bar where it lands in a form that was closed and opened again, and the note under the tabs says Cockpit changed the description', async () => {
+      held.history = [aRewriteRow({ status: 'rewritten', descriptionAfter: REWRITTEN })];
+
+      await theForm(anItem({ description: REWRITTEN }), [], true);
+
+      expect(await screen.findByText(/^Cockpit changed the description/)).toBeVisible();
+      expect(screen.queryByText('The description was rewritten')).toBeNull();
+      expect(screen.queryByText('Undo')).toBeNull();
+    });
+
+    it('shows a rewrite that lands while the form is open and was not asked here, without a bar', async () => {
+      held.history = [aRewriteRow({})];
+      await theForm(anItem({ description: WORDS }), [], true);
+      await screen.findByRole('button', { name: 'Rewriting…' });
+
+      held.history = [aRewriteRow({ status: 'rewritten', descriptionAfter: REWRITTEN })];
+      await theHistoryIsReadAgain();
+
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+      expect(screen.queryByText('The description was rewritten')).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Rewrite' })).toBeEnabled();
+    });
+
+    it('says why in the bar, in the tab that asked, where the rewrite settles as not rewritten', async () => {
+      asking();
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+      await user.click(await rewriteButton());
+      const [ask] = sentAsks();
+
+      held.history = [aRewriteRow({ id: ask!.payload.attemptId, status: 'left-as-is', message: 'not rewritten: you changed the description since it was asked for' })];
+      await theHistoryIsReadAgain();
+
+      expect(await screen.findByText('The description was not rewritten: you changed the description since it was asked for')).toBeVisible();
+      expect(descriptionBox()).toHaveValue(WORDS);
+      expect(await screen.findByRole('button', { name: 'Rewrite' })).toBeEnabled();
+    });
+
+    it('says why in the bar where the Worker refuses the ask, and reads Rewrite again', async () => {
+      asking({ ok: true as const, applied: false, notRewritten: 'the description is over 20,000 characters, more than Claude can rewrite in one go' });
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+
+      await user.click(await rewriteButton());
+
+      expect(await screen.findByText(/^The description was not rewritten: the description is over 20,000 characters/)).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Rewrite' })).toBeEnabled();
+    });
+
+    it('says why in the bar where the ask itself fails, and reads Rewrite again', async () => {
+      held.send.mockImplementation((async () => {
+        throw new CommandRefused(0, 'You are working offline');
+      }) as never);
+      const user = await theForm(anItem({ description: WORDS }), [], true);
+
+      await user.click(await rewriteButton());
+
+      expect(await screen.findByText('The description was not rewritten: You are working offline')).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Rewrite' })).toBeEnabled();
     });
   });
 

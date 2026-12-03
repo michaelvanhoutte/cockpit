@@ -2152,7 +2152,7 @@ export function recentlyCapturedUnfiled(
  * settles it ("See the history of what Cockpit proposed for the Inbox's
  * items", issue 444).
  */
-export function queueRewriteAttempt(db: AccountDb, attempt: QueuedRewriteAttempt): void {
+export function queueRewriteAttempt(db: InTheStore, attempt: QueuedRewriteAttempt): void {
   db.insert(rewriteHistory)
     .values({
       id: attempt.id,
@@ -2267,6 +2267,31 @@ export function descriptionTidiesOf(
     .orderBy(desc(rewriteHistory.attemptedAt))
     .limit(limit)
     .all();
+}
+
+/**
+ * Whether a rewrite of one Item's description is under way: a row looking at the description that nothing has settled, asked
+ * after `since` ("Item form: a description can't be rewritten once words were added at its end…", issue 2160). Read through
+ * `rewrite_history_tenant_item_attempted`, so one Item's newest rows and no scan; a row older than `since` is a job lost, which
+ * would otherwise turn every later ask away.
+ */
+export function descriptionRewriteUnderWay(db: InTheStore, tenantId: string, itemId: string, since: string): boolean {
+  return (
+    db
+      .select({ id: rewriteHistory.id })
+      .from(rewriteHistory)
+      .where(
+        and(
+          eq(rewriteHistory.tenantId, tenantId),
+          eq(rewriteHistory.itemId, itemId),
+          eq(rewriteHistory.looksAt, 'rewrite'),
+          eq(rewriteHistory.status, 'pending'),
+          gte(rewriteHistory.attemptedAt, since),
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
 }
 
 /**

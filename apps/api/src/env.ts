@@ -122,6 +122,12 @@ export interface Env {
    * by nothing else; compared to the literal 'true' as `EMBEDDINGS_STAND_IN` is.
    */
   DRAFT_STAND_IN?: string;
+  /**
+   * Writes the same description for any rewrite asked of Claude, rather than asking a model (`src/ai/rewrite-stand-in.ts`, "Item
+   * form: a description can't be rewritten once words were added at its end…", issue 2160). Set by the two local stacks and by
+   * nothing else; compared to the literal 'true' as `DRAFT_STAND_IN` is.
+   */
+  REWRITE_STAND_IN?: string;
   /** The application Google knows this Cockpit as, and the secret that proves it. */
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
