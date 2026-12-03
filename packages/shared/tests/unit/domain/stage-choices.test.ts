@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  closeQuestion,
+  closeAs,
   closedPillText,
   endingChoicesOf,
   endingIsOffered,
@@ -179,12 +179,33 @@ describe('Triage', () => {
     });
 
     it.each([
-      { situation: 'Done with endings on offer asks', pick: 'done', choices: endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'I', 'interviews')], [INTERVIEWS]), asks: true },
-      { situation: 'Done with none on offer asks nothing', pick: 'done', choices: [], asks: false },
-      { situation: 'an ending chosen in Status asks nothing', pick: 'ending:interviews-Rejected', choices: endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'I', 'interviews')], [INTERVIEWS]), asks: false },
-      { situation: 'another status asks nothing', pick: 'in_progress', choices: endingChoicesOf('item', filed('item', 'p1'), [panel('p1', 'I', 'interviews')], [INTERVIEWS]), asks: false },
-    ])('$situation', ({ pick, choices, asks }) => {
-      expect(closeQuestion(pick, choices) !== null).toBe(asks);
+      { situation: 'no endings on offer closes plain, asking nothing', choices: [], closes: { how: 'plain' } },
+      {
+        situation: 'one ending on offer closes with it, asking nothing',
+        choices: [{ panel: null, stages: [{ id: 'e1', name: 'Cancelled' }] }],
+        closes: { how: 'with', endingId: 'e1' },
+      },
+      {
+        situation: 'several endings on offer ask, listing them',
+        choices: [{ panel: null, stages: [{ id: 'e1', name: 'Cancelled' }, { id: 'e2', name: 'Hired' }] }],
+        closes: { how: 'ask', groups: [{ panel: null, stages: [{ id: 'e1', name: 'Cancelled' }, { id: 'e2', name: 'Hired' }] }] },
+      },
+      {
+        situation: 'one ending in each of two lists asks, since there is a choice',
+        choices: [
+          { panel: 'Interviews', stages: [{ id: 'e1', name: 'Cancelled' }] },
+          { panel: 'Projects', stages: [{ id: 'e2', name: 'Shipped' }] },
+        ],
+        closes: {
+          how: 'ask',
+          groups: [
+            { panel: 'Interviews', stages: [{ id: 'e1', name: 'Cancelled' }] },
+            { panel: 'Projects', stages: [{ id: 'e2', name: 'Shipped' }] },
+          ],
+        },
+      },
+    ])('$situation', ({ choices, closes }) => {
+      expect(closeAs(choices)).toEqual(closes);
     });
 
     it('the selection bar asks only where every picked Item has the same endings', () => {

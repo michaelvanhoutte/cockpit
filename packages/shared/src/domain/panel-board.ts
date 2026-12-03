@@ -164,7 +164,7 @@ const rowKeyOf = (endingId: string | null) => (endingId === null ? DONE_ROW : `e
 export const closedRowKey = rowKeyOf;
 
 /**
- * The Closed column: a row for *Done* and one per live ending of the Panel's list, in that order, then one for any
+ * The Closed column: a row for *Done* only while it holds Items closed plain, then one per live ending of the Panel's list, then one for any
  * other ending an Item here was closed with or the Workspace's read counts (a deleted one, one of another list), named
  * as a stage is and only while it holds something. Each row holds its cards newest closed first, the later id first
  * where two closed together, and counts every closing: the read's own count of the older ones and the Items held that
@@ -189,8 +189,8 @@ function closedColumn(
     ]),
   ];
   const definitions: { endingId: string | null; name: string; always: boolean }[] = [
-    // In a day, *Done* appears only holding something, as the endings are listed for a card to be dropped on.
-    { endingId: null, name: 'Done', always: !closed.today },
+    // *Done* is a row only while something is closed plain: the endings are listed for a card to be dropped on, and a drop on the column itself closes plain.
+    { endingId: null, name: 'Done', always: false },
     ...live.map((ending) => ({ endingId: ending.id, name: ending.name, always: true })),
     ...others.map((endingId) => ({ endingId, name: endingNamed(endingId, lists) ?? 'Other ending', always: false })),
   ];

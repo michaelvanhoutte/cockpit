@@ -6,14 +6,13 @@ import type { StageGroup } from '@cockpit/shared';
  * *How did it end?* ("Endings: closing an Item records nothing about how it
  * ended", issue 1956), the popup beside the row, as the design canvas's *B ·
  * How did it end?*: the endings of the Panels the Item is filed on in two
- * columns - each list under its Panel's name where there are several - and
- * *Just done* beside *Esc = Just done*. Asked by every place a person marks
- * something done: the row's ✓, Status, the form and the selection bar. What a
- * choice does is the caller's, so this only reports it.
+ * columns - each list under its Panel's name where there are several - with no
+ * plain choice among them. Asked only where there are several endings to choose
+ * from ("Item status: let endings replace Done in Status and the close question",
+ * issue 2138): by the row's ✓ and the Inbox's key. What a choice does is the
+ * caller's, so this only reports it.
  *
- * **Escape is Just done, a press outside is no answer**: the ✓ was pressed on
- * purpose, so Escape finishes it plainly, and pressing elsewhere leaves the Item
- * as it was.
+ * **Escape and a press outside cancel it**: nothing is sent and the Item stays open.
  */
 
 const FRAME =
@@ -27,11 +26,11 @@ export interface EndingChoice {
   subtitle: string;
   /** The endings to offer, `endingChoicesOf`'s or what the picked Items share. */
   groups: readonly StageGroup[];
-  /** An ending chosen, or null for *Just done*. */
-  onChoose: (endingId: string | null) => void;
+  /** An ending chosen. */
+  onChoose: (endingId: string) => void;
 }
 
-/** The question itself: the endings, then *Just done*. */
+/** The question itself: the endings. */
 export function EndingChoices({ subtitle, groups, onChoose }: EndingChoice) {
   return (
     <>
@@ -53,24 +52,15 @@ export function EndingChoices({ subtitle, groups, onChoose }: EndingChoice) {
           </div>
         </div>
       ))}
-      <div className="flex items-center justify-between border-t border-shade/10 pt-2.5">
-        <span className="text-xs text-ink-soft">Esc = Just done</span>
-        <button
-          type="button"
-          onClick={() => onChoose(null)}
-          className="min-h-9 rounded-md border border-shade/25 bg-surface px-3.5 py-2 text-[13px] text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          Just done
-        </button>
-      </div>
+      <div className="border-t border-shade/10 pt-2.5 text-xs text-ink-soft">Esc keeps it open</div>
     </>
   );
 }
 
 /**
  * The question opened beside `anchor`, which is the row or the control the
- * choice was made in. Closed by an answer, by Escape (which answers *Just done*)
- * and by a press outside (which answers nothing: `onCancel`).
+ * choice was made in. Closed by an answer, and by Escape or a press outside, which
+ * answer nothing (`onCancel`).
  */
 export function EndingQuestion({
   anchor,
@@ -99,10 +89,7 @@ export function EndingQuestion({
           className={FRAME}
           // A menu closing hands the focus back to its own control as this opens, which is not a step away from the question.
           onFocusOutside={(event) => event.preventDefault()}
-          onEscapeKeyDown={(event) => {
-            event.preventDefault();
-            choice.onChoose(null);
-          }}
+          // Escape closes it through `onOpenChange`: nothing is sent, and the Item stays open.
           // Back to the control the choice was made from, there being no trigger of its own.
           onCloseAutoFocus={(event) => {
             event.preventDefault();

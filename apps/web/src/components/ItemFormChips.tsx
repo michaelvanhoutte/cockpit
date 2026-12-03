@@ -99,7 +99,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
                 key={line.pick}
                 role="menuitemradio"
                 aria-checked={line.pick === tickedPick(status, lines)}
-                className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
+                className={menuItemSplitClass}
                 onSelect={() => {
                   if (line.pick !== tickedPick(status, lines)) props.onStatus(line.pick);
                 }}

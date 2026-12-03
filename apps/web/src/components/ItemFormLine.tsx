@@ -114,7 +114,7 @@ export function ItemFormLine({
               key={line.pick}
               role="menuitemradio"
               aria-checked={line.pick === tickedPick(status, lines)}
-              className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
+              className={menuItemSplitClass}
               onSelect={() => {
                 if (line.pick !== tickedPick(status, lines)) onStatus(line.pick);
               }}

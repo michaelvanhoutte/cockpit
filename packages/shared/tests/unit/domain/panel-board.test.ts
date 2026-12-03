@@ -268,7 +268,7 @@ describe('Panels', () => {
       expect(names(withEndings({ closed: [] }))).toEqual(['To do', 'Applied', 'Interview', 'Closed']);
     });
 
-    it('lists Done and then each live ending, counting the closings the read holds and the older ones it counts', () => {
+    it('lists Done while something is closed plain and then each live ending, counting the closings the read holds and the older ones it counts', () => {
       const columns = withEndings({
         closed: [closedAgo('r1', 1, 'rejected'), closedAgo('r2', 2, 'rejected'), closedAgo('r3', 3, 'rejected'), closedAgo('d1', 3, null)],
         stored: [
@@ -283,8 +283,20 @@ describe('Panels', () => {
       expect(closedColumn(columns).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew']);
     });
 
-    it('counts every ending as 0 where nothing was closed', () => {
-      expect(counts(withEndings({ closed: [] }))).toEqual({ Done: 0, Rejected: 0, Withdrew: 0 });
+    it('counts every ending as 0 where nothing was closed, with no Done row', () => {
+      expect(counts(withEndings({ closed: [] }))).toEqual({ Rejected: 0, Withdrew: 0 });
+    });
+
+    it('has a Done row only while it holds Items closed plain', () => {
+      const none = withEndings({ closed: [closedAgo('r1', 1, 'rejected')] });
+      const one = withEndings({ closed: [closedAgo('p1', 1, null)] });
+      const older = withEndings({ closed: [], stored: [{ endingId: null, count: 3 }] });
+      const today = withEndings({ today: true, closed: [closedAgo('p1', 1, null)] });
+
+      expect(closedColumn(none).rows!.map((row) => row.name)).toEqual(['Rejected', 'Withdrew']);
+      expect(closedColumn(one).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew']);
+      expect(closedColumn(older).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew']);
+      expect(closedColumn(today).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew']);
     });
 
     it('does not count a page’s Item twice: the read’s count already holds it', () => {
@@ -295,25 +307,25 @@ describe('Panels', () => {
       });
 
       expect(counts(columns).Rejected).toBe(2);
-      expect(closedColumn(columns).rows![1]!.cards.map((card) => card.item.id)).toEqual(['now', 'old']);
+      expect(closedColumn(columns).rows![0]!.cards.map((card) => card.item.id)).toEqual(['now', 'old']);
     });
 
     it('lists the cards of a row newest closed first, and the same order for two closed together', () => {
       const columns = withEndings({ closed: [closedAgo('a', 5, 'rejected'), closedAgo('c', 1, 'rejected'), closedAgo('b', 5, 'rejected')] });
 
-      expect(closedColumn(columns).rows![1]!.cards.map((card) => card.item.id)).toEqual(['c', 'b', 'a']);
+      expect(closedColumn(columns).rows![0]!.cards.map((card) => card.item.id)).toEqual(['c', 'b', 'a']);
     });
 
     it('gives a deleted ending its own row, named as deleted, only while something is closed with it', () => {
       const kept = withEndings({ closed: [closedAgo('a', 1, 'gone')] });
       const none = withEndings({ closed: [] });
 
-      expect(closedColumn(kept).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew', 'No reply (deleted)']);
-      expect(closedColumn(none).rows!.map((row) => row.name)).toEqual(['Done', 'Rejected', 'Withdrew']);
+      expect(closedColumn(kept).rows!.map((row) => row.name)).toEqual(['Rejected', 'Withdrew', 'No reply (deleted)']);
+      expect(closedColumn(none).rows!.map((row) => row.name)).toEqual(['Rejected', 'Withdrew']);
     });
 
     it('drops on an ending’s row as Done with that ending', () => {
-      const row = closedColumn(withEndings({ closed: [] })).rows![1]!;
+      const row = closedColumn(withEndings({ closed: [] })).rows![0]!;
 
       expect(pickSteps({ status: 'to_do', started: false, waiting: false }, pickForColumn(row)!)).toEqual([
         { name: 'set_done', done: true, ending: 'rejected' },
@@ -350,7 +362,7 @@ describe('Panels', () => {
       });
 
       expect(placed(columns)['To do']).toEqual([]);
-      expect(closedColumn(columns).rows![1]!.cards[0]!.children.map((child) => child.id)).toEqual(['kid']);
+      expect(closedColumn(columns).rows![0]!.cards[0]!.children.map((child) => child.id)).toEqual(['kid']);
     });
   });
 

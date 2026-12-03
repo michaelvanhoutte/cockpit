@@ -1898,7 +1898,7 @@ describe('Panels', () => {
       expect(regionShown('Done')).toBe(false);
     });
 
-    it('lists Done and then each ending, with the closings the Workspace counts beyond the last day and those held', async () => {
+    it('lists each ending, with the closings the Workspace counts beyond the last day and those held, and no Done row while nothing is closed plain', async () => {
       await showClosed({
         finished: [BRIGHTWAVE, closedAt('b2', 'Kestrel', 'rejected', HOUR), closedAt('b3', 'Arcadia', 'rejected', HOUR)],
         closedCounts: [
@@ -1908,8 +1908,15 @@ describe('Panels', () => {
       });
 
       const labels = within(closedColumn()).getAllByRole('button').map((button) => button.textContent!.replace(/[▸▾]/, ''));
-      expect(labels).toEqual(['Done 0', 'Rejected 12', 'Withdrew 2', 'Not a fit 0']);
+      expect(labels).toEqual(['Rejected 12', 'Withdrew 2', 'Not a fit 0']);
       expect(within(closedColumn()).getByRole('heading', { name: 'Closed' }).nextSibling?.textContent).toBe('14');
+    });
+
+    it('has a Done row while it holds an Item closed plain', async () => {
+      await showClosed({ finished: [BRIGHTWAVE, closedAt('plain', 'Plain', null, HOUR)] });
+
+      const labels = within(closedColumn()).getAllByRole('button').map((button) => button.textContent!.replace(/[▸▾]/, ''));
+      expect(labels).toEqual(['Done 1', 'Rejected 1', 'Withdrew 0', 'Not a fit 0']);
     });
 
     it('keeps a Panel without endings with its Done column', async () => {
@@ -1987,13 +1994,13 @@ describe('Panels', () => {
       expect(await within(row('ending:rejected')).findByText('Old one')).toBeTruthy();
     });
 
-    it('closes a card dropped on an ending with that ending, and a card dropped on Done closes plain', async () => {
+    it('closes a card dropped on an ending with that ending, and a card dropped on the Closed column itself closes plain', async () => {
       await showClosed();
 
       await dragOnto('Acme', row('ending:withdrew'));
       expect(sentWith()).toEqual([{ name: 'set_done', done: true, endingId: 'withdrew' }]);
       held.send.mockClear();
-      await dragOnto('Northwind', row('done'));
+      await dragOnto('Northwind', closedColumn());
 
       expect(sentWith()).toEqual([{ name: 'set_done', done: true }]);
     });
@@ -2039,6 +2046,16 @@ describe('Panels', () => {
 
       expect(screen.getByRole('button', { name: /^Rejected/ }).textContent).toMatch(/5/);
       expect(screen.getByRole('button', { name: /^Withdrew/ })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Done/ })).toBeNull();
+    });
+
+    it('has a Done row on a phone’s Closed tab while an Item is closed plain', async () => {
+      screenOf(390);
+      await showClosed({ oneColumn: true, finished: [BRIGHTWAVE, closedAt('plain', 'Plain', null, HOUR)] });
+
+      await userEvent.click(screen.getByRole('tab', { name: /^Closed/ }));
+
+      expect(screen.getByRole('button', { name: /^Done/ })).toBeTruthy();
     });
 
     it('is Closed today on a Filter panel, with the last day’s closings under their ending and no history', async () => {
