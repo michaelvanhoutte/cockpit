@@ -335,10 +335,9 @@ describe('MCP connections', () => {
       expect(planUpdate(anItem({ startedAt: started, stageId: 'stage-interview' }), fieldsOf({ stage: 'Interview' }), NOON_UTC, 'UTC', null, null, INTERVIEW).alreadySo).toEqual(['stage']);
     });
 
-    it('reopens a finished item before it puts it at a stage', () => {
+    it('puts a finished item at a stage with one reopen that names it', () => {
       expect(withStage(anItem({ completedAt: '2026-10-12T09:00:00.000Z' }), { stage: 'Interview' })).toEqual([
-        'set_done {"done":false}',
-        'set_started {"started":true,"stageId":"stage-interview"}',
+        'set_done {"done":false,"stageId":"stage-interview"}',
       ]);
     });
 
@@ -410,15 +409,13 @@ describe('MCP connections', () => {
 
       expect(writes(finished, { status: 'in_progress', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {"replyDays":1,"timeZone":"UTC"}']);
       expect(withStage(finished, { stage: 'Interview', stop_waiting: true })).toEqual([
-        'set_done {"done":false}',
-        'set_started {"started":true,"stageId":"stage-interview"}',
+        'set_done {"done":false,"stageId":"stage-interview"}',
         'stop_waiting {"replyDays":1,"timeZone":"UTC"}',
       ]);
       expect(writes(finished, { status: 'done', stop_waiting: true })).toEqual([]);
       expect(writes({ ...finished, startedAt: null }, { status: 'to_do', stop_waiting: true })).toEqual(['set_done {"done":false}', 'stop_waiting {"replyDays":1,"timeZone":"UTC"}']);
       expect(withStage({ ...finished, waitingSince: null }, { stage: 'Interview', stop_waiting: true })).toEqual([
-        'set_done {"done":false}',
-        'set_started {"started":true,"stageId":"stage-interview"}',
+        'set_done {"done":false,"stageId":"stage-interview"}',
       ]);
     });
 

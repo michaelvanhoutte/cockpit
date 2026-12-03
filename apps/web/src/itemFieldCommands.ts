@@ -141,7 +141,7 @@ export function fieldWrites(
       const e = envelope();
       const command: CommandArgs =
         step.name === 'set_done'
-          ? { name: 'set_done', payload: { ...e, done: step.done, ...(step.ending !== undefined && { endingId: step.ending }) } }
+          ? { name: 'set_done', payload: { ...e, done: step.done, ...(step.ending !== undefined && { endingId: step.ending }), ...(step.stage !== undefined && { stageId: step.stage }) } }
           : step.name === 'set_started'
             ? {
                 name: 'set_started',

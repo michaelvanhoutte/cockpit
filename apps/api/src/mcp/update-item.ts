@@ -621,7 +621,7 @@ function standing(item: Item): StatusState {
 /** A status step as the command the row sends for it, which is what the form, the board and a connected app all send. */
 export function commandOfStep(step: StatusStep, envelope: { commandId: string; issuedAt: string; workspaceId: string; itemId: string }, timeZone: string): CommandToRun {
   return step.name === 'set_done'
-    ? { name: 'set_done', payload: { ...envelope, done: step.done } }
+    ? { name: 'set_done', payload: { ...envelope, done: step.done, ...(step.stage !== undefined && { stageId: step.stage }) } }
     : step.name === 'set_started'
       ? { name: 'set_started', payload: { ...envelope, started: step.started, ...(step.stage !== undefined && { stageId: step.stage }) } }
       : step.name === 'stop_waiting'

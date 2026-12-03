@@ -2004,7 +2004,8 @@ describe('Panels', () => {
 
       await drag('Brightwave', 'Applied');
 
-      expect(sentWith()).toEqual([{ name: 'set_done', done: false }, { name: 'set_started', started: true, stageId: 'applied' }]);
+      // One reopen naming the step, so no other tab draws it at the first step on the way.
+      expect(sentWith()).toEqual([{ name: 'set_done', done: false, stageId: 'applied' }]);
     });
 
     it('changes only the ending of a closed card dropped on another ending', async () => {
