@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { closeQuestion, endingPick, isWaiting, stageNamed, type Item, type Priority, type StageGroup } from '@cockpit/shared';
+import { isWaiting, stageNamed, type Item, type Priority, type StageGroup } from '@cockpit/shared';
 import { sharedValue, type BulkField, type BulkValue } from '../bulkEdit';
 import { pickName, statusLines } from '../statusChoices';
 import { dueDateLabel } from '../dueDate';
@@ -8,12 +8,9 @@ import { dueSevenDaysOut, dueToday, dueTomorrow } from '../dueDateShortcuts';
 import { PRIORITY_LABELS } from '../priority';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { menuItemSplitClass } from './Menu';
-import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { ColourSwatches } from './ItemColour';
 import { swatchLabel } from '../panelColour';
 import type { Swatch } from '@cockpit/shared/board';
-
-const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
 
 /** A submenu's width, which on a phone it also steps back from the menu's edge by. */
 const SUBMENU_WIDTH_PX = 176;
@@ -62,7 +59,7 @@ export function EditSeveralMenu({
   stageLists?: Parameters<typeof stageNamed>[1];
   /** The stage choices every picked Item shares, offered in Status; none where any two differ ("The selection bar offers stages only when every picked Item has the same stage choices", a decision of "Dashboards: a Panel can't show which step each Item is at", issue 1891). */
   stages?: readonly StageGroup[];
-  /** The endings every picked Item shares, listed under Done and asked about when Done is chosen; none where any two differ, so the bar closes them plain ("Endings: closing an Item records nothing about how it ended", issue 1956). */
+  /** The endings every picked Item shares, offered in place of Done; none where any two differ, so the bar closes them plain with Done ("Endings: closing an Item records nothing about how it ended", issue 1956; "Item status: let endings replace Done in Status and the close question", issue 2138). */
   endings?: readonly StageGroup[];
   picked: readonly Item[];
   /** *End Claude run*: on offer where a picked row has an open run, and saying so where none does. */
@@ -79,9 +76,6 @@ export function EditSeveralMenu({
   /** That the menu closed to hand the focus to the date field, which the menu's own return of it would take back. */
   const handingOnFocus = useRef(false);
   const [open, setOpen] = useState(false);
-  /** Whether *How did it end?* is open beside Edit ▾, asked when Done is chosen for Items that share endings. */
-  const [endingAsked, setEndingAsked] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const root = document.documentElement;
@@ -143,7 +137,6 @@ export function EditSeveralMenu({
     <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger asChild>
         <button
-          ref={trigger}
           type="button"
           className="rounded-sm border border-accent/40 bg-surface px-2 py-1 text-sm hover:border-accent disabled:opacity-50"
           disabled={disabled}
@@ -202,15 +195,9 @@ export function EditSeveralMenu({
                           key={`${choice.name}-${String(choice.value)}`}
                           role="menuitemradio"
                           aria-checked={ticked}
-                          className={`${menuItemSplitClass}${choice.ending ? ' pl-5' : ''}`}
+                          className={menuItemSplitClass}
+                          // Where every picked Item shares endings they stand in place of Done, so choosing one has answered it; otherwise Done closes plain.
                           onSelect={() => {
-                            // Done asks how it ended where every picked Item shares endings; *Done › Rejected* has answered it.
-                            if (field === 'status' && closeQuestion(String(choice.value), endings)) {
-                              // The question takes the focus itself, which the menu's own return of it would take back.
-                              handingOnFocus.current = true;
-                              setEndingAsked(true);
-                              return;
-                            }
                             onSet(field, choice.value, field === 'dueDate' && choice.value === null ? null : choice.name);
                           }}
                         >
@@ -286,24 +273,6 @@ export function EditSeveralMenu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-    {endingAsked && (
-      // A chunk that never arrives closes the question, leaving the Items as they were.
-      <WhateverTheQuestionDoes onFailure={() => setEndingAsked(false)}>
-        <Suspense fallback={null}>
-          <EndingQuestion
-            anchor={trigger}
-            subtitle={picked.length === 1 ? 'The picked item' : `${picked.length} items`}
-            groups={endings}
-            onCancel={() => setEndingAsked(false)}
-            onChoose={(endingId) => {
-              setEndingAsked(false);
-              if (endingId === null) onSet('status', 'done', 'Done');
-              else onSet('status', endingPick(endingId), endings.flatMap((group) => group.stages).find((ending) => ending.id === endingId)?.name ?? 'Done');
-            }}
-          />
-        </Suspense>
-      </WhateverTheQuestionDoes>
-    )}
     </>
   );
 }

@@ -6,7 +6,7 @@ import { VERB } from '../filingWords';
 import { RecurringMark } from './RecurringMark';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import {
-  closeQuestion,
+  closeAs,
   closedPillText,
   endingOfPick,
   endingPick,
@@ -602,16 +602,18 @@ export function ItemRow({
     });
   };
 
-  /** Whether *How did it end?* is open beside the row, asked by every way of marking it done (issue 1956). */
+  /** Whether *How did it end?* is open beside the row, asked by the ✓ and the Inbox's key where its Panels offer several endings (issues 1956, 2138). */
   const [endingAsked, setEndingAsked] = useState(false);
   const rowElement = useRef<HTMLLIElement>(null);
   /**
-   * Marking it done from the ✓, Status, or the Inbox's key: asks *How did it end?* where the Panels it is filed on offer endings, and is plain Done where none does
-   * (`closeQuestion`). Choosing an ending in Status skips the question, as `markDone` takes it.
+   * Marking it done from the ✓, Status's plain Done or the Inbox's key (`closeAs`): plain where the Panels it is filed on
+   * offer no ending, with the one ending where they offer exactly one, and *How did it end?* where they offer several.
+   * Choosing an ending in Status skips the question, as `markDone` takes it.
    */
   const closeIt = () => {
-    if (closeQuestion('done', endings.choices)) setEndingAsked(true);
-    else markDone();
+    const close = closeAs(endings.choices);
+    if (close.how === 'ask') setEndingAsked(true);
+    else markDone(close.how === 'with' ? close.endingId : undefined);
   };
   /** A finished Item given another ending, or none: only the ending changes, and when it finished stays (`applySetDone`). */
   const reendWith = (endingId: string | null) => {
@@ -972,7 +974,7 @@ export function ItemRow({
           key={pick}
           role="menuitemradio"
           aria-checked={ticked}
-          className={`${menuItemSplitClass}${line.ending ? ' pl-5' : ''}`}
+          className={menuItemSplitClass}
           {...(pick === 'done' ? keyed('D') : {})}
           onSelect={() => {
             if (ticked) return;
@@ -982,11 +984,7 @@ export function ItemRow({
               // *Done › Rejected* closes with it and asks nothing; on a finished Item it changes only the ending.
               if (item.completedAt !== null) reendWith(ending);
               else markDone(ending);
-            } else if (pick === 'done') {
-              // The question takes the focus itself, as the pickers do.
-              opening.current = closeQuestion('done', endings.choices) !== null;
-              closeIt();
-            }
+            } else if (pick === 'done') closeIt();
             else if (item.completedAt !== null) reopenAs(pick, name);
             else if (pick === 'to_do') setStarted(false);
             else setStarted(true, pick === 'in_progress' ? null : pick);
@@ -2062,13 +2060,8 @@ export function ItemRow({
           </MenuContent>
         </DropdownMenu.Root>
         {endingAsked && (
-          // A chunk that never arrives marks it plainly done rather than leaving the ✓ doing nothing.
-          <WhateverTheQuestionDoes
-            onFailure={() => {
-              setEndingAsked(false);
-              markDone();
-            }}
-          >
+          // A chunk that never arrives closes the question and leaves it open, as Escape does.
+          <WhateverTheQuestionDoes onFailure={() => setEndingAsked(false)}>
             <Suspense fallback={null}>
               <EndingQuestion
                 anchor={rowElement}
@@ -2077,7 +2070,7 @@ export function ItemRow({
                 onCancel={() => setEndingAsked(false)}
                 onChoose={(endingId) => {
                   setEndingAsked(false);
-                  markDone(endingId ?? undefined);
+                  markDone(endingId);
                 }}
               />
             </Suspense>

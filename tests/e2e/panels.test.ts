@@ -2571,10 +2571,10 @@ test.describe('Panels', () => {
    * and what the store keeps is L2 (item-endings.test.ts); this is that the
    * question opens beside the row in a browser, an ending chosen is written,
    * and the closed card says it. A phone has no ✓ and no swipe that marks
-   * done, so there it closes from the row's Status, which asks the same.
+   * done, so there it closes from the row's Status, where the endings stand in place of Done and asking is not needed.
    */
   test.describe('an Item closed from a Filter panel is asked how it ended, and its card says how, from which step and when', () => {
-    test('asks beside the row, closes it as Rejected, and the Done card reads Rejected · date', async ({ page, isMobile }) => {
+    test('asks beside the row with no Just done, Escape keeps it open, and closing as Rejected reads Rejected · date on its card', async ({ page, isMobile }) => {
       const [gathering, interviews, title] = [uniqueTitle('Due soon'), uniqueTitle('Interviews'), uniqueTitle('Northwind Labs')];
       const name = await ownDashboard(page, isMobile, [{ name: gathering, kind: 'filter' }, interviews], async (board) => {
         const [filter, panel] = [board.panels[0]!, board.panels[1]!];
@@ -2598,29 +2598,35 @@ test.describe('Panels', () => {
       const row = region.locator('[data-item-row]', { hasText: title });
       await expect(row).toBeVisible();
 
+      const closed = answerTo(page, 'set_done');
       if (isMobile) {
-        // No ✓ on a touch screen: Status ▸ Done in the row's menu asks the same question.
+        // No ✓ on a touch screen: the endings stand in place of Done in the row's Status, so choosing one asks nothing.
         await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
         await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
-        await press(page.getByRole('menuitemradio', { name: 'Done', exact: true }), isMobile);
+        expect(await page.getByRole('menuitemradio').allTextContents()).toEqual(['To do', 'Applied', 'Interviewing✓', 'Not a fit', 'Withdrew', 'Rejected']);
+        await press(page.getByRole('menuitemradio', { name: 'Rejected', exact: true }), isMobile);
       } else {
         await row.hover();
         await row.getByRole('button', { name: 'Mark done' }).click();
-      }
-      const question = page.getByRole('dialog', { name: 'How did it end?' });
-      await expect(question).toBeVisible();
-      await expect(question).toContainText(`${title} · from Interviewing`);
-      expect(await question.getByRole('button').allTextContents()).toEqual(['Not a fit', 'Withdrew', 'Rejected', 'Just done']);
-      // Beside the row it was asked from, not at the edge of the page.
-      const [rowAt, questionAt] = [(await row.boundingBox())!, (await question.boundingBox())!];
-      expect(questionAt.y).toBeGreaterThanOrEqual(rowAt.y);
-      expect(questionAt.y).toBeLessThan(rowAt.y + rowAt.height + 40);
-      await expectNoSidewaysScroll(page);
+        const question = page.getByRole('dialog', { name: 'How did it end?' });
+        await expect(question).toBeVisible();
+        await expect(question).toContainText(title + ' · from Interviewing');
+        expect(await question.getByRole('button').allTextContents()).toEqual(['Not a fit', 'Withdrew', 'Rejected']);
+        // Beside the row it was asked from, not at the edge of the page.
+        const [rowAt, questionAt] = [(await row.boundingBox())!, (await question.boundingBox())!];
+        expect(questionAt.y).toBeGreaterThanOrEqual(rowAt.y);
+        expect(questionAt.y).toBeLessThan(rowAt.y + rowAt.height + 40);
+        await expectNoSidewaysScroll(page);
 
-      const closed = answerTo(page, 'set_done');
-      await press(question.getByRole('button', { name: 'Rejected' }), isMobile);
+        // Escape cancels it: nothing is sent and the Item stays open.
+        await page.keyboard.press('Escape');
+        await expect(question).toHaveCount(0);
+        await expect(row).toBeVisible();
+        await row.hover();
+        await row.getByRole('button', { name: 'Mark done' }).click();
+        await press(question.getByRole('button', { name: 'Rejected' }), isMobile);
+      }
       expect((await closed).status()).toBe(200);
-      await expect(question).toHaveCount(0);
 
       // The board's Closed column keeps it under its ending: its card wears the ending and the day, and no step.
       // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
@@ -2695,9 +2701,9 @@ test.describe('Panels', () => {
         const button = (name: RegExp) => closed.getByRole('button', { name });
         const cardOf = (inside: Locator) => inside.locator('[data-item-row]', { hasText: brightwave });
 
-        // After the steps, one Closed column with Done and each ending, each with its count.
+        // After the steps, one Closed column with each ending and its count, and no Done row while nothing is closed plain.
         await expect(region.getByRole('region', { name: 'Done', exact: true })).toHaveCount(0);
-        await expect(button(/^Done 0/)).toBeVisible();
+        await expect(button(/^Done/)).toHaveCount(0);
         await expect(button(/^Rejected 27/)).toBeVisible();
         await expect(button(/^Withdrew 0/)).toBeVisible();
 
@@ -2727,7 +2733,7 @@ test.describe('Panels', () => {
       });
 
       /** "Item status: a closed Item keeps the stage it left from…" (issue 2136): the Undo and the draw are F1 (StageBoard.test.tsx, drawnAhead.test.ts); this is one drag and its Undo in a browser. */
-      test('a card dragged from a step onto Done is closed, and Undo puts it back at that step', async ({ page, isMobile }) => {
+      test('a card dragged from a step onto the Closed column is closed plain, and Undo puts it back at that step', async ({ page, isMobile }) => {
         await page.setViewportSize({ width: 1600, height: 1200 });
         const { interviews, brightwave } = await aBoardWithClosings(page, isMobile, 0);
         const region = page.getByRole('region', { name: interviews });
@@ -2736,7 +2742,7 @@ test.describe('Panels', () => {
         await expect(cardIn(step('Interviewing'))).toBeVisible();
 
         const closing = answerTo(page, 'set_done');
-        await cardIn(step('Interviewing')).dragTo(region.getByRole('region', { name: 'Closed', exact: true }).locator('[data-column="done"]'));
+        await cardIn(step('Interviewing')).dragTo(region.getByRole('region', { name: 'Closed', exact: true }).locator('[data-closed]'));
         expect((await closing).status()).toBe(200);
         await expect(cardIn(step('Interviewing'))).toHaveCount(0);
 
@@ -2758,7 +2764,7 @@ test.describe('Panels', () => {
         const tabs = await region.getByRole('tab').allTextContents();
         expect(tabs.map((tab) => tab.replace(/\d+$/, ''))).toEqual(['To do', 'Applied', 'Interviewing', 'Closed']);
         await press(region.getByRole('tab', { name: /^Closed/ }), isMobile);
-        await expect(region.getByRole('button', { name: /^Done 0/ })).toBeVisible();
+        await expect(region.getByRole('button', { name: /^Done/ })).toHaveCount(0);
         await expect(region.getByRole('button', { name: /^Withdrew 0/ })).toBeVisible();
         await press(region.getByRole('button', { name: /^Rejected 2/ }), isMobile);
         await expect(region.locator('[data-card]', { hasText: 'Older 01' })).toBeVisible();
