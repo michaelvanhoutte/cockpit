@@ -13,8 +13,12 @@ import type { AttachmentForDownload } from '../domain/attachments.js';
 /** The first this many images of a capture are read, in the order they were announced; later ones stay attachments. */
 export const MOST_IMAGES_READ = 3;
 
-/** An image over this is not sent: the model's own limit per image, and nothing resizes it. */
-export const MOST_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * An image over this is not sent, and nothing resizes it. The model's limit is 5 MB per image **as it is sent**, which is
+ * base64, a third larger than the file, so the file's own limit is three quarters of it: one between the two would be
+ * refused by the model and fail the whole call, words included.
+ */
+export const MOST_IMAGE_BYTES = ((5 * 1024 * 1024) / 4) * 3;
 
 /**
  * How long, in seconds, the reading waits before looking again for an image that is not stored yet: one wait per entry, so
@@ -83,9 +87,23 @@ export async function readImages(env: Env, rows: readonly AttachmentForDownload[
   const images: ImageToRead[] = [];
   for (const row of rows) {
     const bytes = await readAttachmentBytes(env, row, MOST_IMAGE_BYTES);
-    if (bytes !== null) images.push({ mediaType: row.contentType as ImageToRead['mediaType'], base64: base64Of(bytes) });
+    if (bytes === null) continue;
+    // The type the bytes show, not the one the upload claimed: the model refuses an image whose bytes are not its stated type,
+    // which would fail the whole call. One whose bytes are no readable image is left out.
+    const mediaType = typeOfImageBytes(bytes);
+    if (mediaType !== null) images.push({ mediaType, base64: base64Of(bytes) });
   }
   return images;
+}
+
+/** The readable image type a file's first bytes show, or null where they show none. */
+export function typeOfImageBytes(bytes: Uint8Array): ImageToRead['mediaType'] | null {
+  const starts = (...head: number[]) => head.every((byte, at) => bytes[at] === byte);
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
+  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  return null;
 }
 
 /** Bytes as base64, in slices so a large image does not overflow the argument list of `fromCharCode`. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WAITS_FOR_AN_IMAGE_SECONDS, base64Of, imagesToRead, nextWait } from '../../../src/jobs/capture-images.js';
+import { WAITS_FOR_AN_IMAGE_SECONDS, base64Of, imagesToRead, nextWait, typeOfImageBytes } from '../../../src/jobs/capture-images.js';
 import { QUEUE_RETRIES } from '../../../src/jobs/index.js';
 
 /**
@@ -43,6 +43,23 @@ describe('Capture', () => {
       // The wait is a message of its own: a delivery is counted from 1 again, and only the queue's own retries make it the last.
       expect(nextWait.length).toBe(1);
       expect(QUEUE_RETRIES).toBe(3);
+    });
+  });
+
+  describe('an image is the type its first bytes show', () => {
+    const webp = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
+
+    it.each([
+      { situation: 'a PNG', bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1], type: 'image/png' },
+      { situation: 'a JPEG', bytes: [0xff, 0xd8, 0xff, 0xe0], type: 'image/jpeg' },
+      { situation: 'a GIF', bytes: [0x47, 0x49, 0x46, 0x38, 0x39, 0x61], type: 'image/gif' },
+      { situation: 'a WebP', bytes: webp, type: 'image/webp' },
+      { situation: 'a WAV, which opens as a WebP does', bytes: [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45], type: null },
+      { situation: 'a PNG cut short', bytes: [0x89, 0x50, 0x4e], type: null },
+      { situation: 'a HEIC', bytes: [0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63], type: null },
+      { situation: 'nothing', bytes: [], type: null },
+    ])('reads $situation as $type', ({ bytes, type }) => {
+      expect(typeOfImageBytes(Uint8Array.from(bytes))).toBe(type);
     });
   });
 

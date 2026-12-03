@@ -59,8 +59,14 @@ type CleanUp = Extract<EnrichmentJob, { kind: 'clean-up-a-note' }>;
 
 const cleanUpsOf = (itemId: string) => held.filter((one) => one.job.kind === 'clean-up-a-note' && one.job.itemId === itemId).map((one) => ({ ...one, job: one.job as CleanUp }));
 
-/** An image whose bytes say which it is, so the order the model was sent them in can be read back. */
-const image = (which: number, size = 8) => new Uint8Array(size).fill(which);
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** A PNG's opening bytes, then one that says which image it is, so the order the model was sent them in can be read back. */
+const image = (which: number, size = 9) => {
+  const bytes = new Uint8Array(size).fill(which);
+  bytes.set(PNG_SIGNATURE);
+  return bytes;
+};
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 const aFile = (name: string, type = 'image/png') => ({ id: nextId(), name, type });
@@ -179,7 +185,7 @@ function imagesSent(): number[] {
   const content = asked.filter(isACleanUp).at(-1)?.content;
   return typeof content === 'string' || content === undefined
     ? []
-    : content.filter((block): block is Extract<SentBlock, { type: 'image' }> => block.type === 'image').map((block) => atob(block.source.data).charCodeAt(0));
+    : content.filter((block): block is Extract<SentBlock, { type: 'image' }> => block.type === 'image').map((block) => atob(block.source.data).charCodeAt(PNG_SIGNATURE.length));
 }
 
 const wordsSent = () => {
@@ -285,7 +291,7 @@ describe('Capture', () => {
       expect(imagesSent()).toEqual([1, 2, 3]);
     });
 
-    it('sends neither an image over 5 MB nor a PDF', async () => {
+    it('sends neither an image over 5 MB as it is sent (a file a third smaller) nor a PDF, and one at the limit goes', async () => {
       const big = aFile('big.png');
       const pdf = aFile('quote.pdf', 'application/pdf');
       const small = aFile('small.png');
@@ -297,6 +303,31 @@ describe('Capture', () => {
       await delivered(await theJobFor(itemId));
 
       expect(imagesSent()).toEqual([9]);
+
+      const atTheLimit = aFile('limit.png');
+      const second = await captured([atTheLimit]);
+      await upload(second, atTheLimit, image(6, MOST_IMAGE_BYTES));
+
+      await delivered(await theJobFor(second));
+
+      expect(imagesSent()).toEqual([6]);
+      const content = asked.filter(isACleanUp).at(-1)?.content;
+      const data = typeof content === 'string' || content === undefined ? '' : content.filter((block): block is Extract<SentBlock, { type: 'image' }> => block.type === 'image')[0]!.source.data;
+      expect(data.length).toBeLessThanOrEqual(5 * 1024 * 1024);
+    });
+
+    it('sends an image as the type its bytes show and leaves out one whose bytes are no image, so neither fails the call', async () => {
+      const jpeg = aFile('really-a-jpeg.png');
+      const noImage = aFile('not-an-image.png');
+      const itemId = await captured([jpeg, noImage]);
+      await upload(itemId, jpeg, Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 3]));
+      await upload(itemId, noImage, new Uint8Array(9).fill(7));
+
+      await delivered(await theJobFor(itemId));
+
+      const content = asked.filter(isACleanUp).at(-1)?.content;
+      const sent = typeof content === 'string' || content === undefined ? [] : content.filter((block): block is Extract<SentBlock, { type: 'image' }> => block.type === 'image');
+      expect(sent.map((block) => block.source.media_type)).toEqual(['image/jpeg']);
     });
 
     it('reads a screenshot an app attached over MCP on the first delivery, and keeps an app’s own title', async () => {

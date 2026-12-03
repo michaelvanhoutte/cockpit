@@ -51,6 +51,12 @@ const A_PNG_BASE64 =
  * no walk for the same reason: this stack has no model stand-in ("No model
  * stand-in in the browser suite, so no clean-up walk can be written", issue
  * 1118), and apps/api/tests/integration/http/note-cleanup-path.test.ts holds it.
+ * **One reading has a walk, on a recorded answer** ("Capture: a captured chat
+ * screenshot is never seen by the reading", issue 2149): a capture of a screenshot
+ * alone, which the stack's `CLEAN_UP_STAND_IN` answers as a WhatsApp chat from Els
+ * Maes, so the walk proves the row's words and the wait for the upload, never what
+ * the model makes of a real screenshot. A note with words is still read by no one
+ * here.
  *
  * **The row's mark and the form's picker for the other readings have no walk
  * here either, and for a sharper reason** ("Offer the other readings when a
