@@ -67,8 +67,10 @@ export function useEditingSeveral({
     if (lists.length === 0) return [];
     const ids = new Set(picked.map((item) => item.id));
     const filings = (data?.filings ?? []).filter((filing) => ids.has(filing.itemId));
-    return sharedStageChoices(picked.map((item) => endingChoicesOf(item.id, filings, data?.panels ?? [], lists)));
-  }, [picked, data?.filings, data?.panels, data?.stageLists]);
+    // An Item inside another is offered no ending, so a selection holding one closes plain (issue 2138).
+    const inside = new Set((data?.children ?? []).map((row) => row.childId));
+    return sharedStageChoices(picked.map((item) => endingChoicesOf(item.id, filings, data?.panels ?? [], lists, inside)));
+  }, [picked, data?.filings, data?.panels, data?.stageLists, data?.children]);
   const send = useSendCommand();
   const offerToUndo = useUndo();
 

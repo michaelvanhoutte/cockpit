@@ -58,8 +58,10 @@ export function endingChoicesOf(
   filings: readonly Pick<Filing, 'itemId' | 'panelId'>[],
   panels: readonly Pick<Panel, 'id' | 'name' | 'kind' | 'stageListId'>[],
   lists: readonly StageList[],
+  /** The Items that are inside another Item, whose Status offers plain Done and no ending ("Item status: let endings replace Done in Status and the close question", issue 2138). */
+  inside?: ReadonlySet<string>,
 ): StageGroup[] {
-  if (lists.length === 0) return [];
+  if (lists.length === 0 || inside?.has(itemId)) return [];
   const filedOn = new Set(filings.filter((filing) => filing.itemId === itemId).map((filing) => filing.panelId));
   const seen = new Set<string>();
   const groups: StageGroup[] = [];
@@ -67,7 +69,7 @@ export function endingChoicesOf(
     const listId = panel.stageListId;
     if (!listId || seen.has(listId) || !filedOn.has(panel.id) || panelGathers(panel)) continue;
     seen.add(listId);
-    const list = lists.find((one) => one.id === listId);
+    const list =lists.find((one) => one.id === listId);
     const endings = (list?.endings ?? []).filter((ending) => !ending.deleted);
     if (endings.length > 0) groups.push({ panel: panel.name, stages: endings.map(({ id, name }) => ({ id, name })) });
   }

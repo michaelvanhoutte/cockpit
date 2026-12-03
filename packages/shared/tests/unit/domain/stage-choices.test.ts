@@ -178,6 +178,11 @@ describe('Triage', () => {
       expect(offered(endingChoicesOf('item', filings, panels, [INTERVIEWS, OTHER, JOBS]))).toEqual(asks);
     });
 
+    it('an Item inside another is offered no ending, on a Panel with endings too', () => {
+      const panels = [panel('p1', 'Interviews', 'interviews')];
+      expect(endingChoicesOf('item', filed('item', 'p1'), panels, [INTERVIEWS], new Set(['item']))).toEqual([]);
+    });
+
     it.each([
       { situation: 'no endings on offer closes plain, asking nothing', choices: [], closes: { how: 'plain' } },
       {
