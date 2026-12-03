@@ -402,7 +402,7 @@ function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; r
         <div data-section-label className="text-xs font-semibold text-ink-soft">{kind.section}</div>
       )}
       {stages.length > 0 && (
-        <ol aria-label={`${kind.heading} in order`} className="flex flex-col gap-1.5">
+        <ol aria-label={`${kind.heading} in order`} className="flex flex-col gap-1.5 pl-4">
           {stages.map((stage, at) => (
             <li
               key={stage.id}
@@ -494,7 +494,7 @@ function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; r
             focusOn.current = { id: added.id, part: 'name' };
             onStages([...stages, added]);
           }}
-          className="self-start rounded px-2 py-1 text-[13px] font-medium text-accent hover:bg-accent-tint"
+          className="ml-4 self-start rounded px-2 py-1 text-[13px] font-medium text-accent hover:bg-accent-tint"
         >
           {kind.add}
         </button>
