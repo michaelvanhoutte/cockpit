@@ -1495,7 +1495,8 @@ async function suggestFilingsFor(
     return { landed: true, message: count === 0 ? 'nothing fits: no suggestions' : `suggested ${count} way(s) to file it` };
   };
 
-  if (context.panels.length === 0 && context.items.length === 0) return report(await store([]));
+  // No Panel to offer: nothing could lead the list (`settleFilings`), so no call is made.
+  if (context.panels.length === 0) return report(await store([]));
 
   const admission = await mayCall();
   if (!admission.admitted) return { landed: false, message: `nothing was suggested: ${admission.why}` };

@@ -118,8 +118,8 @@ export async function replayNotes(env: Env, accountName: string, itemIds: readon
         return { kind: one.kind, targetId, targetName: names.get(targetId) ?? targetId, reason: one.reason, sureness: one.sureness };
       });
     const lookup = context.lookup.map((vote) => ({ targetId: vote.panelId, targetName: names.get(vote.panelId) ?? vote.panelId, share: vote.share }));
-    // Nothing to file it on or under: the live job stores an empty list without a call, and so does the replay.
-    if (context.panels.length === 0 && context.items.length === 0) {
+    // No Panel to offer: the live job stores an empty list without a call, and so does the replay.
+    if (context.panels.length === 0) {
       replayed.push(replayedAs(note, [], [], lookup));
       continue;
     }
