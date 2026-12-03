@@ -1760,19 +1760,21 @@ describe('Triage', () => {
       endings: { choices: [], named: 'Rejected' },
     };
     // The day as the device's region writes it (*3 Dec*, *Dec 3*), which `dateFormat.ts` owns.
-    const DAY = '\\S+ \\S+( \\S+)?';
+    const DAY = '(\\d{1,2} \\S+|\\S+ \\d{1,2})( \\d{4})?';
 
     const situations = [
       { situation: 'In progress at a stage', item: researching, card: new RegExp(`^since ${DAY}$`), row: new RegExp(`^Researching since ${DAY}$`) },
       { situation: 'In progress with no stage', item: inProgress, card: null, row: /^In progress$/ },
-      { situation: 'closed under an ending', item: rejected, card: new RegExp(`^${DAY}$`), row: new RegExp(`^Rejected · ${DAY}$`) },
+      { situation: 'closed, under its ending’s row in Closed', item: rejected, under: true, card: new RegExp(`^${DAY}$`), row: new RegExp(`^Rejected · ${DAY}$`) },
+      // A plain Done column names no ending, so the card still says how it ended.
+      { situation: 'closed with an ending, in a plain Done column', item: rejected, card: new RegExp(`^Rejected · ${DAY}$`), row: new RegExp(`^Rejected · ${DAY}$`) },
       { situation: 'To do', item: anItem({ startedAt: null }), card: null, row: null },
     ];
     /** The status pills the row draws, whatever else is on its source line. */
-    const pills = () => [...document.querySelectorAll('.rounded-full.bg-accent-tint')].map((pill) => pill.textContent);
+    const pills = () => [...document.querySelectorAll('[data-status-pill]')].map((pill) => pill.textContent);
 
-    it.each(situations)('as a card: $situation', ({ item, card }) => {
-      aRow({ item, extra: { ...named, card: true } });
+    it.each(situations)('as a card: $situation', ({ item, card, under }) => {
+      aRow({ item, extra: { ...named, card: true, underEndingHeading: under === true } });
 
       expect(pills()).toEqual(card ? [expect.stringMatching(card)] : []);
     });

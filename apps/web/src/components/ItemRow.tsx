@@ -140,6 +140,7 @@ export function ItemRow({
   onAcceptSelection,
   inProposalGroup = false,
   underCategoryHeading = false,
+  underEndingHeading = false,
   landing,
   onFileGroup,
   mayBeADuplicate,
@@ -303,6 +304,8 @@ export function ItemRow({
   inProposalGroup?: boolean;
   /** Drawn under a heading that names its category, which a label would say again (issue 1998). */
   underCategoryHeading?: boolean;
+  /** A board card drawn under the row of the ending it closed with, which then names it, so the pill says only the day. */
+  underEndingHeading?: boolean;
   /**
    * That a dragged row would land before this one, or after it when this is the
    * last, in a Panel drawn in columns - shown as an accent edge on this row,
@@ -1766,7 +1769,7 @@ export function ItemRow({
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
                 since when", issue 568). */}
-            {/* A card on a board leaves out what its column already says (issue 2167): the stage, the plain *In progress*, the ending. */}
+            {/* A card on a board leaves the status out of its pill (issue 2167): the stage, the plain *In progress*, and the ending where its row in Closed names it. */}
             {status === 'in_progress' &&
               (stages.named && item.stageId && item.startedAt ? (
                 /* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */
@@ -1784,7 +1787,7 @@ export function ItemRow({
             {finished && item.endingId && endings.named && item.completedAt && (
               <StatusPill
                 text={
-                  card
+                  card && underEndingHeading
                     ? momentDayMonthLabel(item.completedAt, new Date())
                     : closedPillText({
                         ending: endings.named,
@@ -2223,6 +2226,7 @@ function StatusPill({ text }: { text: string }) {
   const [cutOff, setCutOff] = useState(false);
   return (
     <span
+      data-status-pill
       className="max-w-full truncate rounded-full bg-accent-tint px-1.5 text-accent-deep"
       onPointerEnter={(event) => setCutOff(isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth))}
       onPointerLeave={() => setCutOff(false)}

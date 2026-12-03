@@ -68,7 +68,7 @@ test.describe('Panels', () => {
     /** Where the pill ends against where the ⋮ starts, and whether the pill is cut short. */
     const measured = (row: Locator) =>
       row.evaluate((one) => {
-        const pill = one.querySelector('.rounded-full.bg-accent-tint') as HTMLElement;
+        const pill = one.querySelector('[data-status-pill]') as HTMLElement;
         const menu = one.querySelector('button[aria-label="Item actions"]') as HTMLElement;
         return { pillEnds: pill.getBoundingClientRect().right, menuStarts: menu.getBoundingClientRect().left, cutOff: pill.scrollWidth - pill.clientWidth > 1 };
       });
@@ -76,7 +76,7 @@ test.describe('Panels', () => {
 
     test('a list row too narrow for its pill cuts it off before the ⋮ and spells it out on hover; a pill that fits is drawn whole', async ({ page, isMobile }) => {
       const row = await aStagedItem(page, isMobile, 'list');
-      const pill = row.locator('.rounded-full.bg-accent-tint').first();
+      const pill = row.locator('[data-status-pill]').first();
 
       // Room for the pill: whole, and no hover text.
       expect((await measured(row)).cutOff).toBe(false);
@@ -97,7 +97,7 @@ test.describe('Panels', () => {
 
     test('a card too narrow for its pill does the same, and says only since when', async ({ page, isMobile }) => {
       const row = await aStagedItem(page, isMobile, 'board');
-      const pill = row.locator('.rounded-full.bg-accent-tint').first();
+      const pill = row.locator('[data-status-pill]').first();
       await expect(pill).toHaveText(/^since \S/);
 
       await squeeze(row, 120);
