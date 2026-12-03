@@ -179,8 +179,9 @@ describe('Capture', () => {
       expect(asked.filter(isACleanUp)).toHaveLength(1);
       expect(asked.filter(isAPanelChoice)).toHaveLength(1);
       // It is offered the new workspace's panels only.
-      expect(asked.find(isAPanelChoice)!.system).toContain(PERSONAL_PANEL);
-      expect(asked.find(isAPanelChoice)!.system).not.toContain(workPanel);
+      // Panels are named by key and name, not id: the new workspace's "Panel 1", and not the old one's.
+      expect(asked.find(isAPanelChoice)!.system).toContain('P1. Panel 1 (dashboard: Dashboard 1)');
+      expect(asked.find(isAPanelChoice)!.system).not.toContain('Compliance questions');
       expect(await isFiled(itemId)).toBe(false);
     });
 

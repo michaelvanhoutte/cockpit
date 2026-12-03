@@ -50,7 +50,17 @@ import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
 import type { MasterRow, SeriesRow } from '../domain/series.js';
 import type { FilingChoice, FilingKind } from '../domain/filing-decisions.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
-import { CATEGORIES_LISTED_PER_PANEL, OPEN_ITEMS_READ, nearestOpenItems } from '../domain/filing-suggestions.js';
+import {
+  CATEGORIES_LISTED_PER_PANEL,
+  NOTES_COMPARED,
+  NOTES_SHOWN_PER_PANEL,
+  OPEN_ITEMS_READ,
+  SIMILAR_NOTES_SHOWN,
+  lookupRanking,
+  mostAlike,
+  nearestOpenItems,
+  type LookupVote,
+} from '../domain/filing-suggestions.js';
 import { panelsItSat, placementAsOf } from './placement-then.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
 import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
@@ -2009,7 +2019,6 @@ export function decisionHistoryForWorkspace(
   db: AccountDb,
   tenantId: string,
   workspaceId: string,
-  before?: string,
 ): DecisionHistoryEntry[] {
   const proposedPanels = alias(panels, 'proposed_panels');
   const chosenPanels = alias(panels, 'chosen_panels');
@@ -2037,8 +2046,6 @@ export function decisionHistoryForWorkspace(
       and(
         eq(decisionHistory.tenantId, tenantId),
         eq(decisionHistory.workspaceId, workspaceId),
-        // Only what had been decided before `before`, where a replay asks for the Workspace as it stood (`filingContextFor`).
-        ...(before === undefined ? [] : [lt(decisionHistory.decidedAt, before)]),
         isNull(items.deletedAt),
         panelIsLive(chosenPanels),
         isNull(dashboards.deletedAt),
@@ -2059,125 +2066,6 @@ export function decisionHistoryForWorkspace(
     .all()
     .reverse();
 }
-
-/**
- * The last `FILING_CHOICES_LIMIT` choices one Workspace's notes were filed by,
- * oldest first, each with what was suggested first - what a suggestion call
- * learns from ("Inbox filing suggestions: Cockpit learns only from Panel
- * filings", issue 2038).
- *
- * **Newest first from `filing_decisions`, then topped up from
- * `decision_history`** while fewer than fifty exist, the newest of the old
- * ones filling in, so an account is not left with nothing to learn from the day
- * this ships. The old record is no longer written; its rows are merged with the
- * new ones by date, and the newest fifty kept.
- *
- * **Left out**, read now so a change puts a choice back: a choice whose note
- * was dismissed (a note merged away is not dismissed: merging it is the
- * choice), one onto a Panel that is deleted or set to Never propose, and one
- * into an Item that was dismissed. An Item merged away since stays, named by
- * its title.
- */
-export function filingChoicesForWorkspace(db: AccountDb, tenantId: string, workspaceId: string, before?: string): FilingChoice[] {
-  const chosenPanels = alias(panels, 'chosen_panels');
-  const chosenItems = alias(items, 'chosen_items');
-  const madeFromNote = alias(items, 'made_from_note');
-  const madeFromChosen = alias(items, 'made_from_chosen');
-  const rows = db
-    .select({
-      kind: filingDecisions.kind,
-      capturedMessage: items.capturedMessage,
-      itemTitle: items.title,
-      chosenPanelId: filingDecisions.chosenPanelId,
-      chosenPanelName: chosenPanels.name,
-      chosenItemId: filingDecisions.chosenItemId,
-      chosenItemTitle: chosenItems.title,
-      topSuggestion: filingDecisions.topSuggestion,
-      decidedAt: filingDecisions.decidedAt,
-    })
-    .from(filingDecisions)
-    .innerJoin(items, eq(filingDecisions.itemId, items.id))
-    .leftJoin(chosenPanels, eq(filingDecisions.chosenPanelId, chosenPanels.id))
-    .leftJoin(dashboards, eq(chosenPanels.dashboardId, dashboards.id))
-    .leftJoin(chosenItems, eq(filingDecisions.chosenItemId, chosenItems.id))
-    .leftJoin(madeFromNote, eq(items.mergedIntoId, madeFromNote.id))
-    .leftJoin(madeFromChosen, eq(chosenItems.mergedIntoId, madeFromChosen.id))
-    .where(
-      and(
-        eq(filingDecisions.tenantId, tenantId),
-        eq(filingDecisions.workspaceId, workspaceId),
-        // Only what had been decided before `before`, where a replay asks for the Workspace as it stood.
-        ...(before === undefined ? [] : [lt(filingDecisions.decidedAt, before)]),
-        // A note merged away stays while what it was merged into is still there (itself dismissed or merged on, it goes).
-        or(isNull(items.deletedAt), and(isNotNull(items.mergedIntoId), or(isNull(madeFromNote.deletedAt), isNotNull(madeFromNote.mergedIntoId)))),
-        // A Panel choice's Panel is live and on a live Dashboard and not set to Never propose; an Item choice's Item is not dismissed.
-        or(
-          and(eq(filingDecisions.kind, 'panel'), isNotNull(chosenPanels.id), panelIsLive(chosenPanels), isNull(dashboards.deletedAt), eq(chosenPanels.neverPropose, false)),
-          and(ne(filingDecisions.kind, 'panel'), isNotNull(chosenItems.id), or(isNull(chosenItems.deletedAt), and(isNotNull(chosenItems.mergedIntoId), or(isNull(madeFromChosen.deletedAt), isNotNull(madeFromChosen.mergedIntoId))))),
-        ),
-      ),
-    )
-    // `id` breaks a tie in `decidedAt` deterministically, as `decisionHistoryForWorkspace` does.
-    .orderBy(desc(filingDecisions.decidedAt), desc(filingDecisions.id))
-    .limit(FILING_CHOICES_LIMIT)
-    .all();
-
-  // What was suggested first is named by looking its target up, once for all the rows.
-  const suggestedPanelIds = new Set<string>();
-  const suggestedItemIds = new Set<string>();
-  for (const row of rows) {
-    const top = row.topSuggestion;
-    if (!top) continue;
-    if (top.kind === 'panel') suggestedPanelIds.add(top.panelId);
-    else suggestedItemIds.add(top.itemId);
-  }
-  const panelNames = new Map<string, string>();
-  for (const ids of inGroups([...suggestedPanelIds])) {
-    for (const row of db.select({ id: panels.id, name: panels.name }).from(panels).where(and(eq(panels.tenantId, tenantId), inArray(panels.id, ids))).all()) {
-      panelNames.set(row.id, row.name);
-    }
-  }
-  const itemTitles = new Map<string, string>();
-  for (const ids of inGroups([...suggestedItemIds])) {
-    for (const row of db.select({ id: items.id, title: items.title }).from(items).where(and(eq(items.tenantId, tenantId), inArray(items.id, ids))).all()) {
-      itemTitles.set(row.id, row.title);
-    }
-  }
-
-  const fresh: FilingChoice[] = rows.map((row) => {
-    const top = row.topSuggestion;
-    const topId = top === null ? null : top.kind === 'panel' ? top.panelId : top.itemId;
-    const topName = top === null || topId === null ? null : ((top.kind === 'panel' ? panelNames : itemTitles).get(topId) ?? null);
-    return {
-      kind: row.kind as FilingKind,
-      note: row.capturedMessage ?? row.itemTitle,
-      chosenId: (row.kind === 'panel' ? row.chosenPanelId : row.chosenItemId)!,
-      chosenName: (row.kind === 'panel' ? row.chosenPanelName : row.chosenItemTitle)!,
-      suggested: top !== null && topId !== null && topName !== null ? { kind: top.kind, id: topId, name: topName } : null,
-      decidedAt: row.decidedAt,
-    };
-  });
-
-  // Oldest first, as the prompt reads them; the old record fills in under the new ones.
-  const old = decisionHistoryForWorkspace(db, tenantId, workspaceId, before).map(
-    (entry): FilingChoice => ({
-      kind: 'panel',
-      note: entry.capturedMessage ?? entry.itemTitle,
-      chosenId: entry.chosenPanelId,
-      chosenName: entry.chosenPanelName,
-      suggested:
-        entry.proposedPanelId !== null && entry.proposedPanelName !== null
-          ? { kind: 'panel', id: entry.proposedPanelId, name: entry.proposedPanelName }
-          : null,
-      decidedAt: entry.decidedAt,
-    }),
-  );
-  // By date, not by table: a release rolled back after this one still writes the old record, and its rows are newer than some of the new ones.
-  return [...old, ...fresh.reverse()].sort((a, b) => (a.decidedAt < b.decidedAt ? -1 : a.decidedAt > b.decidedAt ? 1 : 0)).slice(-FILING_CHOICES_LIMIT);
-}
-
-/** The most choices a suggestion call learns from. */
-const FILING_CHOICES_LIMIT = 50;
 
 /** Ids cut into groups a query may name: a Durable Object's SQLite takes 100 bound values, and the tenant is one. */
 function inGroups(ids: readonly string[]): string[][] {
@@ -2845,26 +2733,40 @@ export function unfiledItemsInWorkspace(
 
 /**
  * What a suggestion call reads beside a waiting note, in one read ("Inbox
- * filing suggestions: a waiting note only ever gets one Panel proposed", issue
- * 2037): the Workspace's Panels that take Items and are not flagged Never
- * propose, each with the category headings it already shows; the last 50
- * settled Panel filings; and the `OPEN_ITEMS_READ` open Items of the Workspace
- * nearest the note in meaning, nearest first.
+ * filing suggestions: the suggestion ignores where similar notes sit and what
+ * Panels hold", issue 2128):
  *
- * **Bounded by what Claude is sent, not by the account**: the Items are cut to
- * forty and the headings to twelve a Panel. Reading the meanings to choose the
- * forty grows with the Workspace's open Items, once per call. The Items inside
- * the note are left out, since none could be filed under it. With no meaning
- * for the note, or none for any Item, the forty most recently changed come
- * instead (`nearestOpenItems`).
+ * - the Workspace's Panels that take Items and are not flagged Never propose,
+ *   each with its Dashboard, the category headings it shows and the titles of
+ *   the `NOTES_SHOWN_PER_PANEL` notes placed on it most recently;
+ * - the `SIMILAR_NOTES_SHOWN` notes most like this one among the
+ *   `NOTES_COMPARED` placed most recently on those Panels, finished ones
+ *   included, each with the Panels it sits on, and the lookup's ranking worked
+ *   out from them (`lookupRanking`);
+ * - the `OPEN_ITEMS_READ` open Items of the Workspace nearest the note in
+ *   meaning, nearest first.
+ *
+ * **Bounded by what Claude is sent and by `NOTES_COMPARED`, not by the
+ * account**, except the placements read to find the newest, which grow with
+ * the Workspace's Panels and are sorted in memory. The note itself and the
+ * Items inside it are left out of both comparisons. With no meaning for the
+ * note there are no similar notes and no ranking, and the forty most recently
+ * changed open Items come instead (`nearestOpenItems`).
  *
  * `panels` is empty where the Workspace has gone, as `panelsThatTakeItems`
  * answers `missing` for it and its caller reads as none.
  *
+ * **When a note was placed** is when a person's filing put it there
+ * (`filed_at`), or where the row has none (a source's filing, a row older than
+ * the column) the first filing record naming that Panel, else when the Item
+ * was made: never the row's own `created_at`, which every filing onto the
+ * Panel rewrites.
+ *
  * **Where `asOf` names a moment, where every Item sat is rebuilt from the
- * command log up to it** (`placementAsOf`), for the Panels' headings and the
- * Panel shown beside each Item, so a note moved since does not count where it
- * sits now. The live read, with none, reads the rows.
+ * command log up to it** (`placementAsOf`), with the time each landed, for
+ * everything above that reads placement, so a note moved since does not count
+ * where it sits now; only Panels made by then are offered. The live read, with
+ * none, reads the rows.
  */
 export function filingContextFor(
   db: AccountDb,
@@ -2873,12 +2775,17 @@ export function filingContextFor(
   model: string,
   asOf?: string,
 ): {
-  panels: { id: string; name: string; categories: string[] }[];
-  history: FilingChoice[];
+  panels: { id: string; name: string; dashboard: string; categories: string[]; holds: string[] }[];
+  similar: { title: string; panelIds: string[] }[];
+  lookup: LookupVote[];
   items: { id: string; title: string; description: string | null; panelName: string | null; fromSource: boolean }[];
 } {
+  const madeBy =
+    asOf === undefined
+      ? null
+      : new Set(db.all<{ id: string }>(sql`SELECT id FROM panels WHERE tenant_id = ${tenantId} AND created_at <= ${asOf}`).map((row) => row.id));
   const taking = getWorkspace(db, tenantId, note.workspaceId)
-    ? listPanelsInWorkspace(db, tenantId, note.workspaceId).filter((panel) => panelTakesItems(panel) && !panel.neverPropose)
+    ? listPanelsInWorkspace(db, tenantId, note.workspaceId).filter((panel) => panelTakesItems(panel) && !panel.neverPropose && (madeBy === null || madeBy.has(panel.id)))
     : [];
   // Where every Item sat at the moment, rebuilt from the command log, where a replay names one: today's rows would count a note moved since.
   const then = asOf === undefined ? null : placementAsOf(db, tenantId, asOf);
@@ -2989,9 +2896,114 @@ export function filingContextFor(
       if (!places.has(row.item_id)) places.set(row.item_id, row.name);
     }
   }
+
+  // Every note on an offered Panel, with when it landed there: the rows, or where a replay names a moment, the rebuilt placement.
+  const offered = new Set(taking.map((panel) => panel.id));
+  const placements: { itemId: string; panelId: string; since: string }[] = [];
+  if (then !== null) {
+    for (const [itemId, sitting] of then) for (const [panelId, landed] of sitting) if (offered.has(panelId)) placements.push({ itemId, panelId, since: landed.at });
+  } else {
+    // When it landed there, by a time no rewrite of the Panel's order resets: a person's filing's own time, else
+    // the first filing record naming that Panel, else when the Item was made (a source's or recurring item's own filing).
+    for (const ids of inGroups([...offered])) {
+      placements.push(
+        ...db
+          .all<{ item_id: string; panel_id: string; since: string }>(
+            sql`SELECT f.item_id AS item_id, f.panel_id AS panel_id,
+                       coalesce(f.filed_at,
+                                (SELECT min(r.decided_at) FROM (
+                                   SELECT decided_at FROM filing_decisions d WHERE d.tenant_id = f.tenant_id AND d.item_id = f.item_id AND d.chosen_panel_id = f.panel_id
+                                   UNION ALL
+                                   SELECT decided_at FROM decision_history h WHERE h.tenant_id = f.tenant_id AND h.item_id = f.item_id AND h.chosen_panel_id = f.panel_id) r),
+                                i.created_at) AS since
+                  FROM panel_items f JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
+                 WHERE f.tenant_id = ${tenantId} AND f.panel_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`,
+          )
+          .map((row) => ({ itemId: row.item_id, panelId: row.panel_id, since: row.since })),
+      );
+    }
+  }
+  const titles = new Map<string, string>();
+  for (const ids of inGroups([...new Set(placements.map((one) => one.itemId))].filter((id) => id !== note.id && !inside.has(id)))) {
+    for (const row of db
+      .select({ id: items.id, title: items.title })
+      .from(items)
+      .where(
+        and(
+          eq(items.tenantId, tenantId),
+          inArray(items.id, ids),
+          // Dismissed is gone, finished is not; dismissed only after the moment still sat there then.
+          asOf === undefined ? isNull(items.deletedAt) : or(isNull(items.deletedAt), gt(items.deletedAt, asOf)),
+        ),
+      )
+      .all()) {
+      titles.set(row.id, row.title);
+    }
+  }
+  const placed = new Map<string, { id: string; sitsOn: { panelId: string; since: string }[]; latest: string }>();
+  for (const one of placements) {
+    if (!titles.has(one.itemId)) continue;
+    const entry = placed.get(one.itemId) ?? placed.set(one.itemId, { id: one.itemId, sitsOn: [], latest: '' }).get(one.itemId)!;
+    entry.sitsOn.push({ panelId: one.panelId, since: one.since });
+    if (one.since > entry.latest) entry.latest = one.since;
+  }
+  const newestFirst = (a: { since: string; id: string }, b: { since: string; id: string }) => (a.since < b.since ? 1 : a.since > b.since ? -1 : a.id < b.id ? -1 : 1);
+  const holds = new Map<string, string[]>();
+  for (const panelId of offered) {
+    const on = placements.filter((one) => one.panelId === panelId && titles.has(one.itemId)).map((one) => ({ id: one.itemId, since: one.since }));
+    holds.set(
+      panelId,
+      on
+        .sort(newestFirst)
+        .slice(0, NOTES_SHOWN_PER_PANEL)
+        .map((one) => titles.get(one.id)!),
+    );
+  }
+
+  let similar: { title: string; panelIds: string[] }[] = [];
+  let lookup: LookupVote[] = [];
+  if (noteReading && noteReading.length > 0) {
+    const compared = [...placed.values()]
+      .map((one) => ({ ...one, since: one.latest }))
+      .sort(newestFirst)
+      .slice(0, NOTES_COMPARED);
+    const readings = new Map<string, number[]>();
+    for (const ids of inGroups(compared.map((one) => one.id))) {
+      for (const row of db
+        .select({ id: itemMeanings.itemId, reading: itemMeanings.reading })
+        .from(itemMeanings)
+        .where(and(eq(itemMeanings.tenantId, tenantId), eq(itemMeanings.model, model), inArray(itemMeanings.itemId, ids)))
+        .all()) {
+        readings.set(row.id, row.reading);
+      }
+    }
+    const alike = mostAlike(
+      noteReading,
+      compared.flatMap((one) => (readings.has(one.id) ? [{ id: one.id, reading: readings.get(one.id)!, sitsOn: one.sitsOn }] : [])),
+    );
+    similar = alike.slice(0, SIMILAR_NOTES_SHOWN).map(({ note: one }) => ({
+      title: titles.get(one.id)!,
+      panelIds: [...one.sitsOn].sort((a, b) => (a.since < b.since ? 1 : -1)).map((sitting) => sitting.panelId),
+    }));
+    // clock-ok: the live read weighs recency against the moment it runs; a replay passes its own.
+    lookup = lookupRanking(alike, asOf ?? new Date().toISOString());
+  }
+
+  const dashboardNames = new Map(
+    db
+      .all<{ id: string; name: string }>(sql`SELECT id, name FROM dashboards WHERE tenant_id = ${tenantId} AND workspace_id = ${note.workspaceId}`)
+      .map((row) => [row.id, row.name]),
+  );
   return {
-    panels: taking.map((panel) => ({ id: panel.id, name: panel.name, categories: headings.get(panel.id) ?? [] })),
-    history: filingChoicesForWorkspace(db, tenantId, note.workspaceId, asOf),
+    panels: taking.map((panel) => ({
+      id: panel.id,
+      name: panel.name,
+      dashboard: dashboardNames.get(panel.dashboardId) ?? '',
+      categories: headings.get(panel.id) ?? [],
+      holds: holds.get(panel.id) ?? [],
+    })),
+    similar,
+    lookup,
     items: nearest.slice(0, OPEN_ITEMS_READ).map((one) => ({
       id: one.id,
       title: one.title,
@@ -3126,7 +3138,7 @@ export function noteToReplay(db: AccountDb, tenantId: string, itemId: string): N
 
 /**
  * One Item a settled filing's refresh reads again: the note and the two texts
- * it carries now are what the suggestions are read from (`suggest-a-filing.v1`).
+ * it carries now are what the suggestions are read from (`suggest-a-filing.v2`).
  */
 export interface UnfiledCandidate {
   id: string;

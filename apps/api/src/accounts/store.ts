@@ -758,9 +758,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * What a suggestion call reads beside a waiting note: the Panels it may be
-   * filed on with their category headings, the last 50 filing choices,
-   * and the open Items nearest it in meaning ("Inbox filing suggestions: a
-   * waiting note only ever gets one Panel proposed", issue 2037).
+   * filed on with what each holds, the notes most like it with where they sit
+   * and the lookup's ranking, and the open Items nearest it in meaning
+   * (`filingContextFor`).
    */
   filingContext(accountName: string, noteId: string, workspaceId: string, model: string, asOf?: string): Answer<FilingContext> {
     return this.#answer(accountName, (db) => filingContextFor(db, accountName, { id: noteId, workspaceId }, model, asOf));

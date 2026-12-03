@@ -87,7 +87,7 @@ function stubTheModel(): void {
     const system = typeof sent.system === 'string' ? sent.system : sent.system.map((block) => block.text).join('\n\n');
     const content = sent.messages[0]!.content;
     // The question where a note could be filed is told apart by the answer it asks for.
-    const panelOnly = 'suggestions' in sent.output_config.format.schema.properties;
+    const panelOnly = 'panels' in sent.output_config.format.schema.properties;
     const note = panelOnly ? (JSON.parse(/^Captured note: (.*)$/m.exec(content)![1]!) as string) : content;
     asked.push(note);
 
@@ -809,7 +809,8 @@ describe('Suggestions', () => {
 
       const expected = [
         { situation: 'a panel fits', itemId: ids.fits, status: 'rewritten', panel: compliance, reason: 'a compliance question', message: /proposed a panel/ },
-        { situation: 'the model makes nothing of it', itemId: ids.madeNothingOf, status: 'left-as-is', panel: null, reason: null, message: /not a list of suggestions/ },
+        // An answer out of schema is a failure, retried, since issue 2128; the note has no reading, so no Guess is stored.
+        { situation: 'the model makes nothing of it', itemId: ids.madeNothingOf, status: 'failed', panel: null, reason: null, message: /the answer was not usable/ },
         { situation: 'nothing fits, and nothing did before', itemId: ids.nothingFits, status: 'left-as-is', panel: null, reason: null, message: /nothing fits/ },
         { situation: 'nothing fits any more', itemId: ids.noLongerFits, status: 'rewritten', panel: null, reason: null, message: /withdrew the panel proposed before/ },
         { situation: 'the panel goes while it is read', itemId: ids.panelGoes, status: 'left-as-is', panel: null, reason: null, message: /nothing fits/ },

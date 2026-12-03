@@ -69,10 +69,10 @@ describe('Capture', () => {
 describe('Triage', () => {
   hasAKey();
 
-  it('suggest-a-filing.v1 answers with a list of suggestions, not a discard', async () => {
+  it('suggest-a-filing.v2 answers with a list of suggestions, not a discard', async () => {
     const note: NoteToFile = { capturedMessage: NOTE, title: 'Book a dentist check-up', description: null };
-    const panels = PANELS.map((panel) => ({ ...panel, categories: [] }));
-    const answer = await asking.suggestFilings(note, panels, [], [], A_CONTRACT_RUN);
+    const panels = PANELS.map((panel) => ({ ...panel, dashboard: 'Home', categories: [], holds: [] }));
+    const answer = await asking.suggestFilings(note, { panels, similar: [], lookup: [], items: [] }, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('suggestions');
   });
 });

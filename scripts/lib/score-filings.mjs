@@ -204,6 +204,22 @@ export function howLines(notes) {
   ];
 }
 
+/**
+ * How the lookup alone would have done, the Panels where the notes most like
+ * each one sat ranked by their vote ("Inbox filing suggestions: the suggestion
+ * ignores where similar notes sit…", issue 2128), over the same notes as the
+ * rates above. Nothing where the replay carried no ranking, as an older
+ * Worker's does not.
+ */
+export function lookupLines(scored) {
+  const counted = scored.filter((one) => one.judgement.suggested && Array.isArray(one.note.lookup));
+  if (counted.length === 0) return [];
+  const onIt = (one, vote) => one.note.sitsNow.panels.some((panel) => panel.id === vote.targetId);
+  const first = counted.filter((one) => one.note.lookup[0] && onIt(one, one.note.lookup[0])).length;
+  const three = counted.filter((one) => one.note.lookup.slice(0, 3).some((vote) => onIt(one, vote))).length;
+  return [`The lookup alone (where the most similar notes sat): top-1 ${share(first, counted.length)}, top-3 ${share(three, counted.length)}`];
+}
+
 /** A Workspace's name, with the start of its id where another Workspace of the same name was scored. */
 function workspaceKey(judged) {
   const idsByName = new Map();
@@ -250,9 +266,10 @@ export function buildReport({ user, commit, when, run }) {
     `No suggestion for ${withNone.length} of the ${scored.length} scored, left out of the rates below.`,
     '',
     `All: ${rates(scored)}`,
+    ...lookupLines(scored),
     ...howLines(scored.map((one) => one.note)),
     'A few points between two runs of 100 is noise: the model does not answer the same note the same way twice, and 100 notes is a small sample.',
-    'The replay reads the Panels, their headings, Item texts and meanings as they are now, and where an Item sat as of the filing (from when it was filed, or where that was not recorded when it was made), so it is a little kinder than the day itself. Notes the clean-up filed on a Panel the note named are counted like any other, and suggestions the app would drop before showing (a merge with a note from a source) are scored as the model gave them.',
+    'The replay runs the step the live job runs. It reads where every note sat at the moment of the filing, rebuilt from the command log, and offers only the Panels made by then; Panel names, Never propose, Item texts and meanings are read as they are now, so it is a little kinder than the day itself. A failed call is not scored, where the live job would show the lookup\'s Guesses and ask again. Notes the clean-up filed on a Panel the note named are counted like any other, and suggestions the app would drop before showing (a merge with a note from a source) are scored as the step gave them.',
   ];
   if (run.stoppedBecause !== null) {
     lines.push('', `THE RUN STOPPED: ${run.stoppedBecause}`, `${run.left} note${run.left === 1 ? '' : 's'} left unscored; the numbers cover the rest.`);

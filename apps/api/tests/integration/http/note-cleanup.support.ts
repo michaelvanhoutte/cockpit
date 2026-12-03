@@ -440,20 +440,31 @@ export const isASuggestion = (call: { system: string }) => call.system.includes(
 export const isAPanelChoice = isASuggestion;
 
 /**
- * What a suggestion call answers with, from what a case says the model does.
- * A case says it as a reading with a `panel` beside it - the Panel the model
- * would name - or as `{ suggestions }` where it is about the list itself; a
- * Panel with no id, or no panel at all, is a model finding nowhere to file the
- * note, and `fit: 'closest'` is how unsure it is.
+ * What a suggestion call answers with (`suggest-a-filing.v2`: its Panels, then
+ * the open Items), from what a case says the model does. A case says it as a
+ * reading with a `panel` beside it - the Panel the model would name - or as `{
+ * suggestions }`, one ranked list of every way, where it is about the list
+ * itself; a Panel with no id, or no panel at all, is a model naming no Panel,
+ * and `fit: 'closest'` is how unsure it is. Targets are given as ids, which the
+ * reader takes as readily as the keys the prompt names them by. A case that
+ * says `{ panels, items }` is passed on as it is.
  */
 export function suggestionsFrom(answer: unknown): unknown {
-  if (typeof answer === 'object' && answer !== null && 'suggestions' in answer) return answer;
+  if (typeof answer === 'object' && answer !== null && 'panels' in answer) return answer;
+  type Way = { kind: string; target: string; category?: string; reason: string; sureness: string };
+  const asV2 = (ways: Way[]) => ({
+    panels: ways.filter((one) => one.kind === 'panel').map(({ target, category, reason, sureness }) => ({ target, category: category ?? '', reason, sureness })),
+    items: ways.filter((one) => one.kind !== 'panel').map(({ kind, target, reason, sureness }) => ({ kind, target, reason, sureness })),
+  });
+  if (typeof answer === 'object' && answer !== null && 'suggestions' in answer) {
+    const { suggestions } = answer as { suggestions: unknown };
+    // A list that is no list stays out of schema, as a case answering it means.
+    return Array.isArray(suggestions) ? asV2(suggestions as Way[]) : { panels: suggestions, items: [] };
+  }
   const named = answer as { panelId?: string; panel?: { panelId?: string; reason?: string; fit?: string } } | null;
   const panel = named?.panel ?? (named?.panelId === undefined ? undefined : (named as { panelId: string; reason?: string; fit?: string }));
-  if (!panel?.panelId) return { suggestions: [] };
-  return {
-    suggestions: [{ kind: 'panel', target: panel.panelId, category: '', reason: panel.reason || 'a reason', sureness: panel.fit === 'closest' ? 'maybe' : 'sure' }],
-  };
+  if (!panel?.panelId) return asV2([]);
+  return asV2([{ kind: 'panel', target: panel.panelId, category: '', reason: panel.reason || 'a reason', sureness: panel.fit === 'closest' ? 'maybe' : 'sure' }]);
 }
 
 /** What `reading.during` runs: `meanwhile`, during the first call of the kind `which` picks out, and during no other. */
@@ -777,15 +788,15 @@ export async function neverPropose(panelId: string, neverPropose: boolean): Prom
   expect(response.status).toBe(200);
 }
 
-/** One message, shaped the way the runtime hands them over. */
-export function batchOf(job: EnrichmentJob) {
+/** One message, shaped the way the runtime hands them over; `retried` hears the message asked for again. */
+export function batchOf(job: EnrichmentJob, retried: () => void = () => {}) {
   const message = {
     id: 'message-1',
     timestamp: new Date(),
     body: job as unknown,
     attempts: 1,
     ack: () => {},
-    retry: () => {},
+    retry: retried,
   };
   return {
     queue: 'cockpit-enrichment',
