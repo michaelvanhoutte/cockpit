@@ -207,9 +207,9 @@ test.describe('Capture', () => {
 
       // Undo puts the file back, and the note stays empty.
       await press(capturedLine(page, file).getByRole('button', { name: 'Undo' }), isMobile);
-      await expect(page.getByText(file)).toBeVisible();
-      await expect(captureBox(page)).toHaveValue('');
       await expect(capturedLine(page, file)).toHaveCount(0);
+      await expect(page.getByText(file, { exact: true })).toBeVisible();
+      await expect(captureBox(page)).toHaveValue('');
 
       // Captured again it is the one row, with the file on its Attachments tab.
       await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
