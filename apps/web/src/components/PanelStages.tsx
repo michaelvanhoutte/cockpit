@@ -142,7 +142,7 @@ function namesTogether(names: readonly string[]): string {
 /**
  * *Stages* in Panel settings ("Board view: a Panel has no stages of its own",
  * issue 1894), laid out as the design canvas's *Panel settings · Stages*: none,
- * a list of its own between locked To do and Done rows, or the same list as another
+ * a list of its own as one column from locked To do to its endings, or the same list as another
  * Panel of the Workspace, which is shown to edit for all of them. Held by the
  * form, which saves it with everything else.
  */
@@ -293,40 +293,44 @@ function LockedRow({ name, title }: { name: string; title?: string }) {
   );
 }
 
-/** What one column of rows says in words, so Steps and Endings share the rows' behaviour. */
+/** What one section of rows says in words, so steps and endings share the rows' behaviour. */
 interface RowsKind {
+  /** The group's accessible name. */
   heading: string;
-  hint: string;
+  /** The Status menu's word for the section, drawn as its label, or as its locked row while it holds no row. */
+  section: string;
+  /** What the locked row says it is, drawn while the section holds no row. */
+  lockedTitle: string;
   /** One row's accessible name, with its place: "Stage 2". */
   rowLabel: string;
   /** What a row is called in a sentence: "stage". */
   noun: string;
   add: string;
-  /** Drawn between locked To do and Done rows: the steps, not the endings. */
-  locked: boolean;
 }
 
 const STEPS: RowsKind = {
   heading: 'Steps',
-  hint: 'In progress, between To do and Done',
+  section: 'In progress',
+  lockedTitle: 'The one column between To do and Done while this panel has no stages',
   rowLabel: 'Stage',
   noun: 'stage',
   add: '+ Add step',
-  locked: true,
 };
 const ENDINGS: RowsKind = {
   heading: 'Endings',
-  hint: 'Kinds of Done',
+  section: 'Done',
+  lockedTitle: DONE_TITLE,
   rowLabel: 'Ending',
   noun: 'ending',
   add: '+ Add ending',
-  locked: false,
 };
 
 /**
- * A list's Steps and Endings side by side ("Endings: a Panel's stages have no
- * endings to choose from", issue 1955), one above the other on a phone, each
- * with its own *+ Add*, as the design canvas's *Panel settings · Stages*.
+ * A list as one column in the Status menu's order ("Stages: lay a list out as
+ * one column", issue 2137): a locked *To do*, *In progress* holding the steps,
+ * then *Done* holding the endings, each with its own *+ Add* and a locked row
+ * in its place while it holds none. The column scrolls inside its own box, so
+ * the form does not grow with the list.
  */
 function StageListEditor({
   listId,
@@ -345,7 +349,8 @@ function StageListEditor({
 }) {
   return (
     <div className="ml-6 flex flex-col gap-2 pb-1" data-stage-list={listId}>
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+      <div role="group" aria-label="Stages in order" className="flex max-h-[16rem] flex-col gap-1.5 overflow-y-auto pr-1">
+        <LockedRow name="To do" title={TODO_TITLE} />
         <StageRows kind={STEPS} rows={stages} onRows={onStages} />
         <StageRows kind={ENDINGS} rows={endings} onRows={onEndings} />
       </div>
@@ -359,7 +364,7 @@ function StageListEditor({
   );
 }
 
-/** One column of a list: renamed in place, deleted, added to and dragged into order. */
+/** One section of the column: renamed in place, deleted, added to and dragged into order. */
 function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; rows: readonly EditedStage[]; onRows: (next: EditedStage[]) => void }) {
   const dragging = useRef<string | null>(null);
   const dragType = `${STAGE_BEING_DRAGGED}-${kind.noun}`;
@@ -391,88 +396,93 @@ function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; r
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5" role="group" aria-label={kind.heading}>
-      <div className="text-xs font-semibold uppercase tracking-[0.08em] text-accent-deep">{kind.heading}</div>
-      <div className="text-xs text-ink-faint">{kind.hint}</div>
-      {kind.locked && <LockedRow name="To do" title={TODO_TITLE} />}
-      <ol aria-label={`${kind.heading} in order`} className={`flex ${kind.locked ? 'max-h-[8.625rem]' : 'max-h-[10.875rem]'} flex-col gap-1.5 overflow-y-auto`}>
-        {stages.map((stage, at) => (
-          <li
-            key={stage.id}
-            onDragOver={(event) => event.dataTransfer.types.includes(dragType) && event.preventDefault()}
-            onDrop={(event) => drop(event, at)}
-            className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1"
-          >
-            {/* A span rather than a button: Firefox starts no drag from a button. */}
-            <span
-              role="button"
-              tabIndex={0}
-              ref={(grip) => {
-                if (grip && focusOn.current?.id === stage.id && focusOn.current.part === 'grip') {
-                  focusOn.current = null;
-                  grip.focus();
-                }
-              }}
-              draggable
-              onDragStart={(event) => {
-                event.dataTransfer.setData(dragType, stage.id);
-                // Text as well, because Firefox starts no drag without something it recognises.
-                event.dataTransfer.setData('text/plain', stage.name);
-                event.dataTransfer.effectAllowed = 'move';
-                dragging.current = stage.id;
-              }}
-              onDragEnd={() => (dragging.current = null)}
-              onKeyDown={(event) => gripKey(event, stage.id, at)}
-              aria-label={`Move ${stage.name.trim() || `this ${kind.noun}`}`}
-              title="Drag, or use the arrow keys, to move it"
-              className="cursor-grab px-0.5 text-sm tracking-[-2px] text-ink-faint"
+      {stages.length === 0 ? (
+        <LockedRow name={kind.section} title={kind.lockedTitle} />
+      ) : (
+        <div data-section-label className="text-xs font-semibold text-ink-soft">{kind.section}</div>
+      )}
+      {stages.length > 0 && (
+        <ol aria-label={`${kind.heading} in order`} className="flex flex-col gap-1.5">
+          {stages.map((stage, at) => (
+            <li
+              key={stage.id}
+              onDragOver={(event) => event.dataTransfer.types.includes(dragType) && event.preventDefault()}
+              onDrop={(event) => drop(event, at)}
+              className="flex items-center gap-2 rounded-md border border-shade/15 bg-surface px-2 py-1"
             >
-              ⋮⋮
-            </span>
-            <input
-              value={stage.name}
-              onKeyDown={(event) => {
-                // Enter goes on to the next row, adding one after the last, rather than saving the whole form mid-list.
-                // Not while an input method is still composing a word: that Enter confirms it.
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                const next = event.currentTarget.closest('ol')?.querySelectorAll('input')[at + 1];
-                if (next) next.focus();
-                else if (stage.name.trim() !== '' && stages.length < STAGES_AT_MOST) {
-                  const added = { id: uuidv7(), name: '' };
-                  focusOn.current = { id: added.id, part: 'name' };
-                  onStages([...stages, added]);
-                }
-              }}
-              aria-label={`${kind.rowLabel} ${at + 1}`}
-              maxLength={STAGE_NAME_MAX_LENGTH}
-              ref={(box) => {
-                if (box && focusOn.current?.id === stage.id && focusOn.current.part === 'name') {
-                  focusOn.current = null;
-                  box.focus();
-                }
-              }}
-              onChange={(event) => onStages(stages.map((one) => (one.id === stage.id ? { ...one, name: event.target.value } : one)))}
-              className="min-w-0 grow bg-transparent outline-none"
-            />
-            <button
-              type="button"
-              aria-label={`Delete ${stage.name.trim() || `this ${kind.noun}`}`}
-              onClick={() => {
-                // Focus goes to the row that takes its place, so the keyboard keeps its place in the list.
-                const after = stages[at + 1] ?? stages[at - 1];
-                focusOn.current = after ? { id: after.id, part: 'name' } : { id: '', part: 'add' };
-                onStages(stages.filter((one) => one.id !== stage.id));
-              }}
-              className="ml-auto rounded px-1 text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
-            >
-              ×
-            </button>
-          </li>
-        ))}
-      </ol>
+              {/* A span rather than a button: Firefox starts no drag from a button. */}
+              <span
+                role="button"
+                tabIndex={0}
+                ref={(grip) => {
+                  if (grip && focusOn.current?.id === stage.id && focusOn.current.part === 'grip') {
+                    focusOn.current = null;
+                    grip.focus();
+                  }
+                }}
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(dragType, stage.id);
+                  // Text as well, because Firefox starts no drag without something it recognises.
+                  event.dataTransfer.setData('text/plain', stage.name);
+                  event.dataTransfer.effectAllowed = 'move';
+                  dragging.current = stage.id;
+                }}
+                onDragEnd={() => (dragging.current = null)}
+                onKeyDown={(event) => gripKey(event, stage.id, at)}
+                aria-label={`Move ${stage.name.trim() || `this ${kind.noun}`}`}
+                title="Drag, or use the arrow keys, to move it"
+                className="cursor-grab px-0.5 text-sm tracking-[-2px] text-ink-faint"
+              >
+                ⋮⋮
+              </span>
+              <input
+                value={stage.name}
+                onKeyDown={(event) => {
+                  // Enter goes on to the next row, adding one after the last, rather than saving the whole form mid-list.
+                  // Not while an input method is still composing a word: that Enter confirms it.
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  const next = event.currentTarget.closest('ol')?.querySelectorAll('input')[at + 1];
+                  if (next) next.focus();
+                  else if (stage.name.trim() !== '' && stages.length < STAGES_AT_MOST) {
+                    const added = { id: uuidv7(), name: '' };
+                    focusOn.current = { id: added.id, part: 'name' };
+                    onStages([...stages, added]);
+                  }
+                }}
+                aria-label={`${kind.rowLabel} ${at + 1}`}
+                maxLength={STAGE_NAME_MAX_LENGTH}
+                ref={(box) => {
+                  if (box && focusOn.current?.id === stage.id && focusOn.current.part === 'name') {
+                    focusOn.current = null;
+                    box.focus();
+                  }
+                }}
+                onChange={(event) => onStages(stages.map((one) => (one.id === stage.id ? { ...one, name: event.target.value } : one)))}
+                className="min-w-0 grow bg-transparent outline-none"
+              />
+              <button
+                type="button"
+                aria-label={`Delete ${stage.name.trim() || `this ${kind.noun}`}`}
+                onClick={() => {
+                  // Focus goes to the row that takes its place, so the keyboard keeps its place in the list.
+                  const after = stages[at + 1] ?? stages[at - 1];
+                  focusOn.current = after ? { id: after.id, part: 'name' } : { id: '', part: 'add' };
+                  onStages(stages.filter((one) => one.id !== stage.id));
+                }}
+                className="ml-auto rounded px-1 text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
       {stages.length < STAGES_AT_MOST && (
         <button
           type="button"
+          data-add
           ref={(add) => {
             if (add && focusOn.current?.part === 'add') {
               focusOn.current = null;
@@ -489,7 +499,6 @@ function StageRows({ kind, rows: stages, onRows: onStages }: { kind: RowsKind; r
           {kind.add}
         </button>
       )}
-      {kind.locked && <LockedRow name="Done" title={DONE_TITLE} />}
     </div>
   );
 }
