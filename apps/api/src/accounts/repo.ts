@@ -51,6 +51,7 @@ import type { MasterRow, SeriesRow } from '../domain/series.js';
 import type { FilingChoice, FilingKind } from '../domain/filing-decisions.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import { CATEGORIES_LISTED_PER_PANEL, OPEN_ITEMS_READ, nearestOpenItems } from '../domain/filing-suggestions.js';
+import { panelsItSat, placementAsOf } from './placement-then.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
 import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
 import { REMEMBERED_SENTENCES_KEPT, type RememberedSentenceView } from '@cockpit/shared';
@@ -2859,6 +2860,11 @@ export function unfiledItemsInWorkspace(
  *
  * `panels` is empty where the Workspace has gone, as `panelsThatTakeItems`
  * answers `missing` for it and its caller reads as none.
+ *
+ * **Where `asOf` names a moment, where every Item sat is rebuilt from the
+ * command log up to it** (`placementAsOf`), for the Panels' headings and the
+ * Panel shown beside each Item, so a note moved since does not count where it
+ * sits now. The live read, with none, reads the rows.
  */
 export function filingContextFor(
   db: AccountDb,
@@ -2874,13 +2880,39 @@ export function filingContextFor(
   const taking = getWorkspace(db, tenantId, note.workspaceId)
     ? listPanelsInWorkspace(db, tenantId, note.workspaceId).filter((panel) => panelTakesItems(panel) && !panel.neverPropose)
     : [];
+  // Where every Item sat at the moment, rebuilt from the command log, where a replay names one: today's rows would count a note moved since.
+  const then = asOf === undefined ? null : placementAsOf(db, tenantId, asOf);
+  const headedThen = new Map<string, Map<string, number>>();
+  if (then !== null) {
+    const categoryOf = new Map(
+      db
+        .all<{ id: string; category: string }>(
+          // Dismissed only before the moment is gone from it: one dismissed after still sat there.
+          sql`SELECT id, category FROM items WHERE tenant_id = ${tenantId} AND (deleted_at IS NULL OR deleted_at > ${asOf!}) AND category IS NOT NULL AND id <> ${note.id}`,
+        )
+        .map((row) => [row.id, row.category]),
+    );
+    for (const [itemId, sitting] of then) {
+      const category = categoryOf.get(itemId);
+      if (category === undefined) continue;
+      for (const panelId of sitting.keys()) {
+        const counts = headedThen.get(panelId) ?? headedThen.set(panelId, new Map()).get(panelId)!;
+        counts.set(category, (counts.get(category) ?? 0) + 1);
+      }
+    }
+  }
   const headings = new Map<string, string[]>();
   for (const panel of taking.filter(showsCategories)) {
+    if (then !== null) {
+      // Most notes first, then by heading, as the live read sorts them.
+      const counted = [...(headedThen.get(panel.id) ?? [])].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      headings.set(panel.id, counted.slice(0, CATEGORIES_LISTED_PER_PANEL).map(([category]) => category));
+      continue;
+    }
     const rows = db.all<{ category: string }>(
       sql`SELECT i.category AS category FROM panel_items f JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
           WHERE f.tenant_id = ${tenantId} AND f.panel_id = ${panel.id} AND i.deleted_at IS NULL AND i.category IS NOT NULL
             AND i.id <> ${note.id}
-            ${asOf === undefined ? sql`` : sql`AND coalesce(f.filed_at, f.created_at) <= ${asOf}`}
           GROUP BY i.category ORDER BY count(*) DESC, i.category LIMIT ${CATEGORIES_LISTED_PER_PANEL}`,
     );
     headings.set(panel.id, rows.map((row) => row.category));
@@ -2930,7 +2962,21 @@ export function filingContextFor(
   const nearest = nearestOpenItems(noteReading ?? null, open.map((row) => ({ ...row, reading: row.reading ?? null })));
 
   const places = new Map<string, string>();
-  if (nearest.length > 0) {
+  if (then !== null) {
+    // The Panel each sat on last at the moment, among those a Panel still shows.
+    const shown = new Map(
+      db
+        .all<{ id: string; name: string }>(
+          sql`SELECT p.id AS id, p.name AS name FROM panels p JOIN dashboards d ON d.id = p.dashboard_id
+              WHERE p.tenant_id = ${tenantId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL`,
+        )
+        .map((row) => [row.id, row.name]),
+    );
+    for (const one of nearest) {
+      const sat = panelsItSat(then, one.id).find((panelId) => shown.has(panelId));
+      if (sat !== undefined) places.set(one.id, shown.get(sat)!);
+    }
+  } else if (nearest.length > 0) {
     const ids = sql.join(
       nearest.map((one) => sql`${one.id}`),
       sql`, `,
@@ -2938,7 +2984,6 @@ export function filingContextFor(
     for (const row of db.all<{ item_id: string; name: string }>(
       sql`SELECT f.item_id AS item_id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
           WHERE f.tenant_id = ${tenantId} AND f.item_id IN (${ids}) AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
-            ${asOf === undefined ? sql`` : sql`AND coalesce(f.filed_at, f.created_at) <= ${asOf}`}
           ORDER BY f.created_at DESC`,
     )) {
       if (!places.has(row.item_id)) places.set(row.item_id, row.name);
