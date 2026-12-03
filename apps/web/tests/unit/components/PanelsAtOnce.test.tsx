@@ -94,7 +94,6 @@ function anItem(id: string, title: string, priority: Item['priority'] = null): I
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    claudeProposals: null,
     seriesId: null,
     waitingSince: null,
     stageId: null,

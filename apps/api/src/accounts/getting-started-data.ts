@@ -91,11 +91,11 @@ Open **Settings › Connections** from the circle at the top right, and connect 
     title: 'Hand an item to Claude',
     description: `Some items are work Claude can do for you — draft the reply, research the question, plan the steps, make the change in your code. Cockpit hands such an item over with the task already typed.
 
-Choose **Send to Claude…** from an item's own menu (the three dots). A window opens with what Cockpit proposes:
-- **Cowork** or **Code** — which of Claude's desktop apps does it. Code is for work in a folder of code, such as a repository.
-- The **folder** it opens in, and the **prompt** it is given, both yours to change.
+Choose **Send to Claude…** from an item's own menu (the three dots). A window opens, and once Cockpit has read the item it holds:
+- **Code** or **Cowork** — which of Claude's desktop apps does it. Code is for work in a folder of code, such as a repository.
+- The **folder** it opens in, and the **prompt** it is given: your item's words, said more clearly, with nothing added. Both are yours to change.
 
-Press **Open in Cowork ↗** (or Code), and Claude's desktop app opens with that prompt typed. Press send there. Where you changed the proposal, Cockpit offers to remember how you like it done, and you find what it remembers under **Settings › What Cockpit remembers**.
+Press **Open in Code ↗** (or Cowork), and Claude's desktop app opens with that prompt typed. Press send there.
 
 Connect Claude under **Settings › Connected apps** too, and the item's row follows the work: *Sent*, then *on it*, then *Ready* or *Needs you*.`,
   },

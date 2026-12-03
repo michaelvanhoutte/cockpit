@@ -2755,13 +2755,13 @@ describe('Agents', () => {
    * store's own upgrade: opening an account aged to just before it, holding
    * `ag-before` ("Scope in Cockpit") from `rowsFor` and a Claude Code routine
    * connection beside its Teams and Gmail ones. Integration because what it
-   * converts and forgets are rows written before it existed, which no request
-   * can arrange now. What a template becomes is
-   * tests/unit/domain/agent-sentence.test.ts's.
+   * marks and forgets are rows written before it existed, which no request
+   * can arrange now. **It no longer turns an Agent into a remembered sentence**
+   * ("Send to Claude: the prompt adds instructions nobody asked for…", issue
+   * 2143): the Agent is marked and the table of sentences is left alone.
    */
   const RETIRED = '0087-agents-remembered';
   const ROUTINE = 'cn-routine-before';
-  const SCOPE_IN_COCKPIT = 'Scope in Cockpit: Claude Code, start with /scoping';
 
   /** A store from just before Agents were retired, with a routine connection and any Agents `extra` writes. */
   async function storeBeforeRetiring(name: string, extra: (sql: SqlStorage) => void = () => {}): Promise<void> {
@@ -2796,14 +2796,14 @@ describe('Agents', () => {
     );
   }
 
-  /** The sentences the retirement wrote, by the Agent each came from. */
-  const sentencesFromAgents = (name: string) =>
+  /** Every sentence an Agent became: the retirement writes none (the table holds the sentence the aged store was filled with). */
+  const sentencesHeld = (name: string) =>
+    inStoreAsItIs(name, (sql) => sql.exec<{ id: string }>('SELECT id FROM remembered_sentences WHERE agent_id IS NOT NULL').toArray());
+
+  /** Every Agent, with how it was marked. */
+  const agentsMarked = (name: string) =>
     inStoreAsItIs(name, (sql) =>
-      sql
-        .exec<{ agent_id: string; action: string; sentence: string; source_kind: string; workspace_id: string | null }>(
-          'SELECT agent_id, action, sentence, source_kind, workspace_id FROM remembered_sentences WHERE agent_id IS NOT NULL ORDER BY agent_id',
-        )
-        .toArray(),
+      sql.exec<{ id: string; retired_at: string | null; retired_as: string | null }>('SELECT id, retired_at, retired_as FROM agents ORDER BY id').toArray(),
     );
 
   /** The account's routine connection, credential and all, while it holds one. */
@@ -2814,110 +2814,60 @@ describe('Agents', () => {
 
   const open = async (name: string) => expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
-  /** What the retirement logged as passed over, by the Agent and why. */
-  function passedOver(warnings: unknown[][]): { agentId: string; because: string }[] {
-    return warnings
-      .map(([line]) => String(line))
-      .filter((line) => line.includes('an Agent became no remembered sentence'))
-      .map((line) => (JSON.parse(line) as { data: { agentId: string; because: string } }).data);
-  }
-
-  describe('each live Agent becomes one remembered sentence, once', () => {
+  describe('each live Agent is marked retired, once, and becomes no remembered sentence', () => {
     it.each([
+      { situation: 'one Agent', slug: 'one', more: () => {}, agents: ['ag-before'] },
       {
-        situation: '"Scope in Cockpit" becomes one sentence for Claude Code, starting with /scoping',
-        slug: 'one',
-        more: () => {},
-        sentences: [{ agent_id: 'ag-before', action: 'Scope in Cockpit', sentence: SCOPE_IN_COCKPIT }],
-        logged: [],
-      },
-      {
-        situation: 'two Agents become two sentences',
+        situation: 'two Agents',
         slug: 'two',
         more: (sql: SqlStorage) => anAgent(sql, 'Draft a reply', 'ag-reply', 'Draft a short reply to this.\n\n{title}\n\n{description}'),
-        sentences: [
-          { agent_id: 'ag-before', action: 'Scope in Cockpit', sentence: SCOPE_IN_COCKPIT },
-          { agent_id: 'ag-reply', action: 'Draft a reply', sentence: 'Draft a reply: Claude Code. Draft a short reply to this.' },
-        ],
-        logged: [],
+        agents: ['ag-before', 'ag-reply'],
       },
       {
-        situation: 'an Agent with an empty template becomes none, and is logged',
+        situation: 'an Agent with an empty template, and a deleted one',
         slug: 'empty',
-        more: (sql: SqlStorage) => anAgent(sql, 'Nothing to say', 'ag-empty', '{title}\n\n{description}'),
-        sentences: [{ agent_id: 'ag-before', action: 'Scope in Cockpit', sentence: SCOPE_IN_COCKPIT }],
-        logged: [{ agentId: 'ag-empty', because: 'empty' }],
+        more: (sql: SqlStorage) => {
+          anAgent(sql, 'Nothing to say', 'ag-empty', '{title}\n\n{description}');
+          anAgent(sql, 'Fix it', 'ag-deleted', 'Fix this.', AT);
+        },
+        agents: ['ag-before', 'ag-deleted', 'ag-empty'],
       },
-      {
-        situation: 'a deleted Agent becomes none, and is logged',
-        slug: 'deleted',
-        more: (sql: SqlStorage) => anAgent(sql, 'Fix it', 'ag-deleted', 'Fix this.', AT),
-        sentences: [{ agent_id: 'ag-before', action: 'Scope in Cockpit', sentence: SCOPE_IN_COCKPIT }],
-        logged: [{ agentId: 'ag-deleted', because: 'deleted' }],
-      },
-    ])('$situation', async ({ slug, more, sentences, logged }) => {
+    ])('$situation', async ({ slug, more, agents }) => {
       const name = `aged-store-retire-${slug}`;
       await storeBeforeRetiring(name, more);
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      try {
-        await open(name);
-        expect(passedOver(warn.mock.calls)).toEqual(logged);
-      } finally {
-        warn.mockRestore();
-      }
 
-      expect(await sentencesFromAgents(name)).toEqual(
-        sentences.map((one) => ({ ...one, source_kind: 'internal', workspace_id: null })),
-      );
-      // Every Agent is kept, marked with what it became, so a later pass reads none of them again.
-      const kept = await inStoreAsItIs(name, (sql) =>
-        sql.exec<{ retired_as: string | null }>('SELECT retired_as FROM agents').toArray(),
-      );
-      expect(kept.length).toBe(sentences.length + logged.length);
-      expect(kept.every((agent) => agent.retired_as !== null)).toBe(true);
+      await open(name);
+
+      expect(await sentencesHeld(name)).toEqual([]);
+      // Every Agent is kept, marked, so a later pass reads none of them again.
+      const kept = await agentsMarked(name);
+      expect(kept.map((agent) => agent.id)).toEqual(agents);
+      expect(kept.every((agent) => agent.retired_at !== null && agent.retired_as === 'not-kept')).toBe(true);
     });
 
-    it('converts nothing again when the account is opened a second time', async () => {
+    it('marks nothing again when the account is opened a second time', async () => {
       const name = 'aged-store-retire-twice';
       await storeBeforeRetiring(name);
       await open(name);
-      const once = await sentencesFromAgents(name);
+      const once = await agentsMarked(name);
 
       await abortAllDurableObjects();
       await open(name);
 
       expect(once).toHaveLength(1);
-      expect(await sentencesFromAgents(name)).toEqual(once);
-    });
-
-    it('adds no sentence for an Agent whose sentence was written before it was marked', async () => {
-      const name = 'aged-store-retire-interrupted';
-      await storeBeforeRetiring(name);
-      await open(name);
-      const once = await sentencesFromAgents(name);
-      // Interrupted between the two writes: the sentence is there, the Agent not yet marked.
-      await inStoreAsItIs(name, (sql) => sql.exec("UPDATE agents SET retired_at = NULL, retired_as = NULL WHERE id = 'ag-before'"));
-
-      await abortAllDurableObjects();
-      await open(name);
-
-      expect(await sentencesFromAgents(name)).toEqual(once);
-      const marked = await inStoreAsItIs(name, (sql) =>
-        sql.exec<{ retired_at: string | null }>("SELECT retired_at FROM agents WHERE id = 'ag-before'").one().retired_at,
-      );
-      expect(marked).not.toBeNull();
+      expect(await agentsMarked(name)).toEqual(once);
     });
   });
 
-  describe('a routine connection is forgotten only after its account’s Agents are converted', () => {
-    it('disconnects it, credential and all, once every Agent is converted', async () => {
+  describe('a routine connection is forgotten only after its account’s Agents are retired', () => {
+    it('disconnects it, credential and all, once every Agent is retired', async () => {
       const name = 'aged-store-retire-disconnects';
       await storeBeforeRetiring(name);
       expect(await routineHeld(name)).toHaveLength(1);
 
       await open(name);
 
-      expect(await sentencesFromAgents(name)).toHaveLength(1);
+      expect((await agentsMarked(name)).every((agent) => agent.retired_at !== null)).toBe(true);
       expect(await routineHeld(name)).toEqual([]);
       // The way Disconnect does it, so every tab is told the connection went.
       const disconnects = await inStoreAsItIs(name, (sql) =>
@@ -2931,10 +2881,10 @@ describe('Agents', () => {
       expect(others).toEqual(['cn-before', 'cn-gmail-before']);
     });
 
-    it('keeps it connected while a conversion fails, still opens the account, and tries both again next time', async () => {
+    it('keeps it connected while a marking fails, still opens the account, and tries both again next time', async () => {
       const name = 'aged-store-retire-fails';
       await storeBeforeRetiring(name, (sql) =>
-        sql.exec(`CREATE TRIGGER refuse_a_sentence BEFORE INSERT ON remembered_sentences BEGIN SELECT RAISE(ABORT, 'refused'); END`),
+        sql.exec(`CREATE TRIGGER refuse_a_marking BEFORE UPDATE ON agents BEGIN SELECT RAISE(ABORT, 'refused'); END`),
       );
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -2944,13 +2894,13 @@ describe('Agents', () => {
         error.mockRestore();
       }
 
-      expect(await sentencesFromAgents(name)).toEqual([]);
+      expect((await agentsMarked(name)).every((agent) => agent.retired_at === null)).toBe(true);
       expect(await routineHeld(name)).toHaveLength(1);
 
-      await inStoreAsItIs(name, (sql) => sql.exec('DROP TRIGGER refuse_a_sentence'));
+      await inStoreAsItIs(name, (sql) => sql.exec('DROP TRIGGER refuse_a_marking'));
       await open(name);
 
-      expect(await sentencesFromAgents(name)).toHaveLength(1);
+      expect((await agentsMarked(name)).every((agent) => agent.retired_at !== null)).toBe(true);
       expect(await routineHeld(name)).toEqual([]);
     });
   });
@@ -4216,8 +4166,8 @@ describe('Triage', () => {
 
       const after = await everyRowIn(name);
       expect(after.account_follow_ups).toEqual([]);
-      // Left out: the change ledger, the Agent that every open converts to a
-      // remembered sentence whatever change it applies (`retire-agents.ts`), and
+      // Left out: the change ledger, the Agent that every open marks retired
+      // whatever change it applies (`retire-agents.ts`), and
       // the tables later changes add empty on the same open
       // (`0098-account-email-address`, `0099-item-additions`,
       // `0100-item-conversations`).
@@ -4314,8 +4264,8 @@ describe('Capture', () => {
 
       const after = await everyRowIn(name);
       expect(after.item_additions).toEqual([]);
-      // Left out: the change ledger, the Agent every open converts to a
-      // remembered sentence whatever change it applies (`retire-agents.ts`),
+      // Left out: the change ledger, the Agent every open marks retired
+      // whatever change it applies (`retire-agents.ts`),
       // and the table a later change adds empty on the same open
       // (`0100-item-conversations`).
       const {
@@ -4372,8 +4322,8 @@ describe('Capture', () => {
 
       const after = await everyRowIn(name);
       expect(after.item_conversations).toEqual([]);
-      // Left out: the change ledger, and the Agent every open converts to a
-      // remembered sentence whatever change it applies (`retire-agents.ts`).
+      // Left out: the change ledger, and the Agent every open marks retired
+      // whatever change it applies (`retire-agents.ts`).
       const { item_conversations: _added, account_changes: changesAfter, agents: _a, remembered_sentences: _r, ...keptAfter } = after;
       const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
       expect(withoutPanelsAsItems(keptAfter)).toEqual(withTheStartAdded(keptBefore));
@@ -4429,7 +4379,7 @@ describe('Triage', () => {
 
       const after = await everyRowIn(name);
       // Every row as it was, with the new column null; the change ledger and the
-      // Agent every open converts to a remembered sentence (`retire-agents.ts`) aside.
+      // Agent every open marks retired (`retire-agents.ts`) aside.
       const { account_changes: changesAfter, agents: _a, remembered_sentences: _r, ...keptAfter } = after;
       const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
       expect(withoutPanelsAsItems(keptAfter)).toEqual({

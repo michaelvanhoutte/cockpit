@@ -14,7 +14,6 @@ import type {
   RecurringItem,
   SourceAccount,
   Workspace,
-  RememberedSentenceList,
 } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
@@ -31,7 +30,7 @@ import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
-import type { ClaudeProposalContext, FilingContext, FirstFiling, NoteToReplay, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
@@ -234,14 +233,6 @@ export interface Account {
   storySources(itemId: string, limit: number): Promise<StorySources | null>;
   /** What a Split is proposed from: the Item's words, Additions and files; null where it is gone ("Brainstorming: a note holding several ideas can't be taken apart", issue 1828). */
   splitSources(itemId: string): Promise<SplitSources | null>;
-  /** Where an Item stands - its Workspace, the Panels it is on, the folders sent to before - for proposing what to do with it (issue 1161). Read by the enrichment job and by nothing else. */
-  claudeProposalContext(itemId: string, model: string): Promise<ClaudeProposalContext>;
-  /** The send kept under a Run, with what an offer to remember a sentence is made from (issue 1163); null where none was kept. */
-  sendToOfferOn(runId: string): Promise<SendToOfferOn | null>;
-  /** The account's remembered sentences, newest first (issue 1164). */
-  rememberedSentences(): Promise<RememberedSentenceList>;
-  /** The open Items a sentence for this kind of source, in this Workspace or in any, may fit (issue 1163). */
-  openItemsASentenceMayFit(sourceKind: string, workspaceId: string | null): Promise<string[]>;
   /**
    * What a title or description proposal reads about how this account
    * writes ("Learn how you write from the titles you correct", issue 394).
@@ -391,8 +382,6 @@ export interface Account {
   findItems(search: ItemSearch): Promise<FindAnswer>;
   /** A recording sent to be transcribed, counted against the account's 20 a minute (issue 1043). */
   transcriptionArrived(at: string): Promise<'admitted' | 'too-many'>;
-  /** An offer to remember a sentence asked for, or Remember pressed, counted against the account's minute (issue 1163). */
-  sentenceCallArrived(kind: 'offer' | 'remember', at: string): Promise<'admitted' | 'too-many'>;
   /** A code asked for a source to text, counted against the account's hour (issue 1335). */
   textedCodeAsked(connectorId: string, limit: number, at: string): Promise<'admitted' | 'too-many'>;
   /** The guest account about to call the model: admitted, or refused once the UTC day's 300 are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
@@ -564,11 +553,6 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     givenDueDateOf: async (itemId) => unwrap(await store.givenDueDateOf(accountName, itemId)),
     storySources: async (itemId, limit) => unwrap(await store.storySources(accountName, itemId, limit)),
     splitSources: async (itemId) => unwrap(await store.splitSources(accountName, itemId)),
-    claudeProposalContext: async (itemId, model) => unwrap(await store.claudeProposalContext(accountName, itemId, model)),
-    sendToOfferOn: async (runId) => unwrap(await store.sendToOfferOn(accountName, runId)),
-    rememberedSentences: async () => unwrap(await store.rememberedSentences(accountName)),
-    openItemsASentenceMayFit: async (sourceKind, workspaceId) =>
-      unwrap(await store.openItemsASentenceMayFit(accountName, sourceKind, workspaceId)),
     unfiledItemsInWorkspace: async (workspaceId) =>
       unwrap(await store.unfiledItemsInWorkspace(accountName, workspaceId)),
     meaningsForRefresh: async (workspaceId, since, candidateIds, model) =>
@@ -603,7 +587,6 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     appFindArrived: async (grantId, at) => store.appFindArrived(grantId, at),
     findItems: async (search) => unwrap(await store.findItems(accountName, search)),
     transcriptionArrived: async (at) => store.transcriptionArrived(at),
-    sentenceCallArrived: async (kind, at) => store.sentenceCallArrived(kind, at),
     textedCodeAsked: async (connectorId, limit, at) => store.textedCodeAsked(connectorId, limit, at),
     guestModelCallArrived: async (at) => store.guestModelCallArrived(at),
     guestModelCallFailed: async (at) => store.guestModelCallFailed(at),

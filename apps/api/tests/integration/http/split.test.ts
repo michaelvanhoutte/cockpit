@@ -335,7 +335,7 @@ describe('Triage', () => {
       expect((await itemOf(original))?.description).toBe('- Pay the rent\n\n- Ask Sam');
     });
 
-    it('queues each new Item to be read for its meaning and proposed for, and the original to be proposed for again, once, and no clean-up over any title', async () => {
+    it('queues each new Item and the original to be read for their meaning, once, nothing to be proposed for, and no clean-up over any title', async () => {
       const original = await aNote();
       const [rent, ferry] = [nextId(), nextId()];
       const children = [
@@ -343,21 +343,27 @@ describe('Triage', () => {
         { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
       ];
       held = [];
+      // Reading what an Item means is asked only where something can read it (the stand-in counts words).
+      env.EMBEDDINGS_STAND_IN = 'true';
 
-      expect((await split(original, THREE_PARAGRAPHS, children)).status).toBe(200);
-      await split(original, THREE_PARAGRAPHS, children);
+      try {
+        expect((await split(original, THREE_PARAGRAPHS, children)).status).toBe(200);
+        await split(original, THREE_PARAGRAPHS, children);
 
-      // Queued after the answers, so waited for rather than assumed. The original's own capture may still be arriving: only what the Split asked for is looked at.
-      await vi.waitFor(
-        () => {
-          // What to do with each is proposed again where its words changed, and for each new one as for a capture.
-          const proposals = held.filter((job) => job.kind === 'propose-for-claude' && [original, rent, ferry].includes(job.itemId ?? ''));
-          expect(proposals.map((job) => job.itemId).sort()).toEqual([original, rent, ferry].sort());
-        },
-        { timeout: 10_000, interval: 25 },
-      );
-      await settled();
-      expect(held.filter((job) => job.kind === 'clean-up-a-note' && job.triggeredBy === 'split-in-app')).toEqual([]);
+        // Queued after the answers, so waited for rather than assumed. The original's own capture may still be arriving: only what the Split asked for is looked at.
+        await vi.waitFor(
+          () => {
+            const readings = held.filter((job) => job.kind === 'read-what-a-note-means' && [original, rent, ferry].includes(job.itemId ?? ''));
+            expect(readings.map((job) => job.itemId).sort()).toEqual([...new Set([original, rent, ferry])].sort());
+          },
+          { timeout: 10_000, interval: 25 },
+        );
+        await settled();
+        expect(held.filter((job) => job.kind === 'propose-for-claude')).toEqual([]);
+        expect(held.filter((job) => job.kind === 'clean-up-a-note' && job.triggeredBy === 'split-in-app')).toEqual([]);
+      } finally {
+        env.EMBEDDINGS_STAND_IN = '';
+      }
     });
 
     it('settles the texts of every new Item whether or not a tab says its title was typed, so its title is final as shown', async () => {

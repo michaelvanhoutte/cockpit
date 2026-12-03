@@ -19,7 +19,6 @@ import {
 import { handleQueue, handleScheduled } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { PURGE_BATCH } from '../../../src/gateway/record.js';
-import { heldProposals, proposeWhatWasHeld } from '../../held-proposals.js';
 
 /**
  * Integration level: each record is a row of the register's own D1, written
@@ -126,18 +125,13 @@ interface Row {
   branch: string | null;
 }
 
-/** Every record but a proposal for Claude's, which the case below about those reads alone. */
-async function records(): Promise<Row[]> {
-  return (await everyRecord()).filter((record) => record.operation !== 'propose-for-claude');
-}
-
 async function everyRecord(): Promise<Row[]> {
   return (await env.DB.prepare('SELECT * FROM provider_calls ORDER BY id').all<Row>()).results;
 }
 
 async function untilThereAre(count: number): Promise<Row[]> {
-  await vi.waitFor(async () => expect(await records()).toHaveLength(count), { timeout: 15_000, interval: 50 });
-  return records();
+  await vi.waitFor(async () => expect(await everyRecord()).toHaveLength(count), { timeout: 15_000, interval: 50 });
+  return everyRecord();
 }
 
 let seq = 0;
@@ -305,31 +299,11 @@ describe('AI usage', () => {
       }
     });
 
-    it('records what to do with a captured note being proposed, on the cheapest model', async () => {
-      const itemId = await captureANote();
-      // Held for every case (`held-proposals.ts`), and delivered here once queued.
-      await vi.waitFor(() => expect(heldProposals.some((job) => job.itemId === itemId)).toBe(true), {
-        timeout: 15_000,
-        interval: 25,
-      });
-
-      await proposeWhatWasHeld(env);
-
-      expect((await everyRecord()).find((record) => record.operation === 'propose-for-claude')).toMatchObject({
-        prompt_version: 'propose-for-claude.v4',
-        triggered_by: 'captured-in-app',
-        account_name: ACCOUNT_NAME,
-        item_id: itemId,
-        model: 'claude-haiku-5-5',
-        outcome: 'ok',
-      });
-    });
-
     it('records nothing, and calls nothing, where no key is configured', async () => {
       await aNoteNobodyHasAskedAbout();
 
       expect(calls).toBe(0);
-      expect(await records()).toEqual([]);
+      expect(await everyRecord()).toEqual([]);
     });
   });
 
@@ -388,7 +362,7 @@ describe('AI usage', () => {
 
       expect(message.ack).toHaveBeenCalled();
       expect(calls).toBe(2);
-      expect(await records()).toMatchObject(expected.map((row) => ({ ...row, item_id: itemId })));
+      expect(await everyRecord()).toMatchObject(expected.map((row) => ({ ...row, item_id: itemId })));
     });
 
     it('records both failed attempts, and the redelivery’s own, when the model fails twice', async () => {
@@ -405,13 +379,13 @@ describe('AI usage', () => {
       const first = delivered(job);
       await handleQueue(first.batch, env);
       expect(first.message.retry).toHaveBeenCalled();
-      expect((await records()).map((row) => row.outcome)).toEqual(['error', 'error']);
+      expect((await everyRecord()).map((row) => row.outcome)).toEqual(['error', 'error']);
 
       const redelivery = delivered(job);
       await handleQueue(redelivery.batch, env);
       expect(redelivery.message.ack).toHaveBeenCalled();
       expect(calls).toBe(3);
-      expect((await records()).map((row) => row.outcome)).toEqual(['error', 'error', 'ok']);
+      expect((await everyRecord()).map((row) => row.outcome)).toEqual(['error', 'error', 'ok']);
     });
   });
 
@@ -448,7 +422,7 @@ describe('AI usage', () => {
         .bind(count, at, itemId)
         .run();
     }
-    const left = async () => (await records()).map((row) => row.item_id);
+    const left = async () => (await everyRecord()).map((row) => row.item_id);
 
     it.each([
       { situation: 'one record a day past 12 months, beside one a day short', expired: 1 },
@@ -473,7 +447,7 @@ describe('AI usage', () => {
       const removed = await asUser(`http://cockpit.test/v1/admin/users/${OTHER_USER_ID}`, { method: 'DELETE' });
       expect(removed.status).toBe(200);
 
-      expect(await records()).toMatchObject([{ user_id: OTHER_USER_ID, account_name: OTHER_ACCOUNT_NAME, item_id: theirs }]);
+      expect(await everyRecord()).toMatchObject([{ user_id: OTHER_USER_ID, account_name: OTHER_ACCOUNT_NAME, item_id: theirs }]);
     });
   });
 });

@@ -9,11 +9,10 @@ import { SettingsModal } from './SettingsModal';
 const ManageConnections = lazy(() => import('./ManageConnections'));
 const ManageConnectedApps = lazy(() => import('./ManageConnectedApps'));
 const ManageAppearance = lazy(() => import('./ManageAppearance'));
-const ManageRememberedSentences = lazy(() => import('./ManageRememberedSentences'));
 const ManageFollowUps = lazy(() => import('./ManageFollowUps'));
 
 /** The sections of Settings. */
-export type SettingsKey = 'connections' | 'mcp' | 'followups' | 'remembered' | 'appearance';
+export type SettingsKey = 'connections' | 'mcp' | 'followups' | 'appearance';
 
 /** How a trip out to Microsoft or Google ended, and the workspace it was made from. */
 export interface ConnectOutcomeFor {
@@ -38,7 +37,6 @@ export default function SettingsWindow({
   startsIn,
   outcome,
   guest,
-  sentenceId,
   connection,
   onConnectionShown,
   onlyAppearance,
@@ -53,8 +51,6 @@ export default function SettingsWindow({
   outcome?: ConnectOutcomeFor | undefined;
   /** The shared guest, who is offered no connection to make (issue 772). */
   guest?: boolean | undefined;
-  /** The remembered sentence *What Cockpit remembers* opens for editing, where a window that used it sent the person here. */
-  sentenceId?: string | undefined;
   /** The connection whose history Connections opens on, with the Workspace it belongs to ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835). */
   connection?: { workspaceId: string; sourceAccountId: string } | undefined;
   /** Told once that connection's history is drawn, which uses the request up. */
@@ -80,7 +76,6 @@ export default function SettingsWindow({
         },
         { key: 'mcp', label: 'Connected apps', content: <ManageConnectedApps open onClose={onClose} /> },
         { key: 'followups', label: 'Follow-ups', content: <FollowUpsOf startsIn={startsIn} /> },
-        { key: 'remembered', label: 'What Cockpit remembers', content: <ManageRememberedSentences focus={sentenceId} /> },
       ]}
     />
   );

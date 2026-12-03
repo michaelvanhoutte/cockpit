@@ -99,70 +99,32 @@ export function claudeClosingFor(runId: string): string {
 }
 
 /**
- * The prompt a send starts as: the Item's words, a link to each of its files,
- * and the closing. No empty line is left where there is no description. **An
- * Item someone else sent opens with where it came from** (`from`), as a
- * proposed prompt does: its words are the sender's, not the person's.
+ * The prompt a send starts as ("Send to Claude: the prompt adds instructions
+ * nobody asked for…", issue 2143): **the Item's words, a link to each of its
+ * files, and the closing, and nothing else.** `words` are the Item restated more
+ * clearly in its own language (`restate-an-item`); where Claude could not be
+ * asked they are null, and the Item's own title and description stand in. An
+ * address of one of the Item's files in the words is swapped for its link either
+ * way. No empty line is left where there is nothing to say.
+ *
+ * **An Item someone else sent opens with where it came from** (`from`), written
+ * here and never by the model: its words are the sender's, not the person's.
  */
-export function plainPromptFor(item: {
+export function promptFor(item: {
+  words: string | null;
   title: string;
   description: string | null;
   attachments: readonly AttachmentForClaude[];
   runId: string;
   from?: ProposedFrom | null;
 }): string {
-  const { description, section } = attachmentsForClaude(item.description, item.attachments);
-  return [item.from ? proposedFromLine(item.from) : '', item.title, description.trim(), section, claudeClosingFor(item.runId)]
+  const restated = item.words?.trim() ?? '';
+  const { description, section } = attachmentsForClaude(restated === '' ? item.description : restated, item.attachments);
+  const words = restated === '' ? [item.title, description.trim()] : [description.trim()];
+  return [item.from ? proposedFromLine(item.from) : '', ...words, section, claudeClosingFor(item.runId)]
     .filter(Boolean)
     .join('\n\n');
 }
-
-/**
- * The prompt a send starts as where Cockpit proposed one ("Propose what to do
- * with each item before you look", issue 1161): the proposed task in place of
- * the Item's own words, then the same link to each file and the same closing
- * as the plain prompt - neither is the model's to write or to leave out.
- *
- * **An Item someone else sent opens with where it came from** (`from`, null
- * for the person's own capture), written here and never by the model: the task
- * was read out of a stranger's words, so neither the person nor Claude may take
- * it for the person's own.
- */
-export function proposedPromptFor(proposal: {
-  prompt: string;
-  attachments: readonly AttachmentForClaude[];
-  runId: string;
-  from: ProposedFrom | null;
-}): string {
-  const { section } = attachmentsForClaude(null, proposal.attachments);
-  return [proposal.from ? proposedFromLine(proposal.from) : '', proposal.prompt.trim(), section, claudeClosingFor(proposal.runId)]
-    .filter(Boolean)
-    .join('\n\n');
-}
-
-/**
- * A prompt as the window shows it, less the parts Cockpit writes itself ("Learn
- * from what you sent to Claude", issue 1162): the line saying whom an Item came
- * from, the list of its files' links (which expire within the hour) and the
- * closing naming the run. What is left is what was proposed or what the person
- * made of it, which is all a later proposal can learn from. A part the person
- * reworded stays, being theirs by then.
- */
-export function promptWithoutFixedParts(prompt: string, runId: string): string {
-  const closing = claudeClosingFor(runId);
-  return prompt
-    .replace(/\r\n/g, '\n')
-    .split(/\n{2,}/)
-    .filter((paragraph, at) => {
-      const said = paragraph.trim();
-      if (said === closing) return false;
-      if (said.startsWith(ATTACHMENTS_HEADING)) return false;
-      return !(at === 0 && said.startsWith(PROPOSED_FROM_OPENING));
-    })
-    .join('\n\n')
-    .trim();
-}
-
 /** How the section listing an Item's files opens, and how the line saying whom an Item came from does. */
 const ATTACHMENTS_HEADING = 'Attachments - download each link and read the file.';
 const PROPOSED_FROM_OPENING = 'Prepared by Cockpit from ';
