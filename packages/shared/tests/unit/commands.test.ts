@@ -523,6 +523,20 @@ describe('Agents', () => {
     });
   });
 
+  describe('a report names its run, its conversation, or both', () => {
+    const base = { commandId: uuidv7(), issuedAt: '2026-10-20T09:00:00.000Z', workspaceId: 'ws-work', stage: 'done' };
+
+    it.each([
+      { situation: 'the run alone, as a session from before conversation ids reports', names: { runId: uuidv7() }, accepted: true },
+      { situation: 'the conversation alone, as every report after the first does', names: { conversationId: uuidv7() }, accepted: true },
+      { situation: 'both, as the first report does', names: { runId: uuidv7(), conversationId: uuidv7() }, accepted: true },
+      { situation: 'neither', names: {}, accepted: false },
+      { situation: 'a conversation that is no id', names: { conversationId: 'the-session' }, accepted: false },
+    ])('$situation', ({ names, accepted }) => {
+      expect(reportClaudeRunSchema.safeParse({ ...base, ...names }).success).toBe(accepted);
+    });
+  });
+
   describe('an Undo of ending a Claude run names the run it brings back', () => {
     const base = { commandId: uuidv7(), issuedAt: '2026-10-20T09:00:00.000Z', workspaceId: 'ws-work', itemId: uuidv7() };
 

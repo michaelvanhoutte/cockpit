@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STARTING_GIVES_UP_AFTER_MS, type AgentRun } from '@cockpit/shared';
 import { runChipFor, sessionHrefFor } from '../../src/agentRunChip';
+import { momentDayMonthLabel } from '../../src/dateFormat';
 
 /**
  * F1: what a row's chip says about each run, with the clock handed in ("Drop
@@ -185,6 +186,50 @@ describe('Agents', () => {
 
       it('goes on saying Sent to Cowork until Claude reports', () => {
         expect(sent({}).text).toBe('Sent to Cowork');
+      });
+    });
+
+    describe('the chip opens the session in the desktop app, and says when Claude last spoke ("Send to Claude…", issue 2142)', () => {
+      const DESKTOP = 'claude://claude.ai/epitaxy/local_8d2c-41ab';
+      const DAY = 24 * 60 * 60 * 1000;
+      const sent = (overrides: Partial<AgentRun>) =>
+        runChipFor(aRun({ agentId: '', agentName: null, destination: 'code', stage: 'on_it', sessionUrl: null, ...overrides }), NOW);
+      const since = (ago: number) => new Date(NOW - ago).toISOString();
+
+      it('opens the session at the desktop app’s address', () => {
+        const chip = sent({ sessionUrl: DESKTOP, lastReportAt: since(1000) });
+
+        expect([chip.text, chip.href]).toEqual(['Code is on it ↗', DESKTOP]);
+      });
+
+      it('draws no other app’s address as a session', () => {
+        const chip = sent({ sessionUrl: 'claude://code/new?q=hello', lastReportAt: since(1000) });
+
+        expect([chip.text, chip.href]).toEqual(['Code is on it', null]);
+      });
+
+      it.each([
+        { situation: 'On it, with no report for 3 days and a minute', run: { lastReportAt: since(3 * DAY + 60_000) }, says: true },
+        { situation: 'On it, with a report 2 days ago', run: { lastReportAt: since(2 * DAY) }, says: false },
+        { situation: 'On it, with a report today', run: { lastReportAt: since(1000) }, says: false },
+        { situation: 'Sent, never reported, for 5 days', run: { stage: 'sent', lastReportAt: null, startedAt: since(5 * DAY) }, says: true },
+        { situation: 'Sent a minute ago, never reported', run: { stage: 'sent', lastReportAt: null, startedAt: since(60_000) }, says: false },
+        { situation: 'Needs you, a question unanswered for 5 days', run: { stage: 'needs_you', note: 'Which tenancy?', lastReportAt: since(5 * DAY) }, says: false },
+        { situation: 'Ready, waiting on you for 5 days', run: { stage: 'ready', lastReportAt: since(5 * DAY) }, says: false },
+      ])('says No word from Claude since the day: $situation → $says', ({ run, says }) => {
+        const chip = sent(run as Partial<AgentRun>);
+
+        expect(chip.text.startsWith('No word from Claude since ')).toBe(says);
+      });
+
+      it('names the day of the last report, and still opens the session', () => {
+        const last = since(5 * DAY);
+        const chip = sent({ sessionUrl: DESKTOP, lastReportAt: last });
+
+        expect({ text: chip.text, href: chip.href }).toEqual({
+          text: `No word from Claude since ${momentDayMonthLabel(last, new Date(NOW))} ↗`,
+          href: DESKTOP,
+        });
       });
     });
     it.each([
