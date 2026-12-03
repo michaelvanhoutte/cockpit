@@ -333,7 +333,14 @@ describe('Agents', () => {
       const { token } = await connected();
       const sent = await aSentRun();
       await onIt(token, sent);
-      await inTheStore((sql) => sql.exec("UPDATE items SET workspace_id = 'ws-personal', workspace_decided = 1 WHERE id = ?", sent.itemId));
+      await inTheStore((sql) => {
+        sql.exec(
+          `INSERT INTO workspaces (id, tenant_id, name, folded_name, color, created_at)
+           SELECT 'ws-elsewhere', tenant_id, 'Elsewhere', 'elsewhere', '#6f62b5', created_at FROM workspaces WHERE id = ?`,
+          WORKSPACE_ID,
+        );
+        sql.exec("UPDATE items SET workspace_id = 'ws-elsewhere', workspace_decided = 1 WHERE id = ?", sent.itemId);
+      });
 
       await report(token, { stage: 'done', session: sent.conversationId });
 
