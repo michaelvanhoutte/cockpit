@@ -268,6 +268,7 @@ describe('MCP connections', () => {
   });
 
   describe('an app is told what each item is and where it is', () => {
+    const GROUPS = { to_do: 'To do', in_progress: 'In progress', done: 'Done' } as const;
     const found = (over: Partial<FoundItem> = {}): FoundItem => ({
       id: '0192f1c5-aaaa-7bbb-8ccc-0123456789ab',
       workspaceId: 'ws-work',
@@ -276,6 +277,7 @@ describe('MCP connections', () => {
       description: 'Bring two photos.\n\nThe office shuts at four.',
       nextAction: 'Book an appointment',
       status: 'in_progress',
+      statusName: GROUPS[over.status ?? 'in_progress'],
       stage: null,
       ending: null,
       waitingSince: null,
@@ -304,13 +306,13 @@ describe('MCP connections', () => {
       expect(said).toContain('https://cockpit.test/w/ws-work?item=0192f1c5-aaaa-7bbb-8ccc-0123456789ab');
     });
 
-    it('says the status, the stage and the wait apart: an In progress item in Interview, waiting since a day', () => {
-      const said = told([found({ stage: 'Interview', waitingSince: '2026-10-17T09:30:00.000Z' })]);
+    it('says the status as its stage, and the stage and the wait apart: an item in Interview, waiting since a day', () => {
+      const said = told([found({ stage: 'Interview', statusName: 'Interview', waitingSince: '2026-10-17T09:30:00.000Z' })]);
 
-      expect(said).toContain('Status: In progress\n');
+      expect(said).toContain('Status: Interview\n');
       expect(said).toContain('Stage: Interview');
       expect(said).toContain('Waiting for a reply: yes, since 2026-10-17');
-      expect(said).not.toContain('Status: In progress,');
+      expect(said).not.toContain('Status: Interview,');
     });
 
     it('says none for a stage the item has not, and no for a wait it has not', () => {

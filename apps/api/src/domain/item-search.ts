@@ -2,6 +2,7 @@ import {
   NO_DASHBOARD_FILTER,
   isWaiting,
   itemStatus,
+  statusGroupName,
   matchesDashboardFilter,
   needleOf,
   searchTextOf,
@@ -73,6 +74,8 @@ export interface FoundItem {
   description: string | null;
   nextAction: string | null;
   status: ItemStatus;
+  /** Its status as every screen names it: its stage while In progress, its ending once closed, a deleted one marked, else plain To do, In progress or Done (`itemStatusLabel`, issue 2135). */
+  statusName: string;
   /** The stage it is at inside In progress, by name (a deleted one marked as such), or null for none. */
   stage: string | null;
   /** How a finished Item ended, by name (a deleted one marked as such), or null for none; always null for an open Item ("Endings: All items and connected apps can't see how an Item ended", issue 1957). */
@@ -156,7 +159,7 @@ export function pageOfMatches(candidates: readonly Item[], search: ItemSearch): 
 }
 
 /** An Item as a reply carries it, given the Panels it is filed on and its files. */
-export function foundItem(item: Item, places: string[], attachments: FoundAttachment[], stage: string | null = null, ending: string | null = null): FoundItem {
+export function foundItem(item: Item, places: string[], attachments: FoundAttachment[], stage: string | null = null, ending: string | null = null, statusName: string = statusGroupName(itemStatus(item))): FoundItem {
   return {
     id: item.id,
     workspaceId: item.workspaceId,
@@ -165,6 +168,7 @@ export function foundItem(item: Item, places: string[], attachments: FoundAttach
     description: item.description,
     nextAction: item.nextAction,
     status: itemStatus(item),
+    statusName,
     stage,
     ending: itemStatus(item) === 'done' ? ending : null,
     waitingSince: isWaiting(item) ? item.waitingSince : null,

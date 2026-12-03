@@ -267,6 +267,26 @@ describe('Panels', () => {
       expect(text.match(/^Ending: /gm)).toHaveLength(2);
     });
 
+    it('an Item closed as Cancelled reports its status as Cancelled', async () => {
+      const { token } = await connected();
+      await withoutTheGuide();
+      const { panelId, endingIds } = await aPanelWithEndings(['Interview'], ['Cancelled']);
+      const itemId = await anItemOn([panelId]);
+      await send('set_done', { itemId, done: true, endingId: endingIds[0] });
+
+      expect(await findAll(token)).toContain('Status: Cancelled\n');
+    });
+
+    it('an Item at stage Interview reports its status as Interview', async () => {
+      const { token } = await connected();
+      await withoutTheGuide();
+      const { panelId, stageIds } = await aPanelWithEndings(['Interview'], ['Cancelled']);
+      const itemId = await anItemOn([panelId]);
+      await send('set_started', { itemId, started: true, stageId: stageIds[0] });
+
+      expect(await findAll(token)).toContain('Status: Interview\n');
+    });
+
     it('marks a deleted ending as deleted', async () => {
       const { token } = await connected();
       await withoutTheGuide();

@@ -21,7 +21,7 @@ import {
 } from '@xyflow/react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { childIdsOf, itemFromASource, itemLabel, stageNamed, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
@@ -110,8 +110,8 @@ interface Ctx {
   childrenOf: (itemId: string) => Item[];
   attachmentIdsOf: (itemId: string) => readonly string[];
   sourceNames: Record<string, string> | undefined;
-  /** The name of the stage an Item is at, or null ("Board view: an Item's step in a process can't be recorded", issue 1895). */
-  stageNameOf: (item: Item) => string | null;
+  /** What an Item's status is called, its stage or its ending, or null (`itemStatusLabel`, issue 2135). */
+  statusNameOf: (item: Item) => string | null;
   now: number;
   unfolded: ReadonlySet<string>;
   flashId: string | null;
@@ -153,7 +153,7 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
         item={item}
         picked={Boolean(selected)}
         sourceNames={ctx.sourceNames}
-        stageName={ctx.stageNameOf(item)}
+        statusName={ctx.statusNameOf(item)}
         now={ctx.now}
         children={ctx.childrenOf(item.id)}
         attachmentIdsOf={ctx.attachmentIdsOf}
@@ -1544,7 +1544,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     childrenOf,
     attachmentIdsOf,
     sourceNames: data?.sourceNames,
-    stageNameOf: (item) => stageNamed(item.stageId, data?.stageLists),
+    statusNameOf: (item) => itemStatusLabel(item, data?.stageLists),
     now,
     unfolded,
     flashId,
@@ -1999,7 +1999,7 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
     childrenOf,
     attachmentIdsOf: (itemId) => attachmentIdsByItem.get(itemId) ?? [],
     sourceNames: data?.sourceNames,
-    stageNameOf: (item) => stageNamed(item.stageId, data?.stageLists),
+    statusNameOf: (item) => itemStatusLabel(item, data?.stageLists),
     now,
     unfolded: new Set(),
     flashId: null,

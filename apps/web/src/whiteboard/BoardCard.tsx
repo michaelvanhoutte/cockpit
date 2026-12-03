@@ -38,7 +38,7 @@ export function BoardCard({
   renaming = null,
   titleProps,
   attachmentIdsOf,
-  stageName = null,
+  statusName = null,
   picked = false,
   childDots,
 }: {
@@ -46,8 +46,8 @@ export function BoardCard({
   childDots?: (childId: string) => ReactNode;
   /** The Item is picked on its Dashboard: the card is filled as a picked row is. */
   picked?: boolean;
-  /** The name of the stage it is at, which an In progress card says in place of *In progress* ("Board view: an Item's step in a process can't be recorded", issue 1895). */
-  stageName?: string | null;
+  /** What its status is called, which the card says in place of *In progress* or *Done*: the stage or the ending it is at (`itemStatusLabel`, issue 2135). */
+  statusName?: string | null;
   item: Item;
   sourceNames: SourceNames | undefined;
   /** The clock the due pill is read against. */
@@ -75,7 +75,7 @@ export function BoardCard({
   const nextAction = asNextAction(item.nextAction);
   const deadline = done ? null : deadlineOf(item.dueDate, now);
   const holds = holdsItems(item);
-  const statusWord = status === 'in_progress' && stageName ? stageName : STATUS_WORDS[status];
+  const statusWord = status === 'to_do' ? null : (statusName ?? STATUS_WORDS[status]);
   const thumbnailId = item.thumbnailAttachmentId ?? null;
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const picture = thumbnailId !== null && thumbnailId !== unreadable && (attachmentIdsOf?.(item.id) ?? []).includes(thumbnailId) ? thumbnailId : null;

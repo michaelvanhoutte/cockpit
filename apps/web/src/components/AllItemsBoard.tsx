@@ -4,7 +4,6 @@ import {
   ALL_ITEMS_COLUMNS,
   ALL_ITEMS_PAGE,
   DEFAULT_SORT,
-  STATUS_LABELS,
   allItemsRows,
   pressHeader,
   type AllItemsSort,
@@ -19,7 +18,7 @@ import { useIsOffline } from '../offline';
 import { PRIORITY_LABELS } from '../priority';
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { LoadFailure } from './LoadFailure';
-import { endingFilterChoices, endingNamed, isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, stageNamed, whereItSits } from '@cockpit/shared';
+import { endingFilterChoices, isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, itemStatusLabel, whereItSits } from '@cockpit/shared';
 
 /**
  * Every item of the workspace in one table, finished ones included ("Put each
@@ -50,9 +49,8 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
   const [paging, setPaging] = useState({ of: '', shown: ALL_ITEMS_PAGE });
 
   const filtering = isFiltering(filter);
-  // The Ending column and filter are there where the Workspace has endings: a Workspace without any is drawn as it was.
+  // The Ending filter is there where the Workspace has endings: a Workspace without any is drawn as it was.
   const endingChoices = endingFilterChoices(data?.stageLists, data?.items ?? [], filter.endings);
-  const withEndings = endingChoices.length > 0;
   const withAttachments = itemIdsWithAttachments(data?.attachments ?? []);
   const withRun = itemIdsWithRun(data?.agentRuns ?? []);
   const today = dayOf(new Date());
@@ -120,12 +118,6 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                       </button>
                     </th>
                   ))}
-                  {/* Not sortable: sorting by ending was not asked for. */}
-                  {withEndings && (
-                    <th scope="col" className="hidden px-2 py-1.5 font-semibold lg:table-cell">
-                      Ending
-                    </th>
-                  )}
                 </tr>
               </thead>
               <tbody>
@@ -150,14 +142,10 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                       >
                         {row.title}
                       </button>
-                      {/* On a phone the table scrolls sideways, so the ending is said under the title where it is seen. */}
-                      {withEndings && row.status === 'done' && endingNamed(row.item.endingId, data.stageLists) && (
-                        <span className="block truncate text-xs lg:hidden">{endingNamed(row.item.endingId, data.stageLists)}</span>
-                      )}
                     </td>
-                    {/* The stage an In progress Item is at, where it is at one ("Board view: an Item's step in a process can't be recorded", issue 1895). */}
+                    {/* Its stage or its ending, as every screen names a status (issue 2135). */}
                     <td className="px-2 py-1.5">
-                      {(row.status === 'in_progress' && stageNamed(row.item.stageId, data?.stageLists)) || STATUS_LABELS[row.status]}
+                      {itemStatusLabel(row.item, data?.stageLists)}
                       {row.waiting ? ', waiting' : ''}
                     </td>
                     <td className="px-2 py-1.5">{row.priority ? PRIORITY_LABELS[row.priority] : ''}</td>
@@ -166,11 +154,6 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
                     <td className="whitespace-nowrap px-2 py-1.5">
                       {momentDateLabel(row.changedAt)}
                     </td>
-                    {withEndings && (
-                      <td className="hidden max-w-[10rem] truncate px-2 py-1.5 lg:table-cell">
-                        {(row.status === 'done' && endingNamed(row.item.endingId, data.stageLists)) || ''}
-                      </td>
-                    )}
                   </tr>
                 ))}
               </tbody>

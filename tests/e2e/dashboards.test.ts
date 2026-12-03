@@ -387,9 +387,10 @@ test.describe('Dashboards', () => {
     /**
      * "Endings: All items and connected apps can't see how an Item ended" (issue
      * 1957). Which Items the Ending filter keeps is L1 (dashboard-filter.test.ts)
-     * and the column and chips are F1 (AllItemsBoard.test.tsx); this is that a
-     * person reads each ending on its row and narrows to one, on a desk's column
-     * and a phone's line under the title.
+     * and the Status column and chips are F1 (AllItemsBoard.test.tsx); this is
+     * that a person reads each ending as its row's Status, and in its form
+     * ("Item status: a closed Item's ending shows nowhere but a hidden All items
+     * column", issue 2135), and narrows to one.
      */
     test('shows how each finished Item ended on its row, narrows to one ending, and Done keeps every ending', async ({
       page,
@@ -434,6 +435,12 @@ test.describe('Dashboards', () => {
       await reads(tessellate, 'Withdrew');
       await expect(rowOf(plain).getByText(/Rejected|Withdrew/)).toHaveCount(0);
       await expectNoSidewaysScroll(page);
+
+      // Its form names the same status as its row (issue 2135).
+      await press(rowOf(northwind).getByRole('button', { name: northwind }), isMobile);
+      await expect(page.getByRole('dialog')).toContainText('Rejected');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
 
       // Narrowed to Rejected: the other endings and the plain close are gone.
       await press(tab.getByRole('button', { name: 'Filter All items' }), isMobile);

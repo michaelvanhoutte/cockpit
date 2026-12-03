@@ -34,6 +34,7 @@ import {
   recurringOriginOf,
   stageChoicesOf,
   stageNamed,
+  statusLabel,
   uuidv7,
   type Attachment,
   type AttachmentContentType,
@@ -61,7 +62,6 @@ import { ItemFormLine } from './ItemFormLine';
 import { WaitingPill } from './WaitingPill';
 import { RecurringOriginLine } from './RecurringMark';
 import { useItemPanels } from '../useItemPanels';
-import { STATUS_LABELS } from '../allItems';
 import { dueDateLabel } from '../dueDate';
 import { PRIORITY_LABELS } from '../priority';
 import { DescriptionBox } from './DescriptionBox';
@@ -1722,7 +1722,7 @@ function TheForm({
   // An Item inside another has its own status and no stage ("One flow per Item", issue 1993).
   const insideAnother = (data?.children ?? []).some((row) => row.childId === itemId);
   const stageChoices = insideAnother ? [] : stageChoicesOf(itemId, data?.filings ?? [], data?.panels ?? [], data?.stageLists ?? []);
-  const stageName = insideAnother ? null : stageNamed(draft?.stage, data?.stageLists);
+  const statusName = draft ? statusLabel({ ...draft, stage: insideAnother ? null : draft.stage }, data?.stageLists) : '';
   /** The attachments as chips, on the Attachments tab, above its + Add. */
   const attachmentChips =
     anyFiles ? (
@@ -2442,7 +2442,7 @@ function TheForm({
                         <ItemFormLine
                           status={pickOf(draft)}
                           stages={stageChoices}
-                          stageName={stageName}
+                          statusName={statusName}
                           priority={draft.priority}
                           dueDate={draft.dueDate}
                           disabled={saving}
@@ -2468,9 +2468,7 @@ function TheForm({
                         // The same values as text; they change through Edit, so every change still waits for Save.
                         <p className="text-sm text-ink-soft">
                           {[
-                            editing!.was.status === 'in_progress' && editing!.was.stage
-                              ? (stageNamed(editing!.was.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
-                              : STATUS_LABELS[editing!.was.status],
+                            statusLabel({ ...editing!.was, stage: insideAnother ? null : editing!.was.stage }, data?.stageLists),
                             editing!.was.category,
                             editing!.was.priority ? `${PRIORITY_LABELS[editing!.was.priority]} priority` : null,
                             dueDateLabel(editing!.was.dueDate) ? `Due ${dueDateLabel(editing!.was.dueDate)}` : null,
@@ -2526,7 +2524,7 @@ function TheForm({
                           <ItemFormChips
                             status={pickOf(draft)}
                             stages={stageChoices}
-                            stageName={stageName}
+                            statusName={statusName}
                             priority={draft.priority}
                             dueDate={draft.dueDate}
                             disabled={saving}
@@ -2595,10 +2593,7 @@ function TheForm({
                               ? undefined
                               : {
                                   title: draft.title,
-                                  status:
-                                    draft.status === 'in_progress' && draft.stage
-                                      ? (stageNamed(draft.stage, data?.stageLists) ?? STATUS_LABELS.in_progress)
-                                      : STATUS_LABELS[draft.status],
+                                  status: statusName,
                                 }
                           }
                           newSection={{ place: newSectionPlace(onPanels.shown, data?.panels ?? []), heading: () => momentDateLabel(new Date()) }}

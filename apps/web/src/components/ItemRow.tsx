@@ -46,7 +46,7 @@ import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraf
 import { deviceTimeZone } from '../deviceTimeZone';
 import { replyDaysHeld } from '../replyDays';
 import { momentDayMonthLabel } from '../dateFormat';
-import { pickName, statusLines, tickedPick } from '../statusChoices';
+import { STATUS_NAMES, statusLines, tickedPick } from '../statusChoices';
 import { fieldWrites } from '../itemFieldCommands';
 import { runChipFor, sessionHrefFor } from '../agentRunChip';
 import { CHANGED_ELSEWHERE } from '../bulkEdit';
@@ -158,6 +158,7 @@ export function ItemRow({
   onTakeOffTheWhiteboard,
   stages = NO_STAGES,
   endings = NO_ENDINGS,
+  statusName: statusNamed,
   card = false,
 }: {
   /**
@@ -176,6 +177,8 @@ export function ItemRow({
    * closed with ("Endings: closing an Item records nothing about how it ended", issue 1956). Resolved by the list, as `stages` is.
    */
   endings?: { choices: readonly StageGroup[]; named: string | null } | undefined;
+  /** What the row's status is called, as every screen names it: its stage or its ending, a deleted one marked (`itemStatusLabel`, issue 2135). Resolved by the list, as `stages` is. */
+  statusName?: string | undefined;
   /** *Take off the whiteboard*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
   /** *Add a child item…* ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088): Capture with this row as the parent, whether or not it holds children yet. */
@@ -475,6 +478,7 @@ export function ItemRow({
   };
   /** Where the row stands among Status's choices: its stage, where it is In progress at one (issue 1895). */
   const standsAt: StatusPick = pickOf({ status, started: true, waiting: false, stage: item.stageId });
+  const statusName = statusNamed ?? STATUS_NAMES[status];
 
   /** Whether the *Wait for reply…* question is open, beside the row's ⋯ ("Set an Item Waiting for reply", issue 1463). */
   const [waitAsked, setWaitAsked] = useState(false);
@@ -1238,7 +1242,7 @@ export function ItemRow({
           <M.SubTrigger className={subTriggerClass}>
             <span>Status</span>{' '}
             <span className="text-xs text-ink-faint">
-              {pickName(standsAt, stages.choices, stages.named)}
+              {statusName}
               <span aria-hidden="true"> ▸</span>
             </span>
           </M.SubTrigger>

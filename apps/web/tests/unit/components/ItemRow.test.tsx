@@ -1767,7 +1767,7 @@ describe('Triage', () => {
 
     it('Status offers To do, the stages in order and Done in place of In progress, and reads and ticks the stage it is in', async () => {
       const user = userEvent.setup();
-      aRow({ item: inInterview, extra: { stages: { ...JOBS, named: 'Interview' } } });
+      aRow({ item: inInterview, extra: { stages: { ...JOBS, named: 'Interview' }, statusName: 'Interview' } });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
       const status = await screen.findByRole('menuitem', { name: /^Status/ });
@@ -1843,7 +1843,7 @@ describe('Triage', () => {
 
     it('an Item at a stage its Panels no longer offer reads the stage, ticks In progress, and choosing it changes nothing', async () => {
       const user = userEvent.setup();
-      const { mutate } = aRow({ item: inInterview, extra: { stages: { choices: [], named: 'Interview' } } });
+      const { mutate } = aRow({ item: inInterview, extra: { stages: { choices: [], named: 'Interview' }, statusName: 'Interview' } });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
       const status = await screen.findByRole('menuitem', { name: /^Status/ });
@@ -1855,6 +1855,16 @@ describe('Triage', () => {
       await user.click(inProgress);
 
       expect(mutate).not.toHaveBeenCalled();
+    });
+
+    // "Item status: a closed Item's ending shows nowhere but a hidden All items column" (issue 2135).
+    it('the row menu’s Status names the ending of an Item closed as Cancelled', async () => {
+      const user = userEvent.setup();
+      aRow({ item: anItem({ completedAt: '2026-11-04T10:00:00.000Z', endingId: 'cancelled' }), extra: { statusName: 'Cancelled' } });
+
+      await user.click(screen.getByRole('button', { name: 'Item actions' }));
+
+      expect(await screen.findByRole('menuitem', { name: /^Status/ })).toHaveTextContent('Cancelled');
     });
   });
 

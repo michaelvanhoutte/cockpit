@@ -66,6 +66,16 @@ describe('Dashboards', () => {
       expect(stopped.map((item) => on(filter, item))).toEqual(stopped.map(() => false));
     });
 
+    it('the Status filter matches by group: In progress takes an Item at any stage and Done one with a deleted ending', () => {
+      const atAStage = anItem({ startedAt: STARTED, stageId: 'screening' });
+      const endedAndDeleted = closedAs('end-deleted');
+
+      expect(on(filterOf({ statuses: ['in_progress'] }), atAStage)).toBe(true);
+      expect(on(filterOf({ statuses: ['done'] }), endedAndDeleted)).toBe(true);
+      expect(on(filterOf({ statuses: ['done'] }), atAStage)).toBe(false);
+      expect(on(filterOf({ statuses: ['in_progress'] }), endedAndDeleted)).toBe(false);
+    });
+
     it('Status Done with no ending chosen takes every finished Item, whatever its ending', () => {
       const filter = filterOf({ statuses: ['done'] });
 

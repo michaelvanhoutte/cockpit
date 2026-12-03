@@ -2,6 +2,7 @@ import type { Filing, Panel } from './panel.js';
 import { panelGathers } from './panel.js';
 import type { Stage, StageList } from './stages.js';
 import { NO_ENDING } from './dashboard-filter.js';
+import { itemStatus, type Item, type ItemStatus } from './item.js';
 
 /**
  * An Item's stage choices ("Board view: an Item's step in a process can't be
@@ -129,6 +130,50 @@ export function stageNamed(stageId: string | null | undefined, lists: readonly S
     if (stage) return stage.name;
   }
   return null;
+}
+
+const GROUP_NAMES: Record<ItemStatus, string> = { to_do: 'To do', in_progress: 'In progress', done: 'Done' };
+
+/** The name of a group: *To do*, *In progress* or *Done*. */
+export function statusGroupName(group: ItemStatus): string {
+  return GROUP_NAMES[group];
+}
+
+/** What a status label reads from: the group an Item is in and the one step it holds, as `StatusState` and an Item both carry them. */
+export interface StatusFacts {
+  status: ItemStatus;
+  stage?: string | null | undefined;
+  ending?: string | null | undefined;
+}
+
+function stageLabel(stageId: string | null | undefined, lists: readonly StageList[] | undefined): string | null {
+  if (!stageId) return null;
+  for (const list of lists ?? []) {
+    const stage = list.stages.find((one) => one.id === stageId);
+    if (stage) return stage.deleted ? `${stage.name} (deleted)` : stage.name;
+  }
+  return null;
+}
+
+/**
+ * An Item's status as every screen and connected app names it ("Item status: a closed Item's ending shows nowhere but a
+ * hidden All items column", issue 2135): its most specific step. Its stage while In progress (*Interview*), its ending once
+ * closed (*Cancelled*), either marked *(deleted)* as the board marks it, and plain *To do*, *In progress* or *Done* where it
+ * has no step the lists still name. A closed Item's stored stage is never read: a stage is a way of being In progress.
+ * Its group, which the Status filter matches on, is `status` itself (`itemStatus`).
+ */
+export function statusLabel(facts: StatusFacts, lists: readonly StageList[] | undefined): string {
+  if (facts.status === 'done') return endingNamed(facts.ending, lists) ?? GROUP_NAMES.done;
+  if (facts.status === 'in_progress') return stageLabel(facts.stage, lists) ?? GROUP_NAMES.in_progress;
+  return GROUP_NAMES.to_do;
+}
+
+/** `statusLabel` for an Item, read from the facts it stores. */
+export function itemStatusLabel(
+  item: Pick<Item, 'startedAt' | 'completedAt' | 'stageId' | 'endingId'>,
+  lists: readonly StageList[] | undefined,
+): string {
+  return statusLabel({ status: itemStatus(item), stage: item.stageId, ending: item.endingId }, lists);
 }
 
 /** One choice of *All items*' Ending filter: the ending ids it stands for, one when only one list has an ending of that name. */
