@@ -1806,7 +1806,7 @@ export function ItemRow({
                   rel="noopener noreferrer"
                   onContextMenu={(event) => event.stopPropagation()}
                   title={chip.hint ?? undefined}
-                  className={`shrink-0 rounded-full px-1.5 underline ${
+                  className={`max-w-full truncate rounded-full px-1.5 underline ${
                     chip.waiting ? 'bg-due-soft text-due-ink' : 'bg-accent-tint text-accent-deep'
                   }`}
                 >
@@ -1816,14 +1816,14 @@ export function ItemRow({
                 <NeedsYouChip
                   box={chip.box}
                   label={`${chip.agent ? `${chip.agent} · ` : ''}${chip.text}`}
-                  className="shrink-0 rounded-full bg-due-soft px-1.5 text-due-ink"
+                  className="max-w-full truncate rounded-full bg-due-soft px-1.5 text-due-ink"
                   onEnd={endRun}
                   onLoadFailure={() => setRowNotice('What Claude needs could not load. Reload Cockpit to try again.')}
                 />
               ) : (
                 <span
                   title={chip.hint ?? undefined}
-                  className={`shrink-0 rounded-full px-1.5 ${
+                  className={`max-w-full truncate rounded-full px-1.5 ${
                     chip.trouble
                       ? 'bg-over/15 text-over-deep-ink'
                       : chip.waiting
