@@ -63,7 +63,7 @@ Consequences:
 
 **Moment 1** stores the note locally and nothing else, because there may be no connectivity and the note must be safe within the capture budget. This is the existing capture outbox, unchanged.
 
-**Moment 2** is the first classification: once the clean-up has landed, the model reads what was captured, each Panel with what it holds, the notes most like this one with where they sit, and the nearest open Items, and the job stores up to three ways to file it, through the existing queue-based enrichment path (`suggest-a-filing`, "What the model reads: where similar notes sit, bounded").
+**Moment 2** is the first classification: once the clean-up has landed, the model reads what was captured, each Panel with what it holds, the notes most like this one with where they sit, the nearest open Items and, for an email, where notes sharing its addresses sit, and the job stores up to three ways to file it, through the existing queue-based enrichment path (`suggest-a-filing`, "What the model reads: where similar notes sit, bounded").
 
 **Moment 3** is what makes learning land. Between triage sessions lie hours or days, so proposals from moment 2 may predate corrections made since; on inbox open, everything unsettled is re-proposed against the current history. **Shipped instead: the same re-proposal fired by moment 4 itself** ("Re-propose the rest of the inbox the moment you file one", issue 300) — a settle already carries the history moment 3 would open the inbox to re-read, so it fires the refresh directly rather than waiting for the next open. Debounced: the refresh runs once settles have paused for a short window, so a burst of filings costs one refresh rather than one each ("Debounce the settle-triggered repropose fan-out across a real time window", issue 582). The refresh reads again only the unfiled items a filing could have changed - those whose meaning is close to a note filed since the Workspace's previous refresh, at most the 20 most recently captured - and an item it skips keeps the proposal it has until a later filing selects it ("Cut what cleaning up a captured note costs", issue 887). The inbox-open trigger this row describes is not built.
 
@@ -109,7 +109,7 @@ Sonnet reads those and what was captured (the person's words, a link's site, the
 
 A Panel set to **Never propose** is neither offered nor counted ("Keep a Panel out of proposals with Never propose", issue 848). The scoring command runs the same step, reading where every note sat at the moment of the filing, rebuilt from the command log; an Item's addresses and what it holds inside are read as they are now.
 
-To raise the bounds: the constants in `domain/filing-suggestions.ts` are a retune, not a migration. The read parses up to 500 readings per suggestion, about 20 ms on the production copy.
+To raise the bounds: the constants in `domain/filing-suggestions.ts`, and for addresses those in `domain/addresses.ts`, are a retune, not a migration. The read parses up to 500 readings per suggestion, about 20 ms on the production copy.
 
 ## 9. Part 2 (optional, measurement-gated): in-session carry-over
 

@@ -689,17 +689,14 @@ export function addressesIn(header: string | null): string[] {
  * Everyone on these messages but you, by address, in the order first named,
  * each once ("Inbox filing suggestions: a Gmail email's addresses are dropped
  * when it is brought in…", issue 2168): who wrote each, and whom it went to.
- * **Yours** is the mailbox's own address and the From of every message sent
- * from this mailbox (Gmail's Sent label), so a send-as alias is left out too.
+ * **Yours** is the mailbox's own address, the From of every message sent from
+ * this mailbox (Gmail's Sent label) among these, and `sendsFrom`, the ones the
+ * connection saw earlier, so a send-as alias is left out even on a single
+ * received message (`sentFromIn`).
  */
-export function othersOn(read: readonly unknown[], mailboxAddress: string): string[] {
+export function othersOn(read: readonly unknown[], mailboxAddress: string, sendsFrom: readonly string[] = []): string[] {
   const messages = read as readonly (GmailMessage | null | undefined)[];
-  const yours = new Set([mailboxAddress.trim().toLowerCase()]);
-  for (const message of messages) {
-    if (Array.isArray(message?.labelIds) && message.labelIds.includes(SENT)) {
-      for (const address of addressesIn(headerOf(message.payload, 'From'))) yours.add(address);
-    }
-  }
+  const yours = new Set([mailboxAddress.trim().toLowerCase(), ...sendsFrom, ...sentFromIn(read)]);
   const others: string[] = [];
   for (const message of messages) {
     for (const name of PEOPLE_HEADERS) {
@@ -711,6 +708,16 @@ export function othersOn(read: readonly unknown[], mailboxAddress: string): stri
   return others;
 }
 
+/** The From addresses of the messages among these sent from this mailbox (Gmail's Sent label): yours, a send-as alias included. */
+export function sentFromIn(read: readonly unknown[]): string[] {
+  const found: string[] = [];
+  for (const message of read as readonly (GmailMessage | null | undefined)[]) {
+    if (!Array.isArray(message?.labelIds) || !message.labelIds.includes(SENT)) continue;
+    for (const address of addressesIn(headerOf(message.payload, 'From'))) if (!found.includes(address)) found.push(address);
+  }
+  return found;
+}
+
 /**
  * A conversation as `threads.get` with `format=full` answers it, read as the
  * Item following it holds it: its messages that are turns, oldest first, the
@@ -718,7 +725,7 @@ export function othersOn(read: readonly unknown[], mailboxAddress: string): stri
  * latest sender who is not this mailbox, else whom its first message was sent
  * to. Null for one with no message that is a turn.
  */
-export function conversationReadOf(answer: unknown, mailboxAddress: string): GmailConversationRead | null {
+export function conversationReadOf(answer: unknown, mailboxAddress: string, sendsFrom: readonly string[] = []): GmailConversationRead | null {
   const { id, messages } = (answer ?? {}) as { id?: unknown; messages?: unknown };
   if (typeof id !== 'string' || !id || !Array.isArray(messages)) return null;
   const turns = (messages as GmailMessage[])
@@ -740,6 +747,7 @@ export function conversationReadOf(answer: unknown, mailboxAddress: string): Gma
     addresses: othersOn(
       turns.map((one) => one.message),
       mailboxAddress,
+      sendsFrom,
     ),
   };
 }

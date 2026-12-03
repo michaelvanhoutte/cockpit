@@ -218,25 +218,35 @@ describe('Triage', () => {
       const parent = await captureANote({ message: 'Cubigo, everything' });
       await moveOnto(parent, cubigo);
       // Written straight into the store: a thousand children through the Worker would be a thousand round trips.
+      // The read walks a level whole before the next (SQLite's recursive query is first in, first out without an
+      // ORDER BY), so the one note holding the address, a level below the first thousand, is the 1,001st read.
       await inStoreAsItIs(ACCOUNT_NAME, (sql) => {
-        for (let n = 0; n <= NOTES_INSIDE_READ; n += 1) {
-          const childId = nextId();
-          const at = '2026-09-09T10:00:00.000Z';
+        const at = '2026-09-09T10:00:00.000Z';
+        const anItem = (title: string, addresses: string[] | null) => {
+          const id = nextId();
           sql.exec(
             `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, unseen, created_at, updated_at, addresses) VALUES (?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?, ?)`,
-            childId,
+            id,
             ACCOUNT_NAME,
             WORKSPACE_ID,
-            `inside ${n}`,
+            title,
             at,
             at,
-            JSON.stringify(['bart@cubigo.com']),
+            addresses === null ? null : JSON.stringify(addresses),
           );
-          sql.exec('INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at) VALUES (?, ?, ?, ?, ?)', ACCOUNT_NAME, parent, childId, n, at);
-        }
+          return id;
+        };
+        const inside = (parentId: string, childId: string, position: number) =>
+          sql.exec('INSERT INTO item_children (tenant_id, parent_id, child_id, position, created_at) VALUES (?, ?, ?, ?, ?)', ACCOUNT_NAME, parentId, childId, position, at);
+        const children = Array.from({ length: NOTES_INSIDE_READ }, (_, n) => anItem(`inside ${n}`, null));
+        children.forEach((childId, n) => inside(parent, childId, n));
+        inside(children[0]!, anItem('the 1,001st', ['bart@cubigo.com']), 0);
       });
 
-      expect((await seenFor(note)).addresses[0]!.panelIds).toEqual([cubigo]);
+      expect(await seenFor(note)).toEqual({
+        addresses: [{ address: 'bart@cubigo.com', company: 'cubigo.com', panelIds: [] }],
+        companies: [{ company: 'cubigo.com', panelIds: [] }],
+      });
     });
   });
 });

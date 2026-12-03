@@ -120,6 +120,29 @@ describe('Triage', () => {
       expect(await addressesOf(followedBare)).toBeNull();
     });
 
+    it('adds a person from a message in the email a replacing draft has paused', async () => {
+      const itemId = await aNoteFollowing(['bart@cubigo.com']);
+      const paused = await storeNamed(ACCOUNT_NAME).applyChange(ACCOUNT_NAME, 'start_draft', {
+        commandId: nextId(),
+        issuedAt: '2026-12-01T10:00:00.000Z',
+        workspaceId: WORKSPACE_ID,
+        itemId,
+        connectorId: CONNECTION.connectorId,
+        externalAccountKey: CONNECTION.externalAccountKey,
+        replyIn: null,
+        replaceFollowed: true,
+      } satisfies CommandPayload<'start_draft'>);
+      expect(paused).toMatchObject({ status: 'ok' });
+      const stopped = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec<{ stopped_at: string | null }>("SELECT stopped_at FROM item_conversations WHERE item_id = ? AND conversation_id = 't-1'", itemId).one(),
+      );
+      expect(stopped.stopped_at).not.toBeNull();
+
+      await aTurn(itemId, '2026-12-02T09:00:00.000Z', ['lien@cubigo.com']);
+
+      expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com', 'lien@cubigo.com']);
+    });
+
     it('adds nothing to a finished Item from a message it no longer follows', async () => {
       const itemId = await aNoteFollowing(['bart@cubigo.com']);
       const done = await postChange('set_done', { commandId: nextId(), issuedAt: '2026-12-01T10:00:00.000Z', workspaceId: WORKSPACE_ID, itemId, done: true });

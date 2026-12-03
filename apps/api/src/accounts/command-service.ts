@@ -4623,12 +4623,19 @@ export function runCommand<N extends CommandName>(
       // A follow a replacing draft has paused (issue 2072) is read all the same, so no reply is missed, but what it says is
       // kept on its row alone: the Item is not moved by an email it no longer follows. Restoring the follow applies it.
       if (followed && followed.stoppedAt !== null && cmd.standing !== true && pausedByAReplacingDraft(db, tenantId, cmd.itemId, cmd)) {
+        // The people on it are kept all the same (issue 2168): they move nothing the person sees, and restoring the follow
+        // reads no message again.
+        const open = existing.completedAt === null && existing.deletedAt === null;
         if (cmd.at <= followed.lastAt) {
-          db.insert(commands).values(commandRow).run();
+          db.transaction((tx) => {
+            if (open) gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
+            tx.insert(commands).values(commandRow).run();
+          });
           applied = false;
           break;
         }
         db.transaction((tx) => {
+          if (open) gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
           tx.update(itemConversations)
             .set({
               lastBy: cmd.by,

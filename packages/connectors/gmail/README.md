@@ -51,8 +51,10 @@ out of the core", issue 944).
   issue 2168): every
   address in the From, To and Cc of its messages, lower-case and each once,
   except yours, which is the mailbox's address and the From of any message
-  labelled `SENT`, so a send-as alias is left out. A send-as alias appearing only
-  in a received message's To is not recognised and counts as somebody else's.
+  labelled `SENT`, so a send-as alias is left out. The state keeps the latest 20
+  such From addresses seen (`sendsFrom`), so a turn, which reads one message, also
+  leaves out an alias the mailbox sent from earlier. An alias never seen sending
+  is not recognised and counts as somebody else's.
   Bcc is not read. A LinkedIn conversation carries none.
   A draft (`DRAFT`), and a message in the bin or spam, is no turn. Turns
   are read before the star's changes on the same page, and the page's turns

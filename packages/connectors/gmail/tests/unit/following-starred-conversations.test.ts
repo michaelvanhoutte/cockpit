@@ -270,6 +270,19 @@ describe('Capture', () => {
       expect(by(yours).addresses).toEqual([]);
     });
 
+    it('leaves out a send-as alias on a later reply to it, the alias learned from a message sent from it on an earlier check', async () => {
+      const { world, host } = await followed();
+      world.replies('t-1', [], { sent: true, from: 'Anna Peeters <anna@work.example>', to: 'bart@cubigo.com' });
+      world.forget();
+      const afterSending = await checked(world, host);
+      const toTheAlias = world.replies('t-1', [], { from: 'Bart Peeters <bart@cubigo.com>', to: 'anna@work.example' });
+      world.forget();
+
+      const next = await checked(world, afterSending);
+
+      expect(next.turns.find((turn) => turn.messageId === toTheAlias)!.addresses).toEqual(['bart@cubigo.com']);
+    });
+
     it.each([
       { situation: 'sent from this mailbox, which Gmail labels Sent', sent: true, by: 'you', from: 'Anna Peeters' },
       { situation: 'arriving from somebody else', sent: false, by: 'them', from: 'Pieter Claes' },

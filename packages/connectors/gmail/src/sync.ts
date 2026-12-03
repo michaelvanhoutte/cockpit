@@ -28,6 +28,7 @@ import {
   labelChange,
   namesOf,
   othersOn,
+  sentFromIn,
   stillMarked,
   turnFrom,
   userLabelsIn,
@@ -103,6 +104,12 @@ export interface GmailState {
   readonly choice: string;
   /** The mailbox's address, which is what a conversation's link names. */
   address: string | null;
+  /**
+   * The From addresses of messages this mailbox sent, a send-as alias among
+   * them, as seen so far, the latest `SENDS_FROM_KEPT`: so a reply to an alias
+   * does not count the alias as somebody else's (issue 2168). Absent until one is seen.
+   */
+  sendsFrom?: string[];
   historyId: string | null;
   history: {
     pageToken: string | null;
@@ -133,8 +140,18 @@ function freshListing(): NonNullable<GmailState['listing']> {
   return { pageToken: null, done: 0, seen: [], listed: false };
 }
 
-function freshState(choice: string, address: string | null = null): GmailState {
-  return { version: STATE_VERSION, choice, address, historyId: null, history: pageStart(), listing: null };
+function freshState(choice: string, address: string | null = null, sendsFrom: string[] = []): GmailState {
+  return { version: STATE_VERSION, choice, address, ...(sendsFrom.length > 0 ? { sendsFrom } : {}), historyId: null, history: pageStart(), listing: null };
+}
+
+/** How many of the addresses this mailbox sends from the state keeps: the latest seen. */
+export const SENDS_FROM_KEPT = 20;
+
+/** The addresses this mailbox sends from, as a saved state holds them: strings with an `@`, each once, the latest `SENDS_FROM_KEPT`. */
+function sendsFromIn(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const kept = [...new Set(value.filter((one): one is string => typeof one === 'string' && one.includes('@')))];
+  return kept.slice(-SENDS_FROM_KEPT);
 }
 
 /** A place at the start of a history page: its token, nothing of it done. */
@@ -153,7 +170,8 @@ export function stateIn(saved: unknown, choice: string): GmailState {
   if (!saved || typeof saved !== 'object') return freshState(choice);
   const held = saved as Partial<GmailState>;
   const address = typeof held.address === 'string' && held.address ? held.address : null;
-  if (held.choice !== choice) return freshState(choice, address);
+  const sendsFrom = sendsFromIn(held.sendsFrom);
+  if (held.choice !== choice) return freshState(choice, address, sendsFrom);
   const current = held.version === STATE_VERSION;
   const history = held.history;
   const listing = held.listing;
@@ -165,6 +183,7 @@ export function stateIn(saved: unknown, choice: string): GmailState {
     version: STATE_VERSION,
     choice,
     address,
+    ...(sendsFrom.length > 0 ? { sendsFrom } : {}),
     historyId: typeof held.historyId === 'string' && held.historyId ? held.historyId : null,
     history: {
       // By star, a page token saved before the history was read without the
@@ -355,6 +374,20 @@ class Reading {
     return this.state.address;
   }
 
+  /**
+   * The addresses this mailbox sends from, after learning those of the messages
+   * read now that it sent (`sentFromIn`), the latest kept in the state.
+   */
+  #sendsFrom(read: readonly unknown[]): string[] {
+    const held = this.state.sendsFrom ?? [];
+    const learned = sentFromIn(read).filter((address) => !held.includes(address));
+    if (learned.length > 0) {
+      this.state.sendsFrom = [...held, ...learned].slice(-SENDS_FROM_KEPT);
+      this.#unsaved = true;
+    }
+    return this.state.sendsFrom ?? [];
+  }
+
   #listQuery(markId: string, pageToken: string | null): string {
     const query = new URLSearchParams({
       labelIds: markId,
@@ -484,7 +517,7 @@ class Reading {
       // The conversation's link moves to the newest message, which Open then shows (issue 1720).
       link: conversationLink(messageId, address),
       // Whoever this message adds to the conversation, which the Item gains (issue 2168).
-      addresses: othersOn([message], address),
+      addresses: othersOn([message], address, this.#sendsFrom([message])),
     });
   }
 
@@ -576,7 +609,8 @@ class Reading {
     // another notification of it adds to that Item rather than making another.
     const linkedIn = linkedInConversationOf(full);
     if (linkedIn && followed.has(linkedIn.id)) return;
-    const read = linkedIn ?? conversationReadOf(full, address);
+    const messages = (full as { messages?: unknown }).messages;
+    const read = linkedIn ?? conversationReadOf(full, address, this.#sendsFrom(Array.isArray(messages) ? messages : []));
     const filing = await this.host.emitItem({
       sourceId: threadId,
       sourceLink: conversation.link,

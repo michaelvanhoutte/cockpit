@@ -699,7 +699,7 @@ describe('Triage', () => {
    * "Inbox filing suggestions: a Gmail email's addresses are dropped when it is brought in…" (issue 2168): a conversation
    * change carries at most 50 lower-case addresses. The store does not check a change it sends itself, so the schema is
    * the one place such a change is refused; that the store keeps what it is given is
-   * apps/api/tests/integration/connectors/addresses-on-the-item.test.ts.
+   * apps/api/tests/integration/http/item-addresses.test.ts.
    */
   describe('a conversation change carrying more than 50 addresses, or a text that is no address, is refused', () => {
     const followed = {
