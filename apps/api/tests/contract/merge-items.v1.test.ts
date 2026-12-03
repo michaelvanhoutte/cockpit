@@ -5,7 +5,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
 /**
  * The contract tier for writing a Merge's description ("Faithful text: merges
  * and new parents…", issue 2042): the real Claude API and the real prompt, a
- * behaviour suite run by hand and only when named - `clean-up-a-note.v24.test.ts`'s
+ * behaviour suite run by hand and only when named - `clean-up-a-note.v25.test.ts`'s
  * class comment says why.
  *
  * **Behaviours, not shapes**: every fact of every original kept and nothing

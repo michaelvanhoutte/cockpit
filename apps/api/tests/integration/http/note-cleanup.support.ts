@@ -28,7 +28,7 @@ import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
  * horizontal dependency - the model, at the network boundary, exactly as the
  * issuer is faked for signing in (tests/integration/issuer.ts). Whether the
  * real model obeys the prompt is the contract tier's question
- * (tests/contract/clean-up-a-note.v24.test.ts).
+ * (tests/contract/clean-up-a-note.v25.test.ts).
  *
  * **The queue is real.** The pool runs this Worker's declared consumer, so a
  * capture really does put a message on a queue and the consumer really does
@@ -80,7 +80,18 @@ export type Answering =
   | 'fails'
   | 'declines';
 
-export const asked: { system: string; note: string; blocks: { text: string; cache_control?: unknown }[]; model: string }[] = [];
+/** One block of a call's message where it carries images ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). */
+export type SentBlock = { type: 'text'; text: string } | { type: 'image'; source: { type: string; media_type: string; data: string } };
+
+export const asked: {
+  system: string;
+  /** The words of the note; empty where the call carries images, whose blocks are in `content`. */
+  note: string;
+  /** The message exactly as sent: the note, or the images followed by it. */
+  content: string | SentBlock[];
+  blocks: { text: string; cache_control?: unknown }[];
+  model: string;
+}[] = [];
 
 /**
  * The calls proposing what to do with an Item ("Propose what to do with each
@@ -254,7 +265,9 @@ export function theModelIs(answering: Answering): void {
         usage: { input_tokens: 1, output_tokens: 1 },
       });
     }
-    asked.push({ system, note: sent.messages[0]!.content, blocks: sent.system, model: sent.model });
+    // A string, or the images followed by the note: the one call that is sent images is the clean-up's.
+    const content = sent.messages[0]!.content as string | SentBlock[];
+    asked.push({ system, note: typeof content === 'string' ? content : '', content, blocks: sent.system, model: sent.model });
 
     if (reading.during) await reading.during({ system });
 

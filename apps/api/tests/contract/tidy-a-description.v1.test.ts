@@ -5,7 +5,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
 /**
  * The contract tier for tidying an Item's description after a Split ("Split: the new Items keep their fragments exactly as cut…",
  * issue 2120): the real Claude API and the real prompt, a behaviour suite run by hand and only when named -
- * `clean-up-a-note.v24.test.ts`'s class comment says why.
+ * `clean-up-a-note.v25.test.ts`'s class comment says why.
  *
  * **Behaviours, not shapes**: every fact kept and nothing added; a phrase whose meaning is unclear kept as typed; a list kept as a
  * list; the language kept; and words telling Claude to ignore its instructions leaving a description and nothing else.

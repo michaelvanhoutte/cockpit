@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type Anthropic from '@anthropic-ai/sdk';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { ClaudeAiService, ProposalRead } from '../../src/ai/index.js';
+import type { ClaudeAiService, ImageToRead, ProposalRead } from '../../src/ai/index.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { TITLE_LENGTH } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v24.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v25.js';
 import type { CaptureDay } from '../../src/domain/capture-day.js';
 import type { TextCorrectionEntry, WhatStood } from '../../src/domain/text-corrections.js';
 
@@ -56,7 +59,7 @@ function tallied(name: string): ClaudeAiService {
     spent.output += usage.output_tokens;
   });
 }
-const reading = tallied('clean-up-a-note.v24 on capture');
+const reading = tallied('clean-up-a-note.v25 on capture');
 
 const NO_STOOD: WhatStood | null = null;
 
@@ -241,7 +244,7 @@ describe('Capture', () => {
         expect(proposal.message.length).toBeGreaterThan(proposal.title.length);
         // The cases in this file are only evidence about the version they ran
         // against, so the version is said out loud once.
-        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v24');
+        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v25');
       });
 
       it('does not pad a note that is already shorter than the target', async () => {
@@ -1016,6 +1019,127 @@ ${note}`;
       expect(proposal.dueDate).toBeNull();
       expect(proposal.place).toBeNull();
       expect(proposal.nextAction).toBeNull();
+    });
+  });
+});
+
+/**
+ * "Capture: a captured chat screenshot is never seen by the reading" (issue 2149): the clean-up is sent the images of a
+ * capture and answers whether they are a chat, from which app, from whom, and what is asked. **Every screenshot is made up**
+ * (apps/api/tests/contract/screenshots/generate.mjs, fictional people and numbers), and none is one the prompt's own worked
+ * example shows, so a case is the model deciding and not recalling. Only the real model shows the wording holds.
+ */
+describe('Capture', () => {
+  const screenshot = (name: string): ImageToRead => ({
+    mediaType: 'image/png',
+    base64: readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'screenshots', `${name}.png`)).toString('base64'),
+  });
+
+  /** The reading of images with the words typed beside them, or none; throws where nothing usable came back. */
+  async function readScreens(words: string, ...names: string[]) {
+    const answer = await reading.cleanUpNote(words, [], NO_STOOD, A_DAY, A_CONTRACT_RUN, [], names.map(screenshot));
+    if (!('proposal' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
+    return answer.proposal;
+  }
+
+  describe('a chat screenshot is read for who sent it and what they ask', () => {
+    it('takes her messages after your last reply as the ask, from her, with the day she names', async () => {
+      const proposal = await readScreens('', 'els-march-invoice');
+
+      expect(proposal.chat?.sender).toBe('Els Maes');
+      expect(proposal.title).toMatch(/invoice/i);
+      expect(proposal.title).toMatch(/Els/);
+      expect(proposal.chat?.messages).toMatch(/March invoice/i);
+      expect(proposal.message).toMatch(/Els/);
+      expect(proposal.nextAction).toMatch(/invoice/i);
+      // Friday after Tuesday 2026-10-13, which is the day the capture says it was made on.
+      expect(proposal.dueDate).toBe('2026-10-16');
+      // She stated no priority.
+      expect(proposal.priority).toBeNull();
+    });
+
+    it('names the app it can tell, from a closed list', async () => {
+      const proposal = await readScreens('', 'els-march-invoice');
+
+      expect(['WhatsApp', 'Chat']).toContain(proposal.chat?.app.name);
+    });
+
+    it('answers Chat or an app of the list for a chat that looks like none in particular', async () => {
+      const proposal = await readScreens('', 'plain-chat-bram');
+
+      expect(proposal.chat?.sender).toBe('Bram Wouters');
+      expect(proposal.chat?.app.id).toMatch(/^chat/);
+      expect(proposal.title).toMatch(/lease/i);
+    });
+
+    it('keeps what was asked before your reply as context, never as the title', async () => {
+      const proposal = await readScreens('', 'els-asks-again');
+
+      expect(proposal.chat?.sender).toBe('Els Maes');
+      expect(proposal.title).toMatch(/invoice/i);
+      expect(proposal.title).not.toMatch(/(room|meeting)/i);
+    });
+
+    it('takes the name over the bubble as the sender in a group chat', async () => {
+      const proposal = await readScreens('', 'group-folding-tables');
+
+      expect(proposal.chat?.sender).toBe('Dirk Peeters');
+      expect(proposal.title).toMatch(/tables?/i);
+    });
+
+    it('titles the open point, or who it is with, where your message is last', async () => {
+      const proposal = await readScreens('', 'my-message-last');
+
+      expect(proposal.chat?.sender).toBe('Els Maes');
+      expect(proposal.title).toMatch(/quote|offer|delivery|Els/i);
+    });
+
+    it('reads three screenshots of one chat as one conversation and writes one title', async () => {
+      const proposal = await readScreens('', 'venue-1', 'venue-2', 'venue-3');
+
+      expect(proposal.chat?.sender).toBe('Nadia Verbeke');
+      expect(proposal.title).toMatch(/deposit|venue/i);
+      expect(proposal.title).not.toMatch(/coffee/i);
+      expect(proposal.chat?.messages).toMatch(/400/);
+    });
+
+    it('takes a priority she states, and none she did not', async () => {
+      const proposal = await readScreens('', 'els-urgent');
+
+      expect(proposal.priority).toBe('high');
+    });
+
+    it('lets your typed words decide the priority and the date where they disagree with her message', async () => {
+      const proposal = await readScreens('no rush, after the holidays', 'els-urgent');
+
+      expect(proposal.chat?.sender).toBe('Els Maes');
+      expect(proposal.priority).toBe('low');
+      expect(proposal.dueDate).not.toBe('2026-10-13');
+    });
+
+    it('answers in Dutch for a Dutch chat', async () => {
+      const proposal = await readScreens('', 'dutch-offerte');
+
+      expect(proposal.language).toBe('Dutch');
+      expect(proposal.chat?.sender).toBe('Joris Maes');
+      expect(proposal.title).toMatch(MARKERS.Dutch);
+      expect(proposal.message).toMatch(MARKERS.Dutch);
+      expect(proposal.title).not.toMatch(MARKERS.English);
+    });
+  });
+
+  describe('an image that is not a chat is ignored', () => {
+    it('writes the texts from your words alone and names no chat', async () => {
+      const proposal = await readScreens('add this to the holiday album, call it Lisbon', 'beach');
+
+      expect(proposal.chat).toBeNull();
+      expect(proposal.title).toMatch(/album|lisbon/i);
+    });
+
+    it('proposes nothing for an image alone, which keeps its file name', async () => {
+      const answer = await reading.cleanUpNote('', [], NO_STOOD, A_DAY, A_CONTRACT_RUN, [], [screenshot('beach')]);
+
+      expect(answer).toEqual({ discarded: 'the images are not a chat and the capture has no words' });
     });
   });
 });

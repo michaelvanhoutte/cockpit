@@ -12,7 +12,7 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * hold", issue 2128; an email's addresses since "Inbox filing suggestions: a
  * Gmail email's addresses are dropped when it is brought in…", issue 2168):
  * the real Claude API, the real prompt, no fake anywhere,
- * run by hand and only when named - `clean-up-a-note.v24.test.ts`'s class
+ * run by hand and only when named - `clean-up-a-note.v25.test.ts`'s class
  * comment says why.
  *
  * **How often the answer is right is the scoring command's** (`pnpm
