@@ -2409,7 +2409,7 @@ test.describe('Panels', () => {
       const form = await openPanelSettings(page, panel, isMobile, 'Stages');
       const save = form.getByRole('button', { name: 'Save' });
       expect(await hidden(form)).toBeLessThanOrEqual(0);
-      const list = form.getByRole('list', { name: 'Steps in order' });
+      const list = form.getByRole('group', { name: 'Stages in order' });
       expect(await list.evaluate((box) => box.scrollHeight > box.clientHeight)).toBe(true);
       const last = form.getByRole('textbox', { name: 'Stage 20' });
       await last.scrollIntoViewIfNeeded();
@@ -2474,26 +2474,29 @@ test.describe('Panels', () => {
   });
 
   /**
-   * "Endings: a Panel's stages have no endings to choose from" (issue 1955).
-   * What the form sends is F1 (PanelStages.test.tsx) and what the store keeps
-   * is L2 (panel-stages.test.ts); this is that the two columns are drawn side
-   * by side on a desk and one above the other on a phone, and that endings
-   * come back after a reload.
+   * "Endings: a Panel's stages have no endings to choose from" (issue 1955) and
+   * "Stages: lay a list out as one column" (issue 2137). What the form sends
+   * and the column's order are F1 (PanelStages.test.tsx) and what the store keeps
+   * is L2 (panel-stages.test.ts); this is that the column is one column on a
+   * desk and a phone alike, that endings come back after a reload, and that
+   * an ending added here is offered under Done in a row's Status once saved.
    */
   test.describe('Steps and Endings are saved together in a Panel’s stages', () => {
-    test('adds Rejected and Withdrew under Endings, saves, and finds them after a reload with the steps unchanged', async ({ page, isMobile }) => {
-      const panel = uniqueTitle('Job search');
+    test('adds Rejected, Withdrew and Cancelled under Done, saves, offers Cancelled under Done in Status, and finds them after a reload with the steps unchanged', async ({ page, isMobile }) => {
+      const [panel, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
       const name = await ownDashboard(page, isMobile, [panel], async (board) => {
         const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
         await arrange(page, 'set_panel_stages', { panelId: board.panels[0]!.id, stages: { use: 'own', listId: randomUUID(), stages } });
+        await giveToAPanel(page, board.panels[0]!, [title]);
       });
 
       const form = await openPanelSettings(page, panel, isMobile, 'Stages');
       const [steps, endings] = [form.getByRole('group', { name: 'Steps' }), form.getByRole('group', { name: 'Endings' })];
+      // One column on a desk and a phone alike: the endings under the steps, left edges together.
       const [stepsAt, endingsAt] = [(await steps.boundingBox())!, (await endings.boundingBox())!];
-      if (isMobile) expect(endingsAt.y).toBeGreaterThan(stepsAt.y + stepsAt.height - 1);
-      else expect(endingsAt.x).toBeGreaterThan(stepsAt.x + stepsAt.width - 1);
-      for (const ending of ['Rejected', 'Withdrew']) {
+      expect(endingsAt.y).toBeGreaterThan(stepsAt.y + stepsAt.height - 1);
+      expect(Math.abs(endingsAt.x - stepsAt.x)).toBeLessThan(1);
+      for (const ending of ['Rejected', 'Withdrew', 'Cancelled']) {
         await press(endings.getByRole('button', { name: '+ Add ending' }), isMobile);
         await page.keyboard.type(ending);
       }
@@ -2501,12 +2504,18 @@ test.describe('Panels', () => {
       await press(form.getByRole('button', { name: 'Save' }), isMobile);
       expect((await saved).status()).toBe(200);
 
+      // The ending is offered under Done in the row's Status.
+      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
+      await expect(page.getByRole('menuitemradio', { name: 'Cancelled' })).toBeVisible();
+      await page.keyboard.press('Escape');
+
       await page.reload();
       await openDashboard(page, name, isMobile);
       const reopened = await openPanelSettings(page, panel, isMobile, 'Stages');
       const values = (list: string) =>
         reopened.getByRole('list', { name: list }).getByRole('textbox').evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value));
-      await expect.poll(() => values('Endings in order')).toEqual(['Rejected', 'Withdrew']);
+      await expect.poll(() => values('Endings in order')).toEqual(['Rejected', 'Withdrew', 'Cancelled']);
       expect(await values('Steps in order')).toEqual(['Applied', 'Interview']);
       await expectNoSidewaysScroll(page);
     });
