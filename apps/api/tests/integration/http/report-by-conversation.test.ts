@@ -383,4 +383,151 @@ describe('Agents', () => {
       expect(Date.parse(second)).toBeGreaterThan(Date.parse(first!));
     });
   });
+
+  describe('On it gives the start the send used the repository its session works in', () => {
+    const WORKTREE = 'C:\\GitHub\\Cockpit\\.claude\\worktrees\\whiteboard-a6cf5a';
+    const REPOSITORY = 'C:\\GitHub\\Cockpit';
+
+    /** A start kept the way a person gets one: two sends that typed the same line, then Yes. */
+    async function aStart(label: string): Promise<string> {
+      const startId = nextId();
+      const runIds: string[] = [];
+      for (const message of [`${label} first`, `${label} second`]) {
+        const itemId = crypto.randomUUID();
+        const runId = crypto.randomUUID();
+        await send('capture_item', { itemId, message });
+        await send('send_item_to_claude', { itemId, runId, destination: 'code', typedLine: `run ${label} on` });
+        runIds.push(runId);
+      }
+      await send('save_claude_start', { startId, label, line: `run ${label} on`, destination: 'code', runIds });
+      return startId;
+    }
+
+    /** An Item sent to Code, with the start on where one is given, as the window sends it; `folder` is what an older tab still types. */
+    async function sentWith(startId: string | null, folder?: string) {
+      const itemId = crypto.randomUUID();
+      const runId = crypto.randomUUID();
+      await send('capture_item', { itemId, message: 'Draft the reply to the landlord' });
+      await send('send_item_to_claude', { itemId, runId, destination: 'code', ...(startId ? { startId } : {}), ...(folder === undefined ? {} : { folder }) });
+      return { runId, itemId, conversationId: crypto.randomUUID() };
+    }
+
+    /** What each start opens in, as the window is told when it opens on an Item, by the start's name. */
+    async function opensIn(): Promise<Record<string, string | null | undefined>> {
+      const itemId = crypto.randomUUID();
+      await send('capture_item', { itemId, message: 'An Item the window opens on' });
+      const answer = await asUser(`${ORIGIN}/v1/workspaces/${WORKSPACE_ID}/items/${itemId}/send-plan`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ attachmentIds: [] }),
+      });
+      expect(answer.status).toBe(200);
+      const { starts } = (await answer.json()) as { starts: { label: string; folder?: string | null }[] };
+      return Object.fromEntries(starts.map((start) => [start.label, start.folder]));
+    }
+
+    it('keeps a Claude Code worktree as its repository on the start, so the window opens there', async () => {
+      const { token } = await connected();
+      const scope = await aStart('Scope');
+      expect(await opensIn()).toEqual({ Scope: null });
+      const sent = await sentWith(scope);
+
+      const said = await onIt(token, sent, { folder: WORKTREE });
+
+      expect(said.isError).toBeFalsy();
+      expect(await opensIn()).toEqual({ Scope: REPOSITORY });
+      expect(await statusOf(sent.itemId)).toBe('in_progress');
+    });
+
+    it('changes no start where the send used none', async () => {
+      const { token } = await connected();
+      await aStart('Scope');
+      const sent = await sentWith(null);
+
+      const said = await onIt(token, sent, { folder: WORKTREE });
+
+      expect(said.isError).toBeFalsy();
+      expect(await opensIn()).toEqual({ Scope: null });
+    });
+
+    it('changes only the start the send used, and moves it when a later send is reported from another repository', async () => {
+      const { token } = await connected();
+      const scope = await aStart('Scope');
+      await aStart('Fix');
+      await onIt(token, await sentWith(scope), { folder: WORKTREE });
+
+      await onIt(token, await sentWith(scope), { folder: '/home/me/other/.claude/worktrees/x' });
+
+      expect(await opensIn()).toEqual({ Scope: '/home/me/other', Fix: null });
+    });
+
+    it.each([
+      { situation: 'On it with no folder', more: {} },
+      { situation: 'On it with a blank folder', more: { folder: '   ' } },
+    ])('leaves the start’s folder as it was for $situation', async ({ more }) => {
+      const { token } = await connected();
+      const scope = await aStart('Scope');
+      await onIt(token, await sentWith(scope), { folder: WORKTREE });
+
+      await onIt(token, await sentWith(scope), more);
+
+      expect(await opensIn()).toEqual({ Scope: REPOSITORY });
+    });
+
+    it('reads the folder of On it alone, not of a later report', async () => {
+      const { token } = await connected();
+      const scope = await aStart('Scope');
+      const sent = await sentWith(scope);
+      await onIt(token, sent);
+
+      await report(token, { stage: 'ready', session: sent.conversationId, folder: '/home/me/elsewhere' });
+
+      expect(await opensIn()).toEqual({ Scope: null });
+    });
+
+    it('takes the same On it sent again with another folder, and a repeat of it changes nothing more', async () => {
+      const { token } = await connected();
+      const scope = await aStart('Scope');
+      const sent = await sentWith(scope);
+      await onIt(token, sent, { folder: '/home/me/first' });
+
+      await onIt(token, sent, { folder: '/home/me/second/.claude/worktrees/y' });
+      const before = await storeNamed(ACCOUNT_NAME).newestChange(ACCOUNT_NAME);
+      await onIt(token, sent, { folder: '/home/me/second' });
+      const after = await storeNamed(ACCOUNT_NAME).newestChange(ACCOUNT_NAME);
+
+      expect(after).toEqual(before);
+      expect(await opensIn()).toEqual({ Scope: '/home/me/second' });
+    });
+
+    it.each([
+      { situation: 'a relative path', folder: 'repos\\cockpit' },
+      { situation: 'a path with a line break', folder: '/home/me/app\nrm -rf' },
+      { situation: 'a path of 1,001 characters', folder: '/' + 'a'.repeat(1_000) },
+    ])('refuses $situation, saying what a folder is, and changes neither the start nor the Item', async ({ folder }) => {
+      const { token } = await connected();
+      const scope = await aStart('Scope');
+      const sent = await sentWith(scope);
+
+      const said = await onIt(token, sent, { folder });
+
+      expect(said).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('absolute path') }] });
+      expect(await opensIn()).toEqual({ Scope: null });
+      expect(await statusOf(sent.itemId)).toBe('to_do');
+      expect(await heldOf(sent.runId)).toMatchObject({ stage: 'sent', conversation_id: null });
+    });
+
+    it('records on the Run the folder its start opens in, and reads no folder an older tab typed into the send', async () => {
+      const { token } = await connected();
+      const scope = await aStart('Scope');
+      await onIt(token, await sentWith(scope), { folder: WORKTREE });
+
+      const typed = await sentWith(scope, 'C:\\Typed\\ByHand');
+      const unstarted = await sentWith(null, 'C:\\Typed\\ByHand');
+
+      const folderOf = (runId: string) => inTheStore((sql) => sql.exec<{ folder: string | null }>('SELECT folder FROM agent_runs WHERE id = ?', runId).one().folder);
+      expect(await folderOf(typed.runId)).toBe(REPOSITORY);
+      expect(await folderOf(unstarted.runId)).toBeNull();
+    });
+  });
 });

@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, startRefusal, isAskLabel, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
+import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeFolderRefusal, claudeResultLink, claudeSessionLink, repositoryOf, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -56,6 +56,8 @@ import {
   commandAlreadyApplied,
   anotherRunStartedSince,
   conversationOfAgentRun,
+  startOfAgentRun,
+  setStartFolder,
   getAgentRun,
   getAttachment,
   getDashboard,
@@ -5126,9 +5128,9 @@ export function runCommand<N extends CommandName>(
       }
       // The start the send names is one this account holds and that opens where the send does ("Send to Claude: a way of starting used on
       // every send has to be typed every time…", issue 2144); the window only ever offers such a one, so this is a tab on stale starts.
-      if (cmd.startId !== undefined) {
-        const start = liveClaudeStart(db, tenantId, cmd.startId);
-        if (!start || start.destination !== cmd.destination) throw new AgentRunRefusedError('That start is no longer there. Reopen the window and send again.');
+      const start = cmd.startId === undefined ? undefined : liveClaudeStart(db, tenantId, cmd.startId);
+      if (cmd.startId !== undefined && (!start || start.destination !== cmd.destination)) {
+        throw new AgentRunRefusedError('That start is no longer there. Reopen the window and send again.');
       }
       // What a send typed above the Item's words is kept only where no start was on: it is what the offer to keep one is made from.
       const typedLine = cmd.startId === undefined ? cmd.typedLine?.trim() : undefined;
@@ -5151,7 +5153,8 @@ export function runCommand<N extends CommandName>(
             status: 'working',
             startedAt: cmd.issuedAt,
             destination: cmd.destination,
-            folder: cmd.folder === '' ? null : cmd.folder,
+            // The folder the send opens in is the start's, once a session has reported it (issue 2146). The folder an older tab typed is accepted and not read.
+            folder: start?.folder ?? null,
             stage: 'sent',
             startId: cmd.startId ?? null,
             typedLine: typedLine === undefined || typedLine === '' ? null : typedLine,
@@ -5237,6 +5240,9 @@ export function runCommand<N extends CommandName>(
       // The rule sits on the command, so no caller can store a Needs you that
       // does not say what it needs (issue 1770).
       if (!reportSaysWhatItNeeds(cmd)) throw new AgentRunRefusedError(NEEDS_YOU_WITHOUT_A_QUESTION);
+      // The folder is a caller's word, so it is held to the rules of a folder here too, where it reaches the table (issue 2146).
+      const folderRefusal = cmd.folder === undefined || cmd.folder.trim() === '' ? null : claudeFolderRefusal(cmd.folder);
+      if (folderRefusal !== null) throw new AgentRunRefusedError(folderRefusal);
       // The Run the report names, or the open one of the conversation it
       // names that it reported on last, found through its index and never through
       // anything held beside the table ("Send to Claude: a finished or dropped task never reaches the Item", issue 2142). Only a Run sent to Claude, still open: unknown,
@@ -5249,6 +5255,13 @@ export function runCommand<N extends CommandName>(
       const sessionUrl = cmd.sessionUrl ?? run.sessionUrl;
       const resultUrl = cmd.resultUrl ?? run.resultUrl ?? null;
       const note = cmd.note === undefined || cmd.note.trim() === '' ? null : cmd.note.trim();
+      // Where the session works, from *On it* alone: the repository its worktree was made from becomes where the start this Run's send used
+      // opens, in the same write as the Run (decision 7 of issue 2109, issue 2146). A send with no start, a start since removed, and a
+      // folder the start already opens in change nothing.
+      const repository = cmd.stage === 'on_it' && cmd.folder !== undefined && cmd.folder.trim() !== '' ? repositoryOf(cmd.folder) : undefined;
+      const startUsed = repository === undefined ? null : startOfAgentRun(db, tenantId, run.id);
+      const startHeld = startUsed === null ? undefined : liveClaudeStart(db, tenantId, startUsed);
+      const startFolderChanges = startHeld !== undefined && startHeld.folder !== repository;
       // Logged against the Run's own Workspace, or every one for an Item that
       // belongs to none, which is drawn in every Inbox.
       commandRow.workspaceId = run.workspaceId;
@@ -5264,6 +5277,7 @@ export function runCommand<N extends CommandName>(
         (run.resultUrl ?? null) === resultUrl &&
         (run.note ?? null) === note &&
         conversationOfAgentRun(db, tenantId, run.id) === conversationId &&
+        !startFolderChanges &&
         (!item || itemFollowingReport(item, cmd, null) === null)
       ) {
         db.update(agentRuns)
@@ -5294,6 +5308,7 @@ export function runCommand<N extends CommandName>(
           )
           .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, run.id)))
           .run();
+        if (startFolderChanges) setStartFolder(tx, tenantId, startUsed!, repository!, cmd.issuedAt);
         // The Item follows the Run in this same write, and is announced once: the
         // way the form would set it, so a Gmail Task's label follows too (issue 944).
         if (item && moved) {

@@ -4,7 +4,8 @@ import { z } from 'zod';
  * Sending an Item to Cowork or Claude Code with its prompt reviewed first
  * ("Send an item to Cowork or Claude Code with its prompt reviewed first",
  * issue 1159). A send is a Run recorded as *Sent* before Claude's desktop app
- * is opened at a `claude://` address carrying the prompt and the folder.
+ * is opened at a `claude://` address carrying the prompt and, where the start
+ * that is on knows its repository, the folder (`claude-folder.ts`).
  */
 
 export const CLAUDE_DESTINATIONS = ['cowork', 'code'] as const;
@@ -103,5 +104,5 @@ function httpsLink(value: unknown): URL | null {
 /** The longest prompt the window sends, which its text box also holds to. */
 export const CLAUDE_PROMPT_LIMIT = 100_000;
 
-/** A folder path, as typed: any length a path takes. Empty means none chosen. */
+/** A folder path, as an older tab typed it into a send: accepted and not read (issue 2146). Empty means none chosen. */
 export const claudeFolderSchema = z.string().trim().max(1000);

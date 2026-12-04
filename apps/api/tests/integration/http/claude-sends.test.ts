@@ -128,9 +128,10 @@ beforeEach(async () => {
 
 describe('Agents', () => {
   describe('sending an item to Claude records one Run, Sent, on it', () => {
+    // A folder typed by a tab from before issue 2146 is accepted and not read: the Run records none, the start it used having none yet.
     it.each([
-      { situation: 'Cowork with a folder', destination: 'cowork' as const, folder: 'C:\\GitHub\\Cockpit' },
-      { situation: 'Code with a folder', destination: 'code' as const, folder: '/home/me/app' },
+      { situation: 'Cowork with a folder an older tab typed', destination: 'cowork' as const, folder: 'C:\\GitHub\\Cockpit' },
+      { situation: 'Code with a folder an older tab typed', destination: 'code' as const, folder: '/home/me/app' },
       { situation: 'Cowork with no folder', destination: 'cowork' as const, folder: '' },
     ])('records $situation, naming no Agent', async ({ destination, folder }) => {
       const itemId = await anItem('Chase the invoice');
@@ -143,7 +144,7 @@ describe('Agents', () => {
           itemId,
           agentName: null,
           destination,
-          folder: folder === '' ? null : folder,
+          folder: null,
           stage: 'sent',
           resultUrl: null,
           sessionUrl: null,

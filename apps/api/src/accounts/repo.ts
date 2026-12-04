@@ -3634,6 +3634,17 @@ export function conversationOfAgentRun(db: AccountDb, tenantId: string, runId: s
   );
 }
 
+/** The start a Run's send used, or null where it used none. */
+export function startOfAgentRun(db: AccountDb, tenantId: string, runId: string): string | null {
+  return (
+    db
+      .select({ startId: agentRuns.startId })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
+      .get()?.startId ?? null
+  );
+}
+
 // --- starts: a saved first line, and the sends that began with one (issue 2144) --
 
 /**
@@ -3644,7 +3655,7 @@ export function conversationOfAgentRun(db: AccountDb, tenantId: string, runId: s
  */
 export function liveClaudeStarts(db: AccountDb, tenantId: string): ClaudeStart[] {
   const starts = db
-    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination })
+    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination, folder: claudeStarts.folder })
     .from(claudeStarts)
     .where(and(eq(claudeStarts.tenantId, tenantId), isNull(claudeStarts.deletedAt)))
     .orderBy(asc(claudeStarts.createdAt), asc(claudeStarts.id))
@@ -3749,10 +3760,31 @@ export function changeStartLine(db: InTheStore, tenantId: string, startId: strin
     .all().length;
 }
 
+/**
+ * Keeps the repository a session reported on the start its send used ("Send to Claude: every send asks for a folder path…", issue
+ * 2146); how many starts changed (none where it is not live or already opens there). A start of another account is not this
+ * store's to see.
+ */
+export function setStartFolder(db: InTheStore, tenantId: string, startId: string, folder: string, at: string): number {
+  return db
+    .update(claudeStarts)
+    .set({ folder, updatedAt: at })
+    .where(
+      and(
+        eq(claudeStarts.tenantId, tenantId),
+        eq(claudeStarts.id, startId),
+        isNull(claudeStarts.deletedAt),
+        or(isNull(claudeStarts.folder), ne(claudeStarts.folder, folder)),
+      ),
+    )
+    .returning({ id: claudeStarts.id })
+    .all().length;
+}
+
 /** One live start by its id, or undefined. */
 export function liveClaudeStart(db: AccountDb, tenantId: string, startId: string) {
   return db
-    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination })
+    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination, folder: claudeStarts.folder })
     .from(claudeStarts)
     .where(and(eq(claudeStarts.tenantId, tenantId), eq(claudeStarts.id, startId), isNull(claudeStarts.deletedAt)))
     .get();

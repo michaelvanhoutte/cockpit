@@ -226,7 +226,7 @@ describe('Agents', () => {
 
       const plan = await planFor(item);
 
-      expect(plan.starts).toEqual([{ id: scope, label: 'Scope', line: 'run scoping on', destination: 'code', uses: 2 }]);
+      expect(plan.starts).toEqual([{ id: scope, label: 'Scope', line: 'run scoping on', destination: 'code', folder: null, uses: 2 }]);
       const call = restating.asked[0]!.system;
       expect(call).toContain('"First idea"');
       expect(call).toContain('"Second idea"');

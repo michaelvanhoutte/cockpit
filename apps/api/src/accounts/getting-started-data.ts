@@ -93,7 +93,7 @@ Open **Settings › Connections** from the circle at the top right, and connect 
 
 Choose **Send to Claude…** from an item's own menu (the three dots). A window opens, and once Cockpit has read the item it holds:
 - **Code** or **Cowork** — which of Claude's desktop apps does it. Code is for work in a folder of code, such as a repository.
-- The **folder** it opens in, and the **prompt** it is given: your item's words, said more clearly, with nothing added. Both are yours to change.
+- The **prompt** it is given: your item's words, said more clearly, with nothing added. It is yours to change. The line beside the buttons says where it opens: in the repository Claude last worked in when you sent this way, or, where none is known yet, Claude asks you to choose it under the prompt.
 
 Press **Open in Code ↗** (or Cowork), and Claude's desktop app opens with that prompt typed. Press send there.
 

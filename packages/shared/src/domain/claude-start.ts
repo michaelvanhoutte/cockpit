@@ -57,6 +57,12 @@ export const claudeStartSchema = z.object({
   label: z.string(),
   line: z.string(),
   destination: claudeDestinationSchema,
+  /**
+   * The repository it opens in, once a session sent with it has reported where it works
+   * ("Send to Claude: every send asks for a folder path…", issue 2146); null until then,
+   * and left out by an API from before it.
+   */
+  folder: z.string().nullable().optional(),
   /** How many sends used it, which is how the window orders the starts. */
   uses: z.number().int().nonnegative(),
 });
