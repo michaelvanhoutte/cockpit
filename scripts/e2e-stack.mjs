@@ -352,6 +352,14 @@ const api = start(
      */
     '--var',
     'RESTATE_STAND_IN:true',
+    /**
+     * And the one-word name of what a send asked (issue 2144): read from the line's first word, since
+     * this stack has no model key on purpose. What the real model names is held one tier down, against a
+     * faked one (apps/api/tests/integration/http/claude-offer.test.ts) and against the real one in the
+     * contract run (apps/api/tests/contract/label-an-ask.v1.test.ts).
+     */
+    '--var',
+    'LABEL_STAND_IN:true',
     // And Claude's drafts of a reply (issue 1730): a fixed text echoing the points, so Reply… and Email…
     // ask what Claude should say against the stand-in mailbox and spend no key. What the real model
     // writes is the contract tier's question (apps/api/src/ai/reply-stand-in.ts).

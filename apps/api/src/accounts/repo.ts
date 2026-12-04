@@ -20,6 +20,7 @@ import {
   themeOf,
   type Addition,
   type AgentRun,
+  type ClaudeStart,
   type Association,
   type Attachment,
   type Conversation,
@@ -62,9 +63,9 @@ import {
   type LookupVote,
 } from '../domain/filing-suggestions.js';
 import { panelsItSat, placementAsOf } from './placement-then.js';
-import { NOTES_INSIDE_READ, whereAddressesSit, type AddressSeen, type CompanySeen, type NoteCounted } from '../domain/addresses.js';
+import { NOTES_INSIDE_READ, addressesOfYourConnections, whereAddressesSit, type AddressSeen, type CompanySeen, type NoteCounted } from '../domain/addresses.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
-import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
+import type { ChildRow, ClaudeDestination, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
 import { isChatSource } from '@cockpit/shared';
 import type { JudgeableItem, TextCorrectionEntry } from '../domain/text-corrections.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
@@ -74,6 +75,7 @@ import {
   accountItemFormPresentation,
   agentRunActivity,
   agentRuns,
+  claudeStarts,
   agents,
   associations,
   attachments,
@@ -3067,6 +3069,20 @@ export function filingContextFor(
 }
 
 /**
+ * The addresses that are yours across the tenant's connections, every Workspace and connector (issue 2169): the one read the
+ * addresses an Item gains and the addresses a note is filed by both leave out. Read in the caller's transaction where there is one.
+ */
+export function addressesOfYours(db: Pick<AccountDb, 'select'>, tenantId: string): Set<string> {
+  return addressesOfYourConnections(
+    db
+      .select({ displayName: connectorAccounts.displayName, ownAlias: connectorAccounts.ownAlias })
+      .from(connectorAccounts)
+      .where(eq(connectorAccounts.tenantId, tenantId))
+      .all(),
+  );
+}
+
+/**
  * Where notes sharing the waiting note's addresses or their company parts sit,
  * for `filingContextFor` ("Inbox filing suggestions: a Gmail email's addresses
  * are dropped when it is brought in…", issue 2168): among `placed`, the notes
@@ -3086,7 +3102,10 @@ function whereAddressesSitAmong(
   inside: ReadonlySet<string>,
   placed: readonly { id: string; sitsOn: { panelId: string }[]; since: string }[],
 ): { addresses: AddressSeen[]; companies: CompanySeen[] } {
-  const own = db.select({ addresses: items.addresses }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, noteId))).get()?.addresses ?? [];
+  const held = db.select({ addresses: items.addresses }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, noteId))).get()?.addresses ?? [];
+  // Yours are left out as they are now, before the cut and the company parts, and from the notes counted below, so an address kept before a mailbox was connected stops counting (issue 2169).
+  const yours = held.length === 0 ? null : addressesOfYours(db, tenantId);
+  const own = yours === null ? held : held.filter((address) => !yours.has(address));
   if (own.length === 0 || placed.length === 0) return whereAddressesSit(own, []);
   const countsFor = new Map<string, { panelIds: Set<string>; since: string }>();
   const count = (itemId: string, panelIds: readonly string[], since: string) => {
@@ -3126,7 +3145,9 @@ function whereAddressesSitAmong(
       .where(and(eq(items.tenantId, tenantId), inArray(items.id, ids), isNull(items.deletedAt), isNotNull(items.addresses)))
       .all()) {
       const held = countsFor.get(row.id)!;
-      if (row.addresses && row.addresses.length > 0) counted.push({ addresses: row.addresses, panelIds: [...held.panelIds], since: held.since });
+      // Yours are left out of what is counted too, so an older note holding only your own address decides nothing (issue 2169).
+      const theirs = (row.addresses ?? []).filter((address) => !yours!.has(address));
+      if (theirs.length > 0) counted.push({ addresses: theirs, panelIds: [...held.panelIds], since: held.since });
     }
   }
   return whereAddressesSit(own, counted);
@@ -3559,6 +3580,185 @@ export function conversationOfAgentRun(db: AccountDb, tenantId: string, runId: s
       .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
       .get()?.conversationId ?? null
   );
+}
+
+// --- starts: a saved first line, and the sends that began with one (issue 2144) --
+
+/**
+ * Every live start of the account with how many sends used each, for the send
+ * window ("Send to Claude: a way of starting used on every send has to be typed
+ * every time…", issue 2144). The starts are read whole (tens of rows); the count is
+ * one grouped read of the account's sends that named a start.
+ */
+export function liveClaudeStarts(db: AccountDb, tenantId: string): ClaudeStart[] {
+  const starts = db
+    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination })
+    .from(claudeStarts)
+    .where(and(eq(claudeStarts.tenantId, tenantId), isNull(claudeStarts.deletedAt)))
+    .orderBy(asc(claudeStarts.createdAt), asc(claudeStarts.id))
+    .all();
+  if (starts.length === 0) return [];
+  const used = new Map(
+    db
+      .select({ startId: agentRuns.startId, uses: sql<number>`count(*)` })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.tenantId, tenantId), isNotNull(agentRuns.startId)))
+      .groupBy(agentRuns.startId)
+      .all()
+      .map((row) => [row.startId, row.uses] as const),
+  );
+  return starts.map((start) => ({ ...start, uses: used.get(start.id) ?? 0 }));
+}
+
+/** One live start by its id, or undefined. */
+export function liveClaudeStart(db: AccountDb, tenantId: string, startId: string) {
+  return db
+    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination })
+    .from(claudeStarts)
+    .where(and(eq(claudeStarts.tenantId, tenantId), eq(claudeStarts.id, startId), isNull(claudeStarts.deletedAt)))
+    .get();
+}
+
+/** The live start of this name (however it is cased) opening in this destination, or undefined: names are one per destination. */
+export function liveClaudeStartNamed(db: AccountDb | InTheStore, tenantId: string, label: string, destination: ClaudeDestination) {
+  // Compared here, not in SQL, whose `lower()` folds ASCII only: a label that starts with "É" must match itself.
+  return db
+    .select({ id: claudeStarts.id, label: claudeStarts.label })
+    .from(claudeStarts)
+    .where(and(eq(claudeStarts.tenantId, tenantId), eq(claudeStarts.destination, destination), isNull(claudeStarts.deletedAt)))
+    .all()
+    .find((one) => one.label.toLowerCase() === label.toLowerCase());
+}
+
+/**
+ * What the Item's latest send began with, so the start picked on an Item sticks to
+ * it the next time the window opens there: null where it was never sent, otherwise
+ * the start that send used (null for none). Read through
+ * `agent_runs_tenant_item_started`, so it reads the one row and not the account's runs.
+ */
+export function latestSendOfItem(db: AccountDb, tenantId: string, itemId: string): { startId: string | null } | null {
+  const run = latestSendOfItemQuery(db, tenantId, itemId).get();
+  return run ? { startId: run.startId } : null;
+}
+
+/** The query `latestSendOfItem` runs, on its own so a test can read its plan. */
+export function latestSendOfItemQuery(db: AccountDb, tenantId: string, itemId: string) {
+  return db
+    .select({ startId: agentRuns.startId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.itemId, itemId)))
+    .orderBy(desc(agentRuns.startedAt))
+    .limit(1);
+}
+
+/** A send as the offer reads it. */
+export interface AskedOfRun {
+  id: string;
+  itemId: string;
+  startId: string | null;
+  typedLine: string | null;
+  askLabel: string | null;
+  offerAnswer: 'yes' | 'no' | null;
+  startedAt: string;
+  /** Where the send opened; null for a run that was no send to Claude. */
+  destination: ClaudeDestination | null;
+}
+
+const askedColumns = {
+  id: agentRuns.id,
+  itemId: agentRuns.itemId,
+  startId: agentRuns.startId,
+  typedLine: agentRuns.typedLine,
+  askLabel: agentRuns.askLabel,
+  offerAnswer: agentRuns.offerAnswer,
+  startedAt: agentRuns.startedAt,
+  destination: agentRuns.destination,
+};
+
+/** One send of this account as the offer reads it, or undefined where it holds none. */
+export function askedOfRun(db: AccountDb, tenantId: string, runId: string): AskedOfRun | undefined {
+  return db
+    .select(askedColumns)
+    .from(agentRuns)
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
+    .get();
+}
+
+/**
+ * The labels this account already uses for what a send asked, so a new send is
+ * given one of them where the ask is the same: its starts' names and the labels of
+ * the sends nobody has answered an offer over (through
+ * `agent_runs_tenant_label_unanswered`, so not every run of the account).
+ */
+export function knownAskLabels(db: AccountDb, tenantId: string): string[] {
+  const named = db
+    .select({ label: claudeStarts.label })
+    .from(claudeStarts)
+    .where(and(eq(claudeStarts.tenantId, tenantId), isNull(claudeStarts.deletedAt)))
+    .all()
+    .map((row) => row.label);
+  const sent = unansweredLabelsQuery(db, tenantId)
+    .all()
+    .map((row) => row.label)
+    .filter((label): label is string => label !== null);
+  return [...new Set([...named, ...sent])];
+}
+
+/** The query `knownAskLabels` reads the sends' labels with, on its own so a test can read its plan. */
+export function unansweredLabelsQuery(db: AccountDb, tenantId: string) {
+  return db
+    .selectDistinct({ label: agentRuns.askLabel })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.tenantId, tenantId), isNotNull(agentRuns.askLabel), isNull(agentRuns.startId), isNull(agentRuns.offerAnswer)));
+}
+
+/** Names what a send asked, once: a send already labelled keeps its label. */
+export function setAskLabel(db: AccountDb, tenantId: string, runId: string, label: string): void {
+  db.update(agentRuns)
+    .set({ askLabel: label })
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId), isNull(agentRuns.askLabel)))
+    .run();
+}
+
+/**
+ * The latest send before this one that asked the same and has no answer to an
+ * offer, on another Item: the pair a start is offered over. Read through
+ * `agent_runs_tenant_label_unanswered`, so it reads the label's unanswered sends
+ * and not the account's runs.
+ */
+export function earlierUnansweredSend(db: AccountDb, tenantId: string, run: AskedOfRun): AskedOfRun | undefined {
+  if (run.askLabel === null) return undefined;
+  return earlierUnansweredSendQuery(db, tenantId, run).get();
+}
+
+/** The query `earlierUnansweredSend` runs, on its own so a test can read its plan. */
+export function earlierUnansweredSendQuery(db: AccountDb, tenantId: string, run: AskedOfRun) {
+  return db
+    .select(askedColumns)
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.tenantId, tenantId),
+        eq(agentRuns.askLabel, run.askLabel ?? ''),
+        lt(agentRuns.startedAt, run.startedAt),
+        ne(agentRuns.itemId, run.itemId),
+        isNull(agentRuns.startId),
+        isNull(agentRuns.offerAnswer),
+        isNotNull(agentRuns.askLabel),
+      ),
+    )
+    .orderBy(desc(agentRuns.startedAt))
+    .limit(1);
+}
+
+/** Marks the sends an offer was about as answered, those not yet answered only. Returns how many were. */
+export function answerOffer(db: InTheStore, tenantId: string, runIds: readonly string[], answer: 'yes' | 'no'): number {
+  return db
+    .update(agentRuns)
+    .set({ offerAnswer: answer })
+    .where(and(eq(agentRuns.tenantId, tenantId), inArray(agentRuns.id, [...runIds]), isNull(agentRuns.offerAnswer)))
+    .returning({ id: agentRuns.id })
+    .all().length;
 }
 
 // --- what Items mean, and which of them say the same thing (issue 407) -------

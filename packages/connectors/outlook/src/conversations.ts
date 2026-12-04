@@ -3,6 +3,8 @@ import { OutOfCalls, type Mailbox } from './graph.js';
 import {
   TURN_FIELDS,
   addressesOfYours,
+  addressesOnOthers,
+  addressKey,
   asYours,
   deletedItemsIn,
   othersOn,
@@ -83,6 +85,14 @@ export async function conversationMessages(
 }
 
 /**
+ * The addresses of yours with the mailbox's own, where the sign-in names it (issue 2169): who is on a conversation is read
+ * against it, which the count of whether anyone else is on it (`othersOn`) is not, so that stays as it was.
+ */
+export function withMailbox(yours: ReadonlySet<string>, mailboxAddress: string | null): ReadonlySet<string> {
+  return mailboxAddress === null ? yours : new Set([...yours, addressKey(mailboxAddress)]);
+}
+
+/**
  * Where a conversation stands, from its messages: null when nothing in it is a
  * message that was sent. Says whether anyone but you is on it (issue 1760),
  * reading the messages as `conversationMessages` read them, against the same
@@ -93,11 +103,13 @@ export function standingOf(
   conversationId: string,
   alias: string | null = null,
   sendFrom: Iterable<string> = [],
+  mailboxAddress: string | null = null,
 ): ConversationRead | null {
   if (turns.length === 0) return null;
   const byTime = [...turns].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
   const latest = byTime[byTime.length - 1]!;
   const lastFromThem = [...byTime].reverse().find((one) => one.by === 'them');
+  const yours = addressesOfYours(alias, [...sendFrom, ...sendFromAddresses(byTime)]);
   return {
     id: conversationId,
     link: latest.link ?? `https://outlook.office.com/mail/deeplink/read/${encodeURIComponent(latest.messageId)}`,
@@ -105,7 +117,9 @@ export function standingOf(
     messageCount: byTime.length,
     startedAt: byTime[0]!.at,
     withWhom: lastFromThem?.from ?? null,
-    othersOnIt: othersOn(byTime, addressesOfYours(alias, [...sendFrom, ...sendFromAddresses(byTime)])),
+    othersOnIt: othersOn(byTime, yours),
+    // Everyone on it but you, for the Item's filing suggestion (issue 2169); your Cockpit alias is yours.
+    addresses: addressesOnOthers(byTime, withMailbox(yours, mailboxAddress)),
   };
 }
 
@@ -130,6 +144,7 @@ export async function reportTurnsSince(
   runStart: Date,
   alias: string | null = null,
   sendFrom: Iterable<string> = [],
+  mailboxAddress: string | null = null,
 ): Promise<{ next: string; moreToDo: boolean; sendFrom: string[] }> {
   let cursor = since;
   const learned = new Set(sendFrom);
@@ -153,6 +168,8 @@ export async function reportTurnsSince(
             // The conversation's link moves to the newest message, which Open then shows (issue 1720).
             ...(turn.link ? { link: turn.link } : {}),
             othersOnIt: othersOn([turn], yours),
+            // Whoever this message adds, which the Item gains (issue 2169).
+            addresses: addressesOnOthers([turn], withMailbox(yours, mailboxAddress)),
           });
         }
         cursor = turn.at;

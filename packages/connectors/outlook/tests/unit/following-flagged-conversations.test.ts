@@ -156,9 +156,41 @@ describe('Triage', () => {
       // Each with where Outlook shows it, which Open then goes to as the newest (issue 1720).
       const link = (id: string) => `https://outlook.office365.com/owa/?ItemID=${id}&exvsurl=1&viewmodel=ReadMessageItem`;
       expect(next.turns).toEqual([
-        { conversationId: 'c-1', messageId: 'm-2', by: 'them', from: 'Pieter Claes', at: '2026-10-09T12:10:00.000Z', excerpt: 'Friday suits me.', link: link('m-2'), othersOnIt: true, subject: 'About m-2' },
-        { conversationId: 'c-1', messageId: 'm-3', by: 'you', from: 'Anna', at: '2026-10-09T12:30:00.000Z', excerpt: 'Great.', link: link('m-3'), othersOnIt: true, subject: 'About m-3' },
+        { conversationId: 'c-1', messageId: 'm-2', by: 'them', from: 'Pieter Claes', at: '2026-10-09T12:10:00.000Z', excerpt: 'Friday suits me.', link: link('m-2'), othersOnIt: true, subject: 'About m-2', addresses: ['pieter@example.com'] },
+        { conversationId: 'c-1', messageId: 'm-3', by: 'you', from: 'Anna', at: '2026-10-09T12:30:00.000Z', excerpt: 'Great.', link: link('m-3'), othersOnIt: true, subject: 'About m-3', addresses: ['pieter@example.com'] },
       ]);
+    });
+
+    it('reports a later message from a new person with the people on that message but you', async () => {
+      const { world, host } = await aFollowedConversation();
+      world.arrives('m-2', {
+        conversation: 'c-1',
+        from: { name: 'Lien Claes', address: 'Lien@Cubigo.com' },
+        to: [{ address: 'anna@example.com' }, { address: 'pieter@example.com' }],
+        cc: [{ address: 'cockpit@conselit.be' }],
+        receivedAt: '2026-10-09T12:10:00Z',
+      });
+      world.forget();
+
+      const next = host.next();
+      next.ownAlias = 'cockpit@conselit.be';
+      await world.connector().sync(next);
+
+      expect(next.turns.map((turn) => turn.addresses)).toEqual([['lien@cubigo.com', 'anna@example.com', 'pieter@example.com']]);
+    });
+
+    it('leaves the mailbox’s own address out of the people on a later message where the sign-in names it', async () => {
+      const world = new GraphWorld();
+      world.arrives('m-1', { flag: 'flagged', conversation: 'c-1', subject: 'Dinner?', receivedAt: '2026-10-09T08:00:00Z' });
+      const host = signedInHost({ mailbox: 'anna@example.com' });
+      await world.connector({ now: () => NOW }).sync(host);
+      world.arrives('m-2', { conversation: 'c-1', from: { address: 'lien@cubigo.com' }, to: [{ address: 'anna@example.com' }], receivedAt: '2026-10-09T12:10:00Z' });
+      world.forget();
+
+      const next = host.next();
+      await world.connector().sync(next);
+
+      expect(next.turns.map((turn) => turn.addresses)).toEqual([['lien@cubigo.com']]);
     });
 
     it('gives each turn its message’s subject, cut as a title is, asked in the fields the read already asks for and by no request of its own', async () => {

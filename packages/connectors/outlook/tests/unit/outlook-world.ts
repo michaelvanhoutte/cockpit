@@ -160,6 +160,13 @@ export class GraphWorld {
     this.#changed(one);
   }
 
+  /** A message copied to these people as well (Cc), as the person added them before sending. */
+  copies(id: string, cc: readonly { name?: string; address: string }[]): void {
+    const one = this.#get(id);
+    one.cc = cc;
+    this.#changed(one);
+  }
+
   /** The draft deleted unsent: Outlook moves it to Deleted Items. */
   deletes(id: string): void {
     this.moveTo(id, DELETED_ITEMS_ID);
@@ -390,9 +397,15 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
+/** An identity token as Microsoft sends one with the grant, naming the signed-in address: the claims are read, the signature never is. */
+function idTokenFor(address: string): string {
+  const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${part({ alg: 'RS256' })}.${part({ preferred_username: address })}.signature`;
+}
+
 /** A host holding an Outlook credential the way the generic sign-in seals it, with an access token that has hours left. */
 export function signedInHost(
-  options: { choice?: string | null; ownAlias?: string | null; expiresAt?: string | null; accessToken?: string } = {},
+  options: { choice?: string | null; ownAlias?: string | null; expiresAt?: string | null; accessToken?: string; mailbox?: string } = {},
 ): FakeHost {
   const expiresAt = options.expiresAt === undefined ? '2026-10-09T13:00:00.000Z' : options.expiresAt;
   return new FakeHost({
@@ -404,6 +417,7 @@ export function signedInHost(
         refresh_token: 'the-refresh-token',
         scope: 'Mail.ReadWrite openid profile email',
         token_type: 'Bearer',
+        ...(options.mailbox ? { id_token: idTokenFor(options.mailbox) } : {}),
         ...(expiresAt ? { expires_at: expiresAt } : {}),
       }),
     },

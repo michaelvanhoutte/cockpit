@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { TURN_FIELDS, addressesOfYours, asYours, othersOn, sendFromAddresses, turnPage } from '../../src/messages.js';
+import { TURN_FIELDS, addressesOfYours, addressesOnOthers, asYours, othersOn, sendFromAddresses, turnPage } from '../../src/messages.js';
+import { mailboxAddressIn, credentialIn } from '../../src/credential.js';
+import { withMailbox } from '../../src/conversations.js';
 import { SEND_FROM_KEPT, sendsFromKept } from '../../src/sync.js';
 import { DELETED_ITEMS_ID, INBOX_ID, MAILBOX, SENT_ITEMS_ID, message, messagesPage, type MessageOptions } from '../graph-payloads.js';
 
@@ -127,6 +129,81 @@ describe('Capture', () => {
     ])('$situation: someone else on it is $othersOnIt', ({ messages, alias, othersOnIt }) => {
       const { turns, yours } = read(messages, alias);
       expect(othersOn(turns, yours)).toBe(othersOnIt);
+    });
+  });
+
+  describe("an Outlook conversation's addresses are everyone's on it except yours", () => {
+    const BART = { name: 'Bart Peeters', address: 'bart@cubigo.com' };
+    const ANNA_CLAES = { name: 'Anna Claes', address: 'anna.claes@cubigo.com' };
+
+    /** The addresses on a conversation as a check reports them, against the mailbox's own address where the sign-in names it. */
+    function others(messages: Omit<MessageOptions, 'conversation'>[], alias: string | null, mailbox: string | null = MAILBOX.address) {
+      const { turns, yours } = read(messages, alias);
+      return addressesOnOthers(turns, withMailbox(yours, mailbox));
+    }
+
+    it.each([
+      {
+        situation: 'a received email, from Bart, to you',
+        messages: [{ id: 'm-1', folder: INBOX_ID, from: BART, to: [MAILBOX] }],
+        alias: null,
+        addresses: ['bart@cubigo.com'],
+      },
+      {
+        situation: 'an email you sent, to Bart, Cc Anna',
+        messages: [{ id: 'm-1', folder: SENT_ITEMS_ID, from: MAILBOX, to: [BART], cc: [ANNA_CLAES] }],
+        alias: null,
+        addresses: ['bart@cubigo.com', 'anna.claes@cubigo.com'],
+      },
+      {
+        situation: 'your Cockpit alias among the recipients',
+        messages: [
+          { id: 'sent', folder: SENT_ITEMS_ID, from: MAILBOX, to: [BART], cc: [ALIAS] },
+          { id: 'alias-copy', folder: INBOX_ID, from: MAILBOX, to: [BART], cc: [ALIAS] },
+        ],
+        alias: ALIAS.address,
+        addresses: ['bart@cubigo.com'],
+      },
+      {
+        situation: 'the same person on several messages, in another case',
+        messages: [
+          { id: 'm-1', folder: INBOX_ID, from: { name: 'Bart', address: 'Bart@Cubigo.COM' }, to: [MAILBOX] },
+          { id: 'm-2', folder: SENT_ITEMS_ID, from: MAILBOX, to: [{ name: 'Bart', address: 'bart@cubigo.com' }] },
+        ],
+        alias: null,
+        addresses: ['bart@cubigo.com'],
+      },
+      {
+        situation: 'a recipient with a name and no address',
+        messages: [{ id: 'm-1', folder: SENT_ITEMS_ID, from: MAILBOX, to: [BART, { name: 'Undisclosed', address: '' }] }],
+        alias: null,
+        addresses: ['bart@cubigo.com'],
+      },
+    ])('$situation', ({ messages, alias, addresses }) => {
+      expect(others(messages, alias)).toEqual(addresses);
+    });
+
+    it('lists the mailbox’s own address on a conversation nothing was sent from, unless the sign-in names it', () => {
+      const received = [{ id: 'm-1', folder: INBOX_ID, from: BART, to: [MAILBOX] }];
+
+      expect(others(received, null, null)).toEqual(['bart@cubigo.com', 'anna@example.com']);
+      expect(others(received, null, MAILBOX.address)).toEqual(['bart@cubigo.com']);
+    });
+
+    it.each([
+      { situation: 'a token naming an email', claims: { email: 'Anna@Example.com', preferred_username: 'other@example.com' }, address: 'anna@example.com' },
+      { situation: 'a token naming only a sign-in name that is an address', claims: { preferred_username: 'anna@example.com' }, address: 'anna@example.com' },
+      { situation: 'a token whose sign-in name is no address', claims: { preferred_username: 'anna' }, address: null },
+    ])('reads the mailbox’s address from $situation', ({ claims, address }) => {
+      const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const credential = credentialIn({ credential: JSON.stringify({ refresh_token: 'r', id_token: `${part({})}.${part(claims)}.s` }) })!;
+
+      expect(mailboxAddressIn(credential)).toBe(address);
+    });
+
+    it('reads none from a credential with no identity token, or one that cannot be read', () => {
+      expect(mailboxAddressIn(credentialIn({ credential: JSON.stringify({ refresh_token: 'r' }) })!)).toBeNull();
+      expect(mailboxAddressIn(credentialIn({ credential: JSON.stringify({ refresh_token: 'r', id_token: 'not.a.token' }) })!)).toBeNull();
     });
   });
 

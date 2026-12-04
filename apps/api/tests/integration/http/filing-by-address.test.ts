@@ -40,6 +40,22 @@ async function seenFor(noteId: string) {
   return { addresses: answer.value.addresses, companies: answer.value.companies };
 }
 
+/** A mailbox of the account signed in as this address, connected after the notes below kept it. */
+async function connectedAs(displayName: string): Promise<void> {
+  await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+    sql.exec(
+      `INSERT INTO connector_accounts (id, tenant_id, workspace_id, connector_id, external_account_key, display_name,
+         encrypted_credential, credential_nonce, connected_at, updated_at)
+       VALUES (?, ?, ?, 'outlook', ?, ?, 'sealed', 'nonce', '2026-09-09T10:00:00.000Z', '2026-09-09T10:00:00.000Z')`,
+      `mailbox-${nextId()}`,
+      ACCOUNT_NAME,
+      WORKSPACE_ID,
+      `object-${nextId()}`,
+      displayName,
+    ),
+  );
+}
+
 const change = async (name: Parameters<typeof postChange>[0], payload: Record<string, unknown>) => {
   const response = await postChange(name, { commandId: nextId(), issuedAt: '2026-09-09T10:00:05.000Z', workspaceId: WORKSPACE_ID, ...payload } as never);
   expect(response.status, await response.clone().text()).toBe(200);
@@ -80,6 +96,26 @@ describe('Triage', () => {
       await anEmailOn(cubigo, ['somebody@gmail.com']);
 
       expect(await seenFor(note)).toEqual({ addresses: [{ address: 'bart@gmail.com', company: null, panelIds: [] }], companies: [] });
+    });
+
+    it('counts no older note for an address of yours: one holding only it decides nothing for the company part', async () => {
+      await anEmailOn(cubigo, ['anna@cubigo.com']);
+      await connectedAs('Anna@Cubigo.com');
+
+      expect(await seenFor(note)).toEqual({
+        addresses: [{ address: 'bart@cubigo.com', company: 'cubigo.com', panelIds: [] }],
+        companies: [{ company: 'cubigo.com', panelIds: [] }],
+      });
+    });
+
+    it('leaves yours out before the cut to ten, so the eleventh address is shown', async () => {
+      env.ANTHROPIC_API_KEY = '';
+      const note = await captureANote({ message: 'the waiting email' });
+      const others = Array.from({ length: ADDRESSES_SHOWN }, (_, n) => `person${n}@gmail.com`);
+      await holding(note, ['anna@gmail.com', ...others]);
+      await connectedAs('anna@gmail.com');
+
+      expect((await seenFor(note)).addresses.map((one) => one.address)).toEqual(others);
     });
 
     it('shows the Panel an Item sits on that an earlier email is inside', async () => {
@@ -262,6 +298,18 @@ describe('Triage', () => {
         addresses: [{ address: 'bart@cubigo.com', company: 'cubigo.com', panelIds: [] }],
         companies: [{ company: 'cubigo.com', panelIds: [] }],
       });
+    });
+  });
+  describe('the addresses of your connections are left out of the waiting note, as they are now', () => {
+    it('shows no address of a mailbox connected after the note kept it, and no company part taken only from it', async () => {
+      env.ANTHROPIC_API_KEY = '';
+      const cubigo = await aPanel('Cubigo');
+      const note = await captureANote({ message: 'the waiting email' });
+      await holding(note, ['anna@cubigo.com', 'bart@gmail.com']);
+      await anEmailOn(cubigo, ['anna@cubigo.com']);
+      await connectedAs('Anna@Cubigo.com');
+
+      expect(await seenFor(note)).toEqual({ addresses: [{ address: 'bart@gmail.com', company: null, panelIds: [] }], companies: [] });
     });
   });
 });

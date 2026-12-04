@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_ADDRESSES_MOST } from '@cockpit/shared';
-import { addressesGained, companyPartOf } from '../../../src/domain/addresses.js';
+import { addressesGained, addressesOfYourConnections, companyPartOf } from '../../../src/domain/addresses.js';
 
 /**
  * L1: what an address says about where an email is filed, and how an Item's
@@ -41,6 +41,25 @@ describe('Triage', () => {
 
       expect(addressesGained(held, ['new1@cubigo.com', 'new2@cubigo.com'])).toEqual([...held, 'new1@cubigo.com']);
       expect(addressesGained([...held, 'new1@cubigo.com'], ['new2@cubigo.com'])).toBeNull();
+    });
+  });
+
+  describe('the addresses of your connections are those their names and aliases are', () => {
+    it('reads a sign-in address and an alias, trimmed and lower-case, and ignores a name, an empty one and a missing alias', () => {
+      const yours = addressesOfYourConnections([
+        { displayName: 'Anna Peeters', ownAlias: null },
+        { displayName: '', ownAlias: '' },
+        { displayName: ' Anna@Work.example ', ownAlias: null },
+        { displayName: 'Microsoft account anna', ownAlias: null },
+      ]);
+
+      expect([...yours]).toEqual(['anna@work.example']);
+    });
+
+    it('counts an alias beside the sign-in address', () => {
+      const yours = addressesOfYourConnections([{ displayName: 'anna@work.example', ownAlias: 'Cockpit@Work.example' }]);
+
+      expect([...yours]).toEqual(['anna@work.example', 'cockpit@work.example']);
     });
   });
 });

@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
-import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, startRefusal, isAskLabel, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
@@ -27,6 +27,7 @@ import {
   accountFollowUps,
   accountItemFormPresentation,
   agentRuns,
+  claudeStarts,
   associations,
   attachments,
   boardCards,
@@ -76,6 +77,9 @@ import {
   latestOccurrence,
   masterPanelIdsOf,
   listDashboards,
+  answerOffer,
+  liveClaudeStart,
+  liveClaudeStartNamed,
   openAgentRunOfConversation,
   openAgentRunOn,
   recentCapturedTimeZones,
@@ -93,6 +97,7 @@ import {
   textCorrectionExistsFor,
   descriptionTidiesOf,
   recordRewriteOutcome,
+  addressesOfYours,
   queueRewriteAttempt,
   descriptionRewriteUnderWay,
   rewriteAttemptOf,
@@ -1391,16 +1396,18 @@ function writeFollowRow(
 
 /**
  * Adds the addresses a conversation change reported to the Item, in the caller's transaction ("Inbox filing suggestions: a
- * Gmail email's addresses are dropped when it is brought in…", issue 2168): each it does not hold yet, up to
+ * Gmail email's addresses are dropped when it is brought in…", issue 2168): each it does not hold yet and is not yours, up to
  * `ITEM_ADDRESSES_MOST`, and none taken away (`addressesGained`). Nothing is written where nothing is new. The Item's
  * `updated_at` stays, since nothing the person sees changed, and no tab reads the column.
  */
-function gainAddresses(tx: InATransaction, tenantId: string, itemId: string, reported: readonly string[] | undefined): void {
+export function gainAddresses(tx: Pick<AccountDb, 'select' | 'update'>, tenantId: string, itemId: string, reported: readonly string[] | undefined): void {
   if (!reported || reported.length === 0) return;
   const where = and(eq(items.tenantId, tenantId), eq(items.id, itemId));
   const held = tx.select({ addresses: items.addresses }).from(items).where(where).get();
   if (!held) return;
-  const gained = addressesGained(held.addresses, reported);
+  // Yours are never kept: the addresses the tenant's connections are signed in as, and their aliases (issue 2169).
+  const yours = addressesOfYours(tx, tenantId);
+  const gained = addressesGained(held.addresses, reported.filter((address) => !yours.has(address)));
   if (gained !== null) tx.update(items).set({ addresses: gained }).where(where).run();
 }
 
@@ -1415,6 +1422,8 @@ type EmailFollowed = {
   person: string | null;
   at: string;
   excerpt: string;
+  /** The others' addresses on it, as the list read them (issue 2169); absent from a tab from before it. */
+  addresses?: readonly string[] | undefined;
   issuedAt: string;
 };
 
@@ -1532,6 +1541,8 @@ function planFollowEmail(
         stoppedAt: null,
       });
       if (updated) writeTurnStatus(tx, tenantId, updated, by, cmd.issuedAt);
+      // The people on the picked email, kept for the Item's filing suggestion as a followed conversation's are (issue 2169).
+      gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
     },
   };
 }
@@ -2673,6 +2684,9 @@ export function runCommand<N extends CommandName>(
         if (follow && !follow.unchanged) {
           const stored = getItem(db, tenantId, item.id);
           if (stored) follow.write(tx, stored);
+        } else if (follow && cmd.follows) {
+          // A resend of a pick already applied: any address not held yet is still kept (issue 2169).
+          gainAddresses(tx, tenantId, item.id, cmd.follows.addresses);
         }
         tx.insert(commands).values(commandRow).run();
       });
@@ -4582,8 +4596,11 @@ export function runCommand<N extends CommandName>(
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
       const plan = planFollowEmail(db, tenantId, existing, cmd, false);
       if (plan.unchanged) {
-        // Sent twice, or picked on another device: logged, and nothing else changes.
-        db.insert(commands).values(commandRow).run();
+        // Sent twice, or picked on another device: logged, and nothing else changes; an address not held yet is still kept (issue 2169).
+        db.transaction((tx) => {
+          gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
+          tx.insert(commands).values(commandRow).run();
+        });
         applied = false;
         break;
       }
@@ -5105,6 +5122,14 @@ export function runCommand<N extends CommandName>(
         case 'claude-already-on-item':
           throw new AgentRunRefusedError('Claude is already on this item.');
       }
+      // The start the send names is one this account holds and that opens where the send does ("Send to Claude: a way of starting used on
+      // every send has to be typed every time…", issue 2144); the window only ever offers such a one, so this is a tab on stale starts.
+      if (cmd.startId !== undefined) {
+        const start = liveClaudeStart(db, tenantId, cmd.startId);
+        if (!start || start.destination !== cmd.destination) throw new AgentRunRefusedError('That start is no longer there. Reopen the window and send again.');
+      }
+      // What a send typed above the Item's words is kept only where no start was on: it is what the offer to keep one is made from.
+      const typedLine = cmd.startId === undefined ? cmd.typedLine?.trim() : undefined;
       db.transaction((tx) => {
         // A run Claude refused started nothing, so a send replaces it.
         if (open) {
@@ -5126,8 +5151,57 @@ export function runCommand<N extends CommandName>(
             destination: cmd.destination,
             folder: cmd.folder === '' ? null : cmd.folder,
             stage: 'sent',
+            startId: cmd.startId ?? null,
+            typedLine: typedLine === undefined || typedLine === '' ? null : typedLine,
           })
           .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'save_claude_start': {
+      const cmd = payload as CommandPayload<'save_claude_start'>;
+      // The line is the person's own and is held to the rules of a start again here, where it reaches the table: a leading `/` is
+      // turned into `／` by Claude's app (issue 2144).
+      const refusal = startRefusal(cmd.line);
+      if (refusal !== null) throw new AgentRunRefusedError(refusal);
+      // A label is a toggle's name and a button's words: held to the shape the model's answer is, so no link or path is saved as one.
+      if (!isAskLabel(cmd.label)) throw new AgentRunRefusedError('A start is named by one to three plain words.');
+      db.transaction((tx) => {
+        // Yes sent twice, or from two tabs, is one start: once every send it names is answered there is nothing left to keep.
+        const answered = answerOffer(tx, tenantId, cmd.runIds, 'yes');
+        if (answered === 0) {
+          tx.insert(commands).values(commandRow).run();
+          applied = false;
+          return;
+        }
+        // One start of a name for a destination: a second Yes over the same ask, from another pair, keeps nothing more.
+        if (liveClaudeStartNamed(tx, tenantId, cmd.label, cmd.destination)) {
+          tx.insert(commands).values(commandRow).run();
+          return;
+        }
+        tx.insert(claudeStarts)
+          .values({
+            id: cmd.startId,
+            tenantId,
+            label: cmd.label,
+            line: cmd.line.trim(),
+            destination: cmd.destination,
+            folder: null,
+            createdAt: cmd.issuedAt,
+            updatedAt: cmd.issuedAt,
+          })
+          .onConflictDoNothing()
+          .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'decline_claude_start': {
+      const cmd = payload as CommandPayload<'decline_claude_start'>;
+      // No is not asked again for the pair: both sends are answered. Answered already is as good as done.
+      db.transaction((tx) => {
+        if (answerOffer(tx, tenantId, cmd.runIds, 'no') === 0) applied = false;
         tx.insert(commands).values(commandRow).run();
       });
       break;

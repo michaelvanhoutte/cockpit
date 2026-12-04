@@ -166,7 +166,8 @@ describe('Triage', () => {
       {
         situation: 'the draft sent',
         happens: (world: GraphWorld, draftId: string) => world.sends(draftId),
-        turns: [{ by: 'you' }],
+        // Whom it went to is the message's, a list of the people on it but you (issue 2169).
+        turns: [{ by: 'you', addresses: expect.any(Array) }],
         gone: [],
       },
       {
@@ -184,6 +185,23 @@ describe('Triage', () => {
 
       expect(next.turns).toEqual(turns.map((turn) => expect.objectContaining({ ...turn, conversationId })));
       expect(next.draftsGone).toEqual(gone.map((id) => ({ conversationId, draftId: id })));
+    });
+
+    it('leaves your Cockpit alias out of the addresses of a draft sent with it in Cc', async () => {
+      const { world, host, draftId } = await aDraftWaitedOn();
+      world.copies(draftId, [{ address: 'Alias@work.example' }, { address: 'bart@cubigo.com' }]);
+      // Sent before the run's cursor, so only the draft's own check reads it as a turn.
+      world.sends(draftId, '2026-10-09T10:00:00Z');
+      const next = host.next();
+      next.ownAlias = 'alias@work.example';
+
+      await world.connector({ now: () => NOW }).sync(next);
+
+      expect(next.turns.length).toBeGreaterThan(0);
+      for (const turn of next.turns) {
+        expect(turn.addresses).toContain('bart@cubigo.com');
+        expect(turn.addresses).not.toContain('alias@work.example');
+      }
     });
 
     it('reads an unsent draft once a run, and nothing else of it', async () => {

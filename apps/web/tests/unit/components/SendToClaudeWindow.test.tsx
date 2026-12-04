@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MAX_CLAUDE_LINK_LENGTH } from '@cockpit/shared';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,7 +7,9 @@ import SendToClaudeWindow from '../../../src/components/SendToClaudeWindow';
 
 /**
  * F1: what the review window draws and what it does on Open ("Send to Claude: the
- * prompt adds instructions nobody asked for…", issue 2143). That the Run is
+ * prompt adds instructions nobody asked for…", issue 2143; the starts it offers and the
+ * offer to keep one, "Send to Claude: a way of starting used on every send has to be typed
+ * every time…", issue 2144). That the Run is
  * really recorded once, and refused for an Item already going, are the server's
  * rules (apps/api/tests/integration/http/claude-sends.test.ts); that the words
  * are restated, or not, is send-plan.test.ts's; the prompt is pure
@@ -26,7 +28,18 @@ const held = vi.hoisted(() => ({
   sent: [] as unknown[],
   opened: [] as string[],
   sendFails: null as string | null,
+  /** The starts the plan answers, and the start the Item's latest send used (undefined: it was never sent). */
+  starts: [] as { id: string; label: string; line: string; destination: 'code' | 'cowork'; uses: number }[],
+  lastSend: null as { startId: string | null } | null,
+  /** What the offer request answers, and what it was asked. */
+  offer: null as { label: string; line: string; runIds: [string, string] } | null,
+  offerFails: false,
+  /** A promise the case settles itself, in place of the offer's answer. */
+  offerPending: null as (() => Promise<Response>) | null,
+  offerAsked: [] as unknown[],
 }));
+
+const planBody = (restated: string | null) => ({ restated, links: held.links, starts: held.starts, lastSend: held.lastSend });
 
 vi.mock('../../../src/api/client', () => ({
   api: {
@@ -36,12 +49,23 @@ vi.mock('../../../src/api/client', () => ({
       },
       workspaces: {
         ':workspaceId': {
+          'claude-runs': {
+            ':runId': {
+              offer: {
+                $post: (args: unknown) => {
+                  held.offerAsked.push(args);
+                  if (held.offerPending) return held.offerPending();
+                  return Promise.resolve(held.offerFails ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ offer: held.offer })));
+                },
+              },
+            },
+          },
           items: {
             ':itemId': {
               'send-plan': {
                 $post: (args: unknown) => {
                   held.planAsked.push(args);
-                  return held.plan ? held.plan() : Promise.resolve(new Response(JSON.stringify({ restated: held.restated, links: held.links })));
+                  return held.plan ? held.plan() : Promise.resolve(new Response(JSON.stringify(planBody(held.restated))));
                 },
               },
             },
@@ -113,6 +137,12 @@ beforeEach(() => {
   held.sent = [];
   held.opened = [];
   held.sendFails = null;
+  held.starts = [];
+  held.lastSend = null;
+  held.offer = null;
+  held.offerFails = false;
+  held.offerPending = null;
+  held.offerAsked = [];
   try {
     window.localStorage.clear();
   } catch {
@@ -134,7 +164,7 @@ describe('Agents', () => {
       expect(box).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Reading the item…' })).toBeDisabled();
 
-      answer(new Response(JSON.stringify({ restated: 'Pay the invoice before Friday.', links: held.links })));
+      answer(new Response(JSON.stringify(planBody('Pay the invoice before Friday.'))));
 
       expect(await screen.findByRole('button', { name: /Open in Code/ })).toBeEnabled();
       expect((await prompt()).value).toMatch(/^Pay the invoice before Friday\./);
@@ -181,7 +211,7 @@ describe('Agents', () => {
       showWindow();
       await screen.findByLabelText('Prompt');
 
-      answer(new Response(JSON.stringify({ restated: 'Pay the invoice before Friday.', links: held.links })));
+      answer(new Response(JSON.stringify(planBody('Pay the invoice before Friday.'))));
 
       await waitFor(() => expect(screen.getByLabelText('Prompt')).toHaveFocus());
     });
@@ -195,7 +225,7 @@ describe('Agents', () => {
       cancel.focus();
       fireEvent.keyDown(cancel, { key: 'Tab' });
 
-      answer(new Response(JSON.stringify({ restated: 'Pay the invoice before Friday.', links: held.links })));
+      answer(new Response(JSON.stringify(planBody('Pay the invoice before Friday.'))));
       await prompt();
 
       expect(screen.getByLabelText('Prompt')).not.toHaveFocus();
@@ -334,6 +364,297 @@ describe('Agents', () => {
       showWindow();
 
       expect((await screen.findAllByLabelText('Folder')).at(-1)).toHaveValue('/home/me/app');
+    });
+  });
+
+  describe('Ask Claude to offers the starts saved for the chosen destination, and the button says what happens', () => {
+    const START = (id: string, label: string, destination: 'code' | 'cowork' = 'code', uses = 1) => ({
+      id: `018f0000-0000-7000-8000-00000000010${id}`,
+      label,
+      line: `${label.toLowerCase()} this:`,
+      destination,
+      uses,
+    });
+    const toggle = (name: string) => screen.getByRole('button', { name });
+
+    it('shows no Ask Claude to where the account has no start', async () => {
+      showWindow();
+      await prompt();
+
+      expect(screen.queryByRole('group', { name: 'Ask Claude to' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open in Code ↗' })).toBeEnabled();
+    });
+
+    it('shows only the chosen destination’s starts, the most used first, none of them on', async () => {
+      held.starts = [START('1', 'Scope', 'code', 2), START('2', 'Write mail', 'cowork', 9), START('3', 'Fix', 'code', 7)];
+      showWindow();
+      await prompt();
+
+      const group = screen.getByRole('group', { name: 'Ask Claude to' });
+      expect(group).toHaveTextContent('Ask Claude to');
+      expect(Array.from(group.querySelectorAll('button')).map((one) => one.textContent)).toEqual(['Fix', 'Scope']);
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Open in Code ↗' })).toBeEnabled();
+    });
+
+    it('puts a start’s line at the top of the prompt, says it on the button, and takes it out when clicked again', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Scope')];
+      showWindow();
+      const before = (await prompt()).value;
+
+      await user.click(toggle('Scope'));
+
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'true');
+      expect((await prompt()).value).toBe(`scope this:\n\n${before}`);
+      expect(screen.getByRole('button', { name: 'Scope in Code ↗' })).toBeEnabled();
+
+      await user.click(toggle('Scope'));
+
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'false');
+      expect((await prompt()).value).toBe(before);
+      expect(screen.getByRole('button', { name: 'Open in Code ↗' })).toBeEnabled();
+    });
+
+    it('swaps another start in for the one that is on, and keeps what was edited', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Scope', 'code', 3), START('2', 'Fix', 'code', 2)];
+      showWindow();
+      const box = await prompt();
+      await user.click(toggle('Scope'));
+      fireEvent.change(box, { target: { value: box.value.replace('Pay the invoice before Friday.', 'Pay the invoice before Friday. Use the card.') } });
+
+      await user.click(toggle('Fix'));
+
+      const text = (await prompt()).value;
+      expect(text.startsWith('fix this:\n\nPay the invoice before Friday. Use the card.')).toBe(true);
+      expect(text).not.toContain('scope this:');
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'false');
+      expect(toggle('Fix')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('turns off a start saved for the other destination when the destination is switched, and shows that one’s starts', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Scope', 'code'), START('2', 'Write mail', 'cowork')];
+      showWindow();
+      const before = (await prompt()).value;
+      await user.click(toggle('Scope'));
+
+      await user.click(screen.getByRole('radio', { name: 'Cowork' }));
+
+      expect((await prompt()).value).toBe(before);
+      expect(screen.queryByRole('button', { name: 'Scope' })).not.toBeInTheDocument();
+      expect(toggle('Write mail')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Open in Cowork ↗' })).toBeEnabled();
+    });
+
+    it('shows the four most used and the rest under More', async () => {
+      const user = userEvent.setup();
+      held.starts = [1, 2, 3, 4, 5, 6].map((n) => START(String(n), `Ask ${n}`, 'code', 10 - n));
+      showWindow();
+      await prompt();
+      const group = screen.getByRole('group', { name: 'Ask Claude to' });
+      expect(Array.from(group.querySelectorAll('button')).map((one) => one.textContent)).toEqual(['Ask 1', 'Ask 2', 'Ask 3', 'Ask 4', 'More']);
+
+      await user.click(screen.getByRole('button', { name: 'More' }));
+
+      expect(Array.from(group.querySelectorAll('button')).map((one) => one.textContent)).toEqual(['Ask 1', 'Ask 2', 'Ask 3', 'Ask 4', 'Ask 5', 'Ask 6']);
+    });
+
+    it('opens with the start the Item was last sent with already on, in that start’s destination, and with none after a send with none', async () => {
+      held.starts = [START('1', 'Write mail', 'cowork')];
+      held.lastSend = { startId: held.starts[0]!.id };
+      showWindow();
+      await prompt();
+
+      expect(screen.getByRole('radio', { name: 'Cowork' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Write mail' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Write mail in Cowork ↗' })).toBeEnabled();
+      expect((await prompt()).value.startsWith('write mail this:\n\n')).toBe(true);
+    });
+
+    it('draws the start that is on even where it is past the fourth, so what is pressed is never under More', async () => {
+      held.starts = [1, 2, 3, 4, 5].map((n) => START(String(n), `Ask ${n}`, 'code', 10 - n));
+      held.lastSend = { startId: held.starts[4]!.id };
+      showWindow();
+      await prompt();
+
+      const group = screen.getByRole('group', { name: 'Ask Claude to' });
+      expect(Array.from(group.querySelectorAll('button')).map((one) => one.textContent)).toEqual(['Ask 1', 'Ask 2', 'Ask 3', 'Ask 4', 'Ask 5', 'More']);
+      expect(toggle('Ask 5')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('leaves the Item’s last start off where Cowork was pressed before the plan answered and it was saved for Code', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Scope', 'code')];
+      held.lastSend = { startId: held.starts[0]!.id };
+      let answer: (response: Response) => void = () => undefined;
+      held.plan = () => new Promise<Response>((resolve) => (answer = resolve));
+      showWindow();
+      await user.click(screen.getByRole('radio', { name: 'Cowork' }));
+
+      answer(new Response(JSON.stringify(planBody(null))));
+
+      expect(await screen.findByRole('button', { name: 'Open in Cowork ↗' })).toBeEnabled();
+      expect((await prompt()).value.startsWith('scope this:')).toBe(false);
+    });
+
+    it('stays on Cowork when the start the Item was last sent with there is turned off', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Write mail', 'cowork'), START('2', 'Scope', 'code')];
+      held.lastSend = { startId: held.starts[0]!.id };
+      showWindow();
+      await prompt();
+
+      await user.click(toggle('Write mail'));
+
+      expect(screen.getByRole('radio', { name: 'Cowork' })).toBeChecked();
+      expect(toggle('Write mail')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Open in Cowork ↗' })).toBeEnabled();
+    });
+
+    it('does not turn the Item’s last start on by itself when the destination pressed before the plan answered is pressed back', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Write mail', 'cowork')];
+      held.lastSend = { startId: held.starts[0]!.id };
+      let answer: (response: Response) => void = () => undefined;
+      held.plan = () => new Promise<Response>((resolve) => (answer = resolve));
+      showWindow();
+      await user.click(screen.getByRole('radio', { name: 'Code' }));
+      answer(new Response(JSON.stringify(planBody(null))));
+      await prompt();
+
+      await user.click(screen.getByRole('radio', { name: 'Cowork' }));
+
+      expect(toggle('Write mail')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Open in Cowork ↗' })).toBeEnabled();
+    });
+
+    it('opens with none on where the Item’s latest send used none, though the account has starts', async () => {
+      held.starts = [START('1', 'Scope')];
+      held.lastSend = { startId: null };
+      showWindow();
+      await prompt();
+
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Open in Code ↗' })).toBeEnabled();
+    });
+
+    it('sends the start that is on, with no typed line, and closes without asking for an offer', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Scope')];
+      const { onClose } = showWindow();
+      await prompt();
+      await user.click(toggle('Scope'));
+
+      await user.click(screen.getByRole('button', { name: 'Scope in Code ↗' }));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.sent).toEqual([{ name: 'send_item_to_claude', payload: expect.objectContaining({ startId: held.starts[0]!.id, destination: 'code' }) }]);
+      expect(held.sent[0]).not.toHaveProperty('payload.typedLine');
+      expect(new URL(held.opened[0]!).searchParams.get('q')).toMatch(/^scope this:\n\nPay the invoice before Friday\./);
+      expect(held.offerAsked).toEqual([]);
+    });
+  });
+
+  describe('a line typed above the Item’s words is named after the link opens, and kept as a start only where the person says Yes', () => {
+    const OFFER = { label: 'Scope', line: 'run scoping skill on:', runIds: ['018f0000-0000-7000-8000-000000000201', '018f0000-0000-7000-8000-000000000202'] as [string, string] };
+
+    /** Types a first line above the words and presses Open. */
+    async function sendTyping(line: string) {
+      const user = userEvent.setup();
+      const view = showWindow();
+      const box = await prompt();
+      fireEvent.change(box, { target: { value: `${line}\n\n${box.value}` } });
+      await user.click(screen.getByRole('button', { name: /Open in Code/ }));
+      return { user, ...view };
+    }
+
+    it('sends the typed line with the run, asks for the offer once the link has opened, and closes where there is none', async () => {
+      const { onClose } = await sendTyping('scope this feature:');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.sent).toEqual([{ name: 'send_item_to_claude', payload: expect.objectContaining({ typedLine: 'scope this feature:' }) }]);
+      expect(held.sent[0]).not.toHaveProperty('payload.startId');
+      expect(held.opened).toHaveLength(1);
+      expect(held.offerAsked).toEqual([{ param: { workspaceId: 'ws-1', runId: (held.sent[0] as { payload: { runId: string } }).payload.runId } }]);
+    });
+
+    it('asks for no offer where nothing was typed above the words, and where the words were changed', async () => {
+      const user = userEvent.setup();
+      const { onClose } = showWindow();
+      await prompt();
+
+      await user.click(screen.getByRole('button', { name: /Open in Code/ }));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.sent[0]).not.toHaveProperty('payload.typedLine');
+      expect(held.offerAsked).toEqual([]);
+    });
+
+    it('asks for no offer for a line that begins with a slash, which no start may, and closes at once', async () => {
+      const { onClose } = await sendTyping('/scoping');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.opened).toHaveLength(1);
+      expect(held.offerAsked).toEqual([]);
+    });
+
+    it('does not close, or open a dialog in, anything when the offer answers after the window was closed', async () => {
+      held.offer = OFFER;
+      let answer: (response: Response) => void = () => undefined;
+      held.offerPending = () => new Promise<Response>((resolve) => (answer = resolve));
+      const { onClose } = await sendTyping('run scoping skill on:');
+      await waitFor(() => expect(held.offerAsked).toHaveLength(1));
+      cleanup();
+
+      answer(new Response(JSON.stringify({ offer: null })));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('closes where the offer cannot be had, the send standing', async () => {
+      held.offerFails = true;
+
+      const { onClose } = await sendTyping('scope this feature:');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.opened).toHaveLength(1);
+    });
+
+    it('replaces the window with a small dialog asking whether to start items like these with the line, from now on', async () => {
+      held.offer = OFFER;
+      const { onClose } = await sendTyping('run scoping skill on:');
+
+      expect(await screen.findByText('You asked Claude to scope twice now. Start items like these with “run scoping skill on:” from now on?')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Yes' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'No' })).toBeEnabled();
+      expect(screen.queryByLabelText('Prompt')).not.toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('keeps the line as a start named by the label at Yes, for the destination it was sent to, and closes at once', async () => {
+      held.offer = OFFER;
+      const { user, onClose } = await sendTyping('run scoping skill on:');
+
+      await user.click(await screen.findByRole('button', { name: 'Yes' }));
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(held.sent.at(-1)).toEqual({
+        name: 'save_claude_start',
+        payload: { commandId: expect.any(String), issuedAt: expect.any(String), workspaceId: 'ws-1', startId: expect.any(String), label: 'Scope', line: 'run scoping skill on:', destination: 'code', runIds: OFFER.runIds },
+      });
+    });
+
+    it('answers No for the pair, keeps no start and closes', async () => {
+      held.offer = OFFER;
+      const { user, onClose } = await sendTyping('run scoping skill on:');
+
+      await user.click(await screen.findByRole('button', { name: 'No' }));
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(held.sent.at(-1)).toEqual({ name: 'decline_claude_start', payload: { commandId: expect.any(String), issuedAt: expect.any(String), workspaceId: 'ws-1', runIds: OFFER.runIds } });
     });
   });
 });

@@ -1,4 +1,5 @@
 import { SourceError, type RecentEmail, type SentEmail } from '@cockpit/connector-sdk';
+import { addressesToCarry } from '@cockpit/shared';
 import { SENT_EMAILS_SHOWN, type EmailEntry, type Emails, type FollowSentAsked, type SentEmailEntry, type SentEmails } from '@cockpit/shared/sent-emails';
 import type { Env } from '../env.js';
 import { NotFoundInAccountError, type Account } from '../accounts/index.js';
@@ -51,16 +52,15 @@ export async function listSentEmails(env: Env, account: Account, workspaceId: st
         { sealedCredential: asked.sealedCredential, credentialNonce: asked.credentialNonce },
         asked.state,
         one.connectorId,
+        asked.ownAlias,
       );
       const sent: SentEmail[] = await connector.listRecentSent!(host, SENT_EMAILS_SHOWN);
-      return sent.map(
-        (email): SentEmailEntry => ({
-          sourceAccountId: one.id,
-          connectorId: one.connectorId,
-          mailbox: one.displayName,
-          ...email,
-        }),
-      );
+      return sent.map(({ addresses: _kept, ...email }): SentEmailEntry => ({
+        sourceAccountId: one.id,
+        connectorId: one.connectorId,
+        mailbox: one.displayName,
+        ...email,
+      }));
     }),
   );
   const emails: SentEmailEntry[] = [];
@@ -107,11 +107,17 @@ export async function listEmails(env: Env, account: Account, workspaceId: string
         { sealedCredential: asked.sealedCredential, credentialNonce: asked.credentialNonce },
         asked.state,
         one.connectorId,
+        asked.ownAlias,
       );
       const listed: RecentEmail[] = connector.listRecentEmails
         ? await connector.listRecentEmails(host, SENT_EMAILS_SHOWN)
         : (await connector.listRecentSent!(host, SENT_EMAILS_SHOWN)).map((email: SentEmail) => ({ ...email, byYou: true }));
-      return listed.map((email): EmailEntry => ({ sourceAccountId: one.id, connectorId: one.connectorId, mailbox: one.displayName, ...email }));
+      return listed.map((email): EmailEntry => {
+        // Those of an address's shape, at most 50, as a conversation change keeps them (issue 2169); the pick hands them back.
+        const { addresses: reported, ...rest } = email;
+        const addresses = addressesToCarry(reported);
+        return { sourceAccountId: one.id, connectorId: one.connectorId, mailbox: one.displayName, ...rest, ...(addresses.length > 0 ? { addresses } : {}) };
+      });
     }),
   );
   const emails: EmailEntry[] = [];

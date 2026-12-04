@@ -94,6 +94,7 @@ const FEATURE_NAMES: Record<string, string> = {
   'rewrite-a-description': 'Rewrite a description',
   'propose-a-split': 'Propose a split',
   'restate-an-item': 'Restate an item',
+  'label-an-ask': 'Label an ask',
   'read-what-a-note-means': 'Read what a note means',
   'transcribe-a-recording': 'Transcribe a recording',
 };

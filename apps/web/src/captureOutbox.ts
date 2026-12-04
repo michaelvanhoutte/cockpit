@@ -1,4 +1,4 @@
-import { dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
+import { addressesToCarry, dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
 
 /** The email a capture follows, as the command carries it. */
 export type FollowedEmail = NonNullable<CommandPayload<'capture_item'>['follows']>;
@@ -157,9 +157,11 @@ export function readEntry(raw: unknown): OutboxEntry | null {
   if (typeof entry.capturedAt !== 'string' || !Array.isArray(entry.files)) return null;
   if (entry.v === RECORDED_ENTRY_VERSION && !readRecording(entry.recording)) return null;
   if (entry.v === ADDITION_ENTRY_VERSION && typeof entry.appendTo !== 'string') return null;
-  if (entry.v === EMAIL_ENTRY_VERSION && !readFollowed(entry.follows)) return null;
+  const followed = readFollowed(entry.follows);
+  if (entry.v === EMAIL_ENTRY_VERSION && !followed) return null;
   if (entry.v === FILES_ONLY_ENTRY_VERSION && entry.files.length === 0) return null;
-  return entry as OutboxEntry;
+  // The email as it is read, so addresses the command would refuse are not sent.
+  return (followed ? { ...entry, follows: followed } : entry) as OutboxEntry;
 }
 
 /** Whether an entry is a note added to an Item rather than a capture of its own. */
@@ -192,7 +194,11 @@ function readFollowed(raw: unknown): KeptEmail | null {
   if (typeof one.sourceAccountId !== 'string' || typeof one.conversationId !== 'string' || typeof one.link !== 'string') return null;
   if (typeof one.byYou !== 'boolean' || typeof one.at !== 'string' || typeof one.excerpt !== 'string') return null;
   if (typeof one.subject !== 'string' || (one.person !== null && typeof one.person !== 'string')) return null;
-  return one as KeptEmail;
+  // Addresses kept by a build that did not check them are not trusted: what the command's own rule would refuse would have the server refuse the capture, so those are cut as a conversation change cuts them.
+  const { addresses, ...rest } = one;
+  const kept = Array.isArray(addresses) ? addressesToCarry(addresses) : [];
+  const clean = kept.length > 0 ? { addresses: kept } : {};
+  return { ...rest, ...clean } as KeptEmail;
 }
 
 function readRecording(raw: unknown): WaitingRecording | null {

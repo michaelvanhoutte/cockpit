@@ -28,6 +28,7 @@
         "apps/api/tests/contract/rewrite-a-description.v1.test.ts",
         "apps/api/tests/contract/draft-a-reply.v1.test.ts",
         "apps/api/tests/contract/restate-an-item.v1.test.ts",
+        "apps/api/tests/contract/label-an-ask.v1.test.ts",
         "apps/api/tests/contract/resolve-a-place.v1.test.ts",
         "apps/api/tests/contract/propose-a-split.v3.test.ts",
         "apps/api/tests/contract/summarise-a-page.v1.test.ts"

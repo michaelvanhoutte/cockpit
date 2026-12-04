@@ -41,6 +41,8 @@ function Window({ following }: { following: FollowingFor }) {
         person: email.to,
         at: email.sentAt,
         excerpt: email.excerpt,
+        // The others on the email, handed on for the Item's filing suggestion; nothing in the window shows them (issue 2169).
+        ...(email.addresses && email.addresses.length > 0 ? { addresses: email.addresses } : {}),
       },
     });
     stopAskingToFollowAnEmail();

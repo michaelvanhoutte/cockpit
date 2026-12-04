@@ -249,6 +249,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_COLOUR,
     ITEM_ADDRESSES,
     AGENT_RUNS_CONVERSATION,
+    CLAUDE_STARTS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3403,6 +3404,64 @@ const AGENT_RUNS_CONVERSATION: Change = {
     },
     {
       sql: 'CREATE INDEX IF NOT EXISTS `agent_runs_tenant_conversation` ON `agent_runs` (`tenant_id`,`conversation_id`) WHERE `conversation_id` IS NOT NULL',
+    },
+  ],
+};
+
+/**
+ * What lets a send start from a saved line ("Send to Claude: a way of starting
+ * used on every send has to be typed every time…", issue 2144, a child of issue
+ * 2109): the `claude_starts` table, what a run records of how it began
+ * (`agent_runs.start_id`, `typed_line`, `ask_label`, `offer_answer`), and the two
+ * indexes its reads go through. `schema.ts` says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: a `CREATE TABLE`, four
+ *   `ADD COLUMN`s and two `CREATE INDEX`es; no statement reads or writes a row.
+ *   Every run already there reads as one that began with no start, no typed line
+ *   and no offer.
+ * - **Rows the new rules reject:** none; the table is new and each new column holds
+ *   NULL, which its check allows, and the partial index leaves them out.
+ * - **If it stops halfway, or runs twice:** the statements and the record that
+ *   they ran commit in one transaction, so a failure leaves none of them and the
+ *   change is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns on insert
+ *   and never reads these, so its sends record no start; the table and columns keep
+ *   what they hold.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const CLAUDE_STARTS: Change = {
+  name: '0142-claude-starts',
+  statements: [
+    {
+      sql: `CREATE TABLE \`claude_starts\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`label\` text NOT NULL,
+	\`line\` text NOT NULL,
+	\`destination\` text NOT NULL,
+	\`folder\` text,
+	\`created_at\` text NOT NULL,
+	\`updated_at\` text NOT NULL,
+	\`deleted_at\` text,
+	CONSTRAINT "claude_starts_destination_is_known" CHECK(destination IN ('cowork', 'code')),
+	CONSTRAINT "claude_starts_line_is_not_a_command" CHECK(substr(line, 1, 1) <> '/'),
+	${timestampCheck('claude_starts', 'created_at')},
+	${timestampCheck('claude_starts', 'updated_at')},
+	${timestampCheck('claude_starts', 'deleted_at')}
+) STRICT`,
+    },
+    { sql: 'ALTER TABLE `agent_runs` ADD COLUMN `start_id` text' },
+    { sql: 'ALTER TABLE `agent_runs` ADD COLUMN `typed_line` text' },
+    { sql: 'ALTER TABLE `agent_runs` ADD COLUMN `ask_label` text' },
+    {
+      sql: `ALTER TABLE \`agent_runs\` ADD COLUMN \`offer_answer\` text CONSTRAINT "agent_runs_offer_answer_is_known" CHECK(offer_answer IN ('yes', 'no'))`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `agent_runs_tenant_item_started` ON `agent_runs` (`tenant_id`,`item_id`,`started_at`)',
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `agent_runs_tenant_label_unanswered` ON `agent_runs` (`tenant_id`,`ask_label`,`started_at`) WHERE `ask_label` IS NOT NULL AND `start_id` IS NULL AND `offer_answer` IS NULL',
     },
   ],
 };

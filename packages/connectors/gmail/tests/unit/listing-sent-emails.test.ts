@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SourceError, type OnDemandHost } from '@cockpit/connector-sdk';
 import type { FakeHost } from './fake-host.js';
 import { ADDRESS, GmailWorld, signedInHost } from './gmail-world.js';
-import { recipientsIn, sentIds } from '../../src/sent.js';
+import { recipientsIn, sentEmailIn, sentIds } from '../../src/sent.js';
+import { message } from '../gmail-payloads.js';
 
 /**
  * L1, against a fake host and Gmail faked at the network: *Follow a sent
@@ -39,6 +40,7 @@ describe('Triage', () => {
           sentAt: '2026-10-08T09:15:00.000Z',
           link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-new',
           excerpt: 'Attached is the quote.',
+          addresses: ['marc@example.com'],
         },
         {
           conversationId: 't-old',
@@ -47,6 +49,7 @@ describe('Triage', () => {
           sentAt: '2026-10-06T14:40:00.000Z',
           link: 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-old',
           excerpt: 'Our offer is below.',
+          addresses: ['sofie@example.com', 'legal@example.com'],
         },
       ]);
     });
@@ -123,6 +126,49 @@ describe('Triage', () => {
 
       expect(listed).toHaveLength(1);
       expect(host.credentialsSaved).toHaveLength(1);
+    });
+  });
+
+  describe('Follow an email… lists each email with the addresses of everyone on its newest message but you', () => {
+    const sentAt = '2026-10-08T09:15:00Z';
+    /** One listed email as the list reads its metadata: its labels say whether it was sent from this mailbox. */
+    function listed(options: Parameters<typeof message>[1], labels: string[]) {
+      const read = { ...message('t-1', options), labelIds: labels };
+      return sentEmailIn(read, ADDRESS, true)?.addresses;
+    }
+
+    it.each([
+      {
+        situation: 'a received email',
+        options: { id: 'm-1', sentAt, from: 'Bart Peeters <Bart@cubigo.com>', to: ADDRESS, cc: 'Lien <lien@cubigo.com>, Anna <anna@example.com>' },
+        labels: ['INBOX'],
+        addresses: ['bart@cubigo.com', 'lien@cubigo.com'],
+      },
+      {
+        situation: 'an email you sent',
+        options: { id: 'm-1', sentAt, from: `Anna <${ADDRESS}>`, to: 'Bart <bart@cubigo.com>, Els <els@cubigo.com>' },
+        labels: ['SENT'],
+        addresses: ['bart@cubigo.com', 'els@cubigo.com'],
+      },
+      { situation: 'an email naming nobody but you', options: { id: 'm-1', sentAt, from: `Anna <${ADDRESS}>`, to: ADDRESS }, labels: ['SENT'], addresses: [] },
+    ])('lists $situation by $addresses', ({ options, labels, addresses }) => {
+      expect(listed(options, labels)).toEqual(addresses);
+    });
+
+    it('asks Gmail for the From and Cc headers with the others, and leaves out an address the mailbox was seen sending from', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Dinner?', 'Shall we?', []);
+      world.forget();
+
+      const [email] = await world
+        .connector()
+        .listRecentEmails!(onDemand(signedInHost({ choice: 'star' }), { address: ADDRESS, sendsFrom: ['pieter@example.com'] }), 10);
+
+      expect(email!.addresses).toEqual([]);
+      const reads = world.requests.filter((one) => one.includes('format=metadata'));
+      expect(reads).toHaveLength(1);
+      expect(reads[0]).toContain('metadataHeaders=From');
+      expect(reads[0]).toContain('metadataHeaders=Cc');
     });
   });
 
