@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLAUDE_START_LIMIT,
+  isAskLabel,
   promptFor,
   promptPartsOf,
   startIn,
@@ -101,6 +102,21 @@ describe('Agents', () => {
       expect(startIn('Something else entirely.', parts, SCOPE)).toBe('');
     });
 
+    it('keeps a note the person wrote under the start when the start is swapped or taken out', () => {
+      const noted = withScope.replace(item.words, `Keep it to the board view.\n\n${item.words}`);
+
+      expect(withStart(noted, parts, SCOPE, 'investigate why').split('\n\n').slice(0, 3)).toEqual(['investigate why', 'Keep it to the board view.', item.words]);
+      expect(withStart(noted, parts, SCOPE, null).startsWith('Keep it to the board view.\n\nLet a Filter')).toBe(true);
+    });
+
+    it('finds the line typed above words that the line itself repeats', () => {
+      const titled = { ...item, words: null, title: 'bug', description: null };
+      const typed = `fix this bug:\n\n${promptFor(titled)}`;
+
+      expect(startIn(typed, promptPartsOf(titled), null)).toBe('fix this bug:');
+      expect(withStart(typed, promptPartsOf(titled), null, SCOPE)).toBe(promptFor({ ...titled, start: SCOPE }));
+    });
+
     it('reads no typed line where the line saying whom the Item came from is all that precedes the words', () => {
       const from = { source: 'Gmail', sender: null };
       const text = promptFor({ ...item, from });
@@ -124,6 +140,20 @@ describe('Agents', () => {
     it('shows none where there are none', () => {
       expect(startsOffered([], 'code')).toEqual([]);
       expect(startsOffered([start('1', 'Scope', 'code', 1)], 'cowork')).toEqual([]);
+    });
+  });
+
+  describe('a label is one to three plain words', () => {
+    it.each([
+      { label: 'Scope', fine: true },
+      { label: 'Write mail', fine: true },
+      { label: 'https://x.example/a', fine: false },
+      { label: 'C:\\x', fine: false },
+      { label: '/scoping', fine: false },
+      { label: 'one two three four', fine: false },
+      { label: '', fine: false },
+    ])('$label', ({ label, fine }) => {
+      expect(isAskLabel(label)).toBe(fine);
     });
   });
 

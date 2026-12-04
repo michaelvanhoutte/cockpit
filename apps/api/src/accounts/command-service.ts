@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
-import { asRead, FOLLOW_UP_DAYS, startRefusal, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, startRefusal, isAskLabel, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { REWRITE_OPEN_FOR_MS, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
@@ -79,6 +79,7 @@ import {
   listDashboards,
   answerOffer,
   liveClaudeStart,
+  liveClaudeStartNamed,
   openAgentRunOfConversation,
   openAgentRunOn,
   recentCapturedTimeZones,
@@ -5104,12 +5105,19 @@ export function runCommand<N extends CommandName>(
       // turned into `／` by Claude's app (issue 2144).
       const refusal = startRefusal(cmd.line);
       if (refusal !== null) throw new AgentRunRefusedError(refusal);
+      // A label is a toggle's name and a button's words: held to the shape the model's answer is, so no link or path is saved as one.
+      if (!isAskLabel(cmd.label)) throw new AgentRunRefusedError('A start is named by one to three plain words.');
       db.transaction((tx) => {
         // Yes sent twice, or from two tabs, is one start: once every send it names is answered there is nothing left to keep.
         const answered = answerOffer(tx, tenantId, cmd.runIds, 'yes');
         if (answered === 0) {
           tx.insert(commands).values(commandRow).run();
           applied = false;
+          return;
+        }
+        // One start of a name for a destination: a second Yes over the same ask, from another pair, keeps nothing more.
+        if (liveClaudeStartNamed(tx, tenantId, cmd.label, cmd.destination)) {
+          tx.insert(commands).values(commandRow).run();
           return;
         }
         tx.insert(claudeStarts)

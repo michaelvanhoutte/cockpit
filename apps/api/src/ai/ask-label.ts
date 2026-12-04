@@ -1,4 +1,4 @@
-import { CLAUDE_ASK_LABEL_LIMIT } from '@cockpit/shared';
+import { CLAUDE_ASK_LABEL_LIMIT, isAskLabel } from '@cockpit/shared';
 import { z } from 'zod';
 
 /**
@@ -17,8 +17,6 @@ import { z } from 'zod';
 export type AskLabelled = { label: string } | { discarded: string };
 
 const answerShape = z.object({ label: z.string() });
-
-const WORDS = /^[\p{L}\p{N}][\p{L}\p{N}'’-]*(?: [\p{L}\p{N}][\p{L}\p{N}'’-]*){0,2}$/u;
 
 /** A label as it is kept: one line, compatibility forms folded, quotes and a closing full stop dropped. */
 function tidied(text: string): string {
@@ -48,7 +46,7 @@ export function readAskLabel(raw: unknown, known: readonly string[] = []): AskLa
   const label = tidied(answer.data.label);
   if (label === '') return { discarded: 'the label was empty' };
   if (label.length > CLAUDE_ASK_LABEL_LIMIT) return { discarded: 'the label was too long' };
-  if (!WORDS.test(label)) return { discarded: 'the label was not one to three words' };
+  if (!isAskLabel(label)) return { discarded: 'the label was not one to three words' };
   const same = known.find((one) => one.toLowerCase() === label.toLowerCase());
   return { label: same ?? label };
 }

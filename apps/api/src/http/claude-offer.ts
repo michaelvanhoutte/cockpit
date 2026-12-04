@@ -45,6 +45,9 @@ export async function claudeOfferFor(
   // Named once and kept (a send already named keeps its label), and the earlier send of the same ask read in the same step.
   const earlier = await account.recordAskLabel(run.id, label);
   if (!earlier) return { offer: null };
+  // A start of this name already opens where the send did: it is on offer in the window, and a second one beside it would be a toggle twice.
+  const { starts } = await account.claudeStartsFor(run.itemId);
+  if (starts.some((start) => start.destination === run.destination && start.label.toLowerCase() === label.toLowerCase())) return { offer: null };
   return { offer: { label, line, runIds: [earlier.id, run.id] } };
 }
 

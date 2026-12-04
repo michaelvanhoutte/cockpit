@@ -295,7 +295,7 @@ test.describe('Agents', () => {
       await press(itemRow(page, third).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Send to Claude…' }), isMobile);
       const review = page.getByRole('dialog', { name: `Send “${third}” to Claude` });
-      const toggle = review.getByRole('button', { name: 'Scope' });
+      const toggle = review.getByRole('button', { name: 'Scope', exact: true });
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
       await expect(review.getByRole('button', { name: 'Open in Code ↗' })).toBeEnabled();
       await press(toggle, isMobile);

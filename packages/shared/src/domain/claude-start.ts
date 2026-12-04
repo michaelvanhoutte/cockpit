@@ -18,6 +18,18 @@ export const CLAUDE_START_LIMIT = 500;
 /** The longest label (a start's name): one word, or two where one cannot say it. */
 export const CLAUDE_ASK_LABEL_LIMIT = 30;
 
+const ASK_LABEL_WORDS = /^[\p{L}\p{N}][\p{L}\p{N}'’-]*(?: [\p{L}\p{N}][\p{L}\p{N}'’-]*){0,2}$/u;
+
+/**
+ * Whether a text is a label: one to three words of letters, digits, hyphens and
+ * apostrophes, at most `CLAUDE_ASK_LABEL_LIMIT` characters, so never a command, a
+ * link or a path. Held where the model's answer is read and again where a start is
+ * saved, since a label becomes a toggle's name and a button's words.
+ */
+export function isAskLabel(label: string): boolean {
+  return label.length > 0 && label.length <= CLAUDE_ASK_LABEL_LIMIT && ASK_LABEL_WORDS.test(label);
+}
+
 /** How many starts the window shows before *More*. */
 export const STARTS_SHOWN = 4;
 

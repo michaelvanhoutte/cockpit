@@ -229,7 +229,7 @@ describe('Agents', () => {
       await offerFor(send.runId);
       const plans = await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
         const db = createAccountDb(state.storage);
-        const run = { id: send.runId, itemId: send.itemId, startId: null, typedLine: 'x', askLabel: 'Scope', offerAnswer: null, startedAt: '2026-12-05T00:00:00.000Z' } as const;
+        const run = { id: send.runId, itemId: send.itemId, startId: null, typedLine: 'x', askLabel: 'Scope', offerAnswer: null, startedAt: '2026-12-05T00:00:00.000Z', destination: 'code' } as const;
         const planOf = ({ sql, params }: { sql: string; params: unknown[] }) =>
           state.storage.sql
             .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)
@@ -320,6 +320,35 @@ describe('Agents', () => {
       expect(((await res.json()) as { error: string }).error).toMatch(says);
       expect(await startsHeld()).toEqual([]);
       expect(await answered([first.runId, second.runId])).toEqual([null, null]);
+    });
+
+    it.each([
+      { situation: 'a link', label: 'https://x.example/a' },
+      { situation: 'a path', label: 'C:\\x' },
+      { situation: 'a command', label: '/scoping' },
+    ])('refuses $situation as a start’s name, keeps nothing and leaves the sends unanswered', async ({ label }) => {
+      const first = await sentWith('scope this feature:');
+      const second = await sentWith('run scoping skill on:');
+
+      const res = await postChange('save_claude_start', { ...envelope(), startId: nextId(), label, line: 'run scoping skill on:', destination: 'code', runIds: [first.runId, second.runId] });
+
+      expect(res.status).toBe(409);
+      expect(await startsHeld()).toEqual([]);
+      expect(await answered([first.runId, second.runId])).toEqual([null, null]);
+    });
+
+    it('keeps one start of a name for a destination: a Yes over another pair of the same ask adds none, and offers nothing', async () => {
+      await savedStart('Scope', 'run scoping on');
+      const first = await sentWith('scope this feature:');
+      const second = await sentWith('scope that feature:');
+      expect((await offerFor(first.runId)).body).toEqual({ offer: null });
+      expect((await offerFor(second.runId)).body).toEqual({ offer: null });
+
+      const res = await postChange('save_claude_start', { ...envelope(), startId: nextId(), label: 'scope', line: 'scope that feature:', destination: 'code', runIds: [first.runId, second.runId] });
+
+      expect(res.status).toBe(200);
+      expect(await startsHeld()).toHaveLength(1);
+      expect(await answered([first.runId, second.runId])).toEqual(['yes', 'yes']);
     });
 
     it('refuses a start whose line is held by the table’s own rule too, for a write that skipped the command', async () => {

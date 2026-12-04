@@ -140,6 +140,33 @@ export function promptFor(item: PromptItem & { start?: string | null | undefined
   return [item.start?.trim() ?? '', from, words, section, closing].filter(Boolean).join('\n\n');
 }
 
+/** What `startIn` and `withStart` need of the prompt's parts: where it ends tells the Item's words from the same few words typed above them. */
+export interface PromptParts {
+  from: string;
+  words: string;
+  section?: string;
+  closing?: string;
+}
+
+/**
+ * Where the Item's words begin in the prompt as it stands, or -1. Short words (a
+ * title-only Item called "bug") can also occur in a line typed above them, so the
+ * place is the last one that is followed by the section or the closing; where none
+ * is (the person edited both away), the first.
+ */
+function wordsAt(text: string, parts: PromptParts): number {
+  if (parts.words === '') return -1;
+  const after = [parts.section, parts.closing].filter((part): part is string => !!part);
+  let first = -1;
+  let anchored = -1;
+  for (let at = text.indexOf(parts.words); at >= 0; at = text.indexOf(parts.words, at + 1)) {
+    if (first < 0) first = at;
+    const rest = text.slice(at + parts.words.length).trimStart();
+    if (after.some((part) => rest.startsWith(part))) anchored = at;
+  }
+  return anchored >= 0 ? anchored : first;
+}
+
 /**
  * What the prompt as it stands says before the Item's words: the start that was
  * kept or typed there, less the line saying where the Item came from. Read from the
@@ -148,8 +175,8 @@ export function promptFor(item: PromptItem & { start?: string | null | undefined
  * `current` (the start that is on) if the text still opens with it, and nothing
  * otherwise: no line is guessed out of reworded words.
  */
-export function startIn(text: string, parts: { from: string; words: string }, current: string | null): string {
-  const at = parts.words === '' ? -1 : text.indexOf(parts.words);
+export function startIn(text: string, parts: PromptParts, current: string | null): string {
+  const at = wordsAt(text, parts);
   if (at < 0) {
     const kept = current?.trim() ?? '';
     return kept !== '' && text.trimStart().startsWith(kept) ? kept : '';
@@ -163,9 +190,11 @@ export function startIn(text: string, parts: { from: string; words: string }, cu
  * null takes it out): the old line replaced by the new, every edit made below it
  * kept. `current` is the start that was on, if one was.
  */
-export function withStart(text: string, parts: { from: string; words: string }, current: string | null, next: string | null): string {
-  const was = startIn(text, parts, current);
+export function withStart(text: string, parts: PromptParts, current: string | null, next: string | null): string {
   const body = text.trimStart();
+  // The start that was on is taken out alone, so a line the person added below it is kept; where that line was itself edited, everything said before the words goes.
+  const kept = current?.trim() ?? '';
+  const was = kept !== '' && body.startsWith(kept) ? kept : startIn(text, parts, current);
   const rest = was !== '' && body.startsWith(was) ? body.slice(was.length).trimStart() : text;
   return [next?.trim() ?? '', rest].filter(Boolean).join('\n\n');
 }

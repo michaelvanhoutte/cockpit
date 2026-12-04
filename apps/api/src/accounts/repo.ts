@@ -65,7 +65,7 @@ import {
 import { panelsItSat, placementAsOf } from './placement-then.js';
 import { NOTES_INSIDE_READ, whereAddressesSit, type AddressSeen, type CompanySeen, type NoteCounted } from '../domain/addresses.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
-import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
+import type { ChildRow, ClaudeDestination, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
 import { isChatSource } from '@cockpit/shared';
 import type { JudgeableItem, TextCorrectionEntry } from '../domain/text-corrections.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
@@ -3582,6 +3582,22 @@ export function liveClaudeStart(db: AccountDb, tenantId: string, startId: string
     .get();
 }
 
+/** The live start of this name (however it is cased) opening in this destination, or undefined: names are one per destination. */
+export function liveClaudeStartNamed(db: AccountDb | InTheStore, tenantId: string, label: string, destination: ClaudeDestination) {
+  return db
+    .select({ id: claudeStarts.id })
+    .from(claudeStarts)
+    .where(
+      and(
+        eq(claudeStarts.tenantId, tenantId),
+        eq(sql`lower(${claudeStarts.label})`, label.toLowerCase()),
+        eq(claudeStarts.destination, destination),
+        isNull(claudeStarts.deletedAt),
+      ),
+    )
+    .get();
+}
+
 /**
  * What the Item's latest send began with, so the start picked on an Item sticks to
  * it the next time the window opens there: null where it was never sent, otherwise
@@ -3612,6 +3628,8 @@ export interface AskedOfRun {
   askLabel: string | null;
   offerAnswer: 'yes' | 'no' | null;
   startedAt: string;
+  /** Where the send opened; null for a run that was no send to Claude. */
+  destination: ClaudeDestination | null;
 }
 
 const askedColumns = {
@@ -3622,6 +3640,7 @@ const askedColumns = {
   askLabel: agentRuns.askLabel,
   offerAnswer: agentRuns.offerAnswer,
   startedAt: agentRuns.startedAt,
+  destination: agentRuns.destination,
 };
 
 /** One send of this account as the offer reads it, or undefined where it holds none. */

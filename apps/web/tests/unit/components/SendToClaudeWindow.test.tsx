@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MAX_CLAUDE_LINK_LENGTH } from '@cockpit/shared';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -34,6 +34,8 @@ const held = vi.hoisted(() => ({
   /** What the offer request answers, and what it was asked. */
   offer: null as { label: string; line: string; runIds: [string, string] } | null,
   offerFails: false,
+  /** A promise the case settles itself, in place of the offer's answer. */
+  offerPending: null as (() => Promise<Response>) | null,
   offerAsked: [] as unknown[],
 }));
 
@@ -52,6 +54,7 @@ vi.mock('../../../src/api/client', () => ({
               offer: {
                 $post: (args: unknown) => {
                   held.offerAsked.push(args);
+                  if (held.offerPending) return held.offerPending();
                   return Promise.resolve(held.offerFails ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ offer: held.offer })));
                 },
               },
@@ -138,6 +141,7 @@ beforeEach(() => {
   held.lastSend = null;
   held.offer = null;
   held.offerFails = false;
+  held.offerPending = null;
   held.offerAsked = [];
   try {
     window.localStorage.clear();
@@ -469,6 +473,32 @@ describe('Agents', () => {
       expect((await prompt()).value.startsWith('write mail this:\n\n')).toBe(true);
     });
 
+    it('draws the start that is on even where it is past the fourth, so what is pressed is never under More', async () => {
+      held.starts = [1, 2, 3, 4, 5].map((n) => START(String(n), `Ask ${n}`, 'code', 10 - n));
+      held.lastSend = { startId: held.starts[4]!.id };
+      showWindow();
+      await prompt();
+
+      const group = screen.getByRole('group', { name: 'Ask Claude to' });
+      expect(Array.from(group.querySelectorAll('button')).map((one) => one.textContent)).toEqual(['Ask 1', 'Ask 2', 'Ask 3', 'Ask 4', 'Ask 5', 'More']);
+      expect(toggle('Ask 5')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('leaves the Item’s last start off where Cowork was pressed before the plan answered and it was saved for Code', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Scope', 'code')];
+      held.lastSend = { startId: held.starts[0]!.id };
+      let answer: (response: Response) => void = () => undefined;
+      held.plan = () => new Promise<Response>((resolve) => (answer = resolve));
+      showWindow();
+      await user.click(screen.getByRole('radio', { name: 'Cowork' }));
+
+      answer(new Response(JSON.stringify(planBody(null))));
+
+      expect(await screen.findByRole('button', { name: 'Open in Cowork ↗' })).toBeEnabled();
+      expect((await prompt()).value.startsWith('scope this:')).toBe(false);
+    });
+
     it('opens with none on where the Item’s latest send used none, though the account has starts', async () => {
       held.starts = [START('1', 'Scope')];
       held.lastSend = { startId: null };
@@ -529,6 +559,28 @@ describe('Agents', () => {
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(held.sent[0]).not.toHaveProperty('payload.typedLine');
       expect(held.offerAsked).toEqual([]);
+    });
+
+    it('asks for no offer for a line that begins with a slash, which no start may, and closes at once', async () => {
+      const { onClose } = await sendTyping('/scoping');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.opened).toHaveLength(1);
+      expect(held.offerAsked).toEqual([]);
+    });
+
+    it('does not close, or open a dialog in, anything when the offer answers after the window was closed', async () => {
+      held.offer = OFFER;
+      let answer: (response: Response) => void = () => undefined;
+      held.offerPending = () => new Promise<Response>((resolve) => (answer = resolve));
+      const { onClose } = await sendTyping('run scoping skill on:');
+      await waitFor(() => expect(held.offerAsked).toHaveLength(1));
+      cleanup();
+
+      answer(new Response(JSON.stringify({ offer: null })));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it('closes where the offer cannot be had, the send standing', async () => {

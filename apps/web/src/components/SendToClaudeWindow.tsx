@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   CLAUDE_DESTINATIONS,
   CLAUDE_START_LIMIT,
+  startRefusal,
   MAX_CLAUDE_LINK_LENGTH,
   CLAUDE_DESTINATION_NAMES,
   STARTS_SHOWN,
@@ -161,6 +162,13 @@ export function SendToClaudeWindow({
   // The prompt is disabled until the words arrive, so autofocus finds nothing to take: focus it then, unless the person has already pressed a key or a button in the window (focus is theirs then).
   const promptBox = useRef<HTMLTextAreaElement>(null);
   const touched = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (ready && !touched.current) promptBox.current?.focus();
   }, [ready]);
@@ -176,8 +184,10 @@ export function SendToClaudeWindow({
 
   // The start that is on: the one picked here, else the one this Item was last sent with, else none. Its destination is the window's until Cowork | Code is pressed.
   const starts = plan.data?.starts ?? [];
-  const startId = picked ?? plan.data?.lastSend?.startId ?? '';
-  const start = starts.find((one) => one.id === startId) ?? null;
+  const wanted = starts.find((one) => one.id === (picked ?? plan.data?.lastSend?.startId ?? '')) ?? null;
+  // The start this Item was last sent with, arriving after Cowork | Code was pressed, is not on where it would open elsewhere than it was saved.
+  const start = wanted && (destinationSet === null || wanted.destination === destinationSet) ? wanted : null;
+  const startId = start?.id ?? '';
   const destination: ClaudeDestination = destinationSet ?? start?.destination ?? 'code';
   const prompt = edited ?? promptFor({ ...promptItem, start: start?.line ?? null });
   // The starts saved for this destination, the most used first; the rest wait under More.
@@ -227,10 +237,12 @@ export function SendToClaudeWindow({
     rememberFolder(chosen);
     openClaude(claudeLinkFor(destination, prompt.trim(), chosen));
     setSending(false);
-    if (start || typed === '' || typed.length > CLAUDE_START_LIMIT) return onClose();
+    if (start || typed === '' || startRefusal(typed) !== null) return onClose();
     // Claude is open: what the typed line asked is named now, and where an earlier send asked the same, the line is offered as a start.
     setNaming(true);
     const offer = await fetchOffer(workspaceId, runId).catch(() => null);
+    // The window may have been closed while the offer was asked for; a late answer must not close or reopen anything of the next one.
+    if (!alive.current) return;
     if (offer) setAsking({ ...offer, destination });
     else onClose();
   };
@@ -330,7 +342,8 @@ export function SendToClaudeWindow({
               {offered.length > 0 && (
                 <div role="group" aria-label="Ask Claude to" className="flex flex-wrap items-center gap-1.5 text-sm">
                   <span className="text-ink-soft">Ask Claude to</span>
-                  {(showAll ? offered : offered.slice(0, STARTS_SHOWN)).map((one) => (
+                  {/* The start that is on is always drawn, even past the fourth, so what is pressed is never hidden under More. */}
+                  {offered.filter((one, at) => showAll || at < STARTS_SHOWN || one.id === startId).map((one) => (
                     <button
                       key={one.id}
                       type="button"

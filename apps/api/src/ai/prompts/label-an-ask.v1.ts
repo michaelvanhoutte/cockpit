@@ -34,7 +34,7 @@ const quoted = (text: string): string => JSON.stringify(text);
 export function buildLabelAnAsk(ask: AskToLabel): {
   version: 'v1';
   model: string;
-  effort: 'low';
+  effort: null;
   system: { instructions: string; stable: string; recent: string };
   message: string;
   schema: Record<string, unknown>;
@@ -42,8 +42,9 @@ export function buildLabelAnAsk(ask: AskToLabel): {
   return {
     version: 'v1',
     // A word named from a line: the smallest model that holds the labels it is given.
+    // No `effort`: Haiku 4.5 refuses the field (`resolve-a-place.v1.ts`) and nothing here has checked that 5.5 takes it; one word needs none.
     model: 'claude-haiku-5-5',
-    effort: 'low',
+    effort: null,
     system: { instructions: INSTRUCTIONS, stable: '', recent: '' },
     message: [
       `Labels so far: ${ask.labels.length ? ask.labels.map(quoted).join(', ') : '(none yet)'}`,
