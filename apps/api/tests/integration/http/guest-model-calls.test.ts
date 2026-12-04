@@ -437,7 +437,7 @@ Video by My First Million on YouTube`);
       });
 
       expect(await split.json()).toEqual({ cards: null });
-      expect(await restated.json()).toEqual({ restated: null, links: {}, starts: [], lastSend: null });
+      expect(await restated.json()).toEqual({ restated: null, links: {}, starts: [], lastSend: null, pick: null });
       expect(modelWasAskedFor()).toBe(0);
       expect(reachedWorkersAi).toBe(0);
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
@@ -630,7 +630,7 @@ Video by My First Million on YouTube`);
 
       const answer = await plan(itemId);
 
-      expect(await answer.json()).toEqual({ restated: 'Call Jan about the invoice, not before 10.', links: {}, starts: [], lastSend: null });
+      expect(await answer.json()).toEqual({ restated: 'Call Jan about the invoice, not before 10.', links: {}, starts: [], lastSend: null, pick: null });
       expect(restating.asked).toHaveLength(1);
       expect(await spentToday()).toBe(1);
     });
@@ -641,7 +641,7 @@ Video by My First Million on YouTube`);
 
       const answer = await plan(itemId);
 
-      expect(await answer.json()).toEqual({ restated: null, links: {}, starts: [], lastSend: null });
+      expect(await answer.json()).toEqual({ restated: null, links: {}, starts: [], lastSend: null, pick: null });
       expect(restating.asked).toEqual([]);
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });

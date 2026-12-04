@@ -1,9 +1,10 @@
-import type { SendPlan } from '@cockpit/shared';
+import { startsOffered, type SendPlan } from '@cockpit/shared';
 import { NotFoundInAccountError, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
 import { aiFor } from '../ai/index.js';
 import { standInRestatement } from '../ai/restate-stand-in.js';
-import { RESTATE_DESCRIPTION_READ } from '../ai/prompts/restate-an-item.v1.js';
+import { PICK_STARTS_OFFERED, RESTATE_DESCRIPTION_READ, type StartToPick } from '../ai/prompts/restate-an-item.v2.js';
+import type { StartPicked } from '../ai/restated-item.js';
 import { attachmentLinkAddress, attachmentLinkKey } from '../auth/attachment-link.js';
 import { admitCall } from '../jobs/guest-model-calls.js';
 
@@ -44,6 +45,11 @@ export async function attachmentLinksFor(
  *
  * **It answers the account's starts and the Item's latest send beside the words** ("Send to Claude: a way of starting used on every send has to
  * be typed every time…", issue 2144): two reads of the store, bounded by the account's starts and by one row of the Item's sends.
+ *
+ * **And Cockpit's pick** ("Send to Claude: a saved start has to be switched on by hand on every Item…", issue 2145): the same call that restates
+ * the Item is offered the starts that open in Code, each with its eight latest Items, and names one or none. **What the model names is untrusted**:
+ * it can only be a number in the list offered, so the answer is one of this account's live starts for Code, or none. An Item that was sent
+ * before gets no pick and the call is not asked for one, and with no start saved nothing about the pick is sent.
  */
 export async function sendPlanFor(
   env: Env,
@@ -58,37 +64,46 @@ export async function sendPlanFor(
   if (!item || (item.workspaceDecided && item.workspaceId !== workspaceId)) throw new NotFoundInAccountError(`item ${itemId} not found`);
   const links = await attachmentLinksFor(env, account, accountName, attachmentIds);
   const { starts, lastSend } = await account.claudeStartsFor(itemId);
-  return { restated: await restatedWords(env, account, accountName, item), links, starts, lastSend };
+  // **Cockpit picks only for an Item that was never sent**: what its latest send used, none included, outranks any pick, so the call
+  // is not even asked to make one. Only a start that opens in Code is offered, since the window opens on Code (issue 2145).
+  const candidates = lastSend === null ? startsOffered(starts, 'code').slice(0, PICK_STARTS_OFFERED) : [];
+  const held = candidates.length > 0 ? await account.startExamplesFor(itemId, candidates.map((start) => start.id)) : { panels: [], examples: {} };
+  const offered = candidates.map((start) => ({ label: start.label, line: start.line, examples: held.examples[start.id] ?? [] }));
+  const read = await restatedWords(env, account, accountName, { ...item, panels: held.panels }, offered);
+  const picked = read.pick ? candidates[read.pick.start - 1] : undefined;
+  return { restated: read.restated, links, starts, lastSend, pick: picked ? { startId: picked.id, why: read.pick!.why } : null };
 }
 
 async function restatedWords(
   env: Env,
   account: Account,
   accountName: string,
-  item: { id: string; title: string; description: string | null },
-): Promise<string | null> {
+  item: { id: string; title: string; description: string | null; panels: string[] },
+  starts: readonly StartToPick[],
+): Promise<{ restated: string | null; pick: StartPicked | null }> {
+  const none = { restated: null, pick: null };
   // A rewrite from a cut would drop the words it could not see.
-  if ((item.description ?? '').length > RESTATE_DESCRIPTION_READ) return null;
+  if ((item.description ?? '').length > RESTATE_DESCRIPTION_READ) return none;
   // The local stacks' stand-in asks nobody and costs nothing, so nobody's key and none of the guest's day is spent on it.
   if (env.RESTATE_STAND_IN === 'true') {
-    const read = standInRestatement({ title: item.title, description: item.description });
-    return 'restated' in read ? read.restated : null;
+    const read = standInRestatement({ title: item.title, description: item.description, panels: item.panels }, starts);
+    return 'restated' in read ? { restated: read.restated, pick: read.pick ?? null } : none;
   }
   const ai = aiFor(env);
   // The guest's call is one of its day's, asked for before it is made; spent, it is as no key (the guest's model calls, `jobs/guest-model-calls.ts`).
   const admission = ai ? await admitCall(env, accountName, account) : null;
-  if (!ai || !admission?.admitted) return null;
+  if (!ai || !admission?.admitted) return none;
   try {
     const read = await admission.run(() =>
-      ai.restateAnItem({ title: item.title, description: item.description }, { accountName, itemId: item.id, triggeredBy: 'send-window-opened' }),
+      ai.restateAnItem({ title: item.title, description: item.description, panels: item.panels }, { accountName, itemId: item.id, triggeredBy: 'send-window-opened' }, starts),
     );
     if ('discarded' in read) {
       console.log(JSON.stringify({ level: 'warn', message: 'Claude restated nothing', data: read.discarded }));
-      return null;
+      return none;
     }
-    return read.restated;
+    return { restated: read.restated, pick: read.pick ?? null };
   } catch (error) {
     console.log(JSON.stringify({ level: 'warn', message: 'Claude could not restate an item', data: error instanceof Error ? error.message : String(error) }));
-    return null;
+    return none;
   }
 }

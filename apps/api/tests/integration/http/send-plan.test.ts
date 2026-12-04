@@ -14,7 +14,7 @@ import { aModelThatReads, asked, batchOf, captureANote, merging, nextId, postCha
  * binding. The words are the model's and the prompt is built by
  * packages/shared/tests/unit/domain/claude-send.test.ts's rules; whether the
  * real model restates without adding anything is the contract tier's
- * (tests/contract/restate-an-item.v1.test.ts).
+ * (tests/contract/restate-an-item.v2.test.ts).
  */
 
 aModelThatReads();
@@ -127,7 +127,7 @@ describe('Agents', () => {
 
       const res = await plan(itemId);
 
-      expect(await res.json()).toEqual({ restated: null, links: {}, starts: [], lastSend: null });
+      expect(await res.json()).toEqual({ restated: null, links: {}, starts: [], lastSend: null, pick: null });
       expect(restating.asked).toEqual([]);
     });
 

@@ -225,6 +225,9 @@ import {
   knownAskLabels,
   latestSendOfItem,
   liveClaudeStarts,
+  panelNamesOfItem,
+  startExamples,
+  type StartExample,
   setAskLabel,
   type AskedOfRun,
   type FirstFiling,
@@ -882,6 +885,13 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   claudeStartsFor(accountName: string, itemId: string): Answer<{ starts: ClaudeStart[]; lastSend: { startId: string | null } | null }> {
     return this.#answer(accountName, (db) => ({ starts: liveClaudeStarts(db, accountName), lastSend: latestSendOfItem(db, accountName, itemId) }));
+  }
+
+  startExamplesFor(accountName: string, itemId: string, startIds: string[]): Answer<{ panels: string[]; examples: Record<string, StartExample[]> }> {
+    return this.#answer(accountName, (db) => ({
+      panels: panelNamesOfItem(db, accountName, itemId),
+      examples: Object.fromEntries(startExamples(db, accountName, startIds, itemId)),
+    }));
   }
 
   askedOfRun(accountName: string, runId: string): Answer<AskedOfRun | null> {

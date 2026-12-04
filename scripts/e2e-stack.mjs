@@ -344,11 +344,11 @@ const api = start(
     '--var',
     'TRANSCRIPTION_STAND_IN:true',
     /**
-     * And the Item restated for Send to Claude… (issue 2143): its own words with a mark that a
+     * And the Item restated for Send to Claude… (issue 2143), and its pick of a start (issue 2145, the start most used on Items filed where this one is): its own words with a mark that a
      * stand-in wrote them, since this stack has no model key on purpose. What the real model
      * writes is held one tier down, against a faked one
      * (apps/api/tests/integration/http/send-plan.test.ts) and against the real one in the
-     * contract run (apps/api/tests/contract/restate-an-item.v1.test.ts).
+     * contract run (apps/api/tests/contract/restate-an-item.v2.test.ts).
      */
     '--var',
     'RESTATE_STAND_IN:true',

@@ -78,6 +78,8 @@ import {
   masterPanelIdsOf,
   listDashboards,
   answerOffer,
+  changeStartLine,
+  useStartOnSends,
   liveClaudeStart,
   liveClaudeStartNamed,
   openAgentRunOfConversation,
@@ -5120,6 +5122,16 @@ export function runCommand<N extends CommandName>(
       if (refusal !== null) throw new AgentRunRefusedError(refusal);
       // A label is a toggle's name and a button's words: held to the shape the model's answer is, so no link or path is saved as one.
       if (!isAskLabel(cmd.label)) throw new AgentRunRefusedError('A start is named by one to three plain words.');
+      // Change it, after a send ("Send to Claude: a saved start has to be switched on by hand on every Item…", issue 2145): the start named
+      // keeps its name and destination and takes the new line. The same line again is the same start, so a replay changes nothing.
+      if (cmd.runIds.length === 0) {
+        if (!liveClaudeStart(db, tenantId, cmd.startId)) throw new AgentRunRefusedError('That start is no longer there, so its line was not changed.');
+        db.transaction((tx) => {
+          if (changeStartLine(tx, tenantId, cmd.startId, cmd.line.trim(), cmd.issuedAt) === 0) applied = false;
+          tx.insert(commands).values(commandRow).run();
+        });
+        break;
+      }
       db.transaction((tx) => {
         // Yes sent twice, or from two tabs, is one start: once every send it names is answered there is nothing left to keep.
         const answered = answerOffer(tx, tenantId, cmd.runIds, 'yes');
@@ -5146,6 +5158,8 @@ export function runCommand<N extends CommandName>(
           })
           .onConflictDoNothing()
           .run();
+        // The two sends the offer was about are the start's first examples: Cockpit's pick judges the sort of Item a start was used on.
+        useStartOnSends(tx, tenantId, cmd.runIds, cmd.startId);
         tx.insert(commands).values(commandRow).run();
       });
       break;

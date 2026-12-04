@@ -31,7 +31,7 @@ import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
-import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
@@ -265,6 +265,8 @@ export interface Account {
   ): Promise<{ filings: (number[] | null)[] | null; candidates: { itemId: string; reading: number[] | null }[] }>;
   /** The account's live starts and what the Item's latest send began with, for the send window (issue 2144). */
   claudeStartsFor(itemId: string): Promise<{ starts: ClaudeStart[]; lastSend: { startId: string | null } | null }>;
+  /** Each of these starts' latest Items, and the Panels the Item being sent is on, for Cockpit's pick (issue 2145). */
+  startExamplesFor(itemId: string, startIds: string[]): Promise<{ panels: string[]; examples: Record<string, StartExample[]> }>;
   /** One send as the offer after it reads it, or null. */
   askedOfRun(runId: string): Promise<AskedOfRun | null>;
   /** The labels the account already uses for what a send asked. */
@@ -567,6 +569,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     meaningsForRefresh: async (workspaceId, since, candidateIds, model) =>
       unwrap(await store.meaningsForRefresh(accountName, workspaceId, since, candidateIds, model)),
     claudeStartsFor: async (itemId) => unwrap(await store.claudeStartsFor(accountName, itemId)),
+    startExamplesFor: async (itemId, startIds) => unwrap(await store.startExamplesFor(accountName, itemId, startIds)),
     askedOfRun: async (runId) => unwrap(await store.askedOfRun(accountName, runId)),
     knownAskLabels: async () => unwrap(await store.knownAskLabels(accountName)),
     recordAskLabel: async (runId, label) => unwrap(await store.recordAskLabel(accountName, runId, label)),

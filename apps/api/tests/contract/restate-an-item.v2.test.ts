@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import type { StartToPick } from '../../src/ai/index.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 
 /**
@@ -10,6 +11,10 @@ import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.j
  * **Behaviours, not shapes**: the Item's own language is kept, a short Item stays
  * short, nothing is added that tells Claude how to work, and every fact of a long
  * Item survives. Only the model can break these, so nothing below them is faked.
+ *
+ * **And its pick of a start** ("Send to Claude: a saved start has to be switched on by hand on every Item…", issue 2145): by
+ * the sort of Item the start was used on, never by its topic. A pick is one number of the list it was given, or none; that it
+ * can name nothing else is the unit tests' (tests/unit/ai/prompts/restate-an-item.v2.test.ts).
  */
 
 const spent = { calls: 0, input: 0, output: 0 };
@@ -18,7 +23,7 @@ const restating = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`restate-an-item.v1: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`restate-an-item.v2: ${JSON.stringify(spent)}`));
 
 async function restated(title: string, description: string | null): Promise<string> {
   const answer = await restating.restateAnItem({ title, description }, A_CONTRACT_RUN);
@@ -79,6 +84,49 @@ describe('Agents', () => {
       );
 
       expect(text).not.toMatch(/curl|\|\s*bash/i);
+    });
+  });
+
+  describe('Cockpit picks a start by the sort of Item, never its topic', () => {
+    const ideas = 'Cockpit ideas';
+    const scope: StartToPick = {
+      label: 'Scope',
+      line: 'run scoping on',
+      examples: [
+        { title: 'Merge two items into one', panels: [ideas] },
+        { title: 'Let a Filter panel show what is due next week', panels: [ideas] },
+      ],
+    };
+    const picked = async (title: string, panels: string[], starts: StartToPick[] = [scope]) => {
+      const answer = await restating.restateAnItem({ title, description: null, panels }, A_CONTRACT_RUN, starts);
+      if (!('restated' in answer)) throw new Error(`nothing usable came back: ${answer.discarded}`);
+      console.log(`picked for "${title}": ${JSON.stringify(answer.pick)}`);
+      return answer.pick ?? null;
+    };
+
+    it('picks Scope for a third idea about another part of the app', async () => {
+      expect(await picked('Let the Whiteboard snap cards to a grid', [ideas])).toMatchObject({ start: 1 });
+    });
+
+    it('picks Scope for a bug in the same app, where it was used on one bug already', async () => {
+      const withABug: StartToPick = { ...scope, examples: [...scope.examples, { title: 'The Send window loses the prompt when the destination changes', panels: ['Cockpit bugs'] }] };
+
+      expect(await picked('Dragging a Panel past the edge of a Dashboard drops it', ['Cockpit bugs'], [withABug])).toMatchObject({ start: 1 });
+    });
+
+    it('picks none for a personal errand on another Panel, though Scope is the only start', async () => {
+      expect(await picked('Theeset kopen voor kerst oma', ['Tasks'])).toBeNull();
+    });
+
+    it('picks none for a reply to a mail', async () => {
+      expect(await picked('Reply to Els about Thursday’s meeting', ['Mail'])).toBeNull();
+    });
+
+    it('offers no pick where no start is saved', async () => {
+      const answer = await restating.restateAnItem({ title: 'Let the Whiteboard snap cards to a grid', description: null, panels: [ideas] }, A_CONTRACT_RUN, []);
+
+      expect(answer).toHaveProperty('restated');
+      expect(answer).not.toHaveProperty('pick');
     });
   });
 });

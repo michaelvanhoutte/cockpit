@@ -14,6 +14,8 @@ import {
   promptPartsOf,
   sendPlanSchema,
   startIn,
+  startLineChange,
+  startWanted,
   startsOffered,
   uuidv7,
   withStart,
@@ -60,6 +62,9 @@ async function fetchOffer(workspaceId: string, runId: string): Promise<ClaudeOff
 
 /** What is still to be answered once the link has opened: keep the line as a start, or not. */
 type Asking = { label: string; line: string; destination: ClaudeDestination; runIds: [string, string] };
+
+/** What is still to be answered before Claude opens: the start's line was reworded in the prompt, *Just this once* or *Change it*. */
+type Changing = { line: string };
 
 /** Where the last folder sent to is remembered, per viewer - a convenience that works without it. */
 const FOLDER_KEY = 'cockpit.claudeFolder';
@@ -112,6 +117,15 @@ function rememberFolder(folder: string): void {
  * on and a line was typed above the Item's words, the send records it, and once
  * the link has opened a small dialog of its own may ask whether to start items like
  * these with it from now on.
+ *
+ * **Cockpit picks a start per Item** ("Send to Claude: a saved start has to be switched
+ * on by hand on every Item…", issue 2145): where the Item was never sent, the plan names
+ * one (or none) and it is on and first among the toggles, its reason on hover. What the
+ * Item's own latest send used, none included, comes before the pick, and a start pressed
+ * here is the one that send records, so it sticks and joins the start's examples.
+ * **Rewording a start's line in the prompt asks at send**, *Just this once* or *Change it*
+ * (the line is replaced after the send); rewording only the Item's words asks nothing, and
+ * a line taken out entirely sends as none.
  */
 export function SendToClaudeWindow({
   item,
@@ -145,6 +159,7 @@ export function SendToClaudeWindow({
   const [naming, setNaming] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [changing, setChanging] = useState<Changing | null>(null);
 
   const plan = useQuery({
     queryKey: ['sendPlan', item.id, runId],
@@ -182,16 +197,18 @@ export function SendToClaudeWindow({
   const linked = attachments.map((attachment) => ({ ...attachment, link: plan.data?.links[attachment.id] }));
   const promptItem = { words: plan.data?.restated ?? null, title: item.title, description: item.description, attachments: linked, runId, from };
 
-  // The start that is on: the one picked here, else the one this Item was last sent with, else none. Its destination is the window's until Cowork | Code is pressed.
+  // The start that is on: the one picked here, else the one this Item was last sent with (none included), else Cockpit's pick, else none.
+  // Its destination is the window's until Cowork | Code is pressed.
   const starts = plan.data?.starts ?? [];
-  const wanted = starts.find((one) => one.id === (picked ?? plan.data?.lastSend?.startId ?? '')) ?? null;
+  const wanted = starts.find((one) => one.id === (picked ?? (plan.data ? startWanted(plan.data) : ''))) ?? null;
   // The start this Item was last sent with, arriving after Cowork | Code was pressed, is not on where it would open elsewhere than it was saved.
   const start = wanted && (destinationSet === null || wanted.destination === destinationSet) ? wanted : null;
   const startId = start?.id ?? '';
   const destination: ClaudeDestination = destinationSet ?? start?.destination ?? 'code';
   const prompt = edited ?? promptFor({ ...promptItem, start: start?.line ?? null });
-  // The starts saved for this destination, the most used first; the rest wait under More.
-  const offered = startsOffered(starts, destination);
+  // The starts saved for this destination, Cockpit's pick first and then the most used; the rest wait under More.
+  const pick = plan.data?.pick ?? null;
+  const offered = startsOffered(starts, destination, pick?.startId ?? null);
 
   /** Another start in place of the one there, or none (null): its line in place of the old one, the rest of the text kept. */
   const choose = (next: string) => {
@@ -206,15 +223,31 @@ export function SendToClaudeWindow({
   const link = claudeLinkFor(destination, prompt.trim(), folder);
   const tooLong = link.length > MAX_CLAUDE_LINK_LENGTH;
   const busy = sending || naming;
+  // While the question about a reworded line is asked, what it was asked about does not change under it.
+  const locked = busy || changing !== null;
   const canOpen = ready && !busy && prompt.trim().length > 0 && !tooLong;
   // An app allowed only to read your Panels cannot report on a Run, so it is no app to follow the work.
   const noAppConnected = apps.data !== undefined && !apps.data.apps.some((app) => app.kind === 'captures');
 
-  const open = async () => {
+  /**
+   * `change` answers the question a reworded line asks: `once` sends the line as it stands and leaves the start, `replace`
+   * also replaces the start's line once the send is recorded.
+   */
+  const open = async (change?: 'once' | 'replace') => {
     if (!canOpen) return;
+    // What is above the Item's words now, against the start that is on: reworded asks once, taken out sends as none, and the Item's words alone ask nothing.
+    const above = start ? startIn(prompt, promptPartsOf(promptItem), start.line) : '';
+    const lineNow = start ? startLineChange(above, start.line) : 'same';
+    if (lineNow === 'changed' && change === undefined) {
+      setChanging({ line: above });
+      return;
+    }
+    setChanging(null);
     setSending(true);
     setFailed(null);
     const chosen = folder.trim();
+    // The start the send records: the one that is on, unless its line was taken out of the prompt, which is a send with none.
+    const used = lineNow === 'removed' ? null : start;
     // A line typed above the Item's words where no start is on: what the offer to keep one is made from. A line that is no line (too long to be a start) is not recorded.
     const typed = start ? '' : startIn(prompt, promptPartsOf(promptItem), null);
     try {
@@ -228,7 +261,7 @@ export function SendToClaudeWindow({
           runId,
           destination,
           folder: chosen,
-          ...(start ? { startId: start.id } : typed !== '' && typed.length <= CLAUDE_START_LIMIT ? { typedLine: typed } : {}),
+          ...(used ? { startId: used.id } : typed !== '' && typed.length <= CLAUDE_START_LIMIT ? { typedLine: typed } : {}),
         },
       });
     } catch (failure) {
@@ -239,6 +272,22 @@ export function SendToClaudeWindow({
     rememberFolder(chosen);
     openClaude(claudeLinkFor(destination, prompt.trim(), chosen));
     setSending(false);
+    // **Change it**, after the send: the start's line is the one just sent. The window closes at once; the change is on its way.
+    if (used && change === 'replace') {
+      send({
+        name: 'save_claude_start',
+        payload: {
+          commandId: uuidv7(),
+          issuedAt: new Date().toISOString(),
+          workspaceId,
+          startId: used.id,
+          label: used.label,
+          line: above,
+          destination: used.destination,
+          runIds: [],
+        },
+      }).catch((failure: unknown) => offerToUndo({ what: `“${used.label}” was not changed. ${whyNotDone(failure)}` }));
+    }
     if (start || typed === '' || startRefusal(typed) !== null) return onClose();
     // Claude is open: what the typed line asked is named now, and where an earlier send asked the same, the line is offered as a start.
     setNaming(true);
@@ -328,7 +377,7 @@ export function SendToClaudeWindow({
                     type="button"
                     role="radio"
                     aria-checked={destination === one}
-                    disabled={busy}
+                    disabled={locked}
                     onClick={() => {
                       // A start saved for the other destination turns off: it would open where it was not saved.
                       if (start && start.destination !== one) choose('');
@@ -353,8 +402,10 @@ export function SendToClaudeWindow({
                       type="button"
                       aria-pressed={startId === one.id}
                       aria-label={one.label}
-                      disabled={busy || !ready}
+                      disabled={locked || !ready}
                       onClick={() => choose(startId === one.id ? '' : one.id)}
+                      // Why Cockpit picked it, as text, for as long as it is Cockpit's pick that is on: nobody has picked here, and no earlier send decided.
+                      title={pick && one.id === pick.startId && startId === one.id && picked === undefined ? `Picked by Cockpit${pick.why ? `: ${pick.why}` : ''}` : undefined}
                       className={`rounded-full border px-3 py-0.5 ${
                         startId === one.id ? 'border-accent bg-accent-tint text-accent-deep' : 'border-shade/15 text-ink-soft hover:bg-accent-tint'
                       }`}
@@ -375,7 +426,7 @@ export function SendToClaudeWindow({
               Folder
               <input
                 value={folder}
-                disabled={busy}
+                disabled={locked}
                 onChange={(event) => setFolder(event.target.value)}
                 placeholder="C:\GitHub\Cockpit"
                 maxLength={1000}
@@ -389,7 +440,7 @@ export function SendToClaudeWindow({
                 ref={promptBox}
                 value={ready ? prompt : ''}
                 placeholder={ready ? undefined : 'Reading the item…'}
-                disabled={busy || !ready}
+                disabled={locked || !ready}
                 onChange={(event) => setEdited(event.target.value)}
                 maxLength={100_000}
                 className="mt-1 min-h-0 flex-1 resize-none rounded-md border border-shade/10 bg-field px-3 py-2 font-mono text-sm text-ink outline-none focus:border-accent"
@@ -420,22 +471,50 @@ export function SendToClaudeWindow({
               </p>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-4">
-              <Dialog.Close
-                type="button"
-                disabled={sending}
-                className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint disabled:opacity-50"
-              >
-                Cancel
-              </Dialog.Close>
-              <button
-                type="submit"
-                disabled={!canOpen}
-                className="milled shrink-0 rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
-              >
-                {plan.isPending ? 'Reading the item…' : start ? `${start.label} in ${name} ↗` : `Open in ${name} ↗`}
-              </button>
-            </div>
+            {changing && start ? (
+              <div className="mt-4 rounded-md bg-accent-tint px-3 py-2 text-sm">
+                <p>You changed how {start.label} starts. Use the new start just for this item, or from now on?</p>
+                {startRefusal(changing.line) !== null && <p className="mt-1 text-over-ink">{startRefusal(changing.line)}</p>}
+                <div className="mt-2 flex justify-end gap-2">
+                  <button type="button" onClick={() => setChanging(null)} className="rounded-md px-3 py-1.5 text-ink-soft hover:bg-surface">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canOpen}
+                    onClick={() => void open('once')}
+                    className="rounded-md border border-shade/10 bg-surface px-3 py-1.5 text-ink hover:bg-field disabled:opacity-50"
+                  >
+                    Just this once
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canOpen || startRefusal(changing.line) !== null}
+                    onClick={() => void open('replace')}
+                    className="milled rounded-md bg-accent px-3 py-1.5 font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
+                  >
+                    Change it
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-end gap-2 pt-4">
+                <Dialog.Close
+                  type="button"
+                  disabled={sending}
+                  className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint disabled:opacity-50"
+                >
+                  Cancel
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  disabled={!canOpen}
+                  className="milled shrink-0 rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
+                >
+                  {plan.isPending ? 'Reading the item…' : start ? `${start.label} in ${name} ↗` : `Open in ${name} ↗`}
+                </button>
+              </div>
+            )}
           </form>
           )}
         </Dialog.Content>

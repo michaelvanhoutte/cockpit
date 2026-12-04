@@ -250,6 +250,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_ADDRESSES,
     AGENT_RUNS_CONVERSATION,
     CLAUDE_STARTS,
+    AGENT_RUNS_START_STARTED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3462,6 +3463,33 @@ const CLAUDE_STARTS: Change = {
     },
     {
       sql: 'CREATE INDEX IF NOT EXISTS `agent_runs_tenant_label_unanswered` ON `agent_runs` (`tenant_id`,`ask_label`,`started_at`) WHERE `ask_label` IS NOT NULL AND `start_id` IS NULL AND `offer_answer` IS NULL',
+    },
+  ],
+};
+
+/**
+ * The index a start's latest sends are read through ("Send to Claude: a saved start
+ * has to be switched on by hand on every Item…", issue 2145, a child of issue 2109):
+ * Cockpit's pick reads each start's eight latest Items, and the window counts the
+ * sends that used each start. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `CREATE INDEX`; no
+ *   statement reads or writes a row, and no column or table changes.
+ * - **Rows the new rule rejects:** none; an index is no rule, and the partial index
+ *   leaves out every run that used no start, which is every run already there.
+ * - **If it stops halfway, or runs twice:** the statement and the record that it
+ *   ran commit in one transaction, so a failure leaves neither and the change is
+ *   retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release never names the index, and
+ *   the sends it records keep it up to date as they are written.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const AGENT_RUNS_START_STARTED: Change = {
+  name: '0143-agent-runs-start-started',
+  statements: [
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `agent_runs_tenant_start_started` ON `agent_runs` (`tenant_id`,`start_id`,`started_at`) WHERE `start_id` IS NOT NULL',
     },
   ],
 };

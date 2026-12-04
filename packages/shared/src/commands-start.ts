@@ -21,13 +21,20 @@ import { CLAUDE_ASK_LABEL_LIMIT, CLAUDE_START_LIMIT } from './domain/claude-star
  * answered, nothing is kept. A line that begins with `/` is refused, and one that
  * is empty or too long (`startRefusal`, checked again where it is kept). Never
  * written by Cockpit: the line is the person's own.
+ *
+ * **With no `runIds` and a `startId` that names a live start, it is *Change it***
+ * ("Send to Claude: a saved start has to be switched on by hand on every Item…",
+ * issue 2145): the start keeps its name and destination and takes the line as its
+ * own. Sent twice it is one change; where no live start has that id it is refused.
+ * With `runIds` and a `startId` that is already a start, it changes nothing: the
+ * offer it answers was answered once.
  */
 export const saveClaudeStartSchema = commandEnvelopeSchema.extend({
   startId: z.uuid(),
   label: z.string().trim().min(1).max(CLAUDE_ASK_LABEL_LIMIT),
   line: z.string().max(CLAUDE_START_LIMIT * 2),
   destination: claudeDestinationSchema,
-  runIds: z.array(z.uuid()).min(1).max(2),
+  runIds: z.array(z.uuid()).max(2),
 });
 export type SaveClaudeStartCommand = z.infer<typeof saveClaudeStartSchema>;
 

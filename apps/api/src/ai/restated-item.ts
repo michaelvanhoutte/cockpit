@@ -8,10 +8,39 @@ import { z } from 'zod';
  * restatement, and the window then uses the Item's own words.
  */
 
-/** The Item restated, or why Claude wrote none. */
-export type ItemRestated = { restated: string } | { discarded: string };
+/**
+ * The start Claude picked, by its number in the list it was given (1 is the first),
+ * and why in its own words: shown as text and never read as anything else.
+ */
+export interface StartPicked {
+  start: number;
+  why: string;
+}
 
-const answerShape = z.object({ language: z.string(), restated: z.string() });
+/**
+ * The Item restated, or why Claude wrote none. **Where starts were offered**
+ * ("Send to Claude: a saved start has to be switched on by hand on every Item…", issue
+ * 2145), `pick` says which one, or null for none; where none were, it is absent.
+ */
+export type ItemRestated = { restated: string; pick?: StartPicked | null } | { discarded: string };
+
+const answerShape = z.object({ language: z.string(), restated: z.string(), start: z.string().optional().catch(undefined), why: z.string().optional().catch(undefined) });
+
+/** The longest reason kept: one short sentence. */
+const WHY_KEPT = 240;
+
+/**
+ * The pick as the model's answer gives it, or null for none. **Untrusted**: it
+ * names a start only by a whole number within the list that was offered, so anything
+ * else (none, a number out of range, a start's name, an id, text) is none, and the
+ * reason is kept as one plain line, with format and control characters taken out.
+ */
+export function readStartPick(start: string | undefined, why: string | undefined, offered: number): StartPicked | null {
+  const number = start !== undefined && /^[1-9][0-9]{0,2}$/.test(start.trim()) ? Number(start.trim()) : 0;
+  if (number < 1 || number > offered) return null;
+  const line = (why ?? '').replace(/[\p{Cf}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return { start: number, why: line.length <= WHY_KEPT ? line : `${line.slice(0, WHY_KEPT)}…` };
+}
 
 /** Compatibility forms folded and invisible format characters taken out, so a link or a command split by one reads as the one it shows. */
 const folded = (text: string): string => text.normalize('NFKC').replace(/\p{Cf}/gu, '');
@@ -58,7 +87,7 @@ export function addsALinkOrCommand(restated: string, item: { title: string; desc
   return (text.match(COMMAND) ?? []).some((found) => !own.includes(found.trim().toLowerCase()));
 }
 
-export function readRestatedItem(raw: unknown, item?: { title: string; description: string | null }): ItemRestated {
+export function readRestatedItem(raw: unknown, item?: { title: string; description: string | null }, startsOffered = 0): ItemRestated {
   if (typeof raw !== 'string') return { discarded: 'the answer carried no text' };
   let parsed: unknown;
   try {
@@ -72,5 +101,6 @@ export function readRestatedItem(raw: unknown, item?: { title: string; descripti
   if (restated === '') return { discarded: 'the restatement was empty' };
   if (restated.length > DESCRIPTION_MAX_LENGTH) return { discarded: 'the restatement was too long' };
   if (item && addsALinkOrCommand(restated, item)) return { discarded: 'the restatement added a link or a command the item does not give' };
-  return { restated };
+  // A pick that cannot be read is none, and the restatement stands.
+  return startsOffered > 0 ? { restated, pick: readStartPick(answer.data.start, answer.data.why, startsOffered) } : { restated };
 }

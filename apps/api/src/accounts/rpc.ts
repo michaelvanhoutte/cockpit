@@ -19,7 +19,7 @@ import type {
 } from '@cockpit/shared';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
 import type { AccountBackup, ForeignRow } from './backup.js';
-import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
@@ -227,6 +227,11 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * start that send used (null for none), null where the Item was never sent.
    */
   claudeStartsFor(accountName: string, itemId: string): Awaitable<Answer<{ starts: ClaudeStart[]; lastSend: { startId: string | null } | null }>>;
+  /**
+   * What Cockpit's pick reads of these starts ("Send to Claude: a saved start has to be switched on by hand on every Item…", issue 2145):
+   * each one's eight latest Items by title with the Panels they are filed on, and the Panels the Item being sent is filed on.
+   */
+  startExamplesFor(accountName: string, itemId: string, startIds: string[]): Awaitable<Answer<{ panels: string[]; examples: Record<string, StartExample[]> }>>;
   /** One send as the offer after it reads it, or null where this account holds none by that id. */
   askedOfRun(accountName: string, runId: string): Awaitable<Answer<AskedOfRun | null>>;
   /** The labels this account already uses for what a send asked, which a new send is given one of where the ask is the same. */

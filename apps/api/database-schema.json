@@ -1597,6 +1597,16 @@
               "where": "`ask_label` IS NOT NULL AND `start_id` IS NULL AND `offer_answer` IS NULL"
             },
             {
+              "name": "agent_runs_tenant_start_started",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "start_id",
+                "started_at"
+              ],
+              "where": "`start_id` IS NOT NULL"
+            },
+            {
               "name": "agent_runs_tenant_workspace_open",
               "unique": false,
               "columns": [

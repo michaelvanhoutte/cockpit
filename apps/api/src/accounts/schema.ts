@@ -2799,6 +2799,8 @@ export const agentRuns = sqliteTable(
     index('agent_runs_tenant_conversation').on(t.tenantId, t.conversationId).where(sql`${t.conversationId} IS NOT NULL`),
     // The Item's latest send, which start sticks to it: one row read from this index (issue 2144).
     index('agent_runs_tenant_item_started').on(t.tenantId, t.itemId, t.startedAt),
+    // A start's latest sends, whose Items are its examples for Cockpit's pick, and how many sends used it ("Send to Claude: a saved start has to be switched on by hand on every Item…", issue 2145).
+    index('agent_runs_tenant_start_started').on(t.tenantId, t.startId, t.startedAt).where(sql`${t.startId} IS NOT NULL`),
     // An earlier send of the same ask that nobody has answered an offer over (issue 2144).
     index('agent_runs_tenant_label_unanswered')
       .on(t.tenantId, t.askLabel, t.startedAt)

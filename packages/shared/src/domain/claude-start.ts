@@ -63,13 +63,45 @@ export type ClaudeStart = z.infer<typeof claudeStartSchema>;
 
 /**
  * The starts the window shows for the destination it is on: only that
- * destination's, the most used first (the one saved earliest first among equals,
- * which is the order the account gives them), and none where there are none.
+ * destination's, Cockpit's pick (`pickedId`) first where it is one of them, then the
+ * most used (the one saved earliest first among equals, which is the order the
+ * account gives them), and none where there are none.
  */
-export function startsOffered(starts: readonly ClaudeStart[], destination: ClaudeDestination): ClaudeStart[] {
+export function startsOffered(starts: readonly ClaudeStart[], destination: ClaudeDestination, pickedId: string | null = null): ClaudeStart[] {
   return starts
     .map((start, at) => ({ start, at }))
     .filter(({ start }) => start.destination === destination)
-    .sort((a, b) => b.start.uses - a.start.uses || a.at - b.at)
+    .sort((a, b) => Number(b.start.id === pickedId) - Number(a.start.id === pickedId) || b.start.uses - a.start.uses || a.at - b.at)
     .map(({ start }) => start);
+}
+
+/**
+ * Cockpit's pick for an Item ("Send to Claude: a saved start has to be switched on by
+ * hand on every Item…", issue 2145): the start the plan's one call chose, with why, in
+ * the model's words and shown only as text. Null where none was picked, and always null
+ * for an Item that has been sent before, since what its latest send used outranks it.
+ */
+export const startPickSchema = z.object({ startId: z.uuid(), why: z.string() });
+export type StartPick = z.infer<typeof startPickSchema>;
+
+/** The start an Item opens with on: what it was last sent with (none included), else Cockpit's pick, else none. */
+export function startWanted(plan: { lastSend: { startId: string | null } | null; pick: StartPick | null }): string {
+  return plan.lastSend ? (plan.lastSend.startId ?? '') : (plan.pick?.startId ?? '');
+}
+
+/** What the person did to a start's line in the prompt: left it, reworded it, or took it out. */
+export type StartLineChange = 'same' | 'changed' | 'removed';
+
+/** A line compared as typed, less case and spacing: "Run scoping  on" is the line "run scoping on". */
+const foldedLine = (line: string): string => line.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Whether the line above the Item's words is still the start's own. Only the start's
+ * line is judged: rewording the Item's words changes neither. **A line taken out
+ * entirely is no change to the start**: the send is then as none.
+ */
+export function startLineChange(onPrompt: string, startLine: string): StartLineChange {
+  const now = foldedLine(onPrompt);
+  if (now === '') return 'removed';
+  return now === foldedLine(startLine) ? 'same' : 'changed';
 }

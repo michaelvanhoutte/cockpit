@@ -31,6 +31,8 @@ const held = vi.hoisted(() => ({
   /** The starts the plan answers, and the start the Item's latest send used (undefined: it was never sent). */
   starts: [] as { id: string; label: string; line: string; destination: 'code' | 'cowork'; uses: number }[],
   lastSend: null as { startId: string | null } | null,
+  /** Cockpit's pick the plan answers with (issue 2145). */
+  pick: null as { startId: string; why: string } | null,
   /** What the offer request answers, and what it was asked. */
   offer: null as { label: string; line: string; runIds: [string, string] } | null,
   offerFails: false,
@@ -39,7 +41,7 @@ const held = vi.hoisted(() => ({
   offerAsked: [] as unknown[],
 }));
 
-const planBody = (restated: string | null) => ({ restated, links: held.links, starts: held.starts, lastSend: held.lastSend });
+const planBody = (restated: string | null) => ({ restated, links: held.links, starts: held.starts, lastSend: held.lastSend, pick: held.pick });
 
 vi.mock('../../../src/api/client', () => ({
   api: {
@@ -139,6 +141,7 @@ beforeEach(() => {
   held.sendFails = null;
   held.starts = [];
   held.lastSend = null;
+  held.pick = null;
   held.offer = null;
   held.offerFails = false;
   held.offerPending = null;
@@ -553,6 +556,172 @@ describe('Agents', () => {
       expect(held.sent).toEqual([{ name: 'send_item_to_claude', payload: expect.objectContaining({ startId: held.starts[0]!.id, destination: 'code' }) }]);
       expect(held.sent[0]).not.toHaveProperty('payload.typedLine');
       expect(new URL(held.opened[0]!).searchParams.get('q')).toMatch(/^scope this:\n\nPay the invoice before Friday\./);
+      expect(held.offerAsked).toEqual([]);
+    });
+  });
+
+  describe('Cockpit’s pick is on and first among the starts, and what the Item was last sent with comes before it', () => {
+    const START = (id: string, label: string, uses = 1) => ({
+      id: `018f0000-0000-7000-8000-00000000010${id}`,
+      label,
+      line: `${label.toLowerCase()} this:`,
+      destination: 'code' as const,
+      uses,
+    });
+    const toggle = (name: string) => screen.getByRole('button', { name });
+
+    it('opens with the picked start on and first, its reason on hover, and the button saying what happens', async () => {
+      held.starts = [START('1', 'Investigate', 5), START('2', 'Scope', 2)];
+      held.pick = { startId: held.starts[1]!.id, why: 'Its earlier items were ideas for this app.' };
+      showWindow();
+      const box = await prompt();
+
+      const group = screen.getByRole('group', { name: 'Ask Claude to' });
+      expect(Array.from(group.querySelectorAll('button')).map((one) => one.textContent)).toEqual(['Scope', 'Investigate']);
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'true');
+      expect(toggle('Scope')).toHaveAttribute('title', 'Picked by Cockpit: Its earlier items were ideas for this app.');
+      expect(toggle('Investigate')).not.toHaveAttribute('title');
+      expect(box.value.startsWith('scope this:\n\n')).toBe(true);
+      expect(screen.getByRole('button', { name: 'Scope in Code ↗' })).toBeEnabled();
+    });
+
+    it('draws the pick even where it is the least used of more than four', async () => {
+      held.starts = [1, 2, 3, 4, 5].map((n) => START(String(n), `Ask ${n}`, 10 - n));
+      held.pick = { startId: held.starts[4]!.id, why: '' };
+      showWindow();
+      await prompt();
+
+      const group = screen.getByRole('group', { name: 'Ask Claude to' });
+      expect(Array.from(group.querySelectorAll('button')).map((one) => one.textContent)).toEqual(['Ask 5', 'Ask 1', 'Ask 2', 'Ask 3', 'More']);
+      expect(toggle('Ask 5')).toHaveAttribute('title', 'Picked by Cockpit');
+    });
+
+    it('sends the pick as the start used, and sends none once the person has clicked it off', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Scope')];
+      held.pick = { startId: held.starts[0]!.id, why: 'Same sort of item.' };
+      showWindow();
+      await prompt();
+      await user.click(screen.getByRole('button', { name: 'Scope in Code ↗' }));
+      await waitFor(() => expect(held.sent).toHaveLength(1));
+      expect(held.sent[0]).toEqual({ name: 'send_item_to_claude', payload: expect.objectContaining({ startId: held.starts[0]!.id }) });
+      cleanup();
+
+      held.sent = [];
+      showWindow();
+      await prompt();
+      await user.click(toggle('Scope'));
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'false');
+      expect(toggle('Scope')).not.toHaveAttribute('title');
+      await user.click(screen.getByRole('button', { name: 'Open in Code ↗' }));
+
+      await waitFor(() => expect(held.sent).toHaveLength(1));
+      expect(held.sent[0]).not.toHaveProperty('payload.startId');
+    });
+
+    it('opens on what the Item was last sent with, none included, not on the pick', async () => {
+      held.starts = [START('1', 'Scope'), START('2', 'Fix')];
+      held.pick = { startId: held.starts[0]!.id, why: 'Same sort of item.' };
+      held.lastSend = { startId: null };
+      showWindow();
+      await prompt();
+
+      expect(toggle('Scope')).toHaveAttribute('aria-pressed', 'false');
+      expect(toggle('Scope')).not.toHaveAttribute('title');
+      expect(screen.getByRole('button', { name: 'Open in Code ↗' })).toBeEnabled();
+    });
+  });
+
+  describe('rewording a start’s line asks at send, and rewording only the Item’s words asks nothing', () => {
+    const START = { id: '018f0000-0000-7000-8000-000000000101', label: 'Scope', line: 'scope this:', destination: 'code' as const, uses: 3 };
+
+    /** The window with the start on and its line in the prompt replaced by `line` (or the whole prompt by `whole`), then Open pressed. */
+    async function sendReworded(edit: (text: string) => string) {
+      const user = userEvent.setup();
+      held.starts = [START];
+      held.pick = { startId: START.id, why: 'Same sort of item.' };
+      const view = showWindow();
+      const box = await prompt();
+      fireEvent.change(box, { target: { value: edit(box.value) } });
+      await user.click(screen.getByRole('button', { name: 'Scope in Code ↗' }));
+      return { user, ...view };
+    }
+
+    it('asks Just this once or Change it, before Claude opens, where the start’s line was reworded', async () => {
+      await sendReworded((text) => text.replace('scope this:', 'scope this properly:'));
+
+      expect(await screen.findByText('You changed how Scope starts. Use the new start just for this item, or from now on?')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Just this once' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Change it' })).toBeEnabled();
+      expect(held.sent).toEqual([]);
+      expect(held.opened).toEqual([]);
+    });
+
+    it('sends the line as reworded and leaves the start as it was at Just this once', async () => {
+      const { user, onClose } = await sendReworded((text) => text.replace('scope this:', 'scope this properly:'));
+
+      await user.click(await screen.findByRole('button', { name: 'Just this once' }));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.sent).toEqual([{ name: 'send_item_to_claude', payload: expect.objectContaining({ startId: START.id }) }]);
+      expect(new URL(held.opened[0]!).searchParams.get('q')).toMatch(/^scope this properly:\n\n/);
+    });
+
+    it('sends the line as reworded, then replaces the start’s line with it at Change it', async () => {
+      const { user, onClose } = await sendReworded((text) => text.replace('scope this:', 'scope this properly:'));
+
+      await user.click(await screen.findByRole('button', { name: 'Change it' }));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.sent.map((one) => (one as { name: string }).name)).toEqual(['send_item_to_claude', 'save_claude_start']);
+      expect(held.sent[1]).toEqual({
+        name: 'save_claude_start',
+        payload: expect.objectContaining({ startId: START.id, label: 'Scope', line: 'scope this properly:', destination: 'code', runIds: [] }),
+      });
+      expect(new URL(held.opened[0]!).searchParams.get('q')).toMatch(/^scope this properly:\n\n/);
+    });
+
+    it('takes the question back at Back, and sends nothing', async () => {
+      const { user } = await sendReworded((text) => text.replace('scope this:', 'scope this properly:'));
+
+      await user.click(await screen.findByRole('button', { name: 'Back' }));
+
+      expect(screen.getByRole('button', { name: 'Scope in Code ↗' })).toBeEnabled();
+      expect(held.sent).toEqual([]);
+    });
+
+    it('does not offer Change it for a line no start may be, but still sends it once', async () => {
+      const { user } = await sendReworded((text) => text.replace('scope this:', '/scoping'));
+
+      expect(await screen.findByRole('button', { name: 'Change it' })).toBeDisabled();
+      expect(screen.getByText(/A start cannot begin with “\/”/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Just this once' }));
+
+      await waitFor(() => expect(held.sent).toHaveLength(1));
+      expect(held.sent[0]).toEqual({ name: 'send_item_to_claude', payload: expect.objectContaining({ startId: START.id }) });
+    });
+
+    it('asks nothing where only the Item’s own words were edited', async () => {
+      const { onClose } = await sendReworded((text) => text.replace('Pay the invoice before Friday.', 'Pay the invoice before Friday. Use the card.'));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('button', { name: 'Change it' })).not.toBeInTheDocument();
+      expect(held.sent).toEqual([{ name: 'send_item_to_claude', payload: expect.objectContaining({ startId: START.id }) }]);
+    });
+
+    it('asks nothing where only the case or spacing of the line differs', async () => {
+      const { onClose } = await sendReworded((text) => text.replace('scope this:', 'Scope  this:'));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.sent).toHaveLength(1);
+    });
+
+    it('asks nothing and sends as none where the start’s line was taken out entirely', async () => {
+      const { onClose } = await sendReworded((text) => text.replace('scope this:\n\n', ''));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(held.sent).toHaveLength(1);
+      expect(held.sent[0]).toEqual({ name: 'send_item_to_claude', payload: expect.not.objectContaining({ startId: expect.anything() }) });
       expect(held.offerAsked).toEqual([]);
     });
   });

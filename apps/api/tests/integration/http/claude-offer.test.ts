@@ -407,7 +407,7 @@ describe('Agents', () => {
 
       const answer = await plan(other);
 
-      expect(answer.starts).toEqual([{ id: startId, label: 'Scope', line: 'run scoping on', destination: 'code', uses: 1 }]);
+      expect(answer.starts).toEqual([{ id: startId, label: 'Scope', line: 'run scoping on', destination: 'code', uses: 3 }]);
       expect(restating.asked).toHaveLength(1);
     });
 

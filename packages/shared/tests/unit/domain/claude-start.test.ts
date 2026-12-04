@@ -5,7 +5,9 @@ import {
   promptFor,
   promptPartsOf,
   startIn,
+  startLineChange,
   startRefusal,
+  startWanted,
   startsOffered,
   withStart,
   type ClaudeStart,
@@ -140,6 +142,48 @@ describe('Agents', () => {
     it('shows none where there are none', () => {
       expect(startsOffered([], 'code')).toEqual([]);
       expect(startsOffered([start('1', 'Scope', 'code', 1)], 'cowork')).toEqual([]);
+    });
+  });
+
+  describe('Cockpit’s pick is first among the starts, then the most used', () => {
+    const starts = [start('1', 'Scope', 'code', 2), start('2', 'Write mail', 'cowork', 9), start('3', 'Fix', 'code', 7), start('4', 'Plan', 'code', 2)];
+
+    it('puts the picked start first, whatever it was used', () => {
+      expect(startsOffered(starts, 'code', starts[3]!.id).map((one) => one.label)).toEqual(['Plan', 'Fix', 'Scope']);
+    });
+
+    it('puts a pick that opens in the other destination nowhere', () => {
+      expect(startsOffered(starts, 'code', starts[1]!.id).map((one) => one.label)).toEqual(['Fix', 'Scope', 'Plan']);
+    });
+
+    it('keeps the order of the most used where nothing was picked', () => {
+      expect(startsOffered(starts, 'code', null).map((one) => one.label)).toEqual(['Fix', 'Scope', 'Plan']);
+    });
+  });
+
+  describe('what the Item was last sent with outranks Cockpit’s pick', () => {
+    const pick = { startId: '018f0000-0000-7000-8000-000000000001', why: 'Same sort of item.' };
+
+    it.each([
+      { situation: 'an Item never sent, with a pick', plan: { lastSend: null, pick }, wanted: pick.startId },
+      { situation: 'an Item never sent, with no pick', plan: { lastSend: null, pick: null }, wanted: '' },
+      { situation: 'an Item last sent with another start', plan: { lastSend: { startId: '018f0000-0000-7000-8000-000000000002' }, pick }, wanted: '018f0000-0000-7000-8000-000000000002' },
+      { situation: 'an Item last sent with none', plan: { lastSend: { startId: null }, pick }, wanted: '' },
+    ])('$situation', ({ plan, wanted }) => {
+      expect(startWanted(plan)).toBe(wanted);
+    });
+  });
+
+  describe('changing a start’s line asks only where its own line was reworded', () => {
+    it.each([
+      { situation: 'the line as it was', now: 'run scoping on', change: 'same' },
+      { situation: 'the line with other case and spacing', now: '  Run  scoping ON ', change: 'same' },
+      { situation: 'the line reworded', now: 'run scoping on, properly', change: 'changed' },
+      { situation: 'the line replaced by another', now: 'fix this:', change: 'changed' },
+      { situation: 'the line taken out entirely', now: '', change: 'removed' },
+      { situation: 'the line taken out, a blank left', now: ' \n ', change: 'removed' },
+    ])('$situation', ({ now, change }) => {
+      expect(startLineChange(now, 'run scoping on')).toBe(change);
     });
   });
 

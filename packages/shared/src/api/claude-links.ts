@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { claudeStartSchema } from '../domain/claude-start.js';
+import { claudeStartSchema, startPickSchema } from '../domain/claude-start.js';
 
 /**
  * Asking for the address a Claude session opens each of an Item's files at,
@@ -30,12 +30,18 @@ export type AttachmentLinks = z.infer<typeof attachmentLinksSchema>;
  * window shows the chosen one's), and `lastSend`, null where the Item was never
  * sent, otherwise the start its latest send used (null for none), which is the one
  * the window opens with on again.
+ *
+ * **And Cockpit's pick** ("Send to Claude: a saved start has to be switched on by hand
+ * on every Item…", issue 2145): the start the same call that restated the Item chose,
+ * with why, null for none. Only a start that opens in Code is ever picked, since the
+ * window opens on Code, and never for an Item that has been sent before.
  */
 export const sendPlanSchema = z.object({
   restated: z.string().nullable(),
   links: attachmentLinksSchema.shape.links,
   starts: z.array(claudeStartSchema),
   lastSend: z.object({ startId: z.uuid().nullable() }).nullable(),
+  pick: startPickSchema.nullable(),
 });
 export type SendPlan = z.infer<typeof sendPlanSchema>;
 
