@@ -3703,6 +3703,7 @@ const runColumns = {
   stage: agentRuns.stage,
   resultUrl: agentRuns.resultUrl,
   note: agentRuns.note,
+  lastReportAt: agentRuns.lastReportAt,
 };
 
 /**
@@ -3725,6 +3726,7 @@ function runFrom(row: {
   stage: string | null;
   resultUrl: string | null;
   note: string | null;
+  lastReportAt: string | null;
 }): AgentRun {
   const { agentDeletedAt, agentName, ...run } = row;
   return {
@@ -3825,6 +3827,39 @@ export function getAgentRun(
   if (!row) return undefined;
   const { workspaceId, endedAt, ...rest } = row;
   return { ...runFrom(rest), workspaceId, endedAt };
+}
+
+/**
+ * The open Run a conversation reports on ("Send to Claude: a finished or
+ * dropped task never reaches the Item", issue 2142), through
+ * `agent_runs_tenant_conversation`, so it reads the one row and not the
+ * account's runs. The one it reported on last where a conversation holds more
+ * than one (a first report for another Item names a second Run), the later
+ * sent breaking a tie; none where every Run it had has ended.
+ */
+export function openAgentRunOfConversation(db: AccountDb, tenantId: string, conversationId: string): string | undefined {
+  return openRunOfConversationQuery(db, tenantId, conversationId).get()?.id;
+}
+
+/** The query `openAgentRunOfConversation` runs, on its own so a test can read its plan. */
+export function openRunOfConversationQuery(db: AccountDb, tenantId: string, conversationId: string) {
+  return db
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.conversationId, conversationId), isNull(agentRuns.endedAt)))
+    .orderBy(desc(sql`coalesce(${agentRuns.lastReportAt}, ${agentRuns.startedAt})`), desc(agentRuns.startedAt))
+    .limit(1);
+}
+
+/** The conversation id a Run holds, or null where Claude has not reported one. */
+export function conversationOfAgentRun(db: AccountDb, tenantId: string, runId: string): string | null {
+  return (
+    db
+      .select({ conversationId: agentRuns.conversationId })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
+      .get()?.conversationId ?? null
+  );
 }
 
 // --- what Items mean, and which of them say the same thing (issue 407) -------
