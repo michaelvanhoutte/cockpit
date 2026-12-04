@@ -44,6 +44,8 @@ vi.mock('../../../src/api/queries', () => ({
     return Promise.resolve({ ok: true, applied: true });
   },
   useLatestSnapshot: () => () => Promise.reject(new Error('Undo is not walked here')),
+  // What a ticked merge's rewrite settled as is mergeDrawn's to test: here it is still under way.
+  rewriteHistoryForItemQuery: (itemId: string) => ({ queryKey: ['rewriteHistory', 'item', itemId], queryFn: () => Promise.resolve({ entries: [] }) }),
 }));
 
 function anItem(id: string, title: string, more: Partial<Item> = {}): Item {

@@ -1366,13 +1366,7 @@ async function change<N extends CommandName>(
   for (const itemId of result.mergeRewriteOf ?? []) {
     c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId));
   }
-  // A Merge into an Item, only where its tickbox asked ("Merge: an Item merged into another…", issue 2090); what it may
-  // replace is the Worker's to know and never the browser's.
-  const { mergeRewriteInto, ...answer } = result;
-  for (const { itemId, ...asked } of mergeRewriteInto ?? []) {
-    c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId, asked));
-  }
-  return answer;
+  return result;
 }
 
 /**
@@ -2095,7 +2089,8 @@ const routes = app
   .openapi(commandRoute('remove_child', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
   .openapi(commandRoute('merge_items'), async (c) => {
     const payload = c.req.valid('json');
-    const result = await change(c, 'merge_items', payload);
+    // The row a ticked merge opened is the Worker's to queue, and never the browser's to read.
+    const { rewriteAsked, ...result } = await change(c, 'merge_items', payload);
     // Only where it was made, so a resend buys nothing.
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
@@ -2105,6 +2100,9 @@ const routes = app
       if (result.settledRouting) c.executionCtx.waitUntil(enqueueRepropose(c.env, accountName, payload.workspaceId));
       // Read for what it means as made, so a rewrite that never lands (no key, edited first, too much to read) leaves it read too.
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, 'item-changed'));
+      // Ticked: the job *Rewrite* on the form queues, once for the merge however many were merged ("Merge into an Item: a
+      // ticked rewrite is skipped without a word…", issue 2161).
+      if (rewriteAsked) c.executionCtx.waitUntil(enqueueDescriptionRewrite(c.env, accountName, rewriteAsked.itemId, rewriteAsked.attemptId, 'story-changed'));
     }
     return c.json(result, 200);
   })

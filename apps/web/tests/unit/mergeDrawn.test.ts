@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
+import { TOO_LONG_TO_REWRITE, type Item, type RewriteHistoryEntry, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
 import { drawnOver } from '../../src/drawnAhead';
 import { mergeInto } from '../../src/topFiling';
@@ -78,10 +78,15 @@ function readAfterTheMerge(): WorkspaceSnapshot {
   };
 }
 
-/** Merges Fix gutter into Plant hedge as the window does, keeping what was sent and the Undo offered. */
-function merged(held: WorkspaceSnapshot, answer: Record<string, unknown> = { ok: true, applied: true }) {
+/**
+ * Merges Fix gutter into Plant hedge as the window does, keeping what was sent and the Undo offered. `ticked` is the
+ * window's tickbox, and `ended` the row its rewrite settles as, once `settle` is called.
+ */
+function merged(held: WorkspaceSnapshot, answer: Record<string, unknown> = { ok: true, applied: true }, { ticked = false }: { ticked?: boolean } = {}) {
   const sent: CommandArgs[] = [];
   const offered: Undoable[] = [];
+  let settle: (row: RewriteHistoryEntry | undefined) => void = () => {};
+  const asked: { itemId: string; attemptId: string }[] = [];
   mergeInto(
     {
       workspaceId: WS,
@@ -93,12 +98,24 @@ function merged(held: WorkspaceSnapshot, answer: Record<string, unknown> = { ok:
       offerToUndo: (change) => offered.push(change),
       data: held,
       readEveryInboxAgain: () => undefined,
+      rewriteEnded: (itemId, attemptId) => {
+        asked.push({ itemId, attemptId });
+        return new Promise((resolve) => (settle = resolve));
+      },
     },
     held.items.find((item) => item.id === HEDGE)!,
     [held.items.find((item) => item.id === GUTTER)!],
+    { rewrite: ticked },
   );
-  return { sent, offered, undo: () => offered[0]!.undo!() };
+  return { sent, offered, asked, settle: (row: RewriteHistoryEntry | undefined) => settle(row), undo: () => offered[0]!.undo!() };
 }
+
+/** Lets the answers and the rows the test settles reach the bar. */
+const answered = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The row a ticked merge's rewrite settles as. */
+const aRow = (over: Partial<RewriteHistoryEntry>): RewriteHistoryEntry =>
+  ({ id: 'row', itemId: HEDGE, status: 'left-as-is', looksAt: 'rewrite', message: null, descriptionBefore: null, descriptionAfter: null, attemptedAt: '2026-11-01T09:00:00.000Z', ...over }) as RewriteHistoryEntry;
 
 const ids = (copy: WorkspaceSnapshot) => copy.items.map((item) => item.id);
 const childrenOf = (copy: WorkspaceSnapshot, parentId: string) =>
@@ -166,6 +183,66 @@ describe('Triage', () => {
 
       expect(offered[0]!.what).toBe('Merged into “Plant hedge”');
       expect(await offered[0]!.saidAfter).toEqual(said);
+    });
+  });
+
+  describe('only the tickbox asks for a rewrite, once for the merge ("Merge into an Item: a ticked rewrite is skipped without a word…", issue 2161)', () => {
+    it.each([
+      { situation: 'ticked, in the File… window', ticked: true, asks: true },
+      { situation: 'not ticked, as a drop on a row, an Inbox chip and File all always merge', ticked: false, asks: false },
+    ])('$situation', ({ ticked, asks }) => {
+      const { sent } = merged(garden(), undefined, { ticked });
+
+      const merge = sent[0]!.payload as { rewrite?: boolean; attemptId?: string };
+      expect(merge.rewrite === true).toBe(asks);
+      expect(typeof merge.attemptId === 'string').toBe(asks);
+    });
+  });
+
+  describe('a ticked rewrite that does not run is said in the bar of the tab that merged, with the words added at the bottom', () => {
+    it('says the description was too long to rewrite where the answer says so, keeping the Undo', async () => {
+      const { offered } = merged(garden(), { ok: true, applied: true, notRewritten: TOO_LONG_TO_REWRITE }, { ticked: true });
+
+      const said = await offered[0]!.saidAfter;
+
+      expect(said).toEqual({
+        what: 'Merged into “Plant hedge”: the description was too long to rewrite, so the words were added at the bottom',
+        split: { title: 'Merged into “Plant hedge', rest: '”: too long to rewrite, words at the bottom' },
+      });
+      expect(offered[0]!.undo).toBeDefined();
+    });
+
+    it.each([
+      {
+        situation: 'the rewrite settles as not rewritten',
+        row: aRow({ status: 'left-as-is', message: 'not rewritten: Claude declined to answer' }),
+        then: ['The description of “Plant hedge” was not rewritten: Claude declined to answer. The words were added at the bottom'],
+      },
+      { situation: 'the rewrite settles as failed', row: aRow({ status: 'failed', message: 'not rewritten: Connection error.' }), then: ['The description of “Plant hedge” was not rewritten: Connection error. The words were added at the bottom'] },
+      { situation: 'the rewrite lands', row: aRow({ status: 'rewritten', descriptionAfter: 'A rewritten description.' }), then: [] },
+    ])('says why once $situation, and nothing more where it landed', async ({ row, then }) => {
+      const { offered, asked, settle } = merged(garden(), { ok: true, applied: true }, { ticked: true });
+      await answered();
+      const sentRow = asked[0]!;
+
+      settle({ ...row, id: sentRow.attemptId });
+      await answered();
+
+      expect(sentRow.itemId).toBe(HEDGE);
+      expect(offered.slice(1).map((one) => one.what)).toEqual(then);
+      // The merge can still be undone from the bar that says it.
+      expect(offered.slice(1).every((one) => one.undo !== undefined)).toBe(true);
+    });
+
+    it('says nothing of a rewrite that did not run once the merge was undone first', async () => {
+      const { offered, settle, undo } = merged(garden(), { ok: true, applied: true }, { ticked: true });
+      await answered();
+      await undo();
+
+      settle(aRow({ status: 'left-as-is', message: 'not rewritten: you changed the description since it was asked for' }));
+      await answered();
+
+      expect(offered).toHaveLength(1);
     });
   });
 });

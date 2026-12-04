@@ -1,5 +1,6 @@
 import {
   CHILDREN_ADDED_AT_ONCE,
+  TOO_LONG_TO_REWRITE,
   childIdsOf,
   itemLabel,
   mergedBlock,
@@ -11,6 +12,7 @@ import {
   type FiledHow,
   type FilingSuggestion,
   type Item,
+  type RewriteHistoryEntry,
   type WorkspaceSnapshot,
 } from '@cockpit/shared';
 import type { CommandArgs } from './api/queries';
@@ -36,14 +38,36 @@ interface Filing {
   data: Pick<WorkspaceSnapshot, 'children' | 'filings' | 'panels' | 'items' | 'stageLists' | 'attachments' | 'whiteboards'>;
   /** Called once a note not yet in any Workspace is merged, which every Inbox draws: their reads are stale. */
   readEveryInboxAgain: () => void;
+  /** The row of a rewrite once it has settled (`whenARewriteEnds`); given only where a merge can ask for one, the File… window. */
+  rewriteEnded?: (itemId: string, attemptId: string) => Promise<RewriteHistoryEntry | undefined>;
+}
+
+/** What the bar says where a merge's ticked rewrite did not run, the reason in `why`: the words stay at the bottom. */
+function notRewrittenLine(label: string, why: string, asked: 'at the merge' | 'later'): Pick<Undoable, 'what' | 'split'> {
+  if (asked === 'at the merge' && why === TOO_LONG_TO_REWRITE) {
+    return {
+      what: `Merged into “${label}”: the description was too long to rewrite, so the words were added at the bottom`,
+      // Short, as the bar is one line and the Item's name is what gives way to it.
+      split: { title: `Merged into “${label}`, rest: '”: too long to rewrite, words at the bottom' },
+    };
+  }
+  // A reason that ends a sentence of its own (an error's message) is not given a second full stop.
+  const reason = why.replace(/[.\s]+$/, '');
+  const said = asked === 'at the merge' ? `Merged into “${label}”, not rewritten: ${reason}` : `The description of “${label}” was ${reason}`;
+  return { what: `${said}. The words were added at the bottom`, split: { title: said, rest: '; words at the bottom' } };
 }
 
 /**
  * Merges `notes` into `target`, which stays itself and is named as `into` so the choice is recorded against it, with
  * one Undo (*Merge into an Item*, issue 2039; "Merge: an Item merged into another…", issue 2090). Both are drawn at once:
- * the notes leave the screen, and Undo draws them back from what the held copy had of them now. `rewrite` is the File…
- * window's tickbox, the one way to ask Claude to rewrite the target's description; every merge writes the notes' words
- * at its end, drawn at once ("Merge into an Item: the merged words show only on the Details tab…", issue 2159).
+ * the notes leave the screen, and Undo draws them back from what the held copy had of them now. Every merge writes the
+ * notes' words at its end, drawn at once ("Merge into an Item: the merged words show only on the Details tab…", issue 2159).
+ *
+ * `rewrite` is the File… window's tickbox, the one way to ask Claude to rewrite the target's description: the rewrite
+ * *Rewrite* on the form asks for, of the description with the words, its row named here so this tab can tell how it ended
+ * ("Merge into an Item: a ticked rewrite is skipped without a word…", issue 2161). **Whenever it does not run, the bar says
+ * so and that the words were added at the bottom**: at once where the answer says it may not be rewritten, and once its row
+ * settles where Claude did not rewrite it, unless the merge was undone first. One that lands says nothing more.
  */
 export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rewrite = false, how }: { rewrite?: boolean; how?: FiledHow } = {}): void {
   const noteIds = notes.map((note) => note.id);
@@ -62,25 +86,48 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
     }
     return answer;
   };
-  const merge = { ...envelope(), itemId: target.id, originalIds, into: target.id, ...(rewrite ? { rewrite: true } : {}), ...(how ? { how } : {}) };
+  const attemptId = rewrite ? uuidv7() : null;
+  const merge = { ...envelope(), itemId: target.id, originalIds, into: target.id, ...(attemptId ? { rewrite: true, attemptId } : {}), ...(how ? { how } : {}) };
   drawWordsAhead(merge.commandId, (description) => withBlocksAdded(description, blocks).description);
   const answer = everyInbox(d.send({ name: 'merge_items', payload: merge }));
-  const what = notes.length === 1 ? `Merged into “${itemLabel(target)}”` : `${notes.length} notes merged into “${itemLabel(target)}”`;
+  const label = itemLabel(target);
+  const what = notes.length === 1 ? `Merged into “${label}”` : `${notes.length} notes merged into “${label}”`;
+  let undone = false;
+  const undo = () => {
+    undone = true;
+    const unmerge = { ...envelope(), itemId: target.id, originalIds: noteIds };
+    // Drawn back at once from what this tab held of them, ahead of the answer.
+    rememberWhatWasMerged(unmerge.commandId, kept);
+    return everyInbox(d.send({ name: 'unmerge_items', payload: unmerge }));
+  };
   d.offerToUndo({
     what,
     unlessRefused: answer,
-    // Words that would take the description past what it holds reach the Details tab only, and the bar says so.
     saidAfter: answer.then(
-      (said) => ((said as CommandResult | undefined)?.descriptionFull ? { what: `${what}: its description is full, so what did not fit is on the Details tab only` } : undefined),
+      (said) => {
+        const result = said as CommandResult | undefined;
+        // Words that would take the description past what it holds reach the Details tab only, and the bar says so.
+        if (result?.descriptionFull) return { what: `${what}: its description is full, so what did not fit is on the Details tab only` };
+        if (result?.notRewritten) return notRewrittenLine(label, result.notRewritten, 'at the merge');
+        return undefined;
+      },
       () => undefined,
     ),
-    undo: () => {
-      const unmerge = { ...envelope(), itemId: target.id, originalIds: noteIds };
-      // Drawn back at once from what this tab held of them, ahead of the answer.
-      rememberWhatWasMerged(unmerge.commandId, kept);
-      return everyInbox(d.send({ name: 'unmerge_items', payload: unmerge }));
-    },
+    undo,
   });
+  const rewriteEnded = d.rewriteEnded;
+  if (attemptId === null || !rewriteEnded) return;
+  // A rewrite that settles without writing is said in a bar of its own, as it may come after the merge's bar has gone.
+  void answer.then(
+    async (said) => {
+      const result = said as CommandResult | undefined;
+      if (!result?.applied || result.notRewritten || result.descriptionFull) return;
+      const row = await rewriteEnded(target.id, attemptId);
+      if (!row || row.status === 'rewritten' || undone) return;
+      d.offerToUndo({ ...notRewrittenLine(label, row.message ?? 'not rewritten', 'later'), undo });
+    },
+    () => undefined,
+  );
 }
 
 /** Puts `notes` inside `target`, as the window's *Child of an Item* does. */

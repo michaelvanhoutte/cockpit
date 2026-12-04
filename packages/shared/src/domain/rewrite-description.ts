@@ -16,12 +16,15 @@ export const REWRITE_TEXT_READ = 20_000;
  */
 export const REWRITE_OPEN_FOR_MS = 10 * 60 * 1000;
 
+/** Why a description longer than `REWRITE_TEXT_READ` is not rewritten, which a merge's bar says in fewer words. */
+export const TOO_LONG_TO_REWRITE = `the description is over ${REWRITE_TEXT_READ.toLocaleString('en-US')} characters, more than Claude can rewrite in one go`;
+
 /** Why an Item's description is not rewritten, in words meant to be read, or undefined where it may be. */
 export function whyNotRewritten(item: Pick<Item, 'description' | 'completedAt'>): string | undefined {
   if (item.completedAt) return 'a finished Item is not rewritten';
   const words = item.description?.trim() ?? '';
   if (words === '') return 'there is no description to rewrite';
-  if (words.length > REWRITE_TEXT_READ) return `the description is over ${REWRITE_TEXT_READ.toLocaleString('en-US')} characters, more than Claude can rewrite in one go`;
+  if (words.length > REWRITE_TEXT_READ) return TOO_LONG_TO_REWRITE;
   return undefined;
 }
 

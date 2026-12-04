@@ -1748,10 +1748,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * `mergeRewriteOf` names the Items a Merge made, whose description Claude writes
  * from what the originals said ("Faithful text", issue 2042), read off the same
  * atomic call for the reason `settledRouting` is. Absent where there are none.
- * `mergeRewriteInto` is the same for a Merge into an Item whose tickbox asked
- * for a rewrite ("Merge: an Item merged into another…", issue 2090): the Item,
- * the description the rewrite may replace and the Items merged into it. Read by
- * the Worker and never sent to the browser. `unmergedFrom` is the Item an
+ * `rewriteAsked` is the row a Merge into an Item whose tickbox asked for a rewrite
+ * opened, the Item and the row's id, for the Worker to queue the rewrite *Rewrite*
+ * on the form queues ("Merge into an Item: a ticked rewrite is skipped without a
+ * word…", issue 2161). Read by the Worker and never sent to the browser. `unmergedFrom` is the Item an
  * applied Undo of such a Merge took its words back from, which stays and is
  * read again; absent where the Undo dismissed the Item a Combine made. Read by
  * the Worker and never sent to the browser either. `descriptionFull` is `true` where a Merge into an Item left a
@@ -1760,7 +1760,8 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * `splitTexts` is what an applied Split left each of its Items holding (the
  * original first), the words a tidy queued from it is asked about; the same, read by the Worker alone.
  * `notRewritten` is why an `ask_for_a_rewrite` opened nothing, where the description may not be rewritten (issue 2160); absent
- * where it opened a row, or where a rewrite of the Item was under way already.
+ * where it opened a row, or where a rewrite of the Item was under way already. A Merge into an Item whose tickbox asked
+ * answers it too, where the description with the merged words may not be rewritten (issue 2161), and goes through all the same.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1807,7 +1808,7 @@ export const commandResultSchema = z.object({
   at: z.iso.datetime().optional(),
   settledRouting: z.boolean().optional(),
   mergeRewriteOf: z.array(z.string()).optional(),
-  mergeRewriteInto: z.array(z.object({ itemId: z.string(), replacing: z.string().nullable(), mergedIds: z.array(z.string()) })).optional(),
+  rewriteAsked: z.object({ itemId: z.string(), attemptId: z.string() }).optional(),
   unmergedFrom: z.string().optional(),
   descriptionFull: z.literal(true).optional(),
   splitTexts: z.array(z.object({ itemId: z.string(), description: z.string().nullable() })).optional(),

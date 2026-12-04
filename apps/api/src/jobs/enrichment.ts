@@ -150,7 +150,9 @@ export interface RewriteMergeJob {
   /**
    * A rewrite the tickbox of *Merge into an Item* asked for ("Merge: an Item merged into another…", issue 2090): it is
    * written whoever's the description is, only while it is still `replacing` and one of `mergedIds` is still merged
-   * into the Item. Absent on a job for an Item a Merge made, and on one queued before it.
+   * into the Item. Absent on a job for an Item a Merge made, and on one queued before it. Nothing queues it since such a
+   * Merge asks for *Rewrite*'s own job ("Merge into an Item: a ticked rewrite is skipped without a word…", issue 2161):
+   * it stays for a job queued before that deploy, which is still answered this way.
    */
   asked?: { replacing: string | null; mergedIds: string[] } | undefined;
 }
@@ -1763,14 +1765,16 @@ export async function endRewriteStory(job: RewriteStoryJob): Promise<void> {
 
 /**
  * Asks for a Merge's description to be written from what its originals said,
- * behind the answer ("Faithful text", issue 2042). Debounced per Item.
+ * behind the answer ("Faithful text", issue 2042). Debounced per Item. Combine's
+ * alone: a Merge into an Item whose tickbox asks queues *Rewrite*'s own job
+ * ("Merge into an Item: a ticked rewrite is skipped without a word…", issue 2161).
  */
-export async function enqueueMergeRewrite(env: Env, accountName: string, itemId: string, asked?: RewriteMergeJob['asked']): Promise<void> {
+export async function enqueueMergeRewrite(env: Env, accountName: string, itemId: string): Promise<void> {
   await askForRefresh(
     env,
     accountName,
     mergeRefresh(itemId),
-    (ask) => ({ kind: 'rewrite-merge', accountName, itemId, ask, triggeredBy: 'story-changed', ...(asked ? { asked } : {}) }),
+    (ask) => ({ kind: 'rewrite-merge', accountName, itemId, ask, triggeredBy: 'story-changed' }),
     `the rewrite of the description of the merged item ${itemId}`,
   );
 }
