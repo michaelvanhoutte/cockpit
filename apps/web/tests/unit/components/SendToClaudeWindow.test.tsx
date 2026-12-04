@@ -29,7 +29,7 @@ const held = vi.hoisted(() => ({
   opened: [] as string[],
   sendFails: null as string | null,
   /** The starts the plan answers, and the start the Item's latest send used (undefined: it was never sent). */
-  starts: [] as { id: string; label: string; line: string; destination: 'code' | 'cowork'; uses: number }[],
+  starts: [] as { id: string; label: string; line: string; destination: 'code' | 'cowork'; uses: number; folder?: string | null }[],
   lastSend: null as { startId: string | null } | null,
   /** Cockpit's pick the plan answers with (issue 2145). */
   pick: null as { startId: string; why: string } | null,
@@ -296,14 +296,13 @@ describe('Agents', () => {
   });
 
   describe('the window sends what it shows, and only after the Run is recorded', () => {
-    it('records the Run for the chosen destination and folder, then opens Claude with the edited prompt, and closes', async () => {
+    it('records the Run for the chosen destination, then opens Claude with the edited prompt, and closes', async () => {
       const user = userEvent.setup();
       const { onClose } = showWindow();
       const box = await prompt();
       await user.clear(box);
       await user.type(box, 'Pay it & say "thanks"');
       await user.click(screen.getByRole('radio', { name: 'Cowork' }));
-      await user.type(screen.getByLabelText('Folder'), 'C:\\GitHub\\Cockpit');
 
       await user.click(screen.getByRole('button', { name: /Open in Cowork/ }));
 
@@ -318,14 +317,13 @@ describe('Agents', () => {
             itemId: ITEM.id,
             runId: expect.any(String),
             destination: 'cowork',
-            folder: 'C:\\GitHub\\Cockpit',
           },
         },
       ]);
       const url = new URL(held.opened[0]!);
       expect(url.host).toBe('cowork');
       expect(url.searchParams.get('q')).toBe('Pay it & say "thanks"');
-      expect(url.searchParams.get('folder')).toBe('C:\\GitHub\\Cockpit');
+      expect(url.searchParams.has('folder')).toBe(false);
       // Nothing is offered after the send: no sentence to remember, so the window closes at once.
       expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -356,17 +354,104 @@ describe('Agents', () => {
       expect(held.opened).toEqual([]);
     });
 
-    it('offers the folder last sent to the next time it opens', async () => {
+  });
+
+  describe('the window says where a send opens, and asks for no folder (issue 2146)', () => {
+    const SCOPE = {
+      id: '018f0000-0000-7000-8000-000000000201',
+      label: 'Scope',
+      line: 'run scoping on',
+      destination: 'code' as const,
+      uses: 2,
+    };
+    const toggle = (name: string) => screen.getByRole('button', { name });
+
+    it('has no folder field, and says to choose the repository in Claude where no start is on', async () => {
+      showWindow();
+      await prompt();
+
+      expect(screen.queryByLabelText('Folder')).not.toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: /folder/i })).not.toBeInTheDocument();
+      expect(screen.getByText('Choose the repository in Claude')).toBeInTheDocument();
+    });
+
+    it('says to choose the folder in Claude in Cowork', async () => {
       const user = userEvent.setup();
       showWindow();
       await prompt();
-      await user.type(screen.getByLabelText('Folder'), '/home/me/app');
-      await user.click(screen.getByRole('button', { name: /Open in Code/ }));
-      await waitFor(() => expect(held.opened).toHaveLength(1));
 
+      await user.click(screen.getByRole('radio', { name: 'Cowork' }));
+
+      expect(screen.getByText('Choose the folder in Claude')).toBeInTheDocument();
+    });
+
+    it('says Opens in the repository’s last name where the start that is on knows it, and opens there with nothing sent for the folder', async () => {
+      const user = userEvent.setup();
+      held.starts = [{ ...SCOPE, folder: 'C:\\GitHub\\Cockpit' }];
       showWindow();
+      await prompt();
+      expect(screen.getByText('Choose the repository in Claude')).toBeInTheDocument();
 
-      expect((await screen.findAllByLabelText('Folder')).at(-1)).toHaveValue('/home/me/app');
+      await user.click(toggle('Scope'));
+
+      expect(screen.getByText('Opens in Cockpit')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Scope in Code ↗' }));
+      await waitFor(() => expect(held.opened).toHaveLength(1));
+      expect(new URL(held.opened[0]!).searchParams.get('folder')).toBe('C:\\GitHub\\Cockpit');
+      expect(JSON.stringify(held.sent)).not.toContain('folder');
+    });
+
+    it('says Opens in again when it is turned off and none is on, and leaves the folder out of the link', async () => {
+      const user = userEvent.setup();
+      held.starts = [{ ...SCOPE, folder: '/home/me/cockpit' }];
+      showWindow();
+      await prompt();
+      await user.click(toggle('Scope'));
+      expect(screen.getByText('Opens in cockpit')).toBeInTheDocument();
+
+      await user.click(toggle('Scope'));
+
+      expect(screen.getByText('Choose the repository in Claude')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Open in Code ↗' }));
+      await waitFor(() => expect(held.opened).toHaveLength(1));
+      expect(new URL(held.opened[0]!).searchParams.has('folder')).toBe(false);
+    });
+
+    it('says to choose the repository where the start that is on has none yet, and leaves the folder out of the link', async () => {
+      const user = userEvent.setup();
+      held.starts = [{ ...SCOPE, folder: null }];
+      showWindow();
+      await prompt();
+      await user.click(toggle('Scope'));
+
+      expect(screen.getByText('Choose the repository in Claude')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Scope in Code ↗' }));
+      await waitFor(() => expect(held.opened).toHaveLength(1));
+      expect(new URL(held.opened[0]!).searchParams.has('folder')).toBe(false);
+    });
+
+    it('does not read a folder an earlier version of the window kept in this browser', async () => {
+      const user = userEvent.setup();
+      window.localStorage.setItem('cockpit.claudeFolder', 'C:\\Old\\Typed');
+      showWindow();
+      await prompt();
+
+      await user.click(screen.getByRole('button', { name: /Open in Code/ }));
+
+      await waitFor(() => expect(held.opened).toHaveLength(1));
+      expect(new URL(held.opened[0]!).searchParams.has('folder')).toBe(false);
+      expect(window.localStorage.getItem('cockpit.claudeFolder')).toBe('C:\\Old\\Typed');
+    });
+
+    it('draws a path made to look like another as its plain last name', async () => {
+      const user = userEvent.setup();
+      held.starts = [{ ...SCOPE, folder: '/home/me/\u202Efdp.exe' }];
+      showWindow();
+      await prompt();
+
+      await user.click(toggle('Scope'));
+
+      expect(screen.getByText('Opens in fdp.exe')).toBeInTheDocument();
     });
   });
 

@@ -40,6 +40,11 @@ describe('Agents', () => {
       { situation: 'a stage Cockpit does not take', args: { run: RUN, stage: 'sent' }, names: '"on_it", "ready", "needs_you", "done", "dropped"' },
       { situation: 'a session link off claude.ai', args: { run: RUN, stage: 'on_it', session_url: 'https://example.com/s' }, names: 'claude.ai' },
       { situation: 'a desktop id that is not local_ and an id', args: { run: RUN, stage: 'on_it', desktop: 'session_01' }, names: 'CLAUDE_CODE_HOST_SESSION_ID' },
+      { situation: 'a folder that is relative', args: { run: RUN, stage: 'on_it', folder: 'repos\\cockpit' }, names: 'absolute path' },
+      { situation: 'a folder with a line break at its end', args: { run: RUN, stage: 'on_it', folder: 'C:\\GitHub\\Cockpit\n' }, names: 'no control characters' },
+      { situation: 'a folder with a null byte in it', args: { run: RUN, stage: 'on_it', folder: '/home/me\u0000/x' }, names: 'no control characters' },
+      { situation: 'a folder over 1,000 characters', args: { run: RUN, stage: 'on_it', folder: '/' + 'a'.repeat(1_000) }, names: '1,000' },
+      { situation: 'a folder that is not text', args: { run: RUN, stage: 'on_it', folder: 42 }, names: 'absolute path' },
       { situation: 'a result link that is a file', args: { run: RUN, stage: 'ready', result_url: 'file:///etc/passwd' }, names: 'https' },
       { situation: 'a result link that is javascript', args: { run: RUN, stage: 'ready', result_url: 'javascript:alert(1)' }, names: 'https' },
       { situation: 'a result link that is plain http', args: { run: RUN, stage: 'ready', result_url: 'http://example.com/x' }, names: 'https' },
@@ -68,6 +73,18 @@ describe('Agents', () => {
         stage: 'on_it',
         sessionUrl: 'claude://claude.ai/epitaxy/local_8d2c-41ab',
       });
+    });
+
+    it.each([
+      { situation: 'a Windows drive', folder: 'C:\\GitHub\\Cockpit\\.claude\\worktrees\\x' },
+      { situation: 'a UNC share', folder: '\\\\server\\share\\repo' },
+      { situation: 'a POSIX path', folder: ' /home/me/cockpit ' },
+    ])('keeps the folder of the first report: $situation', ({ folder }) => {
+      expect(readReport({ run: RUN, stage: 'on_it', folder })).toMatchObject({ ok: true, folder: folder.trim() });
+    });
+
+    it('takes a blank folder as none', () => {
+      expect(readReport({ run: RUN, stage: 'on_it', folder: '  ' })).toEqual({ ok: true, runId: RUN, conversationId: null, stage: 'on_it' });
     });
 
     it('takes a later report with the conversation alone', () => {
@@ -115,6 +132,7 @@ describe('Agents', () => {
       expect(description).toContain('First call, as your first step: stage "on_it" with run');
       expect(description).toContain('CLAUDE_CODE_SESSION_ID');
       expect(description).toContain('CLAUDE_CODE_HOST_SESSION_ID');
+      expect(description).toContain('folder (the absolute path of the folder you are working in)');
       expect(description).toContain('Every later call needs only session');
       expect(description).toContain('"done"');
       expect(description).toContain('"dropped"');
@@ -129,12 +147,12 @@ describe('Agents', () => {
   });
 
   describe('the tool tells the app what it may change', () => {
-    it('offers only the run, the conversation, the stage, what a drop meant, two links and a note', () => {
+    it('offers only the run, the conversation, where it works, the stage, what a drop meant, two links and a note', () => {
       const tool = reportRunTool();
 
       expect([tool.name, Object.keys(tool.inputSchema.properties), tool.inputSchema.required]).toEqual([
         'report_run',
-        ['run', 'session', 'desktop', 'stage', 'outcome', 'ending', 'session_url', 'result_url', 'note'],
+        ['run', 'session', 'desktop', 'folder', 'stage', 'outcome', 'ending', 'session_url', 'result_url', 'note'],
         ['stage'],
       ]);
     });

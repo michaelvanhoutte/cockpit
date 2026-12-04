@@ -368,6 +368,7 @@ async function reportRun(
       stage: read.stage,
       ...(read.outcome ? { outcome: read.outcome } : {}),
       ...(read.ending ? { ending: read.ending } : {}),
+      ...(read.folder ? { folder: read.folder } : {}),
       ...(read.sessionUrl ? { sessionUrl: read.sessionUrl } : {}),
       ...(read.resultUrl ? { resultUrl: read.resultUrl } : {}),
       ...(read.note ? { note: read.note } : {}),

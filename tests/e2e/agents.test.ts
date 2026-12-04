@@ -113,7 +113,6 @@ test.describe('Agents', () => {
           runId: randomUUID(),
           itemId,
           destination: 'cowork',
-          folder: '',
         },
       });
       expect(sent.status()).toBe(200);
@@ -177,11 +176,14 @@ test.describe('Agents', () => {
       const prompt = review.getByLabel('Prompt');
       await expect(prompt).toHaveValue(new RegExp(`^${title}`));
       await prompt.fill(`${title}\n\nWho do we pay first?`);
-      await review.getByLabel('Folder').fill('C:\\GitHub\\Cockpit');
+      // No folder to type: the line beside the buttons says where it opens, and with no start that is on, that Claude asks (issue 2146).
+      await expect(review.getByLabel('Folder')).toHaveCount(0);
+      await expect(review.getByText('Choose the repository in Claude')).toBeVisible();
       // Code is what it opens on; Cowork is still offered, and a line says the row may not follow it (this stack has no app that captures connected, which says it already).
       await expect(review.getByRole('radio', { name: 'Code' })).toBeChecked();
       await press(review.getByRole('radio', { name: 'Cowork' }), isMobile);
       await expect(review.getByRole('status')).toContainText(/follow the work/);
+      await expect(review.getByText('Choose the folder in Claude')).toBeVisible();
 
       // Open records the Run first; the `claude://` navigation after it has no app to open here.
       const sent = page.waitForResponse(

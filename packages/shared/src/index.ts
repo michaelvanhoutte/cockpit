@@ -5,6 +5,7 @@ export * from './domain/agent-run.js';
 export * from './domain/arrangement.js';
 export * from './domain/attachment.js';
 export * from './domain/chat-sources.js';
+export * from './domain/claude-folder.js';
 export * from './domain/claude-prompt.js';
 export * from './domain/claude-send.js';
 export * from './domain/claude-start.js';

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { NEEDS_YOU_WITHOUT_A_QUESTION, commandEnvelopeSchema, reportSaysWhatItNeeds } from './commands.js';
+import { claudeFolderRefusal } from './domain/claude-folder.js';
 import {
   CLAUDE_DROP_OUTCOMES,
   CLAUDE_REPORT_STAGES,
@@ -34,6 +35,13 @@ import {
  * it back to To do, or, with `outcome` `not_doing`, closes it as the kind of
  * Done `ending` names (by name), or plain Done where its Panels have none or the Item is inside another.
  * *Done* and *Dropped* end the Run.
+ *
+ * **`folder`, on *On it*, is where the session works** ("Send to Claude: every
+ * send asks for a folder path: open a start in the repository its last session
+ * reported", issue 2146): an absolute path of at most 1,000 characters with no
+ * control character (`claudeFolderRefusal`), cut back from a Claude Code worktree
+ * to its repository (`repositoryOf`) and kept on the start the Run's send used, in
+ * the same write as the Run. A later stage's folder is not read.
  */
 export const reportClaudeRunSchema = commandEnvelopeSchema
   .extend({
@@ -42,6 +50,10 @@ export const reportClaudeRunSchema = commandEnvelopeSchema
     stage: z.enum(CLAUDE_REPORT_STAGES),
     outcome: z.enum(CLAUDE_DROP_OUTCOMES).optional(),
     ending: z.string().trim().min(1).max(200).optional(),
+    folder: z
+      .string()
+      .refine((value) => claudeFolderRefusal(value) === null)
+      .optional(),
     sessionUrl: z
       .string()
       .refine((value) => claudeSessionLink(value) !== null)

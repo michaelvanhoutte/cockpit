@@ -823,7 +823,10 @@ export type StopFollowingCommand = z.infer<typeof stopFollowingSchema>;
  * prompt**, and nothing learns from it: `prompt` and `proposed` are what a tab
  * from before "Send to Claude: the prompt adds instructions nobody asked for…"
  * (issue 2143) still sends, accepted and not read. An edit made later inside
- * Claude is not Cockpit's to keep.
+ * Claude is not Cockpit's to keep. **`folder` is accepted and not read either**
+ * ("Send to Claude: every send asks for a folder path…", issue 2146): the window
+ * no longer asks for one, and the Run keeps the folder its start opens in, which a
+ * session's *On it* report gave the start (`report_claude_run`).
  *
  * **The Run does keep what the send began with** ("Send to Claude: a way of
  * starting used on every send has to be typed every time…", issue 2144): `startId`
@@ -835,7 +838,7 @@ export const sendItemToClaudeSchema = commandEnvelopeSchema.extend({
   runId: z.uuid(),
   itemId: z.uuid(),
   destination: claudeDestinationSchema,
-  folder: claudeFolderSchema.default(''),
+  folder: claudeFolderSchema.optional(),
   startId: z.uuid().optional(),
   typedLine: z.string().max(CLAUDE_START_LIMIT).optional(),
   prompt: z.string().max(CLAUDE_PROMPT_LIMIT).optional(),

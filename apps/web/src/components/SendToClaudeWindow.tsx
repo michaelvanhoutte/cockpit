@@ -10,6 +10,7 @@ import {
   STARTS_SHOWN,
   claudeLinkFor,
   claudeOfferSchema,
+  opensInLine,
   promptFor,
   promptPartsOf,
   sendPlanSchema,
@@ -66,31 +67,21 @@ type Asking = { label: string; line: string; destination: ClaudeDestination; run
 /** What is still to be answered before Claude opens: the start's line was reworded in the prompt, *Just this once* or *Change it*. */
 type Changing = { line: string };
 
-/** Where the last folder sent to is remembered, per viewer - a convenience that works without it. */
-const FOLDER_KEY = 'cockpit.claudeFolder';
-
-function lastFolder(): string {
-  try {
-    return window.localStorage.getItem(FOLDER_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function rememberFolder(folder: string): void {
-  try {
-    window.localStorage.setItem(FOLDER_KEY, folder);
-  } catch {
-    // Not remembered; typed again next time.
-  }
-}
-
 /**
  * The review window over the screen ("Send an item to Cowork or Claude Code
- * with its prompt reviewed first", issue 1159): a Cowork | Code switch, a
- * folder, the prompt to edit, and what goes along. **Open in Code ↗** (or Cowork) records
+ * with its prompt reviewed first", issue 1159): a Cowork | Code switch, the
+ * prompt to edit, and what goes along. **Open in Code ↗** (or Cowork) records
  * the Run as *Sent* and only then opens Claude's desktop app with exactly this
- * prompt and folder, so a send the server refused opens nothing.
+ * prompt and the folder the start that is on opens in, so a send the server
+ * refused opens nothing.
+ *
+ * **There is no folder to type** ("Send to Claude: every send asks for a folder path…",
+ * issue 2146): a start opens in the repository its last session reported, and the line
+ * beside the buttons says where (*Opens in Cockpit*) before anything is sent. Where the
+ * start that is on knows none, or none is on, it says *Choose the repository in Claude*
+ * (*the folder*, in Cowork): the person picks it under the prompt in Claude, as for any
+ * new prompt. A folder an earlier version of this window kept in this browser is left
+ * where it is and is not read.
  *
  * **It opens on the Item restated** ("Send to Claude: the prompt adds
  * instructions nobody asked for…", issue 2143): the Item's words, more clearly,
@@ -152,7 +143,6 @@ export function SendToClaudeWindow({
   // undefined: nobody has picked a start in this window; '' is none, picked by hand.
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [showAll, setShowAll] = useState(false);
-  const [folder, setFolder] = useState(lastFolder);
   const [edited, setEdited] = useState<string | null>(null);
   // Sending: until the send is recorded. Naming: the link has opened and the offer is being asked for. Neither lets the controls change.
   const [sending, setSending] = useState(false);
@@ -220,6 +210,8 @@ export function SendToClaudeWindow({
   };
 
   const name = CLAUDE_DESTINATION_NAMES[destination];
+  // Where it opens is the start's: never typed, and none where no start is on or the start has not heard where its session worked.
+  const folder = start?.folder?.trim() ?? '';
   const link = claudeLinkFor(destination, prompt.trim(), folder);
   const tooLong = link.length > MAX_CLAUDE_LINK_LENGTH;
   const busy = sending || naming;
@@ -245,7 +237,6 @@ export function SendToClaudeWindow({
     setChanging(null);
     setSending(true);
     setFailed(null);
-    const chosen = folder.trim();
     // The start the send records: the one that is on, unless its line was taken out of the prompt, which is a send with none.
     const used = lineNow === 'removed' ? null : start;
     // A line typed above the Item's words where no start is on: what the offer to keep one is made from. A line that is no line (too long to be a start) is not recorded.
@@ -260,7 +251,6 @@ export function SendToClaudeWindow({
           itemId: item.id,
           runId,
           destination,
-          folder: chosen,
           ...(used ? { startId: used.id } : typed !== '' && typed.length <= CLAUDE_START_LIMIT ? { typedLine: typed } : {}),
         },
       });
@@ -269,8 +259,7 @@ export function SendToClaudeWindow({
       setSending(false);
       return;
     }
-    rememberFolder(chosen);
-    openClaude(claudeLinkFor(destination, prompt.trim(), chosen));
+    openClaude(link);
     setSending(false);
     // **Change it**, after the send: the start's line is the one just sent. The window closes at once; the change is on its way.
     if (used && change === 'replace') {
@@ -422,18 +411,6 @@ export function SendToClaudeWindow({
               )}
             </div>
 
-            <label className="mt-3 block text-sm text-ink-soft">
-              Folder
-              <input
-                value={folder}
-                disabled={locked}
-                onChange={(event) => setFolder(event.target.value)}
-                placeholder="C:\GitHub\Cockpit"
-                maxLength={1000}
-                className="mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-1.5 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
-              />
-            </label>
-
             <label className="mt-3 flex min-h-0 flex-1 flex-col text-sm text-ink-soft">
               Prompt
               <textarea
@@ -501,6 +478,9 @@ export function SendToClaudeWindow({
               </div>
             ) : (
               <div className="flex items-center justify-end gap-2 pt-4">
+                <span className="mr-auto truncate text-sm text-ink-faint" title={folder || undefined}>
+                  {opensInLine(destination, folder)}
+                </span>
                 <Dialog.Close
                   type="button"
                   disabled={sending}

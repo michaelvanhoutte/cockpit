@@ -69,7 +69,8 @@ function wellFormed(text: string): string {
  * and folder. Both are percent-encoded, so quotes, line breaks, `&`, `#` and
  * non-Latin text come back identical when decoded (a lone surrogate, which
  * cannot be encoded, becomes U+FFFD); an empty folder leaves
- * `folder` out, so Claude asks for one.
+ * `folder` out, so Claude asks for one. **The folder is the start's** (`ClaudeStart.folder`,
+ * issue 2146), never one typed: with no start on there is none.
  */
 export function claudeLinkFor(destination: ClaudeDestination, prompt: string, folder: string): string {
   const base = `claude://${destination}/new?q=${encodeURIComponent(wellFormed(prompt))}`;

@@ -1,10 +1,12 @@
 import {
+  CLAUDE_FOLDER_LIMIT,
   CLAUDE_DROP_OUTCOMES,
   CLAUDE_REPORT_STAGES,
   REPORT_LINK_LIMIT,
   NEEDS_YOU_WITHOUT_A_QUESTION,
   REPORT_NOTE_LIMIT,
   claudeDesktopSessionLink,
+  claudeFolderRefusal,
   claudeResultLink,
   claudeSessionLink,
   reportSaysWhatItNeeds,
@@ -33,7 +35,7 @@ export function reportRunTool(): ToolDefinition {
     name: REPORT_RUN,
     description: [
       "Report how a task Cockpit sent you stands, so the user's Cockpit shows it on the item.",
-      'First call, as your first step: stage "on_it" with run (the run id the prompt names), session (your conversation id, the value of the environment variable CLAUDE_CODE_SESSION_ID) and desktop (the value of CLAUDE_CODE_HOST_SESSION_ID, if it is set).',
+      'First call, as your first step: stage "on_it" with run (the run id the prompt names), session (your conversation id, the value of the environment variable CLAUDE_CODE_SESSION_ID), desktop (the value of CLAUDE_CODE_HOST_SESSION_ID, if it is set) and folder (the absolute path of the folder you are working in).',
       'Every later call needs only session, read again from the environment, so you never need to remember the run id:',
       '"needs_you" when you need an answer (the note is the question, and it is refused without one), "ready" when a result waits on the user (a draft to send, a pull request to review), "done" once the whole task is finished (for code: the pull request merged), which marks the item Done, and "dropped" when the user cancels or abandons the task: give outcome "not_doing" only if the user said explicitly that it should not be done at all (the item becomes Done, and if its Panels offer endings, such as Cancelled, Cockpit names them and you send again with ending set to the one nearest what the user said), otherwise leave outcome out and the item goes back to To do.',
       'Nothing else about the item can be changed this way: no title, text, priority or due date.',
@@ -46,6 +48,11 @@ export function reportRunTool(): ToolDefinition {
         desktop: {
           type: 'string',
           description: 'The environment variable CLAUDE_CODE_HOST_SESSION_ID (starts local_), if set. Lets the user open this session from Cockpit.',
+        },
+        folder: {
+          type: 'string',
+          maxLength: CLAUDE_FOLDER_LIMIT,
+          description: 'On the first call: the absolute path of the repository or folder you are working in (the main checkout, not a worktree).',
         },
         stage: { type: 'string', enum: [...CLAUDE_REPORT_STAGES], description: 'Where the task stands.' },
         outcome: {
@@ -87,6 +94,8 @@ export type ReadReport =
       stage: ClaudeReportStage;
       outcome?: ClaudeDropOutcome;
       ending?: string;
+      /** Where the session works, as given: absolute and held to `claudeFolderRefusal`. Cut back to a repository where it is stored. */
+      folder?: string;
       sessionUrl?: string;
       resultUrl?: string;
       note?: string;
@@ -133,6 +142,15 @@ export function readReport(args: unknown): ReadReport {
       return { ok: false, refusal: 'ending goes only with outcome "not_doing", as a name Cockpit gave.' };
     }
     read.ending = given.ending.trim();
+  }
+  if (given.folder !== undefined && given.folder !== null && given.folder !== '') {
+    // Read as given, so a line break at its end is refused and not trimmed away; a blank folder is none.
+    const asked = typeof given.folder === 'string' ? given.folder : null;
+    if (asked === null || asked.trim() !== '') {
+      const refusal = asked === null ? claudeFolderRefusal('') : claudeFolderRefusal(asked);
+      if (refusal) return { ok: false, refusal };
+      read.folder = asked!.trim();
+    }
   }
   if (given.session_url !== undefined) {
     const link = claudeSessionLink(given.session_url);
