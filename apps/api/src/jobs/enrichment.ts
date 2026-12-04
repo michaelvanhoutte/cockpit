@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FilingSuggestion } from '@cockpit/shared';
-import { asRead, isChatSource, wordsBesideTheLinks, type ReadPastedLinkCommand } from '@cockpit/shared';
+import { REWRITE_TEXT_READ, asRead, isChatSource, wordsBesideTheLinks, type ReadPastedLinkCommand } from '@cockpit/shared';
 import type { Env } from '../env.js';
 import type { GuestArrivalSource } from './guest-arrival.js';
 import type { Account } from '../accounts/index.js';
@@ -30,7 +30,7 @@ import {
   EMBEDDING_MODEL,
 } from '../embeddings/index.js';
 import { couldStillBeActedOn, whatAnItemSays } from '../domain/duplicates.js';
-import { sourceNames, sourcesTitledBySubject } from '../connectors/registry.js';
+import { sourcesTitledBySubject } from '../connectors/registry.js';
 import { pastedLinkIn, readsPastedLinks, readThePastedLink, type PastedLinkRead } from '../connectors/pasted-link.js';
 import { namesOfTheLinks, readTheWebPages, textsOfThePage, webLinksIn, type WebRead } from './web-page.js';
 import { WEB } from '../domain/named-sources.js';
@@ -39,6 +39,8 @@ import type { QueuedRewriteAttempt } from '../domain/rewrite-history.js';
 import { debounceSecondsFor, isSuperseded, type RefreshAsk } from '../accounts/debounce.js';
 import { childrenForStory, STORY_CHILD_TEXT_READ, STORY_CHILDREN_READ, STORY_PARENT_TEXT_READ } from '../domain/story.js';
 import { TIDY_TEXT_READ } from '../ai/prompts/tidy-a-description.v1.js';
+import type { RewriteBrief } from '../ai/prompts/rewrite-a-description.v1.js';
+import { standInRewrite } from '../ai/rewrite-stand-in.js';
 
 /**
  * The Panel an Item's list suggests first, which What Cockpit changed records as the one proposed. Read from the list,
@@ -102,14 +104,15 @@ export type EnrichmentJob =
   | ProposeForClaudeJob
   | RewriteStoryJob
   | RewriteMergeJob
-  | TidyDescriptionJob;
+  | TidyDescriptionJob
+  | RewriteDescriptionJob;
 
 /**
- * Asks for what to do with one Item to be proposed - Cowork, Claude Code, or
- * nothing ("Propose what to do with each item before you look", issue 1161).
- * An Item and not its words, for `CleanUpJob`'s reasons, and debounced per Item
- * the way a Workspace's refresh is, so a capture whose clean-up rewrites its
- * title, or a burst of edits, costs one call on the words it ends with.
+ * A queued job that proposed what to do with one Item, which was retired
+ * ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2143).
+ * One queued before the release that retired it reaches the new consumer and ends
+ * there without a Claude call and without writing, so only the fields that name
+ * it are read.
  */
 export interface ProposeForClaudeJob {
   kind: 'propose-for-claude';
@@ -166,6 +169,21 @@ export interface TidyDescriptionJob {
   attemptId: string;
   /** On the original's: the new Items of its Split, at least one of which must still be there, as Undo dismisses them and may leave the original's words as they were. */
   splitInto?: string[] | undefined;
+  triggeredBy?: Trigger | undefined;
+}
+
+/**
+ * Asks for one Item's whole description to be written again, keeping every fact (*Rewrite* on the Item's form, "Item form: a
+ * description can't be rewritten once words were added at its end…", issue 2160). The words it is asked about are the ones the row
+ * of what Cockpit changed holds (`attemptId`), written only while the description is still those. Queued by the ask for a rewrite,
+ * and by whatever else opens such a row, since the job needs nothing but the row.
+ */
+export interface RewriteDescriptionJob {
+  kind: 'rewrite-a-description';
+  accountName: string;
+  itemId: string;
+  /** The row of what Cockpit changed this was queued as, which holds the description at the moment it was asked. */
+  attemptId: string;
   triggeredBy?: Trigger | undefined;
 }
 
@@ -381,6 +399,13 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     itemId: z.uuid(),
     attemptId: z.uuid(),
     splitInto: z.array(z.uuid()).max(100).optional(),
+    triggeredBy: triggerSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal('rewrite-a-description'),
+    accountName: z.string().min(1),
+    itemId: z.uuid(),
+    attemptId: z.uuid(),
     triggeredBy: triggerSchema.optional(),
   }),
   z.object({
@@ -962,15 +987,6 @@ export async function cleanUpACapturedNote(
   // an Item's texts - and only where the write actually landed, so a
   // redelivered job whose proposal the store refused costs no second reading.
   if (written.applied) await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy);
-  // What to do with it is proposed again from the words, Workspace and Panels
-  // it now has, taking the place of the ask capture made (issue 1161) - asked
-  // once everything below has landed, so the Panel proposal is never held up
-  // behind it. A read that landed without the texts asks it too, since the
-  // proposal reads where the Item came from and who sent it.
-  const proposeAgain = async () => {
-    const moved = fieldsSet.workspaceId !== undefined || (fieldsSet.filedOnPanelIds ?? []).length > 0;
-    if (written.applied || written.readLanded || moved) await enqueueProposalForClaude(env, job.accountName, job.itemId, job.triggeredBy);
-  };
 
   // Filed where the note said, as the person's own filing: the routing has
   // settled, so no Panel is proposed (the store withdrew any), and the rest of
@@ -992,7 +1008,6 @@ export async function cleanUpACapturedNote(
         proposedPanelReason: null,
       }),
     );
-    await proposeAgain();
     return;
   }
 
@@ -1001,7 +1016,6 @@ export async function cleanUpACapturedNote(
   // against the Workspace the Item is in by then - which a note that named one
   // other than where it sat has moved it to ("Inbox filing suggestions: a waiting note only ever gets one Panel proposed").
   await enqueueSuggestFilings(env, job.accountName, job.itemId, job.triggeredBy, attemptId);
-  await proposeAgain();
 }
 
 /**
@@ -1082,7 +1096,6 @@ async function writeThePastedLinkRead(
   if (!written.applied) return;
   // What it means is read from the title and description alone, so only where they changed.
   if (written.textsWritten) await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy);
-  await enqueueProposalForClaude(env, job.accountName, job.itemId, job.triggeredBy);
 }
 
 /**
@@ -1596,137 +1609,11 @@ async function suggestFilingsFor(
 }
 
 /**
- * Asks for what to do with one Item to be proposed again, without making
- * whatever changed it wait ("Propose what to do with each item before you
- * look", issue 1161): on capture, when its words are rewritten - by the person
- * or by the clean-up - and when it is filed. Debounced per Item by
- * `askForRefresh`, which also queues nothing without a key.
+ * Ends a queued `propose-for-claude` job: what to do with an Item is no longer proposed ("Send to Claude: the prompt adds instructions
+ * nobody asked for…", issue 2143), so one queued before the release that retired it makes no Claude call and writes nothing.
  */
-export async function enqueueProposalForClaude(
-  env: Env,
-  accountName: string,
-  itemId: string,
-  triggeredBy?: Trigger | undefined,
-): Promise<void> {
-  await askForRefresh(
-    env,
-    accountName,
-    claudeProposalRefresh(itemId),
-    (ask) => ({ kind: 'propose-for-claude', accountName, itemId, ask, triggeredBy }),
-    `the proposal for item ${itemId}`,
-  );
-}
-
-/**
- * Asks for the open Items a newly remembered sentence may fit to be proposed
- * for again ("Remember an edit as a sentence you confirm", issue 1163): those
- * from the same kind of source, in its Workspace where it names one, the newest
- * `ITEMS_PROPOSED_AGAIN` of them. **The rest are untouched**, and each ask goes
- * through the same debounced queue as any other, so a long Inbox is redone
- * behind the work already there rather than all at once.
- */
-export async function enqueueProposalsForSentence(
-  env: Env,
-  accountName: string,
-  sourceKind: string,
-  workspaceId: string | null,
-): Promise<void> {
-  if (!hasClaudeKey(env) || accountName === GUEST_ACCOUNT_NAME) return;
-  const account = await openAccount(env, accountName);
-  for (const itemId of await account.openItemsASentenceMayFit(sourceKind, workspaceId)) {
-    await enqueueProposalForClaude(env, accountName, itemId, 'sentence-remembered');
-  }
-}
-
-/** Which refresh an Item's proposal is, to the record of asks: one per Item. */
-function claudeProposalRefresh(itemId: string): string {
-  return `propose-for-claude:${itemId}`;
-}
-
-/**
- * Proposes what to do with one Item and writes it onto the Item, replacing what
- * it carried ("Propose what to do with each item before you look", issue 1161).
- *
- * **A decision is a return and a failure is a throw**, as `cleanUpACapturedNote`
- * splits them: the guest's day spent, no key, a later ask, an Item gone, finished with or
- * dismissed, and an answer that will not validate all end quietly with the Item
- * keeping what it had; only the call itself is left to throw and be retried.
- */
-export async function proposeForClaude(env: Env, job: ProposeForClaudeJob): Promise<void> {
-  const ai = aiFor(env);
-  if (!ai) return say(job.itemId, `nothing was proposed: ${noClaudeKeyBecause(env)}`);
-
-  let account;
-  try {
-    account = await openAccount(env, job.accountName);
-  } catch (error) {
-    if (error instanceof AccountNotInRegisterError) {
-      return say(job.itemId, 'nothing was proposed: the account is no longer in the register');
-    }
-    throw error;
-  }
-  if (await aLaterAskTookItsPlace(account, claudeProposalRefresh(job.itemId), job.ask)) {
-    return say(job.itemId, 'nothing was proposed yet: a later change queued the proposal that will');
-  }
-
-  // Read as it stands now, so a change made while this waited is what is read.
-  const item = await account.item(job.itemId);
-  if (!item) return say(job.itemId, 'nothing was proposed: no such item in this account');
-  if (!couldStillBeActedOn(item)) return say(job.itemId, 'nothing was proposed: the item is finished with or dismissed');
-
-  // The past sends closest to it are found by what it means, as read for duplicates.
-  const context = await account.claudeProposalContext(item.id, EMBEDDING_MODEL);
-  // Asked for once the Item is known to be worth a call, and before it (the guest's model calls, `jobs/guest-model-calls.ts`).
-  const admission = await admitCall(env, job.accountName, account);
-  if (!admission.admitted) return say(job.itemId, `nothing was proposed: ${admission.why}`);
-  const read = await admission.run(() => ai.proposeForClaude(
-    {
-      title: item.title,
-      description: item.description,
-      // Where it came from by the name the row shows; a note captured here is from nowhere.
-      source: item.source === 'internal' ? null : (sourceNames(env)[item.source] ?? item.source),
-      sender: item.sender,
-      workspace: context.workspace,
-      filedOn: context.filedOn,
-    },
-    context.folders,
-    context.pastSends,
-    context.remembered,
-    { accountName: job.accountName, itemId: item.id, triggeredBy: job.triggeredBy ?? null },
-  ));
-  if (!('proposals' in read)) return say(job.itemId, `nothing was proposed: ${read.discarded}`);
-  // Asked again once the answer is in, because `madeFrom` cannot tell: the
-  // clean-up's rewrite and a filing leave `updatedAt` alone, so a later ask
-  // that ran while this one waited on the model would be written over.
-  if (await aLaterAskTookItsPlace(account, claudeProposalRefresh(job.itemId), job.ask)) {
-    return say(job.itemId, 'nothing was written: a later change queued the proposal that will');
-  }
-
-  let written;
-  try {
-    written = await account.applyChange('propose_item_for_claude', {
-      commandId: crypto.randomUUID(),
-      issuedAt: new Date().toISOString(),
-      workspaceId: item.workspaceId,
-      itemId: item.id,
-      proposals: read.proposals,
-      madeFrom: item.updatedAt,
-      // Counted as used once the proposal is written, not before (issue 1163).
-      ...(context.remembered.length > 0 ? { usedSentenceIds: context.remembered.map((one) => one.id) } : {}),
-    });
-  } catch (error) {
-    if (error instanceof NotFoundInAccountError) {
-      return say(job.itemId, 'nothing was written: the item went while it was being read');
-    }
-    throw error;
-  }
-  if (written.applied) return say(job.itemId, `proposed ${read.proposals.map((one) => one.destination).join(', ')}`);
-  // Asked again, because most changes that move `updatedAt` - a priority, a
-  // due date, a start - queue no proposal of their own, and the Item would
-  // otherwise keep none. One finished with or dismissed since ends the next
-  // run before the model is called.
-  say(job.itemId, 'nothing was written: the item changed while it was being read, so it is asked again');
-  await enqueueProposalForClaude(env, job.accountName, job.itemId, job.triggeredBy);
+export async function proposeForClaude(_env: Env, job: ProposeForClaudeJob): Promise<void> {
+  say(job.itemId, 'nothing was proposed: what to do with an item is no longer proposed');
 }
 
 /**
@@ -1960,11 +1847,8 @@ export async function rewriteMerge(env: Env, job: RewriteMergeJob): Promise<void
       ...(job.asked ? { asked: job.asked } : {}),
     });
     say(job.itemId, result.applied ? 'wrote the merged text' : "the merged text already said so, or the description is the person's own");
-    // A description replaced is new words, so what they mean and what to do with the Item are read again, as after a clean-up.
-    if (result.applied && result.textsWritten) {
-      await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy ?? 'story-changed');
-      await enqueueProposalForClaude(env, job.accountName, job.itemId, 'item-changed');
-    }
+    // A description replaced is new words, so what they mean is read again, as after a clean-up.
+    if (result.applied && result.textsWritten) await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy ?? 'story-changed');
   } catch (error) {
     if (error instanceof NotFoundInAccountError) return say(job.itemId, 'nothing was written: the item went while it was being read');
     throw error;
@@ -2108,13 +1992,132 @@ export async function tidyADescription(env: Env, job: TidyDescriptionJob): Promi
     });
     if (!result.applied) return leave('the description changed while Claude was reading it, or it already said so');
     say(job.itemId, 'tidied the description');
-    // New words: what they mean and what to do with the Item are read again, as after a clean-up.
-    if (result.textsWritten) {
-      await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy ?? 'split-in-app');
-      await enqueueProposalForClaude(env, job.accountName, job.itemId, 'item-changed');
-    }
+    // New words: what they mean is read again, as after a clean-up.
+    if (result.textsWritten) await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy ?? 'split-in-app');
   } catch (error) {
     if (error instanceof NotFoundInAccountError) return leave('the item went while it was being read');
+    throw error;
+  }
+}
+
+/**
+ * Settles a rewrite that wrote nothing, as a logged change, so the stream announces it: the Item is the same, so nothing else would
+ * tell a tab reading *Rewriting…* ("Item form: a description can't be rewritten once words were added at its end…", issue 2160).
+ * Never over a row that says the words were rewritten. An Item that cannot be found settles the row without the announcement.
+ */
+async function settleARewrite(account: Account, itemId: string, attemptId: string, status: 'left-as-is' | 'failed', message: string): Promise<void> {
+  await recordHistory(async () => {
+    const held = await account.item(itemId);
+    if (!held) return account.recordRewriteOutcome(attemptId, { status, message, unlessRewritten: true });
+    return account.applyChange('settle_a_rewrite', {
+      commandId: crypto.randomUUID(),
+      issuedAt: new Date().toISOString(),
+      workspaceId: held.workspaceId,
+      itemId,
+      attemptId,
+      status,
+      message: message.slice(0, 1000),
+    });
+  });
+}
+
+/**
+ * Queues the job that rewrites one Item's description, for a row of what Cockpit changed already opened for it ("Item form: a
+ * description can't be rewritten once words were added at its end…", issue 2160). Where there is no key the row says so and
+ * nothing is queued; a queue that will not take the message settles the row as failed, and costs the description nothing.
+ * **Everything the job needs is the row**, so the route that opens it (the form's ask today) is the only thing that differs.
+ */
+export async function enqueueDescriptionRewrite(env: Env, accountName: string, itemId: string, attemptId: string, triggeredBy: Trigger): Promise<void> {
+  let account;
+  try {
+    account = await openAccount(env, accountName);
+  } catch (error) {
+    if (error instanceof AccountNotInRegisterError) return;
+    console.error(JSON.stringify({ level: 'error', message: `the description of item ${itemId} was not queued to be rewritten: ${error instanceof Error ? error.message : String(error)}` }));
+    return;
+  }
+  try {
+    if (!hasClaudeKey(env) && env.REWRITE_STAND_IN !== 'true') {
+      await settleARewrite(account, itemId, attemptId, 'left-as-is', `not rewritten: ${noClaudeKeyBecause(env)}`);
+      return;
+    }
+    const job: EnrichmentJob = { kind: 'rewrite-a-description', accountName, itemId, attemptId, triggeredBy };
+    try {
+      await env.ENRICHMENT.send(job);
+    } catch (error) {
+      await settleARewrite(account, itemId, attemptId, 'failed', `not rewritten: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(JSON.stringify({ level: 'error', message: `the description of item ${itemId} was not queued to be rewritten: ${error instanceof Error ? error.message : String(error)}` }));
+    }
+  } catch (error) {
+    console.error(JSON.stringify({ level: 'error', message: `the description of item ${itemId} was not queued to be rewritten: ${error instanceof Error ? error.message : String(error)}` }));
+  }
+}
+
+/**
+ * Rewrites one Item's description in the background (*Rewrite*, issue 2160). **Written only if the description is still what it was
+ * when it was asked**, so a word typed since, or an Undo, is never written over; the title is never touched, and the row of what Cockpit
+ * changed says what happened either way. **A decision is a return and a failure is a throw**, as `tidyADescription` splits them: a
+ * redelivery of a rewrite that landed finds the row settled and writes nothing twice.
+ */
+export async function rewriteADescription(env: Env, job: RewriteDescriptionJob): Promise<void> {
+  let account;
+  try {
+    account = await openAccount(env, job.accountName);
+  } catch (error) {
+    if (error instanceof AccountNotInRegisterError) return say(job.itemId, 'the description was not rewritten: the account is no longer in the register');
+    throw error;
+  }
+  /** Settles the row, never over one that already says the words were rewritten. */
+  const settle = (status: 'left-as-is' | 'failed', message: string) => settleARewrite(account, job.itemId, job.attemptId, status, message);
+  const leave = async (why: string) => {
+    await settle('left-as-is', `not rewritten: ${why}`);
+    say(job.itemId, `the description was not rewritten: ${why}`);
+  };
+
+  const attempt = (await account.rewriteHistoryForItem(job.itemId)).find((row) => row.id === job.attemptId);
+  if (!attempt) return say(job.itemId, 'the description was not rewritten: the attempt is not recorded');
+  // Settled already: a redelivery of a job that landed, or that left the words as they were.
+  if (attempt.status !== 'pending') return say(job.itemId, 'the description was not rewritten again: the attempt is settled already');
+  const ai = env.REWRITE_STAND_IN === 'true' ? { rewriteADescription: async (asked: RewriteBrief) => standInRewrite(asked) } : aiFor(env);
+  if (!ai) return leave(noClaudeKeyBecause(env));
+  const was = attempt.descriptionBefore;
+  if (was === null || was.trim() === '') return leave('there was no description');
+  const item = await account.item(job.itemId);
+  if (!item || item.deletedAt !== null) return leave('the Item is gone');
+  if (item.completedAt) return leave('the Item was finished');
+  if ((item.description ?? null) !== was) return leave('you changed the description since it was asked for');
+  // Measured as the ask measures it (`whyNotRewritten`), so words the ask let through are never turned away here.
+  if (was.trim().length > REWRITE_TEXT_READ) return leave('the description is more than Claude can rewrite in one go');
+
+  const admission = await admitCall(env, job.accountName, account);
+  if (!admission.admitted) return leave(admission.why);
+  let written;
+  try {
+    written = await admission.run(() =>
+      ai.rewriteADescription({ title: item.title, description: was }, { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null }),
+    );
+  } catch (error) {
+    await settle('failed', `not rewritten: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
+  }
+  if (!('description' in written)) return leave(written.discarded);
+  try {
+    const result = await account.applyChange('tidy_description', {
+      commandId: crypto.randomUUID(),
+      issuedAt: new Date().toISOString(),
+      workspaceId: item.workspaceId,
+      itemId: job.itemId,
+      was,
+      description: written.description,
+      attemptId: job.attemptId,
+      said: 'rewrote the description, keeping what it says',
+    });
+    if (!result.applied) return leave('the description changed while Claude was reading it, or it already said so');
+    say(job.itemId, 'rewrote the description');
+    // New words: what they mean is read again, as after a clean-up.
+    if (result.textsWritten) await enqueueReadingItsMeaning(env, job.accountName, job.itemId, job.triggeredBy ?? 'item-changed');
+  } catch (error) {
+    if (error instanceof NotFoundInAccountError) return leave('the Item went while it was being read');
     throw error;
   }
 }

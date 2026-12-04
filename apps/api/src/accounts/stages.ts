@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { endingChoicesOf, endingIsOffered, panelTakesItems, type CommandPayload, type Panel } from '@cockpit/shared';
+import { endingChoicesOf, endingIsOffered, panelTakesItems, type CommandPayload, type Panel, type StageGroup } from '@cockpit/shared';
 import { stageSchema, type Stage, type StageList, type StageSent } from '@cockpit/shared/stages';
 import type { AccountDb } from './client.js';
 import { commands, panelItems, panels, stageLists } from './schema.js';
@@ -119,19 +119,25 @@ export function refuseUnlessLiveStage(db: Db, tenantId: string, workspaceId: str
  * by id, so a renamed ending keeps its Items.
  */
 export function refuseUnlessOfferedEnding(db: Db, tenantId: string, workspaceId: string, itemId: string, endingId: string): void {
+  if (!endingIsOffered(endingId, offeredEndingsOf(db, tenantId, workspaceId, itemId))) {
+    throw new StagesRefusedError('That ending is not one of this item’s Panels’ endings any more');
+  }
+}
+
+/** The endings an Item's Panels offer, as its closing asks them (`endingChoicesOf`); none where no Panel it is filed on has any. */
+export function offeredEndingsOf(db: Db, tenantId: string, workspaceId: string, itemId: string): StageGroup[] {
   const filedOn = db
     .select({ id: panels.id, name: panels.name, kind: panels.kind, stageListId: panels.stageListId })
     .from(panelItems)
     .innerJoin(panels, and(eq(panels.tenantId, panelItems.tenantId), eq(panels.id, panelItems.panelId)))
     .where(and(eq(panelItems.tenantId, tenantId), eq(panelItems.itemId, itemId), isNull(panels.deletedAt)))
     .all() as Pick<Panel, 'id' | 'name' | 'kind' | 'stageListId'>[];
-  const choices = endingChoicesOf(
+  return endingChoicesOf(
     itemId,
     filedOn.map((panel) => ({ itemId, panelId: panel.id })),
     filedOn,
     listStageLists(db, tenantId, workspaceId),
   );
-  if (!endingIsOffered(endingId, choices)) throw new StagesRefusedError('That ending is not one of this item’s Panels’ endings any more');
 }
 
 export function isStageCommand(name: string): name is 'set_panel_stages' {

@@ -3,7 +3,7 @@ import { env } from 'cloudflare:test';
 import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inStoreAsItIs, inTheStore } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
-import { aModelThatReads, asked, batchOf, captureANote, merging, nextId, offering, postChange, proposing, splitting } from './note-cleanup.support.js';
+import { aModelThatReads, asked, batchOf, captureANote, merging, nextId, postChange, restating, splitting } from './note-cleanup.support.js';
 import { connected, mcp } from './connected-apps.support.js';
 
 /**
@@ -56,7 +56,7 @@ const TEXT_FREE_JOBS: string[] = ['propose-for-claude', 'read-what-a-note-means'
 const rewrites = () => held.filter((job) => job.kind === 'rewrite-story');
 
 /** Every call the faked model has answered, of every kind. */
-const modelCalls = () => asked.length + proposing.asked.length + offering.asked.length + merging.asked.length + splitting.asked.length;
+const modelCalls = () => asked.length + restating.asked.length + merging.asked.length + splitting.asked.length;
 
 async function aNote(message = 'A note about the crossing'): Promise<string> {
   const itemId = nextId();

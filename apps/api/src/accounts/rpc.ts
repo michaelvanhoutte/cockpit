@@ -15,11 +15,10 @@ import type {
   RecurringItem,
   SourceAccount,
   Workspace,
-  RememberedSentenceList,
 } from '@cockpit/shared';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
 import type { AccountBackup, ForeignRow } from './backup.js';
-import type { ClaudeProposalContext, FilingContext, FirstFiling, NoteToReplay, SendToOfferOn, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
@@ -184,10 +183,6 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   givenDueDateOf(accountName: string, itemId: string): Awaitable<Answer<string | null>>;
   storySources(accountName: string, itemId: string, limit: number): Awaitable<Answer<StorySources | null>>;
   splitSources(accountName: string, itemId: string): Awaitable<Answer<SplitSources | null>>;
-  claudeProposalContext(accountName: string, itemId: string, model: string): Awaitable<Answer<ClaudeProposalContext>>;
-  sendToOfferOn(accountName: string, runId: string): Awaitable<Answer<SendToOfferOn | null>>;
-  rememberedSentences(accountName: string): Awaitable<Answer<RememberedSentenceList>>;
-  openItemsASentenceMayFit(accountName: string, sourceKind: string, workspaceId: string | null): Awaitable<Answer<string[]>>;
   /**
    * What a title or description proposal reads about how this account
    * writes ("Learn how you write from the titles you correct", issue 394). Per
@@ -359,8 +354,6 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   findItems(accountName: string, search: ItemSearch): Awaitable<Answer<FindAnswer>>;
   /** A recording sent to be transcribed ("Hold each account to 20 transcriptions a minute", issue 1043) - admitted, or one of too many from this account. */
   transcriptionArrived(at: string): Awaitable<'admitted' | 'too-many'>;
-  /** An offer to remember a sentence asked for, or Remember pressed, counted against the account's minute (issue 1163). */
-  sentenceCallArrived(kind: 'offer' | 'remember', at: string): Awaitable<'admitted' | 'too-many'>;
   /** A code asked for a source to text, counted against the account's hour (issue 1335). */
   textedCodeAsked(connectorId: string, limit: number, at: string): Awaitable<'admitted' | 'too-many'>;
   /** The guest account about to call the model: admitted, or refused once the UTC day's calls are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */

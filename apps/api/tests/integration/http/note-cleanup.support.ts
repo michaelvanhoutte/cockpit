@@ -94,32 +94,13 @@ export const asked: {
 }[] = [];
 
 /**
- * The calls proposing what to do with an Item ("Propose what to do with each
- * item before you look", issue 1161), kept apart from `asked` and answered
- * apart: the cases about cleaning a note up count and read only their own
- * calls. `answer` is what the model proposes; by default, nothing. `during`
- * runs between the question and the answer, as `reading.during` does.
+ * The calls restating an Item for the send window ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2143),
+ * kept apart and answered apart: the cases about cleaning a note up count and read only their own calls. `answer` is what the model
+ * writes; `fails` makes the call itself fail, as a model that cannot be reached does.
  */
-export const proposing: {
-  asked: { system: string; item: string }[];
-  answer: unknown;
-  during: (() => Promise<unknown>) | null;
-} = {
+export const restating: { asked: { system: string; item: string }[]; answer: unknown; fails: boolean } = {
   asked: [],
-  answer: { proposals: [{ destination: 'nothing', label: '', folder: '', prompt: '', why: 'Nothing to do.' }] },
-  during: null,
-};
-
-/**
- * The calls offering a sentence to remember from an edit ("Remember an edit as
- * a sentence you confirm", issue 1163), kept apart and answered apart for the
- * same reason. `answer` is what the model offers; by default, nothing worth
- * remembering. `fails` makes the call itself fail, as a model that cannot be
- * reached does.
- */
-export const offering: { asked: { system: string; item: string }[]; answer: unknown; fails: boolean } = {
-  asked: [],
-  answer: { sentence: '', action: '', workspace: '' },
+  answer: { language: 'English', restated: 'A restated item.' },
   fails: false,
 };
 
@@ -153,6 +134,28 @@ export const tidying: { asked: { system: string; item: string }[]; answer: unkno
 export const isATidy = (call: { system: string }) => call.system.includes('You tidy the description of one item');
 
 /**
+ * The calls rewriting the description of an Item from its form ("Item form: a description can't be rewritten once words were added
+ * at its end…", issue 2160), kept apart and answered apart for the same reason. `stopReason` is how the model ended: `max_tokens` is an
+ * answer cut off by the token limit.
+ */
+export const rewriting: {
+  asked: { system: string; item: string }[];
+  answer: unknown;
+  fails: boolean;
+  stopReason: string;
+  during: (() => Promise<unknown>) | null;
+} = {
+  asked: [],
+  answer: { language: 'English', description: 'A rewritten description.' },
+  fails: false,
+  stopReason: 'end_turn',
+  during: null,
+};
+
+/** Whether a call is a description being rewritten, by the sentence only that prompt carries. */
+export const isARewrite = (call: { system: string }) => call.system.includes('The person asks you to rewrite the description of one item');
+
+/**
  * The calls proposing how to split an Item ("Brainstorming: a note holding
  * several ideas can't be taken apart", issue 1828), kept apart and answered
  * apart for the same reason. `answer` is what the model proposes; `fails` makes
@@ -167,11 +170,8 @@ export const splitting: { asked: { system: string; item: string }[]; answer: unk
 /** Whether a call is a split being proposed, by the sentence only that prompt carries. */
 export const isASplit = (call: { system: string }) => call.system.includes('You propose where to cut it');
 
-/** Whether a call is an offer to remember, by the sentence only that prompt asks for. */
-export const isAnOffer = (call: { system: string }) => call.system.includes('Offer one sentence they could remember');
-
-/** Whether a call is a proposal for Claude, by the folder list only that prompt carries. */
-export const isAProposal = (call: { system: string }) => call.system.includes('Folders this account has opened Claude in');
+/** Whether a call is an Item being restated, by the sentence only that prompt carries. */
+export const isARestate = (call: { system: string }) => call.system.includes("You restate the item's words more clearly");
 
 /**
  * What happens between the note being sent and the answer coming back - which
@@ -212,6 +212,20 @@ export function theModelIs(answering: Answering): void {
         usage: { input_tokens: 1, output_tokens: 1 },
       });
     }
+    if (isARewrite({ system })) {
+      rewriting.asked.push({ system, item: sent.messages[0]!.content });
+      if (rewriting.during) await rewriting.during();
+      if (rewriting.fails) throw new Error('the model could not be reached');
+      return Response.json({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: sent.model,
+        content: [{ type: 'text', text: JSON.stringify(rewriting.answer) }],
+        stop_reason: rewriting.stopReason,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      });
+    }
     if (isATidy({ system })) {
       tidying.asked.push({ system, item: sent.messages[0]!.content });
       if (tidying.during) await tidying.during();
@@ -239,28 +253,15 @@ export function theModelIs(answering: Answering): void {
         usage: { input_tokens: 1, output_tokens: 1 },
       });
     }
-    if (isAnOffer({ system })) {
-      offering.asked.push({ system, item: sent.messages[0]!.content });
-      if (offering.fails) throw new Error('the model could not be reached');
+    if (isARestate({ system })) {
+      restating.asked.push({ system, item: sent.messages[0]!.content });
+      if (restating.fails) throw new Error('the model could not be reached');
       return Response.json({
         id: 'msg_1',
         type: 'message',
         role: 'assistant',
         model: sent.model,
-        content: [{ type: 'text', text: JSON.stringify(offering.answer) }],
-        stop_reason: 'end_turn',
-        usage: { input_tokens: 1, output_tokens: 1 },
-      });
-    }
-    if (isAProposal({ system })) {
-      proposing.asked.push({ system, item: sent.messages[0]!.content });
-      if (proposing.during) await proposing.during();
-      return Response.json({
-        id: 'msg_1',
-        type: 'message',
-        role: 'assistant',
-        model: sent.model,
-        content: [{ type: 'text', text: JSON.stringify(proposing.answer) }],
+        content: [{ type: 'text', text: JSON.stringify(restating.answer) }],
         stop_reason: 'end_turn',
         usage: { input_tokens: 1, output_tokens: 1 },
       });
@@ -827,15 +828,17 @@ export function aModelThatReads(): void {
     await seedRegister();
     asked.length = 0;
     reading.during = null;
-    proposing.asked.length = 0;
-    proposing.answer = { proposals: [{ destination: 'nothing', label: '', folder: '', prompt: '', why: 'Nothing to do.' }] };
-    proposing.during = null;
-    offering.asked.length = 0;
-    offering.answer = { sentence: '', action: '', workspace: '' };
-    offering.fails = false;
+    restating.asked.length = 0;
+    restating.answer = { language: 'English', restated: 'A restated item.' };
+    restating.fails = false;
     merging.asked.length = 0;
     merging.answer = { language: 'English', description: 'A joined description.' };
     merging.fails = false;
+    rewriting.asked.length = 0;
+    rewriting.answer = { language: 'English', description: 'A rewritten description.' };
+    rewriting.fails = false;
+    rewriting.stopReason = 'end_turn';
+    rewriting.during = null;
     tidying.asked.length = 0;
     tidying.answer = { language: 'English', description: 'A tidied description.' };
     tidying.fails = false;

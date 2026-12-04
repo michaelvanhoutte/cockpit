@@ -110,11 +110,44 @@ export const tidyDescriptionSchema = commandEnvelopeSchema.extend({
   was: z.string().max(DESCRIPTION_MAX_LENGTH).nullable(),
   description: z.string().trim().min(1).max(DESCRIPTION_MAX_LENGTH),
   attemptId: z.uuid(),
+  /** What the row of what Cockpit changed says it did, where it is not a tidy: the rewrite *Rewrite* asks for (issue 2160) sends it. */
+  said: z.string().max(300).optional(),
 });
 export type TidyDescriptionCommand = z.infer<typeof tidyDescriptionSchema>;
+
+/**
+ * ask_for_a_rewrite: **Rewrite** on the Item's form ("Item form: a description can't be rewritten once words were added
+ * at its end…", issue 2160). Answers at once: it opens the row of what Cockpit changed that `attemptId` names, holding the
+ * description as it stands, and the route queues the job that has Claude write it again and stores the result only while
+ * the description is still that one. Nothing is opened, and `notRewritten` says why, where the description may not be
+ * rewritten (`whyNotRewritten`); nothing is opened either where a rewrite of this Item is already under way, so two asks
+ * a few seconds apart cost one call. `attemptId` is the tab's own, so it can tell which row is its ask when it reads
+ * the history.
+ */
+export const askForARewriteSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  attemptId: z.uuid(),
+});
+export type AskForARewriteCommand = z.infer<typeof askForARewriteSchema>;
+
+/**
+ * settle_a_rewrite: a rewrite *Rewrite* asked for that leaves the description as it was ("Item form: a description can't be
+ * rewritten once words were added at its end…", issue 2160), sent by the enrichment job and by nothing else. It settles the row of
+ * what Cockpit changed that `attemptId` names, never one that already says the words were rewritten, and is logged like any
+ * change so the stream announces it: a tab waiting on *Rewriting…* reads the row once, and no tab has to ask again and again.
+ */
+export const settleARewriteSchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  attemptId: z.uuid(),
+  status: z.enum(['left-as-is', 'failed']),
+  message: z.string().max(1000),
+});
+export type SettleARewriteCommand = z.infer<typeof settleARewriteSchema>;
 
 export const splitCommandSchemas = {
   split_item: splitItemSchema,
   unsplit_item: unsplitItemSchema,
   tidy_description: tidyDescriptionSchema,
+  ask_for_a_rewrite: askForARewriteSchema,
+  settle_a_rewrite: settleARewriteSchema,
 } as const;

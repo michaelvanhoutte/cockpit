@@ -1,14 +1,13 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { CLAUDE_REPORTED_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
+import { REWRITE_OPEN_FOR_MS, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
-import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
+import { isStageCommand, listStageLists, offeredEndingsOf, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import { refuseASecondList, refuseUnlessStageFollowsOneFlow, reopenedAt, secondListReason, settleOneFlow } from './one-flow.js';
-import { isStageCommand, listStageLists, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import {
   ancestorsAmong,
   everyItemHolding,
@@ -55,6 +54,7 @@ import {
 import {
   commandAlreadyApplied,
   anotherRunStartedSince,
+  conversationOfAgentRun,
   getAgentRun,
   getAttachment,
   getDashboard,
@@ -76,13 +76,9 @@ import {
   latestOccurrence,
   masterPanelIdsOf,
   listDashboards,
+  openAgentRunOfConversation,
   openAgentRunOn,
   recentCapturedTimeZones,
-  recordClaudeSend,
-  rememberSentence,
-  editRememberedSentence,
-  deleteRememberedSentence,
-  countSentencesUsed,
   listFilingsOnPanel,
   listFilingsOnPanelOutOfTheRead,
   listLayoutIds,
@@ -98,6 +94,8 @@ import {
   descriptionTidiesOf,
   recordRewriteOutcome,
   addressesOfYours,
+  queueRewriteAttempt,
+  descriptionRewriteUnderWay,
 } from './repo.js';
 import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
@@ -118,7 +116,7 @@ import {
   type ReplacedFollow,
 } from '../domain/conversations.js';
 import { addressesGained } from '../domain/addresses.js';
-import { recordOfSend } from '../domain/claude-send-records.js';
+import { endingForNotDoing, itemFollowingReport, reportEndsTheRun } from '../domain/claude-report.js';
 import { couldStillBeActedOn, pairOf } from '../domain/duplicates.js';
 import {
   ACCOUNT_WIDE,
@@ -183,7 +181,6 @@ import {
   type FieldsSet,
   applyProposedPanel,
   applyFilingSuggestions,
-  applyClaudeProposals,
   applyProposedTexts,
   applyPastedLinkRead,
   applySetDescription,
@@ -378,22 +375,6 @@ export class DraftRefusedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'DraftRefusedError';
-  }
-}
-
-/** A sentence to remember that is refused, in the words the person is told (issue 1163). */
-export class SentenceRefusedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SentenceRefusedError';
-  }
-}
-
-/** A remembered sentence that is not in the account, most likely deleted from another tab (issue 1164). */
-export class SentenceNotFoundError extends Error {
-  constructor(sentenceId: string) {
-    super(`remembered sentence ${sentenceId} not found`);
-    this.name = 'SentenceNotFoundError';
   }
 }
 
@@ -1978,6 +1959,8 @@ export function runCommand<N extends CommandName>(
   let unmergedFrom: string | null = null;
   // Set only by `merge_items` into an Item, where a merged Item's words would take its description past what it holds.
   let descriptionFull = false;
+  /** Why an ask for a rewrite opened nothing (`ask_for_a_rewrite`), where the description may not be rewritten. */
+  let notRewritten: string | null = null;
   // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
   let splitTexts: { itemId: string; description: string | null }[] | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
@@ -3637,30 +3620,6 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
-    case 'propose_item_for_claude': {
-      const cmd = payload as CommandPayload<'propose_item_for_claude'>;
-      const existing = getItem(db, tenantId, cmd.itemId);
-      // The same 404, for the reason `propose_item_panel` above gives.
-      if (!existing) throw new ItemNotFoundError(cmd.itemId);
-      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
-
-      const updated = applyClaudeProposals(existing, cmd);
-      if (updated === null) {
-        // Discarded rather than refused, as a stale Panel proposal is: the
-        // change that made it stale queued the proposal that replaces it.
-        db.insert(commands).values(commandRow).run();
-        applied = false;
-      } else {
-        db.transaction((tx) => {
-          storeItem(tx, tenantId, updated);
-          // Counted only for a proposal that was written, so a replay or a
-          // proposal discarded for a later change uses nothing (issue 1163).
-          countSentencesUsed(tx, tenantId, cmd.usedSentenceIds ?? [], cmd.issuedAt);
-          tx.insert(commands).values(commandRow).run();
-        });
-      }
-      break;
-    }
     // The parent story is gone ("Parent story: Claude rewrites a parent's description from its children…", issue 2084): a tab on an
     // older release still sends these, and each is accepted and changes nothing, so it needs a reload and not an error.
     case 'set_keeps_story':
@@ -3688,9 +3647,49 @@ export function runCommand<N extends CommandName>(
           // In the same change as the words, so an Undo that finds these words finds the row that says they are the tidy's.
           recordRewriteOutcome(tx, tenantId, cmd.attemptId, {
             status: 'rewritten',
-            message: 'tidied the description, keeping what it says',
+            message: cmd.said ?? 'tidied the description, keeping what it says',
             titleAfter: holder.title,
             descriptionAfter: cmd.description,
+          });
+          tx.insert(commands).values(commandRow).run();
+        });
+      }
+      break;
+    }
+    case 'settle_a_rewrite': {
+      const cmd = payload as CommandPayload<'settle_a_rewrite'>;
+      // Logged with the row it settles, so the stream announces the end of a rewrite that wrote nothing: no change to the Item says so.
+      db.transaction((tx) => {
+        recordRewriteOutcome(tx, tenantId, cmd.attemptId, { status: cmd.status, message: cmd.message, unlessRewritten: true });
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'ask_for_a_rewrite': {
+      const cmd = payload as CommandPayload<'ask_for_a_rewrite'>;
+      const holder = getItem(db, tenantId, cmd.itemId);
+      // Not found for an Item that is gone, and for one a Workspace of another does not hold, as it is where it is read.
+      if (!holder || holder.deletedAt || (holder.workspaceDecided && holder.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+      if (!holder.workspaceDecided) everyWorkspaceSees(commandRow);
+      notRewritten = whyNotRewritten(holder) ?? null;
+      const since = new Date(Date.parse(commandRow.receivedAt) - REWRITE_OPEN_FOR_MS).toISOString();
+      // Nothing opened where it may not be, or where a rewrite of it is under way: two asks a few seconds apart cost one call.
+      if (notRewritten !== null || descriptionRewriteUnderWay(db, tenantId, cmd.itemId, since)) {
+        db.insert(commands).values(commandRow).run();
+        applied = false;
+      } else {
+        db.transaction((tx) => {
+          // The words it is asked about are the row's before, which the job later writes only against.
+          queueRewriteAttempt(tx, {
+            id: cmd.attemptId,
+            tenantId,
+            workspaceId: holder.workspaceId,
+            itemId: holder.id,
+            titleBefore: holder.title,
+            descriptionBefore: holder.description,
+            looksAt: 'rewrite',
+            panelBeforeId: null,
+            attemptedAt: commandRow.receivedAt,
           });
           tx.insert(commands).values(commandRow).run();
         });
@@ -3718,26 +3717,13 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
-    case 'edit_remembered_sentence': {
-      const cmd = payload as CommandPayload<'edit_remembered_sentence'>;
-      everyWorkspaceSees(commandRow);
-      // The checks a sentence is kept under, again: what is typed here may have been pasted.
-      const sentence = onOneLine(cmd.sentence);
-      if (!sentenceMayBeKept(sentence)) throw new SentenceRefusedError(SENTENCE_POINTS_SOMEWHERE);
-      db.transaction((tx) => {
-        if (!editRememberedSentence(tx, tenantId, cmd.sentenceId, sentence)) throw new SentenceNotFoundError(cmd.sentenceId);
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
+    // Cockpit no longer remembers sentences ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2143): a tab on an
+    // older release still sends these, and each is accepted and changes nothing, so it needs a reload and not an error.
+    case 'remember_sentence':
+    case 'edit_remembered_sentence':
     case 'delete_remembered_sentence': {
-      const cmd = payload as CommandPayload<'delete_remembered_sentence'>;
-      everyWorkspaceSees(commandRow);
-      // Gone already - another tab, or a replay under a new id - is as good as done.
-      db.transaction((tx) => {
-        deleteRememberedSentence(tx, tenantId, cmd.sentenceId);
-        tx.insert(commands).values(commandRow).run();
-      });
+      db.insert(commands).values(commandRow).run();
+      applied = false;
       break;
     }
     case 'propose_item_fields': {
@@ -3821,35 +3807,6 @@ export function runCommand<N extends CommandName>(
 
       db.transaction((tx) => {
         settleDuplicate(tx, tenantId, pairOf(cmd.itemId, cmd.otherItemId), cmd.settled, cmd.issuedAt);
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
-    case 'remember_sentence': {
-      const cmd = payload as CommandPayload<'remember_sentence'>;
-      const workspaceId = cmd.workspaceId === ACCOUNT_WIDE ? null : cmd.workspaceId;
-      // A sentence naming a Workspace that is gone has nothing to apply to.
-      if (workspaceId !== null && !getWorkspace(db, tenantId, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
-      // A sentence is for every Workspace's proposals unless it names one, and
-      // what it changes is proposals, which no tab draws from the stream.
-      everyWorkspaceSees(commandRow);
-      // Read as an offer is read, though the person confirmed it: it is shown
-      // to every later proposal, and what they confirm may have been pasted.
-      const sentence = onOneLine(cmd.sentence);
-      const action = onOneLine(cmd.action);
-      if (!sentenceMayBeKept(sentence, action)) throw new SentenceRefusedError(SENTENCE_POINTS_SOMEWHERE);
-      db.transaction((tx) => {
-        const kept = rememberSentence(tx, tenantId, {
-          id: cmd.sentenceId,
-          workspaceId,
-          sourceKind: cmd.sourceKind,
-          action,
-          sentence,
-          createdAt: cmd.issuedAt,
-        });
-        if (kept === 'full') {
-          throw new SentenceRefusedError(`Cockpit keeps at most ${REMEMBERED_SENTENCES_KEPT} remembered sentences. Remove one before adding another.`);
-        }
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -5137,11 +5094,6 @@ export function runCommand<N extends CommandName>(
             stage: 'sent',
           })
           .run();
-        // Kept as an example for later proposals, in the same transaction as
-        // the Run it belongs to (issue 1162): a send that opened Claude has
-        // its record, and one the server refused has none.
-        const kept = recordOfSend(cmd, item);
-        if (kept) recordClaudeSend(tx, tenantId, kept);
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -5152,20 +5104,26 @@ export function runCommand<N extends CommandName>(
       // place a stage or a link reaches the table ("Follow on the row what
       // Claude reports back", issue 1160).
       if (
-        !CLAUDE_REPORTED_STAGES.includes(cmd.stage) ||
+        !CLAUDE_REPORT_STAGES.includes(cmd.stage) ||
         (cmd.sessionUrl !== undefined && claudeSessionLink(cmd.sessionUrl) === null) ||
         (cmd.resultUrl !== undefined && claudeResultLink(cmd.resultUrl) === null) ||
-        (cmd.note ?? '').length > REPORT_NOTE_LIMIT
+        (cmd.note ?? '').length > REPORT_NOTE_LIMIT ||
+        (cmd.runId === undefined && cmd.conversationId === undefined)
       ) {
         throw new AgentRunRefusedError('That report is not one Cockpit takes.');
       }
       // The rule sits on the command, so no caller can store a Needs you that
       // does not say what it needs (issue 1770).
       if (!reportSaysWhatItNeeds(cmd)) throw new AgentRunRefusedError(NEEDS_YOU_WITHOUT_A_QUESTION);
-      // Only a Run sent to Claude, still open: unknown, ended and an Agent's
-      // run are refused alike, so the answer tells nobody which it was.
-      const run = getAgentRun(db, tenantId, cmd.runId);
-      if (!run || run.endedAt !== null || !run.destination) throw new AgentRunNotFoundError(cmd.runId);
+      // The Run the report names, or the open one of the conversation it
+      // names that it reported on last, found through its index and never through
+      // anything held beside the table ("Send to Claude: a finished or dropped task never reaches the Item", issue 2142). Only a Run sent to Claude, still open: unknown,
+      // ended, another account's (this store cannot see it) and an Agent's run
+      // are refused alike, so the answer tells nobody which it was.
+      const runId = cmd.runId ?? openAgentRunOfConversation(db, tenantId, cmd.conversationId!);
+      const run = runId === undefined ? undefined : getAgentRun(db, tenantId, runId);
+      if (!run || run.endedAt !== null || !run.destination) throw new AgentRunNotFoundError(cmd.runId ?? cmd.conversationId!);
+      const conversationId = cmd.conversationId ?? conversationOfAgentRun(db, tenantId, run.id);
       const sessionUrl = cmd.sessionUrl ?? run.sessionUrl;
       const resultUrl = cmd.resultUrl ?? run.resultUrl ?? null;
       const note = cmd.note === undefined || cmd.note.trim() === '' ? null : cmd.note.trim();
@@ -5173,23 +5131,53 @@ export function runCommand<N extends CommandName>(
       // belongs to none, which is drawn in every Inbox.
       commandRow.workspaceId = run.workspaceId;
       const item = getItem(db, tenantId, run.itemId);
-      if (item && !item.workspaceDecided) everyWorkspaceSees(commandRow);
-      // The same report again is the Run as it stands: nothing is written and
-      // nothing is announced.
+      // An Item filed in another Workspace since it was sent changes there too, so both are told.
+      if (item && (!item.workspaceDecided || item.workspaceId !== run.workspaceId)) everyWorkspaceSees(commandRow);
+      // The same report again is the Run as it stands: nothing is changed and
+      // nothing is announced, but Claude has spoken, so the day it last did moves.
       if (
+        !reportEndsTheRun(cmd.stage) &&
         run.stage === cmd.stage &&
         (run.sessionUrl ?? null) === (sessionUrl ?? null) &&
         (run.resultUrl ?? null) === resultUrl &&
-        (run.note ?? null) === note
+        (run.note ?? null) === note &&
+        conversationOfAgentRun(db, tenantId, run.id) === conversationId &&
+        (!item || itemFollowingReport(item, cmd, null) === null)
       ) {
+        db.update(agentRuns)
+          .set({ lastReportAt: cmd.issuedAt })
+          .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, run.id)))
+          .run();
         applied = false;
         break;
       }
+      // Decided before the transaction opens, so a refused report writes nothing:
+      // a task that is not to be done closes as one of the kinds of Done the
+      // Item's Panels offer, which Cockpit names and Claude picks from.
+      let endingId: string | null = null;
+      if (cmd.stage === 'dropped' && cmd.outcome === 'not_doing' && item && item.completedAt === null && item.deletedAt === null) {
+        // An Item inside another is closed plain by the form whatever its Panels offer ("Item status: let endings replace Done in Status and the close question", issue 2138), so a report closes it the same way.
+        const offered = itemParentsHolding(db, tenantId, [item.id]).length > 0 ? [] : offeredEndingsOf(db, tenantId, item.workspaceId, item.id);
+        const chosen = endingForNotDoing(offered, cmd.ending);
+        if (!chosen.ok) throw new AgentRunRefusedError(chosen.refusal);
+        endingId = chosen.endingId;
+      }
+      const moved = item ? itemFollowingReport(item, cmd, endingId) : null;
       db.transaction((tx) => {
         tx.update(agentRuns)
-          .set({ stage: cmd.stage, sessionUrl: sessionUrl ?? null, resultUrl, note })
-          .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, cmd.runId)))
+          .set(
+            reportEndsTheRun(cmd.stage)
+              ? { endedAt: moved?.updatedAt ?? cmd.issuedAt, lastReportAt: cmd.issuedAt, conversationId }
+              : { stage: cmd.stage, sessionUrl: sessionUrl ?? null, resultUrl, note, conversationId, lastReportAt: cmd.issuedAt },
+          )
+          .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, run.id)))
           .run();
+        // The Item follows the Run in this same write, and is announced once: the
+        // way the form would set it, so a Gmail Task's label follows too (issue 944).
+        if (item && moved) {
+          storeItem(tx, tenantId, moved);
+          wantPulledOpenStateMirrored(tx, tenantId, item, moved, mirroring);
+        }
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -5426,6 +5414,7 @@ export function runCommand<N extends CommandName>(
     ...(unmergedFrom ? { unmergedFrom } : {}),
     ...(descriptionFull ? { descriptionFull: true as const } : {}),
     ...(splitTexts && applied ? { splitTexts } : {}),
+    ...(notRewritten !== null ? { notRewritten } : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),

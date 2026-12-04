@@ -29,7 +29,6 @@ import {
   panelTakesItems,
   placesFiledOn,
   uuidv7,
-  type RememberedSentenceList,
 } from '@cockpit/shared';
 import { liveEndings } from '@cockpit/shared/stages';
 import { derivedUuid } from '../domain/derived-uuid.js';
@@ -58,8 +57,6 @@ import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import {
   APP_CAPTURES_PER_MINUTE,
   TRANSCRIPTIONS_PER_MINUTE,
-  REMEMBER_OFFERS_PER_MINUTE,
-  SENTENCES_REMEMBERED_PER_MINUTE,
   CODE_WINDOW_MS,
   admittedCalls,
   admittedFind,
@@ -121,7 +118,7 @@ import {
   writeRows,
 } from './restore.js';
 import { createAccountDb, type AccountDb } from './client.js';
-import { collectInvalidations, sentencesWatermark, watermark } from './events.js';
+import { collectInvalidations, watermark } from './events.js';
 import {
   AgentRunNotFoundError,
   AgentRunRefusedError,
@@ -136,8 +133,6 @@ import {
   RepeatRefusedError,
   WaitRefusedError,
   DraftRefusedError,
-  SentenceRefusedError,
-  SentenceNotFoundError,
   LayoutNotFoundError,
   PanelAlreadyOnDashboardError,
   PanelHoldsSomethingElseError,
@@ -176,14 +171,8 @@ import {
   isItemFiled,
   storySources,
   splitSources,
-  claudeProposalContext,
-  sendToOfferOn,
-  listRememberedSentences,
-  openItemsASentenceMayFit,
-  type ClaudeProposalContext,
   type StorySources,
   type SplitSources,
-  type SendToOfferOn,
   itemsToRead,
   judgeableItemsForAccount,
   givenDueDateOf,
@@ -315,8 +304,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   #appFinds = new Map<string, FindCalls>();
   /** The transcriptions this account was sent, refused ones included, newest last - see `transcriptionArrived`. */
   #transcriptions: number[] = [];
-  /** The offers to remember and the Remember presses this account made, refused ones included, newest last - see `sentenceCallArrived`. */
-  #sentenceCalls: Record<'offer' | 'remember', number[]> = { offer: [], remember: [] };
   /** The codes this account was admitted to ask a source to text, by connector, newest last - see `textedCodeAsked`. */
   #textedCodes = new Map<string, number[]>();
 
@@ -807,30 +794,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => splitSources(db, accountName, itemId));
   }
 
-  /** Where an Item stands, for proposing what to do with it ("Propose what to do with each item before you look", issue 1161). */
-  claudeProposalContext(accountName: string, itemId: string, model: string): Answer<ClaudeProposalContext> {
-    return this.#answer(accountName, (db) => claudeProposalContext(db, accountName, itemId, model));
-  }
-
-  /** What an offer to remember a sentence is made from ("Remember an edit as a sentence you confirm", issue 1163). */
-  sendToOfferOn(accountName: string, runId: string): Answer<SendToOfferOn | null> {
-    return this.#answer(accountName, (db) => sendToOfferOn(db, accountName, runId));
-  }
-
-  /** What Settings lists under What Cockpit remembers (issue 1164). */
-  rememberedSentences(accountName: string): Answer<RememberedSentenceList> {
-    // The stamp is read before the rows it vouches for, so a list can only under-claim (`sentencesWatermark`).
-    return this.#answer(accountName, (db) => {
-      const upTo = sentencesWatermark(db, accountName);
-      return { sentences: listRememberedSentences(db, accountName), ...(upTo === undefined ? {} : { upTo }) };
-    });
-  }
-
-  /** The open Items a newly remembered sentence may fit, to be proposed for again (issue 1163). */
-  openItemsASentenceMayFit(accountName: string, sourceKind: string, workspaceId: string | null): Answer<string[]> {
-    return this.#answer(accountName, (db) => openItemsASentenceMayFit(db, accountName, sourceKind, workspaceId));
-  }
-
   /** Whether the Item is on a live Panel already, or inside an open Item: no Inbox suggestion is asked for it ("File a note on Panels from Capture, skipping the Inbox", issue 1101; issue 2088). */
   itemIsFiled(accountName: string, itemId: string): Answer<boolean> {
     return this.#answer(accountName, (db) => isItemFiled(db, accountName, itemId) || !isInTheInbox(db, accountName, itemId));
@@ -1256,19 +1219,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     if (!calls) return 'too-many';
     this.#textedCodes.set(connectorId, calls);
     return 'admitted';
-  }
-
-  /**
-   * An offer to remember a sentence being asked for, or Remember pressed
-   * ("Remember an edit as a sentence you confirm", issue 1163): admitted, or
-   * refused as one of too many from this account in a minute, and counted
-   * either way. Counted in memory for the reason `transcriptionArrived` is.
-   */
-  sentenceCallArrived(kind: 'offer' | 'remember', at: string): 'admitted' | 'too-many' {
-    const limit = kind === 'offer' ? REMEMBER_OFFERS_PER_MINUTE : SENTENCES_REMEMBERED_PER_MINUTE;
-    const { admitted, calls } = countedCalls(this.#sentenceCalls[kind], Date.parse(at), limit);
-    this.#sentenceCalls[kind] = calls;
-    return admitted ? 'admitted' : 'too-many';
   }
 
   /**
@@ -2251,7 +2201,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       if (
         error instanceof ItemNotFoundError ||
         error instanceof AttachmentNotFoundError ||
-        error instanceof SentenceNotFoundError ||
         error instanceof AgentRunNotFoundError ||
         error instanceof WorkspaceNotFoundError ||
         error instanceof DashboardNotFoundError ||
@@ -2271,7 +2220,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       // Items with cards a change would send to the Inbox, each named for the screen to ask about ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
       if (error instanceof OnWhiteboardsError) return { status: 'conflict', what: error.message, onWhiteboards: error.onWhiteboards };
       if (
-        error instanceof SentenceRefusedError ||
         error instanceof WorkspaceNameTakenError ||
         error instanceof DashboardNameTakenError ||
         error instanceof PanelNameTakenError ||

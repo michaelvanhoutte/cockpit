@@ -41,10 +41,10 @@ export const CLEAN_UP_STAND_IN: AiService = {
   resolvePlace: notStoodIn,
   summarisePage: notStoodIn,
   suggestFilings: notStoodIn,
-  proposeForClaude: notStoodIn,
-  offerSentence: notStoodIn,
+  restateAnItem: notStoodIn,
   writeAReply: notStoodIn,
   mergeItems: notStoodIn,
   tidyADescription: notStoodIn,
+  rewriteADescription: notStoodIn,
   proposeASplit: notStoodIn,
 };

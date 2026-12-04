@@ -53,6 +53,7 @@ export const SERVER_INSTRUCTIONS = [
   'Use find_items when the user asks what is in Cockpit, and before capturing something that may already be there.',
   'Use update_item when the user asks to change an item in Cockpit: its title, next action, description, priority, due date, status, stage, wait for a reply, Panels or files.',
   'Use delete_item when the user asks to delete or remove something in Cockpit, and restore_item to undo it.',
+  'When a prompt from Cockpit names a run id, call report_run as your first step with that run id and your conversation id, and again as the task stands: needs_you, ready, done or dropped; later calls need only the conversation id.',
 ].join(' ');
 
 

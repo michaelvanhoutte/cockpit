@@ -311,7 +311,7 @@ describe('Triage', () => {
     it.each([
       { situation: 'a merge into an Item, which stays', into: true, readAgain: 1 },
       { situation: 'a Combine, whose new Item is dismissed', into: false, readAgain: 0 },
-    ])('reads the Item again for what it means and what to do with it once the merge is undone: $situation', async ({ into, readAgain }) => {
+    ])('reads the Item again for what it means, and asks for nothing to be proposed, once the merge is undone: $situation', async ({ into, readAgain }) => {
       env.EMBEDDINGS_STAND_IN = 'true';
       try {
         const [hedge, gutter] = [await aNote('Plant hedge'), await aNote('Fix gutter before winter')];
@@ -329,7 +329,7 @@ describe('Triage', () => {
         await settled();
 
         const after = (kind: EnrichmentJob['kind']) => held.filter((job) => job.kind === kind && 'itemId' in job && job.itemId === made).length;
-        expect({ meaning: after('read-what-a-note-means'), proposal: after('propose-for-claude') }).toEqual({ meaning: readAgain, proposal: readAgain });
+        expect({ meaning: after('read-what-a-note-means'), proposal: after('propose-for-claude') }).toEqual({ meaning: readAgain, proposal: 0 });
       } finally {
         env.EMBEDDINGS_STAND_IN = '';
       }

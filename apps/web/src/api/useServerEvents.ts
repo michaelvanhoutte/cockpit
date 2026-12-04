@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { serverEventSchema, streamOpenedSchema } from '@cockpit/shared';
 import { cameOnline, foundOffline } from '../opening';
 import { isOffline, useStanding } from '../offline';
@@ -35,6 +35,9 @@ import { readForAnnouncement, readWhereBehind } from './snapshotReads';
 /** Matches what EventSource itself uses for its own retries. */
 const FIRST_WAIT_MS = 3_000;
 const LONGEST_WAIT_MS = 60_000;
+
+/** Loaded when an announcement or a reconnect comes, so the initial bundle holds none of it (issue 2160). */
+const readRewritesUnderWay = (client: QueryClient) => void import('./rewriteReads').then((module) => module.readRewritesUnderWay(client));
 
 export function useServerEvents() {
   const queryClient = useQueryClient();
@@ -88,6 +91,7 @@ export function useServerEvents() {
           void queryClient.invalidateQueries({ queryKey: ['snapshot'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['finishedItems'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['closedItems'], refetchType: 'none' });
+          readRewritesUnderWay(queryClient);
         }
         wasUp = true;
       });
@@ -110,14 +114,6 @@ export function useServerEvents() {
       stream.addEventListener('change', (message) => {
         const parsed = serverEventSchema.safeParse(JSON.parse(message.data));
         if (!parsed.success) return;
-        // A sentence's change moves the list of sentences and nothing a Workspace draws,
-        // and is skipped where the held list already holds it, as a snapshot's is (issue 1370).
-        if (parsed.data.type === 'remembered_sentences_changed') {
-          const { at } = parsed.data;
-          const upTo = queryClient.getQueryData<{ upTo?: string }>(['rememberedSentences'])?.upTo;
-          if (!at || !upTo || upTo < at) void queryClient.invalidateQueries({ queryKey: ['rememberedSentences'] }, { cancelRefetch: false });
-          return;
-        }
         // A check's end moves the history of one connection and nothing in the
         // snapshot: only that connection's open view reads again (issue 1143).
         if (parsed.data.type === 'connection_history_changed') {
@@ -138,6 +134,7 @@ export function useServerEvents() {
         // bar - reachable without anyone making a change here at all, since a
         // snapshot refetched on window focus is enough to satisfy the guard.
         readForAnnouncement(queryClient, parsed.data);
+        readRewritesUnderWay(queryClient);
         // The list too, because creating a workspace is announced on the new
         // workspace and nothing else would ever refetch it - so another tab
         // would keep showing the tabs it had when it loaded. The event says

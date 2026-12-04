@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { EditToRemember, ItemToPropose, MergeBrief, ReplyBrief } from '../../src/ai/index.js';
+import type { MergeBrief, ReplyBrief } from '../../src/ai/index.js';
 import type { NoteToFile } from '../../src/ai/index.js';
 import type { PlaceTreeWorkspace } from '../../src/domain/spoken-path.js';
 import { A_CONTRACT_RUN, claude, hasAKey } from './support/claude.js';
@@ -80,33 +80,12 @@ describe('Triage', () => {
 describe('Agents', () => {
   hasAKey();
 
-  it('propose-for-claude.v4 answers with a list of proposals, not a discard', async () => {
-    const item: ItemToPropose = {
-      title: 'Mail the corrected invoice for September',
-      description: 'The VAT number on the first one was wrong.',
-      source: null,
-      sender: null,
-      workspace: 'Personal',
-      filedOn: [],
-    };
-    const answer = await asking.proposeForClaude(item, ['C:\\Users\\alex\\Documents'], [], [], A_CONTRACT_RUN);
-    expect(answer, JSON.stringify(answer)).toHaveProperty('proposals');
-  });
-
-  it('remember-a-sentence.v1 answers with an offer, or with nothing worth remembering', async () => {
-    const edit: EditToRemember = {
-      title: 'Can you send me the Q3 VAT figures before Friday?',
-      description: null,
-      source: 'Gmail',
-      sender: 'Ruben Claes',
-      workspaces: ['Personal'],
-      proposed: { destination: 'cowork', folder: '', prompt: 'Draft a reply to Ruben Claes, in English, promising the figures before Friday.' },
-      sent: { destination: 'cowork', folder: '', prompt: 'Schrijf kort een antwoord aan Ruben Claes in het Nederlands.' },
-    };
-    const read = await asking.offerSentence(edit, [{ id: '018f0000-0000-7000-8000-000000000003', name: 'Personal' }], A_CONTRACT_RUN);
-    // Declining to offer is an answer the code read; any other `none` is the answer not parsing.
-    if ('none' in read) expect(read.none).toBe('nothing worth remembering');
-    else expect(read).toHaveProperty('offer');
+  it('restate-an-item.v1 answers with the item restated, not a discard', async () => {
+    const answer = await asking.restateAnItem(
+      { title: 'Mail the corrected invoice for September', description: 'The VAT number on the first one was wrong.' },
+      A_CONTRACT_RUN,
+    );
+    expect(answer, JSON.stringify(answer)).toHaveProperty('restated');
   });
 });
 
@@ -137,6 +116,12 @@ describe('Triage', () => {
 
   it('tidy-a-description.v1 answers with a description, not a discard', async () => {
     const answer = await asking.tidyADescription({ title: 'Pay the rent', description: 'pay the rent before friday' }, A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('description');
+  });
+
+  it('rewrite-a-description.v1 answers with a description, not a discard', async () => {
+    const description = 'Pay the rent before friday.\n\n## Ferry\n\nBook the ferry for the 7:45 boat.';
+    const answer = await asking.rewriteADescription({ title: 'Pay the rent', description }, A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('description');
   });
 

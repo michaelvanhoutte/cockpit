@@ -16,3 +16,15 @@ export const attachmentLinksSchema = z.object({
   links: z.record(z.string(), z.url()),
 });
 export type AttachmentLinks = z.infer<typeof attachmentLinksSchema>;
+
+/**
+ * What the send window opens on ("Send to Claude: the prompt adds instructions
+ * nobody asked for…", issue 2143): the Item restated, and the address of each of
+ * its files, in one request. `restated` is null wherever Claude could not be
+ * asked, and the window then uses the Item's own words.
+ */
+export const sendPlanSchema = z.object({
+  restated: z.string().nullable(),
+  links: attachmentLinksSchema.shape.links,
+});
+export type SendPlan = z.infer<typeof sendPlanSchema>;

@@ -344,19 +344,23 @@ const api = start(
     '--var',
     'TRANSCRIPTION_STAND_IN:true',
     /**
-     * And the offer to remember an edit (issue 1163): a fixed sentence for any
-     * edit, since this stack has no model key on purpose. What the real model
-     * offers is held one tier down, against a faked one
-     * (apps/api/tests/integration/http/remembered-sentences.test.ts) and against
-     * the real one in the contract run (apps/api/tests/contract/).
+     * And the Item restated for Send to Claude… (issue 2143): its own words with a mark that a
+     * stand-in wrote them, since this stack has no model key on purpose. What the real model
+     * writes is held one tier down, against a faked one
+     * (apps/api/tests/integration/http/send-plan.test.ts) and against the real one in the
+     * contract run (apps/api/tests/contract/restate-an-item.v1.test.ts).
      */
     '--var',
-    'REMEMBER_OFFER_STAND_IN:true',
+    'RESTATE_STAND_IN:true',
     // And Claude's drafts of a reply (issue 1730): a fixed text echoing the points, so Reply… and Email…
     // ask what Claude should say against the stand-in mailbox and spend no key. What the real model
     // writes is the contract tier's question (apps/api/src/ai/reply-stand-in.ts).
     '--var',
     'DRAFT_STAND_IN:true',
+    // And Claude's rewrite of a description (issue 2160): the same words under a line saying a stand-in wrote them, so Rewrite
+    // is driven end to end and spends no key. What the real model writes is the contract tier's question (apps/api/src/ai/rewrite-stand-in.ts).
+    '--var',
+    'REWRITE_STAND_IN:true',
     // And the reading of a capture's screenshot (issue 2149): one recorded answer, for a capture of images alone and for
     // no other, so a note with words, a shared photo included, still sees exactly what capture wrote. What the real model makes of a
     // screenshot is the contract tier's question (apps/api/tests/contract/clean-up-a-note.v25.test.ts).

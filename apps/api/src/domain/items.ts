@@ -11,7 +11,6 @@ import {
   type Item,
   type Priority,
   type ProposeItemFieldsCommand,
-  type ProposeItemForClaudeCommand,
   type ProposeItemPanelCommand,
   type FilingSuggestion,
   type ProposeItemTextsCommand,
@@ -139,8 +138,6 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    // Worked out once the note has settled (issue 1161); the window opens on the plain prompt until then.
-    claudeProposals: null,
     // Nothing repeats until a person says so ("Repeat an Item on a schedule", issue 1405).
     seriesId: null,
     thumbnailAttachmentId: null,
@@ -681,29 +678,6 @@ export function applyProposedPanel(item: Item, cmd: ProposeItemPanelCommand): It
  */
 export function applyFilingSuggestions(item: Item, kept: readonly FilingSuggestion[]): Item {
   return { ...item, filingSuggestions: [...kept] };
-}
-
-/**
- * What Cockpit proposes doing with this Item, replacing what it proposed before
- * ("Propose what to do with each item before you look", issue 1161) - or null,
- * leaving it as it is, where the proposal was made from an Item that has since
- * changed (`madeFrom` is not its `updatedAt` any more), or for
- * an Item finished with or dismissed, which nobody will send anywhere.
- *
- * Leaves `updatedAt` alone, as the Panel proposal does: Cockpit's own reading is
- * not a change a person made, and touching it would make the next proposal's
- * `madeFrom` stale against itself.
- */
-export function applyClaudeProposals(item: Item, cmd: ProposeItemForClaudeCommand): Item | null {
-  if (item.updatedAt !== cmd.madeFrom) return null;
-  if (item.completedAt !== null || item.deletedAt !== null) return null;
-  // Each action says which remembered sentences it was made with, for the
-  // review window's *Learned from you* line (issue 1164); none where none were.
-  const learnedFrom = cmd.usedSentenceIds ?? [];
-  const proposals = cmd.proposals.map((one) =>
-    one.destination === 'nothing' || learnedFrom.length === 0 ? one : { ...one, learnedFrom },
-  );
-  return { ...item, claudeProposals: proposals };
 }
 
 /**

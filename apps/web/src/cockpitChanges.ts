@@ -21,6 +21,7 @@ export const LOOKS_AT: Record<RefinementScope, ChangedField[]> = {
   texts: ['title', 'description'],
   panel: ['suggestedPanel'],
   description: ['description'],
+  rewrite: ['description'],
 };
 
 /**
