@@ -37,7 +37,7 @@ const FIRST_WAIT_MS = 3_000;
 const LONGEST_WAIT_MS = 60_000;
 
 /** Loaded when an announcement or a reconnect comes, so the initial bundle holds none of it (issue 2160). */
-const readRewritesUnderWay = (client: QueryClient) => void import('./rewriteReads').then((module) => module.readRewritesUnderWay(client));
+const readRewritesUnderWay = (client: QueryClient, fromElsewhere: boolean) => void import('./rewriteReads').then((module) => module.readRewritesUnderWay(client, fromElsewhere));
 
 export function useServerEvents() {
   const queryClient = useQueryClient();
@@ -91,7 +91,7 @@ export function useServerEvents() {
           void queryClient.invalidateQueries({ queryKey: ['snapshot'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['finishedItems'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['closedItems'], refetchType: 'none' });
-          readRewritesUnderWay(queryClient);
+          readRewritesUnderWay(queryClient, true);
         }
         wasUp = true;
       });
@@ -133,8 +133,8 @@ export function useServerEvents() {
         // would leave a workspace renamed elsewhere wearing its old name in the
         // bar - reachable without anyone making a change here at all, since a
         // snapshot refetched on window focus is enough to satisfy the guard.
-        readForAnnouncement(queryClient, parsed.data);
-        readRewritesUnderWay(queryClient);
+        // An open Item's history too, where the change was not this tab's: a rewrite asked elsewhere shows *Rewriting…* here.
+        readRewritesUnderWay(queryClient, readForAnnouncement(queryClient, parsed.data));
         // The list too, because creating a workspace is announced on the new
         // workspace and nothing else would ever refetch it - so another tab
         // would keep showing the tabs it had when it loaded. The event says

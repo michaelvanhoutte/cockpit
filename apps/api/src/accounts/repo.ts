@@ -2269,6 +2269,24 @@ export function descriptionTidiesOf(
 }
 
 /**
+ * One rewrite of an Item's description by its row's id, with the words before and after and how it ended, or undefined where
+ * no such row is the Item's: what Undo of a Merge whose tickbox asked for it reads ("Merge into an Item: a ticked rewrite is
+ * skipped without a word…", issue 2161). By primary key, so one row.
+ */
+export function rewriteAttemptOf(
+  db: InTheStore,
+  tenantId: string,
+  itemId: string,
+  attemptId: string,
+): { status: string; before: string | null; after: string | null } | undefined {
+  return db
+    .select({ status: rewriteHistory.status, before: rewriteHistory.descriptionBefore, after: rewriteHistory.descriptionAfter })
+    .from(rewriteHistory)
+    .where(and(eq(rewriteHistory.tenantId, tenantId), eq(rewriteHistory.id, attemptId), eq(rewriteHistory.itemId, itemId)))
+    .get();
+}
+
+/**
  * Whether a rewrite of one Item's description is under way: a row looking at the description that nothing has settled, asked
  * after `since` ("Item form: a description can't be rewritten once words were added at its end…", issue 2160). Read through
  * `rewrite_history_tenant_item_attempted`, so one Item's newest rows and no scan; a row older than `since` is a job lost, which

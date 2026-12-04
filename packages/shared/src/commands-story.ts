@@ -45,7 +45,8 @@ export type KeepMyStoryCommand = z.infer<typeof keepMyStorySchema>;
  * `asked` is a rewrite the tickbox of *Merge into an Item* asked for ("Merge: an Item merged into another…", issue
  * 2090): it replaces the description, yours or not, only while it is still `replacing`, the one it had when the Merge
  * was made, and while one of `mergedIds` is still merged into it. Logged with the change, it is what Undo of that Merge
- * puts back while the description is still this rewrite.
+ * puts back while the description is still this rewrite. Sent only by a job queued before such a Merge asked for
+ * *Rewrite*'s own job instead ("Merge into an Item: a ticked rewrite is skipped without a word…", issue 2161).
  */
 export const proposeStorySchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),

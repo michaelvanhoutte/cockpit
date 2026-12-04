@@ -10,7 +10,8 @@ import { dashboardBar, expect, inbox, itemRow, openFirstWorkspace, press, startE
  * in a browser** is that the window, the drawing ahead and the read after tie together: the note leaves the screen
  * before the server has answered, Undo brings it back the same way, and the Item merged into then shows its words at
  * the end of its description on the Item tab ("Merge into an Item: the merged words show only on the Details tab…",
- * issue 2159).
+ * issue 2159), and with the tickbox on the description then changes to the rewrite by itself ("Merge into an Item: a
+ * ticked rewrite is skipped without a word…", issue 2161). What the bar says where a rewrite does not run is mergeDrawn's.
  *
  * The whiteboard's *Merge into <card>* is not walked here: the drop that asks it comes with "Panels: where an Item goes
  * is asked in four windows…" (issue 2087).
@@ -29,14 +30,16 @@ async function holdAnswersTo(page: Page, change: string): Promise<{ release: () 
   };
 }
 
-/** File… on the Inbox row of `note`, its merge tab, and the Item picked there, the tickbox left as it opens. */
-async function mergeThroughTheWindow(page: Page, note: string, into: string, isMobile: boolean): Promise<void> {
+/** File… on the Inbox row of `note`, its merge tab, and the Item picked there, the tickbox off as it opens and then ticked or not. */
+async function mergeThroughTheWindow(page: Page, note: string, into: string, isMobile: boolean, { ticked = false }: { ticked?: boolean } = {}): Promise<void> {
   await press(itemRow(page, note).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'File…' }), isMobile);
   const window = page.getByRole('dialog');
   await press(window.getByRole('tab', { name: 'Merge into an Item' }), isMobile);
   await expect(window.getByText('Its words are added below the description of the Item you pick.')).toBeVisible();
-  await expect(window.getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' })).not.toBeChecked();
+  const tickbox = window.getByRole('checkbox', { name: 'Let Claude rewrite that description to include them' });
+  await expect(tickbox).not.toBeChecked();
+  if (ticked) await press(tickbox, isMobile);
   await window.getByRole('searchbox').fill(into);
   await press(window.locator('[data-choice]', { hasText: into }), isMobile);
   await expect(window).toHaveCount(0);
@@ -44,13 +47,15 @@ async function mergeThroughTheWindow(page: Page, note: string, into: string, isM
 
 test.describe('Triage', () => {
   test.describe('a merge through the window works end to end', () => {
-    test('Fix gutter leaves at once, Undo brings it back at once, and merged again Plant hedge shows its words at the end of the description', async ({ page, isMobile }) => {
+    test('Fix gutter leaves at once, Undo brings it back at once, and merged again with the rewrite ticked Plant hedge shows its words at the end of the description, then the rewrite', async ({ page, isMobile }) => {
       const [hedge, gutter] = [uniqueTitle('Plant hedge'), uniqueTitle('Fix gutter')];
+      // A note of real size, longer than the merge's own rewrite ever read ("Merge into an Item: a ticked rewrite is skipped without a word…", issue 2161).
+      const gutterWords = 'The left downpipe leaks onto the terrace. '.repeat(64).trim();
       await openFirstWorkspace(page, isMobile);
       const [hedgeId, gutterId] = await giveToTheInbox(page, [hedge, gutter]);
       await arrange(page, 'set_item_category', { itemId: hedgeId, category: 'Natuur' });
       await arrange(page, 'set_description', { itemId: hedgeId, description: 'Beech, along the back fence.' });
-      await arrange(page, 'set_description', { itemId: gutterId, description: 'The left downpipe leaks onto the terrace.' });
+      await arrange(page, 'set_description', { itemId: gutterId, description: gutterWords });
       await page.reload();
       if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
       await expect(itemRow(page, gutter)).toBeVisible();
@@ -72,18 +77,20 @@ test.describe('Triage', () => {
       await unmerge.release();
       expect((await undone).status()).toBe(200);
 
-      // Merged again and left merged: Plant hedge keeps its category, and shows the words it gained at the end of its
-      // description on the Item tab, where you read it, as well as on Details.
-      await mergeThroughTheWindow(page, gutter, hedge, isMobile);
+      // Merged again with the rewrite ticked, and left merged: Plant hedge keeps its category, and shows the words it gained
+      // at the end of its description on the Item tab, where you read it, as well as on Details; then the rewrite, here
+      // the stand-in's, which keeps every word under a line saying so (`REWRITE_STAND_IN`). It may land before the form opens.
+      await mergeThroughTheWindow(page, gutter, hedge, isMobile, { ticked: true });
       await expect(inbox(page).getByText(gutter, { exact: true })).toHaveCount(0);
       await press(itemRow(page, hedge).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       await startEditingTheItem(page, isMobile);
       const form = page.getByRole('dialog');
       await expect(form.getByText('Natuur').first()).toBeVisible();
-      await expect(form.getByRole('textbox', { name: 'Description' })).toHaveText(
-        new RegExp(`^Beech, along the back fence\\.\\s*${gutter}\\s*The left downpipe leaks onto the terrace\\.$`),
-      );
+      const description = form.getByRole('textbox', { name: 'Description' });
+      const said = gutterWords.replaceAll('.', '\\.').replaceAll(' ', '\\s*');
+      await expect(description).toHaveText(new RegExp(`^(Rewritten by the stand-in, keeping every word:\\s*)?Beech, along the back fence\\.\\s*${gutter}\\s*${said}$`));
+      await expect(description).toContainText('Rewritten by the stand-in, keeping every word:');
       await press(form.getByRole('tab', { name: 'Details' }), isMobile);
       // Twice: what Fix gutter captured, and the description it had of its own.
       await expect(form.getByRole('tabpanel').getByText(`Added from ${gutter}`)).toHaveCount(2);
