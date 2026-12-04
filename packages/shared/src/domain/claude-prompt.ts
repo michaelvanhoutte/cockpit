@@ -98,32 +98,76 @@ export function claudeClosingFor(runId: string): string {
   ].join(' ');
 }
 
-/**
- * The prompt a send starts as ("Send to Claude: the prompt adds instructions
- * nobody asked for…", issue 2143): **the Item's words, a link to each of its
- * files, and the closing, and nothing else.** `words` are the Item restated more
- * clearly in its own language (`restate-an-item`); where Claude could not be
- * asked they are null, and the Item's own title and description stand in. An
- * address of one of the Item's files in the words is swapped for its link either
- * way. No empty line is left where there is nothing to say.
- *
- * **An Item someone else sent opens with where it came from** (`from`), written
- * here and never by the model: its words are the sender's, not the person's.
- */
-export function promptFor(item: {
+/** What a prompt is made of, apart from the start (`promptFor`). */
+export interface PromptItem {
   words: string | null;
   title: string;
   description: string | null;
   attachments: readonly AttachmentForClaude[];
   runId: string;
   from?: ProposedFrom | null;
-}): string {
+}
+
+/**
+ * The parts of the prompt the Item gives, in the order they come after a start:
+ * where an Item someone else sent came from, the Item's words, the section naming
+ * its files and the closing. `words` are the Item restated more clearly in its own
+ * language (`restate-an-item`); where Claude could not be asked they are null, and
+ * the Item's own title and description stand in. An address of one of the Item's
+ * files in the words is swapped for its link either way. A part with nothing to
+ * say is the empty string.
+ */
+export function promptPartsOf(item: PromptItem): { from: string; words: string; section: string; closing: string } {
   const restated = item.words?.trim() ?? '';
   const { description, section } = attachmentsForClaude(restated === '' ? item.description : restated, item.attachments);
-  const words = restated === '' ? [item.title, description.trim()] : [description.trim()];
-  return [item.from ? proposedFromLine(item.from) : '', ...words, section, claudeClosingFor(item.runId)]
-    .filter(Boolean)
-    .join('\n\n');
+  const words = (restated === '' ? [item.title, description.trim()] : [description.trim()]).filter(Boolean).join('\n\n');
+  return { from: item.from ? proposedFromLine(item.from) : '', words, section, closing: claudeClosingFor(item.runId) };
+}
+
+/**
+ * The prompt a send starts as ("Send to Claude: a way of starting used on every
+ * send has to be typed every time…", issue 2144, over "Send to Claude: the prompt
+ * adds instructions nobody asked for…", issue 2143): **the start, the Item's words,
+ * a link to each of its files, and the closing, and nothing else.** With no start
+ * (null, or blank) it is the Item's words and the closing. No empty line is left
+ * where there is nothing to say.
+ *
+ * **An Item someone else sent says where it came from after the start** (`from`),
+ * written here and never by the model: its words are the sender's, not the person's.
+ */
+export function promptFor(item: PromptItem & { start?: string | null | undefined }): string {
+  const { from, words, section, closing } = promptPartsOf(item);
+  return [item.start?.trim() ?? '', from, words, section, closing].filter(Boolean).join('\n\n');
+}
+
+/**
+ * What the prompt as it stands says before the Item's words: the start that was
+ * kept or typed there, less the line saying where the Item came from. Read from the
+ * text, since the person may have typed a first line above the words or changed the
+ * one that was there. Where the Item's words were themselves reworded, the line is
+ * `current` (the start that is on) if the text still opens with it, and nothing
+ * otherwise: no line is guessed out of reworded words.
+ */
+export function startIn(text: string, parts: { from: string; words: string }, current: string | null): string {
+  const at = parts.words === '' ? -1 : text.indexOf(parts.words);
+  if (at < 0) {
+    const kept = current?.trim() ?? '';
+    return kept !== '' && text.trimStart().startsWith(kept) ? kept : '';
+  }
+  const before = parts.from ? text.slice(0, at).replace(parts.from, '') : text.slice(0, at);
+  return before.trim();
+}
+
+/**
+ * The prompt as it stands with another start in place of the one it has (`next`
+ * null takes it out): the old line replaced by the new, every edit made below it
+ * kept. `current` is the start that was on, if one was.
+ */
+export function withStart(text: string, parts: { from: string; words: string }, current: string | null, next: string | null): string {
+  const was = startIn(text, parts, current);
+  const body = text.trimStart();
+  const rest = was !== '' && body.startsWith(was) ? body.slice(was.length).trimStart() : text;
+  return [next?.trim() ?? '', rest].filter(Boolean).join('\n\n');
 }
 /** How the section listing an Item's files opens, and how the line saying whom an Item came from does. */
 const ATTACHMENTS_HEADING = 'Attachments - download each link and read the file.';

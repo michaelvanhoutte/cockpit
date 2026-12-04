@@ -1,5 +1,5 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
-import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, startRefusal, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
@@ -27,6 +27,7 @@ import {
   accountFollowUps,
   accountItemFormPresentation,
   agentRuns,
+  claudeStarts,
   associations,
   attachments,
   boardCards,
@@ -76,6 +77,8 @@ import {
   latestOccurrence,
   masterPanelIdsOf,
   listDashboards,
+  answerOffer,
+  liveClaudeStart,
   openAgentRunOfConversation,
   openAgentRunOn,
   recentCapturedTimeZones,
@@ -5014,6 +5017,14 @@ export function runCommand<N extends CommandName>(
         case 'claude-already-on-item':
           throw new AgentRunRefusedError('Claude is already on this item.');
       }
+      // The start the send names is one this account holds and that opens where the send does ("Send to Claude: a way of starting used on
+      // every send has to be typed every time…", issue 2144); the window only ever offers such a one, so this is a tab on stale starts.
+      if (cmd.startId !== undefined) {
+        const start = liveClaudeStart(db, tenantId, cmd.startId);
+        if (!start || start.destination !== cmd.destination) throw new AgentRunRefusedError('That start is no longer there. Reopen the window and send again.');
+      }
+      // What a send typed above the Item's words is kept only where no start was on: it is what the offer to keep one is made from.
+      const typedLine = cmd.startId === undefined ? cmd.typedLine?.trim() : undefined;
       db.transaction((tx) => {
         // A run Claude refused started nothing, so a send replaces it.
         if (open) {
@@ -5035,8 +5046,50 @@ export function runCommand<N extends CommandName>(
             destination: cmd.destination,
             folder: cmd.folder === '' ? null : cmd.folder,
             stage: 'sent',
+            startId: cmd.startId ?? null,
+            typedLine: typedLine === undefined || typedLine === '' ? null : typedLine,
           })
           .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'save_claude_start': {
+      const cmd = payload as CommandPayload<'save_claude_start'>;
+      // The line is the person's own and is held to the rules of a start again here, where it reaches the table: a leading `/` is
+      // turned into `／` by Claude's app (issue 2144).
+      const refusal = startRefusal(cmd.line);
+      if (refusal !== null) throw new AgentRunRefusedError(refusal);
+      db.transaction((tx) => {
+        // Yes sent twice, or from two tabs, is one start: once every send it names is answered there is nothing left to keep.
+        const answered = answerOffer(tx, tenantId, cmd.runIds, 'yes');
+        if (answered === 0) {
+          tx.insert(commands).values(commandRow).run();
+          applied = false;
+          return;
+        }
+        tx.insert(claudeStarts)
+          .values({
+            id: cmd.startId,
+            tenantId,
+            label: cmd.label,
+            line: cmd.line.trim(),
+            destination: cmd.destination,
+            folder: null,
+            createdAt: cmd.issuedAt,
+            updatedAt: cmd.issuedAt,
+          })
+          .onConflictDoNothing()
+          .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'decline_claude_start': {
+      const cmd = payload as CommandPayload<'decline_claude_start'>;
+      // No is not asked again for the pair: both sends are answered. Answered already is as good as done.
+      db.transaction((tx) => {
+        if (answerOffer(tx, tenantId, cmd.runIds, 'no') === 0) applied = false;
         tx.insert(commands).values(commandRow).run();
       });
       break;

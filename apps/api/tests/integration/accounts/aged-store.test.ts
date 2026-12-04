@@ -4039,11 +4039,54 @@ describe('Triage', () => {
 
       const after = await runsIn(name);
       expect(after.map((row) => [row.conversation_id, row.last_report_at])).toEqual(before.map(() => [null, null]));
-      expect(after.map(({ conversation_id: _conversation, last_report_at: _at, ...row }) => row)).toEqual(before);
+      expect(after.map(({ conversation_id: _conversation, last_report_at: _at, start_id: _start, typed_line: _typed, ask_label: _label, offer_answer: _answer, ...row }) => row)).toEqual(before);
       const index = await inStoreAsItIs(name, (sql) =>
         sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'agent_runs_tenant_conversation'").toArray(),
       );
       expect(index).toHaveLength(1);
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await runsIn(name)).toEqual(after);
+    });
+  });
+
+  /**
+   * "Send to Claude: a way of starting used on every send has to be typed every time…" (issue 2144): an account from before it
+   * gains an empty table of starts, and the four columns and two indexes its runs record how they began in. Every run it already
+   * had reads as one that began with no start, no typed line and no offer.
+   */
+  describe('every run an account already had reads as having begun with no start', () => {
+    const CLAUDE_STARTS = '0142-claude-starts';
+    const runsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM agent_runs ORDER BY id').toArray());
+
+    it('adds the table, the columns and the indexes, leaves every run as it was, and holds nothing in them', async () => {
+      const name = 'aged-store-before-claude-starts';
+      await agedTo(name, justBefore(CLAUDE_STARTS));
+      await fillWithWhatIsAlreadyThere(name);
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at, destination, stage)
+           VALUES ('run-before-starts', ?, 'ws-before', 'it-before', '', 'working', ?, 'code', 'on_it')`,
+          name,
+          AT,
+        ),
+      );
+      const before = await runsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await runsIn(name);
+      const gained = ['start_id', 'typed_line', 'ask_label', 'offer_answer'];
+      expect(after.map((row) => gained.map((column) => row[column]))).toEqual(before.map(() => [null, null, null, null]));
+      expect(after.map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => !gained.includes(column))))).toEqual(before);
+      expect(await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM claude_starts').toArray())).toEqual([]);
+      const indexes = await inStoreAsItIs(name, (sql) =>
+        sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('agent_runs_tenant_item_started', 'agent_runs_tenant_label_unanswered') ORDER BY name").toArray(),
+      );
+      expect(indexes.map((row) => row.name)).toEqual(['agent_runs_tenant_item_started', 'agent_runs_tenant_label_unanswered']);
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
@@ -4194,6 +4237,8 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     board_link_ends: _linkEnds,
     stage_lists: _stages,
     filing_decisions: _choices,
+    // `0142-claude-starts`' empty table.
+    claude_starts: _starts,
     ...rest
   } = kept;
   return {

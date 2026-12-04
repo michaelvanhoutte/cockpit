@@ -1521,6 +1521,42 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "lastReportAt"
+            },
+            {
+              "name": "start_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "startId"
+            },
+            {
+              "name": "typed_line",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "typedLine"
+            },
+            {
+              "name": "ask_label",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "askLabel"
+            },
+            {
+              "name": "offer_answer",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "offerAnswer"
             }
           ],
           "indexes": [
@@ -1540,6 +1576,25 @@
                 "conversation_id"
               ],
               "where": "`conversation_id` IS NOT NULL"
+            },
+            {
+              "name": "agent_runs_tenant_item_started",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "item_id",
+                "started_at"
+              ]
+            },
+            {
+              "name": "agent_runs_tenant_label_unanswered",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "ask_label",
+                "started_at"
+              ],
+              "where": "`ask_label` IS NOT NULL AND `start_id` IS NULL AND `offer_answer` IS NULL"
             },
             {
               "name": "agent_runs_tenant_workspace_open",
@@ -2568,6 +2623,95 @@
               ]
             }
           ]
+        },
+        {
+          "name": "claude_starts",
+          "strict": true,
+          "queriedAs": "claudeStarts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "label",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "label"
+            },
+            {
+              "name": "line",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "line"
+            },
+            {
+              "name": "destination",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "destination"
+            },
+            {
+              "name": "folder",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "folder"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            },
+            {
+              "name": "updated_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "updatedAt"
+            },
+            {
+              "name": "deleted_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "deletedAt"
+            }
+          ],
+          "indexes": []
         },
         {
           "name": "commands",

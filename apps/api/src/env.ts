@@ -115,6 +115,13 @@ export interface Env {
    */
   RESTATE_STAND_IN?: string;
   /**
+   * Names what a send asked from its first word, rather than asking a model
+   * (`src/ai/ask-label-stand-in.ts`, "Send to Claude: a way of starting used on every send has to be typed every time…", issue 2144).
+   * Set by the two local stacks (scripts/dev.mjs, scripts/e2e-stack.mjs) and by nothing else, for the reason
+   * `RESTATE_STAND_IN` gives; compared to the literal 'true' as `EMBEDDINGS_STAND_IN` is.
+   */
+  LABEL_STAND_IN?: string;
+  /**
    * Writes the same reply for any draft asked of Claude, rather than asking a
    * model (`src/ai/reply-stand-in.ts`, "Mail follow-up: Reply… in Gmail makes an
    * empty draft…", issue 1730). Set by the two local stacks (scripts/dev.mjs,

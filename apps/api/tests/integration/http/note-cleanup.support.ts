@@ -105,6 +105,20 @@ export const restating: { asked: { system: string; item: string }[]; answer: unk
 };
 
 /**
+ * The calls naming what a send asked ("Send to Claude: a way of starting used on every send has to be typed every time…", issue
+ * 2144), kept apart and answered apart for the same reason. `answer` is what the model writes, or a function of what it was
+ * asked (the line quoted to it and the labels it was given); `fails` makes the call itself fail.
+ */
+export const labelling: { asked: { system: string; item: string }[]; answer: unknown | ((asked: string) => unknown); fails: boolean } = {
+  asked: [],
+  answer: { label: 'Scope' },
+  fails: false,
+};
+
+/** Whether a call is a send's ask being named, by the sentence only that prompt carries. */
+export const isALabel = (call: { system: string }) => call.system.includes('Name what they ask Claude to do in one word');
+
+/**
  * The calls joining a Merge's description ("Faithful text", issue 2042), kept
  * apart and answered apart for the same reason. `answer` is what the model
  * writes; `fails` makes the call itself fail.
@@ -213,6 +227,21 @@ export function theModelIs(answering: Answering): void {
         role: 'assistant',
         model: sent.model,
         content: [{ type: 'text', text: JSON.stringify(merging.answer) }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 1, output_tokens: 1 },
+      });
+    }
+    if (isALabel({ system })) {
+      const item = sent.messages[0]!.content;
+      labelling.asked.push({ system, item });
+      if (labelling.fails) throw new Error('the model could not be reached');
+      const answer = typeof labelling.answer === 'function' ? (labelling.answer as (asked: string) => unknown)(item) : labelling.answer;
+      return Response.json({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: sent.model,
+        content: [{ type: 'text', text: JSON.stringify(answer) }],
         stop_reason: 'end_turn',
         usage: { input_tokens: 1, output_tokens: 1 },
       });
@@ -795,6 +824,9 @@ export function aModelThatReads(): void {
     restating.asked.length = 0;
     restating.answer = { language: 'English', restated: 'A restated item.' };
     restating.fails = false;
+    labelling.asked.length = 0;
+    labelling.answer = { label: 'Scope' };
+    labelling.fails = false;
     merging.asked.length = 0;
     merging.answer = { language: 'English', description: 'A joined description.' };
     merging.fails = false;

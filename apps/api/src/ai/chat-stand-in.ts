@@ -42,6 +42,7 @@ export const CLEAN_UP_STAND_IN: AiService = {
   summarisePage: notStoodIn,
   suggestFilings: notStoodIn,
   restateAnItem: notStoodIn,
+  labelAnAsk: notStoodIn,
   writeAReply: notStoodIn,
   mergeItems: notStoodIn,
   tidyADescription: notStoodIn,

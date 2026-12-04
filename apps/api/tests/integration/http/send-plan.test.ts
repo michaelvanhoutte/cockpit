@@ -127,7 +127,7 @@ describe('Agents', () => {
 
       const res = await plan(itemId);
 
-      expect(await res.json()).toEqual({ restated: null, links: {} });
+      expect(await res.json()).toEqual({ restated: null, links: {}, starts: [], lastSend: null });
       expect(restating.asked).toEqual([]);
     });
 

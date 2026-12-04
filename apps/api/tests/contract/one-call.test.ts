@@ -87,6 +87,14 @@ describe('Agents', () => {
     );
     expect(answer, JSON.stringify(answer)).toHaveProperty('restated');
   });
+
+  it('label-an-ask.v1 answers with a label, not a discard', async () => {
+    const answer = await asking.labelAnAsk(
+      { line: 'scope this feature:', request: 'Let a Filter panel show what is due next week', labels: [] },
+      A_CONTRACT_RUN,
+    );
+    expect(answer, JSON.stringify(answer)).toHaveProperty('label');
+  });
 });
 
 describe('Triage', () => {

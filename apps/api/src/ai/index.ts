@@ -18,6 +18,8 @@ import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/pro
 import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
 import { readRestatedItem, type ItemRestated } from './restated-item.js';
+import { buildLabelAnAsk, LABEL_LIMITS, type AskToLabel } from './prompts/label-an-ask.v1.js';
+import { readAskLabel, type AskLabelled } from './ask-label.js';
 import { readPlace, readProposal, type PlaceRead, type ProposalRead } from './note-texts.js';
 import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
@@ -30,6 +32,8 @@ export type { PageRead, PageSummary } from './page-summary.js';
 export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v3.js';
 export type { ItemToRestate } from './prompts/restate-an-item.v1.js';
 export type { ItemRestated } from './restated-item.js';
+export type { AskToLabel } from './prompts/label-an-ask.v1.js';
+export type { AskLabelled } from './ask-label.js';
 export type { ReplyBrief } from './prompts/draft-a-reply.v1.js';
 export type { ReplyWritten } from './reply-body.js';
 export type { MergeBrief } from './prompts/merge-items.v1.js';
@@ -47,6 +51,7 @@ const CLEAN_UP_A_NOTE = 'clean-up-a-note.v25';
 const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const RESTATE_AN_ITEM = 'restate-an-item.v1';
+const LABEL_AN_ASK = 'label-an-ask.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
@@ -71,7 +76,7 @@ export interface CallFor {
  * The AI layer behind a project-owned interface (architecture, "AI layer"):
  * takes domain values, returns domain values, so everything around it stays
  * testable with the model faked. Enrichment runs on ingest, in jobs; nothing a
- * person waits for waits on a model call but `writeAReply`, `proposeASplit` and `restateAnItem`, below.
+ * person waits for waits on a model call but `writeAReply`, `proposeASplit`, `restateAnItem` and `labelAnAsk`, below.
  *
  * **No method that nothing reads back.** `summarizeFilingPatterns` wrote a
  * paragraph nothing ever read ("Drop the nightly filing summary, keep the
@@ -172,6 +177,16 @@ export interface AiService {
    * and the window uses the Item's own words.
    */
   restateAnItem(item: ItemToRestate, callFor: CallFor): Promise<ItemRestated>;
+
+  /**
+   * What a send asked, in one word, reusing a label the person already has where
+   * the ask is the same ("Send to Claude: a way of starting used on every send has
+   * to be typed every time…", issue 2144). Asked after the link has opened, so no
+   * one waits on it for anything but the offer that may follow: cut off at 15
+   * seconds and never repeated. A call that fails or passes the cut-off throws, and
+   * the send is offered nothing.
+   */
+  labelAnAsk(ask: AskToLabel, callFor: CallFor): Promise<AskLabelled>;
 
   /**
    * The body of an email, written as the person from the Item, the points they
@@ -437,6 +452,17 @@ export class ClaudeAiService implements AiService {
       RESTATE_LIMITS,
     );
     return 'refused' in answer ? { discarded: answer.refused } : readRestatedItem(answer.text, item);
+  }
+
+  async labelAnAsk(ask: AskToLabel, callFor: CallFor): Promise<AskLabelled> {
+    const prompt = buildLabelAnAsk(ask);
+    const answer = await this.#ask(
+      prompt,
+      prompt.message,
+      { ...callFor, operation: 'label-an-ask', promptVersion: LABEL_AN_ASK },
+      LABEL_LIMITS,
+    );
+    return 'refused' in answer ? { discarded: answer.refused } : readAskLabel(answer.text, ask.labels);
   }
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */

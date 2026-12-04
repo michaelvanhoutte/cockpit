@@ -20,6 +20,7 @@ import {
   themeOf,
   type Addition,
   type AgentRun,
+  type ClaudeStart,
   type Association,
   type Attachment,
   type Conversation,
@@ -74,6 +75,7 @@ import {
   accountItemFormPresentation,
   agentRunActivity,
   agentRuns,
+  claudeStarts,
   agents,
   associations,
   attachments,
@@ -3514,6 +3516,171 @@ export function conversationOfAgentRun(db: AccountDb, tenantId: string, runId: s
       .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
       .get()?.conversationId ?? null
   );
+}
+
+// --- starts: a saved first line, and the sends that began with one (issue 2144) --
+
+/**
+ * Every live start of the account with how many sends used each, for the send
+ * window ("Send to Claude: a way of starting used on every send has to be typed
+ * every time…", issue 2144). The starts are read whole (tens of rows); the count is
+ * one grouped read of the account's sends that named a start.
+ */
+export function liveClaudeStarts(db: AccountDb, tenantId: string): ClaudeStart[] {
+  const starts = db
+    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination })
+    .from(claudeStarts)
+    .where(and(eq(claudeStarts.tenantId, tenantId), isNull(claudeStarts.deletedAt)))
+    .orderBy(asc(claudeStarts.createdAt), asc(claudeStarts.id))
+    .all();
+  if (starts.length === 0) return [];
+  const used = new Map(
+    db
+      .select({ startId: agentRuns.startId, uses: sql<number>`count(*)` })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.tenantId, tenantId), isNotNull(agentRuns.startId)))
+      .groupBy(agentRuns.startId)
+      .all()
+      .map((row) => [row.startId, row.uses] as const),
+  );
+  return starts.map((start) => ({ ...start, uses: used.get(start.id) ?? 0 }));
+}
+
+/** One live start by its id, or undefined. */
+export function liveClaudeStart(db: AccountDb, tenantId: string, startId: string) {
+  return db
+    .select({ id: claudeStarts.id, label: claudeStarts.label, line: claudeStarts.line, destination: claudeStarts.destination })
+    .from(claudeStarts)
+    .where(and(eq(claudeStarts.tenantId, tenantId), eq(claudeStarts.id, startId), isNull(claudeStarts.deletedAt)))
+    .get();
+}
+
+/**
+ * What the Item's latest send began with, so the start picked on an Item sticks to
+ * it the next time the window opens there: null where it was never sent, otherwise
+ * the start that send used (null for none). Read through
+ * `agent_runs_tenant_item_started`, so it reads the one row and not the account's runs.
+ */
+export function latestSendOfItem(db: AccountDb, tenantId: string, itemId: string): { startId: string | null } | null {
+  const run = latestSendOfItemQuery(db, tenantId, itemId).get();
+  return run ? { startId: run.startId } : null;
+}
+
+/** The query `latestSendOfItem` runs, on its own so a test can read its plan. */
+export function latestSendOfItemQuery(db: AccountDb, tenantId: string, itemId: string) {
+  return db
+    .select({ startId: agentRuns.startId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.itemId, itemId)))
+    .orderBy(desc(agentRuns.startedAt))
+    .limit(1);
+}
+
+/** A send as the offer reads it. */
+export interface AskedOfRun {
+  id: string;
+  itemId: string;
+  startId: string | null;
+  typedLine: string | null;
+  askLabel: string | null;
+  offerAnswer: 'yes' | 'no' | null;
+  startedAt: string;
+}
+
+const askedColumns = {
+  id: agentRuns.id,
+  itemId: agentRuns.itemId,
+  startId: agentRuns.startId,
+  typedLine: agentRuns.typedLine,
+  askLabel: agentRuns.askLabel,
+  offerAnswer: agentRuns.offerAnswer,
+  startedAt: agentRuns.startedAt,
+};
+
+/** One send of this account as the offer reads it, or undefined where it holds none. */
+export function askedOfRun(db: AccountDb, tenantId: string, runId: string): AskedOfRun | undefined {
+  return db
+    .select(askedColumns)
+    .from(agentRuns)
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
+    .get();
+}
+
+/**
+ * The labels this account already uses for what a send asked, so a new send is
+ * given one of them where the ask is the same: its starts' names and the labels of
+ * the sends nobody has answered an offer over (through
+ * `agent_runs_tenant_label_unanswered`, so not every run of the account).
+ */
+export function knownAskLabels(db: AccountDb, tenantId: string): string[] {
+  const named = db
+    .select({ label: claudeStarts.label })
+    .from(claudeStarts)
+    .where(and(eq(claudeStarts.tenantId, tenantId), isNull(claudeStarts.deletedAt)))
+    .all()
+    .map((row) => row.label);
+  const sent = unansweredLabelsQuery(db, tenantId)
+    .all()
+    .map((row) => row.label)
+    .filter((label): label is string => label !== null);
+  return [...new Set([...named, ...sent])];
+}
+
+/** The query `knownAskLabels` reads the sends' labels with, on its own so a test can read its plan. */
+export function unansweredLabelsQuery(db: AccountDb, tenantId: string) {
+  return db
+    .selectDistinct({ label: agentRuns.askLabel })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.tenantId, tenantId), isNotNull(agentRuns.askLabel), isNull(agentRuns.startId), isNull(agentRuns.offerAnswer)));
+}
+
+/** Names what a send asked, once: a send already labelled keeps its label. */
+export function setAskLabel(db: AccountDb, tenantId: string, runId: string, label: string): void {
+  db.update(agentRuns)
+    .set({ askLabel: label })
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId), isNull(agentRuns.askLabel)))
+    .run();
+}
+
+/**
+ * The latest send before this one that asked the same and has no answer to an
+ * offer, on another Item: the pair a start is offered over. Read through
+ * `agent_runs_tenant_label_unanswered`, so it reads the label's unanswered sends
+ * and not the account's runs.
+ */
+export function earlierUnansweredSend(db: AccountDb, tenantId: string, run: AskedOfRun): AskedOfRun | undefined {
+  if (run.askLabel === null) return undefined;
+  return earlierUnansweredSendQuery(db, tenantId, run).get();
+}
+
+/** The query `earlierUnansweredSend` runs, on its own so a test can read its plan. */
+export function earlierUnansweredSendQuery(db: AccountDb, tenantId: string, run: AskedOfRun) {
+  return db
+    .select(askedColumns)
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.tenantId, tenantId),
+        eq(agentRuns.askLabel, run.askLabel ?? ''),
+        lt(agentRuns.startedAt, run.startedAt),
+        ne(agentRuns.itemId, run.itemId),
+        isNull(agentRuns.startId),
+        isNull(agentRuns.offerAnswer),
+        isNotNull(agentRuns.askLabel),
+      ),
+    )
+    .orderBy(desc(agentRuns.startedAt))
+    .limit(1);
+}
+
+/** Marks the sends an offer was about as answered, those not yet answered only. Returns how many were. */
+export function answerOffer(db: InTheStore, tenantId: string, runIds: readonly string[], answer: 'yes' | 'no'): number {
+  return db
+    .update(agentRuns)
+    .set({ offerAnswer: answer })
+    .where(and(eq(agentRuns.tenantId, tenantId), inArray(agentRuns.id, [...runIds]), isNull(agentRuns.offerAnswer)))
+    .returning({ id: agentRuns.id })
+    .all().length;
 }
 
 // --- what Items mean, and which of them say the same thing (issue 407) -------

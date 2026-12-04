@@ -160,6 +160,7 @@ export default defineConfig({
           /** Empty for the same reason: a case that wants a transcriber sets the stand-in on `env` itself. */
           TRANSCRIPTION_STAND_IN: '',
           RESTATE_STAND_IN: '',
+          LABEL_STAND_IN: '',
           CLEAN_UP_STAND_IN: '',
           DRAFT_STAND_IN: '',
           /**
