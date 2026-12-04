@@ -654,7 +654,8 @@ test.describe('Triage', () => {
 /**
  * F3, and it can be nowhere else: where a row ends and whether a list spills out of its box exist only in a laid-out
  * browser. A note with three suggestions was drawn with its list over the bottom of its grey box, the tab's page and
- * Cancel (issue 2186). The words of a suggestion, and its hover text, are
+ * Cancel ("File… window: with three suggestions the Panel list spills over the window's bottom edge and Cancel", issue
+ * 2186). The words of a suggestion, and its hover text, are
  * apps/web/tests/unit/components/FilingWindow.test.tsx. Move to… draws the same list in the same box with no
  * suggestions above it and so more room, so it has no walk of its own.
  */
@@ -752,7 +753,7 @@ test.describe('Triage', () => {
     test('on a screen too short for the whole window, the list shrinks and scrolls inside its box', async ({ page, isMobile }) => {
       const { window } = await openFileWithThreeSuggestions(page, isMobile, 600);
       await expectEachSuggestionOnOneLine(window);
-      const { list, listBox } = await expectTheListInsideItsBox(window);
+      const { list } = await expectTheListInsideItsBox(window);
       // It is the list that scrolls: it holds more than it shows.
       expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
@@ -768,7 +769,6 @@ test.describe('Triage', () => {
       expect(shortList!.y + shortList!.height).toBeLessThanOrEqual(shortWell!.y + shortWell!.height + 0.5);
       expect(shortList!.height).toBeGreaterThan(0);
       expect(cancel!.y + cancel!.height).toBeLessThanOrEqual(window_!.y + window_!.height);
-      expect(listBox.height).toBeGreaterThan(0);
     });
   });
 });

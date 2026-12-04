@@ -296,7 +296,7 @@ export default function FilingWindow({
         >
           <Dialog.Title className="text-base font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
           <Dialog.Description className="sr-only">{DESCRIPTION[purpose]}</Dialog.Description>
-          {/* The list under Or choose yourself shrinks to the room left, down to a floor; below it, on a very short screen, this scrolls instead, so nothing is drawn outside its box (issue 2186). */}
+          {/* The list under Or choose yourself shrinks to the room left, down to a floor; below it, on a very short screen, this scrolls instead, so nothing is drawn outside its box ("File… window: with three suggestions the Panel list spills over the window's bottom edge and Cancel", issue 2186). */}
           <div ref={box} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {purpose === 'file' && (
               <section>
