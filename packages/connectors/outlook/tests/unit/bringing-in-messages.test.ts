@@ -14,7 +14,7 @@ describe('Capture', () => {
     it('brings in a flagged message with its subject, sender, text, link in Outlook on the web and the choice it came in under', async () => {
       const world = new GraphWorld();
       world.arrives('m-1', { flag: 'flagged', subject: 'Chase the invoice', text: 'Please pay by Friday.' });
-      const host = signedInHost();
+      const host = signedInHost({ mailbox: 'anna@example.com' });
 
       await world.connector().sync(host);
 
@@ -35,8 +35,36 @@ describe('Capture', () => {
           startedAt: '2026-10-01T08:30:00.000Z',
           withWhom: 'Pieter Claes',
           othersOnIt: true,
+          addresses: ['pieter@example.com'],
         },
       });
+    });
+
+    it('brings in a categorised message with the addresses of the others on that one message: its sender and Cc, never you', async () => {
+      const world = new GraphWorld();
+      world.arrives('m-1', {
+        categories: ['Cockpit'],
+        from: { name: 'Pieter', address: 'Pieter@Example.com' },
+        to: [{ address: 'anna@example.com' }, { address: 'alias@work.example' }],
+        cc: [{ address: 'Bart@Cubigo.com' }, { address: 'pieter@example.com' }],
+      });
+      const host = signedInHost({ choice: 'category', ownAlias: 'alias@work.example', mailbox: 'anna@example.com' });
+
+      await world.connector().sync(host);
+
+      const item = host.filed.get('m-1')!;
+      expect(item.addresses).toEqual(['pieter@example.com', 'bart@cubigo.com']);
+      expect(item.conversation).toBeUndefined();
+    });
+
+    it('reports no addresses for a categorised message with nobody on it but you', async () => {
+      const world = new GraphWorld();
+      world.arrives('m-1', { categories: ['Cockpit'], from: { address: 'anna@example.com' }, to: [{ address: 'anna@example.com' }] });
+      const host = signedInHost({ choice: 'category', mailbox: 'anna@example.com' });
+
+      await world.connector().sync(host);
+
+      expect(host.filed.get('m-1')).not.toHaveProperty('addresses');
     });
 
     it('brings in a message categorised Cockpit when following the category', async () => {

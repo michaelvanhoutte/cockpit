@@ -296,7 +296,7 @@ export function createStubGraph({ mailboxOfToken, json }) {
 
   /**
    * What a person does in Outlook, for a walk to do it from outside:
-   * `POST /graph-stub/flag?email=&subject=&text=&due=2031-06-12` flags a new message (with a date
+   * `POST /graph-stub/flag?email=&subject=&text=&from=&due=2031-06-12` flags a new message (from Anna unless `from=` names an address; with a date
    * on the flag where `due=` is given; `POST /graph-stub/due?email=&id=&due=` gives one a date, or
    * `due=none` takes it off) and
    * `/graph-stub/categorise?email=&subject=&text=` puts the category Cockpit on
@@ -399,7 +399,8 @@ export function createStubGraph({ mailboxOfToken, json }) {
     const subject = url.searchParams.get('subject') ?? (action === 'flag' ? 'Flagged just now' : 'Categorised just now');
     const added = message(`AAkALgStubNew${mailbox.counter}`, {
       subject,
-      from: { name: 'Anna Peeters', address: 'anna@example.com' },
+      // `from=` names who wrote it, so a walk can bring in mail from somebody at a company (issue 2169).
+      from: { name: url.searchParams.get('from') ? '' : 'Anna Peeters', address: url.searchParams.get('from') ?? 'anna@example.com' },
       text: url.searchParams.get('text') ?? `${subject}, a moment ago.`,
       flagged: action === 'flag',
       due: url.searchParams.get('due') ?? undefined,

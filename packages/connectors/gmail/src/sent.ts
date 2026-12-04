@@ -9,7 +9,8 @@ import {
   SignInLost,
   type GmailConnectorConfig,
 } from './mailbox.js';
-import { EXCERPT_LENGTH, NO_SUBJECT, SENT, TITLE_LENGTH, conversationLink, cutTo, headerOf, oneLine, sentAt, withoutQuotedText, type GmailMessage } from './messages.js';
+import { EXCERPT_LENGTH, NO_SUBJECT, SENT, TITLE_LENGTH, conversationLink, cutTo, headerOf, oneLine, othersOn, sentAt, withoutQuotedText, type GmailMessage } from './messages.js';
+import { sendsFromIn } from './sync.js';
 
 /**
  * *Follow a sent email…* ("Follow a sent email… in Capture", issue 1710): the
@@ -31,8 +32,11 @@ const CALLS_PER_LISTING = 14;
 /** How many times the limit the list asks for, since several of the newest may be one conversation's. */
 const OVER_FETCH = 3;
 
-/** The headers a listing is built from. */
-const LISTED_HEADERS = ['Subject', 'To'];
+/**
+ * The headers a listing is built from: the subject and whom it is with, and, for the others' addresses on the email (issue 2169),
+ * who wrote it and the Cc.
+ */
+const LISTED_HEADERS = ['Subject', 'To', 'From', 'Cc'];
 
 /**
  * What the list asks Gmail for when it lists received mail as well: the newest messages of all mail but drafts (the bin and spam are left out as the
@@ -59,7 +63,9 @@ async function listGmail(host: OnDemandHost, config: GmailConnectorConfig, limit
     const credential = credentialIn(await host.getCredentials());
     if (!credential) throw new SignInLost(SIGN_IN_UNREADABLE);
     const mailbox = new Mailbox(host, config, credential, { left: CALLS_PER_LISTING });
-    const saved = (await host.getState()) as { address?: unknown } | null;
+    const saved = (await host.getState()) as { address?: unknown; sendsFrom?: unknown } | null;
+    // The addresses this mailbox was seen sending from, so a send-as alias is not somebody else's on the email (issue 2169).
+    const sendsFrom = sendsFromIn(saved?.sendsFrom);
     // Asked first, one by one: the first call settles the access token the reads then share.
     const asked = withReceived ? `q=${encodeURIComponent(ALL_BUT_DRAFTS)}` : `labelIds=${SENT}`;
     const ids = sentIds(await mailbox.get(`messages?${asked}&maxResults=${limit * OVER_FETCH}`), limit);
@@ -69,10 +75,10 @@ async function listGmail(host: OnDemandHost, config: GmailConnectorConfig, limit
         ? saved.address
         : (((await mailbox.get('profile')) as { emailAddress?: unknown } | null)?.emailAddress ?? '');
     const query = new URLSearchParams({ format: 'metadata' });
-    for (const name of withReceived ? [...LISTED_HEADERS, 'From'] : LISTED_HEADERS) query.append('metadataHeaders', name);
+    for (const name of LISTED_HEADERS) query.append('metadataHeaders', name);
     const read = await Promise.all(ids.map((id) => mailbox.get(`messages/${encodeURIComponent(id)}?${query}`)));
     return read
-      .map((answer) => sentEmailIn(answer, typeof address === 'string' ? address : '', withReceived))
+      .map((answer) => sentEmailIn(answer, typeof address === 'string' ? address : '', withReceived, sendsFrom))
       .filter((one): one is RecentEmail => one !== null)
       .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
   } catch (error) {
@@ -105,7 +111,7 @@ export function sentIds(answer: unknown, limit: number): string[] {
  * draft, in the bin or without a conversation or time: nothing a person sent
  * and can follow.
  */
-export function sentEmailIn(answer: unknown, mailboxAddress: string, withReceived = false): RecentEmail | null {
+export function sentEmailIn(answer: unknown, mailboxAddress: string, withReceived = false, sendsFrom: readonly string[] = []): RecentEmail | null {
   const message = answer as GmailMessage & { snippet?: unknown };
   if (!message || typeof message.id !== 'string' || typeof message.threadId !== 'string' || !message.threadId) return null;
   const labels = Array.isArray(message.labelIds) ? (message.labelIds as unknown[]) : [];
@@ -126,6 +132,8 @@ export function sentEmailIn(answer: unknown, mailboxAddress: string, withReceive
     link: conversationLink(message.id, mailboxAddress),
     excerpt: cutTo(oneLine(withoutQuotedText(unescaped(typeof message.snippet === 'string' ? message.snippet : ''))), EXCERPT_LENGTH),
     byYou,
+    // Everyone on this email but you, as a conversation's are (issue 2169): the pick puts them on the Item.
+    addresses: othersOn([message], mailboxAddress, sendsFrom),
   };
 }
 

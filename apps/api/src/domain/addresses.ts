@@ -1,4 +1,4 @@
-import { ITEM_ADDRESSES_MOST } from '@cockpit/shared';
+import { ITEM_ADDRESSES_MOST, conversationAddressSchema } from '@cockpit/shared';
 
 /**
  * The addresses of the people on an Item's conversation, and what they say
@@ -164,4 +164,20 @@ export function addressesGained(held: readonly string[] | null, reported: readon
     if (!kept.includes(address)) kept.push(address);
   }
   return kept.length === (held ?? []).length ? null : kept;
+}
+
+/**
+ * The addresses that are yours: those the tenant's connections are signed in as (a connection's display name, where it has an
+ * address's shape) and each connection's own Cockpit alias, lower-case ("Inbox filing suggestions: Outlook reports the
+ * addresses on an email…", issue 2169). A display name that is no address (a person's name) is ignored. Pure.
+ */
+export function addressesOfYourConnections(connections: readonly { displayName: string | null; ownAlias: string | null }[]): Set<string> {
+  const yours = new Set<string>();
+  for (const one of connections) {
+    for (const name of [one.displayName, one.ownAlias]) {
+      const address = (name ?? '').trim().toLowerCase();
+      if (address && conversationAddressSchema.safeParse(address).success) yours.add(address);
+    }
+  }
+  return yours;
 }

@@ -291,14 +291,29 @@ reads turns. Under the Mail.ReadWrite grant the connection already holds:
   leaves out), or a save in between (412), is `changed`, and nothing is
   written. Three calls.
 
+## The others' addresses ("Inbox filing suggestions: an Outlook email, and one picked in Follow an email…, bring no addresses…", issue 2169)
+
+A conversation read when a flagged email is brought in, and each later message reported as a turn (including a sent draft's),
+carry the addresses of everyone on them but you, lower-case and each once: the sender, then To and Cc
+(`addressesOnOthers`). Bcc is never on a copy received. **Yours** are the addresses `othersOn` already counts as you (the
+Cockpit alias, and those seen sending from in Sent Items), and the mailbox's own address where the sign-in's identity token
+names it: the credential keeps the token as Microsoft sent it, and `email` or `preferred_username` is read from it, so
+no call is spent. A credential with no token, or one naming no address, leaves the mailbox's address among the others on a
+conversation with nothing sent from it. The host also leaves out the addresses of the account's connections, so a second
+mailbox's address is not somebody else's. A message
+brought in alone under the category choice (`bringIn`) follows no conversation: it reports the others' addresses on that one
+message as `SourceItem.addresses` (sender, To and Cc, minus yours, from the same read), and later replies add nothing.
+
 ## Sent mail Follow a sent email… lists ("Follow a sent email… in Capture", issue 1710)
 
 `listRecentSent` is on demand while a person waits and changes nothing: one
 `GET /me/mailFolders/sentitems/messages?$top=30&$orderby=sentDateTime desc` with
-`$select=id,conversationId,subject,toRecipients,sentDateTime,bodyPreview,webLink,isDraft`
+`$select=id,conversationId,subject,from,toRecipients,ccRecipients,sentDateTime,bodyPreview,webLink,isDraft`
 (https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0).
 Three times the limit is asked for and the newest message of each conversation kept. A draft or a message with no conversation or time is not listed. The link is the
-message's `webLink`, which opens it in Outlook on the web.
+message's `webLink`, which opens it in Outlook on the web. Each carries the addresses of everyone on it but you (To and Cc,
+without the sender, the mailbox's own address from the sign-in, your Cockpit alias, and the addresses the last check saw
+sending from), which the pick puts on the Item.
 
 
 

@@ -323,6 +323,7 @@ export function onDemandHost(
   sealed: Sealed,
   state: unknown,
   connectorId: string,
+  ownAlias: string | null = null,
 ): OnDemandHost {
   let opened: { sealed: Sealed; credential: string } | null = null;
   return {
@@ -341,6 +342,7 @@ export function onDemandHost(
       if ((await account.resealCredential(sourceAccountId, was, next)) === 'saved') opened = { sealed: next, credential };
     },
     getState: async () => state,
+    ownAlias,
     log: (level, message, data) => logged(connectorId, level, message, data),
   };
 }

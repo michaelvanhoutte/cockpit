@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { conversationAddressesSchema } from '../domain/conversation.js';
 
 /**
  * The requests behind *Follow a sent email…* in Capture ("Follow a sent email…
@@ -63,7 +64,15 @@ export type FollowSentAnswer = z.infer<typeof followSentAnswerSchema>;
  * 2073): its newest message, received or sent. `to` is the other person: whom you wrote to where `byYou`, whom it came from
  * where not. A request of its own beside the sent list above, which an app from before it still asks for.
  */
-export const emailEntrySchema = sentEmailSchema.extend({ byYou: z.boolean() });
+export const emailEntrySchema = sentEmailSchema.extend({
+  byYou: z.boolean(),
+  /**
+   * The addresses of everyone on its newest message but you ("Inbox filing suggestions: an Outlook email, and one picked in
+   * Follow an email…, bring no addresses…", issue 2169): the window hands them back with the pick, and the window shows none of
+   * them. Absent from a Worker from before it, and where the message names nobody else.
+   */
+  addresses: conversationAddressesSchema.optional(),
+});
 export type EmailEntry = z.infer<typeof emailEntrySchema>;
 
 /**

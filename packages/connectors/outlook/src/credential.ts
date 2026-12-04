@@ -39,6 +39,28 @@ export function credentialIn(opened: Record<string, string>): OutlookCredential 
   }
 }
 
+/**
+ * The mailbox's own address, as the sign-in's identity token names it (`email`, else `preferred_username`), or null where the
+ * credential holds none or it names no address ("Inbox filing suggestions: an Outlook email, and one picked in Follow an
+ * email…, bring no addresses…", issue 2169). Microsoft sent the token with the grant and the credential keeps it as it came,
+ * so reading it costs no call; it is read for who the person is, never trusted for anything the host decides.
+ */
+export function mailboxAddressIn(credential: OutlookCredential): string | null {
+  const token = credential.rest.id_token;
+  if (typeof token !== 'string') return null;
+  try {
+    const part = token.split('.')[1] ?? '';
+    const bytes = Uint8Array.from(atob(part.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const claims = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+    for (const claim of [claims.email, claims.preferred_username]) {
+      if (typeof claim === 'string' && /^[^\s@]+@[^\s@]+$/.test(claim.trim())) return claim.trim().toLowerCase();
+    }
+  } catch {
+    // An identity token that cannot be read names nobody.
+  }
+  return null;
+}
+
 /** How long before it lapses an access token is no longer used: a run starting on seconds would have it refused halfway. */
 const ACCESS_TOKEN_MARGIN_MS = 60_000;
 

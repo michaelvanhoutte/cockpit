@@ -102,6 +102,31 @@ describe('Follow an email…', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible();
   });
 
+  it('hands the picked row’s addresses to the change and shows none of them, and hands none for a row that has none', async () => {
+    vi.mocked(fetchEmails).mockResolvedValue({
+      emails: [{ ...WROTE, addresses: ['marc@example.com', 'els@example.com'] }, RECEIVED],
+      failing: [],
+      mailboxes: [],
+    });
+    const user = theWindow();
+
+    expect(screen.queryByText(/marc@example\.com/)).toBeNull();
+    await user.click((await rows())[0]!);
+
+    expect(send).toHaveBeenCalledWith({
+      name: 'follow_email',
+      payload: expect.objectContaining({ conversationId: 'thread-1', addresses: ['marc@example.com', 'els@example.com'] }),
+    });
+  });
+
+  it('sends a pick of a row with no addresses without the field, as a Worker from before this lists it', async () => {
+    const user = theWindow();
+
+    await user.click((await rows())[1]!);
+
+    expect(send.mock.calls[0]![0].payload).not.toHaveProperty('addresses');
+  });
+
   it('sends a received email as theirs', async () => {
     const user = theWindow();
 

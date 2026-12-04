@@ -54,7 +54,8 @@ out of the core", issue 944).
   labelled `SENT`, so a send-as alias is left out. The state keeps the latest 20
   such From addresses seen (`sendsFrom`), so a turn, which reads one message, also
   leaves out an alias the mailbox sent from earlier. An alias never seen sending
-  is not recognised and counts as somebody else's.
+  is not recognised and counts as somebody else's by the connector; the host
+  still leaves out the addresses of the account's own connections.
   Bcc is not read. A LinkedIn conversation carries none.
   A draft (`DRAFT`), and a message in the bin or spam, is no turn. Turns
   are read before the star's changes on the same page, and the page's turns
@@ -284,10 +285,13 @@ turns:
 - **`users.messages.list` with `labelIds=SENT&maxResults=30`** (three times the
   limit) answers the ids of the newest sent emails, newest first, of which the
   newest of each conversation is kept (up to ten) (the bin and spam are left out as Gmail
-  leaves them); **each is read once with `format=metadata`** and the `Subject` and
-  `To` headers, which gives its conversation (`threadId`), time (`internalDate`)
+  leaves them); **each is read once with `format=metadata`** and the `Subject`, `To`,
+  `From` and `Cc` headers, which gives its conversation (`threadId`), time (`internalDate`)
   and `snippet`, HTML-escaped by Gmail and unescaped here. At most 14 calls: a
   refresh, the list, the mailbox's address where no check saved it, ten reads.
+- **Each carries the others' addresses** ("Inbox filing suggestions: an Outlook email, and one picked in Follow an email…, bring no
+  addresses…", issue 2169): everyone in its From, To and Cc but you, as a conversation's are (`othersOn`, with the send-as
+  addresses the last check saved), which the pick puts on the Item.
 - A message that is a draft, in the bin, or has no conversation or time is not
   listed. A `To` header is shown as a person reads it: a name where there is one,
   else the address.

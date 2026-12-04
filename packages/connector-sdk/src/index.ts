@@ -376,6 +376,12 @@ export type SourceItem = Pick<
    */
   dueDay?: string;
   /**
+   * The addresses of the others on the one message this Item is made from, lower-case, never yours (issue 2169), for a source
+   * whose Item follows no conversation. The host keeps those of an address's shape on the Item, at most
+   * `ITEM_ADDRESSES_MOST`, and adds any it does not hold when the message is read again, unless the Item is dismissed by then. Absent: none known.
+   */
+  addresses?: readonly string[];
+  /**
    * The conversation this Item follows at the source, and where it stands as
    * read, for a connector whose Items follow one (a Gmail thread under the
    * star). The host has the Item follow it, whether the Item was just made or
@@ -578,6 +584,12 @@ export interface SentEmail {
   link: string;
   /** The email's first lines, on one line. */
   excerpt: string;
+  /**
+   * The addresses of everyone on this email but you, lower-case and each once: who wrote it and whom it went to ("Inbox
+   * filing suggestions: an Outlook email, and one picked in Follow an email…, bring no addresses…", issue 2169). The host
+   * keeps those of an address's shape, at most 50, and the pick puts them on the Item. Absent, or empty, where it names nobody else.
+   */
+  addresses?: readonly string[];
 }
 
 /**
@@ -615,6 +627,8 @@ export interface OnDemandHost {
   setCredentials(credentials: Record<string, string>): Promise<void>;
   /** The connector's private state as the last run saved it, or null. */
   getState(): Promise<unknown>;
+  /** Your Cockpit alias on the mailbox, as `ConnectorHost.ownAlias` has it (issue 2169): only ever left out of the others' addresses. Null or absent: none. */
+  readonly ownAlias?: string | null;
   log(level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: unknown): void;
 }
 

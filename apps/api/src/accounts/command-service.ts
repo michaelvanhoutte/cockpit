@@ -93,6 +93,7 @@ import {
   textCorrectionExistsFor,
   descriptionTidiesOf,
   recordRewriteOutcome,
+  addressesOfYours,
   queueRewriteAttempt,
   descriptionRewriteUnderWay,
 } from './repo.js';
@@ -1390,16 +1391,18 @@ function writeFollowRow(
 
 /**
  * Adds the addresses a conversation change reported to the Item, in the caller's transaction ("Inbox filing suggestions: a
- * Gmail email's addresses are dropped when it is brought in…", issue 2168): each it does not hold yet, up to
+ * Gmail email's addresses are dropped when it is brought in…", issue 2168): each it does not hold yet and is not yours, up to
  * `ITEM_ADDRESSES_MOST`, and none taken away (`addressesGained`). Nothing is written where nothing is new. The Item's
  * `updated_at` stays, since nothing the person sees changed, and no tab reads the column.
  */
-function gainAddresses(tx: InATransaction, tenantId: string, itemId: string, reported: readonly string[] | undefined): void {
+export function gainAddresses(tx: Pick<AccountDb, 'select' | 'update'>, tenantId: string, itemId: string, reported: readonly string[] | undefined): void {
   if (!reported || reported.length === 0) return;
   const where = and(eq(items.tenantId, tenantId), eq(items.id, itemId));
   const held = tx.select({ addresses: items.addresses }).from(items).where(where).get();
   if (!held) return;
-  const gained = addressesGained(held.addresses, reported);
+  // Yours are never kept: the addresses the tenant's connections are signed in as, and their aliases (issue 2169).
+  const yours = addressesOfYours(tx, tenantId);
+  const gained = addressesGained(held.addresses, reported.filter((address) => !yours.has(address)));
   if (gained !== null) tx.update(items).set({ addresses: gained }).where(where).run();
 }
 
@@ -1414,6 +1417,8 @@ type EmailFollowed = {
   person: string | null;
   at: string;
   excerpt: string;
+  /** The others' addresses on it, as the list read them (issue 2169); absent from a tab from before it. */
+  addresses?: readonly string[] | undefined;
   issuedAt: string;
 };
 
@@ -1531,6 +1536,8 @@ function planFollowEmail(
         stoppedAt: null,
       });
       if (updated) writeTurnStatus(tx, tenantId, updated, by, cmd.issuedAt);
+      // The people on the picked email, kept for the Item's filing suggestion as a followed conversation's are (issue 2169).
+      gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
     },
   };
 }
@@ -2652,6 +2659,9 @@ export function runCommand<N extends CommandName>(
         if (follow && !follow.unchanged) {
           const stored = getItem(db, tenantId, item.id);
           if (stored) follow.write(tx, stored);
+        } else if (follow && cmd.follows) {
+          // A resend of a pick already applied: any address not held yet is still kept (issue 2169).
+          gainAddresses(tx, tenantId, item.id, cmd.follows.addresses);
         }
         tx.insert(commands).values(commandRow).run();
       });
@@ -4535,8 +4545,11 @@ export function runCommand<N extends CommandName>(
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
       const plan = planFollowEmail(db, tenantId, existing, cmd, false);
       if (plan.unchanged) {
-        // Sent twice, or picked on another device: logged, and nothing else changes.
-        db.insert(commands).values(commandRow).run();
+        // Sent twice, or picked on another device: logged, and nothing else changes; an address not held yet is still kept (issue 2169).
+        db.transaction((tx) => {
+          gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
+          tx.insert(commands).values(commandRow).run();
+        });
         applied = false;
         break;
       }

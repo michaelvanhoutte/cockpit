@@ -394,6 +394,13 @@ const followedEmailShape = {
   /** When the newest message was sent. */
   at: z.iso.datetime(),
   excerpt: z.string().max(CONVERSATION_EXCERPT_LENGTH),
+  /**
+   * The others' addresses on the newest message, as the list read them ("Inbox filing suggestions: an Outlook email, and one
+   * picked in Follow an email…, bring no addresses…", issue 2169): the Item gains each it does not hold yet, as
+   * `follow_conversation`'s do (issue 2168). Absent from a tab from before this, or where the list named none: the Item follows
+   * the email with none known, and gains them with the next message.
+   */
+  addresses: conversationAddressesSchema.optional(),
 };
 
 export const CAPTURED_WORDS_LIMIT = 60_000;

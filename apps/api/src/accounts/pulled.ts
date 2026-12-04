@@ -14,7 +14,7 @@ import type {
 } from '@cockpit/connector-sdk';
 import type { AccountDb } from './client.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
-import { SourceAccountNotFoundError, WorkspaceNotFoundError, runCommand } from './command-service.js';
+import { SourceAccountNotFoundError, WorkspaceNotFoundError, gainAddresses, runCommand } from './command-service.js';
 import {
   getItem,
   getSourceAccount,
@@ -401,6 +401,15 @@ export function filePulledItem(
       // is the same Item, which starts following it here (issue 1705).
       const outcomes = item.names ? recordNames(db, accountName, holds, link, item.names, item.followed, at, forms) : [];
       followTheConversation(db, accountName, holds, link.itemId, item, ids.followCommandId, at);
+      // Not on a dismissed Item, which is changed in nothing. A finished one gains them: the reopen follows this call, and the message is not read again after it.
+      const standing = db
+        .select({ deletedAt: items.deletedAt })
+        .from(items)
+        .where(and(eq(items.tenantId, accountName), eq(items.id, link.itemId)))
+        .get();
+      if (standing && standing.deletedAt === null) {
+        gainAddresses(db, accountName, link.itemId, addressesToCarry(item.addresses));
+      }
       return { answer: 'already-known', named: namedOn(link.itemId, outcomes) };
     }
     // A mark on a conversation an open Item follows already - one Email… made
@@ -498,6 +507,8 @@ export function filePulledItem(
       .onConflictDoNothing()
       .run();
     followTheConversation(db, accountName, holds, ids.itemId, item, ids.followCommandId, at);
+    // The others on a message that follows no conversation (issue 2169), in this transaction; none for an Item this call did not make.
+    if (captured.applied) gainAddresses(db, accountName, ids.itemId, addressesToCarry(item.addresses));
     // Following sets the date from the message's turn, which would replace the day the source gave: the day comes last.
     if (sourceGave !== null && item.conversation) applySourceDay(db, accountName, holds, item.sourceId, sourceGave, at);
     return { answer: 'filed', named: namedOn(ids.itemId, outcomesWithMark(decided.outcomes, item.followed)) };
