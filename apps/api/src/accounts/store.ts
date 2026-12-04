@@ -156,6 +156,7 @@ import {
   connectionUnder,
   decisionHistoryForWorkspace,
   everyMeaning,
+  addressesForRefresh,
   filingMeaningsSince,
   forgetMeaning,
   listOpenAgentRuns,
@@ -873,11 +874,22 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     since: string | null,
     candidateIds: string[],
     model: string,
-  ): Answer<{ filings: (number[] | null)[] | null; candidates: { itemId: string; reading: number[] | null }[] }> {
-    return this.#answer(accountName, (db) => ({
-      filings: since === null ? null : filingMeaningsSince(db, accountName, workspaceId, since, model),
-      candidates: meaningsOfItems(db, accountName, candidateIds, model),
-    }));
+  ): Answer<{
+    filings: (number[] | null)[] | null;
+    candidates: { itemId: string; reading: number[] | null; addresses: string[] }[];
+    filedAddresses: string[];
+  }> {
+    return this.#answer(accountName, (db) => {
+      const shared = addressesForRefresh(db, accountName, workspaceId, since, candidateIds);
+      return {
+        filings: since === null ? null : filingMeaningsSince(db, accountName, workspaceId, since, model),
+        candidates: meaningsOfItems(db, accountName, candidateIds, model).map((one) => ({
+          ...one,
+          addresses: shared.candidates.get(one.itemId) ?? [],
+        })),
+        filedAddresses: shared.filed,
+      };
+    });
   }
 
   claudeStartsFor(accountName: string, itemId: string): Answer<{ starts: ClaudeStart[]; lastSend: { startId: string | null } | null }> {

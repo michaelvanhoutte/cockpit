@@ -211,7 +211,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    * The meaning of each candidate, and of each note filed in the Workspace
    * since `since` (`null` where `since` is) - what a filing's refresh chooses
    * which candidates to read again by ("Cut what cleaning up a captured note
-   * costs", issue 887). Read by that job and by nothing else.
+   * costs", issue 887) - and the addresses each candidate holds, and those of the notes filed since, with the
+   * person's own left out, which pick the candidates sharing one (issue 2170). Read by that job and by nothing else.
    */
   meaningsForRefresh(
     accountName: string,
@@ -219,7 +220,11 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     since: string | null,
     candidateIds: string[],
     model: string,
-  ): Awaitable<Answer<{ filings: (number[] | null)[] | null; candidates: { itemId: string; reading: number[] | null }[] }>>;
+  ): Awaitable<Answer<{
+    filings: (number[] | null)[] | null;
+    candidates: { itemId: string; reading: number[] | null; addresses: string[] }[];
+    filedAddresses: string[];
+  }>>;
   /**
    * The starts the send window offers and what the Item's latest send began with
    * ("Send to Claude: a way of starting used on every send has to be typed every
