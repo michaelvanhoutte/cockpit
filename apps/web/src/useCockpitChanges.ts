@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Item } from '@cockpit/shared';
 import { rewriteHistoryForItemQuery } from './api/queries';
-import { changesOn, latestTextChange, noteFor, rememberSeenChange, seenChangeIn } from './cockpitChanges';
+import { changesOn, latestTextChange, noteFor, putBackOffer, rememberSeenChange, seenChangeIn } from './cockpitChanges';
 import { browserStore } from './lastVisited';
 import { useIsOffline } from './offline';
 import { savedReadUnusable } from './persistence';
@@ -46,6 +46,9 @@ export function useCockpitChanges(itemId: string, item: Item | undefined) {
   const seen = seenChangeIn(browserStore(), itemId);
   const note = useMemo(() => noteFor(entries ?? [], seen), [entries, seen]);
 
+  /** The row whose rewrite is still the description, which offers *Put back*. */
+  const putBackId = useMemo(() => putBackOffer(entries ?? [], item?.description), [entries, item?.description]);
+
   const latest = useMemo(() => latestTextChange(entries ?? []), [entries]);
   /** Records the newest change to a text as seen, for whatever the person did that answers it: opened the tab, or saved a text. */
   const markSeen = useCallback(() => {
@@ -58,6 +61,7 @@ export function useCockpitChanges(itemId: string, item: Item | undefined) {
     /** Every row, settled or not: what a rewrite under way is read from. */
     entries,
     changes,
+    putBackId,
     note,
     markSeen,
     error: history.error,

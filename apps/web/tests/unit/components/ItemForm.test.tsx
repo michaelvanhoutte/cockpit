@@ -6165,6 +6165,95 @@ describe('Item editing', () => {
     });
   });
 
+  /**
+   * "Item form: the Undo of a rewrite is gone after 10 seconds: add Put back to its row on the Suggestions tab" (issue 2162):
+   * which rows offer it is `putBackOffer` (tests/unit/cockpitChanges.test.ts); what pressing it sends and says is here.
+   */
+  describe('Put back on a rewrite’s row writes the description from before as an ordinary edit, with its own Undo', () => {
+    const WORDS = 'Skyscrapers partnership.\n\n## How to tell my story\n\nOpen with the 1962 shipyard photo.';
+    const REWRITTEN = 'Skyscrapers partnership: open with the 1962 shipyard photo.';
+    const aLandedRewrite = (): RewriteHistoryEntry => ({
+      id: 'attempt-1',
+      itemId: 'item-1',
+      titleBefore: 'Skyscrapers partnership',
+      titleAfter: null,
+      descriptionBefore: WORDS,
+      descriptionAfter: REWRITTEN,
+      proposedPanelName: null,
+      status: 'rewritten',
+      message: null,
+      attemptedAt: '2026-10-01T09:00:00.000Z',
+      looksAt: 'rewrite',
+      suggestedPanelBefore: null,
+      suggestedPanelAfter: null,
+      prioritySet: null,
+      dueDateSet: null,
+      workspaceSet: null,
+      panelsFiledOn: [],
+    });
+    const changesTab = () => screen.getByRole('tab', { name: 'Suggestions' });
+    const setDescriptions = () =>
+      (held.send.mock.calls as unknown as [{ name: string; payload: { description: string } }][])
+        .map(([change]) => change)
+        .filter((change) => change.name === 'set_description')
+        .map((change) => change.payload.description);
+
+    it('shows the old description in the editor and offers Undo, which writes the rewrite again', async () => {
+      held.history = [aLandedRewrite()];
+      const user = await theForm(anItem({ description: REWRITTEN }), [], true);
+      await user.click(changesTab());
+
+      await user.click(await screen.findByRole('button', { name: 'Put back' }));
+
+      expect(await screen.findByText('The description was put back')).toBeVisible();
+      await waitFor(() => expect(descriptionBox()).toHaveValue(WORDS));
+      expect(setDescriptions()).toEqual([WORDS]);
+
+      fireEvent.click(screen.getByText('Undo'));
+
+      await waitFor(() => expect(setDescriptions()).toEqual([WORDS, REWRITTEN]));
+    });
+
+    it('is not offered once the description is no longer the rewrite', async () => {
+      held.history = [aLandedRewrite()];
+      const user = await theForm(anItem({ description: `${REWRITTEN} And this.` }), [], true);
+      await user.click(changesTab());
+
+      expect(await screen.findByRole('button', { name: /Changed the description/ })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
+    });
+
+    it('says the Item changed elsewhere where the edit is answered as stale, and sends nothing more', async () => {
+      held.history = [aLandedRewrite()];
+      const user = await theForm(anItem({ description: REWRITTEN }), [], true);
+      await user.click(changesTab());
+      held.send.mockImplementation(() => Promise.resolve({ ok: true as const, applied: false }));
+
+      await user.click(await screen.findByRole('button', { name: 'Put back' }));
+
+      expect(await screen.findByText(/^The description was not put back/)).toBeVisible();
+      expect(screen.queryByText('The description was put back')).toBeNull();
+      expect(descriptionBox()).toHaveValue(REWRITTEN);
+    });
+
+    it('is on the row of a phone’s page, under the before and after, as it is at a desk', async () => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+      try {
+        held.history = [aLandedRewrite()];
+        const user = await thePhonePage(anItem({ description: REWRITTEN }), [], true);
+        await user.click(await screen.findByRole('tab', { name: 'Suggestions' }));
+        await user.click(await screen.findByRole('button', { name: /Changed the description/ }));
+
+        const put = await screen.findByRole('button', { name: 'Put back' });
+        const lines = screen.getByRole('list', { name: '' }).querySelector('dl');
+        expect(lines).not.toBeNull();
+        expect(lines!.compareDocumentPosition(put) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+      }
+    });
+  });
+
   describe('Copy link from the form copies the Item’s workspace address, and the bar says whether it did', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
