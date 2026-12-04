@@ -258,6 +258,14 @@ describe('Triage', () => {
       });
     });
 
+    it("says why it was not rewritten where the description is full and the reason is not the description's size", async () => {
+      const { offered } = merged(garden(), { ok: true, applied: true, descriptionFull: true, notRewritten: 'a finished Item is not rewritten' }, { ticked: true });
+
+      expect(await offered[0]!.saidAfter).toEqual({
+        what: 'Merged into “Plant hedge”: its description is full, so what did not fit is on the Details tab only, and it was not rewritten: a finished Item is not rewritten',
+      });
+    });
+
     it('still says why once the rewrite settles where the description is full but the rewrite was asked', async () => {
       const { offered, asked, settle } = merged(garden(), { ok: true, applied: true, descriptionFull: true }, { ticked: true });
       await answered();

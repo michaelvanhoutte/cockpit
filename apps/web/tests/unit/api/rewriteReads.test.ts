@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import type { RewriteHistoryEntry, RewriteHistoryResponse } from '@cockpit/shared';
 
 const fetchRewriteHistoryForItem = vi.hoisted(() => vi.fn());
@@ -24,5 +24,20 @@ describe('Triage', () => {
     readRewritesUnderWay(client);
 
     await expect(ended).resolves.toMatchObject({ id: 'attempt', status: 'left-as-is' });
+  });
+
+  it("leaves a form's failed read of an Item's history alone on an announcement, where nothing watches it for a rewrite's end", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    fetchRewriteHistoryForItem.mockReset();
+    fetchRewriteHistoryForItem.mockRejectedValue(new Error('that Item is gone'));
+    const { rewriteHistoryForItemQuery } = await import('../../../src/api/queries');
+    const form = new QueryObserver(client, rewriteHistoryForItemQuery('gone')).subscribe(() => {});
+    await vi.waitFor(() => expect(client.getQueryState(['rewriteHistory', 'item', 'gone'])?.status).toBe('error'));
+
+    readRewritesUnderWay(client);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(fetchRewriteHistoryForItem).toHaveBeenCalledTimes(1);
+    form();
   });
 });

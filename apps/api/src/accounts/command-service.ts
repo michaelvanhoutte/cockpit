@@ -2932,7 +2932,7 @@ export function runCommand<N extends CommandName>(
         if (rewriteRow !== null) {
           // None of the words fitted: nothing of the merge's to rewrite, and a row opened over the description as it was would
           // still be written after an Undo, which changes nothing.
-          notRewritten = described ? (whyNotRewritten({ description: written.description, completedAt: target.completedAt }) ?? null) : MERGED_WORDS_DID_NOT_FIT;
+          notRewritten = whyNotRewritten({ description: written.description, completedAt: target.completedAt }) ?? (described ? null : MERGED_WORDS_DID_NOT_FIT);
           // The row's id in the log only where this merge opened it, the Worker's where a tab of the release before named none:
           // Undo finds the rewrite this merge asked for by it, and never a row of the Item's that this merge did not open.
           const { attemptId: _named, ...logged } = cmd;

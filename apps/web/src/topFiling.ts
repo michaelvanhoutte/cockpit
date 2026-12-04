@@ -1,5 +1,6 @@
 import {
   CHILDREN_ADDED_AT_ONCE,
+  MERGED_WORDS_DID_NOT_FIT,
   TOO_LONG_TO_REWRITE,
   childIdsOf,
   itemLabel,
@@ -110,9 +111,11 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
       (said) => {
         const result = said as CommandResult | undefined;
         // Words that would take the description past what it holds reach the Details tab only, and the bar says so.
-        // A ticked rewrite it then did not ask for is said as well, since a full description is past what can be rewritten.
+        // A ticked rewrite it then did not ask for is said as well, why only where it is not the description's size.
         if (result?.descriptionFull) {
-          return { what: `${what}: its description is full, so what did not fit is on the Details tab only${result.notRewritten ? ', and it was not rewritten' : ''}` };
+          const why = result.notRewritten;
+          const rewrite = !why ? '' : why === TOO_LONG_TO_REWRITE || why === MERGED_WORDS_DID_NOT_FIT ? ', and it was not rewritten' : `, and it was not rewritten: ${why}`;
+          return { what: `${what}: its description is full, so what did not fit is on the Details tab only${rewrite}` };
         }
         if (result?.notRewritten) return notRewrittenLine(what, label, result.notRewritten, 'at the merge');
         return undefined;
@@ -125,16 +128,18 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
   if (attemptId === null || !rewriteEnded) return;
   // A rewrite that settles without writing is said in a bar of its own, as it may come after the merge's bar has gone.
   // A full description whose rewrite was asked all the same is watched too: only `notRewritten` says none was.
-  void answer
-    .then(async (said) => {
+  void answer.then(
+    async (said) => {
       const result = said as CommandResult | undefined;
       if (!result?.applied || result.notRewritten) return;
-      const row = await rewriteEnded(target.id, attemptId);
+      // A read that cannot be loaded (a chunk gone after a deploy) says nothing more.
+      const row = await rewriteEnded(target.id, attemptId).catch(() => undefined);
       if (!row || row.status === 'rewritten' || undone) return;
       d.offerToUndo({ ...notRewrittenLine(what, label, row.message ?? 'not rewritten', 'later'), undo });
-    })
-    // A refused merge says so in its own bar; a read that cannot be loaded (a chunk gone after a deploy) says nothing more.
-    .catch(() => undefined);
+    },
+    // A refused merge says so in its own bar.
+    () => undefined,
+  );
 }
 
 /** Puts `notes` inside `target`, as the window's *Child of an Item* does. */
