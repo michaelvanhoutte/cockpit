@@ -458,8 +458,8 @@ export async function checkDrafts(
         excerpt: sent.excerpt,
         ...(sent.subject ? { subject: sent.subject } : {}),
         ...(sent.link ? { link: sent.link } : {}),
-        // Whom the sent message went to, which the Item gains as a later message's people (issue 2169); its sender is yours.
-        addresses: addressesOnOthers([sent], withMailbox(addressesOfYours(null, sendFromAddresses([sent])), mailbox.address)),
+        // Whom the sent message went to, which the Item gains as a later message's people (issue 2169); its sender and your Cockpit alias are yours.
+        addresses: addressesOnOthers([sent], withMailbox(addressesOfYours(host.ownAlias ?? null, sendFromAddresses([sent])), mailbox.address)),
       });
     } else {
       await host.reportDraftGone({ conversationId: draft.conversationId, draftId: draft.draftId });

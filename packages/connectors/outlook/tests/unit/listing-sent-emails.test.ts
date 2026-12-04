@@ -94,6 +94,15 @@ describe('Triage', () => {
       expect(listed!.addresses).toEqual(['bart@cubigo.com']);
     });
 
+    it('leaves out your Cockpit alias, whatever its case', async () => {
+      const world = new GraphWorld();
+      world.arrives('sent', { folder: SENT_ITEMS_ID, from: MAILBOX, to: [{ address: 'bart@cubigo.com' }], cc: [{ address: 'Alias@Work.Example' }] });
+
+      const [listed] = await world.connector().listRecentSent!({ ...onDemand(signedInHost()), ownAlias: 'alias@work.example' }, 10);
+
+      expect(listed!.addresses).toEqual(['bart@cubigo.com']);
+    });
+
     it('asks Sent Items alone for thirty, keeps ten conversations, in one read, and changes nothing', async () => {
       const world = new GraphWorld();
       for (let n = 1; n <= 12; n += 1) {

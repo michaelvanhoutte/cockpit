@@ -163,6 +163,16 @@ describe('Offline', () => {
     });
 
     it.each([
+      { situation: 'not a list', addresses: 'anna@example.com' },
+      { situation: 'with an address in capitals', addresses: ['Anna@Example.com'] },
+      { situation: 'with something that is no address', addresses: ['anna'] },
+    ])('drops the addresses of a followed email kept $situation, so the server does not refuse the capture', ({ addresses }) => {
+      const kept = readEntry({ ...anEntry({ v: 4, follows: AN_EMAIL }), follows: { ...AN_EMAIL, addresses } }) as OutboxEntry;
+
+      expect(kept.follows).toEqual(AN_EMAIL);
+    });
+
+    it.each([
       { situation: 'typed', entry: anEntry() },
       { situation: 'spoken, waiting for its words', entry: aSpokenEntry() },
       { situation: 'added to an Item', entry: anAddition() },

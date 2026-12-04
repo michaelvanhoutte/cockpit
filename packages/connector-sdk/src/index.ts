@@ -621,6 +621,8 @@ export interface OnDemandHost {
   setCredentials(credentials: Record<string, string>): Promise<void>;
   /** The connector's private state as the last run saved it, or null. */
   getState(): Promise<unknown>;
+  /** Your Cockpit alias on the mailbox, as `ConnectorHost.ownAlias` has it (issue 2169): only ever left out of the others' addresses. Null or absent: none. */
+  readonly ownAlias?: string | null;
   log(level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: unknown): void;
 }
 

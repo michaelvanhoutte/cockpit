@@ -52,6 +52,7 @@ export async function listSentEmails(env: Env, account: Account, workspaceId: st
         { sealedCredential: asked.sealedCredential, credentialNonce: asked.credentialNonce },
         asked.state,
         one.connectorId,
+        asked.ownAlias,
       );
       const sent: SentEmail[] = await connector.listRecentSent!(host, SENT_EMAILS_SHOWN);
       return sent.map(({ addresses: _kept, ...email }): SentEmailEntry => ({
@@ -106,6 +107,7 @@ export async function listEmails(env: Env, account: Account, workspaceId: string
         { sealedCredential: asked.sealedCredential, credentialNonce: asked.credentialNonce },
         asked.state,
         one.connectorId,
+        asked.ownAlias,
       );
       const listed: RecentEmail[] = connector.listRecentEmails
         ? await connector.listRecentEmails(host, SENT_EMAILS_SHOWN)

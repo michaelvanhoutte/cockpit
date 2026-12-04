@@ -1,4 +1,4 @@
-import { dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
+import { conversationAddressesSchema, dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
 
 /** The email a capture follows, as the command carries it. */
 export type FollowedEmail = NonNullable<CommandPayload<'capture_item'>['follows']>;
@@ -157,9 +157,11 @@ export function readEntry(raw: unknown): OutboxEntry | null {
   if (typeof entry.capturedAt !== 'string' || !Array.isArray(entry.files)) return null;
   if (entry.v === RECORDED_ENTRY_VERSION && !readRecording(entry.recording)) return null;
   if (entry.v === ADDITION_ENTRY_VERSION && typeof entry.appendTo !== 'string') return null;
-  if (entry.v === EMAIL_ENTRY_VERSION && !readFollowed(entry.follows)) return null;
+  const followed = readFollowed(entry.follows);
+  if (entry.v === EMAIL_ENTRY_VERSION && !followed) return null;
   if (entry.v === FILES_ONLY_ENTRY_VERSION && entry.files.length === 0) return null;
-  return entry as OutboxEntry;
+  // The email as it is read, so addresses the command would refuse are not sent.
+  return (followed ? { ...entry, follows: followed } : entry) as OutboxEntry;
 }
 
 /** Whether an entry is a note added to an Item rather than a capture of its own. */
@@ -192,9 +194,10 @@ function readFollowed(raw: unknown): KeptEmail | null {
   if (typeof one.sourceAccountId !== 'string' || typeof one.conversationId !== 'string' || typeof one.link !== 'string') return null;
   if (typeof one.byYou !== 'boolean' || typeof one.at !== 'string' || typeof one.excerpt !== 'string') return null;
   if (typeof one.subject !== 'string' || (one.person !== null && typeof one.person !== 'string')) return null;
-  // Addresses kept by a build that did not check them are not trusted: one that is not a list of strings would have the server refuse the capture.
+  // Addresses kept by a build that did not check them are not trusted: a list the command's own schema would refuse would have the server refuse the capture.
   const { addresses, ...rest } = one;
-  const clean = Array.isArray(addresses) && addresses.every((address) => typeof address === 'string') ? { addresses } : {};
+  const checked = conversationAddressesSchema.safeParse(addresses);
+  const clean = checked.success ? { addresses: checked.data } : {};
   return { ...rest, ...clean } as KeptEmail;
 }
 

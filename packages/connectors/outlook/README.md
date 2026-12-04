@@ -310,8 +310,8 @@ conversation, so it carries none.
 (https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0).
 Three times the limit is asked for and the newest message of each conversation kept. A draft or a message with no conversation or time is not listed. The link is the
 message's `webLink`, which opens it in Outlook on the web. Each carries the addresses of everyone on it but you (To and Cc,
-without the sender, the mailbox's own address from the sign-in, and the addresses the last check saw sending from), which the
-pick puts on the Item. Your Cockpit alias is not known to a listing, so one in Cc is among them.
+without the sender, the mailbox's own address from the sign-in, your Cockpit alias, and the addresses the last check saw
+sending from), which the pick puts on the Item.
 
 
 

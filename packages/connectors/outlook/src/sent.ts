@@ -43,7 +43,9 @@ export async function listOutlookSent(host: OnDemandHost, config: OutlookConnect
     // The addresses the mailbox was seen sending from, saved by the last check, so a send-as address is not somebody else's.
     const saved = (await host.getState()) as { sendsFrom?: unknown } | null;
     const sendsFrom = Array.isArray(saved?.sendsFrom) ? saved.sendsFrom.filter((one): one is string => typeof one === 'string').map(addressKey) : [];
-    return sentEmailsIn(answer, limit, mailbox.address === null ? sendsFrom : [...sendsFrom, addressKey(mailbox.address)]);
+    // Yours too: the mailbox's own address and your Cockpit alias, so neither is somebody else's on the email.
+    const yours = [...sendsFrom, ...(mailbox.address === null ? [] : [addressKey(mailbox.address)]), ...(host.ownAlias?.trim() ? [addressKey(host.ownAlias)] : [])];
+    return sentEmailsIn(answer, limit, yours);
   } catch (error) {
     throw inTheirWords(error);
   }

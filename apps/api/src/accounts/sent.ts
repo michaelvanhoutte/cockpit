@@ -23,6 +23,8 @@ export interface ListingAsk {
   credentialNonce: string;
   /** The connector's private state as its last check saved it, for it to read. */
   state: unknown;
+  /** Your Cockpit alias on the mailbox, where the connection keeps one (issue 2169). */
+  ownAlias: string | null;
 }
 
 /** The connection of this Workspace named, with its sealed credential and saved state. */
@@ -36,6 +38,7 @@ export function listingAsk(db: AccountDb, accountName: string, workspaceId: stri
       displayName: connectorAccounts.displayName,
       sealedCredential: connectorAccounts.encryptedCredential,
       credentialNonce: connectorAccounts.credentialNonce,
+      ownAlias: connectorAccounts.ownAlias,
     })
     .from(connectorAccounts)
     .where(and(eq(connectorAccounts.tenantId, accountName), eq(connectorAccounts.id, sourceAccountId)))

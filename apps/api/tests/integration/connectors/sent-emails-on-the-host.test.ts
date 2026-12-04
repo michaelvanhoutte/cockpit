@@ -376,6 +376,19 @@ describe('Triage', () => {
       expect(sent.emails.every((one) => !('addresses' in one))).toBe(true);
     });
 
+    it('leaves the connection’s Cockpit alias out of the others on an Outlook email', async () => {
+      graphHolds([]);
+      await connect('outlook');
+      outlookSent([{ id: 'o-1', subject: 'Quote', to: 'Marc Lambrecht', at: '2026-10-02T12:00:00Z' }]);
+      await inTheStore((sql) => {
+        sql.exec(`UPDATE connector_accounts SET own_alias = 'Someone@Example.com' WHERE connector_id = 'outlook'`);
+      });
+
+      const { body } = await listedEmails();
+
+      expect(body.emails.map((one) => [one.connectorId, one.addresses])).toEqual([['outlook', undefined]]);
+    });
+
     it('lists the others and names the mailbox that failed, and why', async () => {
       gmailMail(MIXED.slice(0, 3));
       graphHolds([]);

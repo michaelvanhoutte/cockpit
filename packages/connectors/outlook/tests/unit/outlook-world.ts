@@ -160,6 +160,13 @@ export class GraphWorld {
     this.#changed(one);
   }
 
+  /** A message copied to these people as well (Cc), as the person added them before sending. */
+  copies(id: string, cc: readonly { name?: string; address: string }[]): void {
+    const one = this.#get(id);
+    one.cc = cc;
+    this.#changed(one);
+  }
+
   /** The draft deleted unsent: Outlook moves it to Deleted Items. */
   deletes(id: string): void {
     this.moveTo(id, DELETED_ITEMS_ID);
